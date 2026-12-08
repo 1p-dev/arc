@@ -119,6 +119,16 @@ describe("the order a pick writes", () => {
     expect(orderWithFirst(lists, "elevenlabs")).toEqual(["elevenlabs/live", "elevenlabs/dead", "openai/a", "player-one-voice/w"]);
   });
 
+  it("keeps the provider's turned-off and only-when-picked rows out of the order it writes", () => {
+    const lists = kindLists(
+      [row("openai", "a"), row("elevenlabs", "live"), row("player-one-voice", "w")],
+      [row("elevenlabs", "picked-only")],
+      false,
+      [row("elevenlabs", "off")],
+    );
+    expect(orderWithFirst(lists, "elevenlabs")).toEqual(["elevenlabs/live", "openai/a", "player-one-voice/w"]);
+  });
+
   it("writes only the lists that change", () => {
     expect(changedKinds(mixed(), "elevenlabs")).toEqual(["call-listening"]);
     expect(changedKinds(mixed(), "openai")).toEqual(["transcription"]);
@@ -179,6 +189,20 @@ describe("the picker", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(String(toastError.mock.calls[0][0])).toContain("nope");
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("says dictation falls back to chunked voice notes when no live service can serve, and offers nothing to pick", () => {
+    renderPicker({
+      transcription: kindLists([row("player-one-voice", "w")]),
+      "call-listening": kindLists([], [], false, [row("xai", "g")]),
+    });
+    const line = document.querySelector("[data-voice-service-now]")!;
+    expect(line.getAttribute("data-voice-service-now")).toBe("chunked-only");
+    expect(line.textContent).toBe(
+      "Voice notes use player-one-voice. No live service can serve, so live dictation falls back to player-one-voice in short chunks, and calls have nothing to listen with.",
+    );
+    expect(line.textContent).not.toContain("Pick one");
+    expect(line.textContent).not.toContain("nothing, ");
   });
 
   it("offers nothing and says so when no service can do both", () => {

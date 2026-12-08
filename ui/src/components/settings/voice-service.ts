@@ -102,6 +102,8 @@ export function firstServing(lists: PurposeLists | undefined): PurposeListRow | 
 
 export type ServiceNow =
   | { state: "same"; provider: string; name: string }
+  /** No live service can serve: dictation falls back to the voice notes service in short chunks, and calls have nothing to listen with. */
+  | { state: "chunked-only"; provider: string; name: string }
   | { state: "mixed"; byKind: Record<ServiceKind, { provider: string; name: string } | null> }
   | { state: "none" };
 
@@ -115,6 +117,7 @@ export function serviceNow(lists: ServiceLists, titleOf: (row: PurposeListRow) =
   const a = first.transcription;
   const b = first["call-listening"];
   if (!a && !b) return { state: "none" };
+  if (a && !b) return { state: "chunked-only", provider: a.provider, name: a.name };
   if (a && b && a.provider === b.provider) return { state: "same", provider: a.provider, name: a.name };
   return { state: "mixed", byKind: first };
 }

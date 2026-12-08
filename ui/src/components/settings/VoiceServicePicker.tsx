@@ -96,11 +96,13 @@ export function VoiceServicePicker({
       <p id={noteId} className="text-xs text-muted-foreground" data-voice-service-now={now.state}>
         {now.state === "same"
           ? `Voice notes and live dictation both use ${now.name}.`
-          : now.state === "mixed"
-            ? `Voice notes use ${now.byKind.transcription?.name ?? "nothing"}, but live dictation and calls use ${
-                now.byKind["call-listening"]?.name ?? "nothing"
-              }. Pick one above to put them on the same service.`
-            : "Nothing can serve voice notes or live dictation right now."}
+          : now.state === "chunked-only"
+            ? `Voice notes use ${now.name}. No live service can serve, so live dictation falls back to ${now.name} in short chunks, and calls have nothing to listen with.`
+            : now.state === "mixed"
+              ? `Voice notes use ${now.byKind.transcription?.name ?? "nothing"}, but live dictation and calls use ${
+                  now.byKind["call-listening"]?.name ?? "nothing"
+                }.${offered.length > 0 ? " Pick one above to put them on the same service." : ""}`
+              : "Nothing can serve voice notes or live dictation right now."}
       </p>
       {unavailable.length > 0 ? (
         <ul className="space-y-0.5 text-xs text-muted-foreground" aria-label="Services not offered" data-voice-service-unavailable>
