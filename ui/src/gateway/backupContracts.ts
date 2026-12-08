@@ -173,6 +173,7 @@ export type ImportWarning = {
   foldProjectSlug?: string;
   sourceName?: string;
   candidateSourceIds?: string[];
+  candidateProjects?: Array<{ id: string; name: string }>;
   blocking: boolean;
 };
 
@@ -484,6 +485,10 @@ export interface ExportStatusResponse {
   warnings: ExportWarning[];
   warningCount: number;
   error: string | null;
+  backupCodes?: {
+    unlock?: { itemId: string; title: string };
+    move?: { itemId: string; title: string; expiresAt?: string };
+  } | null;
 }
 
 export interface ExportWarning {

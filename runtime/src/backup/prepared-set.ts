@@ -188,6 +188,8 @@ export async function planPreparedSet(params: {
   archiveBytes: number;
   partBytes?: number;
   statfs?: StatfsFn;
+  /** When false (agent exports), refuse `wont_fit` if the whole set does not fit instead of falling back to rollingWindow. */
+  allowRollingWindow?: boolean;
 }): Promise<PreparedSetPlan> {
   const dir = exportsRootDir();
   const partBytes = params.partBytes ?? DEFAULT_PART_BYTES;
@@ -199,6 +201,15 @@ export async function planPreparedSet(params: {
   });
   if (whole.ok) {
     return { ok: true, mode: "wholeSet", reservation: whole.reservation, freeBytes };
+  }
+  if (params.allowRollingWindow === false) {
+    return {
+      ok: false,
+      reason: "wont_fit",
+      neededBytes: archiveBytes,
+      freeBytes,
+      detail: whole.detail,
+    };
   }
   const windowBytes = ROLLING_WINDOW_PARTS * partBytes;
   if (archiveBytes <= windowBytes) {
@@ -281,6 +292,7 @@ function updateSetRow(
 
 /** What happens to a prepared set, for the move adapter and anything else that offers parts. */
 export type PreparedSetEvent =
+  | { kind: "phaseChanged"; exportId: string; phase: ExportPhase }
   | { kind: "partReady"; exportId: string; part: PreparedPartStatus }
   | { kind: "complete"; exportId: string; partCount: number; mode: PreparedSetMode }
   | { kind: "partDelivered"; exportId: string; partNumber: number; via: "download" | "move" }
@@ -483,6 +495,28 @@ export function preparedSetMode(exportId: string): PreparedSetMode | null {
   return getSetRow(exportId)?.mode ?? null;
 }
 
+/** Pure SQLite snapshot of a prepared set's phase and counters; touches no files on disk. */
+export function preparedSetProgressSnapshot(exportId: string): {
+  phase: ExportPhase;
+  entitiesDone: number;
+  entitiesTotal: number;
+  partsWritten: number;
+  bytesWritten: number;
+} | null {
+  const set = getSetRow(exportId);
+  if (!set) {
+    return null;
+  }
+  const parts = listExportParts(exportId);
+  return {
+    phase: set.phase,
+    entitiesDone: set.entitiesDone,
+    entitiesTotal: set.entitiesTotal,
+    partsWritten: parts.length,
+    bytesWritten: parts.reduce((sum, part) => sum + part.bytes, 0),
+  };
+}
+
 /**
  * Settles how a set begun before its backup was sized is prepared, once the
  * estimate has said: its mode (a whole set or the rolling window) and the
@@ -494,6 +528,7 @@ export function settlePreparedSetPlan(
   exportId: string,
   plan: { mode: PreparedSetMode; summary: ManifestSummaryV7 | null },
 ): void {
+  const before = getSetRow(exportId)?.phase;
   getDb()
     .prepare(
       `UPDATE backup_prepared_sets
@@ -504,6 +539,9 @@ export function settlePreparedSetPlan(
   const run = runs().get(exportId);
   if (run) {
     run.mode = plan.mode;
+  }
+  if (before === "preparing") {
+    emit({ kind: "phaseChanged", exportId, phase: "packing" });
   }
 }
 
@@ -531,6 +569,7 @@ export async function waitForWindowSlot(exportId: string): Promise<void> {
     return;
   }
   updateSetRow(exportId, { phase: "waitingForDownload" });
+  emit({ kind: "phaseChanged", exportId, phase: "waitingForDownload" });
   while (run.onDisk.size >= ROLLING_WINDOW_PARTS) {
     if (run.abort.signal.aborted) {
       throw new Error("export cancelled");
@@ -553,6 +592,7 @@ export async function waitForWindowSlot(exportId: string): Promise<void> {
     });
   }
   updateSetRow(exportId, { phase: "packing" });
+  emit({ kind: "phaseChanged", exportId, phase: "packing" });
 }
 
 function linkTtlMinutes(expiresAt: number): number {
@@ -737,7 +777,9 @@ export async function finishPreparedSet(params: {
   expiresAt: number;
   /** What a chosen-items export carries beyond its selection, for the note's count of it. */
   added?: readonly ExportAddition[];
-}): Promise<void> {
+  /** Emit `{ kind: "complete" }` immediately (default true). Pass false when the caller emits after `markExportReady`. */
+  notifyComplete?: boolean;
+}): Promise<{ partCount: number; mode: PreparedSetMode }> {
   const { exportId } = params;
   const set = getSetRow(exportId);
   if (!set) {
@@ -809,7 +851,15 @@ export async function finishPreparedSet(params: {
     ...(summary && typeof summary === "object" ? { summaryJson: JSON.stringify(summary) } : {}),
   });
   runs().delete(exportId);
-  emit({ kind: "complete", exportId, partCount: parts.length, mode: set.mode });
+  if (params.notifyComplete !== false) {
+    emit({ kind: "complete", exportId, partCount: parts.length, mode: set.mode });
+  }
+  return { partCount: parts.length, mode: set.mode };
+}
+
+/** Emit the `complete` event after `markExportReady` has committed the export's final row. */
+export function announcePreparedSetComplete(exportId: string, partCount: number, mode: PreparedSetMode): void {
+  emit({ kind: "complete", exportId, partCount, mode });
 }
 
 /** The export failed: stop its window, withdraw its links, delete its files. */
@@ -1130,13 +1180,20 @@ export async function preparedSetStatus(
  * now, and its warning count. For readers that must never see or serve a link
  * (the `backup_status` agent tool). Null for an unknown export.
  */
-export async function preparedSetOverview(
-  exportId: string,
-): Promise<{ mode: PreparedSetMode; partsOffered: number; warningCount: number } | null> {
+export async function preparedSetOverview(exportId: string): Promise<{
+  mode: PreparedSetMode;
+  partsOffered: number;
+  warningCount: number;
+} | null> {
   const read = await readPreparedSet(exportId, false, false);
-  return read
-    ? { mode: read.status.mode, partsOffered: read.partsOffered, warningCount: read.status.warningCount }
-    : null;
+  if (!read) {
+    return null;
+  }
+  return {
+    mode: read.status.mode,
+    partsOffered: read.partsOffered,
+    warningCount: read.status.warningCount,
+  };
 }
 
 async function readPreparedSet(

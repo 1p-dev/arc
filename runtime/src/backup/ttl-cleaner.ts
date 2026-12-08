@@ -14,6 +14,7 @@
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import { discardPreparedSet, hasLivePreparedSetRun } from "./prepared-set.js";
 import {
   deleteNotesOfEndedExports,
@@ -94,6 +95,7 @@ async function runOnce(): Promise<void> {
     markExportFailed(exp.id, error, "interrupted");
     discardPreparedSet(exp.id);
     writeAudit("system", "export.failed", exp.id, { error });
+    await notifyBackupJobEnded({ kind: "export", id: exp.id, outcome: "failed", error });
   }
   // Notes of exports that ended before they were deleted with them (and any
   // left behind): cleared on the first pass, nothing after.
