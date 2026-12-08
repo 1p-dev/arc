@@ -43,6 +43,7 @@ const cases: Array<{
       enrichDiscoveredModels?: true;
       probeRouterCapabilities?: true;
       describeUpstreams?: true;
+      perKeyModels?: true;
     };
   }>;
 }> = [];
@@ -75,6 +76,7 @@ for (const manifest of manifests) {
           ...(typeof provider.enrichDiscoveredModels === "function" ? { enrichDiscoveredModels: true as const } : {}),
           ...(typeof provider.probeRouterCapabilities === "function" ? { probeRouterCapabilities: true as const } : {}),
           ...(typeof provider.describeUpstreams === "function" ? { describeUpstreams: true as const } : {}),
+          ...(provider.perKeyModels === true ? { perKeyModels: true as const } : {}),
         };
         return {
           id: provider.id,

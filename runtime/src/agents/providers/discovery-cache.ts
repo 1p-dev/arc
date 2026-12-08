@@ -21,13 +21,35 @@ import {
 } from "./discovered-model-metadata.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
+import {
+  forgetAccountModelLists,
+  recordAccountModelList,
+  resetAccountModelListsForTests,
+  retainAccountModelLists,
+  unionAccountModelLists,
+} from "./router-account-lists.js";
+import {
+  providerDeclaresRouterDiscovery,
+  providerListsModelsPerKey,
+  providerReadsRouterManagement,
+} from "./router-discovery.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 import { clearAdapterSnapshotsForTests, getVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
-/** A stored connection whose models come from its own live list: on, with an address, and not a curated built-in. */
+/**
+ * A stored connection whose models come from its own live list: on, with an address, and not a curated built-in. A
+ * router whose manifest declares per-key lists is centrally managed: it is discovered whatever its stored flag says,
+ * its catalogue rows standing in only until an account has a list.
+ */
 export function isDiscoverableProvider(p: ProviderRecord): boolean {
-  return p.discovery && p.enabled && Boolean(p.baseUrl) && !isCuratedKnownProvider(p.id);
+  if (!p.enabled || !p.baseUrl) {
+    return false;
+  }
+  if (providerListsModelsPerKey(p)) {
+    return true;
+  }
+  return p.discovery && !isCuratedKnownProvider(p.id);
 }
 
 /**
@@ -147,13 +169,16 @@ function isBackedOff(providerId: string, now: number): boolean {
 
 function recordDiscoveryFailure(params: {
   providerId: string;
+  /** Where the back-off is kept: the provider, or one account of a per-key router. */
+  backoffKey?: string;
   profileId?: string;
   failure: ProviderDiscoveryFailure;
   /** Whether the request carried a credential. A refusal of a request that carried none refused no credential. */
   credentialSent: boolean;
   now: number;
 }): void {
-  const previous = backoff.get(params.providerId);
+  const key = params.backoffKey ?? params.providerId;
+  const previous = backoff.get(key);
   const failures = (previous?.failures ?? 0) + 1;
   const waitMs = Math.min(UNCACHED_RETRY_MS * 2 ** (failures - 1), DISCOVERY_BACKOFF_MAX_MS);
   const needsKey = params.failure.kind === "auth" && !params.credentialSent;
@@ -166,7 +191,7 @@ function recordDiscoveryFailure(params: {
     needsKey,
     authRefused,
   };
-  backoff.set(params.providerId, entry);
+  backoff.set(key, entry);
   if (needsKey) {
     if (entry.needsKeyReported) {
       return;
@@ -223,6 +248,7 @@ export function providerDiscoveryNeedsKey(providerId: string): boolean {
  */
 export function forgetProviderDiscovery(providerId: string): void {
   cache.delete(providerId);
+  void forgetAccountModelLists(providerId);
   clearDiscoveredModelMetadata(providerId);
 }
 
@@ -232,6 +258,13 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
     return;
   }
   backoff.delete(providerId);
+  // A per-key router's accounts back off one by one (`accountBackoffKey`); a change to the provider clears them all.
+  const accountPrefix = accountBackoffKey(providerId, "");
+  for (const key of backoff.keys()) {
+    if (key.startsWith(accountPrefix)) {
+      backoff.delete(key);
+    }
+  }
 }
 
 /** Injectable discovery functions (tests supply fakes; the real fetch no-ops
@@ -346,9 +379,176 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
   }
 }
 
+/**
+ * One account of a per-key router and its own key. An account whose key did not resolve this pass has none: it is not
+ * asked, and keeps its last good list.
+ */
+export type AccountKey = { profileId: string; apiKey?: string };
+
+/**
+ * Every account of each per-key router with its own key, Player One AI plan accounts left out (their list would show
+ * the plan's real model ids, as `resolveStoredProviderApiKey` says). Undefined when the store or config could not be
+ * read at all: the pass then leaves every kept list as it is.
+ */
+async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Record<string, AccountKey[]> | undefined> {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") {
+    return {};
+  }
+  try {
+    const agentDir = resolvePlayerOneCodingAgentDir();
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const cfg = loadConfig();
+    const keys: Record<string, AccountKey[]> = {};
+    for (const provider of new Set(providers.map((entry) => normalizeProviderId(entry.id)))) {
+      const accounts: AccountKey[] = [];
+      for (const profileId of accountsOfProvider(store, provider)) {
+        try {
+          // For no turn, as `resolveStoredProviderApiKey`: the key serves the shared listing alone (T-1207).
+          const resolved = await runOutsideAnyTurn(() =>
+            resolveApiKeyForProvider({ provider, cfg, store, agentDir, profileId, turnContext: OUTSIDE_ANY_TURN }),
+          );
+          accounts.push(resolved.apiKey ? { profileId, apiKey: resolved.apiKey } : { profileId }); // secret-scan-ok: a typed runtime value, not a literal
+        } catch (error) {
+          accounts.push({ profileId });
+          log.warn(`credential resolution failed for ${profileId}: ${String(error)}`);
+        }
+      }
+      keys[provider] = accounts;
+    }
+    return keys;
+  } catch (error) {
+    log.warn(`account keys for per-key routers could not be read: ${String(error)}`);
+    return undefined;
+  }
+}
+
+/** A provider's own accounts in the store, plan accounts left out. */
+function accountsOfProvider(store: AuthProfileStore, provider: string): string[] {
+  return Object.entries(store.profiles)
+    .filter(
+      ([profileId, credential]) =>
+        normalizeProviderId(credential.provider) === provider && !isPlayerOnePlanAccount(profileId),
+    )
+    .map(([profileId]) => profileId);
+}
+
+function accountBackoffKey(providerId: string, profileId: string): string {
+  return `${providerId}\u0000${profileId}`;
+}
+
+/**
+ * One pass over a per-key router: each account's `/v1/models` with its own key, kept per account, and the provider's
+ * rows set to the union of the accounts' last good lists. Each account backs off and is reported on its own, so one
+ * key's refusal never stops the others. An account that has gone from the store loses its list; one whose key did not
+ * resolve keeps it and is not asked.
+ */
+async function discoverPerKeyRouter(params: {
+  rec: ProviderRecord;
+  discover: DiscoverFns;
+  accounts: readonly AccountKey[];
+  now: number;
+}): Promise<{ ok: boolean; changed: boolean }> {
+  const { rec, discover, accounts, now } = params;
+  let listed = false;
+  let failed = false;
+  const writes: Array<Promise<void> | undefined> = [
+    retainAccountModelLists(rec.id, new Set(accounts.map((account) => account.profileId))),
+  ];
+  for (const account of accounts) {
+    if (!account.apiKey) {
+      continue;
+    }
+    const backoffKey = accountBackoffKey(rec.id, account.profileId);
+    if (isBackedOff(backoffKey, now)) {
+      failed = true;
+      continue;
+    }
+    let failure: ProviderDiscoveryFailure | undefined;
+    try {
+      const discovered = await discoverForProvider(rec, discover, account.apiKey, (reported) => {
+        failure ??= reported;
+      });
+      if (discovered.models.length > 0 || !failure) {
+        // An empty answer with no failure is a key whose plan lists nothing: kept, so it serves nothing.
+        writes.push(
+          recordAccountModelList(rec.id, account.profileId, {
+            models: discovered.models,
+            ...(discovered.rawModels ? { rawModels: discovered.rawModels } : {}),
+            fetchedAt: now,
+          }),
+        );
+        backoff.delete(backoffKey);
+        listed = true;
+        continue;
+      }
+      failed = true;
+      recordDiscoveryFailure({
+        providerId: rec.id,
+        backoffKey,
+        profileId: account.profileId,
+        failure,
+        credentialSent: discovered.credentialSent,
+        now,
+      });
+    } catch (err) {
+      failed = true;
+      const detail = err instanceof Error ? err.message : String(err);
+      recordDiscoveryFailure({
+        providerId: rec.id,
+        backoffKey,
+        profileId: account.profileId,
+        failure: { kind: "error", detail },
+        credentialSent: false,
+        now,
+      });
+      log.warn(`discovery failed for ${rec.id} (${account.profileId}): ${detail}`);
+    }
+  }
+  await Promise.all(writes);
+  const union = unionAccountModelLists(rec.id);
+  const previous = cache.get(rec.id);
+  if (!union) {
+    cache.delete(rec.id);
+    return { ok: !failed, changed: previous !== undefined };
+  }
+  // A pass that lands the same union is no catalogue change (main's rule for every discovered list).
+  const changed = discoveredListChanged(previous, union.models, union.rawModels);
+  cache.set(rec.id, { ...union, fetchedAt: now });
+  retainDiscoveredModelIds(
+    rec.id,
+    [...union.models, ...(union.rawModels ?? [])].map((model) => model.id),
+  );
+  return { ok: listed || !failed, changed };
+}
+
 /** The discovered models for a provider, or [] if none are cached yet. Sync. */
 export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
-  return cache.get(providerId)?.models ?? [];
+  return cachedEntry(providerId)?.models ?? [];
+}
+
+/**
+ * Whether the provider has a live list at all, empty or not: a per-key router whose every key lists nothing offers
+ * nothing, rather than its catalogue rows.
+ */
+export function hasDiscoveredModelList(providerId: string): boolean {
+  return cachedEntry(providerId) !== undefined;
+}
+
+/**
+ * The cached list, or for a per-key router not fetched since this process started, its accounts' last good lists
+ * (kept across restarts), so a restart offers what the router last served rather than the catalogue's rows.
+ */
+function cachedEntry(providerId: string): CacheEntry | undefined {
+  const hit = cache.get(providerId);
+  if (hit) {
+    return hit;
+  }
+  const kept = unionAccountModelLists(providerId);
+  if (!kept) {
+    return undefined;
+  }
+  cache.set(providerId, kept);
+  return kept;
 }
 
 /**
@@ -357,7 +557,7 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
  * rows when a test-injected discoverer returned models directly.
  */
 export function getDiscoveredRawModels(providerId: string): DiscoveredRouterModelRaw[] {
-  const entry = cache.get(providerId);
+  const entry = cachedEntry(providerId);
   if (!entry) {
     return [];
   }
@@ -420,10 +620,6 @@ type DiscoveryAttempt = {
   credentialSent: boolean;
 };
 
-function isCliProxyRecord(rec: Pick<ProviderRecord, "id" | "type">): boolean {
-  return rec.id.trim().toLowerCase() === "cliproxy" || rec.type.trim().toLowerCase() === "cliproxy";
-}
-
 async function discoverForProvider(
   rec: ProviderRecord,
   discover: DiscoverFns,
@@ -437,7 +633,9 @@ async function discoverForProvider(
   if (!rec.baseUrl) {
     return { models: [], credentialSent: false };
   }
-  const discoveryBaseUrl = isCliProxyRecord(rec) ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl) : rec.baseUrl;
+  const discoveryBaseUrl = providerDeclaresRouterDiscovery(rec)
+    ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl)
+    : rec.baseUrl;
   let rawModels: DiscoveredRouterModelRaw[] | undefined;
   const models = await discover.openaiCompat({
     baseUrl: discoveryBaseUrl,
@@ -584,6 +782,11 @@ export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
+  /** For a per-key router: every account's own key (tests inject it). */
+  resolveAccountKeys?: () =>
+    | Record<string, AccountKey[]>
+    | undefined
+    | Promise<Record<string, AccountKey[]> | undefined>;
   readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
   /** Bypass the 5-minute router management read floor via `forceRouterManagementRead` (keeps 401/403 holds). */
   forceManagementRead?: boolean;
@@ -606,11 +809,33 @@ export function refreshProviderDiscovery(opts?: {
   const outcomes = new Map<string, "ok" | "failed">();
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
-    const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
+    const perKey = providers.filter((rec) => providerListsModelsPerKey(rec));
+    const shared = providers.filter((rec) => !perKey.includes(rec));
+    const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(shared));
+    let accountKeys: Record<string, AccountKey[]> | undefined = {};
+    if (perKey.length > 0) {
+      try {
+        accountKeys = await (opts?.resolveAccountKeys ? opts.resolveAccountKeys() : realResolveAccountKeys(perKey));
+      } catch {
+        accountKeys = undefined;
+      }
+    }
     let changed = false;
     // Which provider changed what, for the one log line a change gets: without it a rebuild's cause is a guess.
     const changedBy: string[] = [];
     for (const rec of providers) {
+      if (perKey.includes(rec)) {
+        const accounts = accountKeys?.[normalizeProviderId(rec.id)];
+        if (!accounts) {
+          // The accounts could not be read this pass: every kept list stays as it is.
+          outcomes.set(rec.id, "failed");
+          continue;
+        }
+        const result = await discoverPerKeyRouter({ rec, discover, accounts, now: stamp });
+        outcomes.set(rec.id, result.ok ? "ok" : "failed");
+        changed ||= result.changed;
+        continue;
+      }
       // A provider inside its back-off window is not asked at all. This is the
       // whole point of the back-off: skipping the fetch, not making it cheaper.
       if (isBackedOff(rec.id, stamp)) {
@@ -625,7 +850,7 @@ export function refreshProviderDiscovery(opts?: {
         });
         const { credentialSent } = discovered;
         const adapter = getVirtualAccountAdapter(rec.type) ?? getVirtualAccountAdapter(rec.id);
-        const isAdapterConnection = Boolean(adapter) || isCliProxyRecord(rec);
+        const isAdapterConnection = Boolean(adapter) || providerReadsRouterManagement(rec);
         const models = adapter?.filterDiscoveredModels
           ? adapter.filterDiscoveredModels(discovered.models)
           : discovered.models;
@@ -762,7 +987,7 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
     // not going to be asked, so holding the whole refresh on the short window
     // for its sake would re-run the auth-store read and every OTHER provider's
     // fetch every thirty seconds for as long as the refusal lasts.
-    uncached = discoverableProviders().some((p) => getDiscoveredModels(p.id).length === 0 && !isBackedOff(p.id, now));
+    uncached = discoverableProviders().some((p) => !hasDiscoveredModelList(p.id) && !isBackedOff(p.id, now));
   } catch {
     uncached = false;
   }
@@ -988,4 +1213,5 @@ export function resetDiscoveryCacheForTests(): void {
   refreshInFlight = null;
   lastRefreshAt = 0;
   clearAdapterSnapshotsForTests();
+  resetAccountModelListsForTests();
 }

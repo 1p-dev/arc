@@ -114,7 +114,7 @@ export type PluginManifest = {
   providerAgentUse?: Record<string, AgentUseProviderFacts>;
   /**
    * Cheap router-provider capability flags keyed by provider id (`wireBaseUrls`,
-   * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`) so core skips bundled
+   * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`, `perKeyModels`) so core skips bundled
    * plugins without router hooks from manifests alone without cold-loading JS.
    */
   providerRouter?: Record<string, ProviderRouterCapabilities>;
@@ -327,6 +327,7 @@ function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterC
       ...(entry.enrichDiscoveredModels === true ? { enrichDiscoveredModels: true } : {}),
       ...(entry.probeRouterCapabilities === true ? { probeRouterCapabilities: true } : {}),
       ...(entry.describeUpstreams === true ? { describeUpstreams: true } : {}),
+      ...(entry.perKeyModels === true ? { perKeyModels: true } : {}),
     };
     if (Object.keys(caps).length > 0) {
       normalized[providerId] = caps;
