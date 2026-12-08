@@ -96,6 +96,9 @@ describe("Engram runtime policy", () => {
       "connection-setup",
       "job-completion",
       "job-cancelled",
+      // A backup or import started by this chat ended: the turn reports it and
+      // carries on with the next backup/import step.
+      "backup-job",
       // A Memory Space's copy ended or was cut off: the turn reports it and
       // offers to pick it up or to use the new space in more projects.
       "memory-copy",

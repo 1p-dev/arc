@@ -47,7 +47,7 @@ function newTenant(): {
   channels: unknown;
   providerAccounts: string[];
   apiKeys: Array<{ name: string; revokedAt: number | null }>;
-  vault: Array<{ title: string; metadata: VaultItemMetadata }>;
+  vault: Array<{ id?: string; title: string; metadata: VaultItemMetadata }>;
   listed: Record<(typeof LISTED)[number], string[]>;
 } {
   const workspaces = new Map<string, WorkspaceFacts>([
@@ -749,5 +749,99 @@ describe("a full restore is decided by the plan, never the selection", () => {
   it("treats a manifest too old for a plan as a full restore when the archive holds the part", () => {
     expect(planAppliesInstance(null, diff)).toBe(true);
     expect(planAppliesInstance(null, diff.slice(0, 1))).toBe(false);
+  });
+});
+
+describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
+  const userMeta = (title: string): VaultItemMetadata => ({
+    title,
+    kind: "secret-text" as const,
+    tags: [],
+    aliases: [],
+  });
+
+  it("exempts only the exact asking chat and recorded unlock Vault item, never subagents, second chats, or other Vault items", async () => {
+    const world = newTenant();
+    world.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    world.vault = [{ id: "v-unlock-1", title: "Backup unlock code", metadata: userMeta("Backup unlock code") }];
+
+    // Without ownTraces (Backups page), both findings still fail freshness.
+    const pageFindings = findings(await checkFresh(sources(world), at));
+    expect(pageFindings.map((f) => f.area)).toEqual([
+      { kind: "entity", entityType: "chat" },
+      { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+    ]);
+
+    // With exact ownTraces (asking chat + recorded unlock Vault item), the Arc is fresh.
+    expect(
+      await checkFresh(sources(world), at, {
+        chatSessionKey: "agent:main:main",
+        unlockVaultItemId: "v-unlock-1",
+      }),
+    ).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+
+    // A subagent chat of the asking chat is NOT exempted.
+    const withSubagent = newTenant();
+    withSubagent.candidates.chat = [
+      { id: "agent:main:main", name: "Restore chat" },
+      { id: "agent:main:main:subagent:helper-1", name: "Helper" },
+    ];
+    expect(findings(await checkFresh(sources(withSubagent), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Helper"] },
+    ]);
+
+    // A second chat is NOT exempted.
+    const withSecondChat = newTenant();
+    withSecondChat.candidates.chat = [
+      { id: "agent:main:main", name: "Restore chat" },
+      { id: "agent:main:aa:other", name: "Other chat" },
+    ];
+    expect(findings(await checkFresh(sources(withSecondChat), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Other chat"] },
+    ]);
+
+    // A second Vault item or a mismatched id is NOT exempted.
+    const withTwoVaultItems = newTenant();
+    withTwoVaultItems.vault = [
+      { id: "v-unlock-1", title: "Backup unlock code", metadata: userMeta("Backup unlock code") },
+      { id: "v-other-2", title: "Stripe key", metadata: userMeta("Stripe key") },
+    ];
+    expect(findings(await checkFresh(sources(withTwoVaultItems), at, { unlockVaultItemId: "v-unlock-1" }))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Stripe key"],
+      },
+    ]);
+    expect(
+      findings(
+        await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main", unlockVaultItemId: "v-different" }),
+      ),
+    ).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Backup unlock code"],
+      },
+    ]);
+
+    // An unreadable/locked Vault is NEVER exempted even when unlockVaultItemId is present.
+    const lockedVault = await checkFresh(
+      {
+        ...sources(newTenant()),
+        vaultItems: async () => {
+          throw new Error("vault locked");
+        },
+      },
+      at,
+      { chatSessionKey: "agent:main:main", unlockVaultItemId: "v-unlock-1" },
+    );
+    expect(findings(lockedVault)).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: [UNREADABLE_STORE_EXAMPLE],
+      },
+    ]);
   });
 });

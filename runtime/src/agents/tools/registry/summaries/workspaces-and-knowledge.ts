@@ -113,7 +113,9 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   import_conversations:
     "Owner only: packs conversation files you wrote from another assistant's export (ChatGPT, Claude, others) into a staged, previewed import, reporting each file packed or refused. Load the import-export skill first.",
   import_archive:
-    "Owner only: stages and previews a backup archive the Backups page exported, from its parts in a workspace, unlocking it first when given the code or a Vault item. Load the import-export skill first.",
+    "Owner only: stages and previews a backup archive the Backups page exported, from explicit paths or a folder in a workspace (ordered by part.json), unlocking it first when given the code or a Vault item. Load the import-export skill first.",
+  import_pull:
+    "Owner only: pulls a backup from another Arc by move code or Vault item ref (codeRef) and stages its parts here, unlocking with part 1's header when given unlock. Never echoes codes. Load the import-export skill first.",
   import_plan:
     "Owner only: shows what applying an import would do (added, replaced, kept, skipped, projects created) and its warnings. Changes nothing. An agent's import always merges: this instance's own settings are never applied.",
   import_apply:
@@ -122,6 +124,10 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
     "Owner only: unlocks a staged encrypted backup with the unlock code the user gave, best as a Vault item, then previews it. Never echoes the code.",
   import_cancel:
     "Owner only: discards a staged import that will not be applied, deleting its uploaded parts and extracted copy; its record stays as cancelled.",
+  backup_export:
+    "Owner only: starts a whole-set backup on this Arc for a move or a workspace folder, or mints a fresh move code for a ready export. Secrets and move codes are minted straight into the operator's Vault; only Vault refs are returned.",
+  backup_export_discard:
+    "Owner only: discards a prepared backup export on this Arc, deletes its parts on disk and revokes its move code.",
   backup_status:
     "Owner only, main only: reads this instance's backups, imports, restores and audit trail with links to the exact pages. Read-only; starting a backup, a move or a restore stays with the operator in the UI.",
   sandbox_memory_search:
