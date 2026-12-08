@@ -28,6 +28,7 @@ import {
   type PreviewItemProblem,
   type PullStatusResponse,
 } from "./full-contracts.js";
+import { readImportApplyCounts } from "./job-notice.js";
 import { getMove } from "./move/store.js";
 import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
 import { readerAuditDetails } from "./reader-view.js";
@@ -107,6 +108,8 @@ export interface BackupStatusImportSource {
   partCount?: number | null;
   /** Staged or estimated archive bytes, when known. */
   bytes?: number | null;
+  /** Applied/skipped counts for an applied import, when known. */
+  applyResult?: { applied: number; skipped: number } | null;
   /** The pull that feeds it, when its parts arrive by code. */
   pull: (Pick<PullStatusResponse, "state" | "refusal"> & { parts?: PullStatusResponse["parts"] }) | null;
   /** One page of the items its preview cannot restore. */
@@ -290,12 +293,14 @@ async function importSource(
     sumPartBytes(status.parts) ??
     status.preview?.summary?.restoredBytes ??
     null;
+  const applyResult = record.status === "applied" ? readImportApplyCounts(record.id, restoreState) : null;
   return {
     createdAt: iso(record.createdAt),
     status,
     partsReceived: record.partsReceived,
     partCount: record.partCount,
     bytes,
+    applyResult,
     pull: pull ? { state: pull.state, refusal: pull.refusal, ...(pull.parts ? { parts: pull.parts } : {}) } : null,
     unrestorable,
   };
@@ -502,7 +507,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       },
     ),
     imports: snapshot.imports.map(
-      ({ createdAt, status, partsReceived, partCount, bytes: rawBytes, pull, unrestorable }) => {
+      ({ createdAt, status, partsReceived, partCount, bytes: rawBytes, applyResult, pull, unrestorable }) => {
         const blockers = (status.preview?.blockers ?? []).map(blockerOut);
         const canMerge = mergeStillPossible(status.status, status.preview?.blockers ?? []);
         const received = partsReceived ?? status.parts?.length ?? 0;
@@ -537,6 +542,8 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
             pullRefusal: pull?.refusal ?? null,
             mergeStillPossible: canMerge,
             error,
+            appliedCount: applyResult?.applied ?? null,
+            skippedCount: applyResult?.skipped ?? null,
           }),
           fullRestore: status.preview?.fullRestore === true,
           blockers,

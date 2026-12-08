@@ -17,8 +17,10 @@ import {
 } from "../player-one-db/orchestration-store.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { SYSTEM_ENTRY_MEMORY_POLICY, SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
+import { writeAudit } from "./audit.js";
 import { CENSUS } from "./census.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
+import { effectiveBlockers } from "./import-background.js";
 import { discardImport } from "./import-discard.js";
 import { emitImportEvent } from "./job-events.js";
 import {
@@ -406,6 +408,138 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
     expect(delivered[1].sessionKey).toBe(CHAT_A);
     expect(delivered[1].idempotencyKey).toBe("backup-job:import:impChat1");
     expect(delivered[1].input.kind === "system" && delivered[1].input.data?.outcome).toBe("discarded");
+  });
+
+  it("reports applied with counts and omits stale preview instanceOnly blockers (Gate A 4.0.50-dev shape)", async () => {
+    const previewBlockers = [
+      {
+        code: "too_new" as const,
+        detail: { instanceOnly: true, sourceRuntimeVersion: "4.0.50-dev", runtimeVersion: "4.0.49" },
+      },
+      {
+        code: "not_fresh" as const,
+        detail: { instanceOnly: true, findings: ["projects"] },
+      },
+    ];
+    // Confirm the merge apply was valid (instanceOnly blockers apply only to full restores, not merges).
+    expect(effectiveBlockers(previewBlockers, false)).toEqual([]);
+    expect(effectiveBlockers(previewBlockers, true)).toHaveLength(2);
+
+    // 1. Applied merge import whose counts come from the `import.apply` audit row (no applyResult on restoreJson).
+    createImport("impGateA1", "agent:main", { startedBySessionKey: CHAT_A });
+    updateImportStatus("impGateA1", "applied", { partCount: 3, partsReceived: 3, appliedAt: Date.now() });
+    patchRestoreState("impGateA1", {
+      phase: "done",
+      bytesReceived: 470_900_000,
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "4.0.50-dev",
+          sourceInstanceLabel: null,
+          counts: {},
+          restoredBytes: 470_900_000,
+          hasInstanceEntity: true,
+          includesSecrets: false, // secret-scan-ok: a flag, not a credential
+          encrypted: false,
+        },
+        fullRestore: true,
+        fresh: null,
+        blockers: previewBlockers,
+        counts: { new: 205, collision: 26, missingDep: 0 },
+        projectMappings: [],
+        itemProblems: [],
+        itemProblemsCount: 0,
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        replacesBuiltIns: null,
+      },
+    });
+    writeAudit("agent:main", "import.apply", "impGateA1", { applied: 205, skipped: 26, fullRestore: false });
+
+    expect(await notifyBackupJobEnded({ kind: "import", id: "impGateA1", outcome: "completed" })).toBe(true);
+    expect(delivered).toHaveLength(1);
+    const notice = delivered[0];
+    expect(notice.sessionKey).toBe(CHAT_A);
+    if (notice.input.kind === "system") {
+      expect(notice.input.text).toContain("was applied (205 applied, 26 skipped)");
+      expect(notice.input.text).toContain("applied (205 applied, 26 skipped) — parts 3 of 3, 470.9 MB");
+      expect(notice.input.text).not.toContain("blocked:");
+      expect(notice.input.text).not.toContain("newer version");
+      expect(notice.input.text).not.toContain("too_new");
+      expect(notice.input.data?.applied).toBe(205);
+      expect(notice.input.data?.skipped).toBe(26);
+    }
+
+    // `backup_status` progress line for the same applied import also reports applied with counts and no stale blocker.
+    const tool = createBackupStatusTool();
+    const statusOut = parseToolResult((await tool.execute("call-gate-a", { importId: "impGateA1" })) as never);
+    expect(statusOut.imports[0]?.progress).toBe("applied (205 applied, 26 skipped) — parts 3 of 3, 470.9 MB");
+
+    // 2. Restore state `applyResult` works directly too (without relying on audit rows), and cancelled/failed
+    //    imports never echo stale preview `too_new` blockers.
+    createImport("impGateA2", "agent:main", { startedBySessionKey: CHAT_A });
+    updateImportStatus("impGateA2", "applied", { partCount: 2, partsReceived: 2, appliedAt: Date.now() });
+    patchRestoreState("impGateA2", {
+      phase: "done",
+      bytesReceived: 12_000_000,
+      applyResult: { applied: 14, skipped: 0 },
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "4.0.50-dev",
+          sourceInstanceLabel: null,
+          counts: {},
+          restoredBytes: 12_000_000,
+          hasInstanceEntity: true,
+          includesSecrets: false, // secret-scan-ok: a flag, not a credential
+          encrypted: false,
+        },
+        fullRestore: true,
+        fresh: null,
+        blockers: previewBlockers,
+        counts: { new: 14, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        itemProblems: [],
+        itemProblemsCount: 0,
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        replacesBuiltIns: null,
+      },
+    });
+    expect(await notifyBackupJobEnded({ kind: "import", id: "impGateA2", outcome: "completed" })).toBe(true);
+    if (delivered[1]?.input.kind === "system") {
+      expect(delivered[1].input.text).toContain("was applied (14 applied, 0 skipped)");
+      expect(delivered[1].input.text).not.toContain("blocked:");
+    }
+
+    const cancelledLine = formatImportProgressLine({
+      status: "cancelled",
+      phase: "done",
+      partsReceived: 3,
+      partsTotal: 3,
+      bytes: 470_900_000,
+      blockers: previewBlockers,
+      errorCode: null,
+      pullState: null,
+      pullRefusal: null,
+      mergeStillPossible: false,
+    });
+    expect(cancelledLine).toBe("cancelled — parts 3 of 3, 470.9 MB");
+
+    const failedLine = formatImportProgressLine({
+      status: "failed",
+      phase: "done",
+      partsReceived: 3,
+      partsTotal: 3,
+      bytes: 470_900_000,
+      blockers: previewBlockers,
+      errorCode: null,
+      pullState: null,
+      pullRefusal: null,
+      mergeStillPossible: false,
+      error: "disk full",
+    });
+    expect(failedLine).toBe("failed — parts 3 of 3, 470.9 MB; disk full");
   });
 
   it("scrubs move codes and download tokens out of failed notices", async () => {

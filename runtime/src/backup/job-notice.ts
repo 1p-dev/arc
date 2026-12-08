@@ -16,8 +16,14 @@ import type { DeliverSessionInputParams } from "../agents/session-input/types.js
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { listAudit } from "./audit.js";
 import { preparedSetProgressSnapshot } from "./prepared-set.js";
-import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
+import {
+  formatExportProgressLine,
+  formatImportProgressLine,
+  isImportEnded,
+  scrubBackupStatusText,
+} from "./progress.js";
 import {
   claimBackupEndNotice,
   getExport,
@@ -28,7 +34,7 @@ import {
   type ExportRecord,
   type ImportRecord,
 } from "./registry.js";
-import { readRestoreState } from "./restore-state.js";
+import { readRestoreState, type ImportRestoreState } from "./restore-state.js";
 
 export const BACKUP_JOB_SYSTEM_ENTRY_TYPE = "backup-job" satisfies SystemEntryType;
 
@@ -63,13 +69,40 @@ export interface BackupJobNoticeParams {
   outcome: BackupJobOutcome;
   progressLine: string;
   error?: string | null;
+  appliedCount?: number | null;
+  skippedCount?: number | null;
+}
+
+/** Final applied/skipped counts for an applied import, from restore state or its `import.apply` audit row. */
+export function readImportApplyCounts(
+  importId: string,
+  state?: ImportRestoreState,
+): { applied: number; skipped: number } | null {
+  if (
+    state?.applyResult &&
+    typeof state.applyResult.applied === "number" &&
+    typeof state.applyResult.skipped === "number"
+  ) {
+    return state.applyResult;
+  }
+  const rows = listAudit(5, 0, { action: "import.apply", targetId: importId });
+  for (const row of rows) {
+    const applied = row.details?.applied;
+    const skipped = row.details?.skipped;
+    if (typeof applied === "number" && typeof skipped === "number") {
+      return { applied, skipped };
+    }
+  }
+  return null;
 }
 
 function outcomeWords(kind: BackupJobKind, outcome: BackupJobOutcome): { verb: string; uiLabel: string } {
   const noun = kind === "export" ? "Backup" : "Import";
   switch (outcome) {
     case "completed":
-      return { verb: "completed", uiLabel: `${noun} completed` };
+      return kind === "import"
+        ? { verb: "was applied", uiLabel: "Import applied" }
+        : { verb: "completed", uiLabel: `${noun} completed` };
     case "failed":
       return { verb: "failed", uiLabel: `${noun} failed` };
     case "needs_attention":
@@ -84,10 +117,17 @@ export function backupJobNoticeDelivery(params: BackupJobNoticeParams): DeliverS
   const { verb, uiLabel } = outcomeWords(params.kind, params.outcome);
   const label = params.kind === "export" ? "backup" : "import";
   const cleanProgress = scrubBackupStatusText(params.progressLine);
-  const cleanError = params.error ? scrubBackupStatusText(params.error).trim() : null;
+  const cleanError =
+    params.outcome === "completed" ? null : params.error ? scrubBackupStatusText(params.error).trim() : null;
   const severity = params.outcome === "failed" ? "error" : params.outcome === "needs_attention" ? "warn" : "info";
+  const hasCounts =
+    params.kind === "import" &&
+    params.outcome === "completed" &&
+    typeof params.appliedCount === "number" &&
+    typeof params.skippedCount === "number";
+  const countsClause = hasCounts ? ` (${params.appliedCount} applied, ${params.skippedCount} skipped)` : "";
   const text =
-    `The ${label} job ${params.id} you started ${verb}. ` +
+    `The ${label} job ${params.id} you started ${verb}${countsClause}. ` +
     `Progress: ${cleanProgress}.` +
     (cleanError && !cleanProgress.includes(cleanError) ? ` Reason: ${cleanError}.` : "") +
     ` Use backup_status if you need full details, then tell the operator in their language or carry on with the next step.`;
@@ -106,6 +146,7 @@ export function backupJobNoticeDelivery(params: BackupJobNoticeParams): DeliverS
         jobId: params.id,
         outcome: params.outcome,
         progress: cleanProgress,
+        ...(hasCounts ? { applied: params.appliedCount, skipped: params.skippedCount } : {}),
         ...(cleanError ? { error: cleanError } : {}),
         uiMessage: `${uiLabel}: ${params.id}`,
       },
@@ -156,9 +197,9 @@ function exportProgressFromDb(rec: ExportRecord): string {
   });
 }
 
-function importProgressFromDb(rec: ImportRecord): string {
+function importProgressFromDb(rec: ImportRecord, applyCounts: { applied: number; skipped: number } | null): string {
   const state = readRestoreState(rec);
-  const blockers = state.preview?.blockers ?? [];
+  const blockers = isImportEnded(rec.status) ? [] : (state.preview?.blockers ?? []);
   const mergeStillPossible =
     rec.status === "previewed" &&
     blockers.length > 0 &&
@@ -176,7 +217,9 @@ function importProgressFromDb(rec: ImportRecord): string {
     pullState: null,
     pullRefusal: null,
     mergeStillPossible,
-    error: rec.error,
+    error: rec.status === "applied" ? null : rec.error,
+    appliedCount: applyCounts?.applied ?? null,
+    skippedCount: applyCounts?.skipped ?? null,
   });
 }
 
@@ -222,6 +265,7 @@ export async function notifyBackupJobEnded(params: {
   let outcome: BackupJobOutcome | null = params.outcome ?? null;
   let progressLine = params.progressLine ?? "";
   let error = params.error ?? null;
+  let applyCounts: { applied: number; skipped: number } | null = null;
   let hasRow = false;
 
   if (params.kind === "export") {
@@ -254,8 +298,11 @@ export async function notifyBackupJobEnded(params: {
       if (!outcome) {
         return false;
       }
-      progressLine = progressLine || importProgressFromDb(rec);
-      error = error ?? rec.error;
+      if (rec.status === "applied") {
+        applyCounts = readImportApplyCounts(rec.id, readRestoreState(rec));
+      }
+      progressLine = progressLine || importProgressFromDb(rec, applyCounts);
+      error = rec.status === "applied" ? null : (error ?? rec.error);
       if (!claimBackupEndNotice("import", params.id)) {
         return false;
       }
@@ -289,6 +336,8 @@ export async function notifyBackupJobEnded(params: {
         outcome,
         progressLine,
         error,
+        appliedCount: applyCounts?.applied ?? null,
+        skippedCount: applyCounts?.skipped ?? null,
       }),
     );
     log.info(`evt=backup_job_notice_sent kind=${params.kind} id=${params.id} outcome=${outcome}`);

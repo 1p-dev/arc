@@ -48,6 +48,8 @@ export interface ImportRestoreState {
   unlockedAt?: string;
   /** Total staged part bytes recorded as parts arrive, so status reads never stat disk. */
   bytesReceived?: number;
+  /** Final item counts recorded when apply commits (`import-background.ts`). */
+  applyResult?: { applied: number; skipped: number };
 }
 
 function derivedPhase(status: ImportRecord["status"]): ImportPhase {

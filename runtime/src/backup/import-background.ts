@@ -881,14 +881,15 @@ export async function startApply(
       // needs its passphrase no longer.
       forgetImportUnlock(importId);
     }
+    const applyResult = { applied: result.applied, skipped: result.skipped };
     const staged = result.instanceRestore;
     if (!staged) {
-      patchRestoreState(importId, { phase: "done" });
+      patchRestoreState(importId, { phase: "done", applyResult });
       emitImportEvent({ kind: "settled", importId, status: "applied", phase: "done" });
       void notifyBackupJobEnded({ kind: "import", id: importId, outcome: "completed" });
       return;
     }
-    patchRestoreState(importId, { phase: "restarting" });
+    patchRestoreState(importId, { phase: "restarting", applyResult });
     emitImportEvent({ kind: "settled", importId, status: "awaiting_restart", phase: "restarting" });
     const mode = await (options.requestRestart ?? requestRestoreRestart)(importId);
     const held = (hold?.items.length ?? 0) + staged.held.length;

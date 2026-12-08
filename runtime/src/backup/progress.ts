@@ -173,35 +173,50 @@ export interface ImportProgressInput {
   pullRefusal: MoveRefusal | null;
   mergeStillPossible: boolean;
   error?: string | null;
+  appliedCount?: number | null;
+  skippedCount?: number | null;
 }
 
 /** One-line progress for an import: phase, parts n of m, bytes, and the blocker or error in words. */
 export function formatImportProgressLine(input: ImportProgressInput): string {
-  let phaseLabel: string;
+  const parts = `parts ${input.partsReceived} of ${input.partsTotal ?? "?"}`;
+  const bytes = formatDecimalBytes(input.bytes ?? 0);
+  if (input.status === "applied") {
+    const counts =
+      typeof input.appliedCount === "number" && typeof input.skippedCount === "number"
+        ? ` (${input.appliedCount} applied, ${input.skippedCount} skipped)`
+        : "";
+    return `applied${counts} — ${parts}, ${bytes}`;
+  }
   if (input.status === "cancelled") {
-    phaseLabel = "cancelled";
-  } else if (input.status === "failed") {
-    phaseLabel = "failed";
-  } else if (input.status === "needs_attention") {
-    phaseLabel = "needs attention";
-  } else if (input.status === "applied") {
-    phaseLabel = "done";
-  } else if (input.status === "previewed") {
-    phaseLabel = "previewed";
-  } else if (input.status === "awaiting_restart" || input.phase === "restarting") {
-    phaseLabel = "restarting";
-  } else if (input.status === "applying" || input.phase === "applying") {
-    phaseLabel =
+    return `cancelled — ${parts}, ${bytes}`;
+  }
+  if (input.status === "awaiting_restart" || input.phase === "restarting") {
+    return `restarting — ${parts}, ${bytes}`;
+  }
+  if (input.status === "applying" || input.phase === "applying") {
+    const phaseLabel =
       input.entitiesTotal && input.entitiesTotal > 0
         ? `applying (${input.entitiesDone ?? 0}/${input.entitiesTotal} items)`
         : "applying";
+    return `${phaseLabel} — ${parts}, ${bytes}`;
+  }
+  if (input.status === "failed" || input.status === "needs_attention") {
+    const phaseLabel = input.status === "failed" ? "failed" : "needs attention";
+    if (input.pullRefusal) {
+      return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(MOVE_REFUSAL_WORDS[input.pullRefusal])}`;
+    }
+    const detail = input.error ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
+    return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
+  }
+  let phaseLabel: string;
+  if (input.status === "previewed") {
+    phaseLabel = "previewed";
   } else if (input.pullState && input.pullState !== "pulled") {
     phaseLabel = `pulling (${input.pullState})`;
   } else {
     phaseLabel = input.phase;
   }
-  const parts = `parts ${input.partsReceived} of ${input.partsTotal ?? "?"}`;
-  const bytes = formatDecimalBytes(input.bytes ?? 0);
   const blocker = importBlockerWords({
     blockers: input.blockers,
     errorCode: input.errorCode,
@@ -211,11 +226,7 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
   if (blocker) {
     return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(blocker)}`;
   }
-  const showError =
-    input.status === "failed" ||
-    input.status === "needs_attention" ||
-    input.status === "staged" ||
-    input.status === "uploading";
+  const showError = input.status === "staged" || input.status === "uploading";
   const detail = showError && input.error ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
   return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
 }
