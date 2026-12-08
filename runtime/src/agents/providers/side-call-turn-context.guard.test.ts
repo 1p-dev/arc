@@ -332,7 +332,25 @@ const WIDENERS: Record<string, string> = {
   "src/gateway/server-methods/providers.ts":
     "resolveProviderApiKeyFromAuthStore: the operator's discover RPC, a router's key to list its models",
   "src/gateway/protocol-proxy-inference.ts":
-    "OUTSIDE_ANY_TURN: the proxy's model listing (a request runs on its own turn)",
+    "OUTSIDE_ANY_TURN: the proxy's model listing (a request runs on its own turn, proxyRequestTurnUseContext)",
+  "src/gateway/harness-pool/pool.ts":
+    "unheldKeyTurnContext: a harness pool request's key read for its own session or owner switch (#1018)",
+  "src/gateway/protocol-proxy-anthropic.ts":
+    "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
+  "src/gateway/protocol-proxy-anthropic-strict.ts":
+    "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
+  "src/gateway/protocol-proxy-google-models.ts":
+    "proxyRequestTurnUseContext: the Gemini surface's list, by the request key's own seat session or owner switch",
+  "src/gateway/protocol-proxy-openai.ts":
+    "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
+  "src/gateway/server-methods/voice-dictation.ts":
+    "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller); sessionTurnUseContext: an in-process call's calling session, named only by an owner connection",
+  "src/agents/pi-embedded-runner/compact.ts":
+    "runInTurnUseScope inside its lane task: the compaction's turn (its caller's, its held run's, else the caller's scope)",
+  "src/gateway/server-methods/chat-compact.ts":
+    "an inside context for the operator's own Compact now, gated on owner authority (isOperatorCompactClient), else unknown",
+  "src/mcp-server/tools/session-agent-tools.ts":
+    "sessionTurnUseContext: the MCP door's tools, by the credential-bound actor's own session, never the request's",
 };
 
 const WIDENER_NAMES = [
@@ -343,6 +361,11 @@ const WIDENER_NAMES = [
   "outsideAnyTurn",
   "resolveApiKeyForProfile",
   "resolveAccountConnection",
+  // Readers that can answer inside (T-1207, Roll 89): a harness session's turn, a proxy key's, an unheld key's. Each is
+  // fed a session or key the server resolved; handed a request-picked one, it would widen (osc-review's P2).
+  "sessionTurnUseContext",
+  "proxyRequestTurnUseContext",
+  "unheldKeyTurnContext",
 ] as const;
 
 /** Doors an extension may never reach: a key with no switch, or a named account's for no turn. */
@@ -427,6 +450,9 @@ const WIDENER_SEEDS: readonly DoorSeed[] = [
   { file: "src/agents/turn-use-scope.ts", name: "runOutsideAnyTurn" },
   { file: "src/agents/turn-use-scope.ts", name: "OUTSIDE_ANY_TURN" },
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "INSIDE_TURN_USE_CONTEXT" },
+  { file: "src/gateway/harness-pool/key-turn-context.ts", name: "sessionTurnUseContext" },
+  { file: "src/gateway/harness-pool/key-turn-context.ts", name: "proxyRequestTurnUseContext" },
+  { file: "src/gateway/harness-pool/key-turn-context.ts", name: "unheldKeyTurnContext" },
   { file: "src/agents/auth-profiles/oauth.ts", name: "resolveApiKeyForProfile" },
   { file: "src/agents/providers/provider-access.ts", name: "resolveAccountConnection" },
   { file: "src/agents/providers/discovery-cache.ts", name: "resolveStoredProviderApiKey" },
@@ -725,6 +751,25 @@ describe("the widener scan", () => {
     expect(named.callers.has("extensions/foo/src/dispatch.ts")).toBe(false);
     const oneDeep = walkDoorCallers({ files, seeds: SCOPE_SEEDS, stopAtTurn: false, maxDepth: 1 });
     expect(oneDeep.callers.has("extensions/foo/src/dispatch.ts")).toBe(true);
+  });
+
+  // osc-review's P2 plant (b2632b27b3): a session's turn handed to the door as its `useContext`, for a session the
+  // request picked. The reader can answer inside, so the file that calls it is a widener to be named.
+  it("on the real tree: a new file handing the door a session's turn by its reader is an unnamed widener", () => {
+    const plant = "src/gateway/zz-plant-session-turn.ts";
+    const source =
+      'import { openAgentToolDoor } from "./agent-tool-door.js";\nimport { sessionTurnUseContext } from "./harness-pool/key-turn-context.js";\nexport const go = (input: never, requested: string) => openAgentToolDoor({ ...(input as object), turn: { useContext: sessionTurnUseContext(requested) } } as never);\n';
+    expect(widenersIn(plant, source)).toContain("sessionTurnUseContext");
+    expect(plant in WIDENERS).toBe(false);
+    const files = new Map(TREE);
+    files.set(plant, source);
+    const walk = walkDoorCallers({
+      files,
+      seeds: WIDENER_SEEDS,
+      stopAtTurn: false,
+      stopFiles: new Set(Object.keys(WIDENERS)),
+    });
+    expect(walk.callers.has(plant)).toBe(true);
   });
 
   it("catches an extension that passes an inside context by hand, outside any run", () => {

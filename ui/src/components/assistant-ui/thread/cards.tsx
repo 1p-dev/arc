@@ -517,7 +517,8 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
   const enriched = models.filter(isModelFresh);
   const out: ModelChoice[] = [];
   for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
-    if (failedFamilies.has(family.id)) continue;
+    const servingFamilyId = family.router ? resolveProviderFamily(family.router.provider).id : family.id;
+    if (failedFamilies.has(family.id) || failedFamilies.has(servingFamilyId)) continue;
     const top = [...famModels].sort(
       family.id === "ollama" ? compareOllamaModels : compareModelsByRelease,
     )[0];

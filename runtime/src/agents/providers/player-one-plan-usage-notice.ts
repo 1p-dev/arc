@@ -14,8 +14,9 @@
 import {
   PLAYER_ONE_AI_DISPLAY_NAME,
   PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
   playerOnePlanIdOfProfile,
+  playerOnePlanProviderOfProfile,
 } from "../../canon/player-one-plans.js";
 import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-usage.types.js";
@@ -89,7 +90,7 @@ const defaultDeps: PlayerOnePlanUsageNoticeDeps = {
   now: Date.now,
   snapshots: (now) => peekProviderUsageSnapshots(now),
   plan: (planId) => {
-    const marker = readPlayerOnePlanMarker(getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+    const marker = readPlayerOnePlanMarker(getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
     if (!marker) {
       return undefined;
     }
@@ -119,9 +120,10 @@ export async function maybeNotifyPlayerOnePlanUsage(
       return undefined;
     }
     const now = d.now();
+    const provider = playerOnePlanProviderOfProfile(params.profileId);
     const snapshot = d
       .snapshots(now)
-      .find((entry) => entry.provider === PLAYER_ONE_PLAN_PROVIDER_ID && entry.profileId === params.profileId);
+      .find((entry) => entry.provider === provider && entry.profileId === params.profileId);
     const notice = decidePlayerOnePlanUsageNotice({
       snapshot,
       warnAtPercent: plan.warnAtPercent ?? PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT,
@@ -138,7 +140,7 @@ export async function maybeNotifyPlayerOnePlanUsage(
       severity: "warn",
       text: playerOnePlanUsageNoticeText(notice),
       data: {
-        provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+        provider,
         planId,
         usedPercent: notice.usedPercent,
         window: notice.window.label,

@@ -289,7 +289,7 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
     expect(run).not.toHaveBeenCalled();
     const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
     expect(presentation).toMatchObject({
-      title: "Your Player One AI allowance is used up",
+      title: "Your Player One plan allowance is used up",
       message: "Connect your own AI to carry on now, or upgrade your plan.",
       action: { label: "Connect your own AI", path: "/admin/accounts" },
       links: [{ label: "Upgrade your plan", href: "https://1p.dev/upgrade" }],
@@ -301,7 +301,7 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
     expect(run).not.toHaveBeenCalled();
     const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
     expect(presentation).toMatchObject({
-      title: "Your Player One AI allowance is used up",
+      title: "Your Player One plan allowance is used up",
       message: "Connect your own AI to carry on now, or buy a plan.",
       action: { label: "Connect your own AI", path: "/admin/accounts" },
       links: [{ label: "Buy a plan", href: "/admin/accounts" }],

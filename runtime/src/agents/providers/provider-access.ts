@@ -366,7 +366,7 @@ function accountFromStore(
       return {
         usable: false,
         reason: "accounts-only-when-picked",
-        message: onlyWhenPickedMessage(store, onlyWhenPicked),
+        message: onlyWhenPickedMessage(store, onlyWhenPicked, params.turn),
       };
     }
     // Chosen on purpose: an account kept out of the kind serves it when no other can.
@@ -522,14 +522,19 @@ function accessStatusForTurn(
   });
   if (!account.usable) {
     if (account.reason === "accounts-off-for-turn") {
-      log.debug(`evt=provider_access_refused_for_turn provider=${provider} refusal=${account.refusal}`);
+      // The account is named here, in the log, for the operator: the message is worded for whoever reads it.
+      log.debug(
+        `evt=provider_access_refused_for_turn provider=${provider} profile=${account.profileId} refusal=${account.refusal}`,
+      );
       return {
         ok: false,
         provider,
         reason: providerAccessReasonOfRefusal(account.refusal),
         profileId: account.profileId,
         refusal: account.refusal,
-        message: accountUseRefusalMessage(store, account.profileId, account.refusal),
+        // Worded for the turn this call answers (its explicit context joined with the run's scope): an outsider is
+        // told the reason only, never the account, its key or where to turn it on.
+        message: accountUseRefusalMessage(store, account.profileId, account.refusal, turn),
       };
     }
     if (account.reason === "accounts-only-when-picked") {

@@ -6,6 +6,7 @@ import type { ModelProviderConfig } from "../config/types.models.js";
 import { isSecretRef, type SecretInput } from "../config/types.secrets.js";
 import { withTimeout } from "../infra/timeout.js";
 import { setCustomEndpointApiKey } from "../plugins/provider-auth-storage.js";
+import { isManagedAccountsProvider, managedAccountsRefusalMessage } from "../plugins/providers.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { normalizeSecretInput, normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -209,6 +210,11 @@ function resolveUniqueEndpointId(params: {
   providers: Record<string, ModelProviderConfig | undefined>;
 }) {
   const normalized = normalizeEndpointId(params.requestedId) || "custom";
+  // An endpoint id that names a provider whose accounts only its own service makes (Player One Trial) is refused, on
+  // the interactive and non-interactive paths alike, `wizard.start` included (review P2 of #1032).
+  if (isManagedAccountsProvider({ provider: normalized })) {
+    throw new CustomApiError("invalid_provider_id", managedAccountsRefusalMessage(normalized));
+  }
   const existing = params.providers[normalized];
   if (
     !existing?.baseUrl ||

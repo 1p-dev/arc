@@ -59,6 +59,7 @@ import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
 import type {
+  HostAppEnsureSpec,
   HostAppLaunchOptions,
   HostAppMountSummary,
   HostAppReconcileOptions,
@@ -117,6 +118,11 @@ interface SiteMount {
   ownerSessionKey?: string;
   /** agentId of the owning agent (logged for audit). */
   ownerAgentId?: string;
+  /**
+   * The operator extension (plugin id) that made this app through `ensureHostApp` (T-992c9b4b8aec). Such a row has no
+   * workspace, so the `hosting` tool's workspace check refuses every agent action on it; only its extension removes it.
+   */
+  operatorOwner?: string;
 
   // ── Permanent-hosting extension ──────────────────────────────────────────
   // A mount with no `kind` was written by pre-feature code -> treat as
@@ -1327,6 +1333,166 @@ export async function launchHostApp(
   return launched;
 }
 
+const OPERATOR_HOST_APP_ID_RE = /^[a-z][a-z0-9-]{1,62}$/;
+
+function invalidEnsureSpec(spec: HostAppEnsureSpec, stateDir: string): string | undefined {
+  if (!spec || typeof spec !== "object") {
+    return "spec is required";
+  }
+  if (typeof spec.id !== "string" || !OPERATOR_HOST_APP_ID_RE.test(spec.id)) {
+    return "id must match /^[a-z][a-z0-9-]{1,62}$/";
+  }
+  if (
+    !Array.isArray(spec.argv) ||
+    spec.argv.length === 0 ||
+    spec.argv.some((part) => typeof part !== "string" || part.length === 0)
+  ) {
+    return "argv must be a non-empty array of non-empty strings";
+  }
+  if (!path.isAbsolute(spec.argv[0])) {
+    return "argv[0] must be an absolute path";
+  }
+  if (typeof spec.cwd !== "string" || !path.isAbsolute(spec.cwd) || !isPathInside(stateDir, path.resolve(spec.cwd))) {
+    return "cwd must be an absolute path inside the gateway's state directory";
+  }
+  if (spec.port !== undefined && (!Number.isInteger(spec.port) || spec.port <= 0 || spec.port > 65535)) {
+    return "port must be an integer from 1 to 65535, or left out for a background service";
+  }
+  if (spec.env !== undefined) {
+    if (!spec.env || typeof spec.env !== "object" || Array.isArray(spec.env)) {
+      return "env must be an object of strings";
+    }
+    if (Object.values(spec.env).some((value) => typeof value !== "string")) {
+      return "env must be an object of strings";
+    }
+  }
+  if (spec.name !== undefined && typeof spec.name !== "string") {
+    return "name must be a string";
+  }
+  if (spec.autostart !== undefined && typeof spec.autostart !== "boolean") {
+    return "autostart must be a boolean";
+  }
+  return undefined;
+}
+
+function sameAppSpec(a: AppSpec, b: AppSpec): boolean {
+  return (
+    JSON.stringify([a.argv, a.cwd ?? null, a.port ?? null, a.env ?? null, a.autostart]) ===
+    JSON.stringify([b.argv, b.cwd ?? null, b.port ?? null, b.env ?? null, b.autostart])
+  );
+}
+
+/**
+ * Why host-site declined an operator extension's registry change. Internal: the gateway's bridge
+ * (`gateway/host-apps-operator.ts`) turns it into the seam's `{ ok: false, code, message }`. These never reach an
+ * agent tool's result, so the envelope is built there, outside this agent-tool module and its refusal census.
+ */
+export type OperatorHostAppDeclined<Code extends string> = { declined: Code; message: string };
+
+/**
+ * Register (or update in place) a permanent app an operator extension owns (T-992c9b4b8aec). Registers only: the boot
+ * autostart, or `launchHostApp`, starts it. The caller's operator check is the bridge's (`host-apps-operator.ts`).
+ */
+export async function ensureOperatorHostApp(
+  ownerPluginId: string,
+  spec: HostAppEnsureSpec,
+): Promise<
+  | { id: string; created: boolean; changed: boolean }
+  | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "id_taken">
+> {
+  const stateDir = g().__hostSiteStateDir;
+  if (!stateDir) {
+    return { declined: "unavailable", message: "host-site is not initialised yet" };
+  }
+  const invalid = invalidEnsureSpec(spec, stateDir);
+  if (invalid) {
+    return { declined: "invalid_params", message: invalid };
+  }
+  const name = spec.name?.trim() || undefined;
+  const wanted: AppSpec = {
+    argv: [...spec.argv],
+    cwd: path.resolve(spec.cwd),
+    ...(spec.port !== undefined ? { port: spec.port } : {}),
+    ...(spec.env && Object.keys(spec.env).length > 0 ? { env: { ...spec.env } } : {}),
+    autostart: spec.autostart ?? true,
+    respawn: { ...DEFAULT_RESPAWN_POLICY },
+  };
+  const map = await loadMounts();
+  const existing = map.get(spec.id);
+  if (existing) {
+    if (existing.operatorOwner !== ownerPluginId || existing.kind !== "app" || !existing.app) {
+      return {
+        declined: "id_taken",
+        message: `A hosted app or site with id ${spec.id} exists that this extension did not make.`,
+      };
+    }
+    if (sameAppSpec(existing.app, wanted) && existing.name === name) {
+      return { id: spec.id, created: false, changed: false };
+    }
+    // Keep what the runtime manages on the row (url binding, respawn counters); replace only the declared spec.
+    existing.app = {
+      ...wanted,
+      respawn: existing.app.respawn ?? wanted.respawn,
+      ...(existing.app.urlBinding ? { urlBinding: existing.app.urlBinding } : {}),
+    };
+    existing.name = name;
+    await persistMounts(map);
+    return { id: spec.id, created: false, changed: true };
+  }
+  map.set(spec.id, {
+    id: spec.id,
+    workspaceId: "",
+    dirPath: "",
+    ...(name ? { name } : {}),
+    createdAt: Date.now(),
+    kind: "app",
+    permanent: true,
+    operatorOwner: ownerPluginId,
+    // No appState: `stopped` would keep the boot autostart from launching it (`shouldAutostart`).
+    app: wanted,
+  });
+  await persistMounts(map);
+  return { id: spec.id, created: true, changed: false };
+}
+
+/** Stop, then remove, an app this operator extension made (T-992c9b4b8aec). No such row: `removed: false`. */
+export async function removeOperatorHostApp(
+  ownerPluginId: string,
+  id: string,
+): Promise<
+  { removed: boolean } | OperatorHostAppDeclined<"unavailable" | "invalid_params" | "not_owner" | "stop_failed">
+> {
+  if (!g().__hostSiteStateDir) {
+    return { declined: "unavailable", message: "host-site is not initialised yet" };
+  }
+  if (typeof id !== "string" || !OPERATOR_HOST_APP_ID_RE.test(id)) {
+    return { declined: "invalid_params", message: "id must match /^[a-z][a-z0-9-]{1,62}$/" };
+  }
+  const map = await loadMounts();
+  const existing = map.get(id);
+  if (!existing) {
+    return { removed: false };
+  }
+  if (existing.operatorOwner !== ownerPluginId) {
+    return { declined: "not_owner", message: `The hosted app ${id} was not made by this extension.` };
+  }
+  if (existing.kind === "app") {
+    const stopped = await stopApp(id, supervisorDeps());
+    if (stopped && "error" in stopped && stopped.error) {
+      return {
+        declined: "stop_failed",
+        message: `Could not stop ${id} (${stopped.error}); its row is kept so the live process is not orphaned.`,
+      };
+    }
+  }
+  const fresh = await loadMounts();
+  const had = fresh.delete(id);
+  if (had) {
+    await persistMounts(fresh);
+  }
+  return { removed: had };
+}
+
 /** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
 export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
   return appRuntime(id);
@@ -1538,6 +1704,19 @@ function fail(code: string, message: string) {
 }
 
 /**
+ * A row an operator extension owns (`ensureOperatorHostApp`, T-992c9b4b8aec) is that extension's alone: the `hosting`
+ * tool lists none and refuses every action on one, whatever the caller's workspace access (review P3-1, #1052).
+ */
+function operatorOwnedRefusal(mount: SiteMount | undefined) {
+  return mount?.operatorOwner
+    ? fail(
+        "operator_owned",
+        `This app is managed by the operator extension ${mount.operatorOwner}; it can't be read or changed from here.`,
+      )
+    : undefined;
+}
+
+/**
  * A hosted address has no gate but the unguessable id inside it: whoever holds
  * the link can fetch the page. Every result that hands an address back carries
  * this once, so the agent tells the operator what the link is before they pass
@@ -1708,6 +1887,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const items: unknown[] = [];
             let dirty = false;
             for (const [id, mount] of map) {
+              if (mount.operatorOwner) {
+                continue;
+              }
               // Permanent entries are exempt from TTL pruning.
               if (mount.expiresAt && mount.expiresAt < now && !mount.permanent) {
                 map.delete(id);
@@ -1905,6 +2087,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m) {
               return fail("not_found", `No mount with id: ${id}`);
             }
@@ -1938,6 +2124,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m) {
               return fail("not_found", `No mount with id: ${id}`);
             }
@@ -1960,6 +2150,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m || m.kind !== "app") {
               return fail("not_app", `Mount ${id} is not a managed app`);
             }
@@ -1983,6 +2177,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const m = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(m);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (!m) {
               return fail("not_found", `No mount with id: ${id}`);
             }
@@ -2007,6 +2205,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             const map = await loadMounts();
             const existing = map.get(id);
+            const operatorOwned = operatorOwnedRefusal(existing);
+            if (operatorOwned) {
+              return operatorOwned;
+            }
             if (existing) {
               try {
                 await requireWorkspaceBasePathAccess(

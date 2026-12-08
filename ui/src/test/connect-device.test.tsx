@@ -65,6 +65,7 @@ import {
   platformLabel,
   parseSelfReturnRedirect,
   showsCodeToPerson,
+  sidekickSignInLink,
 } from "@/lib/device-connect";
 
 const STATE = "state-nonce-value-from-sidekick";
@@ -206,6 +207,52 @@ describe("the redirect guard", () => {
       expect(refused.reason, JSON.stringify(overrides)).toBeTruthy();
     }
     expect(buildDeviceRedirect(APP, { code: "c", state: "s" })).toBe("dev.1p.sidekick:/connect?code=c&state=s");
+  });
+
+  it("accepts the app's verified https link as its address too, whole, and from a phone alone", () => {
+    const LINK = "https://1p.dev/sidekick-app/connect";
+    const parse = (overrides: Record<string, string>) =>
+      parseDeviceConnectQuery(new URLSearchParams(connectQuery(overrides).split("?")[1]));
+    expect(parse({ platform: "ios", redirect_uri: LINK }).request?.redirectUri).toBe(LINK);
+    expect(parse({ platform: "android", redirect_uri: LINK }).request?.redirectUri).toBe(LINK);
+    // The scheme stays, for the apps already installed.
+    expect(parse({ platform: "android", redirect_uri: "dev.1p.sidekick:/connect" }).request).toBeTruthy();
+    for (const overrides of [
+      { platform: "macos", redirect_uri: LINK },
+      { platform: "browser", redirect_uri: LINK },
+      { platform: "ios", redirect_uri: `${LINK}/` },
+      { platform: "ios", redirect_uri: `${LINK}?code=stolen` },
+      { platform: "ios", redirect_uri: `${LINK}#x` },
+      { platform: "ios", redirect_uri: "https://1p.dev/sidekick-app/sign-in" },
+      { platform: "ios", redirect_uri: "https://1P.dev/sidekick-app/connect" },
+      { platform: "ios", redirect_uri: "http://1p.dev/sidekick-app/connect" },
+      { platform: "ios", redirect_uri: "https://1p.dev:443/sidekick-app/connect" },
+      { platform: "android", redirect_uri: "https://1p.dev.evil.example/sidekick-app/connect" },
+      { platform: "android", redirect_uri: "https://evil.example/sidekick-app/connect" },
+      { platform: "android", redirect_uri: "https://www.1p.dev/sidekick-app/connect" },
+    ]) {
+      const refused = parse(overrides);
+      expect(refused.request, JSON.stringify(overrides)).toBeUndefined();
+      expect(refused.reason, JSON.stringify(overrides)).toBeTruthy();
+    }
+    expect(parseDeviceRedirect(LINK)?.toString()).toBe(LINK);
+    // In the fragment: when no app takes the link, a browser fetches it, and no server sees the code.
+    expect(buildDeviceRedirect(LINK, { code: "c", state: "s" })).toBe(`${LINK}#code=c&state=s`);
+  });
+
+  it("makes the QR sign-in link a verified https link with its secrets after the #", () => {
+    const link = sidekickSignInLink("https://instance.example.test", "the-code", "the-verifier");
+    expect(link).toBe(
+      "https://1p.dev/sidekick-app/sign-in#url=https%3A%2F%2Finstance.example.test&code=the-code&verifier=the-verifier",
+    );
+    const url = new URL(link);
+    // Nothing a server would receive: no query, and the path names no secret.
+    expect(url.search).toBe("");
+    expect(url.origin + url.pathname).toBe("https://1p.dev/sidekick-app/sign-in");
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    expect(fragment.get("url")).toBe("https://instance.example.test");
+    expect(fragment.get("code")).toBe("the-code");
+    expect(fragment.get("verifier")).toBe("the-verifier");
   });
 
   it("refuses a request that is missing or malformed", () => {

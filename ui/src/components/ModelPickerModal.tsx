@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { Link, useInRouterContext } from "react-router-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, ChevronRight } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveModelFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
@@ -342,11 +342,15 @@ export function ModelPickerModal({
   // columns line up and the two pickers label providers identically. A chip is
   // keyed on its group's id, never its label: a router's "Antigravity" group
   // and Arc's own direct Antigravity provider are different accounts.
+  const routerLabelOf = useMemo(
+    () => (provider: string) => providerRow(providerMetaMap, provider)?.customName,
+    [providerMetaMap],
+  );
   const inRouter = useInRouterContext();
   const visibleModels = useMemo(() => models.filter((m) => isModelFresh(m) && !isModelNotUsedInArc(m)), [models]);
   const allProviders = useMemo(() => {
-    return groupModelsByFamily(visibleModels, ranking).map((g) => g.family);
-  }, [visibleModels, ranking]);
+    return groupModelsByFamily(visibleModels, ranking, { routerLabelOf }).map((g) => g.family);
+  }, [visibleModels, ranking, routerLabelOf]);
   const activeFilter = providerFilter && allProviders.some((f) => f.id === providerFilter) ? providerFilter : null;
 
   // Filtered models (provider filter + search only). No client-side curation --
@@ -354,18 +358,21 @@ export function ModelPickerModal({
   const filtered = useMemo(() => {
     let list = visibleModels;
     if (activeFilter) {
-      list = list.filter((m) => resolveProviderFamily(m.provider).id === activeFilter);
+      list = list.filter((m) => resolveModelFamily(m, { routerLabelOf }).id === activeFilter);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
-      list = list.filter(
-        (m) =>
+      list = list.filter((m) => {
+        const fam = resolveModelFamily(m, { routerLabelOf });
+        return (
           displayModelName(m).toLowerCase().includes(q) ||
           m.name.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q) ||
           m.provider.toLowerCase().includes(q) ||
-          resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
-      );
+          fam.label.toLowerCase().includes(q) ||
+          Boolean(fam.router?.label.toLowerCase().includes(q))
+        );
+      });
     }
     if (excludeNonChat) {
       // Chat/agent picker -- drop image/translate specialists
@@ -377,7 +384,7 @@ export function ModelPickerModal({
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
-  }, [visibleModels, search, activeFilter, capabilityFilters, providerMetaMap, excludeNonChat]);
+  }, [visibleModels, search, activeFilter, capabilityFilters, providerMetaMap, excludeNonChat, routerLabelOf]);
   const allOffInArc =
     !search.trim() &&
     !activeFilter &&
@@ -409,8 +416,9 @@ export function ModelPickerModal({
   // current-session size is known, sink "too small" models below the fitting
   // ones so the user sees viable options first.
   const grouped = useMemo(() => {
-    // A row two of a router's services serve is in both groups; a chip filters to its own group alone.
-    const groups = groupModelsByFamily(filtered, ranking).filter(({ family }) => !activeFilter || family.id === activeFilter);
+    const groups = groupModelsByFamily(filtered, ranking, { routerLabelOf }).filter(
+      ({ family }) => !activeFilter || family.id === activeFilter,
+    );
     return groups.map(({ family, models: famModels }) => {
       // Ollama sorts by largest context window first; every other family by
       // release date, newest first.
@@ -431,7 +439,7 @@ export function ModelPickerModal({
       }
       return { family, models: [...fits, ...tooSmall] };
     });
-  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, activeFilter]);
+  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, activeFilter, routerLabelOf]);
 
   /*
    * Vibrant Figma mirror for the model picker:
@@ -515,6 +523,7 @@ export function ModelPickerModal({
               key={family.id}
               type="button"
               data-provider-filter={family.id}
+              title={family.router ? `${family.label} via ${family.router.label}` : undefined}
               onClick={() => setProviderFilter(activeFilter === family.id ? null : family.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
                 activeFilter === family.id
@@ -523,6 +532,7 @@ export function ModelPickerModal({
               }`}
             >
               {family.label}
+              {family.router && <span className="font-medium opacity-70"> · {family.router.label}</span>}
             </button>
           ))}
         </div>
@@ -894,10 +904,10 @@ export function ModelPickerModal({
                         column rendered the same generic icon — Grok, Claude,
                         Gemini all looked identical regardless of selection. */}
                     <ProviderLogo
-                      providerId={firstProvider}
+                      providerId={family.logoId ?? firstProvider}
                       name={family.label}
                       className="h-10 w-10 rounded-full"
-                      fallbackClassName={`rounded-full ${providerColor(firstProvider)}`}
+                      fallbackClassName={`rounded-full ${providerColor(family.logoId ?? firstProvider)}`}
                       fallback={
                         meta?.source === "env" ? (
                           <Globe className="w-5 h-5" strokeWidth={2.25} />
@@ -912,6 +922,7 @@ export function ModelPickerModal({
                       <div className="flex items-center gap-1.5 min-w-0">
                         <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                           {family.label}
+                          {family.router && <span className="sr-only">{` via ${family.router.label}`}</span>}
                         </h3>
                         <AccountKindLabel kind={familyAccountKind} />
                         {/* Every account of this provider is switched off by
@@ -932,6 +943,11 @@ export function ModelPickerModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
+                        {family.router && (
+                          <span aria-hidden className="text-[11px] text-muted-foreground font-semibold" data-router-via>
+                            via {family.router.label}
+                          </span>
+                        )}
                         {meta && (
                           <span className="text-[11px] text-muted-foreground font-semibold">
                             {credTypeBadge(meta)}

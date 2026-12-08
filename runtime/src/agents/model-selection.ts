@@ -4,7 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import { isPlayerOneAiModel, PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import { isPlayerOneAiModel, playerOneLegacyTrialModelRef } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
@@ -119,7 +119,12 @@ function normalizeProviderModelId(provider: string, model: string): string {
 export function normalizeModelRef(provider: string, model: string): ModelRef {
   const normalizedProvider = normalizeProviderId(provider);
   const normalizedModel = normalizeProviderModelId(normalizedProvider, model.trim());
-  return { provider: normalizedProvider, model: normalizedModel };
+  return (
+    playerOneLegacyTrialModelRef(normalizedProvider, normalizedModel) ?? {
+      provider: normalizedProvider,
+      model: normalizedModel,
+    }
+  );
 }
 
 /** What a bare model id (one with no `provider/`) names, read from the catalogue and the instance. */
@@ -1070,13 +1075,6 @@ export function resolveRunPrimaryRefusal(params: {
   // one it did not load (no allowlist), and this pin must never be dispatched to a provider that has no such model.
   if (isPlayerOneAiModel(params.provider, params.model) && !isCuratedModel(params.provider, params.model)) {
     return "plan_model_gone";
-  }
-  if (
-    normalizeProviderId(params.provider) === PLAYER_ONE_PLAN_PROVIDER_ID &&
-    !isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, params.model) &&
-    isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, PLAYER_ONE_AI_MODEL_ID)
-  ) {
-    return "plan_hides_model";
   }
   if (isCliProvider(params.provider, params.cfg)) {
     return null;

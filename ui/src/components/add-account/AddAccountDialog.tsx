@@ -10,7 +10,7 @@ import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { PlayerOnePlansCard } from "./PlayerOnePlansCard";
-import { PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
+import { isPlayerOneTrialProvider, PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
 import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
@@ -75,6 +75,11 @@ export interface AddAccountDialogProps {
   firstKinds?: readonly RoutingKind[];
   /** Names an account the runtime says covers a kind ("Claude"), in the last step. */
   nameOf?: (profileId: string) => string | undefined;
+  /**
+   * A connect for a new account started (a card picked, or the dialog opened on one): the Accounts page sets the pool
+   * open there as the pool the new account joins (D-1207). Not called for a sign in again.
+   */
+  onConnectStart?: (providerId: string) => void;
 }
 
 /** The frame's close: the band's 32px round button, with the floating row's touch reach on a touch screen. */
@@ -120,7 +125,16 @@ function isMemoryOpening(opensOn: AddAccountOpening): boolean {
   return opensOn.step === "memory-used-for" || (opensOn.step === "choose" && opensOn.group === "memory");
 }
 
-export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded, firstKinds, nameOf }: AddAccountDialogProps) {
+export function AddAccountDialog({
+  open,
+  opensOn,
+  onClose,
+  onConnected,
+  onAdded,
+  firstKinds,
+  nameOf,
+  onConnectStart,
+}: AddAccountDialogProps) {
   const wide = useSurface().desktop;
   const memoryOnly = isMemoryOpening(opensOn);
   // A sign-in's finishing call is in flight: the dialog refuses to close, or its answer would reach nobody.
@@ -194,6 +208,7 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
         <AddAccountSteps
           wide={wide}
           opensOn={opensOn}
+          onConnectStart={onConnectStart}
           firstKinds={firstKinds}
           nameOf={nameOf}
           searchRef={searchRef}
@@ -248,6 +263,7 @@ function firstStep(opensOn: AddAccountOpening): Step {
 function AddAccountSteps({
   wide,
   opensOn,
+  onConnectStart,
   firstKinds,
   nameOf,
   searchRef,
@@ -258,6 +274,7 @@ function AddAccountSteps({
 }: {
   wide: boolean;
   opensOn: AddAccountOpening;
+  onConnectStart?: (providerId: string) => void;
   firstKinds?: readonly RoutingKind[];
   nameOf?: (profileId: string) => string | undefined;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -270,6 +287,13 @@ function AddAccountSteps({
   const gateway = useGateway();
   const memoryOnly = isMemoryOpening(opensOn);
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
+  const connectStartRef = useRef(onConnectStart);
+  connectStartRef.current = onConnectStart;
+  // Mounted only while open (see above), so a connect step here is a live one.
+  const connectingTo = step.step === "connect" && !step.profileId ? step.providerId : undefined;
+  useEffect(() => {
+    if (connectingTo) connectStartRef.current?.(connectingTo);
+  }, [connectingTo]);
   const [group, setGroup] = useState<ProviderGroupView>(opensOn.step === "choose" ? (opensOn.group ?? ALL_PROVIDERS) : ALL_PROVIDERS);
   const [query, setQuery] = useState("");
   const { rows, loaded: aiLoaded } = useConnectableProviders(!memoryOnly);
@@ -450,6 +474,10 @@ function AddAccountSteps({
               );
             }}
           />
+        ) : isPlayerOneTrialProvider(step.providerId) ? (
+          // Player One Trial is managed centrally and comes only with a plan (T-1207): reconnecting it opens the
+          // plans card with no key form.
+          <PlayerOnePlansCard onDone={onDone} />
         ) : step.providerId === PLAYER_ONE_PROVIDER_ID && !reconnecting && !step.keyForm ? (
           // A new Player One Provider account comes with a plan: its card checks for one first (A-1201-11). A
           // reconnect of a key account opens the key form, as before.
@@ -498,7 +526,7 @@ function ConnectHeader({
   reconnecting: boolean;
   address?: AddressChange;
 }) {
-  const name = choice?.name ?? providerId;
+  const name = choice?.name ?? providerDisplayName(providerId);
   const facts: ReactNode[] = [];
   if (choice) facts.push(<span key="method" className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{connectLabelOf(choice)}</span>);
   if (choice?.phrase) facts.push(<BillingChip key="bills" phrase={choice.phrase} />);
@@ -517,7 +545,9 @@ function ConnectHeader({
           {address
             ? `${address.current ? "Change" : "Set"} ${name}'s address`
             : reconnecting
-              ? `Sign in to ${name} again`
+              ? isPlayerOneTrialProvider(providerId)
+                ? "Check your Player One plan"
+                : `Sign in to ${name} again`
               : `Connect ${name}`}
         </DialogTitle>
         <DialogDescription asChild>

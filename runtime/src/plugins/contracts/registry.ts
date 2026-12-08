@@ -32,6 +32,7 @@ import opencodePlugin from "../../../extensions/opencode/index.js";
 import openrouterPlugin from "../../../extensions/openrouter/index.js";
 import perplexityPlugin from "../../../extensions/perplexity/index.js";
 import playerOneProviderPlugin from "../../../extensions/player-one-provider/index.js";
+import playerOneTrialPlugin from "../../../extensions/player-one-trial/index.js";
 import qianfanPlugin from "../../../extensions/qianfan/index.js";
 import sglangPlugin from "../../../extensions/sglang/index.js";
 import syntheticPlugin from "../../../extensions/synthetic/index.js";
@@ -407,6 +408,7 @@ const bundledProviderPlugins = dedupePlugins([
   openrouterPlugin,
   perplexityPlugin,
   playerOneProviderPlugin,
+  playerOneTrialPlugin,
   qianfanPlugin,
   sglangPlugin,
   syntheticPlugin,

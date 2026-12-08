@@ -255,13 +255,13 @@ describe("a web tool in an outsider's turn (T-1207)", () => {
     expect(resolved).toMatchObject({ ok: true, connection: { apiKey: CONNECTION_KEY } });
   });
 
-  it("is refused, naming the account and its switch, when no account that is on can serve", async () => {
+  it("is refused with the reason only, naming no account, when no account that is on can serve", async () => {
     const resolved = await runInTurnUseScope(OUTSIDE, () => resolve(onlyWork));
     expect(resolved.ok).toBe(false);
     expect(resolved.ok ? undefined : resolved.result).toMatchObject({ error: "provider_not_for_others" });
-    expect(String(resolved.ok ? "" : resolved.result.message)).toMatch(
-      /^web_search \(brave\) cannot run: .*Studio key.* is not used for other people's work/,
-    );
+    const message = String(resolved.ok ? "" : resolved.result.message);
+    expect(message).toContain("This isn't used for other people's chats.");
+    expect(message).not.toMatch(/Studio key|turn it on|Turn it on|account window/);
   });
 
   it("runs the operator's own turn on that account", async () => {

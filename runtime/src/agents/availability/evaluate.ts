@@ -257,25 +257,9 @@ function orderCandidateProfiles(params: {
     return ordered;
   }
 
-  if (params.pool.isDefault) {
-    // Built-in Default Pool automatically includes every connected account; append any
-    // newly connected profiles not yet persisted in `accountOrder` in seeded order.
-    const fallbackOrder = buildDefaultPoolAccountOrder({
-      providerOrder: safeReadLegacyProviderOrder(params.deps),
-      accountOrderByProvider: params.store?.order,
-      allProfileIds: remaining,
-      resolveProvider: (id) => params.store?.profiles?.[id]?.provider,
-    });
-    for (const id of fallbackOrder) {
-      if (!seen.has(id)) {
-        seen.add(id);
-        ordered.push({ profileId: id, inPool: true });
-      }
-    }
-  } else {
-    for (const id of remaining) {
-      ordered.push({ profileId: id, inPool: false });
-    }
+  // Every pool, Default included, holds only the accounts in its own list (D-1207); the rest are outside it.
+  for (const id of remaining) {
+    ordered.push({ profileId: id, inPool: false });
   }
   return ordered;
 }
@@ -502,7 +486,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
       ? [
           {
             profileId: query.profileId,
-            inPool: pool.isDefault || pool.accountOrder.includes(query.profileId),
+            inPool: pool.accountOrder.includes(query.profileId),
           },
         ]
       : []

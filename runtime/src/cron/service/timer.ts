@@ -8,6 +8,7 @@ import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
 import { isWallClockSchedule } from "../schedule.js";
@@ -168,7 +169,12 @@ async function runJobCoreWithTimeout(state: CronServiceState, job: CronJob): Pro
     }
     if (ceiling?.aborted && err === ceiling.reason) {
       runAbortController.abort(timeoutErrorMessage());
-      return { status: "error", error: timeoutErrorMessage(), errorKind: "timeout", timeoutMs: jobTimeoutMs };
+      return {
+        status: "error",
+        error: timeoutErrorMessage(),
+        errorKind: "timeout",
+        timeoutMs: jobTimeoutMs,
+      };
     }
     throw err;
   } finally {
@@ -1507,17 +1513,23 @@ export async function executeJobCore(
     const deferredReason = job.state.governorDeferredReason;
     if (typeof scheduledAtMs === "number" && firedAtMs - scheduledAtMs >= TIMER_CALLBACK_LATE_AFTER_MS) {
       state.deps.log.info(
-        { jobId: job.id, scheduledAtMs, lateMs: firedAtMs - scheduledAtMs, deferredReason: deferredReason ?? null },
+        {
+          jobId: job.id,
+          scheduledAtMs,
+          lateMs: firedAtMs - scheduledAtMs,
+          deferredReason: deferredReason ?? null,
+        },
         "cron: timer callback fired late",
       );
     }
+    const effectiveTimerOrigin = effectiveCronJobOrigin(job, state.deps.loadConfig?.());
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
       systemMessage: job.payload.systemMessage,
       uiMessage: job.payload.uiMessage,
       ...(job.payload.route ? { route: job.payload.route } : {}),
-      ...(job.payload.origin ? { origin: job.payload.origin } : {}),
+      ...(effectiveTimerOrigin ? { origin: effectiveTimerOrigin } : {}),
       data: {
         source: "timer",
         timerId: job.id,
@@ -1565,12 +1577,14 @@ export async function executeJobCore(
     // routing can deliver follow-through in the originating channel/thread.
     // Downstream runtime wiring canonicalizes/guards this key per agent.
     const targetMainSessionKey = job.sessionKey;
+    const effectiveSystemEventOrigin =
+      job.payload.kind === "systemEvent" ? effectiveCronJobOrigin(job, state.deps.loadConfig?.()) : undefined;
     state.deps.enqueueSystemEvent(text, {
       agentId: job.agentId,
       sessionKey: targetMainSessionKey,
       contextKey: `cron:${job.id}`,
       // The heartbeat this wakes carries the origin of the turn that set the job, and the jobs it descends from.
-      ...(job.payload.kind === "systemEvent" && job.payload.origin ? { origin: job.payload.origin } : {}),
+      ...(effectiveSystemEventOrigin ? { origin: effectiveSystemEventOrigin } : {}),
       ...scheduledJobsOfRun(job),
     });
     if (job.wakeMode === "now" && state.deps.runSentryOnce) {

@@ -216,20 +216,22 @@ export function accountRowTag(
 /**
  * Order accounts for the active pool in ONE flat list (direct and `via` freely interleaved).
  *
- * - Default Pool: respects `pool.accountOrder`, then appends any newly connected accounts
- *   not yet in `accountOrder` using the legacy `(providerOrder, accountOrder)` fallback.
- * - Custom pool: includes ONLY accounts referenced in `pool.accountOrder`, in that exact order.
+ * - Any pool, Default included: ONLY the accounts in `pool.accountOrder`, in that exact order (D-1207: Default is an
+ *   ordinary pool, and an account belongs to it only when added to it).
+ * - A runtime without `pools.*` (`onlyListed: false`, the page's stand-in Default): its list first, then every other
+ *   account by the legacy `(providerOrder, accountOrder)` rank, as before pools existed.
  */
 export function orderAccountsForPool<T extends Pick<PoolAccountDescriptor, "id" | "provider">>(
   accounts: readonly T[],
   pool: Pick<AccountPool, "isDefault" | "accountOrder"> | null | undefined,
   fallbackProviderOrder: readonly string[] = [],
   fallbackAccountOrder: Readonly<Record<string, readonly string[]>> = {},
+  opts: { onlyListed?: boolean } = {},
 ): T[] {
   const byId = new Map(accounts.map((row) => [row.id, row]));
   const explicitOrder = pool?.accountOrder ?? [];
 
-  if (pool && !pool.isDefault) {
+  if (pool && opts.onlyListed !== false) {
     const out: T[] = [];
     const seen = new Set<string>();
     for (const id of explicitOrder) {
@@ -243,7 +245,7 @@ export function orderAccountsForPool<T extends Pick<PoolAccountDescriptor, "id" 
     return out;
   }
 
-  // Default Pool: explicit flat order first, then remaining accounts by fallback rank.
+  // A runtime without pools: the stand-in's list first, then every other account by fallback rank.
   const ordered: T[] = [];
   const seen = new Set<string>();
   for (const id of explicitOrder) {

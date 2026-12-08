@@ -8,6 +8,7 @@ import {
   type WriteOAuthCredentialsOptions,
 } from "./provider-auth-helpers.js";
 import { KILOCODE_DEFAULT_MODEL_REF } from "./provider-model-kilocode.js";
+import { isManagedAccountsProvider, managedAccountsRefusalMessage } from "./providers.js";
 
 const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolvePlayerOneCodingAgentDir();
 
@@ -32,6 +33,10 @@ export async function setCustomEndpointApiKey(
   agentDir?: string,
   options?: ApiKeyStorageOptions,
 ) {
+  // A custom endpoint never takes the id of a provider whose accounts only its own service makes (review P2 of #1032).
+  if (isManagedAccountsProvider({ provider: providerId })) {
+    throw new Error(managedAccountsRefusalMessage(providerId));
+  }
   await upsertAuthProfileVaultBacked({
     profileId: `${providerId}:default`,
     credential: buildApiKeyCredential(providerId, key, undefined, options), // secret-scan-ok: variable, not a literal

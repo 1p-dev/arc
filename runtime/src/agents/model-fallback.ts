@@ -108,6 +108,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -1110,6 +1111,8 @@ function resolveCooldownDecision(params: {
   probeThrottleKey: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
+  /** The walk's turn: the account sentences are the operator's only (T-1207). */
+  turnContext?: TurnUseContext;
 }): CooldownDecision {
   // The provider's own floor, ahead of every other consideration that could
   // authorise a live request while all accounts are cooled.
@@ -1141,6 +1144,7 @@ function resolveCooldownDecision(params: {
       providerLabel: providerDisplayName(params.candidate.provider),
       modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
     const usageDetail = unavailable.message;
     const floorPhrase =
@@ -1243,6 +1247,7 @@ function resolveCooldownDecision(params: {
       providerLabel: providerDisplayName(params.candidate.provider),
       modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
     const usageDetail = unavailable.message;
     return {
@@ -1679,7 +1684,7 @@ export async function runWithModelFallback<T>(params: {
       // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
       // serve only their own pick. Passed over before any attempt and before any key is resolved, saying why.
       if (profileIds.length === 0 && onlyWhenPicked) {
-        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked);
+        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked, params.turnContext);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
@@ -1712,7 +1717,8 @@ export async function runWithModelFallback<T>(params: {
         everyAccountOffInArc(authStore, listProfilesForProvider(authStore, candidate.provider))
       ) {
         const offAccount = listProfilesForProvider(authStore, candidate.provider)[0] ?? candidate.provider;
-        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc");
+        // Worded for whoever reads it: an outsider's turn (or one with no context) is told the reason only (T-1207).
+        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc", params.turnContext);
         attempts.push({
           provider: candidate.provider,
           model: candidate.model,
@@ -1763,7 +1769,7 @@ export async function runWithModelFallback<T>(params: {
           ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
           : undefined;
         const error = turnRefusal
-          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal)
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, params.turnContext)
           : hasHardPoolFence || poolFenced
             ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
             : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
@@ -1817,6 +1823,7 @@ export async function runWithModelFallback<T>(params: {
           probeThrottleKey,
           authStore,
           profileIds,
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
 
         if (decision.type === "skip") {
@@ -2347,7 +2354,11 @@ export async function runWithModelFallback<T>(params: {
     fallbackConfigured: hasFallbackCandidates || notRoutableCandidates.length > 0,
     requestedRef: `${params.provider}/${params.model}`,
     priorTrace: [...priorTrace, ...deferredTraceRows()],
-    keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }),
+    // Keys kept out of automatic use name the operator's accounts, a /model pick and the Used for panel: the operator's
+    // to act on. An outsider's turn (or an unknown one) gets the plain failure only (T-1207 Done Gate).
+    ...(effectiveTurnUseContext(params.turnContext).outside
+      ? {}
+      : { keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }) }),
     // A provider passed over as not routable is named by the key sentence, not offered as "outside the chain".
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,

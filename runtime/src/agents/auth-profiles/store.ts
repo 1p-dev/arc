@@ -205,7 +205,26 @@ export function getAuthProfileStoreFileStamp(agentDir?: string, now?: number): s
   return fileChangeStamp(resolveAuthStorePath(agentDir), now);
 }
 
+const snapshotsClearedListeners = new Set<() => void>();
+
+/**
+ * Run `listener` after every `clearRuntimeAuthProfileStoreSnapshots`, which every write that adds, removes or replaces
+ * an account calls. Listeners must be cheap and must not throw; the pool-membership reconcile coalesces its own runs.
+ * Returns the unsubscribe.
+ */
+export function onAuthProfileStoreSnapshotsCleared(listener: () => void): () => void {
+  snapshotsClearedListeners.add(listener);
+  return () => snapshotsClearedListeners.delete(listener);
+}
+
 export function clearRuntimeAuthProfileStoreSnapshots(): void {
+  for (const listener of snapshotsClearedListeners) {
+    try {
+      listener();
+    } catch {
+      // An observer never turns a cache clear into a failed write.
+    }
+  }
   authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   loadedAuthStoreCache.clear();

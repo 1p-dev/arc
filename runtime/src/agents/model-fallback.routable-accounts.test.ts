@@ -71,7 +71,15 @@ describe("a subscription at its limit with an API key beside it", () => {
       const cfg = makeModelFallbackCfg({
         agents: { defaults: { model: { primary: "anthropic/claude-opus-5" } } },
       } as never);
-      return runWithModelFallback({ cfg, provider: "anthropic", model: "claude-opus-5", agentDir, run });
+      // The operator's own chat: the card names the key that could answer (an outsider's names none, T-1207).
+      return runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-opus-5",
+        agentDir,
+        turnContext: { outside: false, unattended: false },
+        run,
+      });
     });
   }
 

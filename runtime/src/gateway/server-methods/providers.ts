@@ -22,6 +22,8 @@ import { normalizeProviderId } from "../../agents/model-selection.js";
 import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
 import {
   credentialCheckFailure,
+  managedAccountsConnectionProblem,
+  managedRowEditProblem,
   providerConnectionProblem,
   providerCredentialCheck,
 } from "../../agents/providers/connect-checks.js";
@@ -49,6 +51,7 @@ import {
   usePlayerOnePlan,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
+import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
 import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -71,7 +74,9 @@ import {
   isValidPlayerOnePlanId,
   mergePreservingPlanCheckMeta,
   PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+  playerOnePlanProviderOfProfile,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
   withoutPlanModelsMeta,
@@ -707,6 +712,140 @@ export function withRouterManagementLinks<T extends ProviderRecord>(
   return links ? { ...record, managementLinks: links } : record;
 }
 
+export type ProviderRemoval = {
+  ok: true;
+  removedProfiles: string[];
+  removedVaultItems: string[];
+  vaultCleanupPending: boolean;
+  routerClientKeyLeftovers?: RouterClientKeyLeftover[];
+};
+
+/**
+ * What `providers.delete` removes once its gates have passed (the linked-router operator check, the references gate
+ * and the plan confirm): every account, their pools, the Arc-minted router key (off the router and out of the Vault),
+ * the row and its caches. Shared with `disconnectRouterAsOperator` (T-992c9b4b8aec), so there is one copy. Throws when
+ * the auth profile store is unavailable, with nothing changed.
+ */
+export async function removeProviderAfterGates(
+  id: string,
+  plan: { isPlanProvider: boolean; planProfiles: string[] },
+): Promise<ProviderRemoval> {
+  const { isPlanProvider, planProfiles } = plan;
+  // "Remove a provider" removes every runtime credential binding, not just
+  // the store row. Provider-owned vault items are deleted; independently
+  // captured source items are retained with this integration grant revoked.
+  const authRemoval = await deleteAuthProfilesForProvider({
+    provider: id,
+    agentDir: resolvePlayerOneCodingAgentDir(),
+  });
+  if (authRemoval.status === "store_unavailable") {
+    throw new Error(
+      `Cannot remove provider ${id}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
+    );
+  }
+  const existingProvider = getProvider(id);
+  const removedProfiles = authRemoval.removedProfiles;
+  if (removedProfiles.length > 0) {
+    try {
+      removeProfilesFromAccountPools(removedProfiles);
+    } catch {
+      // best-effort pool cleanup; routing.db may be unavailable in unit tests
+    }
+  }
+  // A router's derived/virtual accounts share the connection's key and own no Vault item: their labels name none.
+  const derivedProfiles = new Set(authRemoval.derivedProfiles);
+  const ownProfiles = removedProfiles.filter((profileId) => !derivedProfiles.has(profileId));
+  const labels = ownProfiles.map((profileId) => {
+    const separator = profileId.indexOf(":");
+    return separator >= 0 ? profileId.slice(separator + 1) : "default";
+  });
+  // Notify any registered VirtualAccountAdapter of connection disconnect (never blocks local disconnect).
+  for (const connectionProfileId of ownProfiles) {
+    // Nothing the connection rotated is swapped any more, and its current key leaves this process's memory (T-1206).
+    forgetRouterKeyRotation(connectionProfileId);
+    await notifyAdapterOnDisconnect({
+      provider: id,
+      connectionProfileId,
+      providerRecord: existingProvider,
+    });
+  }
+  // Before dropping the row and deleting the Vault item, remove any Arc-minted client key from CLIProxyAPI while
+  // the management key is still linked (T-ca59d142d96f). Failure never blocks local disconnect: report leftovers.
+  let routerClientKeyLeftovers: RouterClientKeyLeftover[] = [];
+  if (existingProvider && isCliProxyProviderRecord(existingProvider) && labels.length > 0) {
+    const managementKeyItemId = readRouterPanelMeta(existingProvider.meta)?.managementKeyVaultItemId;
+    const routerRoot = normalizeRouterUpstreamRootUrl(existingProvider.baseUrl);
+    if (managementKeyItemId && routerRoot) {
+      try {
+        routerClientKeyLeftovers = await removeRouterMintedClientKeysOnDisconnect({
+          provider: id,
+          labels,
+          routerRoot,
+          managementKeyItemId,
+        });
+      } catch (cleanupError) {
+        routerClientKeyLeftovers = [
+          {
+            label: labels[0] ?? "default",
+            message: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+          },
+        ];
+      }
+    }
+  }
+  // Do not hide the provider row until durable credential removal has
+  // succeeded. Otherwise the UI reports a disconnect while the credential
+  // remains live and can reappear after a restart.
+  // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
+  // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
+  // is read right before the row goes, so a check that ended during the awaits above is kept.
+  // The marker lives on Player One Provider's row whichever plan provider goes, so it is read from there.
+  const planMarker = isPlanProvider
+    ? readPlayerOnePlanMarker(
+        normalizeProviderId(id) === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID
+          ? existingProvider
+          : getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID),
+      )
+    : undefined;
+  deleteProvider(id);
+  if (isPlanProvider) {
+    keepPlayerOnePlanMarker(planMarker, planProfiles);
+  }
+  forgetProviderDiscovery(id);
+  forgetRouterPanelSessions(id);
+  let removedVaultItems: string[] = [];
+  let vaultCleanupPending = false;
+  try {
+    removedVaultItems = await deleteProviderVaultCredentials({
+      provider: id,
+      labels,
+      profileIds: ownProfiles,
+    });
+  } catch {
+    // The provider and its runtime binding are already gone. A locked vault
+    // may leave an encrypted item or stale integration grant for later
+    // operator cleanup, but the auth-profile binding is already gone.
+    vaultCleanupPending = true;
+  }
+  for (const profileId of removedProfiles) {
+    invalidateProviderUsageSummaryCache({ profileId });
+  }
+  // Auth profiles are also held in the secrets runtime snapshot. Drop that
+  // snapshot (and the catalogue derived from it) after the durable deletion,
+  // so a direct providers.delete RPC cannot leave models marked connected.
+  // Keep the specific event below: the generic flush event refreshes picker
+  // data, while providers.delete tells clients credentials were removed.
+  flushModelProviderCaches();
+  emitCatalogChanged("providers.delete");
+  return {
+    ok: true,
+    removedProfiles,
+    removedVaultItems,
+    vaultCleanupPending,
+    ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
+  };
+}
+
 export const providersHandlers: GatewayRequestHandlers = {
   "providers.list": async ({ params, respond }) => {
     if (!validateProvidersListParams(params)) {
@@ -769,7 +908,15 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
       return;
     }
-    const connectionProblem = providerConnectionProblem(parsed.value);
+    // A row its own service already made (a managed provider's, such as Player One Trial's) takes the operator's edits
+    // behind the usual checks; creating one, or turning another row into one, is refused (review P3 of #1032).
+    const existingRow = getProvider(parsed.value.id);
+    const editsManagedRow =
+      existingRow !== undefined &&
+      managedAccountsConnectionProblem({ id: existingRow.id, type: existingRow.type }) !== undefined;
+    const connectionProblem = editsManagedRow
+      ? managedRowEditProblem(parsed.value)
+      : providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
@@ -899,8 +1046,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
-    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
-    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
+    // Either plan provider (the trial, or Player One Provider for paid plans): the confirm lists its own plan accounts.
+    const isPlanProvider = isPlayerOnePlanProvider(normalizeProviderId(id));
+    const planProfiles = isPlanProvider
+      ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles).filter(
+          (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizeProviderId(id),
+        )
+      : [];
     const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
@@ -925,116 +1077,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      // "Remove a provider" removes every runtime credential binding, not just
-      // the store row. Provider-owned vault items are deleted; independently
-      // captured source items are retained with this integration grant revoked.
-      const authRemoval = await deleteAuthProfilesForProvider({
-        provider: id,
-        agentDir: resolvePlayerOneCodingAgentDir(),
-      });
-      if (authRemoval.status === "store_unavailable") {
-        throw new Error(
-          `Cannot remove provider ${id}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
-        );
-      }
-      const existingProvider = getProvider(id);
-      const removedProfiles = authRemoval.removedProfiles;
-      if (removedProfiles.length > 0) {
-        try {
-          removeProfilesFromAccountPools(removedProfiles);
-        } catch {
-          // best-effort pool cleanup; routing.db may be unavailable in unit tests
-        }
-      }
-      // A router's derived/virtual accounts share the connection's key and own no Vault item: their labels name none.
-      const derivedProfiles = new Set(authRemoval.derivedProfiles);
-      const ownProfiles = removedProfiles.filter((profileId) => !derivedProfiles.has(profileId));
-      const labels = ownProfiles.map((profileId) => {
-        const separator = profileId.indexOf(":");
-        return separator >= 0 ? profileId.slice(separator + 1) : "default";
-      });
-      // Notify any registered VirtualAccountAdapter of connection disconnect (never blocks local disconnect).
-      for (const connectionProfileId of ownProfiles) {
-        // Nothing the connection rotated is swapped any more, and its current key leaves this process's memory (T-1206).
-        forgetRouterKeyRotation(connectionProfileId);
-        await notifyAdapterOnDisconnect({
-          provider: id,
-          connectionProfileId,
-          providerRecord: existingProvider,
-        });
-      }
-      // Before dropping the row and deleting the Vault item, remove any Arc-minted client key from CLIProxyAPI while
-      // the management key is still linked (T-ca59d142d96f). Failure never blocks local disconnect: report leftovers.
-      let routerClientKeyLeftovers: RouterClientKeyLeftover[] = [];
-      if (existingProvider && isCliProxyProviderRecord(existingProvider) && labels.length > 0) {
-        const managementKeyItemId = readRouterPanelMeta(existingProvider.meta)?.managementKeyVaultItemId;
-        const routerRoot = normalizeRouterUpstreamRootUrl(existingProvider.baseUrl);
-        if (managementKeyItemId && routerRoot) {
-          try {
-            routerClientKeyLeftovers = await removeRouterMintedClientKeysOnDisconnect({
-              provider: id,
-              labels,
-              routerRoot,
-              managementKeyItemId,
-            });
-          } catch (cleanupError) {
-            routerClientKeyLeftovers = [
-              {
-                label: labels[0] ?? "default",
-                message: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-              },
-            ];
-          }
-        }
-      }
-      // Do not hide the provider row until durable credential removal has
-      // succeeded. Otherwise the UI reports a disconnect while the credential
-      // remains live and can reappear after a restart.
-      // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
-      // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
-      // is read right before the row goes, so a check that ended during the awaits above is kept.
-      const planMarker = isPlanProvider ? readPlayerOnePlanMarker(existingProvider) : undefined;
-      deleteProvider(id);
-      if (isPlanProvider) {
-        keepPlayerOnePlanMarker(planMarker, planProfiles);
-      }
-      forgetProviderDiscovery(id);
-      forgetRouterPanelSessions(id);
-      let removedVaultItems: string[] = [];
-      let vaultCleanupPending = false;
-      try {
-        removedVaultItems = await deleteProviderVaultCredentials({
-          provider: id,
-          labels,
-          profileIds: ownProfiles,
-        });
-      } catch {
-        // The provider and its runtime binding are already gone. A locked vault
-        // may leave an encrypted item or stale integration grant for later
-        // operator cleanup, but the auth-profile binding is already gone.
-        vaultCleanupPending = true;
-      }
-      for (const profileId of removedProfiles) {
-        invalidateProviderUsageSummaryCache({ profileId });
-      }
-      // Auth profiles are also held in the secrets runtime snapshot. Drop that
-      // snapshot (and the catalogue derived from it) after the durable deletion,
-      // so a direct providers.delete RPC cannot leave models marked connected.
-      // Keep the specific event below: the generic flush event refreshes picker
-      // data, while providers.delete tells clients credentials were removed.
-      flushModelProviderCaches();
-      emitCatalogChanged("providers.delete");
-      respond(
-        true,
-        {
-          ok: true,
-          removedProfiles,
-          removedVaultItems,
-          vaultCleanupPending,
-          ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
-        },
-        undefined,
-      );
+      respond(true, await removeProviderAfterGates(id, { isPlanProvider, planProfiles }), undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -1372,6 +1415,22 @@ export const providersHandlers: GatewayRequestHandlers = {
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
   "providers.connect": async ({ params, respond, client }) => {
+    // A provider whose accounts only its own service makes (Player One Trial) is refused before anything else is read,
+    // whatever credential form the call carries.
+    const named = (params as { provider?: unknown }).provider;
+    const managed =
+      named && typeof named === "object"
+        ? managedAccountsConnectionProblem({
+            id: typeof (named as { id?: unknown }).id === "string" ? (named as { id: string }).id : "",
+            ...(typeof (named as { type?: unknown }).type === "string"
+              ? { type: (named as { type: string }).type }
+              : {}),
+          })
+        : undefined;
+    if (managed) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, managed));
+      return;
+    }
     const credentialInput = parseConnectParams(params);
     if (!credentialInput.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
@@ -1646,7 +1705,8 @@ export const providersHandlers: GatewayRequestHandlers = {
         forgetProviderDiscovery(parsed.value.id);
       }
       pruneDiscoveredRowsToLiveRouters();
-      if (discovery) {
+      // A per-key router is listed whatever its stored flag: fetch the new account's own list now.
+      if (discovery || providerListsModelsPerKey({ id: parsed.value.id, type: parsed.value.type })) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is
         // tried at once instead of on the old ladder.

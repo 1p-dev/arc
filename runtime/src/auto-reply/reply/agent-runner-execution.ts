@@ -542,6 +542,9 @@ async function runAgentTurnWithFallbackUnchecked(
                 // the clean turn and stays out of the visible prompt body.
                 inboundSystemContext: params.followupRun.inboundSystemContext,
                 inboundSystemEntries: params.followupRun.inboundSystemEntries,
+                ...(params.followupRun.inboundAttachmentPaths?.length
+                  ? { inboundAttachmentPaths: params.followupRun.inboundAttachmentPaths }
+                  : {}),
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
                   const channel = resolveMessageChannel(params.sessionCtx.Surface, params.sessionCtx.Provider);

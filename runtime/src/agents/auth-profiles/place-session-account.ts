@@ -14,7 +14,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
-import { isHardPoolFenceId } from "../routing/pools-store.js";
+import { isPoolListFenced } from "../routing/pools-store.js";
 import { readStoredAccounts } from "./accounts.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
@@ -196,7 +196,7 @@ export function settleSessionAccount(params: {
   const { entry } = params;
   const current = entry.authProfileOverride?.trim() || undefined;
   const currentOutsideHardPool =
-    Boolean(current && isHardPoolFenceId(params.poolId)) &&
+    Boolean(current && isPoolListFenced(params.poolId)) &&
     !resolveAuthProfileOrder({
       cfg: params.cfg,
       store: params.store,

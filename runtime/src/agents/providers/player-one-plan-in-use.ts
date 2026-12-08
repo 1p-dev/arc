@@ -8,7 +8,7 @@
  * key may not hold (trust review of #782, P3-1), and it is priced at $0, which an operator's own key of the provider
  * is not (it bills per use). So every other account of the provider leaves the order.
  */
-import { PLAYER_ONE_PLAN_PROVIDER_ID, playerOnePlanProfileId } from "../../canon/player-one-plans.js";
+import { isPlayerOneTrialProvider, playerOnePlanProfileId } from "../../canon/player-one-plans.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 const held = resolveGlobalSingleton<{ planId: string | undefined }>(
@@ -24,12 +24,10 @@ export function playerOnePlanIdInUse(): string | undefined {
   return held.planId;
 }
 
-/** The account that alone serves Player One Provider now: the in-use plan's, or undefined with no plan model on offer. */
+/** The account that alone serves Player One Trial now: the in-use trial plan's, or undefined with no plan model on offer. */
 export function playerOnePlanRowAccount(provider: string): string | undefined {
   const planId = held.planId;
-  return planId && provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID
-    ? playerOnePlanProfileId(planId)
-    : undefined;
+  return planId && isPlayerOneTrialProvider(provider) ? playerOnePlanProfileId(planId) : undefined;
 }
 
 /**

@@ -9,7 +9,7 @@
  * reads only the first served model name (bounded to 64 KiB, cancelling the
  * peek branch immediately once found), and:
  *
- * - For a Player One AI plan call (`isPlayerOnePlanAccount` or
+ * - For a Player One AI plan call (`isPlayerOneTrialAccount` or
  *   `isPlayerOneAiModel` — never keyed on a base URL or router kind): strips
  *   `responseModel` from every emitted `AssistantMessage` (including partials
  *   and `openai-completions`, where pi-ai sets it) so the real model id never
@@ -27,9 +27,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import {
   isPlayerOneAiModel,
-  isPlayerOnePlanAccount,
+  isPlayerOneTrialAccount,
   PLAYER_ONE_AI_MODEL_ID,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
 } from "../../canon/player-one-plans.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
@@ -103,7 +103,7 @@ export function normaliseServedModelName(value: unknown): string | undefined {
 
 /**
  * True when a turn's real served model must be masked out of every visible
- * surface. Keyed strictly on `isPlayerOnePlanAccount` or `isPlayerOneAiModel` —
+ * surface. Keyed strictly on `isPlayerOneTrialAccount` or `isPlayerOneAiModel` —
  * never on a base URL, router kind, or response header.
  */
 export function shouldMaskServedModel(params: {
@@ -111,7 +111,7 @@ export function shouldMaskServedModel(params: {
   modelId?: string | null;
   authProfileId?: string | null;
 }): boolean {
-  return isPlayerOnePlanAccount(params.authProfileId) || isPlayerOneAiModel(params.provider, params.modelId);
+  return isPlayerOneTrialAccount(params.authProfileId) || isPlayerOneAiModel(params.provider, params.modelId);
 }
 
 type InternalServedModelStore = {
@@ -721,7 +721,7 @@ function decorateStream<TStream>(
  * Wrap one provider stream invocation at the transport seam (`pi-api-registry.ts`):
  * - For `player-one-provider` models (all four wires): taps the HTTP response
  *   stream to capture the served model name. On the plan row (`player-one-ai`)
- *   or a plan account (`isPlayerOnePlanAccount`), strips `responseModel` from
+ *   or a plan account (`isPlayerOneTrialAccount`), strips `responseModel` from
  *   every emitted `AssistantMessage`, scrubs real model ids from `errorMessage`,
  *   and records the real served model only in the internal in-memory map for
  *   `recordSessionTurn`. On non-plan `player-one-provider` rows, fills
@@ -739,7 +739,7 @@ export function wrapPlayerOneServedModel<TStream extends AssistantMessageEventSt
     modelId: model.id,
     authProfileId: opts?.authProfileId,
   });
-  const capture = mask || model.provider.trim() === PLAYER_ONE_PLAN_PROVIDER_ID;
+  const capture = mask || isPlayerOnePlanProvider(model.provider);
   if (!capture) {
     return invoke();
   }

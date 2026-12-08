@@ -50,8 +50,10 @@ export function buildPickerFamilies(params: {
   providerOrder: readonly string[];
   isSubscriptionProvider: (provider: string) => boolean;
   accountKindOf: (provider: string) => AccountKind | undefined;
+  /** Optional display label for a serving router account (e.g. operator customName). */
+  routerLabelOf?: (provider: string) => string | undefined;
   everyModel?: boolean;
-  /** models.list's `routers` block: a router's rows group by the service behind them. */
+  /** models.list's `routers` block: kept optional for legacy callers. */
   routers?: readonly ModelRouterDeclaration[];
 }): PickerFamily[] {
   const fresh = params.everyModel
@@ -68,6 +70,7 @@ export function buildPickerFamilies(params: {
       providerOrder: params.providerOrder,
       isSubscriptionProvider: params.isSubscriptionProvider,
     },
+    params.routerLabelOf ? { routerLabelOf: params.routerLabelOf } : undefined,
   ).map(({ family, models }) => {
     const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
     const [only] = [...kinds];
@@ -75,6 +78,8 @@ export function buildPickerFamilies(params: {
       id: family.id,
       label: family.label,
       logo: family.logo,
+      ...(family.logoId ? { logoId: family.logoId } : {}),
+      ...(family.router ? { via: family.router.label } : {}),
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
       accountKind: kinds.size === 1 ? only : undefined,
     };
@@ -136,7 +141,13 @@ export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
 export function providerQueryRank(family: PickerFamily, query: string): 0 | 1 | null {
   const needle = query.trim().toLowerCase();
   if (!needle) return null;
-  const names = [family.label, family.id, ...new Set(family.models.map((m) => m.provider))].map((n) => n.toLowerCase());
+  const names = [
+    family.label,
+    family.id,
+    ...(family.logoId ? [family.logoId] : []),
+    ...(family.via ? [family.via] : []),
+    ...new Set(family.models.map((m) => m.provider)),
+  ].map((n) => n.toLowerCase());
   if (names.includes(needle)) return 0;
   const starts = names.flatMap((n) => [n, ...n.split(/[\s\-_/.]+/).filter(Boolean)]);
   return starts.some((n) => n.startsWith(needle)) ? 1 : null;

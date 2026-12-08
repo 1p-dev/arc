@@ -41,12 +41,30 @@ export function unheldKeyTurnContext(keyId: string, caller?: HarnessCaller): Tur
 }
 
 /**
+ * The turn a harness session's call is for, read from the session Arc knows, never from the call (T-1207): the turn it
+ * holds now (`readHarnessTurnOrigin`), else its row's origin as `unheldKeyTurnContext` reads it for a caller (inside
+ * only when the row records the operator's origin; anything else, or a row that does not read, is outside). For a
+ * session key the caller cannot choose: the MCP door's actor, a seat key's own session.
+ */
+export function sessionTurnUseContext(sessionKey: string): TurnUseContext {
+  try {
+    const held = readHarnessTurnOrigin(sessionKey)?.useContext;
+    if (held) {
+      return held;
+    }
+    return readSessionOrigin(sessionKey) === "operator" ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT;
+  } catch {
+    return UNKNOWN_TURN_USE_CONTEXT;
+  }
+}
+
+/**
  * The turn a request on Arc's endpoint is for, for the accounts its key may be handed (T-1207): the harness session's
  * held turn, else what its key is (`unheldKeyTurnContext`); a request with no key is from outside.
  */
 export function proxyRequestTurnUseContext(apiKeyId: string | undefined, caller?: HarnessCaller): TurnUseContext {
   if (caller) {
-    return readHarnessTurnOrigin(caller.sessionKey)?.useContext ?? unheldKeyTurnContext(caller.keyId, caller);
+    return sessionTurnUseContext(caller.sessionKey);
   }
   const keyId = apiKeyId?.trim();
   return keyId ? unheldKeyTurnContext(keyId) : UNKNOWN_TURN_USE_CONTEXT;

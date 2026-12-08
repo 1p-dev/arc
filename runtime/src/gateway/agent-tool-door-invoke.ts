@@ -7,6 +7,7 @@ import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { AgentToolDoorRefusal } from "./agent-tool-door.js";
 
 /**
@@ -30,6 +31,12 @@ export type AgentToolDoorCall = {
   toolCallId: string;
   /** The run the call acts in, for the before-tool-call hook (the MCP door's current ACP turn). */
   runId?: string;
+  /** The turn the session holds when no run is held here (the MCP door's `sessionTurnUseContext`, T-1207). */
+  useContext?: TurnUseContext;
+  /** Explicit owner authorization from the external door (gateway token/password on `/tools/invoke`). */
+  ownerAuthorized?: boolean;
+  /** Whether the calling agent is sandboxed/jailed (keeps its own jail unchanged). */
+  sandboxed?: boolean;
   /**
    * Answer a deliberate refusal the tool throws (`PlatformRefusalError`) by
    * its own sentence, as a 403, rather than as a fault. The MCP door sets it;
@@ -125,7 +132,7 @@ export async function invokeAgentDoorTool(call: AgentToolDoorCall): Promise<Agen
   // A tool called through the door is outside the run's own async chain: it acts in the turn its run holds (a coding
   // harness's ACP turn), so a key it asks for is judged by that turn (agents/turn-use-scope.ts, T-1207). With no run
   // held, it is judged an unknown turn at the key doors.
-  const turn = readHeldRunTurnUseContext(call.runId);
+  const turn = readHeldRunTurnUseContext(call.runId) ?? call.useContext;
   return turn ? runInTurnUseScope(turn, () => invokeInTurn(call)) : invokeInTurn(call);
 }
 
@@ -138,7 +145,11 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
     // path reads it (`readLegacyRefsInToolArguments`).
     const toolArgs = readLegacyRefsInToolArguments(
       toolName,
-      mergeActionIntoArgsIfSupported({ toolSchema: tool.parameters, action: call.action, args: call.args }),
+      mergeActionIntoArgsIfSupported({
+        toolSchema: tool.parameters,
+        action: call.action,
+        args: call.args,
+      }),
     ) as Record<string, unknown>;
     // Enforce the schema's own contract before the handler can see a hole in it.
     const missingRequired = missingRequiredToolArgs(tool.parameters, toolArgs);
@@ -156,11 +167,19 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
         agentId,
         sessionKey,
         ...(call.runId ? { runId: call.runId } : {}),
+        ...(call.useContext ? { useContext: call.useContext } : {}),
+        ...(call.ownerAuthorized ? { ownerAuthorized: true } : {}),
+        ...(call.sandboxed !== undefined ? { sandboxed: call.sandboxed } : {}),
+        enforceOutsideTurnGate: true,
         loopDetection: resolveToolLoopDetectionConfig({ cfg: call.cfg, agentId }),
       },
     });
     if (hookResult.blocked) {
-      return { ok: false, status: 403, error: { type: "tool_call_blocked", message: hookResult.reason } };
+      return {
+        ok: false,
+        status: 403,
+        error: { type: hookResult.code ?? "tool_call_blocked", message: hookResult.reason },
+      };
     }
     const result = await tool.execute(toolCallId, hookResult.params);
     return { ok: true, result };
@@ -170,7 +189,11 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
       return toolError(inputStatus, getErrorMessage(err) || "invalid tool arguments");
     }
     if (call.refusalsBySentence && isThrownPlatformRefusal(err)) {
-      return { ok: false, status: 403, error: { type: "tool_refused", message: getErrorMessage(err) } };
+      return {
+        ok: false,
+        status: 403,
+        error: { type: "tool_refused", message: getErrorMessage(err) },
+      };
     }
     // Named by its tool and session, since a harness's `tools_call` and `/tools/invoke` both reach it by another name.
     logWarn(`tools-invoke: tool execution failed tool=${toolName} session=${sessionKey}: ${String(err)}`);
