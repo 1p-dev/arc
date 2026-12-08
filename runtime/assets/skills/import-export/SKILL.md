@@ -24,7 +24,7 @@ The goal: each of the operator's old conversations becomes a chat here, in the p
 3. **Agree the grouping with the operator before writing anything:** which chats go into which project (`project_list` for the ones that exist), which project a new one would be, and which chats to leave out. Creating a project is the operator's choice, made through the project tools or the page. Each chat lands in its project, and moving hundreds of chats afterwards is tedious, which is why the grouping comes first.
 4. **Write the conversation files, one folder per batch,** usually one project per batch, so each import is one review and a failure rolls back only its batch. At most 500 files a folder.
 5. **`import_conversations`** with the workspace and the folder. It reports each file `packed`, `refused` with what is wrong (fix the converter and run it again: chats already imported are skipped, never duplicated) or with files `leftOut`.
-6. **`import_plan`**, then `import_apply` and the card. Then `backup_status` with the `importId` to see it finish, and give the operator the links to the new chats' project.
+6. **`import_plan`**, then `import_apply` and the card. Then call `backup_status` with `wait: { id: importId, waitFor: "done", timeoutSeconds: 120 }` (or end your turn on a large batch and wait for the `backup-job` notice), and give the operator the links to the new chats' project.
 
 ### The conversation file
 
@@ -125,6 +125,12 @@ In the tools:
 Names from the backup are shown plain and quoted, so a name can't pass for a line of the card.
 
 **If the operator changes their mind on the card, plan again with the change and show the new card. Don't apply the old one.** Call `import_plan` again, then `import_apply` for a new card. The tool refuses a card answered on the old one.
+
+## Following a backup or import
+
+**Use `backup_status` with `wait`, never a polling loop.** Pass `wait: { id, waitFor: "next", timeoutSeconds }` (up to 120 s) to wait for the next phase change, or `waitFor: "done"` when you expect a short job to finish inside the turn. Every backup and import in `backup_status` carries a one-line `progress` (phase, parts `n of m`, decimal bytes, and any blocker in plain words): report that line to the operator in their language.
+
+**For an import that will take minutes (a multi-part archive or a large apply), end your turn instead of calling `backup_status` in a loop.** Tell the operator the current `progress` line and that you will pick up automatically when it ends. When an import you started completes, fails, needs attention, or is discarded, this chat receives one `backup-job` notice automatically (even across a gateway restart); call `backup_status` if you need full details, then tell the operator or take the next step.
 
 ## What goes wrong
 
