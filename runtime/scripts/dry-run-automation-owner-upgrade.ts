@@ -23,6 +23,7 @@ import type { SessionEntry } from "../src/config/sessions/types.js";
 import { classifyCronJobForOwnerUpgrade } from "../src/cron/origin-migration.js";
 import type { CronJob, CronStoreFile } from "../src/cron/types.js";
 import { countFlowBuildsForOwnerUpgrade, PRE_MAKER_ORIGIN_CUTOFF_ISO } from "../src/flowdown/builds/maker-origin.js";
+import { countJobsForOwnerUpgrade } from "../src/jobs/store/job-origin-migration.js";
 import { AUTOMATION_OWNER_ORIGIN_MIGRATION_ID } from "../src/migrations/2026-12-07-automation-owner-origin.js";
 import { playerOneMigrationMarkerKey } from "../src/migrations/index.js";
 import type { MessageOrigin } from "../src/sessions/message-origin.js";
@@ -224,6 +225,8 @@ async function main(): Promise<void> {
     }
   }
 
+  const isLocalAgent = createReadOnlyLocalAgentChecker(stateDir, cfg);
+
   let flowSummary = {
     path: orchestrationDbPath,
     exists: fs.existsSync(orchestrationDbPath),
@@ -234,6 +237,19 @@ async function main(): Promise<void> {
     outsideMakerBuilds: 0,
     postCutoffNullBuilds: 0,
     triggersTotal: 0,
+  };
+
+  let jobsSummary = {
+    path: orchestrationDbPath,
+    exists: fs.existsSync(orchestrationDbPath),
+    total: 0,
+    wouldFlag: 0,
+    alreadyOperator: 0,
+    alreadyOutsideOrigin: 0,
+    excluded: 0,
+    excludedMissingCreator: 0,
+    excludedLegacyDenial: 0,
+    excludedOutsideCreator: 0,
   };
 
   if (flowSummary.exists) {
@@ -250,6 +266,23 @@ async function main(): Promise<void> {
         outsideMakerBuilds: counts.outsideMaker,
         postCutoffNullBuilds: counts.postCutoffNull,
         triggersTotal: counts.triggersTotal,
+      };
+      const jobCounts = countJobsForOwnerUpgrade(db, {
+        isLocalAgent,
+        creatorSessionOrigin: readSessionOrigin,
+        dmScope: cfg.session?.dmScope,
+      });
+      jobsSummary = {
+        path: orchestrationDbPath,
+        exists: true,
+        total: jobCounts.total,
+        wouldFlag: jobCounts.promoted,
+        alreadyOperator: jobCounts.alreadyOperator,
+        alreadyOutsideOrigin: jobCounts.alreadyOutsideOrigin,
+        excluded: jobCounts.excluded,
+        excludedMissingCreator: jobCounts.excludedMissingCreator,
+        excludedLegacyDenial: jobCounts.excludedLegacyDenial,
+        excludedOutsideCreator: jobCounts.excludedOutsideCreator,
       };
     } finally {
       db.close();
@@ -300,7 +333,7 @@ async function main(): Promise<void> {
           }
         }
         const summary = summarizeDashboardHarnessRowsForOwnerUpgrade(parsedRows, {
-          isLocalAgent: createReadOnlyLocalAgentChecker(stateDir, cfg),
+          isLocalAgent,
         });
         dashboardHarnessSummary = {
           path: sessionsDbPath,
@@ -329,6 +362,7 @@ async function main(): Promise<void> {
     stores: {
       cron: cronSummary,
       flows: flowSummary,
+      jobs: jobsSummary,
       dashboardHarnessSessions: dashboardHarnessSummary,
     },
   };

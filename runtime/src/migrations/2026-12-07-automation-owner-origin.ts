@@ -27,9 +27,16 @@
  *   `player_one_migration:2026-12-07-automation-owner-origin` done-flag is written
  *   into `player_one_meta`, so no partial write can happen before the done-flag.
  * - Touches ONLY the origin flag (`payload.origin = "operator"` in `cron/jobs.json`,
- *   `makerOrigin = 'operator'` in `orchestration.db` `flow_builds`, and
- *   `messageOrigin = "operator"` on plain `agent:<id>:acp:<uuid>` dashboard-opened
- *   harness rows in `sessions.db`).
+ *   `makerOrigin = 'operator'` in `orchestration.db` `flow_builds`,
+ *   `origin = 'operator'` in `orchestration.db` `jobs` for pre-origin local-inside
+ *   creator rows, and `messageOrigin = "operator"` on plain `agent:<id>:acp:<uuid>`
+ *   dashboard-opened harness rows in `sessions.db`).
+ * - Pre-origin orchestration jobs (Arc lead ruling, 8 Dec 2026): stamps ONLY
+ *   `jobs` rows with `origin IS NULL` and no `operatorDeviceDenial` whose
+ *   `createdBySession` has a local inside session key shape (judged strictly by
+ *   key shape, never by substring). Excludes and counts external-channel/contact/
+ *   group/remote/hosted/non-local creators, missing `createdBySession`, and
+ *   `operatorDeviceDenial` rows.
  * - Dashboard harness back-stamp (T-1208, Mai ruling 8 Dec 2026): stamps ONLY
  *   local, non-hosted, non-external-channel `agent:<id>:acp:<uuid>` rows with
  *   `entry.acp`, no starter/lineage, and no recorded origin (`messageOrigin` /
@@ -76,6 +83,12 @@ import {
   countFlowBuildsForOwnerUpgrade,
   type FlowBuildOwnerUpgradeSummary,
 } from "../flowdown/builds/maker-origin.js";
+import {
+  countJobsForOwnerUpgrade,
+  type JobOwnerUpgradeOptions,
+  type JobOwnerUpgradeSummary,
+} from "../jobs/store/job-origin-migration.js";
+import { applyJobsOwnerUpgrade } from "../jobs/store/jobs.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
@@ -91,6 +104,8 @@ export type AutomationOwnerUpgradeNoticeCounts = {
   flowBuildsPromoted: number;
   flowBuildsOutsideMaker: number;
   flowBuildsPostCutoffNull: number;
+  jobsPromoted?: number;
+  jobsExcluded?: number;
 };
 
 export type DashboardHarnessSessionRow = {
@@ -109,6 +124,8 @@ type Prepared = {
   harnessRows: DashboardHarnessSessionRow[];
   harnessOptions: DashboardHarnessOriginUpgradeOptions;
   harnessBefore: DashboardHarnessOriginUpgradeSummary;
+  jobsOptions: JobOwnerUpgradeOptions;
+  jobsBefore: JobOwnerUpgradeSummary;
   applied: boolean;
 };
 
@@ -120,6 +137,7 @@ export type AutomationOwnerOriginDeps = {
   listHarnessSessions?: (cfg: PlayerOneConfig) => DashboardHarnessSessionRow[];
   upsertHarnessSession?: (storePath: string, sessionKey: string, entry: SessionEntry) => boolean;
   harnessOriginOptions?: (cfg: PlayerOneConfig) => DashboardHarnessOriginUpgradeOptions;
+  jobOriginOptions?: (cfg: PlayerOneConfig) => JobOwnerUpgradeOptions;
 };
 
 function storePathForSessionNamespace(namespace: string, cfg: PlayerOneConfig): string {
@@ -158,6 +176,15 @@ function defaultHarnessOriginOptions(): DashboardHarnessOriginUpgradeOptions {
   };
 }
 
+function defaultJobOriginOptions(cfg: PlayerOneConfig): JobOwnerUpgradeOptions {
+  return {
+    isLocalAgent: (agentId) => resolveAgentLocalResourcePrincipal(agentId) === "local",
+    isHostedSession: (sessionKey) => Boolean(resolveA2aHostedTurn(sessionKey)),
+    creatorSessionOrigin: readSourceSessionOrigin,
+    dmScope: cfg.session?.dmScope,
+  };
+}
+
 const defaultDeps: AutomationOwnerOriginDeps = {
   loadConfig,
   cronStorePath: (cfg) => resolveCronStorePath(cfg.cron?.store),
@@ -169,13 +196,17 @@ const defaultDeps: AutomationOwnerOriginDeps = {
   listHarnessSessions: defaultListHarnessSessions,
   upsertHarnessSession: dbUpsertEntry,
   harnessOriginOptions: defaultHarnessOriginOptions,
+  jobOriginOptions: defaultJobOriginOptions,
 };
 
 let pendingUpgradeNotice: AutomationOwnerUpgradeNoticeCounts | null = null;
 
 /** Format the one-time operator upgrade notice when outside-maker/post-cutoff automations were left outside; null if none. */
 export function formatAutomationOwnerUpgradeNotice(counts: AutomationOwnerUpgradeNoticeCounts): string | null {
-  const outsideTotal = counts.cronOutsideMaker + counts.flowBuildsOutsideMaker + counts.flowBuildsPostCutoffNull;
+  const jobsExcluded = counts.jobsExcluded ?? 0;
+  const jobsPromoted = counts.jobsPromoted ?? 0;
+  const outsideTotal =
+    counts.cronOutsideMaker + counts.flowBuildsOutsideMaker + counts.flowBuildsPostCutoffNull + jobsExcluded;
   if (outsideTotal <= 0) {
     return null;
   }
@@ -189,9 +220,13 @@ export function formatAutomationOwnerUpgradeNotice(counts: AutomationOwnerUpgrad
   if (counts.flowBuildsPostCutoffNull > 0) {
     parts.push(`${counts.flowBuildsPostCutoffNull} post-#208 unattributed flow build(s)`);
   }
+  if (jobsExcluded > 0) {
+    parts.push(`${jobsExcluded} job(s) without a local inside creator`);
+  }
+  const promotedJobsSuffix = jobsPromoted > 0 ? ` and ${jobsPromoted} existing job(s)` : "";
   return (
     `Upgrade notice: kept ${parts.join(", ")} outside ` +
-    `(promoted ${counts.cronPromoted} existing schedule(s)/timer(s) and ${counts.flowBuildsPromoted} pre-#208 flow build(s) to owner permission).`
+    `(promoted ${counts.cronPromoted} existing schedule(s)/timer(s), ${counts.flowBuildsPromoted} pre-#208 flow build(s)${promotedJobsSuffix} to owner permission).`
   );
 }
 
@@ -263,8 +298,12 @@ function readPrepared(context: PlayerOneMigrationContext): Prepared | undefined 
   return prepared && typeof prepared.storePath === "string" ? prepared : undefined;
 }
 
-function recordPendingNotice(cron: CronOwnerUpgradeSummary, flows: FlowBuildOwnerUpgradeSummary): void {
-  if (cron.outsideMaker > 0 || flows.outsideMaker > 0 || flows.postCutoffNull > 0) {
+function recordPendingNotice(
+  cron: CronOwnerUpgradeSummary,
+  flows: FlowBuildOwnerUpgradeSummary,
+  jobs: JobOwnerUpgradeSummary,
+): void {
+  if (cron.outsideMaker > 0 || flows.outsideMaker > 0 || flows.postCutoffNull > 0 || jobs.excluded > 0) {
     pendingUpgradeNotice = {
       cronPromoted: cron.promoted,
       cronOutsideMaker: cron.outsideMaker,
@@ -272,6 +311,8 @@ function recordPendingNotice(cron: CronOwnerUpgradeSummary, flows: FlowBuildOwne
       flowBuildsPromoted: flows.promoted,
       flowBuildsOutsideMaker: flows.outsideMaker,
       flowBuildsPostCutoffNull: flows.postCutoffNull,
+      jobsPromoted: jobs.promoted,
+      jobsExcluded: jobs.excluded,
     };
   }
 }
@@ -283,6 +324,7 @@ export function createAutomationOwnerOriginMigration(
   const listHarnessSessions = deps.listHarnessSessions ?? defaultListHarnessSessions;
   const upsertHarnessSession = deps.upsertHarnessSession ?? dbUpsertEntry;
   const harnessOriginOptions = deps.harnessOriginOptions ?? defaultHarnessOriginOptions;
+  const jobOriginOptions = deps.jobOriginOptions ?? defaultJobOriginOptions;
 
   return {
     id,
@@ -295,12 +337,20 @@ export function createAutomationOwnerOriginMigration(
       const { exists, store } = readCronStoreReadOnly(storePath);
       const originOptions = deps.cronOriginOptions(cfg);
       const cronBefore = countCronJobsForOwnerUpgrade(store.jobs, originOptions);
-      const flowsBefore = countFlowBuildsForOwnerUpgrade(deps.orchestrationDb());
+      const orchDb = deps.orchestrationDb();
+      const flowsBefore = countFlowBuildsForOwnerUpgrade(orchDb);
       const harnessRows = listHarnessSessions(cfg);
       const harnessOptions = harnessOriginOptions(cfg);
       const harnessBefore = summarizeDashboardHarnessRowsForOwnerUpgrade(harnessRows, harnessOptions);
-      if (cronBefore.promoted === 0 && flowsBefore.promoted === 0 && harnessBefore.promoted === 0) {
-        recordPendingNotice(cronBefore, flowsBefore);
+      const jobsOptions = jobOriginOptions(cfg);
+      const jobsBefore = countJobsForOwnerUpgrade(orchDb, jobsOptions);
+      if (
+        cronBefore.promoted === 0 &&
+        flowsBefore.promoted === 0 &&
+        harnessBefore.promoted === 0 &&
+        jobsBefore.promoted === 0
+      ) {
+        recordPendingNotice(cronBefore, flowsBefore, jobsBefore);
       }
       return {
         cfg,
@@ -312,6 +362,8 @@ export function createAutomationOwnerOriginMigration(
         harnessRows,
         harnessOptions,
         harnessBefore,
+        jobsOptions,
+        jobsBefore,
         applied: false,
       } satisfies Prepared;
     },
@@ -338,7 +390,9 @@ export function createAutomationOwnerOriginMigration(
         }
       }
       prepared.applied = true;
-      const flows = applyFlowBuildsOwnerUpgrade(deps.orchestrationDb());
+      const orchDb = deps.orchestrationDb();
+      const flows = applyFlowBuildsOwnerUpgrade(orchDb);
+      const jobs = applyJobsOwnerUpgrade(orchDb, prepared.jobsOptions);
       if (cron.promoted > 0 || cron.outsideMaker > 0 || cron.channelCreatorSkipped > 0 || cron.missingPayload > 0) {
         context.log.info(
           `${id}: cron store promoted=${cron.promoted} alreadyOperator=${cron.alreadyOperator} outsideMaker=${cron.outsideMaker} channelCreatorSkipped=${cron.channelCreatorSkipped} missingPayload=${cron.missingPayload}`,
@@ -347,6 +401,11 @@ export function createAutomationOwnerOriginMigration(
       if (flows.promoted > 0 || flows.outsideMaker > 0 || flows.postCutoffNull > 0) {
         context.log.info(
           `${id}: flow_builds promoted=${flows.promoted} alreadyOperator=${flows.alreadyOperator} outsideMaker=${flows.outsideMaker} postCutoffNull=${flows.postCutoffNull} triggers=${flows.triggersTotal}`,
+        );
+      }
+      if (jobs.promoted > 0 || jobs.excluded > 0 || jobs.alreadyOutsideOrigin > 0) {
+        context.log.info(
+          `${id}: jobs promoted=${jobs.promoted} alreadyOperator=${jobs.alreadyOperator} alreadyOutsideOrigin=${jobs.alreadyOutsideOrigin} excluded=${jobs.excluded} missingCreator=${jobs.excludedMissingCreator} legacyDenial=${jobs.excludedLegacyDenial} outsideCreator=${jobs.excludedOutsideCreator}`,
         );
       }
       if (
@@ -359,7 +418,7 @@ export function createAutomationOwnerOriginMigration(
           `${id}: dashboard harness sessions promoted=${harness.promoted} alreadyOperator=${harness.alreadyOperator} hasOtherOrigin=${harness.hasOtherOrigin} hasStarter=${harness.hasStarter} notDashboardKey=${harness.notDashboardKey} externalChannel=${harness.externalChannel} nonLocalOrHosted=${harness.nonLocalOrHosted}${harness.promotedKeys.length > 0 ? ` keys=${harness.promotedKeys.join(",")}` : ""}`,
         );
       }
-      recordPendingNotice(cron, flows);
+      recordPendingNotice(cron, flows, jobs);
     },
     verify: (context) => {
       const prepared = readPrepared(context);
@@ -372,7 +431,11 @@ export function createAutomationOwnerOriginMigration(
       if (cronLeft !== 0) {
         return false;
       }
-      if (countFlowBuildsForOwnerUpgrade(deps.orchestrationDb()).promoted !== 0) {
+      const orchDb = deps.orchestrationDb();
+      if (countFlowBuildsForOwnerUpgrade(orchDb).promoted !== 0) {
+        return false;
+      }
+      if (countJobsForOwnerUpgrade(orchDb, prepared.jobsOptions).promoted !== 0) {
         return false;
       }
       const harnessLeft = prepared.applied

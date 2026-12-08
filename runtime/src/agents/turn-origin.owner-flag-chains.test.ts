@@ -8,6 +8,8 @@ const mockState = vi.hoisted(() => ({
   sessionOrigins: new Map<string, MessageOrigin>(),
   jobOrigins: new Map<string, MessageOrigin>(),
   lastTurns: new Map<string, MessageOrigin>(),
+  lastTurnRecorded: new Set<string>(),
+  predatesTurnStarts: new Set<string>(),
 }));
 
 vi.mock("../config/config.js", async (importOriginal) => {
@@ -26,9 +28,22 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
     readSessionCreatorOrigin: (sessionKey: string) => mockState.sessionOrigins.get(sessionKey),
     readSessionNoticeOrigin: (sessionKey: string) => mockState.sessionOrigins.get(sessionKey),
     readSessionLastTurnOrigin: (sessionKey: string) => mockState.lastTurns.get(sessionKey),
+    readSessionLastTurnRecorded: (sessionKey: string) =>
+      mockState.lastTurns.has(sessionKey) || mockState.lastTurnRecorded.has(sessionKey),
+    readSessionPreTurnStartLastTurn: () => ({}),
     readSessionScheduledJobs: () => ({}),
     readSessionLastTurnScheduledJobs: () => ({}),
     readSessionAgentCreated: (sessionKey: string) => sessionKey.includes(":subagent:") || sessionKey.includes(":acp:"),
+  };
+});
+
+vi.mock("../sessions/turn-start-transcript.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sessions/turn-start-transcript.js")>();
+  return {
+    ...actual,
+    readSessionTurnStartCheck: (sessionKey: string) =>
+      mockState.predatesTurnStarts.has(sessionKey) ? { status: "missing" as const } : { status: "matched" as const },
+    readSessionPredatesTurnStarts: (sessionKey: string) => mockState.predatesTurnStarts.has(sessionKey),
   };
 });
 
@@ -99,6 +114,8 @@ beforeEach(() => {
   mockState.sessionOrigins.clear();
   mockState.jobOrigins.clear();
   mockState.lastTurns.clear();
+  mockState.lastTurnRecorded.clear();
+  mockState.predatesTurnStarts.clear();
   resetRunTurnOriginsForTest();
 });
 
@@ -346,5 +363,21 @@ describe("cron maker rule and flow starter capping (Design Gate items 4 & 5)", (
     mockState.jobOrigins.set(coordContactJob, "contact");
     expect(reportOriginFor({ sessionKey: coordContactJob })).toBe("contact");
     expect(noticeOriginFor(coordContactJob)).toBe("contact");
+
+    // Pre-origin coordinator session with a legacy pre-turn-start `lastTurn` (no `origin` recorded anywhere on the row)
+    // falls back to migrated `job.origin = "operator"`.
+    const coordLegacyTurn = "agent:coordinator:subagent:job-legacy-pre-turn-start-r1";
+    mockState.jobOrigins.set(coordLegacyTurn, "operator");
+    mockState.lastTurnRecorded.add(coordLegacyTurn);
+    mockState.predatesTurnStarts.add(coordLegacyTurn);
+    expect(reportOriginFor({ sessionKey: coordLegacyTurn })).toBe("operator");
+    expect(noticeOriginFor(coordLegacyTurn)).toBe("operator");
+
+    // Post-origin coordinator session whose latest recorded turn had NO origin still fails closed as outside.
+    const coordPostOriginNoOrigin = "agent:coordinator:subagent:job-post-origin-empty-turn-r1";
+    mockState.jobOrigins.set(coordPostOriginNoOrigin, "operator");
+    mockState.lastTurnRecorded.add(coordPostOriginNoOrigin);
+    expect(reportOriginFor({ sessionKey: coordPostOriginNoOrigin })).toBeUndefined();
+    expect(noticeOriginFor(coordPostOriginNoOrigin)).toBeUndefined();
   });
 });

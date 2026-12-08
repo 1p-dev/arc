@@ -136,6 +136,9 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
       run.messageProvider === "exec-event" ||
       (provenance?.kind === "internal_system" && !hasExplicitInputSystemEntry));
   let effectiveSessionOrigin = sessionOrigin;
+  if (effectiveSessionOrigin === undefined && jobOrigin !== undefined) {
+    effectiveSessionOrigin = jobOrigin;
+  }
   if (turnlessSessionStep && effectiveSessionOrigin === undefined && sessionKey && !unreadable) {
     try {
       if (isUnrecordedOperatorDashboardSession(sessionKey)) {
@@ -410,6 +413,8 @@ function readLastTurnStamp(sessionKey: string): {
   origin?: MessageOrigin;
   recorded: boolean;
   unverifiedReason?: TurnOriginUnverifiedReason;
+  /** True only when the row/transcript predates turn-start markers (legacy `lastTurn` fallback). */
+  predatesTurnStarts?: true;
 } & ScheduledJobsStamp {
   const last = readSessionLastTurn([sessionKey]);
   // The turn this process last ran is the session's latest, and its origin is final: none when it had none. The row
@@ -444,7 +449,11 @@ function readLastTurnStamp(sessionKey: string): {
           turnStartTranscript.readSessionPredatesTurnStarts(sessionKey)
         ) {
           const ended = readSessionPreTurnStartLastTurn(sessionKey);
-          return { ...turnProvenanceStamp({ ...ended, passedOn: false }), recorded: true };
+          return {
+            ...turnProvenanceStamp({ ...ended, passedOn: false }),
+            recorded: true,
+            predatesTurnStarts: true as const,
+          };
         }
         return { recorded: true, unverifiedReason: unverifiedReasonForCheck(check.status) };
       }
@@ -651,16 +660,19 @@ type SessionRecordStamp =
 
 function sessionRecordStamp(sessionKey: string): SessionRecordStamp {
   let sessionOrigin: MessageOrigin | undefined;
+  let jobFallbackOnly = false;
   try {
-    sessionOrigin = readSessionNoticeOrigin(sessionKey);
+    const rowOrigin = readSessionNoticeOrigin(sessionKey);
     // Coordinator/worker sessions created before origin stamping carry no row
     // `messageOrigin`. Fall back to the job's recorded origin only when the
     // session row has none; a recorded outside session origin (or outside job
     // origin) still wins via `moreOutsideOrigin`.
     const jobOrigin = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
-    if (jobOrigin !== undefined) {
-      sessionOrigin = sessionOrigin === undefined ? jobOrigin : moreOutsideOrigin(sessionOrigin, jobOrigin);
-    }
+    sessionOrigin =
+      rowOrigin === undefined || jobOrigin === undefined
+        ? (rowOrigin ?? jobOrigin)
+        : moreOutsideOrigin(rowOrigin, jobOrigin);
+    jobFallbackOnly = rowOrigin === undefined && jobOrigin !== undefined;
   } catch {
     return { kind: "outside", unreadable: true };
   }
@@ -669,6 +681,13 @@ function sessionRecordStamp(sessionKey: string): SessionRecordStamp {
     return sessionOrigin === undefined ? { kind: "silent" } : { kind: "origin", origin: sessionOrigin };
   }
   if (latest.origin === undefined) {
+    // A pre-origin coordinator/worker session whose row has no origin and whose
+    // transcript predates turn-start markers has no origin on its legacy `lastTurn`
+    // either; fall back to the job's recorded origin. Any post-origin turn (in-process
+    // or turn-start) with no origin still fails closed as outside.
+    if (jobFallbackOnly && latest.predatesTurnStarts === true && sessionOrigin !== undefined) {
+      return { kind: "origin", origin: sessionOrigin };
+    }
     return { kind: "outside" };
   }
   const origin = sessionOrigin === undefined ? latest.origin : moreOutsideOrigin(sessionOrigin, latest.origin);
