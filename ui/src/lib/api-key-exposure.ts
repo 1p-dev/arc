@@ -32,11 +32,12 @@ function boundedInput(text: string): string {
 }
 
 // A session key (`agent:<id>:<kind>:<uuid>`, `agent:<id>:subagent:a2a-<uuid>`) is an address, not a credential.
-const SESSION_KEY = /^agent:[A-Za-z0-9._-]+(?::[A-Za-z0-9._-]+){1,4}$/u;
+const SESSION_KEY = /^agent(?::[A-Za-z0-9._-]+){2,}$/u;
 
 function looksLikeOpaqueToken(candidate: string): boolean {
   if (SESSION_KEY.test(candidate)) {
-    return false;
+    // Each long segment is judged alone: ids and UUIDs pass, a secret glued on after the prefix still warns.
+    return candidate.split(":").some((segment) => segment.length >= 32 && looksLikeOpaqueToken(segment));
   }
   if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(candidate) || /^www\./iu.test(candidate)) {
     return false;

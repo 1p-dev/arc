@@ -62,7 +62,14 @@ describe("API key exposure detection", () => {
     expect(detectPotentialApiKey(`Move agent:ops-manager:subagent:a2a-${uuid} next`)).toBeNull();
     expect(detectPotentialApiKey(`agent:main:cron:job-1:run:${uuid}`)).toBeNull();
     expect(detectPotentialApiKey(`agent:arc-coder:chat:${uuid} and ${prefixedKey()}`)).toBe("known-prefix");
+    expect(detectPotentialApiKey(`agent:main:telegram:acct-1:direct:peer-9:thread:${uuid}`)).toBeNull();
     expect(detectPotentialApiKey(opaqueKey())).toBe("opaque-token");
+  });
+
+  it("still warns for a secret glued after a session-key prefix", () => {
+    expect(detectPotentialApiKey(`agent:main:main:${opaqueKey()}`)).toBe("opaque-token");
+    expect(detectPotentialApiKey("agent:main:Ab3dE5gH7jK9mN2pQ4sT6vX8zC1fG3hJ5kL7")).toBe("opaque-token");
+    expect(detectPotentialApiKey("agent:main:chat:gsk_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6")).toBe("opaque-token");
   });
 
   it("keeps oversized message scans bounded while checking both ends", () => {
