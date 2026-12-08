@@ -1424,7 +1424,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       {},
       {
         goLiveFn: async () => ({
-          enabled: ["scheduledTask:task-1"],
+          enabled: [{ kind: "scheduledTask", id: "task-1" }],
           failed: ["channel telegram: bot token rejected"],
           restarting: false,
         }),
