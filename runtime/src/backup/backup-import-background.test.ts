@@ -118,7 +118,12 @@ interface ArchiveOptions {
   /** The archive's projects, by source id and name. */
   projects?: Array<{ sourceId: string; name: string }>;
   /** Project memberships linking entities to projects in the archive. */
-  memberships?: Array<{ sourceProjectId: string; entityType: string; sourceEntityId: string }>;
+  memberships?: Array<{
+    sourceProjectId: string;
+    entityType: string;
+    sourceEntityId: string;
+    access?: "use" | "manage";
+  }>;
   tamperLogo?: boolean;
   /** The scheduled task's dependencies in the manifest. */
   taskDeps?: string[];
@@ -268,7 +273,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       isDefault: false,
       defaultWorkspaceSourceId: null,
     })),
-    memberships: options.memberships ?? [],
+    memberships: (options.memberships ?? []).map((membership) => ({ access: "manage", ...membership })),
     foldSourceConnections: [],
     globalLinks: [],
     entities,
