@@ -9,6 +9,7 @@ import {
   PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
 } from "./platform-token.js";
 import { closed, hosted, openWs, verdicts } from "./platform-token.test-helpers.js";
+import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
 import { connectReq, installGatewayTestHooks, rpcReq, startServerWithClient } from "./test-helpers.js";
 
 installGatewayTestHooks({ scope: "suite" });
@@ -77,11 +78,11 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     expect(hello.ok, hello.error?.message).toBe(true);
     expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "connect", tier: "read" });
 
-    // 2. Read RPC (instance.overview): allowed and attributed to the software actor, not the operator.
-    const overview = await rpcReq<{ user?: { id: string; username: string } }>(ws, "instance.overview", {});
-    expect(overview.ok, overview.error?.message).toBe(true);
-    expect(overview.payload?.user).toEqual({ id: "product:fold", username: "product:fold" });
-    expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "instance.overview", tier: "read" });
+    // 2. Read RPC (health): allowed on read tier, and software is never inserted into the person roster.
+    const health = await rpcReq<{ ok?: boolean }>(ws, "health", {});
+    expect(health.ok, health.error?.message).toBe(true);
+    expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "health", tier: "read" });
+    expect(peekProcessPlayerOneAuthService()?.getUser("product:fold")).toBeUndefined();
 
     // 3. Write RPC when checker answers view-only -> refused with view-only.
     answer = (input) =>
