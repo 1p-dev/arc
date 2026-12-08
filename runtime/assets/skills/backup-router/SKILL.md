@@ -1,6 +1,6 @@
 ---
 name: backup-router
-description: "Router for backing up, moving or restoring a whole Arc instance, or importing chosen items into one: move or migrate to a new instance by code, download a backup to keep, restore from files, include secrets and the passphrase, a restore refused as not fresh, a move, pull or restore stuck, paused or waiting for Go live, not enough disk; reads backup_status. For explaining and diagnosing it to the operator, who does each step on the Admin Backups page; points on to backup-move, backup-restore and ui-backups."
+description: "Router for backing up, moving or restoring a whole Arc instance, or importing chosen items into one: move or migrate to a new instance by code, download a backup to keep, restore from files, include secrets and the passphrase, a restore refused as not fresh, a move, pull or restore stuck, paused or waiting for Go live, not enough disk; reads backup_status. The operator can do each step on the Admin Backups page, and an agent can do it through the import-export toolset; points on to import-export, backup-move, backup-restore and ui-backups."
 tier: deferred
 tags: [backup, backups, restore, move, migrate, migration, transfer, export, import, new-instance, move-code, pull, passphrase, secrets, go-live, fresh, download, archive, recovery, backup-status, storage, self-hosted, hosted]
 metadata:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Backups, moves and restores
 
-Everything happens on Admin > Backups, and the operator drives every step. **Backup** (`/admin/backups`) prepares one backup of the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Arc**, and shows only the chosen one; **Restore** (`/admin/backups/restore`) brings one in, with **Pull from another Arc** first; **Log** (`/admin/backups/log`) lists what was done. The "..." menu beside the tabs holds the way back (**Back up or restore everything**), the finer sections (backing up chosen projects, agents, skills and the rest) and **Import chosen items** (`/admin/backups/restore/chosen`).
+The operator can do all of it on Admin > Backups, and you can do all of it through the `import-export` toolset (the `import-export` skill). **Backup** (`/admin/backups`) prepares one backup of the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Arc**, and shows only the chosen one; **Restore** (`/admin/backups/restore`) brings one in, with **Pull from another Arc** first; **Log** (`/admin/backups/log`) lists what was done. The "..." menu beside the tabs holds the way back (**Back up or restore everything**), the finer sections (backing up chosen projects, agents, skills and the rest) and **Import chosen items** (`/admin/backups/restore/chosen`).
 
 ## Which way
 
@@ -34,7 +34,7 @@ One walk, first match wins; do not revisit.
 
 ## What you may do
 
-Explain, diagnose and link. Importing into this instance is the one step you can take yourself: chats from another assistant (ChatGPT, Claude and others) and archives the page exported, through the `import-export` toolset, each apply after the operator presses Import on its confirm card. The `import-export` skill. Starting a backup, issuing or pasting a move code, typing a passphrase, a full restore and pressing **Go live** are the operator's own, on the page, behind their password. Say so plainly when asked to do one, and link them to the exact place. Never ask for a passphrase or a move code in a chat. If a code is pasted into one, tell them to revoke it on the old instance's Backup tab and issue a new one; a passphrase pasted into one should not be used for the next backup.
+Do the work yourself through the `import-export` toolset, as the `import-export` skill says. Starting a backup for a move or to a workspace folder, pulling one by move code, unlocking it with its unlock code (the passphrase), importing an archive or chats from another assistant, and a full restore onto a fresh Arc are all yours to do in the operator's chat. Codes go into and come from the operator's Vault, and every apply waits for the operator's yes on its confirm card. On the page, the same steps are the operator's own, behind their password, and so is **Go live** after a restore they ran there; an agent's full restore goes live by itself. Never send the operator to the page for a step you can take.
 
 The `backup_status` tool reads what is happening: recent backups and moves, recent imports with their phase, what blocks a restore (`blockers`), what an import waits for from the operator (`errorCode`), the items it cannot restore (`unrestorable`, a page at a time), where a pull is (`pullState`) and why it stopped (`pullRefusal`), how many items wait for Go live (`hold`), the Finish setting up checklist and the audit tail, each with a `link` to the exact page, import or audit log. Read it before guessing, give the link as a readable label, and pass `importId` for one import. It never returns a passphrase, a code or a download link.
 

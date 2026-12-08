@@ -311,3 +311,35 @@ describe("the owner's own message in a chat another instance opened (owner-turn)
     ).toEqual({ isOwner: false, source: "none" });
   });
 });
+
+describe("software platform caller (fromSoftware)", () => {
+  it("never holds owner authority via scopes, trustedRunAuthority, ownerTurnAuthorized, or session-stamp", () => {
+    expect(
+      connectionCarriesOwnerAuthority({
+        scopes: [ADMIN_SCOPE],
+        senderIsOwner: true,
+        trustedRunAuthority: true,
+        ownerApp: true,
+        fromSoftware: true,
+      }),
+    ).toBe(false);
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        ownerTurnAuthorized: true,
+        connection: {
+          scopes: [ADMIN_SCOPE],
+          senderIsOwner: true,
+          trustedRunAuthority: true,
+          fromSoftware: true,
+        },
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE], fromSoftware: true },
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+  });
+});

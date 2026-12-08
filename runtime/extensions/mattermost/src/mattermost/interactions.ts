@@ -4,6 +4,7 @@ import { LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS } from "player-one/plu
 import { isTrustedProxyAddress, resolveClientIp, type PlayerOneConfig } from "../runtime-api.js";
 import { getMattermostRuntime } from "../runtime.js";
 import { updateMattermostPost, type MattermostClient, type MattermostPost } from "./client.js";
+import { resolveMattermostFallbackOrigin, type MattermostSystemEventOrigin } from "./system-event-origin.js";
 
 const INTERACTION_MAX_BODY_BYTES = 64 * 1024;
 const INTERACTION_BODY_TIMEOUT_MS = 10_000;
@@ -405,6 +406,12 @@ export function createMattermostInteractionHandler(params: {
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   resolveSessionKey?: (params: { channelId: string; userId: string; post: MattermostPost }) => Promise<string>;
+  resolveSystemEventOrigin?: (params: {
+    channelId: string;
+    userId: string;
+    sessionKey: string;
+    post: MattermostPost;
+  }) => Promise<MattermostSystemEventOrigin> | MattermostSystemEventOrigin;
   handleInteraction?: (opts: {
     payload: MattermostInteractionPayload;
     userName: string;
@@ -643,9 +650,19 @@ export function createMattermostInteractionHandler(params: {
           })
         : `agent:main:mattermost:${accountId}:${payload.channel_id}`;
 
+      const origin = params.resolveSystemEventOrigin
+        ? await params.resolveSystemEventOrigin({
+            channelId: payload.channel_id,
+            userId: payload.user_id,
+            sessionKey,
+            post: originalPost,
+          })
+        : resolveMattermostFallbackOrigin(sessionKey);
+
       core.system.enqueueSystemEvent(eventLabel, {
         sessionKey,
         contextKey: `mattermost:interaction:${payload.post_id}:${actionId}`,
+        origin,
       });
     } catch (err) {
       log?.(`mattermost interaction: system event dispatch failed: ${String(err)}`);

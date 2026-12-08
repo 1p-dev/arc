@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../agents/auth-profiles.js";
+import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 
@@ -102,6 +104,16 @@ export function seedReplyRouting(home: string, models: string[] = [REPLY_TEST_MO
   closeRoutingStore();
   flushRouterCaches();
   writeRoutingTable({ default: { models } });
+  // Each model's provider is connected (the router keeps only connected providers' rows): an
+  // account in this case's own home, as an install that chats has one.
+  const providers = [...new Set(models.map((ref) => ref.slice(0, ref.indexOf("/"))).filter(Boolean))];
+  saveAuthProfileStore({
+    version: AUTH_STORE_VERSION,
+    profiles: Object.fromEntries(
+      providers.map((provider) => [`${provider}:default`, { type: "api_key" as const, provider, key: "test-key" }]), // secret-scan-ok
+    ),
+  });
+  clearRuntimeAuthProfileStoreSnapshots();
 }
 
 export function makeReplyConfig(home: string) {
