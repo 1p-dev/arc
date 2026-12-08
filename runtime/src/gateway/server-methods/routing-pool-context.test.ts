@@ -164,10 +164,8 @@ describe("routing.test's session pool", () => {
 
   it("is the chat's stored pool, who assigned it, and that helpers inherit it unless the flag says false", () => {
     expect(
-      describeRoutingTestPools(
-        { route, context: {}, chatEntry: { poolId: "g1", poolAssignedBy: "operator" } },
-        deps,
-      ).sessionPool,
+      describeRoutingTestPools({ route, context: {}, chatEntry: { poolId: "g1", poolAssignedBy: "operator" } }, deps)
+        .sessionPool,
     ).toEqual({ poolId: "g1", assignedBy: "operator", coversChildren: true });
     expect(
       describeRoutingTestPools(

@@ -40,7 +40,11 @@ export type AccountPoolsHarnessDescriptor = {
 };
 
 /** The gateway writes `POST /rpc` on the control server will make; anything else is refused. */
-const CONTROL_RPC_ALLOWLIST: ReadonlySet<string> = new Set(["sessions.create", "pools.assignProject", "pools.assignAgent"]);
+const CONTROL_RPC_ALLOWLIST: ReadonlySet<string> = new Set([
+  "sessions.create",
+  "pools.assignProject",
+  "pools.assignAgent",
+]);
 
 async function startControlServer(instance: PlayerOneInstance): Promise<{
   baseUrl: string;
