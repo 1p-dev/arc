@@ -108,7 +108,9 @@ async function seedFakeAccounts(instance: PlayerOneInstance): Promise<string> {
   }
 
   const profiles = {
-    ...(existing.profiles && typeof existing.profiles === "object" ? (existing.profiles as Record<string, unknown>) : {}),
+    ...(existing.profiles && typeof existing.profiles === "object"
+      ? (existing.profiles as Record<string, unknown>)
+      : {}),
     [SEEDED_ACCOUNTS.yes.profileId]: {
       type: "api_key",
       provider: "openai",
@@ -155,7 +157,9 @@ async function seedFakeAccounts(instance: PlayerOneInstance): Promise<string> {
       throw new Error(`seeded account ${account.profileId} missing from onboard.status`);
     }
     if (row.uses?.arc?.allowed !== false) {
-      throw new Error(`seeded account ${account.profileId} expected uses.arc.allowed=false, got ${String(row.uses?.arc?.allowed)}`);
+      throw new Error(
+        `seeded account ${account.profileId} expected uses.arc.allowed=false, got ${String(row.uses?.arc?.allowed)}`,
+      );
     }
   }
 
