@@ -252,7 +252,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
           schedule: { kind: "every", everyMs: 60_000 },
           sessionTarget: "isolated",
           wakeMode: "now",
-          payload: { kind: "agentTurn", message: "hello", origin: "cron" },
+          payload: { kind: "agentTurn", message: "hello" },
           delivery: { mode: "none" },
         },
         requiresDeliveryReconnect: false,
