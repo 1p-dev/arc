@@ -421,8 +421,7 @@ async function importSource(
   ]);
   const restoreState = readRestoreState(record);
   const diff = parseDiffEntities(record);
-  const chatKindCounts =
-    status.preview?.chatKindCounts ?? (diff ? chatKindCountsFromDiff(diff) : null);
+  const chatKindCounts = status.preview?.chatKindCounts ?? (diff ? chatKindCountsFromDiff(diff) : null);
   const bytes =
     restoreState.bytesReceived ??
     sumPartBytes(pull?.parts) ??

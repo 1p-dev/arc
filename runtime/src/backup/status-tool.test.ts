@@ -848,17 +848,17 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
     try {
       const { importExtractDir } = await import("./import-staging.js");
-      createImport("imp-vault", "operator");
-      const vaultDir = join(importExtractDir("imp-vault"), "instance", "vault");
+      createImport("impvault1", "operator");
+      const vaultDir = join(importExtractDir("impvault1"), "instance", "vault");
       mkdirSync(vaultDir, { recursive: true });
       writeFileSync(
         join(vaultDir, "items.jsonl"),
         `${JSON.stringify({ id: "v1", title: VAULT_TITLE, kind: "api-key", value: VAULT_SECRET })}\n`,
       );
-      updateImportStatus("imp-vault", "previewed", {
+      updateImportStatus("impvault1", "previewed", {
         diffJson: JSON.stringify([{ type: "workspace", id: "ws-1", name: "Billing", action: "new" }]),
       });
-      patchRestoreState("imp-vault", {
+      patchRestoreState("impvault1", {
         preview: {
           summary: {
             sourceRuntimeVersion: "4.0.0",
@@ -866,7 +866,7 @@ describe("backup_status: what an import waits for and what it cannot restore", (
             counts: {},
             restoredBytes: 100,
             hasInstanceEntity: true,
-            includesSecrets: true,
+            includesSecrets: true, // secret-scan-ok: a flag field, not a credential
             encrypted: true,
           },
           fullRestore: true,
@@ -893,7 +893,7 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       });
 
       const raw = resultText(
-        (await createBackupStatusTool().execute("call-vault", { importId: "imp-vault" })) as never,
+        (await createBackupStatusTool().execute("call-vault", { importId: "impvault1" })) as never,
       );
       expect(raw).not.toContain(VAULT_SECRET);
       expect(raw).not.toContain("items.jsonl");
