@@ -199,10 +199,27 @@ function isInstanceKey(key: string): boolean {
   return type.trim().toLowerCase() === INSTANCE_ENTITY_TYPE;
 }
 
-/** The archive's `instance` entities, as `<type>:<id>`, from the previewed diff. */
-function instanceKeysOf(importId: string): string[] {
-  const diff = diffOfImport(importId);
-  return diff.filter((entity) => isInstanceKey(entity.type)).map((entity) => `${entity.type}:${entity.id}`);
+/** Every item the archive holds, as `<type>:<id>`, from the previewed diff. */
+function archiveKeysOf(importId: string): string[] {
+  return diffOfImport(importId).map((entity) => `${entity.type}:${entity.id}`);
+}
+
+/**
+ * Each `except` key must name an item the archive holds, exactly as
+ * `<type>:<id>`. The planner ignores any other key, so a kind on its own or a
+ * pattern would leave the plan unchanged while the caller believes it was
+ * left out: refused, naming the key.
+ */
+export function checkExceptKeys(except: readonly string[] | undefined, archiveKeys: ReadonlySet<string>): void {
+  for (const key of except ?? []) {
+    if (!archiveKeys.has(key)) {
+      const shown = JSON.stringify(String(key).slice(0, 80));
+      throw new AgentImportRefusal(
+        `except names ${shown}, which is not an item in this backup: each except key is one item's exact <type>:<id>, as the plan lists it. A kind or a pattern leaves nothing out.`,
+        "invalid_choice",
+      );
+    }
+  }
 }
 
 /**
@@ -270,7 +287,9 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  * plan was built from: apply needs it again, with the digest.
  */
 export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
-  const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: instanceKeysOf(importId) };
+  const archiveKeys = archiveKeysOf(importId);
+  checkExceptKeys(input.except, new Set(archiveKeys));
+  const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };
   const diff = diffOfImport(importId);
   const projects = archiveProjects(importId);
   const projectNames = checkedProjectNames(input.projectNames ?? {}, projects, input.projectIdMap ?? {});

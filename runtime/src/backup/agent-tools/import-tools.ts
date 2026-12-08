@@ -81,7 +81,7 @@ export function remedyFor(cause: unknown): string {
         : "";
   switch (code) {
     case "invalid_choice":
-      return "Fix the choice the message names (projectNames, collisionsByType or a map) and call import_plan again.";
+      return "Fix the choice the message names (an except key, projectNames, collisionsByType or a map) and call import_plan again.";
     case "instance_not_applied":
       return "Call import_plan again without naming the instance part in select or the id maps; everything else in the backup merges.";
     case "not_previewed": {
@@ -132,7 +132,12 @@ const RESOLUTION_PROPERTIES = {
       "A source project id to the name of the new project it becomes here. Not for one put into an existing project with projectIdMap.",
   },
   select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
-  except: { type: "array", items: { type: "string" }, description: "Everything but these items, as <type>:<id>." },
+  except: {
+    type: "array",
+    items: { type: "string" },
+    description:
+      "Everything but these items, each as the exact <type>:<id> the plan lists. A key that is not an item in the backup is refused.",
+  },
   exceptKinds: {
     type: "array",
     items: { type: "string", enum: ["cron", "helper", "user"] },
