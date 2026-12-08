@@ -527,8 +527,8 @@ describe("background apply of a full restore", () => {
     await settledBackgroundWork(id);
     expect(getImport(id)?.status).toBe("applied");
     expect(requestRestart).not.toHaveBeenCalled();
-    // A merge is not held: the task arrives as the source had it.
-    expect(jobs.get("task-1")?.enabled).toBe(true);
+    // A merge is not held: scheduled tasks arrive switched off so they do not duplicate live ones.
+    expect(jobs.get("task-1")?.enabled).toBe(false);
     expect((await buildImportStatusResponse(getImport(id)!)).hold).toBeNull();
     expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
     expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
@@ -1132,7 +1132,7 @@ describe("an agent's import of a full backup", () => {
     });
     await settledBackgroundWork(id);
     expect(getImport(id)?.status).toBe("applied");
-    expect(jobs.get("task-1")?.enabled).toBe(true);
+    expect(jobs.get("task-1")?.enabled).toBe(false);
     // A merge: nothing of this instance's own was staged, and no restart is pending.
     expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
   });
