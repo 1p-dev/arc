@@ -1,4 +1,13 @@
-export type SentryReasonKind = "retry" | "interval" | "manual" | "exec-event" | "wake" | "cron" | "hook" | "other";
+export type SentryReasonKind =
+  | "retry"
+  | "interval"
+  | "manual"
+  | "exec-event"
+  | "wake"
+  | "outside-events"
+  | "cron"
+  | "hook"
+  | "other";
 
 function trimReason(reason?: string): string {
   return typeof reason === "string" ? reason.trim() : "";
@@ -26,6 +35,9 @@ export function resolveSentryReasonKind(reason?: string): SentryReasonKind {
   if (trimmed === "wake") {
     return "wake";
   }
+  if (trimmed === "outside-events") {
+    return "outside-events";
+  }
   if (trimmed.startsWith("acp:spawn:")) {
     return "wake";
   }
@@ -40,7 +52,7 @@ export function resolveSentryReasonKind(reason?: string): SentryReasonKind {
 
 export function isSentryEventDrivenReason(reason?: string): boolean {
   const kind = resolveSentryReasonKind(reason);
-  return kind === "exec-event" || kind === "cron" || kind === "wake" || kind === "hook";
+  return kind === "exec-event" || kind === "cron" || kind === "wake" || kind === "outside-events" || kind === "hook";
 }
 
 export function isSentryActionWakeReason(reason?: string): boolean {

@@ -174,6 +174,7 @@ export interface BrowserRevealClient extends ReauthClient {
     app?: unknown;
     apiKeyCaller?: unknown;
     platformToken?: unknown;
+    platformCaller?: unknown;
   } | null;
 }
 
@@ -196,7 +197,8 @@ export function verifySignedInAdminBrowser(params: {
     Boolean(internal?.localRuntimeCapability) ||
     Boolean(internal?.app) ||
     Boolean(internal?.apiKeyCaller) ||
-    Boolean(internal?.platformToken)
+    Boolean(internal?.platformToken) ||
+    Boolean(internal?.platformCaller)
   ) {
     return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
   }

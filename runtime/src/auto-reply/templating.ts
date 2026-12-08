@@ -227,6 +227,12 @@ export type MsgContext = {
    */
   SenderIsApp?: boolean;
   /**
+   * The message came from an external software caller authenticated via the platform-caller seam
+   * (`client.internal.platformCaller`, D-1126). Server-side, set only by `chat.send` through
+   * `platformCallerSenderFields`. Never the owner, never a command, and never steers into a running turn.
+   */
+  SenderIsSoftware?: boolean;
+  /**
    * The ingress could not verify that the sender is who the message claims:
    * an email whose From failed its account's sender-trust check (DMARC, read
    * from the receiving server's own Authentication-Results). For this message

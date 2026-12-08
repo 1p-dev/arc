@@ -59,6 +59,20 @@ export function sendGatewayAuthFailure(res: ServerResponse, authResult: GatewayA
     sendRateLimited(res, authResult.retryAfterMs);
     return;
   }
+  if (authResult.platformCallerError) {
+    const err = authResult.platformCallerError;
+    if (err.retryAfterSeconds !== undefined) {
+      res.setHeader("Retry-After", String(err.retryAfterSeconds));
+    }
+    sendJson(res, err.status, {
+      error: {
+        code: err.code,
+        type: err.type,
+        message: err.message,
+      },
+    });
+    return;
+  }
   sendUnauthorized(res);
 }
 
