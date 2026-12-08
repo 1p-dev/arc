@@ -1228,6 +1228,15 @@ type FlowGatewayClient = AppMarkedClient &
     };
   };
 
+function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
+  const caller = client?.internal?.apiKeyCaller;
+  if (!caller) {
+    return false;
+  }
+  const scopes = Array.isArray(caller.scopes) ? caller.scopes : [];
+  return !scopes.includes("mcp.owner");
+}
+
 /**
  * Whether a gateway client may start a run from its own artifact: the owner only. That is the operator's own
  * connection (`isOperatorCaller`: not an agent's tool, a platform caller, or an app that is not the operator) that is
