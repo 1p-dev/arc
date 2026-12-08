@@ -1,37 +1,38 @@
 /**
- * Pure classification and read-only count helpers for back-stamping pre-origin
- * orchestration jobs (`jobs.origin = 'operator'`) during
+ * Pure allowlist classification and read-only count helpers for back-stamping
+ * pre-origin orchestration jobs (`jobs.origin = 'operator'`) during
  * `2026-12-07-automation-owner-origin`.
  *
- * WHY (Arc lead ruling, 8 Dec 2026, under Frank's "every existing automation
- * gets the flag once" rule):
+ * WHY (Arc lead ruling + Ada review on #1081, 8 Dec 2026):
  * Jobs created before origin stamping (13 Nov) carry `origin = NULL`. Under
  * T-1207's dispatch gate, resuming or running them would read their coordinator
  * and worker turns as outside and refuse `task_spawn_worker` and `exec`.
  *
- * SAFETY BOUNDARIES:
- * - Stamps ONLY rows with `origin IS NULL` (or empty) and no `operatorDeviceDenial`
- *   whose `createdBySession` is an inside session of a local agent.
- * - Excludes and counts:
- *   - jobs with no `createdBySession`;
- *   - jobs with `operatorDeviceDenial`;
- *   - jobs whose `createdBySession` has an external-channel, contact, group,
- *     remote, voice, or hosted session key shape (judged strictly by colon-delimited
- *     key shape, never by substring, so e.g. `agent:main:compile-cat-whatsapp-ping-...`
- *     stays recognized as `main`'s own inside session), or whose creator agent is not
- *     local (`resolveAgentLocalResourcePrincipal !== "local"`), or whose creator
- *     session row explicitly records an outside origin.
- * - Never overwrites an existing `origin` (operator or outside).
+ * SAFETY BOUNDARIES (strict allowlist — fail closed):
+ * Promotes ONLY rows with `origin IS NULL` (or empty) and no `operatorDeviceDenial`
+ * whose `createdBySession` is positively the operator's:
+ * 1. The creator session row records `messageOrigin: "operator"` (and no outside
+ *    origin / legacy `operatorDeviceDenial`); OR
+ * 2. The creator is an unrecorded operator dashboard session
+ *    (`main` / `aa:*` / `webchat:*`, local non-sandboxed non-remote agent, not
+ *    hosted/A2A, not agent-created, and `main` excluded when `dmScope === "main"` —
+ *    the exact same rule as `isUnrecordedOperatorDashboardSession`); OR
+ * 3. The creator is agent-made and walking its lineage (`starterKeyOf` / `leadKeyOf`)
+ *    to the top reaches a session passing (1) or (2), with no outside origin along
+ *    the chain.
+ *
+ * Everything else (external-channel/contact/group/remote/voice/hosted creators,
+ * API turns like `openai-user:*`, unattributed test/probe keys, agent-made creators
+ * with missing or outside lineage roots, missing `createdBySession`, and any row
+ * with `operatorDeviceDenial`) stays NULL (outside) and is counted as excluded.
+ * Never overwrites an existing `origin`.
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type { MessageOrigin } from "../../sessions/message-origin.js";
-import { deriveSessionChatType, isA2aSessionKeyShape, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
-import {
-  INTERNAL_MESSAGE_CHANNEL,
-  isDeliverableMessageChannel,
-  normalizeMessageChannel,
-} from "../../utils/message-channel.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { isA2aSessionKeyShape, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { leadKeyOf, MAX_LINEAGE_DEPTH, starterKeyOf } from "../../sessions/session-lineage.js";
+import { agentCreatedSessionRow, originOfSessionRow } from "../../sessions/session-origin.js";
 
 export type JobOwnerUpgradeRow = {
   id: string;
@@ -41,12 +42,12 @@ export type JobOwnerUpgradeRow = {
 };
 
 export type JobOwnerUpgradeOptions = {
+  /** Read a session's row (for recorded origin, agent-created check, and lineage walk). */
+  readSessionEntry?: (sessionKey: string) => SessionEntry | Record<string, unknown> | undefined;
   /** Whether `agentId` is a local, non-sandboxed, non-remote agent (`resolveAgentLocalResourcePrincipal === "local"`). */
   isLocalAgent?: (agentId: string) => boolean;
   /** Whether `sessionKey` is a hosted A2A session (`resolveA2aHostedTurn`). */
   isHostedSession?: (sessionKey: string) => boolean;
-  /** Optional explicit recorded origin on the creator session row; outside recorded origin excludes the job. */
-  creatorSessionOrigin?: (sessionKey: string) => MessageOrigin | undefined;
   /** `cfg.session?.dmScope`: when `"main"`, `agent:<id>:main` is shared with contacts and excluded. */
   dmScope?: string;
 };
@@ -71,84 +72,102 @@ export type JobOwnerUpgradeSummary = {
   promotedIds: string[];
 };
 
-/**
- * Exact first-segment names after `agent:<agentId>:` that identify external channels,
- * extension channels, contacts, voice calls, webhooks, or remote/A2A conversations.
- * Compared against the exact colon-delimited segment, NEVER as a substring.
- */
-const EXTERNAL_CREATOR_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
-  "a2a",
-  "bluebubbles",
-  "channel",
-  "contact",
-  "email",
-  "feishu",
-  "group",
-  "hook",
-  "matrix",
-  "mattermost",
-  "msteams",
-  "nextcloud-talk",
-  "nostr",
-  "phone",
-  "remote",
-  "sms",
-  "synology-chat",
-  "tlon",
-  "twitch",
-  "voice",
-  "webhook",
-  "zalo",
-  "zalouser",
-]);
+const MAX_CREATOR_LINEAGE_HOPS = MAX_LINEAGE_DEPTH + 4;
+
+function isOperatorDashboardWebchatRest(rest: string): boolean {
+  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("webchat:");
+}
+
+function isUnrecordedOperatorDashboardCreator(
+  sessionKey: string,
+  entry: Record<string, unknown> | undefined,
+  options: JobOwnerUpgradeOptions,
+): boolean {
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (!parsed?.agentId || !parsed.rest) {
+    return false;
+  }
+  const rest = parsed.rest.toLowerCase();
+  if (!isOperatorDashboardWebchatRest(rest)) {
+    return false;
+  }
+  if (isA2aSessionKeyShape(sessionKey) || options.isHostedSession?.(sessionKey) === true) {
+    return false;
+  }
+  if (options.isLocalAgent !== undefined && !options.isLocalAgent(parsed.agentId)) {
+    return false;
+  }
+  if (rest === "main" && options.dmScope === "main") {
+    return false;
+  }
+  return !agentCreatedSessionRow(sessionKey, entry);
+}
+
+function isPositiveOperatorChain(
+  startSessionKey: string,
+  options: JobOwnerUpgradeOptions,
+  visited: Set<string>,
+  depth: number,
+): boolean {
+  const key = startSessionKey.trim();
+  const normalized = key.toLowerCase();
+  if (!key || depth > MAX_CREATOR_LINEAGE_HOPS || visited.has(normalized)) {
+    return false;
+  }
+  visited.add(normalized);
+
+  const parsed = parseAgentSessionKey(key);
+  if (!parsed?.agentId) {
+    return false;
+  }
+  if (isA2aSessionKeyShape(key) || options.isHostedSession?.(key) === true) {
+    return false;
+  }
+  if (options.isLocalAgent !== undefined && !options.isLocalAgent(parsed.agentId)) {
+    return false;
+  }
+
+  const entry = options.readSessionEntry?.(key) as Record<string, unknown> | undefined;
+  const recordedOrigin = originOfSessionRow(key, entry);
+  if (recordedOrigin === "operator") {
+    return true;
+  }
+  if (recordedOrigin !== undefined) {
+    return false;
+  }
+
+  if (isUnrecordedOperatorDashboardCreator(key, entry, options)) {
+    return true;
+  }
+
+  if (!agentCreatedSessionRow(key, entry)) {
+    return false;
+  }
+
+  const lineageEntry = entry as Partial<SessionEntry> | undefined;
+  const starter = starterKeyOf(lineageEntry);
+  const lead = leadKeyOf(lineageEntry);
+  if (!starter && !lead) {
+    return false;
+  }
+  if (starter && lead && starter.toLowerCase() !== lead.toLowerCase()) {
+    return (
+      isPositiveOperatorChain(starter, options, new Set(visited), depth + 1) &&
+      isPositiveOperatorChain(lead, options, new Set(visited), depth + 1)
+    );
+  }
+  const parent = starter ?? lead;
+  return parent ? isPositiveOperatorChain(parent, options, visited, depth + 1) : false;
+}
 
 /**
- * Pure key-shape check (strictly by colon-delimited segments, never by substring):
- * true when `sessionKey` has the shape of an external channel conversation, contact,
- * group, voice call, ACP external-channel binding, remote/A2A chat, shared `main`
- * (when `dmScope === "main"`), or malformed/unscoped key.
- *
- * Deliberately returns false for local inside sessions such as `agent:main:main`
- * (when `dmScope !== "main"`), `agent:main:aa:<uuid>`, `agent:main:webchat:<uuid>`,
- * `agent:main:subagent:<id>`, `agent:main:acp:<uuid>`, `agent:main:cron:<id>:run:<r>`,
- * and named internal sessions like `agent:main:compile-cat-whatsapp-ping-...`.
+ * Pure allowlist predicate: true ONLY when `sessionKey` is positively the operator's
+ * (recorded `messageOrigin: "operator"`, an unrecorded operator dashboard webchat
+ * session `main`/`aa:*`/`webchat:*` on a local non-hosted agent, or an agent-made
+ * session whose lineage chain via `starterKeyOf`/`leadKeyOf` terminates at one).
  */
-export function isExternalOrContactJobCreatorKeyShape(sessionKey: string, dmScope?: string): boolean {
-  const trimmed = sessionKey.trim();
-  const parsed = parseAgentSessionKey(trimmed);
-  if (!parsed?.agentId || !parsed.rest) {
-    return true;
-  }
-  if (isA2aSessionKeyShape(trimmed)) {
-    return true;
-  }
-  const chatType = deriveSessionChatType(trimmed);
-  if (chatType === "direct" || chatType === "group" || chatType === "channel") {
-    return true;
-  }
-  const segments = parsed.rest.split(":");
-  const firstSegment = segments[0] ?? "";
-  if (!firstSegment) {
-    return true;
-  }
-  if (parsed.rest === "main" && dmScope === "main") {
-    return true;
-  }
-  if (firstSegment === "acp" && segments[1] === "binding") {
-    return true;
-  }
-  if (EXTERNAL_CREATOR_FIRST_SEGMENTS.has(firstSegment)) {
-    return true;
-  }
-  const normalizedChannel = normalizeMessageChannel(firstSegment);
-  if (
-    normalizedChannel !== undefined &&
-    normalizedChannel !== INTERNAL_MESSAGE_CHANNEL &&
-    isDeliverableMessageChannel(normalizedChannel)
-  ) {
-    return true;
-  }
-  return false;
+export function isPositiveOperatorJobCreatorSession(sessionKey: string, options: JobOwnerUpgradeOptions = {}): boolean {
+  return isPositiveOperatorChain(sessionKey, options, new Set<string>(), 0);
 }
 
 /** Classify one `jobs` row for the one-time owner-origin upgrade migration. */
@@ -169,21 +188,7 @@ export function classifyJobForOwnerUpgrade(
   if (!creator) {
     return { action: "excluded-missing-creator" };
   }
-  if (isExternalOrContactJobCreatorKeyShape(creator, options.dmScope)) {
-    return { action: "excluded-outside-creator" };
-  }
-  const parsed = parseAgentSessionKey(creator);
-  if (!parsed?.agentId) {
-    return { action: "excluded-outside-creator" };
-  }
-  if (options.isHostedSession?.(creator) === true) {
-    return { action: "excluded-outside-creator" };
-  }
-  if (options.isLocalAgent !== undefined && !options.isLocalAgent(parsed.agentId)) {
-    return { action: "excluded-outside-creator" };
-  }
-  const recordedOrigin = options.creatorSessionOrigin?.(creator);
-  if (recordedOrigin !== undefined && recordedOrigin !== "operator") {
+  if (!isPositiveOperatorJobCreatorSession(creator, options)) {
     return { action: "excluded-outside-creator" };
   }
   return { action: "promote" };

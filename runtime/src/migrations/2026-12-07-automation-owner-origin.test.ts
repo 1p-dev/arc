@@ -28,7 +28,7 @@ import {
   readFlowRunMakerOrigin,
 } from "../flowdown/builds/maker-origin.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { countJobsForOwnerUpgrade, isExternalOrContactJobCreatorKeyShape } from "../jobs/store/job-origin-migration.js";
+import { countJobsForOwnerUpgrade, isPositiveOperatorJobCreatorSession } from "../jobs/store/job-origin-migration.js";
 import { readJobOrigin, readJobOriginForSession } from "../jobs/store/job-origin.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import {
@@ -714,7 +714,7 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     expect(dbReadEntry(claudeStore, keyPostMigration)).toEqual(beforePostMigration);
   });
 
-  it("stamps pre-origin local-inside jobs, excludes contact/no-creator/denial jobs by key shape, reports dry-run jobs line, and lets resumed old jobs spawn and exec", async () => {
+  it("stamps pre-origin jobs only for positively operator creators (allowlist), excludes contact-root subagents and openai-user, reports dry-run jobs line, and lets resumed old jobs spawn and exec", async () => {
     const orchDb = getOrchestrationDb();
     const orchDbPath = path.join(tempDir, "orchestration.db");
     const sessionsDbPath = path.join(tempDir, "sessions.db");
@@ -733,6 +733,35 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       }),
       "utf8",
     );
+
+    const mainStore = resolveStorePath(undefined, { agentId: "main" });
+    // Seed session rows in sessions.db for lineage and recorded-origin checks.
+    const aaChatKey = "agent:main:aa:11111111-1111-4111-8111-111111111111";
+    const helperFromAaKey = "agent:main:subagent:helper-from-aa";
+    const grandchildFromAaKey = "agent:main:subagent:grandchild-from-aa";
+    const recordedOpCreatorKey = "agent:main:custom-recorded-op";
+    const contactChatKey = "agent:main:whatsapp:direct:+35699123456";
+    const helperFromContactKey = "agent:main:subagent:helper-from-contact";
+    const helperOrphanKey = "agent:main:subagent:helper-no-lineage";
+    const helperMovedFromContactKey = "agent:main:subagent:helper-moved-from-contact";
+    const seedSession = (key: string, entry: Partial<SessionEntry>) => {
+      expect(
+        dbUpsertEntry(mainStore, key, {
+          sessionId: `sess-${key}`,
+          updatedAt: 1_760_000_000_000,
+          ...entry,
+        }),
+      ).toBe(true);
+    };
+    seedSession(aaChatKey, {});
+    seedSession(helperFromAaKey, { spawnedBy: aaChatKey });
+    seedSession(grandchildFromAaKey, { spawnedBy: helperFromAaKey });
+    seedSession(recordedOpCreatorKey, { messageOrigin: "operator" });
+    seedSession(contactChatKey, {});
+    seedSession(helperFromContactKey, { spawnedBy: contactChatKey });
+    seedSession(helperOrphanKey, {});
+    // A contact-spawned helper later moved under an operator chat must still fail closed.
+    seedSession(helperMovedFromContactKey, { spawnedBy: contactChatKey, reportsTo: aaChatKey });
 
     const seedJob = (params: {
       id: string;
@@ -782,7 +811,9 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       }
     };
 
-    // Eligible inside local creators (including compile-cat-whatsapp-ping-... — must NOT be excluded by substring!).
+    // Eligible allowlisted creators (5):
+    // 1. unrecorded main, 2. unrecorded aa:*, 3. unrecorded webchat:*,
+    // 4. recorded messageOrigin='operator', 5. agent-made helper walking lineage to aa:*.
     const insideMainCoord = "agent:coordinator:subagent:job-old-main-r1";
     const insideMainWorker = "agent:coder:subagent:job-old-main-r1-w1";
     seedJob({
@@ -793,39 +824,61 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       updatedAt: "2026-11-11T09:00:00.000Z",
     });
     seedJob({
-      id: "job-old-compile-whatsapp",
-      createdBySession: "agent:main:compile-cat-whatsapp-ping-42a9",
+      id: "job-old-aa",
+      createdBySession: aaChatKey,
       updatedAt: "2026-11-11T10:00:00.000Z",
     });
     seedJob({
-      id: "job-old-subagent",
-      createdBySession: "agent:main:subagent:planner-1",
+      id: "job-old-webchat",
+      createdBySession: "agent:main:webchat:session-1",
+    });
+    seedJob({
+      id: "job-old-recorded-op",
+      createdBySession: recordedOpCreatorKey,
+    });
+    seedJob({
+      id: "job-old-helper-from-aa",
+      createdBySession: grandchildFromAaKey,
     });
 
-    // Excluded: contact/channel/group/remote/voice/binding/non-local/hosted, missing creator, legacy denial.
+    // Excluded (11): contact chat, subagent whose root is a contact chat, moved contact helper,
+    // orphan subagent with no lineage, openai-user API turn, unattributed probe/compile key,
+    // voice, a2a, non-local agent, missing creator, legacy operatorDeviceDenial.
     const contactJobCoord = "agent:coordinator:subagent:job-old-contact-r1";
     const contactJobWorker = "agent:coder:subagent:job-old-contact-r1-w1";
     seedJob({
       id: "job-old-contact-wa",
-      createdBySession: "agent:main:whatsapp:direct:+35699123456",
+      createdBySession: contactChatKey,
       coordinatorSessionKey: contactJobCoord,
       workerSessionKey: contactJobWorker,
     });
     seedJob({
-      id: "job-old-group-tg",
-      createdBySession: "agent:main:telegram:default:group:-100999",
+      id: "job-old-subagent-from-contact",
+      createdBySession: helperFromContactKey,
     });
     seedJob({
-      id: "job-old-a2a",
-      createdBySession: "agent:main:a2a:deadbeef01",
+      id: "job-old-subagent-moved-from-contact",
+      createdBySession: helperMovedFromContactKey,
+    });
+    seedJob({
+      id: "job-old-subagent-orphan",
+      createdBySession: helperOrphanKey,
+    });
+    seedJob({
+      id: "job-old-openai-user",
+      createdBySession: "agent:main:openai-user:req-99",
+    });
+    seedJob({
+      id: "job-old-probe",
+      createdBySession: "agent:main:probe-1234",
     });
     seedJob({
       id: "job-old-voice",
       createdBySession: "agent:main:voice:call-77",
     });
     seedJob({
-      id: "job-old-acp-binding",
-      createdBySession: "agent:main:acp:binding:telegram:default:abc",
+      id: "job-old-a2a",
+      createdBySession: "agent:main:a2a:deadbeef01",
     });
     seedJob({
       id: "job-old-remote-agent",
@@ -853,14 +906,24 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       origin: "contact",
     });
 
-    // Key-shape unit check: compile-cat-whatsapp-ping is inside, whatsapp:direct is external.
-    expect(isExternalOrContactJobCreatorKeyShape("agent:main:compile-cat-whatsapp-ping-42a9")).toBe(false);
-    expect(isExternalOrContactJobCreatorKeyShape("agent:main:whatsapp:direct:+35699123456")).toBe(true);
-    expect(isExternalOrContactJobCreatorKeyShape("agent:main:main", "main")).toBe(true);
-    expect(isExternalOrContactJobCreatorKeyShape("agent:main:main", "per-channel-peer")).toBe(false);
+    // Allowlist unit checks: main excluded under dmScope='main', openai-user and contact-root subagents excluded.
+    expect(isPositiveOperatorJobCreatorSession("agent:main:main", { dmScope: "main" })).toBe(false);
+    expect(isPositiveOperatorJobCreatorSession("agent:main:main", { dmScope: "per-channel-peer" })).toBe(true);
+    expect(isPositiveOperatorJobCreatorSession("agent:main:openai-user:req-99")).toBe(false);
+    expect(
+      isPositiveOperatorJobCreatorSession(helperFromContactKey, {
+        readSessionEntry: (key) => dbReadEntry(mainStore, key),
+      }),
+    ).toBe(false);
+    expect(
+      isPositiveOperatorJobCreatorSession(grandchildFromAaKey, {
+        readSessionEntry: (key) => dbReadEntry(mainStore, key),
+      }),
+    ).toBe(true);
 
-    // Dry-run script reports stores.jobs accurately and writes zero bytes to orchestration.db.
+    // Dry-run script reports stores.jobs accurately (including sessions.db lineage walk) and writes zero bytes.
     const orchStatBefore = fs.statSync(orchDbPath);
+    const sessionsStatBefore = fs.statSync(sessionsDbPath);
     const scriptPath = path.resolve(import.meta.dirname, "../../scripts/dry-run-automation-owner-upgrade.ts");
     const tsxBin = path.resolve(import.meta.dirname, "../../node_modules/.bin/tsx");
     const stdout = execFileSync(tsxBin, [scriptPath], {
@@ -884,16 +947,17 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     };
     expect(report.stores.jobs).toMatchObject({
       exists: true,
-      total: 13,
-      wouldFlag: 3,
+      total: 18,
+      wouldFlag: 5,
       alreadyOperator: 1,
       alreadyOutsideOrigin: 1,
-      excluded: 8,
+      excluded: 11,
       excludedMissingCreator: 1,
       excludedLegacyDenial: 1,
-      excludedOutsideCreator: 6,
+      excludedOutsideCreator: 9,
     });
     expect(fs.statSync(orchDbPath).mtimeMs).toBe(orchStatBefore.mtimeMs);
+    expect(fs.statSync(sessionsDbPath).mtimeMs).toBe(sessionsStatBefore.mtimeMs);
 
     const migration = createAutomationOwnerOriginMigration({
       loadConfig: () => ({}),
@@ -904,9 +968,9 @@ describe("2026-12-07-automation-owner-origin migration", () => {
       }),
       orchestrationDb: () => getOrchestrationDb(),
       jobOriginOptions: () => ({
+        readSessionEntry: (key) => dbReadEntry(mainStore, key),
         isLocalAgent: (agentId) => agentId !== "remote-helper" && agentId !== "jailed-helper",
         isHostedSession: () => false,
-        creatorSessionOrigin: () => undefined,
       }),
     });
 
@@ -915,16 +979,18 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     const logger = { info: (m: string) => logs.push(m), warn: (m: string) => logs.push(m) };
     const prepared = await preparePlayerOneMigrations({ migrations: [migration], log: logger });
     expect(readJobOrigin("job-old-main")).toBeUndefined();
-    expect(readJobOrigin("job-old-compile-whatsapp")).toBeUndefined();
+    expect(readJobOrigin("job-old-helper-from-aa")).toBeUndefined();
 
-    // Boot 1: stamps ONLY the 3 eligible jobs, leaves updatedAt untouched, counts excluded rows.
+    // Boot 1: stamps ONLY the 5 positively-operator jobs, leaves updatedAt untouched, counts excluded rows.
     const boot1 = runPlayerOneMigrations({ migrations: [migration], log: logger, prepared });
     expect(boot1.results[0]?.outcome).toBe("ran");
     expect(boot1.results[0]?.verified).toBe(true);
 
     expect(readJobOrigin("job-old-main")).toBe("operator");
-    expect(readJobOrigin("job-old-compile-whatsapp")).toBe("operator");
-    expect(readJobOrigin("job-old-subagent")).toBe("operator");
+    expect(readJobOrigin("job-old-aa")).toBe("operator");
+    expect(readJobOrigin("job-old-webchat")).toBe("operator");
+    expect(readJobOrigin("job-old-recorded-op")).toBe("operator");
+    expect(readJobOrigin("job-old-helper-from-aa")).toBe("operator");
     const mainRow = orchDb.prepare("SELECT updatedAt FROM jobs WHERE id = ?").get("job-old-main") as {
       updatedAt: string;
     };
@@ -932,10 +998,13 @@ describe("2026-12-07-automation-owner-origin migration", () => {
 
     // Excluded jobs stay outside; already-stamped rows keep their exact origin.
     expect(readJobOrigin("job-old-contact-wa")).toBeUndefined();
-    expect(readJobOrigin("job-old-group-tg")).toBeUndefined();
-    expect(readJobOrigin("job-old-a2a")).toBeUndefined();
+    expect(readJobOrigin("job-old-subagent-from-contact")).toBeUndefined();
+    expect(readJobOrigin("job-old-subagent-moved-from-contact")).toBeUndefined();
+    expect(readJobOrigin("job-old-subagent-orphan")).toBeUndefined();
+    expect(readJobOrigin("job-old-openai-user")).toBeUndefined();
+    expect(readJobOrigin("job-old-probe")).toBeUndefined();
     expect(readJobOrigin("job-old-voice")).toBeUndefined();
-    expect(readJobOrigin("job-old-acp-binding")).toBeUndefined();
+    expect(readJobOrigin("job-old-a2a")).toBeUndefined();
     expect(readJobOrigin("job-old-remote-agent")).toBeUndefined();
     expect(readJobOrigin("job-old-no-creator")).toBeUndefined();
     expect(readJobOrigin("job-old-legacy-denial")).toBe("contact");
@@ -944,15 +1013,15 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     expect(
       logs.some(
         (line) =>
-          line.includes("jobs promoted=3") &&
-          line.includes("excluded=8") &&
+          line.includes("jobs promoted=5") &&
+          line.includes("excluded=11") &&
           line.includes("missingCreator=1") &&
           line.includes("legacyDenial=1") &&
-          line.includes("outsideCreator=6"),
+          line.includes("outsideCreator=9"),
       ),
     ).toBe(true);
-    expect(peekPendingAutomationOwnerUpgradeNotice()?.jobsExcluded).toBe(8);
-    expect(peekPendingAutomationOwnerUpgradeNotice()?.jobsPromoted).toBe(3);
+    expect(peekPendingAutomationOwnerUpgradeNotice()?.jobsExcluded).toBe(11);
+    expect(peekPendingAutomationOwnerUpgradeNotice()?.jobsPromoted).toBe(5);
 
     // Resumed old inside job: coordinator session row has no messageOrigin, falls back to migrated job.origin='operator',
     // and passes dispatch gate for both task_spawn_worker (coordinator) and exec (worker).
@@ -1036,6 +1105,7 @@ describe("2026-12-07-automation-owner-origin migration", () => {
     expect(readJobOrigin("job-post-migration-null")).toBeUndefined();
     expect(
       countJobsForOwnerUpgrade(orchDb, {
+        readSessionEntry: (key) => dbReadEntry(mainStore, key),
         isLocalAgent: (agentId) => agentId !== "remote-helper" && agentId !== "jailed-helper",
       }).promoted,
     ).toBe(1);

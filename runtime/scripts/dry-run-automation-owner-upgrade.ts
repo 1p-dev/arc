@@ -66,20 +66,70 @@ function readDoneFlagReadOnly(dbPath: string): boolean | null {
   }
 }
 
-function createReadOnlySessionOriginReader(stateDir: string): (sessionKey: string) => MessageOrigin | undefined {
-  const cache = new Map<string, Record<string, Record<string, unknown>> | null>();
-  return (sessionKey: string): MessageOrigin | undefined => {
-    const parsed = parseAgentSessionKey(sessionKey);
-    if (!parsed?.agentId) {
+function createReadOnlySessionEntryReader(
+  stateDir: string,
+  sessionsDbPath: string,
+): { readEntry: (sessionKey: string) => SessionEntry | undefined; close: () => void } {
+  const jsonCache = new Map<string, Record<string, SessionEntry> | null>();
+  const rowCache = new Map<string, SessionEntry | undefined>();
+  let sessionsDb: DatabaseSync | null = null;
+  let hasSessionsTable = false;
+  if (fs.existsSync(sessionsDbPath)) {
+    try {
+      sessionsDb = new DatabaseSync(sessionsDbPath, { readOnly: true });
+      const table = sessionsDb
+        .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'sessions'")
+        .get() as { ok?: unknown } | undefined;
+      hasSessionsTable = table?.ok === 1;
+    } catch {
+      sessionsDb?.close();
+      sessionsDb = null;
+    }
+  }
+  const readEntry = (sessionKey: string): SessionEntry | undefined => {
+    const key = sessionKey.trim();
+    if (!key) {
       return undefined;
     }
-    if (!cache.has(parsed.agentId)) {
-      const storePath = path.join(stateDir, "agents", parsed.agentId, "sessions", "sessions.json");
-      cache.set(parsed.agentId, readJsonReadOnly<Record<string, Record<string, unknown>>>(storePath));
+    if (rowCache.has(key)) {
+      return rowCache.get(key);
     }
-    const entries = cache.get(parsed.agentId);
-    const entry = entries?.[sessionKey];
-    return creatorOriginOfSessionRow(sessionKey, entry);
+    let found: SessionEntry | undefined;
+    if (sessionsDb && hasSessionsTable) {
+      try {
+        const row = sessionsDb
+          .prepare("SELECT data_json FROM sessions WHERE session_key = ? COLLATE NOCASE LIMIT 1")
+          .get(key) as { data_json?: unknown } | undefined;
+        if (typeof row?.data_json === "string") {
+          const parsed = JSON.parse(row.data_json) as SessionEntry;
+          if (parsed && typeof parsed === "object") {
+            found = parsed;
+          }
+        }
+      } catch {
+        // Fall through to legacy sessions.json read-only lookup.
+      }
+    }
+    if (!found) {
+      const parsedKey = parseAgentSessionKey(key);
+      if (parsedKey?.agentId) {
+        if (!jsonCache.has(parsedKey.agentId)) {
+          const storePath = path.join(stateDir, "agents", parsedKey.agentId, "sessions", "sessions.json");
+          jsonCache.set(parsedKey.agentId, readJsonReadOnly<Record<string, SessionEntry>>(storePath));
+        }
+        const entries = jsonCache.get(parsedKey.agentId);
+        found = entries?.[key] ?? entries?.[key.toLowerCase()];
+      }
+    }
+    rowCache.set(key, found);
+    return found;
+  };
+  return {
+    readEntry,
+    close: () => {
+      sessionsDb?.close();
+      sessionsDb = null;
+    },
   };
 }
 
@@ -159,7 +209,9 @@ async function main(): Promise<void> {
   const sessionsDbPath = path.join(stateDir, "sessions.db");
   const playerOneDbPath = path.join(stateDir, "1p.db");
 
-  const readSessionOrigin = createReadOnlySessionOriginReader(stateDir);
+  const sessionReader = createReadOnlySessionEntryReader(stateDir, sessionsDbPath);
+  const readSessionOrigin = (sessionKey: string): MessageOrigin | undefined =>
+    creatorOriginOfSessionRow(sessionKey, sessionReader.readEntry(sessionKey));
   const originOptions = {
     sourceOrigin: readSessionOrigin,
     makerSessionIsInside: (sessionKey: string) => isReadOnlyMakerSessionInside(sessionKey, cfg.session?.dmScope),
@@ -268,8 +320,8 @@ async function main(): Promise<void> {
         triggersTotal: counts.triggersTotal,
       };
       const jobCounts = countJobsForOwnerUpgrade(db, {
+        readSessionEntry: sessionReader.readEntry,
         isLocalAgent,
-        creatorSessionOrigin: readSessionOrigin,
         dmScope: cfg.session?.dmScope,
       });
       jobsSummary = {
@@ -355,6 +407,7 @@ async function main(): Promise<void> {
   }
 
   const doneFlag = readDoneFlagReadOnly(playerOneDbPath);
+  sessionReader.close();
 
   const report = {
     migrationId: AUTOMATION_OWNER_ORIGIN_MIGRATION_ID,

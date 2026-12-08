@@ -31,12 +31,13 @@
  *   `origin = 'operator'` in `orchestration.db` `jobs` for pre-origin local-inside
  *   creator rows, and `messageOrigin = "operator"` on plain `agent:<id>:acp:<uuid>`
  *   dashboard-opened harness rows in `sessions.db`).
- * - Pre-origin orchestration jobs (Arc lead ruling, 8 Dec 2026): stamps ONLY
- *   `jobs` rows with `origin IS NULL` and no `operatorDeviceDenial` whose
- *   `createdBySession` has a local inside session key shape (judged strictly by
- *   key shape, never by substring). Excludes and counts external-channel/contact/
- *   group/remote/hosted/non-local creators, missing `createdBySession`, and
- *   `operatorDeviceDenial` rows.
+ * - Pre-origin orchestration jobs (Arc lead ruling + Ada review, 8 Dec 2026):
+ *   strict allowlist — stamps ONLY `jobs` rows with `origin IS NULL` and no
+ *   `operatorDeviceDenial` whose `createdBySession` is positively the operator's
+ *   (recorded `messageOrigin: "operator"`, an unrecorded operator dashboard
+ *   session `main`/`aa:*`/`webchat:*` on a local non-hosted agent, or an
+ *   agent-made session whose `starterKeyOf`/`leadKeyOf` lineage chain terminates
+ *   at one). Everything else stays NULL (outside) and is counted as excluded.
  * - Dashboard harness back-stamp (T-1208, Mai ruling 8 Dec 2026): stamps ONLY
  *   local, non-hosted, non-external-channel `agent:<id>:acp:<uuid>` rows with
  *   `entry.acp`, no starter/lineage, and no recorded origin (`messageOrigin` /
@@ -68,6 +69,7 @@ import {
   sessionStoreNamespace,
   sessionsDbReady,
 } from "../config/sessions/sessions-db.js";
+import { resolveSessionEntryByKey } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { isCronMakerSessionInside } from "../cron/creator-owner.js";
 import {
@@ -91,6 +93,7 @@ import {
 import { applyJobsOwnerUpgrade } from "../jobs/store/jobs.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
+import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
 export const AUTOMATION_OWNER_ORIGIN_MIGRATION_ID = "2026-12-07-automation-owner-origin";
@@ -176,11 +179,24 @@ function defaultHarnessOriginOptions(): DashboardHarnessOriginUpgradeOptions {
   };
 }
 
+function readSessionEntryForJobMigration(sessionKey: string, cfg: PlayerOneConfig): SessionEntry | undefined {
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (!parsed?.agentId) {
+    return undefined;
+  }
+  try {
+    const storePath = resolveStorePath(cfg.session?.store, { agentId: parsed.agentId });
+    return resolveSessionEntryByKey(storePath, sessionKey)?.entry;
+  } catch {
+    return undefined;
+  }
+}
+
 function defaultJobOriginOptions(cfg: PlayerOneConfig): JobOwnerUpgradeOptions {
   return {
+    readSessionEntry: (sessionKey) => readSessionEntryForJobMigration(sessionKey, cfg),
     isLocalAgent: (agentId) => resolveAgentLocalResourcePrincipal(agentId) === "local",
     isHostedSession: (sessionKey) => Boolean(resolveA2aHostedTurn(sessionKey)),
-    creatorSessionOrigin: readSourceSessionOrigin,
     dmScope: cfg.session?.dmScope,
   };
 }

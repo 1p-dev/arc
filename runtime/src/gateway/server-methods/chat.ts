@@ -77,6 +77,7 @@ import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
+import { resolveVerifiedWebUploadAttachmentPaths } from "../../sessions/web-upload-attachment-paths.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
@@ -1754,23 +1755,28 @@ export const chatHandlers: GatewayRequestHandlers = {
     // A jailed agent's chat: the operator's web uploads move into the chat's
     // own folder, where its run can read them. Only the chat UI's own send: a
     // card press never carries an upload.
+    const uploadCfg = loadConfig();
     const inboundMessage =
       chatUiClient && !uiPress
         ? await placeJailedChatWebUploads({
-            cfg: loadConfig(),
+            cfg: uploadCfg,
             sessionKey: rawSessionKey,
             message: sanitizedMessageResult.message,
           })
         : sanitizedMessageResult.message;
+    // Web-upload `read` grants belong ONLY to an owner-authenticated chat UI
+    // send (`operatorDashboardConnection` checks `connectionCarriesOwnerAuthority`
+    // + no `client.internal`) and ONLY for real existing files resolved strictly
+    // inside the chat workspace's uploads folder. A non-owner `operator.write`
+    // connection or app declaring a UI client id never gets a grant.
     const webUploadAttachmentPaths =
-      chatUiClient && !uiPress
-        ? [
-            ...new Set(
-              extractAttachmentManifestFromText(inboundMessage)
-                .attachments.map((ref) => ref.path.trim())
-                .filter(Boolean),
-            ),
-          ]
+      chatUiClient && !uiPress && p.systemInputProvenance === undefined && operatorDashboardConnection
+        ? await resolveVerifiedWebUploadAttachmentPaths({
+            cfg: uploadCfg,
+            sessionKey,
+            message: inboundMessage,
+            ownerConnection: operatorDashboardConnection,
+          })
         : [];
     // What the CALLER declared, kept apart from the default below. chat.send
     // tags every turn `external_user` unless the ACP bridge says otherwise, so
