@@ -130,7 +130,7 @@ async function stageAndPreview(options: FixtureOptions): Promise<string> {
   for (const chat of options.chats ?? []) {
     const segment = flowArchiveSegment(chat.sessionKey);
     const transcriptPath = `chats/${segment}/transcript.jsonl`;
-    const transcript = `${JSON.stringify({ version: 1, timestamp: "2026-09-30T09:00:00.000Z" })}\n`;
+    const transcript = `${JSON.stringify({ type: "session", version: 3, id: `sess-${segment}`, timestamp: "2026-09-30T09:00:00.000Z" })}\n`;
     const chatPath = `chats/${segment}/chat.json`;
     const chatJson = JSON.stringify({
       bundleVersion: 2,
