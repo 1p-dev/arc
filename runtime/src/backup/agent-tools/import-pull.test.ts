@@ -35,6 +35,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolvePlayerOneConfigHome } from "../../canon/paths.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, type InstanceTransferPorts } from "../../instance-transfer/index.js";
@@ -77,6 +78,7 @@ import { getPull } from "../move/store.js";
 import { isInstanceOnlySummary } from "../move/target.js";
 import { BackupPassphrase, createAgeEncryptStream, parseAgeHeader } from "../part-encryption.js";
 import { getImport, listImports } from "../registry.js";
+import { configureScheduledTaskAdapter } from "../scheduled-task-adapter.js";
 import { pullTurnRefusal } from "./backup-turn-gate.js";
 import { planWithLiveDependencies } from "./import-plan-run.js";
 import { pullRemedy } from "./import-pull-run.js";
@@ -135,7 +137,7 @@ async function buildArchivePartBuffer(options: {
   exportId: string;
   instanceOnly?: boolean;
   passphrase?: string;
-}): Promise<Buffer> {
+}): Promise<{ buffer: Buffer; manifest: Record<string, unknown> }> {
   const tmpFile = path.join(os.tmpdir(), `step5-part-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`);
   try {
     const archive = archiver("zip", { zlib: { level: 1 } });
@@ -225,7 +227,7 @@ async function buildArchivePartBuffer(options: {
     archive.append(JSON.stringify(masterManifest), { name: "manifest.json" });
     await archive.finalize();
     await done;
-    return await fsp.readFile(tmpFile);
+    return { buffer: await fsp.readFile(tmpFile), manifest: masterManifest };
   } finally {
     fs.rmSync(tmpFile, { force: true });
   }
@@ -248,6 +250,7 @@ describe("step 5 agent import_pull", () => {
   let vaultStore: VaultStore;
   let vaultService: VaultService;
   const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  const savedHomeDir = process.env.PLAYER_ONE_HOME;
   const cleanups: Array<() => Promise<void> | void> = [];
 
   beforeEach(async () => {
@@ -255,9 +258,17 @@ describe("step 5 agent import_pull", () => {
     cleanups.length = 0;
     root = fs.mkdtempSync(path.join(os.tmpdir(), "step5-pull-test-"));
     process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+    process.env.PLAYER_ONE_HOME = path.join(root, "home");
     fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+    fs.mkdirSync(resolvePlayerOneConfigHome(), { recursive: true });
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(path.join(root, "state", "orchestration.db"));
+    configureScheduledTaskAdapter({
+      list: async () => [],
+      getJob: () => undefined,
+      restorePortable: async (job) => job,
+      remove: async () => ({ removed: true }),
+    });
 
     const keyProvider = new StaticVaultKeyProvider({
       activeKeyId: "test-key",
@@ -274,6 +285,7 @@ describe("step 5 agent import_pull", () => {
       await cleanup();
     }
     resetBackupMoveForTests();
+    configureScheduledTaskAdapter(null);
     vi.restoreAllMocks();
     vaultStore.close();
     closeOrchestrationDb();
@@ -283,11 +295,17 @@ describe("step 5 agent import_pull", () => {
     } else {
       process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
     }
+    if (savedHomeDir === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = savedHomeDir;
+    }
     fs.rmSync(root, { recursive: true, force: true });
   });
 
   async function createMovePair(options: {
     parts: Buffer[];
+    manifest?: Record<string, unknown>;
     encrypted?: boolean;
     summary?: Partial<ManifestSummaryV7>;
     fresh?: boolean;
@@ -317,10 +335,13 @@ describe("step 5 agent import_pull", () => {
     const manifestPayload = encrypted
       ? options.parts[0] // sealed manifest is not read by staging; encrypted bytes suffice
       : JSON.stringify({
-          schemaVersion: BACKUP_SCHEMA_VERSION_V7,
-          exportId: EXPORT_ID,
-          partCount: parts.length,
-          entities: [],
+          ...(options.manifest ?? {
+            schemaVersion: BACKUP_SCHEMA_VERSION_V7,
+            exportId: EXPORT_ID,
+            partNumber: 1,
+            partCount: parts.length,
+            entities: [],
+          }),
           parts: parts.map((p) => ({
             partNumber: p.partNumber,
             filename: p.filename,
@@ -577,7 +598,7 @@ describe("step 5 agent import_pull", () => {
 
   it("enforces the inside-turn gate on import_pull: refuses hosted, remote, passed-on, harness, sandboxed; allows real operator turn with zero injected deps", async () => {
     const part = await buildArchivePartBuffer({ exportId: EXPORT_ID });
-    const { next } = await createMovePair({ parts: [part] });
+    const { next } = await createMovePair({ parts: [part.buffer], manifest: part.manifest });
 
     // Real positive case through the REAL gate with NO injected deps.
     const realAllowed = pullTurnRefusal({
@@ -685,7 +706,7 @@ describe("step 5 agent import_pull", () => {
   it("pulls by typed code and by Vault codeRef, persists startedBySessionKey, keeps parts on old Arc (wholeSet), and leaks zero secrets", async () => {
     // 1) Typed move code + typed unlock code on an encrypted backup
     const encPart = await buildArchivePartBuffer({ exportId: EXPORT_ID, passphrase: UNLOCK_CANARY });
-    const pair1 = await createMovePair({ parts: [encPart], encrypted: true, fresh: false });
+    const pair1 = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
     const issued1 = await pair1.old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
 
     const pullTool1 = createImportPullTool(ownerCtx(pair1.next.move));
@@ -708,7 +729,7 @@ describe("step 5 agent import_pull", () => {
     expect(pair1.onDisk()).toEqual([formatPartFileName(EXPORT_ID, 1, true)]);
 
     // 2) Vault codeRef + Vault unlock ref via real VaultService
-    const pair2 = await createMovePair({ parts: [encPart], encrypted: true, fresh: false });
+    const pair2 = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
     const issued2 = await pair2.old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
     const moveItemId = await storeVaultItem(issued2.code, "main");
     const unlockItemId = await storeVaultItem(UNLOCK_CANARY, "main");
@@ -754,7 +775,7 @@ describe("step 5 agent import_pull", () => {
 
   it("refuses a second puller with already_claimed and leaves no import row or staging dir on pre-claim refusals", async () => {
     const part = await buildArchivePartBuffer({ exportId: EXPORT_ID });
-    const { old, next } = await createMovePair({ parts: [part], fresh: false });
+    const { old, next } = await createMovePair({ parts: [part.buffer], manifest: part.manifest, fresh: false });
     const issued = await old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
 
     // Pre-claim refusals: invalid_code, own_code -> zero import rows created
@@ -789,7 +810,8 @@ describe("step 5 agent import_pull", () => {
 
     const instanceOnlyPart = await buildArchivePartBuffer({ exportId: EXPORT_ID, instanceOnly: true });
     const pair1 = await createMovePair({
-      parts: [instanceOnlyPart],
+      parts: [instanceOnlyPart.buffer],
+      manifest: instanceOnlyPart.manifest,
       summary: INSTANCE_ONLY_SUMMARY,
       fresh: false,
     });
@@ -809,7 +831,8 @@ describe("step 5 agent import_pull", () => {
 
     // 2) Apply-side proof: spoofed listing claims mergeable counts, but verified manifest is instance-only!
     const pair2 = await createMovePair({
-      parts: [instanceOnlyPart],
+      parts: [instanceOnlyPart.buffer],
+      manifest: instanceOnlyPart.manifest,
       summary: MERGEABLE_SUMMARY, // spoofed by old Arc!
       fresh: false,
     });
@@ -850,7 +873,7 @@ describe("step 5 agent import_pull", () => {
       oldestMigrationRelease: null,
     });
     await settledBackgroundWork(spoofedId);
-    expect(getImport(spoofedId)?.status).toBe("previewed");
+    expect(getImport(spoofedId)?.status, getImport(spoofedId)?.error ?? "").toBe("previewed");
 
     // Full restore via planImportV7 is blocked by not_fresh (instanceOnly)
     expect(() =>
@@ -876,7 +899,7 @@ describe("step 5 agent import_pull", () => {
 
   it("handles passphrase_required without wasting the claim, enforces pullTurnRefusal on import_unlock for awaiting pulls, counts wrong tries, and cleans up on hard failure or cancel", async () => {
     const encPart = await buildArchivePartBuffer({ exportId: EXPORT_ID, passphrase: UNLOCK_CANARY });
-    const { old, next, confirmed } = await createMovePair({ parts: [encPart], encrypted: true, fresh: false });
+    const { old, next, confirmed } = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
     const issued = await old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
 
     // 1) Missing unlock -> stays awaitingConfirmation, zero parts fetched, tells user about spent claim
@@ -929,7 +952,7 @@ describe("step 5 agent import_pull", () => {
     forgetImportUnlock(importId);
 
     // 5) Rate limit: 10 wrong unlock tries on an awaiting pull trigger too_many_attempts with zero parts fetched
-    const pairLimit = await createMovePair({ parts: [encPart], encrypted: true, fresh: false });
+    const pairLimit = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
     const issuedLimit = await pairLimit.old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
     const limitCtx = ownerCtx(pairLimit.next.move);
     const limitRes = await createImportPullTool(limitCtx).execute("tc-lim-0", {
@@ -962,7 +985,7 @@ describe("step 5 agent import_pull", () => {
     expect(getPull(limitImportId)?.claim).toBe("");
 
     // 7) Page cancel (discardImport without onlyWhenIdle) on awaiting pull also blanks key & claim
-    const pairPage = await createMovePair({ parts: [encPart], encrypted: true, fresh: false });
+    const pairPage = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
     const issuedPage = await pairPage.old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
     const startedPage = await pairPage.next.move.puller.startForActor({ code: issuedPage.code, actor: "operator" });
     const pageCancel = await discardImport({ importId: startedPage.importId, actor: "operator" });
@@ -971,7 +994,7 @@ describe("step 5 agent import_pull", () => {
     expect(getPull(startedPage.importId)?.claim).toBe("");
 
     // 8) Hard refusal (wont_fit) cleans up through discardImport
-    const pairFit = await createMovePair({ parts: [encPart], encrypted: false, fitBytes: 10, fresh: false });
+    const pairFit = await createMovePair({ parts: [encPart.buffer], encrypted: false, fitBytes: 10, fresh: false });
     const issuedFit = await pairFit.old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
     const wontFit = await createImportPullTool(ownerCtx(pairFit.next.move)).execute("tc-fit", {
       code: issuedFit.code,

@@ -18,6 +18,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolvePlayerOneConfigHome } from "../../canon/paths.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { VERSION } from "../../version.js";
 import { listAudit } from "../audit.js";
@@ -25,6 +26,7 @@ import { BACKUP_SCHEMA_VERSION_V7, formatPartFileName } from "../full-contracts.
 import { forgetImportUnlock } from "../import-unlock.js";
 import { BackupPassphrase, createAgeEncryptStream } from "../part-encryption.js";
 import { getImport, listImports } from "../registry.js";
+import { configureScheduledTaskAdapter } from "../scheduled-task-adapter.js";
 import { stageArchive } from "./import-stage-run.js";
 import { createImportArchiveTool, type ImportToolContext } from "./import-tools.js";
 
@@ -138,6 +140,7 @@ describe("step 5 import_archive folder staging and workspace access", () => {
   let wsRoot: string;
   let outsideDir: string;
   const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  const savedHomeDir = process.env.PLAYER_ONE_HOME;
 
   beforeEach(() => {
     logged.length = 0;
@@ -147,12 +150,21 @@ describe("step 5 import_archive folder staging and workspace access", () => {
     fs.mkdirSync(wsRoot, { recursive: true });
     fs.mkdirSync(outsideDir, { recursive: true });
     process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+    process.env.PLAYER_ONE_HOME = path.join(root, "home");
     fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+    fs.mkdirSync(resolvePlayerOneConfigHome(), { recursive: true });
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(path.join(root, "state", "orchestration.db"));
+    configureScheduledTaskAdapter({
+      list: async () => [],
+      getJob: () => undefined,
+      restorePortable: async (job) => job,
+      remove: async () => ({ removed: true }),
+    });
   });
 
   afterEach(() => {
+    configureScheduledTaskAdapter(null);
     vi.restoreAllMocks();
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(null);
@@ -160,6 +172,11 @@ describe("step 5 import_archive folder staging and workspace access", () => {
       delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
       process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+    }
+    if (savedHomeDir === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = savedHomeDir;
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
