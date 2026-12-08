@@ -144,14 +144,16 @@ describe("ProviderDetailModal unified layout", () => {
     expect(within(actionBar).getByRole("button", { name: "Turn off" })).toBeInTheDocument();
     expect(within(actionBar).getByRole("button", { name: "Remove" })).toBeInTheDocument();
 
-    // Left column has Used for + Agent access, and omits duplicate What it can do chips.
+    // Left column has Used for + Agent access, and omits Usage and duplicate What it can do chips.
     const left = dialog.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
     expect(within(left).getByText("Used automatically for")).toBeInTheDocument();
     expect(within(left).getByText("Agent access")).toBeInTheDocument();
+    expect(within(left).queryByText("Usage")).toBeNull();
     expect(within(left).queryByText("What it can do")).toBeNull();
 
-    // Right column carries Billing alongside Account facts for balanced columns.
+    // Right column leads with Usage above Billing and Account facts.
     const right = dialog.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(Array.from(right.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Billing", "Account"]);
     expect(within(right).getByText("Billing")).toBeInTheDocument();
     expect(within(right).getByText("Account")).toBeInTheDocument();
   });
