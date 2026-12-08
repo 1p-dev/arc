@@ -668,7 +668,7 @@ describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1
     renderReadout();
     const trigger = segment()!;
     expect(trigger).not.toBeNull();
-    expect(trigger).toHaveTextContent("1ok");
+    expect(trigger).toHaveTextContent("1 ok");
 
     fireEvent.click(trigger);
     await screen.findByRole("tablist", { name: "Provider status" });
