@@ -318,6 +318,14 @@ describe("runMcpSessionTool and the turn it is for (T-1207)", () => {
         unattended: false,
         outside: true,
       });
+      expect(await scopeOf({ doorDefault: true, passedOn: false }, { sessionKey: opSession })).toEqual({
+        unattended: false,
+        outside: true,
+      });
+      expect(await scopeOf({ scheduledJobs: ["job-1"], passedOn: false }, { sessionKey: opSession })).toEqual({
+        unattended: true,
+        outside: true,
+      });
     } finally {
       sessionOrigins.delete(opSession);
       sessionOrigins.delete(contactSession);
