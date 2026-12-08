@@ -82,7 +82,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     const health = await rpcReq<{ ok?: boolean }>(ws, "health", {});
     expect(health.ok, health.error?.message).toBe(true);
     expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "health", tier: "read" });
-    expect(peekProcessPlayerOneAuthService()?.getUser("product:fold")).toBeUndefined();
+    expect(peekProcessPlayerOneAuthService()?.getUser("product:fold") ?? null).toBeNull();
 
     // 3. Write RPC when checker answers view-only -> refused with view-only.
     answer = (input) =>
