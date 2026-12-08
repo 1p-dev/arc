@@ -461,12 +461,22 @@ describe("soft orphan-agent restore (B2.1)", () => {
       "1 chat and 1 workspace from agents that no longer exist come in as they are.",
     );
 
-    await startApply(id, {
-      resolution: planned.resolution,
-      planDigest: planned.plan.planDigest,
-      freshSources: emptyFreshSources(),
-      ownTraces: planned.ownTraces,
-    });
+    await startApply(
+      id,
+      {
+        resolution: planned.resolution,
+        planDigest: planned.plan.planDigest,
+      },
+      {
+        requestRestart: async () => "manual",
+        checks: {
+          freshSources: emptyFreshSources(),
+          ownTraces: planned.ownTraces,
+          runtimeVersion: VERSION,
+          oldestMigrationRelease: null,
+        },
+      },
+    );
     await settledBackgroundWork(id);
 
     const rec = getImport(id)!;
@@ -521,11 +531,21 @@ describe("soft orphan-agent restore (B2.1)", () => {
     };
     const plan = planImportV7(id, pageResolution);
     expect(plan.warnings.filter((w) => w.blocking)).toEqual([]);
-    await startApply(id, {
-      resolution: pageResolution,
-      planDigest: plan.planDigest,
-      freshSources: emptyFreshSources(),
-    });
+    await startApply(
+      id,
+      {
+        resolution: pageResolution,
+        planDigest: plan.planDigest,
+      },
+      {
+        requestRestart: async () => "manual",
+        checks: {
+          freshSources: emptyFreshSources(),
+          runtimeVersion: VERSION,
+          oldestMigrationRelease: null,
+        },
+      },
+    );
     await settledBackgroundWork(id);
 
     const rec = getImport(id)!;
