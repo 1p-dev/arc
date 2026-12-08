@@ -752,8 +752,7 @@ describe("soft orphan-agent restore (B2.1)", () => {
     expect(isKnownAgentOnTarget("deleted-bot", allClearProbes)).toBe(false);
     const softPlan = buildImportPlan({
       manifest: manifestFor("exp-failclosed-ok"),
-      target: { projects: [], entities: [] },
-      resolution: { defaultCollision: "overwrite", missingDeps: "abort" },
+      projectIdMap: {},
       knownTargetAgentIds: knownTargetAgentIdsForDeps(chatEntity.deps, allClearProbes),
     });
     expect(softPlan.warnings).toEqual([
@@ -786,8 +785,7 @@ describe("soft orphan-agent restore (B2.1)", () => {
 
       const blockedPlan = buildImportPlan({
         manifest: manifestFor(`exp-failclosed-${probeName}`),
-        target: { projects: [], entities: [] },
-        resolution: { defaultCollision: "overwrite", missingDeps: "abort" },
+        projectIdMap: {},
         knownTargetAgentIds: knownIds,
       });
       expect(blockedPlan.warnings, probeName).toEqual([
