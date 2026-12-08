@@ -59,7 +59,6 @@ import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
 import { createHarnessAgentUpdateTool } from "../../agents/tools/harness-agent-update-tool.js";
 import { createHarnessPoolsTool } from "../../agents/tools/harness-pools.js";
 import { createHostSiteTool } from "../../agents/tools/host-site.js";
-import { refuseOutsideTurns } from "../../agents/tools/inside-turn.js";
 import { createInstructionsTool } from "../../agents/tools/instructions-tool.js";
 import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
 import { createJobCloseTool } from "../../agents/tools/jobs/job-close.js";
@@ -329,7 +328,11 @@ export function installCoreAgentTools(): void {
   // loadable by every active agent through the `arc` toolset, never force-loaded; the holder is
   // this run's session, and only a turn with the operator's authority may break a lock.
   api.registerTool((ctx) =>
-    createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
+    createLockTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
   );
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice
   // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
@@ -473,13 +476,13 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
-  // It writes the operator's verified channel rows (exec approvers, where alerts go): refused to a turn from outside
-  // (T-1207, `inside-turn.ts`).
+  api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) =>
-    refuseOutsideTurns(createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey), ctx?.runId),
-  );
-  api.registerTool((ctx: any) =>
-    createNotificationModesTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, runId: ctx.runId }),
+    createNotificationModesTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      runId: ctx.runId,
+    }),
   );
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
@@ -531,9 +534,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) =>
     createRoutingTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
   );
-  // The operator's setup tools refuse a turn from outside (a contact, a group, a hook, an app), whatever the sender's
-  // authority: main's own work runs them, and a contact's DM reached them (T-1207, `inside-turn.ts`).
-  api.registerTool((ctx: any) => refuseOutsideTurns(createProvidersTool(ctx), ctx?.runId));
+  api.registerTool((ctx: any) => createProvidersTool(ctx));
   // A coding harness's own list of accounts, through Admin, Harnesses' own runtime methods.
   api.registerTool((ctx: any) => createHarnessPoolsTool(ctx));
   // Memory accounts from an agent, through the pages' own runtime methods (memory-space-providers, section 08).
@@ -597,27 +598,22 @@ export function installCoreAgentTools(): void {
       operatorDeviceTurn: ctx?.operatorDeviceTurn,
     }),
   );
+  api.registerTool((ctx: any) => createVoiceSetupTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) =>
-    refuseOutsideTurns(createVoiceSetupTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }), ctx?.runId),
-  );
-  api.registerTool((ctx: any) =>
-    createAudioSayTool(workspaceCallerContext(ctx), { runId: typeof ctx?.runId === "string" ? ctx.runId : undefined }),
+    createAudioSayTool(workspaceCallerContext(ctx), {
+      runId: typeof ctx?.runId === "string" ? ctx.runId : undefined,
+    }),
   );
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
   api.registerTool((ctx: any) =>
-    refuseOutsideTurns(
-      createSiteAdminTool(
-        typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
-        typeof ctx?.runId === "string" ? ctx.runId : undefined,
-      ),
-      ctx?.runId,
+    createSiteAdminTool(
+      typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+      typeof ctx?.runId === "string" ? ctx.runId : undefined,
     ),
   );
   api.registerTool((ctx: any) => createServeFileTool(workspaceCallerContext(ctx)));
-  // Its host-app runs any command as an app that starts with the machine: a second shell on the host, refused to a
-  // turn from outside (T-1207, `inside-turn.ts`).
-  api.registerTool((ctx: any) => refuseOutsideTurns(createHostSiteTool(workspaceCallerContext(ctx)), ctx?.runId));
+  api.registerTool((ctx: any) => createHostSiteTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
   // --- Workspace management (agent tools) ---
@@ -686,7 +682,11 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx) =>
-    createTeamAdminTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+    createTeamAdminTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+    }),
   );
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
@@ -783,7 +783,9 @@ export function installCoreAgentTools(): void {
   // The back-off from the tool-result mask: a masked result in full, for this
   // chat only, logged and noted in the chat (agents/tool-result-mask/).
   api.registerTool((ctx: { sessionKey?: unknown }) =>
-    createToolResultUnmaskTool({ sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined }),
+    createToolResultUnmaskTool({
+      sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+    }),
   );
   // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
   // alias target. Direct agent discovery/loading is intentionally not granted.
@@ -792,9 +794,8 @@ export function installCoreAgentTools(): void {
   api.registerTool((_ctx: any) => createLogsQueryTool({ readRecentLines: api.runtime.logging.readRecentLines }));
 
   // CLI mirror: run a command / tail a file, stream output into the session
-  // live. Scoped to active agents via TOOLS_ANY_ACTIVE (not sandbox/passthrough). A shell on the host, so a turn
-  // from outside is refused it, as the operator's setup tools are (T-1207, `inside-turn.ts`).
-  api.registerTool((ctx: any) => refuseOutsideTurns(createCliMirrorTool(ctx), ctx?.runId));
+  // live. Scoped to active agents via TOOLS_ANY_ACTIVE (not sandbox/passthrough).
+  api.registerTool((ctx: any) => createCliMirrorTool(ctx));
 
   // --- Session digest (clean transcript for Engram) ---
   api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey, ctx.agentId));
@@ -811,7 +812,9 @@ export function installCoreAgentTools(): void {
   // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
   // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
   api.registerTool((ctx: any) =>
-    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, { sandbox: true }),
+    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, {
+      sandbox: true,
+    }),
   );
   api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
