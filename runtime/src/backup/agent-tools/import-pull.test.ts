@@ -71,6 +71,7 @@ import {
   stagingFreeBytes,
 } from "../import-staging.js";
 import { forgetImportUnlock, isImportUnlocked } from "../import-unlock.js";
+import { installBackupJobNoticeDeliver, resetBackupJobNoticeCacheForTests } from "../job-notice.js";
 import { createBackupMove, resetBackupMoveForTests, type BackupMove } from "../move/consumer.js";
 import type { BackupMoveDeps, PreparedSetEvent } from "../move/deps.js";
 import { createBackupMoveListingHttpHandler } from "../move/listing-route.js";
@@ -974,15 +975,34 @@ describe("step 5 agent import_pull", () => {
     expect(lastReply).toContain("Wait 15 minutes");
     expect(pairLimit.confirmed).toEqual([]);
 
-    // 6) import_cancel discards awaitingConfirmation cleanly (blanks signingKey/claim, deletes staging)
-    const cancelRes = await createImportCancelTool(limitCtx).execute("tc-cancel-awaiting", {
-      importId: limitImportId,
+    // 6) import_cancel discards awaitingConfirmation cleanly (blanks signingKey/claim, deletes staging, and delivers #1106 end notice to startedBySessionKey)
+    const notices: Array<{ sessionKey: string; text: string }> = [];
+    resetBackupJobNoticeCacheForTests();
+    installBackupJobNoticeDeliver(async (params) => {
+      notices.push({
+        sessionKey: params.sessionKey,
+        text: params.input.kind === "system" ? params.input.text : "",
+      });
+      return { deliveryId: `del-${notices.length}`, status: "queued" };
     });
-    expect(JSON.stringify(cancelRes)).toContain('"status":"cancelled"');
-    expect(getImport(limitImportId)?.status).toBe("cancelled");
-    expect(fs.existsSync(importStagingPath(limitImportId))).toBe(false);
-    expect(getPull(limitImportId)?.signingKey).toBe("");
-    expect(getPull(limitImportId)?.claim).toBe("");
+    try {
+      const cancelRes = await createImportCancelTool(limitCtx).execute("tc-cancel-awaiting", {
+        importId: limitImportId,
+      });
+      expect(JSON.stringify(cancelRes)).toContain('"status":"cancelled"');
+      await until("discarded end-of-job notice delivered", () => notices.length === 1);
+      expect(notices[0].sessionKey).toBe("agent:main:main");
+      expect(notices[0].text).toContain(limitImportId);
+      expect(notices[0].text).toContain("discarded");
+      expect(getImport(limitImportId)?.status).toBe("cancelled");
+      expect(getImport(limitImportId)?.startedBySessionKey).toBe("agent:main:main");
+      expect(getImport(limitImportId)?.endNoticeSentAt).toEqual(expect.any(Number));
+      expect(fs.existsSync(importStagingPath(limitImportId))).toBe(false);
+      expect(getPull(limitImportId)?.signingKey).toBe("");
+      expect(getPull(limitImportId)?.claim).toBe("");
+    } finally {
+      installBackupJobNoticeDeliver(undefined);
+    }
 
     // 7) Page cancel (discardImport without onlyWhenIdle) on awaiting pull also blanks key & claim
     const pairPage = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });

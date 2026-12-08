@@ -220,6 +220,7 @@ export async function stageConversations(params: {
   actor: string;
   sessionKey?: string;
   platformVersion: string;
+  sessionKey?: string;
 }): Promise<{ ok: true; pack: Omit<ConversationPackResult, "parts">; staged: StagedImport | null } | ToolFailure> {
   const located = await workspaceRoot(params.workspaceId);
   if (!located.ok) {
@@ -252,11 +253,7 @@ export async function stageConversations(params: {
     if (pack.packed.length === 0) {
       return { ok: true, pack, staged: null };
     }
-    const record = createImportRecord(
-      params.actor,
-      undefined,
-      params.sessionKey ? { startedBySessionKey: params.sessionKey } : undefined,
-    );
+    const record = createImportRecord(params.actor, undefined, { startedBySessionKey: params.sessionKey });
     const refusals: StagedImport["refusals"] = [];
     for (const part of parts) {
       const staged = await stageReceivedPart(record.id, part.path, part.filename);

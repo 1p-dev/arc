@@ -880,6 +880,7 @@ export function installCoreAgentTools(): void {
     agentId: ctx.agentId,
     senderIsOwner: ctx.senderIsOwner,
     operatorDeviceTurn: ctx.operatorDeviceTurn,
+    runId: ctx.runId,
     platformVersion: getPlayerOneBuildInfo().commit,
     // Codes given as Vault items are resolved as this agent, from the same
     // tool context `oc_vault` is built from, never from the call. No operator

@@ -493,6 +493,47 @@ export function pageItemProblems(
   };
 }
 
+/** Which group a named holding belongs to in `backup_status`'s `brings` list. */
+export type BringsGroup = "projects" | "agents" | "memorySpaces" | "workspaces";
+
+/** One named holding entry before paging into `BackupStatusImportBrings`. */
+export interface BringsEntry {
+  group: BringsGroup;
+  id: string;
+  name: string;
+}
+
+/**
+ * One page of a previewed backup's named holdings, in fixed group order. Uses
+ * the same keyset cursor and preview-drift check as `pageItemProblems`.
+ */
+export function pageBringsItems(
+  entries: readonly BringsEntry[],
+  request: { cursor?: unknown; limit?: unknown } = {},
+): Page<BringsEntry> {
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  let start = 0;
+  if (after) {
+    const keyOf = (entry: BringsEntry | undefined) => (entry ? `${entry.group}:${entry.id}` : null);
+    const position =
+      keyOf(entries[after.id]) === after.key ? after.id : entries.findIndex((entry) => keyOf(entry) === after.key);
+    if (position < 0) {
+      throw new InvalidCursorError("cursor names an item this preview no longer has");
+    }
+    start = position + 1;
+  }
+  const page = entries.slice(start, start + limit);
+  const lastIndex = start + page.length - 1;
+  const last = entries[lastIndex];
+  return {
+    items: page,
+    nextCursor:
+      lastIndex < entries.length - 1 && last ? encodeCursor({ key: `${last.group}:${last.id}`, id: lastIndex }) : null,
+    total: entries.length,
+  };
+}
+
 function toImportItem(entity: EntityDiff): ImportItem {
   return {
     type: entity.type,

@@ -1033,11 +1033,24 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // What a chosen-items export carries beyond its selection (a project's home
   // Workspace, a flow's workspace), for its row (backup/registry.ts).
   migrateAddColumn(db, "backup_exports", "addedJson", "TEXT");
-  // Which chat started an agent-driven backup or import, and its non-secret delivery metadata
-  // (Vault refs and workspace paths; never secret values). Both tables stay `leave` in census.ts.
+  // Which chat started an agent-driven backup or import, and when its end-of-job
+  // system notice was sent (backup/job-notice.ts). Null for page-started jobs;
+  // neither table travels in an export (census: leave).
   migrateAddColumn(db, "backup_exports", "startedBySessionKey", "TEXT");
+  migrateAddColumn(db, "backup_exports", "endNoticeSentAt", "INTEGER");
+  // Non-secret delivery metadata (Vault refs and workspace paths; never secret values)
+  // for agent- and host-started exports (backup/agent-tools/export-run.ts).
   migrateAddColumn(db, "backup_exports", "agentDeliveryJson", "TEXT");
   migrateAddColumn(db, "backup_imports", "startedBySessionKey", "TEXT");
+  migrateAddColumn(db, "backup_imports", "endNoticeSentAt", "INTEGER");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_backup_exports_pending_notice
+      ON backup_exports(id)
+      WHERE startedBySessionKey IS NOT NULL AND endNoticeSentAt IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_backup_imports_pending_notice
+      ON backup_imports(id)
+      WHERE startedBySessionKey IS NOT NULL AND endNoticeSentAt IS NULL;
+  `);
   migrateAddColumn(
     db,
     "memory_systems",

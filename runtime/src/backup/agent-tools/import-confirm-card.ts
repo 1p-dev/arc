@@ -28,7 +28,7 @@ export type KindCounts = Record<string, { create: number; overwrite: number }>;
 /** Where the incoming items go and what happens on a clash: the choices the one yes covers. */
 export type ImportOrganisation = {
   /** Each planned project: its name in the backup, and the project here it lands in, or the new one it becomes. */
-  projects: Array<{ from: string; to: string; isNew: boolean }>;
+  projects: Array<{ from: string; to: string; isNew: boolean; matchedByName?: true }>;
   /** The rule for an item already here, and any rule of its own a kind has. */
   clash: { byDefault: "skip" | "overwrite"; byKind: Record<string, "skip" | "overwrite"> };
   /** Memory Spaces and workspaces the plan replaces: the name here, and the backup's when it differs. */
@@ -45,6 +45,10 @@ export type ImportConfirmFacts = {
   untouched: number;
   /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
   leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** True when the plan applies the `instance` part (a full restore, not a merge). */
+  fullRestore?: boolean;
+  /** Additional automations switched off on a merge (flow schedules and active jobs). */
+  switchedOff?: { flowSchedules?: number; activeJobs?: number };
   includesSecrets: boolean;
   organisation?: ImportOrganisation;
 };
@@ -111,12 +115,20 @@ function ruleWords(rule: "skip" | "overwrite"): string {
 function organisationLines(organisation: ImportOrganisation): string[] {
   const lines: string[] = [];
   if (organisation.projects.length > 0) {
-    const entries = organisation.projects.map((project) =>
+    const formatProject = (project: ImportOrganisation["projects"][number]): string =>
       project.isNew
         ? `${q(project.from)} as a new project ${q(project.to)}`
-        : `${q(project.from)} into ${q(project.to)}`,
-    );
-    lines.push(`Projects: ${capped(entries)}.`);
+        : project.matchedByName
+          ? `${q(project.from)} \u2192 ${q(project.to)} (same name)`
+          : `${q(project.from)} into ${q(project.to)}`;
+    const sameName = organisation.projects.filter((project) => !project.isNew && project.matchedByName);
+    const other = organisation.projects.filter((project) => project.isNew || !project.matchedByName);
+    // Every project matched automatically by name stays visible on the card so the one yes covers it.
+    const entries = [...sameName.map(formatProject), ...other.map(formatProject)];
+    const limit = Math.max(CARD_LIST_LIMIT, sameName.length);
+    const shown = entries.slice(0, limit);
+    const more = entries.length - shown.length;
+    lines.push(`Projects: ${more > 0 ? `${shown.join("; ")}; and ${more} more` : shown.join("; ")}.`);
   }
   const { byDefault, byKind } = organisation.clash;
   const exceptions = Object.keys(byKind)
@@ -225,16 +237,63 @@ export function formatLeftOutChatKinds(counts: Partial<Record<ImportChatKind, nu
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
+function joinAnd(parts: readonly string[]): string {
+  if (parts.length <= 1) {
+    return parts[0] ?? "";
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * One sentence on a merge when the plan brings automations that arrive switched
+ * off (scheduled tasks, declared flow schedules, and active jobs). Absent on a
+ * full restore (which restores states via Go live) or when none come in.
+ */
+function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  if (isFullRestore) {
+    return null;
+  }
+  const scheduledTasks = (facts.kinds.scheduledTask?.create ?? 0) + (facts.kinds.scheduledTask?.overwrite ?? 0);
+  const flowSchedules = facts.switchedOff?.flowSchedules ?? 0;
+  const activeJobs = facts.switchedOff?.activeJobs ?? 0;
+  const parts: string[] = [];
+  let total = 0;
+  if (scheduledTasks > 0) {
+    parts.push(`${scheduledTasks} ${scheduledTasks === 1 ? "scheduled task" : "scheduled tasks"}`);
+    total += scheduledTasks;
+  }
+  if (flowSchedules > 0) {
+    parts.push(`${flowSchedules} ${flowSchedules === 1 ? "flow schedule" : "flow schedules"}`);
+    total += flowSchedules;
+  }
+  if (activeJobs > 0) {
+    parts.push(`${activeJobs} ${activeJobs === 1 ? "job" : "jobs"}`);
+    total += activeJobs;
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+  const verb = parts.length === 1 && total === 1 ? "comes" : "come";
+  return `${joinAnd(parts)} ${verb} in switched off; turn on the ones you want.`;
+}
+
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
   const leftOut = formatLeftOutChatKinds(facts.leftOutChatKinds);
+  const switchedOffLine = switchedOffMergeLine(facts);
   const lines = [
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
     ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
     ...(facts.organisation ? organisationLines(facts.organisation) : []),
+    ...(switchedOffLine ? [switchedOffLine] : []),
     // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]

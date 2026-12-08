@@ -24,6 +24,7 @@ import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import { listAudit } from "../audit.js";
+import { installBackupJobNoticeDeliver, resetBackupJobNoticeCacheForTests } from "../job-notice.js";
 import {
   beginPreparedSet,
   finishPreparedSet,
@@ -155,6 +156,8 @@ describe("step 4 agent backup export", () => {
   });
 
   afterEach(() => {
+    installBackupJobNoticeDeliver(undefined);
+    resetBackupJobNoticeCacheForTests();
     vi.restoreAllMocks();
     vaultStore.close();
     closeOrchestrationDb();
@@ -572,6 +575,32 @@ describe("step 4 agent backup export", () => {
         (row) => row.action === "export.delete" && row.targetId === ready.id && row.actor === "agent:main",
       ),
     ).toBe(true);
+
+    // Discarding an export whose end notice has not been sent delivers a discarded backup-job notice to startedBySessionKey.
+    const notices: Array<{ sessionKey: string; text: string }> = [];
+    resetBackupJobNoticeCacheForTests();
+    installBackupJobNoticeDeliver(async (params) => {
+      notices.push({
+        sessionKey: params.sessionKey,
+        text: params.input.kind === "system" ? params.input.text : "",
+      });
+      return { deliveryId: `del-${notices.length}`, status: "queued" };
+    });
+    const building = createExport({
+      id: "expdiscnotice123456789",
+      createdBy: "agent:main",
+      selection: { agents: "all" },
+      scope: { kind: "instance" },
+      flags: { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false }, // secret-scan-ok: boolean flag
+      startedBySessionKey: "agent:main:main",
+    });
+    const discNoticeRes = await discardAgentExport({ id: building.id, actor: "agent:main" }, deps);
+    expect(discNoticeRes).toEqual({ ok: true, exportId: building.id, status: "discarded", moveRevoked: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(notices).toHaveLength(1);
+    expect(notices[0].sessionKey).toBe("agent:main:main");
+    expect(notices[0].text).toContain(building.id);
+    expect(notices[0].text).toContain("discarded");
 
     const missing = await discardAgentExport({ id: "does-not-exist", actor: "agent:main" }, deps);
     expect(missing).toMatchObject({ ok: false, code: "not_found" });

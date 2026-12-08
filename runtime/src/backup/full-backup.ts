@@ -32,6 +32,7 @@ import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
 import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
 import type { ExportEstimateProgress, ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import {
   BackupPassphrase,
@@ -327,6 +328,15 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
           params.onStartRefused?.(claimed.id, error);
         } catch {
           // best-effort observer
+        }
+        if (claimed.startedBySessionKey) {
+          void notifyBackupJobEnded({
+            kind: "export",
+            id: claimed.id,
+            outcome: "failed",
+            sessionKey: claimed.startedBySessionKey,
+            error: error.message,
+          });
         }
         return;
       }

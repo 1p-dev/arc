@@ -66,6 +66,7 @@ import {
   MAX_MANIFEST_BYTES,
 } from "./import-archive.js";
 import { IMPORT_ID_RE, importStagingPath as stagingPath } from "./import-staging-dir.js";
+import { emitImportEvent } from "./job-events.js";
 import { isMasterManifest, type ManifestPart, type MasterManifest } from "./manifest.js";
 import { sha256File } from "./prepared-set.js";
 import {
@@ -75,6 +76,7 @@ import {
   updateImportStatus,
   type ImportRecord,
 } from "./registry.js";
+import { patchRestoreState } from "./restore-state.js";
 
 export { IMPORT_ID_RE, pullPartialsDir } from "./import-staging-dir.js";
 
@@ -853,13 +855,21 @@ async function settle(importId: string, rec: ImportRecord, index: StagingIndex, 
   const partCount = index.partCount ?? current.partCount;
   const complete = partCount != null && partsReceived >= partCount;
   const promote = current.status === "uploading" && complete;
-  updateImportStatus(importId, promote ? "staged" : current.status, {
+  const nextStatus = promote ? "staged" : current.status;
+  updateImportStatus(importId, nextStatus, {
     partsReceived,
     partCount: partCount ?? undefined,
     exportId: index.exportId ?? undefined,
   });
+  const bytesReceived = Object.values(index.parts).reduce((sum, part) => sum + part.bytes, 0);
+  patchRestoreState(importId, {
+    bytesReceived,
+    ...(promote ? { phase: "checking" as const } : {}),
+  });
+  emitImportEvent({ kind: "partReceived", importId, partsReceived, partCount: partCount ?? null });
   if (promote) {
     writeAudit(rec.createdBy, "import.staged", importId, { exportId: index.exportId, partCount });
+    emitImportEvent({ kind: "phaseChanged", importId, status: "staged", phase: "checking" });
   }
   return complete;
 }
