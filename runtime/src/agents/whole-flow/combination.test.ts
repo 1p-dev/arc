@@ -41,11 +41,19 @@ import { captureDecisions } from "./decisions.js";
 const PRIMARY = "player-one-test-harness/alpha";
 const FALLBACK = "player-one-test-harness/beta";
 
+/**
+ * The test harness connected through an auth profile: real connection state,
+ * so the router keeps the harness rows every chain here names (it keeps only
+ * connected providers').
+ */
+const HARNESS_CONNECTED = {
+  profiles: {
+    "player-one-test-harness:default": { provider: "player-one-test-harness", mode: "api_key" as const },
+  },
+};
+
 function arrange() {
-  const cfg = makeModelFallbackCfg({
-    agents: { defaults: { model: { primary: PRIMARY, fallbacks: [FALLBACK] } } },
-  } as never);
-  return cfg;
+  return harnessChainCfg(PRIMARY, [FALLBACK]);
 }
 
 async function driveCompiledRoute(cfg: ReturnType<typeof arrange>) {
@@ -106,7 +114,10 @@ afterEach(() => {
  * the file-level reset clears them with it.
  */
 function harnessChainCfg(primary: string, fallbacks: string[]): ReturnType<typeof makeModelFallbackCfg> {
-  const cfg = makeModelFallbackCfg({ agents: { defaults: { model: { primary, fallbacks } } } } as never);
+  const cfg = makeModelFallbackCfg({
+    agents: { defaults: { model: { primary, fallbacks } } },
+    auth: HARNESS_CONNECTED,
+  } as never);
   for (const ref of [primary, ...fallbacks]) {
     setModelSwitch("chat", ref, "always");
   }

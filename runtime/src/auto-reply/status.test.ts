@@ -1,18 +1,31 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import openaiPlugin from "../../extensions/openai/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { normalizeTestText } from "../../test/helpers/normalize-text.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import {
   resetModelFallbackFixture,
-  seedRoutingDefaultChain,
+  seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { createSuccessfulImageMediaDecision } from "./media-understanding.test-fixtures.js";
 import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage, buildStatusMessage } from "./status.js";
+
+// The cases connect their providers (the router keeps only connected providers' rows, #1000), and a
+// connected provider's hooks are read from its plugin: through the loader that is a cold jiti transpile
+// per extension (40-120 s). Hand the loader's provider snapshot the same plugins imported through vitest.
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([ollamaPlugin, openaiPlugin]);
 
 const { listPluginCommands } = vi.hoisted(() => ({
   listPluginCommands: vi.fn((): Array<{ name: string; description: string; pluginId: string }> => []),
@@ -31,14 +44,15 @@ afterEach(() => {
 // The selected model comes from the Model Router, not from `agents.defaults.model`
 // (resolveConfiguredModelRef is a compat accessor over resolveRoute now, and unit
 // tests never migrate legacy config into the store). Tests that care which model
-// the status line reports seed the routing default chain with it; session
+// the status line reports seed the routing default chain with it, and connect its
+// provider (the router keeps only connected providers' rows); session
 // provider/model overrides still win over the routed default without seeding.
 
 describe("buildStatusMessage", () => {
   it("prices the last run at zero when an account on a plan served it", () => {
     // The fixture's priced provider with the plan switch, priced in config.
     const ref = "player-one-fixture-l5-plan/plan-priced";
-    seedRoutingDefaultChain([ref]);
+    seedConnectedRoutingDefaultChain([ref]);
     const config = {
       models: {
         providers: {
@@ -82,7 +96,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("summarizes agent readiness and context usage", () => {
-    seedRoutingDefaultChain(["anthropic/pi:opus"]);
+    seedConnectedRoutingDefaultChain(["anthropic/pi:opus"]);
     const text = buildStatusMessage({
       config: {
         models: {
@@ -185,7 +199,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("notes channel model overrides in status output", () => {
-    seedRoutingDefaultChain(["openai/gpt-4.1"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-4.1"]);
     const text = buildStatusMessage({
       config: {
         channels: {
@@ -222,7 +236,7 @@ describe("buildStatusMessage", () => {
       "an anthropic row with a 1M window",
       (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
     );
-    seedRoutingDefaultChain([row.ref]);
+    seedConnectedRoutingDefaultChain([row.ref]);
     for (const params of [{ context1m: true }, {}]) {
       const text = buildStatusMessage({
         config: {
@@ -713,7 +727,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("omits active fallback details when runtime drift does not match fallback state", () => {
-    seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
     const text = buildStatusMessage({
       agent: {
         model: "openai/gpt-4.1-mini",
@@ -764,18 +778,21 @@ describe("buildStatusMessage", () => {
     expect(normalized).not.toContain("Fallback:");
   });
 
+  // A provider the router can route to: google-antigravity, which this test once named, is a sign-in held on a
+  // computer and never serves chat through Arc, so no route names it. Not anthropic either, the default provider,
+  // or a kept prefix couldn't be told from a re-added one.
   it("keeps provider prefix from configured model", () => {
-    seedRoutingDefaultChain(["google-antigravity/claude-sonnet-4-5"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-4.1"]);
     const text = buildStatusMessage({
       agent: {
-        model: "google-antigravity/claude-sonnet-4-5",
+        model: "openai/gpt-4.1",
       },
       sessionScope: "per-sender",
       queue: { mode: "collect", depth: 0 },
       modelAuth: "api-key",
     });
 
-    expect(normalizeTestText(text)).toContain("Model: google-antigravity/claude-sonnet-4-5");
+    expect(normalizeTestText(text)).toContain("Model: openai/gpt-4.1");
   });
 
   it("handles missing agent config gracefully", () => {
@@ -1160,7 +1177,7 @@ describe("buildStatusMessage", () => {
 
   it("keeps provider-aware lookup for non-fallback runtime slash ids", () => {
     MODEL_CONTEXT_TOKEN_CACHE.clear();
-    seedRoutingDefaultChain(["openai/gpt-4o"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-4o"]);
 
     const text = buildStatusMessage({
       config: {
@@ -1193,19 +1210,20 @@ describe("buildStatusMessage", () => {
     expect(normalized).not.toContain("Context: 49k/200k");
   });
 
+  // On a provider a unit test can route to: google-gemini-cli, which this test once named, does not route here.
   it("keeps provider-aware lookup for bare transcript model ids", async () => {
     await withTempHome(
       async (dir) => {
-        MODEL_CONTEXT_TOKEN_CACHE.set("gemini-2.5-pro", 128_000);
-        MODEL_CONTEXT_TOKEN_CACHE.set("google-gemini-cli/gemini-2.5-pro", 1_000_000);
-        seedRoutingDefaultChain(["google-gemini-cli/gemini-2.5-pro"]);
+        MODEL_CONTEXT_TOKEN_CACHE.set("gpt-test-bare", 128_000);
+        MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-test-bare", 1_000_000);
+        seedConnectedRoutingDefaultChain(["openai/gpt-test-bare"]);
 
-        const sessionId = "sess-google-bare-model";
+        const sessionId = "sess-openai-bare-model";
         writeTranscriptUsageLog({
           dir,
           agentId: "main",
           sessionId,
-          model: "gemini-2.5-pro",
+          model: "gpt-test-bare",
           usage: {
             input: 2,
             output: 3,
@@ -1217,7 +1235,7 @@ describe("buildStatusMessage", () => {
 
         const text = buildStatusMessage({
           agent: {
-            model: "google-gemini-cli/gemini-2.5-pro",
+            model: "openai/gpt-test-bare",
           },
           sessionEntry: {
             sessionId,

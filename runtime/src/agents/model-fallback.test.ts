@@ -25,12 +25,14 @@ import {
 } from "./model-fallback.js";
 import { setModelSwitch } from "./routing/store.js";
 import {
-  makeModelFallbackCfg,
+  makeConnectedModelFallbackCfg,
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "./test-helpers/model-fallback-config-fixture.js";
 
-const makeCfg = makeModelFallbackCfg;
+// Every provider the chain names is connected (an auth profile each): the router keeps only connected
+// providers' rows, so a fixture with nothing connected now gets "no model provider is connected".
+const makeCfg = makeConnectedModelFallbackCfg;
 
 afterEach(() => {
   resetModelFallbackFixture();

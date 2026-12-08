@@ -15,7 +15,7 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { setProvidersDbPathForTests } = await import("../../agents/providers/store.js");
+const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
 const { flushRouterCaches } = await import("../../agents/routing/router.js");
 const { closeRoutingStore, readNotRoutableModelKeys, readRoutingTable, setRoutingDbPathForTests, writeRoutingTable } =
   await import("../../agents/routing/store.js");
@@ -103,6 +103,12 @@ describe("the Not routable model list over the routing RPCs", () => {
   });
 
   it("Simulate passes over a model kept out, with the reason and the words", async () => {
+    // Connect A's and B's providers in this test's own providers.db, so the only
+    // reason left to pass a model over is the switch this test throws.
+    for (const id of ["anthropic", "openai"]) {
+      upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
+    }
+    flushRouterCaches();
     writeRoutingTable({ default: { models: [A, B] } });
     await call("routing.model.setNotRoutable", { modelKey: A, notRoutable: true });
     const [ok, payload] = await call("routing.test", { context: { agentId: "probe" } });
