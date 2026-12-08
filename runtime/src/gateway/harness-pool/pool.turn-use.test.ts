@@ -139,12 +139,18 @@ describe("a harness's pool skips the accounts switched off for its turn", () => 
     expect(listedNow()).toEqual(["anthropic:max", "anthropic:key"]);
   });
 
-  it("the operator's own harness key (mcp.owner), with no pool and no turn, is inside", () => {
+  it("the operator's own harness key (mcp.owner) or plain key (completions.owner), with no pool and no turn, is inside", () => {
     world.keyScopes = ["mcp.chat", "mcp.owner", "mcp.model"];
     const pool = openHarnessPool({ apiKeyId: "ak_operator_pc", provider: "anthropic" });
     expect(pool.caller).toBeUndefined();
     expect(pool.walkOptions.turnContext).toEqual({ unattended: false, outside: false });
     expect(accountUseRefusal(store(), "anthropic:pro", pool.walkOptions.turnContext)).toBeUndefined();
+
+    world.keyScopes = ["completions", "completions.owner"];
+    const plainPool = openHarnessPool({ apiKeyId: "ak_operator_script", provider: "anthropic" });
+    expect(plainPool.caller).toBeUndefined();
+    expect(plainPool.walkOptions.turnContext).toEqual({ unattended: false, outside: false });
+    expect(accountUseRefusal(store(), "anthropic:pro", plainPool.walkOptions.turnContext)).toBeUndefined();
   });
 
   it("an endpoint key with no known owner is from outside: an account off for other people's use is refused", () => {

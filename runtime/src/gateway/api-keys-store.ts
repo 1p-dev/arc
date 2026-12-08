@@ -157,6 +157,14 @@ export function describeApiKeyScopeProblem(scopes: readonly unknown[]): string |
   if (mcp.includes("mcp.model") && !mcp.includes("mcp.chat")) {
     return "mcp.model requires mcp.chat";
   }
+  if (scopes.includes("completions.owner")) {
+    if (!scopes.includes("completions")) {
+      return "completions.owner requires completions";
+    }
+    if (scopes.some((scope) => scope !== "completions" && scope !== "completions.owner")) {
+      return "completions.owner is only for completions keys";
+    }
+  }
   return null;
 }
 
@@ -414,6 +422,62 @@ export function setApiKeyStorePreview(id: string, storePreview: boolean): boolea
     .prepare("UPDATE api_keys SET store_preview = ? WHERE id = ?")
     .run(storePreview ? 1 : 0, id);
   return Number(result.changes) > 0;
+}
+
+export type SetApiKeyOwnerResult =
+  | { ok: true; record: ApiKeyRecord }
+  | { ok: false; reason: "not_live" | "seat_key" | "not_completions_key" };
+
+/**
+ * Turn the owner switch (`completions.owner`) on or off for a live plain model
+ * key (`completions`, T-1208). Refuses seat keys, revoked or expired keys, MCP
+ * keys and runtime service keys (`history.read`, `phone-line`). Takes effect
+ * immediately on the next request because callers read the live row.
+ */
+export function setApiKeyOwner(
+  id: string,
+  owner: boolean,
+  nowMs: number = Date.now(),
+): SetApiKeyOwnerResult {
+  const db = getPlayerOneDb();
+  const isSeat = db.prepare("SELECT 1 FROM seat_keys WHERE key_id = ?").get(id) !== undefined;
+  if (isSeat) {
+    return { ok: false, reason: "seat_key" };
+  }
+  const row = db
+    .prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+              use_count, store_preview, contact_id
+         FROM api_keys
+        WHERE id = ?`,
+    )
+    .get(id) as ApiKeyRow | undefined;
+  if (!row || row.revoked_at !== null || (row.expires_at !== null && row.expires_at <= nowMs)) {
+    return { ok: false, reason: "not_live" };
+  }
+  if (!apiKeyStandsForRequest(row.id, nowMs)) {
+    return { ok: false, reason: "not_live" };
+  }
+  const scopes = parseScopes(row.scopes_json);
+  const isPlainCompletionsKey =
+    scopes.includes("completions") && scopes.every((scope) => scope === "completions" || scope === "completions.owner");
+  if (!isPlainCompletionsKey) {
+    return { ok: false, reason: "not_completions_key" };
+  }
+  const nextScopes: ApiKeyScope[] = owner ? ["completions", "completions.owner"] : ["completions"];
+  const nextScopesJson = JSON.stringify(nextScopes);
+  const result = db
+    .prepare(
+      `UPDATE api_keys
+          SET scopes_json = ?
+        WHERE id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+          AND id NOT IN (SELECT key_id FROM seat_keys)`,
+    )
+    .run(nextScopesJson, id, nowMs);
+  if (Number(result.changes) === 0) {
+    return { ok: false, reason: "not_live" };
+  }
+  return { ok: true, record: toRecord({ ...row, scopes_json: nextScopesJson }) };
 }
 
 /**

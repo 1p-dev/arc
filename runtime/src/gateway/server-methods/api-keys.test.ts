@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   API_KEY_TOKEN_PREFIX,
@@ -12,8 +12,10 @@ import {
   resolveApiKeyByToken,
 } from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { apiKeysHandlers } from "./api-keys.js";
+import type { GatewayClient } from "./types.js";
 
 vi.mock("../protocol-proxy-inference.js", () => ({
   // Two rows on two wires: an endpoint's model count depends on which wire
@@ -32,7 +34,67 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 type RespondCall = [boolean, unknown?, { code: string; message: string }?];
 
-function call(method: string, params: Record<string, unknown>) {
+function operatorClient(): GatewayClient {
+  return {
+    connId: "conn-operator",
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.read", "operator.write"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui", version: "1.0.0", platform: "web" },
+    },
+  } as unknown as GatewayClient;
+}
+
+function loopbackAgentClient(): GatewayClient {
+  return {
+    connId: "conn-agent",
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.read", "operator.write"],
+      client: {
+        id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+        displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME,
+        mode: "backend",
+        version: "1.0.0",
+        platform: "linux",
+      },
+    },
+  } as unknown as GatewayClient;
+}
+
+function capabilityClient(): GatewayClient {
+  return {
+    connId: "conn-cap",
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui", version: "1.0.0", platform: "web" },
+    },
+    internal: { localRuntimeCapability: { agentId: "main", sessionKey: "agent:main:main" } },
+  } as unknown as GatewayClient;
+}
+
+function apiKeyCallerClient(): GatewayClient {
+  return {
+    connId: "conn-key",
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui", version: "1.0.0", platform: "web" },
+    },
+    internal: {
+      apiKeyCaller: {
+        keyId: "ak_1",
+        contactId: "c_1",
+        displayName: "harness",
+        scopes: ["mcp.chat", "mcp.owner"],
+        allowedMethods: new Set(),
+      },
+    },
+  } as unknown as GatewayClient;
+}
+
+function call(method: string, params: Record<string, unknown>, client: GatewayClient | null = null) {
   const respond = vi.fn();
   const broadcast = vi.fn();
   const handler = apiKeysHandlers[method];
@@ -44,7 +106,7 @@ function call(method: string, params: Record<string, unknown>) {
         params,
         respond: respond as never,
         context: { broadcast } as never,
-        client: null,
+        client,
         req: { type: "req", id: "req-1", method },
         isWebchatConnect: () => false,
       }),
@@ -53,8 +115,8 @@ function call(method: string, params: Record<string, unknown>) {
 
 const ok = (respond: ReturnType<typeof vi.fn>) => respond.mock.calls[0] as RespondCall | undefined;
 
-async function createKey(params: Record<string, unknown> = { name: "key" }) {
-  const created = call("apikeys.create", params);
+async function createKey(params: Record<string, unknown> = { name: "key" }, client: GatewayClient | null = null) {
+  const created = call("apikeys.create", params, client);
   await created.run();
   return created;
 }
@@ -164,11 +226,13 @@ describe("apikeys.create", () => {
       ["mcp.owner", "mcp.read"],
       ["mcp.model"],
       ["mcp.model", "mcp.read"],
+      ["completions.owner"],
+      ["mcp.chat", "completions.owner"],
       ["history.read"],
       ["phone-line"],
       ["mcp.read", "mcp.bogus"],
     ]) {
-      const { respond, broadcast, run } = call("apikeys.create", { name: "x", scopes });
+      const { respond, broadcast, run } = call("apikeys.create", { name: "x", scopes }, operatorClient());
       await run();
       expect(ok(respond)?.[0], JSON.stringify(scopes)).toBe(false);
       expect(ok(respond)?.[2]?.code, JSON.stringify(scopes)).toBe(ErrorCodes.INVALID_REQUEST);
@@ -179,9 +243,31 @@ describe("apikeys.create", () => {
     expect((ok(listed.respond)![1] as { keys: unknown[] }).keys).toHaveLength(0);
   });
 
-  it("accepts mcp.owner beside mcp.chat", async () => {
-    const created = await createKey({ name: "owner", scopes: ["mcp.chat", "mcp.owner"] });
-    expect(ok(created.respond)?.[0]).toBe(true);
+  it("accepts mcp.owner beside mcp.chat and completions.owner beside completions only from an operator caller", async () => {
+    const mcpOwner = await createKey({ name: "owner", scopes: ["mcp.chat", "mcp.owner"] }, operatorClient());
+    expect(ok(mcpOwner.respond)?.[0]).toBe(true);
+
+    const plainOwner = await createKey(
+      { name: "my script", scopes: ["completions", "completions.owner"] },
+      operatorClient(),
+    );
+    expect(ok(plainOwner.respond)?.[0]).toBe(true);
+    const plainPayload = ok(plainOwner.respond)?.[1] as { record: { scopes: string[]; contactId: string | null } };
+    expect(plainPayload.record.scopes).toEqual(["completions", "completions.owner"]);
+    expect(plainPayload.record.contactId).toBeNull();
+
+    for (const badClient of [null, loopbackAgentClient(), capabilityClient(), apiKeyCallerClient()]) {
+      for (const scopes of [
+        ["completions", "completions.owner"],
+        ["mcp.chat", "mcp.owner"],
+      ]) {
+        const { respond, broadcast, run } = call("apikeys.create", { name: "blocked", scopes }, badClient);
+        await run();
+        expect(ok(respond)?.[0]).toBe(false);
+        expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(broadcast).not.toHaveBeenCalled();
+      }
+    }
   });
 
   it("accepts mcp.model beside mcp.chat", async () => {
@@ -416,5 +502,86 @@ describe("endpoints.list", () => {
     const { broadcast, run } = call("endpoints.list", {});
     await run();
     expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe("apikeys.setOwner", () => {
+  it("turns completions.owner on and off from an operator connection and broadcasts apikeys.changed", async () => {
+    const created = await createKey({ name: "script" });
+    const id = (ok(created.respond)![1] as { record: { id: string } }).record.id;
+
+    const turnedOn = call("apikeys.setOwner", { id, owner: true }, operatorClient());
+    await turnedOn.run();
+    expect(ok(turnedOn.respond)?.[0]).toBe(true);
+    expect((ok(turnedOn.respond)![1] as { record: { scopes: string[] } }).record.scopes).toEqual([
+      "completions",
+      "completions.owner",
+    ]);
+    expect(turnedOn.broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+
+    const turnedOff = call("apikeys.setOwner", { id, owner: false }, operatorClient());
+    await turnedOff.run();
+    expect(ok(turnedOff.respond)?.[0]).toBe(true);
+    expect((ok(turnedOff.respond)![1] as { record: { scopes: string[] } }).record.scopes).toEqual(["completions"]);
+    expect(turnedOff.broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+  });
+
+  it("refuses non-operator callers (null, loopback agent tool, local capability, API key caller)", async () => {
+    const created = await createKey({ name: "script" });
+    const id = (ok(created.respond)![1] as { record: { id: string } }).record.id;
+
+    for (const badClient of [null, loopbackAgentClient(), capabilityClient(), apiKeyCallerClient()]) {
+      const attempt = call("apikeys.setOwner", { id, owner: true }, badClient);
+      await attempt.run();
+      expect(ok(attempt.respond)?.[0]).toBe(false);
+      expect(ok(attempt.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(attempt.broadcast).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses invalid params, unknown/revoked/expired keys, MCP keys, service keys and seat keys", async () => {
+    const plain = await createKey({ name: "plain" });
+    const plainId = (ok(plain.respond)![1] as { record: { id: string } }).record.id;
+
+    for (const badParams of [
+      {},
+      { id: "", owner: true },
+      { id: plainId, owner: "yes" },
+      { id: plainId, owner: true, extra: 1 },
+      { id: "ak_missing", owner: true },
+    ]) {
+      const attempt = call("apikeys.setOwner", badParams, operatorClient());
+      await attempt.run();
+      expect(ok(attempt.respond)?.[0], JSON.stringify(badParams)).toBe(false);
+      expect(ok(attempt.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(attempt.broadcast).not.toHaveBeenCalled();
+    }
+
+    await call("apikeys.revoke", { id: plainId }).run();
+    const revokedAttempt = call("apikeys.setOwner", { id: plainId, owner: true }, operatorClient());
+    await revokedAttempt.run();
+    expect(ok(revokedAttempt.respond)?.[0]).toBe(false);
+
+    const mcp = await createKey({ name: "harness", scopes: ["mcp.read", "mcp.chat"] });
+    const mcpId = (ok(mcp.respond)![1] as { record: { id: string } }).record.id;
+    const mcpAttempt = call("apikeys.setOwner", { id: mcpId, owner: true }, operatorClient());
+    await mcpAttempt.run();
+    expect(ok(mcpAttempt.respond)?.[0]).toBe(false);
+
+    const history = createApiKey({ name: "reader", scopes: ["history.read"] });
+    const historyAttempt = call("apikeys.setOwner", { id: history.record.id, owner: true }, operatorClient());
+    await historyAttempt.run();
+    expect(ok(historyAttempt.respond)?.[0]).toBe(false);
+
+    const seat = createApiKey({ name: "seat", scopes: ["completions"], hash: "seat" });
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO seat_keys (key_id, kind, session_key, harness, created_at)
+         VALUES (?, 'harness_session', 'agent:claude:acp:1', 'claude', ?)`,
+      )
+      .run(seat.record.id, Date.now());
+    const seatAttempt = call("apikeys.setOwner", { id: seat.record.id, owner: true }, operatorClient());
+    await seatAttempt.run();
+    expect(ok(seatAttempt.respond)?.[0]).toBe(false);
   });
 });
