@@ -284,7 +284,6 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                     : undefined;
                   const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
                   const known = getKnownProvider(id);
-                  const anchorBaseUrl = known?.fixedOrigin ? known.baseUrl : resolvedBaseUrl;
                   if (known?.fixedOrigin) {
                     const allowed = new Set(
                       officialProviderEndpoints(known.id)
@@ -297,7 +296,7 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                     }
                   }
                   const wireBaseUrls = filterSameOriginWireBaseUrls(
-                    anchorBaseUrl,
+                    resolvedBaseUrl,
                     resolveProviderWireBaseUrls({
                       provider: id,
                       baseUrl: resolvedBaseUrl,

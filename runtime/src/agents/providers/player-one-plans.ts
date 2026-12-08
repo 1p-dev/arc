@@ -77,6 +77,7 @@ import {
   setPlayerOnePlanModelListener,
 } from "./player-one-plan-models.js";
 import { hasRoutableOwnChatAccount, readSwitchedOffProviderIds } from "./player-one-plans-own-chat.js";
+import { normalizePlayerOneApprovedRootUrl, PLAYER_ONE_PROVIDER_BASE_URL } from "./player-one-proxy-hosts.js";
 import { getProvider, type ProviderRecord, type ProviderWriteSource, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");
@@ -534,10 +535,19 @@ function planCredential(plan: PlayerOnePlan, itemId: string): AuthProfileCredent
   };
 }
 
+/** Resolve a plan's `baseUrl` against the single approved proxy allowlist; omitted/blank defaults to the primary host. */
+function resolveApprovedPlanBaseUrl(rawBaseUrl: string | undefined): string | undefined {
+  const raw = text(rawBaseUrl);
+  if (!raw) {
+    return PLAYER_ONE_PROVIDER_BASE_URL;
+  }
+  return normalizePlayerOneApprovedRootUrl(raw);
+}
+
 /** Write (or keep) one plan's Vault item and account. Returns whether the key was new or rotated. */
 async function syncPlanAccount(
   service: VaultService,
-  plan: PlayerOnePlan & { key: string },
+  plan: PlayerOnePlan & { key: string; baseUrl: string },
   d: PlayerOnePlanDeps,
   existing: AuthProfileCredential | undefined,
 ): Promise<{ created: boolean; rotated: boolean }> {
@@ -579,9 +589,7 @@ async function syncPlanAccount(
     material.fill(0);
   }
   const provider = playerOnePlanProviderForTier(plan.tier);
-  if (provider !== PLAYER_ONE_PLAN_MARKER_PROVIDER_ID) {
-    ensurePlanProviderRow(provider, d);
-  }
+  ensurePlanProviderRow(provider, d, plan.baseUrl);
   await restrictToPlanProvider(service, itemId, provider);
   const profileId = playerOnePlanProfileId(plan.id, plan.tier);
   const credential = planCredential(plan, itemId); // secret-scan-ok: a Vault reference, not a key
@@ -699,19 +707,26 @@ export function writePlayerOnePlanMarker(marker: PlayerOnePlanCheckMarker, d: Pl
 }
 
 /**
- * The connection row a plan provider other than the marker's needs for its accounts to serve (Player One Trial's),
- * written as the plan check's own when there is none. Its address and wires are the known provider's.
+ * The connection row a plan provider needs for its accounts to serve, written as the plan check's own when there is
+ * none, and kept in step with the plan's approved proxy `baseUrl` while the row is platform-written (never clobbering
+ * an operator-written connection row).
  */
-function ensurePlanProviderRow(provider: string, d: PlayerOnePlanDeps): void {
-  if (d.getProvider(provider)) {
+function ensurePlanProviderRow(provider: string, d: PlayerOnePlanDeps, baseUrl?: string): void {
+  const existing = d.getProvider(provider);
+  const known = getKnownProvider(provider);
+  const targetBaseUrl = baseUrl ?? known?.baseUrl;
+  if (existing) {
+    if (PLATFORM_ROW_WRITERS.has(existing.updatedBy) && targetBaseUrl && existing.baseUrl !== targetBaseUrl) {
+      const { position: _position, updatedAt: _updatedAt, updatedBy: _updatedBy, ...rest } = existing;
+      d.upsertProvider({ ...rest, baseUrl: targetBaseUrl }, "plan-check");
+    }
     return;
   }
-  const known = getKnownProvider(provider);
   d.upsertProvider(
     {
       id: provider,
       type: known?.type ?? provider,
-      ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
+      ...(targetBaseUrl ? { baseUrl: targetBaseUrl } : {}),
       ...(known?.api ? { api: known.api } : {}),
       enabled: true,
       discovery: false,
@@ -901,6 +916,12 @@ async function checkOnce(
       if (!key || key.length > MAX_KEY_LENGTH || removedPlanIds.has(plan.id)) {
         continue;
       }
+      const approvedBaseUrl = resolveApprovedPlanBaseUrl(plan.baseUrl);
+      if (!approvedBaseUrl) {
+        log.warn(`evt=plan_base_url_refused plan=${plan.id}`);
+        failed.add(plan.id);
+        continue;
+      }
       // Only the trial gives way to the operator's own AI (D-1201, 17:13); a paid plan is the operator's to use.
       if (
         ownChat &&
@@ -915,7 +936,7 @@ async function checkOnce(
       try {
         outcome = await syncPlanAccount(
           await vault(),
-          { ...plan, key },
+          { ...plan, key, baseUrl: approvedBaseUrl },
           d,
           store.profiles[playerOnePlanProfileId(plan.id, plan.tier)],
         );
@@ -953,11 +974,22 @@ async function checkOnce(
       }
     }
     // Each held plan's model, checked: kept on the marker for the plan row, never in this check's result.
+    // A held plan whose update failed (for example, an unapproved baseUrl) keeps its previous model untouched.
     for (const plan of answer.plans) {
-      const model = keyed.has(plan.id) ? normalisePlayerOnePlanModel(plan.model, plan.tools) : undefined;
+      if (!keyed.has(plan.id)) {
+        continue;
+      }
+      if (failed.has(plan.id)) {
+        const prevModel = previous?.models?.[plan.id];
+        if (prevModel) {
+          models[plan.id] = prevModel;
+        }
+        continue;
+      }
+      const model = normalisePlayerOnePlanModel(plan.model, plan.tools);
       if (model) {
         models[plan.id] = model;
-      } else if (keyed.has(plan.id) && plan.model !== undefined) {
+      } else if (plan.model !== undefined) {
         log.warn(`evt=plan_model_refused plan=${plan.id} reason=invalid`);
       }
     }

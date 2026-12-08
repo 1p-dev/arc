@@ -326,6 +326,29 @@ describe("applyProvidersOverlay", () => {
     expect(merged.baseUrl).toBe("http://127.0.0.1:8317/v1");
   });
 
+  it("lets a player-one-trial store row's approved baseUrl win over a stale config block", () => {
+    upsertProvider(
+      {
+        id: "player-one-trial",
+        type: "player-one-trial",
+        baseUrl: "https://dev.example.com",
+        api: "openai-completions",
+        enabled: true,
+        discovery: false,
+      },
+      "plan-check",
+    );
+    const cfg = cfgWith({
+      "player-one-trial": {
+        baseUrl: "https://providers.1p.dev",
+        api: "openai-completions",
+        models: [],
+      },
+    });
+    const merged = applyProvidersOverlay(cfg).models?.providers?.["player-one-trial"] as Record<string, unknown>;
+    expect(merged.baseUrl).toBe("https://dev.example.com");
+  });
+
   it("returns the providers overlay and finishes v2 -> v3 migration when loadConfig triggers the upgrade with no logging in 1p.json", () => {
     const { parsed, schemaVersion, copiesCount } = runUpgradeProbe("loadConfig");
     expect(parsed.firstUrl).toBe("http://127.0.0.1:8000");
