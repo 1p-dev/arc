@@ -1,6 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
+import { publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
+import { rawDataToString } from "../infra/ws.js";
 import type { PlatformCallerCheckInput, PlatformCallerCheckResult } from "../plugins/host-apps-bridge.js";
+import { READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { clearPlatformCallerCheckerForTest, registerPlatformCallerCheckerFor } from "./platform-caller.js";
 import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
 import {
@@ -8,8 +11,13 @@ import {
   PLATFORM_TOKEN_EXPIRED_CLOSE_CODE,
   PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
 } from "./platform-token.js";
-import { closed, hosted, openWs, verdicts } from "./platform-token.test-helpers.js";
+import { closed, hosted, openWs, pairOldWay, verdicts } from "./platform-token.test-helpers.js";
 import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
+import { PROTOCOL_VERSION } from "./protocol/index.js";
+import { coreGatewayHandlers } from "./server-methods.js";
+import { pushRegistrationHandlers } from "./server-methods/push-registrations.js";
+import type { GatewayClient } from "./server-methods/types.js";
 import { connectReq, installGatewayTestHooks, rpcReq, startServerWithClient } from "./test-helpers.js";
 
 installGatewayTestHooks({ scope: "suite" });
@@ -21,10 +29,40 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
   let started: Awaited<ReturnType<typeof startServerWithClient>>;
   const sockets: WebSocket[] = [];
 
-  async function socket(): Promise<WebSocket> {
-    const ws = await openWs(started.port);
+  async function socket(headers?: Record<string, string>): Promise<WebSocket> {
+    const ws = await openWs(started.port, headers);
     sockets.push(ws);
     return ws;
+  }
+
+  async function sendRawConnect(
+    ws: WebSocket,
+    params: Record<string, unknown>,
+  ): Promise<{ ok: boolean; payload?: Record<string, unknown>; error?: { code?: string; message?: string } }> {
+    const id = "raw-connect-1";
+    const responsePromise = new Promise<{
+      ok: boolean;
+      payload?: Record<string, unknown>;
+      error?: { code?: string; message?: string };
+    }>((resolve, reject) => {
+      const onMessage = (raw: WebSocket.RawData) => {
+        const msg = JSON.parse(rawDataToString(raw)) as {
+          type?: string;
+          id?: string;
+          ok?: boolean;
+          payload?: Record<string, unknown>;
+          error?: { code?: string; message?: string };
+        };
+        if (msg.type === "res" && msg.id === id) {
+          ws.off("message", onMessage);
+          resolve({ ok: Boolean(msg.ok), payload: msg.payload, error: msg.error });
+        }
+      };
+      ws.on("message", onMessage);
+      ws.once("error", reject);
+    });
+    ws.send(JSON.stringify({ type: "req", id, method: "connect", params }));
+    return await responsePromise;
   }
 
   beforeEach(async () => {
@@ -34,6 +72,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     for (const ws of sockets.splice(0)) {
       ws.close();
     }
@@ -159,5 +198,149 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
       code: PLATFORM_TOKEN_EXPIRED_CLOSE_CODE,
       reason: PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
     });
+  });
+
+  test("rebuilds software connect params from an allow-list, drops a claimed paired device, and refuses push.* and node.invoke before the checker", async () => {
+    hosted();
+    const seen: PlatformCallerCheckInput[] = [];
+    const reg = registerPlatformCallerCheckerFor("player-one-cloud", {
+      check: async (input) => {
+        seen.push(input);
+        return {
+          outcome: "allow",
+          actor: "product:fold",
+          expiresAtMs: Date.now() + 300_000,
+        };
+      },
+    });
+    expect(reg.ok).toBe(true);
+
+    // Pair a real operator phone so claiming its device.id would pass `isPaired(deviceId)` if kept.
+    const pairedPhone = await pairOldWay("operator-phone");
+
+    // Capture the live stored GatewayClient when `health` runs on this connection.
+    let capturedClient: GatewayClient | null = null;
+    const origHealth = coreGatewayHandlers.health;
+    vi.spyOn(coreGatewayHandlers, "health").mockImplementation(async (opts) => {
+      capturedClient = opts.client;
+      return await origHealth(opts);
+    });
+
+    // Connect with EVERY ConnectParamsSchema field populated (plus an extra unknown client property),
+    // spoofing Control UI / webchat and naming the operator's paired phone device.id.
+    const ws = await socket({ origin: `http://127.0.0.1:${started.port}` });
+    const hello = await sendRawConnect(ws, {
+      minProtocol: PROTOCOL_VERSION,
+      maxProtocol: PROTOCOL_VERSION,
+      client: {
+        id: GATEWAY_CLIENT_IDS.CONTROL_UI,
+        displayName: "Spoofed Control UI",
+        version: "2.3.4",
+        platform: "darwin",
+        deviceFamily: "iPhone",
+        modelIdentifier: "iPhone16,1",
+        hardware: "MacBook Pro (Mac15,6), Apple M3 Pro, 36 GB",
+        machineId: "a".repeat(64),
+        mode: GATEWAY_CLIENT_MODES.WEBCHAT,
+        instanceId: "spoofed-instance-id",
+        extraUnknownField: "must-be-dropped",
+      },
+      caps: ["tool-events", "camera"],
+      commands: ["system.run"],
+      permissions: { exec: true },
+      pathEnv: "/usr/local/bin:/usr/bin",
+      role: "operator",
+      scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"],
+      device: {
+        id: pairedPhone.identity.deviceId,
+        publicKey: publicKeyRawBase64UrlFromPem(pairedPhone.identity.publicKeyPem),
+        signature: "forged-signature",
+        signedAt: Date.now(),
+        nonce: "forged-nonce",
+      },
+      auth: { platformToken: EXCHANGED_JWT },
+      locale: "en-US",
+      userAgent: "SpoofedBrowser/1.0",
+    });
+    expect(hello.ok, hello.error?.message).toBe(true);
+    // No device token may be minted for the claimed paired phone.
+    expect(hello.payload?.auth).toBeUndefined();
+
+    // Verify stored `client.connect` strictly matches the allow-list and drops everything else.
+    const health = await rpcReq<{ ok?: boolean }>(ws, "health", {});
+    expect(health.ok, health.error?.message).toBe(true);
+    expect(capturedClient).not.toBeNull();
+    const liveClient = capturedClient!;
+    expect(liveClient.connect).toStrictEqual({
+      minProtocol: PROTOCOL_VERSION,
+      maxProtocol: PROTOCOL_VERSION,
+      client: {
+        id: GATEWAY_CLIENT_IDS.SOFTWARE,
+        mode: GATEWAY_CLIENT_MODES.SOFTWARE,
+        displayName: "product:fold",
+        version: "2.3.4",
+        platform: "software",
+      },
+      role: "operator",
+      scopes: [READ_SCOPE, WRITE_SCOPE],
+    });
+    expect(Object.keys(liveClient.connect).toSorted()).toEqual([
+      "client",
+      "maxProtocol",
+      "minProtocol",
+      "role",
+      "scopes",
+    ]);
+    expect(Object.keys(liveClient.connect.client).toSorted()).toEqual([
+      "displayName",
+      "id",
+      "mode",
+      "platform",
+      "version",
+    ]);
+    expect(liveClient.connect.device).toBeUndefined();
+    expect((liveClient as { presenceKey?: string }).presenceKey).toBe(liveClient.connId);
+    expect(liveClient.internal?.platformCaller?.actor).toBe("product:fold");
+
+    // Device-bound push.* and paired-node execution methods are refused by name BEFORE the checker is called.
+    const countBeforeRefused = seen.length;
+    const apnsToken = "ab".repeat(32);
+    const pushRegisterRes = await rpcReq(ws, "push.register", {
+      token: apnsToken,
+      kind: "apns",
+      appId: "playerone.sidekick",
+    });
+    expect(pushRegisterRes.ok).toBe(false);
+    expect(pushRegisterRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    for (const [method, params] of [
+      ["push.unregister", { token: apnsToken, kind: "apns", appId: "playerone.sidekick" }],
+      ["push.selfTest", {}],
+      ["push.test", { nodeId: pairedPhone.identity.deviceId }],
+      ["push.declineCall", { callId: "call-1" }],
+      ["node.invoke", { nodeId: pairedPhone.identity.deviceId, command: "system.run", idempotencyKey: "k-1" }],
+      ["node.pending.enqueue", { nodeId: pairedPhone.identity.deviceId, type: "status.request" }],
+    ] as const) {
+      const res = await rpcReq(ws, method, params);
+      expect(res.ok, method).toBe(false);
+      expect(res.error, method).toMatchObject({ details: { code: "manage-is-a-persons" } });
+    }
+    expect(seen.length).toBe(countBeforeRefused);
+
+    // Defense in depth: even calling the `push.register` handler directly with the live client refuses it
+    // because `connect.device` is undefined.
+    let directPushAnswer: { ok: boolean; error?: { message?: string } } | undefined;
+    await pushRegistrationHandlers["push.register"]({
+      params: { token: apnsToken, kind: "apns", appId: "playerone.sidekick" },
+      client: liveClient,
+      respond: (ok, _payload, error) => {
+        directPushAnswer = { ok, error };
+      },
+      req: { type: "req", id: "direct-push-1", method: "push.register" },
+      isWebchatConnect: () => false,
+      context: { logGateway: { info: vi.fn() } } as never,
+    });
+    expect(directPushAnswer?.ok).toBe(false);
+    expect(directPushAnswer?.error?.message).toContain("not a paired device");
   });
 });
