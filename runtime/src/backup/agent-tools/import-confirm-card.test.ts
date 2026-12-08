@@ -611,4 +611,45 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
       }),
     ).toEqual({ ok: false, reason: "not_this_plan" });
   });
+
+  it("names left-out items by kind and count, combines with leftOutChatKinds, and keeps merge-of-full-backup intact", () => {
+    const withExcept = importConfirmCard({
+      importId: "imp-except",
+      planDigest: "digest-except",
+      kinds: { chat: { create: 10, overwrite: 0 }, workspace: { create: 2, overwrite: 0 } },
+      untouched: 0,
+      leftOutByKind: { workspace: 8, chat: 35 },
+      includesSecrets: false,
+      organisation: {
+        projects: [],
+        clash: { byDefault: "skip", byKind: {} },
+        replaced: [],
+        kindsLeftOut: ["instance"],
+      },
+    });
+    expect(withExcept.title).toBe("Merge into this Arc?");
+    expect(withExcept.summary).toContain("Merge: this Arc keeps its own settings.");
+    expect(withExcept.summary).toContain("Leaves out 35 chats and 8 workspaces.");
+    expect(withExcept.summary).toContain("Not brought, by choice: the backup's own instance settings.");
+
+    const combined = importConfirmCard({
+      importId: "imp-both",
+      planDigest: "digest-both",
+      kinds: { chat: { create: 5, overwrite: 0 } },
+      untouched: 0,
+      leftOutChatKinds: { cron: 2 },
+      leftOutByKind: { chat: 1, workspace: 2 },
+      includesSecrets: false,
+      organisation: {
+        projects: [],
+        clash: { byDefault: "skip", byKind: {} },
+        replaced: [],
+        kindsLeftOut: ["instance", "workspace"],
+      },
+    });
+    expect(combined.summary).toContain("Leaves out 2 cron runs, 1 chat and 2 workspaces.");
+    // Workspaces are already counted in `Leaves out ...`, so only instance remains in `Not brought, by choice:`.
+    expect(combined.summary).toContain("Not brought, by choice: the backup's own instance settings.");
+    expect(combined.summary).not.toMatch(/Not brought, by choice:.*workspaces/);
+  });
 });

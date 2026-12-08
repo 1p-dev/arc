@@ -46,6 +46,8 @@ export type ImportConfirmFacts = {
   untouched: number;
   /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
   leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `leftOutChatKinds`). */
+  leftOutByKind?: Record<string, number>;
   /** True when the plan applies the `instance` part (a full restore, not a merge). */
   fullRestore?: boolean;
   /** Where the backup comes from: proven host for a pull, or archive's own label for uploaded parts. */
@@ -123,7 +125,7 @@ function ruleWords(rule: "skip" | "overwrite"): string {
 }
 
 /** The card's lines on where things go and what happens on a clash, in a fixed order. */
-function organisationLines(organisation: ImportOrganisation): string[] {
+function organisationLines(organisation: ImportOrganisation, leftOutByKind?: Record<string, number>): string[] {
   const lines: string[] = [];
   if (organisation.projects.length > 0) {
     const formatProject = (project: ImportOrganisation["projects"][number]): string =>
@@ -156,8 +158,11 @@ function organisationLines(organisation: ImportOrganisation): string[] {
     );
     lines.push(`Replaced with the backup's: ${capped(entries)}.`);
   }
-  if (organisation.kindsLeftOut.length > 0) {
-    const leftOut = organisation.kindsLeftOut
+  const remainingLeftOutKinds = organisation.kindsLeftOut.filter(
+    (kind) => !(leftOutByKind && (leftOutByKind[kind] ?? 0) > 0),
+  );
+  if (remainingLeftOutKinds.length > 0) {
+    const leftOut = remainingLeftOutKinds
       .toSorted()
       .map((kind) => (kind === "instance" ? "the backup's own instance settings" : kindPlural(kind)));
     lines.push(`Not brought, by choice: ${capped(leftOut)}.`);
@@ -239,13 +244,33 @@ export function formatLeftOutChatKinds(counts: Partial<Record<ImportChatKind, nu
   if (parts.length === 0) {
     return null;
   }
-  if (parts.length === 1) {
-    return parts[0];
+  return joinAnd(parts);
+}
+
+/** Human-readable count of all left-out items by kind, combining chat-kind filter counts and explicit leave-outs. */
+export function formatLeftOutItems(
+  leftOutChatKinds: Partial<Record<ImportChatKind, number>> | undefined,
+  leftOutByKind: Record<string, number> | undefined,
+): string | null {
+  const parts: string[] = [];
+  if (leftOutChatKinds) {
+    for (const kind of CHAT_KIND_ORDER) {
+      const count = leftOutChatKinds[kind] ?? 0;
+      if (count > 0) {
+        const [one, many] = CHAT_KIND_NAMES[kind];
+        parts.push(`${count} ${count === 1 ? one : many}`);
+      }
+    }
   }
-  if (parts.length === 2) {
-    return `${parts[0]} and ${parts[1]}`;
+  if (leftOutByKind) {
+    for (const kind of Object.keys(leftOutByKind).toSorted()) {
+      const count = leftOutByKind[kind] ?? 0;
+      if (count > 0) {
+        parts.push(named(kind, count));
+      }
+    }
   }
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return parts.length > 0 ? joinAnd(parts) : null;
 }
 
 function joinAnd(parts: readonly string[]): string {
@@ -345,7 +370,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
   const isMergeOfFullBackup = !isFullRestore && facts.organisation?.kindsLeftOut.includes("instance") === true;
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
-  const leftOut = formatLeftOutChatKinds(facts.leftOutChatKinds);
+  const leftOut = formatLeftOutItems(facts.leftOutChatKinds, facts.leftOutByKind);
   const switchedOffLine = switchedOffMergeLine(facts);
   const lines = [
     ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
@@ -354,7 +379,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
     ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
-    ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation) : []),
+    ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),
     ...(switchedOffLine ? [switchedOffLine] : []),
     // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets

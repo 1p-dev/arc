@@ -64,6 +64,8 @@ export type AgentPlan = {
   plan: ImportPlanResponse;
   resolution: ImportResolutionV7;
   kinds: KindCounts;
+  /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `plan.excludedChatKinds`). */
+  leftOutByKind: Record<string, number>;
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
@@ -127,6 +129,59 @@ function archiveProjects(importId: string): Map<string, string> {
 
 function refuse(message: string): never {
   throw new AgentImportRefusal(message, "invalid_choice");
+}
+
+const MAX_CONFLICT_DEPENDENTS = 5;
+
+function formatConflictItem(key: string, nameOf: ReadonlyMap<string, string>): string {
+  const rawName = nameOf.get(key);
+  const cleanName = rawName ? quoted(rawName) : "";
+  return cleanName && cleanName !== key ? `${key} ("${cleanName}")` : key;
+}
+
+function checkExcludedDependencyConflicts(
+  conflicts: ReadonlyArray<{ excludedKey: string; requiredBy: string[] }>,
+  nameOf: ReadonlyMap<string, string>,
+): void {
+  if (conflicts.length === 0) {
+    return;
+  }
+  const first = conflicts[0];
+  const item = formatConflictItem(first.excludedKey, nameOf);
+  const shown = first.requiredBy.slice(0, MAX_CONFLICT_DEPENDENTS).map((key) => formatConflictItem(key, nameOf));
+  const more = first.requiredBy.length - shown.length;
+  const neededBy = more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+  refuse(`${item} is needed by ${neededBy}: leave those out too, or keep it.`);
+}
+
+function leftOutCountsByKind(
+  diff: readonly EntityDiff[],
+  operations: ReadonlyArray<{ sourceKey: string }>,
+  excludedChatKinds: Partial<Record<ImportChatKind, number>> | undefined,
+): Record<string, number> {
+  const plannedKeys = new Set(operations.map((entity) => entity.sourceKey));
+  const counts: Record<string, number> = {};
+  let chatsCountedByKindFilter = 0;
+  for (const count of Object.values(excludedChatKinds ?? {})) {
+    chatsCountedByKindFilter += count ?? 0;
+  }
+  let leftOutChatsTotal = 0;
+  for (const entity of diff) {
+    const key = `${entity.type}:${entity.id}`;
+    if (plannedKeys.has(key) || isInstanceKey(key)) {
+      continue;
+    }
+    if (entity.type === "chat") {
+      leftOutChatsTotal += 1;
+    } else {
+      counts[entity.type] = (counts[entity.type] ?? 0) + 1;
+    }
+  }
+  const extraLeftOutChats = Math.max(0, leftOutChatsTotal - chatsCountedByKindFilter);
+  if (extraLeftOutChats > 0) {
+    counts.chat = extraLeftOutChats;
+  }
+  return counts;
 }
 
 /**
@@ -421,6 +476,9 @@ export async function planWithLiveDependencies(
   // An unknown import, or one not yet previewed, says so: the choices are read
   // against its preview, which it does not have yet.
   requirePreviewed(importId);
+  if (input.select && input.select.length > 0 && input.except && input.except.length > 0) {
+    refuse("Pass either select or except, not both.");
+  }
   const archiveKeys = archiveKeysOf(importId);
   checkExceptKeys(input.except, new Set(archiveKeys));
   const decision = await evaluateAgentInstanceRestore(importId, { ...options, except: input.except });
@@ -470,11 +528,13 @@ export async function planWithLiveDependencies(
   ) {
     throw new AgentImportRefusal(INSTANCE_REFUSAL);
   }
+  const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
+  checkExcludedDependencyConflicts(planned.excludedDependencyConflicts, nameOf);
   checkNewProjectNames(planned.projects, resolution, projects);
   // The flag apply hands the appliers, read where apply reads it: the staged
   // master manifest, not the summary beside it, which an archive could word differently.
   const includesSecrets = readMasterManifest(importStagingDir(importId))?.flags.includeSecrets === true; // secret-scan-ok: a flag name, not a credential
-  const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
+  const leftOutByKind = leftOutCountsByKind(diff, planned.operations, planned.response.excludedChatKinds);
   const skippedCollidingChats = planned.fullRestore
     ? planned.operations
         .filter((entity) => entity.sourceKey.startsWith("chat:") && entity.operation === "keep")
@@ -487,6 +547,7 @@ export async function planWithLiveDependencies(
     plan: planned.response,
     resolution,
     kinds: countsByKind(planned.operations),
+    leftOutByKind,
     fullRestore: planned.fullRestore,
     flowScheduleCount: planned.flowScheduleCount,
     activeJobCount: planned.activeJobCount,
@@ -555,7 +616,7 @@ const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "works
 
 /** Where the plan puts things and what it does on a clash, read from the plan itself. */
 export function organisationOf(params: {
-  planned: ReturnType<typeof planImportV7WithOperations>;
+  planned: Pick<ReturnType<typeof planImportV7WithOperations>, "response" | "operations" | "projects">;
   resolution: ImportResolutionV7;
   diff: readonly EntityDiff[];
   projects: ReadonlyMap<string, string>;

@@ -381,9 +381,14 @@ export function expandImportResolution(v7: ImportResolutionV7, entities: readonl
   }
   const mode = readSelectionMode(selection);
   let selectedEntityKeys: string[];
+  let exceptEntityKeys: string[] | undefined;
   if (mode.mode === "all") {
     const except = new Set(mode.except);
     selectedEntityKeys = keys.filter((key) => !except.has(key));
+    const knownExcept = keys.filter((key) => except.has(key));
+    if (knownExcept.length > 0) {
+      exceptEntityKeys = knownExcept;
+    }
   } else {
     selectedEntityKeys = [...new Set(mode.ids)];
   }
@@ -391,6 +396,7 @@ export function expandImportResolution(v7: ImportResolutionV7, entities: readonl
     ...rest,
     perEntity: Object.fromEntries(perEntity),
     selectedEntityKeys,
+    ...(exceptEntityKeys ? { exceptEntityKeys } : {}),
     ...(exceptChatKinds ? { exceptChatKinds } : {}),
   };
 }

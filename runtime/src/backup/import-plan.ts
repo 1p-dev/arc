@@ -355,6 +355,7 @@ export function buildPlanForApply(
   const plan = buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
+    ...(resolution.exceptEntityKeys ? { exceptEntityKeys: resolution.exceptEntityKeys } : {}),
     ...(resolution.exceptChatKinds ? { exceptChatKinds: resolution.exceptChatKinds } : {}),
     projectIdMap,
     resolutions,

@@ -32,7 +32,7 @@ import { pullTurnRefusal, type BackupTurnGateDeps } from "./backup-turn-gate.js"
 import {
   IMPORT_CONFIRM_ACTION,
   checkImportConfirmation,
-  formatLeftOutChatKinds,
+  formatLeftOutItems,
   importConfirmCard,
 } from "./import-confirm-card.js";
 import type { AgentResolutionInput } from "./import-plan-run.js";
@@ -683,11 +683,12 @@ export function createImportPlanTool(
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
           ...(testDeps?.freshSources ? { freshSources: testDeps.freshSources } : {}),
         });
-        const leftOut = formatLeftOutChatKinds(planned.plan.excludedChatKinds);
+        const leftOut = formatLeftOutItems(planned.plan.excludedChatKinds, planned.leftOutByKind);
         return jsonResult({
           ...planned.plan,
           fullRestore: planned.fullRestore,
           byKind: planned.kinds,
+          ...(Object.keys(planned.leftOutByKind).length > 0 ? { leftOutByKind: planned.leftOutByKind } : {}),
           ...(leftOut ? { leftOutSummary: `Leaves out ${leftOut}.` } : {}),
           ...(planned.skippedCollidingChats.length > 0 ? { skippedCollidingChats: planned.skippedCollidingChats } : {}),
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
@@ -767,6 +768,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         kinds: planned.kinds,
         untouched: plan.counts.keep + plan.counts.skip,
         leftOutChatKinds: plan.excludedChatKinds,
+        ...(Object.keys(planned.leftOutByKind).length > 0 ? { leftOutByKind: planned.leftOutByKind } : {}),
         fullRestore: planned.fullRestore,
         source: planned.source.label,
         sourceKind: planned.source.kind,

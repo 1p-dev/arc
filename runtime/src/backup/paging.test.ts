@@ -323,6 +323,20 @@ describe("expandImportResolution", () => {
       diff,
     );
     expect(resolution.selectedEntityKeys).toEqual(["agent:a1", "job:j1", "job:j2"]);
+    expect(resolution.exceptEntityKeys).toEqual(["workspace:w1"]);
+  });
+
+  it("omits exceptEntityKeys when no known archive key is excepted or in some mode", () => {
+    const all = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] } },
+      diff,
+    );
+    expect(all).not.toHaveProperty("exceptEntityKeys");
+    const some = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "some", ids: ["agent:a1"] } },
+      diff,
+    );
+    expect(some).not.toHaveProperty("exceptEntityKeys");
   });
 
   it("selects exactly the keys named in some mode, once each", () => {
