@@ -32,6 +32,8 @@ import {
   preparedSetDir,
   registerFinalizedPart,
 } from "../prepared-set.js";
+import { VERSION } from "../../version.js";
+import type { ManifestSummaryV7 } from "../full-contracts.js";
 import { createExport, getExport, markExportReady, type ExportRecord } from "../registry.js";
 import { buildBackupStatusOutput, readBackupStatusSnapshot } from "../status-tool.js";
 import { EXPORT_FILE_MODE, ExportFileWriteError, writeExportToWorkspaceFolder } from "./export-file-writer.js";
@@ -91,6 +93,8 @@ async function seedReadyExport(
   exportId: string,
   includeSecrets: boolean,
   encrypted: boolean = includeSecrets,
+  /** The build the set was packed on; null records none. */
+  packedOn: string | null = VERSION,
 ): Promise<ExportRecord> {
   const rec = createExport({
     id: exportId,
@@ -105,7 +109,7 @@ async function seedReadyExport(
     mode: "wholeSet",
     encrypted,
     ttlMs: 24 * 60 * 60 * 1000,
-    summary: null,
+    summary: packedOn === null ? null : ({ sourceRuntimeVersion: packedOn } as ManifestSummaryV7),
   });
   const dir = preparedSetDir(exportId);
   mkdirSync(dir, { recursive: true });
@@ -746,5 +750,26 @@ describe("step 4 agent backup export", () => {
     });
     expect(refusedInaccessible).toMatchObject({ ok: false, code: "workspace_inaccessible" });
     expect(existsSync(path.join(otherWsDir, "exports/denied"))).toBe(false);
+  });
+
+  it("does not reuse a ready export packed on another build, or one with no recorded build", async () => {
+    const issueForActor = vi.fn(async ({ exportId }: { exportId: string }) => ({
+      exportId,
+      code: MOVE_CODE_SENTINEL,
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    }));
+    const reuse = (exportId: string) =>
+      startAgentExport(
+        { exportId, includeSecrets: true, for: "move", actor: "agent:main", sessionKey: "agent:main:main" },
+        { moveSource: () => ({ availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }), issueForActor, revoke: vi.fn() }) },
+      );
+    const older = await seedReadyExport("expolderbuild1234567890", true, true, "0.0.0-a2a.b42ba742a");
+    const unrecorded = await seedReadyExport("expnobuild1234567890a", true, true, null);
+    for (const rec of [older, unrecorded]) {
+      const outcome = await reuse(rec.id);
+      expect(outcome).toMatchObject({ ok: false, code: "built_on_other_version" });
+      expect(outcome.ok ? "" : outcome.message).toContain("fresh export");
+    }
+    expect(issueForActor).not.toHaveBeenCalled();
   });
 });

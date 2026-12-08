@@ -6,6 +6,8 @@
 //
 // Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md ("Versions").
 
+import { comparePlayerOneVersions, parsePlayerOneVersion } from "../config/version.js";
+
 /** Why an archive's version cannot restore here. */
 export type ArchiveVersionProblem = "too_new" | "too_old";
 
@@ -41,4 +43,29 @@ export async function archiveVersionProblems(params: {
     problems.push("too_old");
   }
   return problems;
+}
+
+/**
+ * Whether a backup made by `source` is newer than the build `running`.
+ *
+ * Two Dev builds of one base version carry a hash after the channel tag
+ * (`0.0.0-a2a.b42ba742a`, `0.0.0-a2a.95e62ba04`); a hash has no order, so the
+ * general comparator's string order would call one of them "newer" by chance.
+ * Same base and same channel (first prerelease part) is therefore equal, both
+ * ways. Anything else, releases included, keeps `comparePlayerOneVersions`.
+ */
+export function isBackupSourceNewer(source: string, running: string): boolean {
+  const a = parsePlayerOneVersion(source);
+  const b = parsePlayerOneVersion(running);
+  if (
+    a?.prerelease?.length &&
+    b?.prerelease?.length &&
+    a.major === b.major &&
+    a.minor === b.minor &&
+    a.patch === b.patch &&
+    a.prerelease[0] === b.prerelease[0]
+  ) {
+    return false;
+  }
+  return (comparePlayerOneVersions(source, running) ?? 0) > 0;
 }

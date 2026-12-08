@@ -36,7 +36,6 @@
 
 import { a2aDownloadCaps } from "../../a2a/files/transfer-contract.js";
 import { A2aOutboundBlockedError, createA2aGuardedFetch, type A2aOutboundCaps } from "../../a2a/outbound-fetch.js";
-import { comparePlayerOneVersions } from "../../config/version.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import {
   LIMITS,
@@ -77,6 +76,7 @@ import { emitImportEvent } from "../job-events.js";
 import { notifyBackupJobEnded } from "../job-notice.js";
 import { MAX_BACKUP_PARTS, isManifestSummary } from "../manifest.js";
 import { getImport, updateImportStatus } from "../registry.js";
+import { isBackupSourceNewer } from "../version-gate.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import type { BackupMoveDeps } from "./deps.js";
 import { parsePullDestination, pullDestination } from "./handles.js";
@@ -550,7 +550,7 @@ export class MovePuller {
     const deps = this.ctx.deps();
     const { summary } = listing;
     const blockers: PreviewBlocker[] = [];
-    if ((comparePlayerOneVersions(summary.sourceRuntimeVersion, VERSION) ?? 0) > 0) {
+    if (isBackupSourceNewer(summary.sourceRuntimeVersion, VERSION)) {
       blockers.push({
         code: "too_new",
         detail: { sourceRuntimeVersion: summary.sourceRuntimeVersion, runtimeVersion: VERSION },

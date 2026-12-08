@@ -20,6 +20,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
+import { VERSION } from "../../version.js";
 import { writeAudit } from "../audit.js";
 import { BackupStartError, cancelBackupStart, FULL_BACKUP_FLAGS, startBackup } from "../full-backup.js";
 import { notifyBackupJobEnded } from "../job-notice.js";
@@ -27,7 +28,7 @@ import type { ExportFlags, ExportScope, Selection } from "../manifest.js";
 import { backupMove } from "../move/consumer.js";
 import { MoveSourceError } from "../move/errors.js";
 import type { MoveSource } from "../move/source.js";
-import { discardPreparedSet, preparedSetEncrypted } from "../prepared-set.js";
+import { discardPreparedSet, preparedSetEncrypted, preparedSetSummary } from "../prepared-set.js";
 import {
   deleteExport,
   getExport,
@@ -213,6 +214,15 @@ async function deliverExistingReadyExport(
       ok: false,
       code: "not_ready",
       message: `Backup export ${params.exportId} is ${existing.status}, not ready yet.`,
+    };
+  }
+  // A set packed on another build (an upgrade since) is in that build's shape;
+  // one with no recorded build cannot be told apart, so it counts as different.
+  if (preparedSetSummary(existing.id)?.sourceRuntimeVersion !== VERSION) {
+    return {
+      ok: false,
+      code: "built_on_other_version",
+      message: `Backup export ${params.exportId} was prepared on a different Arc build than this one. Start a fresh export with scope instead of reusing it.`,
     };
   }
   const prevDelivery = existing.agentDelivery;

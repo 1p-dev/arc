@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { comparePlayerOneVersions } from "../config/version.js";
+import { isBackupSourceNewer } from "./version-gate.js";
+
+describe("isBackupSourceNewer", () => {
+  it("does not order two Dev builds of one base by their hash, either way", () => {
+    const old = "0.0.0-a2a.b42ba742a";
+    const now = "0.0.0-a2a.95e62ba04";
+    // The general comparator orders the hashes as strings: the bug this rule stands in front of.
+    expect(comparePlayerOneVersions(old, now)).toBe(1);
+    expect(isBackupSourceNewer(old, now)).toBe(false);
+    expect(isBackupSourceNewer(now, old)).toBe(false);
+  });
+
+  it("keeps release order, and a newer base still counts as newer on a Dev build", () => {
+    expect(isBackupSourceNewer("1.2.4", "1.2.3")).toBe(true);
+    expect(isBackupSourceNewer("1.2.3", "1.2.4")).toBe(false);
+    expect(isBackupSourceNewer("1.2.4-a2a.95e62ba04", "1.2.3-a2a.b42ba742a")).toBe(true);
+    expect(isBackupSourceNewer("1.2.3", "1.2.3-a2a.b42ba742a")).toBe(true);
+  });
+
+  it("keeps the general order across different channels", () => {
+    expect(isBackupSourceNewer("1.2.3-beta.2", "1.2.3-beta.1")).toBe(true);
+    expect(isBackupSourceNewer("1.2.3-beta.1", "1.2.3-beta.2")).toBe(false);
+    expect(isBackupSourceNewer("1.2.3-b2", "1.2.3-a1")).toBe(true);
+  });
+});
