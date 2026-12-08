@@ -301,7 +301,7 @@ describe("chat picker (ModelEffortPicker) with maker-grouped router rows", () =>
       modelCostLine(
         makeModel("player-one-provider", "codex-auto-review", "codex-auto-review", {
           billing: "pay_per_use",
-          costUnknown: true,
+          cost: undefined,
         }),
         "api",
       ),
