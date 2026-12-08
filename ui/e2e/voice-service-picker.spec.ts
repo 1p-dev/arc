@@ -109,6 +109,7 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
   const dialog = page.locator("[data-add-account-dialog]");
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   await expect(dialog.locator("[data-provider-card]").first()).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(5_000); // the catalogue fills in after the first cards
   console.log(
     `CARDS ${await dialog.locator("[data-provider-card]").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-provider-card")).join(","))}`,
   );
