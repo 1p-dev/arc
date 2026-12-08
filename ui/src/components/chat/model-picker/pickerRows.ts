@@ -1,7 +1,8 @@
 import type { ModelChoice, ModelRouterDeclaration } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { ACCOUNT_KIND_LABELS } from "@/lib/accountKind";
-import { BILLING_LABELS, billingCanCost, billingPhraseFromWire, billingTitle } from "@/lib/billingPhrase";
+import { BILLING_LABELS, billingCanCost, billingPhraseFromWire, billingTitle, type BillingPhrase } from "@/lib/billingPhrase";
+import { modelServedByPresentation } from "@/lib/modelServedBy";
 import {
   compareModelsByRelease,
   compareOllamaModels,
@@ -127,6 +128,7 @@ export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
   return (
     displayModelName(model).toLowerCase().includes(needle) ||
     model.id.toLowerCase().includes(needle) ||
+    Boolean(model.servedBy?.label?.toLowerCase().includes(needle)) ||
     Boolean(model.foldedIds?.some((fid) => fid.toLowerCase().includes(needle)))
   );
 }
@@ -214,6 +216,12 @@ export interface ModelRowFacts {
   availability: AvailabilityPresentation | null;
   /** Exact explanation shown on rows folded under "Switched off (N)". */
   switchedOffReason: string | null;
+  /** Which account will answer this model in this chat, from #1049 decider (T-1207). */
+  servedBy: { label: string; billing?: BillingPhrase } | null;
+  /** Plain refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+  servingRefusal: string | null;
+  /** True when rendered for a harness chat (Arc account serving / refusal does not apply). */
+  harness: boolean;
   /** Cannot be picked: switched off or operator turned it off. */
   disabled: boolean;
   /** Says what a click will do (operator: name the gesture). */
@@ -260,6 +268,15 @@ export function modelRowFacts(
     ) === "too-small";
   // An account's cooldown or switch-off is about Arc's own use of the model; a harness reaches it through its own.
   const availability = params.harness ? null : modelAvailabilityPresentation(m, params.now);
+  const serving = params.harness ? null : modelServedByPresentation(m);
+  const servedBy =
+    serving?.kind === "served"
+      ? {
+          label: serving.label,
+          ...(serving.billing ? { billing: serving.billing } : {}),
+        }
+      : null;
+  const servingRefusal = serving?.kind === "refused" ? serving.message : null;
   const switchedOff = !params.harness && isModelSwitchedOff(m);
   const isIgnored =
     m.verdict?.reason === "model_ignored" ||
@@ -297,6 +314,9 @@ export function modelRowFacts(
     tooSmall,
     availability,
     switchedOffReason,
+    servedBy,
+    servingRefusal,
+    harness: Boolean(params.harness),
     disabled,
     title,
     spec: top ? `${ctx} · ${effortName(top)}` : ctx,
@@ -317,7 +337,7 @@ export interface CapabilityChip {
 export function capabilityChips(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
-  options: { routerPicks?: boolean; hideUpstream?: boolean } = {},
+  options: { routerPicks?: boolean; hideUpstream?: boolean; harness?: boolean } = {},
 ): CapabilityChip[] {
   const chips: CapabilityChip[] = [];
   // Left out inside the group of the very service it names (`groupNamesRowUpstream`): the heading says it.
@@ -328,7 +348,10 @@ export function capabilityChips(
   if (options.routerPicks) {
     chips.push({ key: "router-picks", label: ROUTER_PICKS_MARK.label, title: ROUTER_PICKS_MARK.title, tone: "neutral" });
   }
-  const billing = billingPhraseFromWire(m.verdict?.billingPhrase ?? m.billing);
+  const arcRefused = !options.harness && Boolean(m.servingRefusal);
+  const billing = arcRefused
+    ? undefined
+    : billingPhraseFromWire((options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing);
   if (billing) {
     chips.push({
       key: "billing",
@@ -336,7 +359,7 @@ export function capabilityChips(
       title: billingTitle(billing),
       tone: billingCanCost(billing) ? "warn" : "neutral",
     });
-  } else if (accountKind) {
+  } else if (accountKind && !arcRefused) {
     chips.push({
       key: "account",
       label: ACCOUNT_KIND_LABELS[accountKind],
@@ -400,6 +423,7 @@ export function modelDetailLines(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
   now: number = Date.now(),
+  options: { harness?: boolean } = {},
 ): DetailLine[] {
   const lines: DetailLine[] = [];
   const hasWindow = typeof m.contextWindow === "number" && m.contextWindow > 0;
@@ -422,7 +446,10 @@ export function modelDetailLines(
         .join(", "),
     });
   }
-  const cost = modelCostLine(m, accountKind);
+  if (!options.harness && m.servedBy?.label?.trim()) {
+    lines.push({ term: "Account", value: m.servedBy.label.trim() });
+  }
+  const cost = modelCostLine(m, accountKind, options);
   if (cost) lines.push({ term: "Cost", value: cost });
   const strengths = modelStrengths(m);
   if (strengths) lines.push({ term: "Good at", value: strengths });
@@ -447,8 +474,14 @@ function money(n: number): string {
 
 /** Per-model billing phrase when carried on the row (so flat-rate and free
  *  overrides reflect accurately), else falls back to the account kind. */
-export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefined): string | null {
-  const billing = billingPhraseFromWire(m.verdict?.billingPhrase ?? m.billing);
+export function modelCostLine(
+  m: ModelChoice,
+  accountKind: AccountKind | undefined,
+  options: { harness?: boolean } = {},
+): string | null {
+  const billing = billingPhraseFromWire(
+    (options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing,
+  );
   if (billing === "in_your_plan") return "In your plan";
   if (billing === "included") return "Included with Player One";
   if (billing === "free") return "Free";

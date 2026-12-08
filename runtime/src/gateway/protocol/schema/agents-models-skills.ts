@@ -50,6 +50,23 @@ export const ModelChoiceVerdictSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+export const ModelChoiceServedBySchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    label: NonEmptyString,
+    billing: BillingPhraseSchema,
+  },
+  { additionalProperties: false },
+);
+export const ModelChoiceServingRefusalSchema = Type.Object(
+  {
+    code: Type.Literal("only_when_picked"),
+    message: NonEmptyString,
+    placedLabel: Type.Optional(NonEmptyString),
+    keptOutLabel: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 /** One grade: a whole number from 0 to 10. */
 const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
@@ -176,6 +193,10 @@ export const ModelChoiceSchema = Type.Object(
     verdict: Type.Optional(ModelChoiceVerdictSchema),
     /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
     off: Type.Optional(Type.Boolean()),
+    /** Which account will answer this model in this chat, from the #1049 order and partition (T-1207). */
+    servedBy: Type.Optional(ModelChoiceServedBySchema),
+    /** Refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+    servingRefusal: Type.Optional(ModelChoiceServingRefusalSchema),
     /** Option A effort-to-id dispatch map when effort-suffixed variants fold into one row. */
     effortVariants: Type.Optional(Type.Record(NonEmptyString, NonEmptyString)),
     /** Underlying sibling model ids folded into this display row (includes `id`). */
