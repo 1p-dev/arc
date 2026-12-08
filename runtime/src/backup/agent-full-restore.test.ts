@@ -278,7 +278,16 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
         flowName,
         flowPathRel: `flows/${flowName}/FLOW.md`,
         flowDirRel: `flows/${flowName}`,
-        triggerStates: [{ triggerId: "cron-0", state: "active", updatedAt: now }],
+        triggerStates: [
+          {
+            subscriptionIndex: 0,
+            triggerType: "cron",
+            state: "active",
+            fireCount: 0,
+            lastFiredAt: null,
+            registeredAt: Date.now(),
+          },
+        ],
       });
       const buildJson = JSON.stringify({
         id: `build_${flowName}`,
@@ -828,13 +837,15 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     try {
       const resA = await applyTool.execute("apply-stale-a", { importId, confirmation: uiId });
       const bodyA = JSON.parse((resA.content[0] as { text: string }).text) as {
-        ok: boolean;
-        error: { message: string; remedy?: string; details?: { code?: string } };
+        status: string;
+        code?: string;
+        error: string;
+        errorContext?: { remedy?: string };
       };
-      expect(bodyA.ok).toBe(false);
-      expect(bodyA.error.details?.code).toBe("not_fresh");
-      expect(bodyA.error.message).toContain("chat");
-      expect(bodyA.error.remedy).not.toMatch(/Backups page|\/settings\/backup/i);
+      expect(bodyA.status).toBe("error");
+      expect(bodyA.code).toBe("not_fresh");
+      expect(bodyA.error).toContain("chat");
+      expect(bodyA.errorContext?.remedy).not.toMatch(/Backups page|\/settings\/backup/i);
       expect(getImport(importId)?.status).toBe("previewed");
     } finally {
       releaseTurn();
@@ -867,11 +878,12 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     try {
       const resB = await applyToolB.execute("apply-stale-b", { importId, confirmation: uiId });
       const bodyB = JSON.parse((resB.content[0] as { text: string }).text) as {
-        ok: boolean;
-        error: { message: string; details?: { code?: string } };
+        status: string;
+        code?: string;
+        error: string;
       };
-      expect(bodyB.ok).toBe(false);
-      expect(bodyB.error.details?.code).toBe("not_fresh");
+      expect(bodyB.status).toBe("error");
+      expect(bodyB.code).toBe("not_fresh");
       expect(getImport(importId)?.status).toBe("previewed");
     } finally {
       releaseB();
