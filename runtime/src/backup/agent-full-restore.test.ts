@@ -117,9 +117,23 @@ function emptyFreshSources(overrides: Partial<FreshCheckSources> = {}): Partial<
       }
       return [];
     },
+    workspaceFacts: () => new Map(),
+    projects: () => [{ id: DEFAULT_PROJECT_ID, name: "Default" }],
+    channels: () => ({}),
+    providerAccountIds: async () => [],
+    apiKeys: () => [],
     vaultItems: async () => [],
-    nonDefaultWorkspaces: async () => [],
-    channelsConfigured: async () => [],
+    hostedSites: () => [],
+    dynamicTools: async () => [],
+    installedHooks: () => [],
+    installedPlugins: () => [],
+    a2aPairings: () => [],
+    webhookEndpoints: () => [],
+    phoneLines: () => [],
+    teamChat: () => [],
+    modelRouting: () => [],
+    providerConnections: () => [],
+    teams: () => [],
     ...overrides,
   };
 }
@@ -414,7 +428,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
 
     const manifest = {
       schemaVersion: 6,
-      exportId: `exp-${importId}`,
+      exportId: `exp${importId}`,
       createdAt: new Date().toISOString(),
       source: {
         instanceId: "src-arc",
@@ -429,7 +443,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       foldSourceConnections: [],
       parts: [],
     };
-    const writer = new ZipPartWriter({ outDir: dir, exportId: `exp-${importId}` });
+    const writer = new ZipPartWriter({ outDir: dir, exportId: `exp${importId}` });
     for (const [path, body] of files) {
       await writer.append(path, Buffer.from(body, "utf-8"));
     }
@@ -438,10 +452,8 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     await onPartUploaded(importId, part.path, part.filename);
 
     startPreview(importId, {
-      checks: {
-        runtimeVersion: VERSION,
-        freshSources: emptyFreshSources(options.freshSources),
-      },
+      runtimeVersion: VERSION,
+      freshSources: emptyFreshSources(options.freshSources),
     });
     await settledBackgroundWork(importId);
     return importId;
