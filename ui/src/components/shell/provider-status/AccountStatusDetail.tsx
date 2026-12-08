@@ -162,15 +162,16 @@ function AccountHeader({
   const isDirectAccount = Boolean(
     !chip.viaLabel && (chip.profileId || account) && !chip.provider?.signIn,
   );
+  const chipFamily = typeof chip.family === "string" ? chip.family.trim() : "";
   const subtitle = [
-    label.startsWith(chip.family) ? undefined : chip.family,
+    chipFamily && !label.startsWith(chipFamily) ? chipFamily : undefined,
     named ? account?.email : undefined,
     account?.orgName,
     chip.viaLabel ? `Through ${chip.viaLabel}` : isDirectAccount ? "Direct" : undefined,
   ].filter((part): part is string => Boolean(part));
   const verified = Boolean(account?.email) && account !== null && detailFlag(account, "emailVerified");
   const snapshotPlan =
-    chip.provider?.plan && chip.provider.plan.trim().toLowerCase() !== chip.family.toLowerCase()
+    chip.provider?.plan && (!chipFamily || chip.provider.plan.trim().toLowerCase() !== chipFamily.toLowerCase())
       ? chip.provider.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || chip.provider.plan
       : undefined;
 
@@ -178,11 +179,11 @@ function AccountHeader({
     <span className="flex min-w-0 items-start gap-3">
       <ProviderLogo
         providerId={
-          chip.family === "Google" || chip.family === "Antigravity"
+          chipFamily === "Google" || chipFamily === "Antigravity"
             ? "google"
             : headerChipProviderId(chip)
         }
-        name={chip.family}
+        name={chipFamily || chip.providerId || "Provider"}
         className="mt-0.5 h-9 w-9 rounded-[10px]"
       />
       <span className="block min-w-0 flex-1">
@@ -308,7 +309,7 @@ export function AccountStatusDetail({
           return (
             <div className="border-t border-border">
               {chip.countsTokens ? (
-                <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
+                <TokenUsagePanel name={chip.family || chip.providerId || "Provider"} tokenUsage={chip.tokenUsage} />
               ) : chip.viaLabel ? (
                 <p className="px-4 py-3 text-[13px] text-muted-foreground">
                   Waiting for the first usage reading through {chip.viaLabel}.
