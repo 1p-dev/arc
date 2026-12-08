@@ -147,6 +147,7 @@ export interface ImportResolution {
   perEntity: Record<string, CollisionResolution>;
   missingDeps: "abort" | "skip";
   selectedEntityKeys?: string[];
+  exceptEntityKeys?: string[];
   exceptChatKinds?: ImportChatKind[];
   projectIdMap?: Record<string, string>;
   projectCreateNames?: Record<string, string>;
