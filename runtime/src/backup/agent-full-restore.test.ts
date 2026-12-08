@@ -51,7 +51,13 @@ import { createImportRecord, importStagingDir, onPartUploaded } from "./import-s
 import { flowArchiveSegment } from "./pack.js";
 import { getImport } from "./registry.js";
 import { bundleCensusProblems } from "./restore-census.js";
-import { reconcileRestoreAfterBoot, runPendingAutoGoLive, whenRestoreReconcileSettled } from "./restore-reconcile.js";
+import {
+  reconcileRestoreAfterBoot,
+  runBootAutoGoLive,
+  runPendingAutoGoLive,
+  scheduleRestoreReconcile,
+  whenRestoreReconcileSettled,
+} from "./restore-reconcile.js";
 import { RESTORE_HOLD_MARKER_PATH, resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
 import { patchRestoreState, readRestoreState } from "./restore-state.js";
 import {
@@ -1183,5 +1189,89 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       roots,
     );
     expect(forgedProblems.length).toBeGreaterThan(0);
+  });
+
+  it("waits for a boot-gate-delayed reconcile before running auto Go live so it fires once on this boot and clears the marker", async () => {
+    const freshSources = emptyFreshSources();
+    const importId = await stageFullArchive({ withAutomations: false, freshSources });
+    const fullResolution = {
+      defaultCollision: "skip" as const,
+      selection: { mode: "all" as const, except: [] },
+      missingDeps: "abort" as const,
+    };
+    const plan = planImportV7WithOperations(importId, fullResolution);
+    await startApply(
+      importId,
+      {
+        resolution: fullResolution,
+        planDigest: plan.response.planDigest,
+        actor: "agent:main",
+        autoGoLive: true,
+      },
+      { requestRestart: vi.fn(async () => "restarting" as const), checks: { runtimeVersion: VERSION, freshSources } },
+    );
+    await settledBackgroundWork(importId);
+    expect(getImport(importId)?.status).toBe("awaiting_restart");
+
+    const roots = resolveRestoreRoots();
+    const outcome = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcome?.ok).toBe(true);
+
+    // Hold reconcile back behind a gate (modeling bootRun's "boot-tasks" queue and
+    // dynamic import) until AFTER backup:auto-golive has already started.
+    let releaseBootGate!: () => void;
+    const bootGate = new Promise<void>((resolve) => {
+      releaseBootGate = resolve;
+    });
+    const reconcilePromise = scheduleRestoreReconcile(async () => {
+      await bootGate;
+      const rec = await reconcileRestoreAfterBoot(
+        { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+        roots,
+      );
+      await rec?.rebuilds;
+    });
+
+    const startChannels = vi.fn(async () => {});
+    const autoGoLivePromise = runBootAutoGoLive({ startChannels });
+
+    // Yield microtasks: auto Go live must still be waiting on the armed gate, not
+    // skipping the awaiting_restart row and leaving autoGoLive behind for a later boot.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(startChannels).not.toHaveBeenCalled();
+    expect(getImport(importId)?.status).toBe("awaiting_restart");
+    expect(readRestoreState(getImport(importId)!).autoGoLive).toEqual({ actor: "agent:main" });
+
+    // Now the boot gate frees reconcile; auto Go live finishes on THIS boot.
+    releaseBootGate();
+    const [, ran] = await Promise.all([reconcilePromise, autoGoLivePromise]);
+    expect(ran).toHaveLength(1);
+    expect(ran[0]?.importId).toBe(importId);
+    expect(startChannels).toHaveBeenCalledTimes(1);
+    expect(existsSync(resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH))).toBe(false);
+    expect(readRestoreState(getImport(importId)!).hold?.releasedAt).toBeTruthy();
+    expect(readRestoreState(getImport(importId)!).autoGoLive).toBeNull();
+
+    // A later unrelated restart must not re-fire Go live.
+    const nextBootRan = await runBootAutoGoLive({ startChannels });
+    expect(nextBootRan).toHaveLength(0);
+    expect(startChannels).toHaveBeenCalledTimes(1);
+
+    // Even if a scheduled reconcile fails before entering reconcileRestoreAfterBoot,
+    // the gate releases cleanly and never deadlocks.
+    await expect(
+      scheduleRestoreReconcile(async () => {
+        throw new Error("simulated boot-gate import failure");
+      }),
+    ).rejects.toThrow("simulated boot-gate import failure");
+    await whenRestoreReconcileSettled();
   });
 });

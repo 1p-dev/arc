@@ -20,13 +20,13 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
 import { PENDING_RESTORE_JOURNAL_PATH, type ImportGoLiveResponse } from "./full-contracts.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
 import { goLive, type GoLiveDeps } from "./restore-golive.js";
+import { armRestoreReconcileGate, whenRestoreReconcileSettled } from "./restore-reconcile-gate.js";
 import {
   RESTORE_HOLD_MARKER_PATH,
   resolveRestoreRoots,
@@ -37,15 +37,11 @@ import { patchRestoreState, readRestoreState, unreleasedHold } from "./restore-s
 
 const log = getTaggedLogger("backup-restore");
 
-const RECONCILE_SINGLETON_KEY = Symbol.for("player-one.backup.restore-reconcile");
-const reconcileState = resolveGlobalSingleton(RECONCILE_SINGLETON_KEY, () => ({
-  pending: null as Promise<void> | null,
-}));
-
-/** Awaits the in-flight boot reconcile pass, if any, so post-sidecar auto Go live sees the reconciled status. */
-export async function whenRestoreReconcileSettled(): Promise<void> {
-  await reconcileState.pending;
-}
+export {
+  armRestoreReconcileGate,
+  scheduleRestoreReconcile,
+  whenRestoreReconcileSettled,
+} from "./restore-reconcile-gate.js";
 
 /** What the reconcile starts after a restore; each has a live default, and tests pass their own. */
 export interface ReconcileDeps {
@@ -214,11 +210,7 @@ export async function reconcileRestoreAfterBoot(
   deps: Partial<ReconcileDeps> = {},
   roots: RestoreRootDirs = resolveRestoreRoots(),
 ): Promise<{ importId: string; rebuilds: Promise<void> } | null> {
-  let resolvePending!: () => void;
-  const current = new Promise<void>((resolve) => {
-    resolvePending = resolve;
-  });
-  reconcileState.pending = current;
+  const releaseGate = armRestoreReconcileGate();
   try {
     settleInterruptedImports();
     try {
@@ -234,11 +226,20 @@ export async function reconcileRestoreAfterBoot(
       }
     }
   } finally {
-    resolvePending();
-    if (reconcileState.pending === current) {
-      reconcileState.pending = null;
-    }
+    releaseGate();
   }
+}
+
+/**
+ * Post-sidecar boot entry point: waits for any queued or running boot
+ * reconcile pass to settle, then runs pending one-shot auto Go live.
+ */
+export async function runBootAutoGoLive(
+  deps: Partial<GoLiveDeps> = {},
+  options: { goLiveFn?: typeof goLive; now?: () => Date } = {},
+): Promise<Array<{ importId: string; result: ImportGoLiveResponse }>> {
+  await whenRestoreReconcileSettled();
+  return runPendingAutoGoLive(deps, options);
 }
 
 /**
