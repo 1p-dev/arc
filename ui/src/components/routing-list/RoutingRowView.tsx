@@ -7,7 +7,7 @@ import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { BillingChip } from "./BillingChip";
 import { ROUTING_COPY } from "./copy";
-import { RowMenu } from "./RowMenu";
+import { BareRowMenu, RowMenu } from "./RowMenu";
 import type { RoutingRow, RoutingRowContext } from "./types";
 
 type Handle = {
@@ -228,6 +228,17 @@ export function RoutingRowView(props: RoutingRowViewProps) {
             >
               <Minus className="size-4" aria-hidden="true" />
             </button>
+          ) : null}
+          {(props.bare || row.locked) && row.menuItems && row.menuItems.length > 0 ? (
+            <BareRowMenu
+              rowId={row.id}
+              rowName={row.name}
+              disabled={disabled}
+              open={props.menuOpen}
+              onOpenChange={props.onMenuOpenChange}
+              buttonClassName={ICON_BUTTON}
+              items={row.menuItems}
+            />
           ) : null}
         </div>
       </div>
