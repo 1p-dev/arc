@@ -378,6 +378,11 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     },
     [dataTermsId],
   );
+  // Platform-owned providers are covered by the platform terms accepted at sign-up;
+  // custom endpoints (including self-hosted routers with a baseUrlField) always require the third-party box.
+  const needsThirdPartyDataTerms =
+    phase === "custom-provider" || Boolean(selected?.baseUrlField) || !selected?.coveredByPlatformTerms;
+  const dataTermsSatisfied = !needsThirdPartyDataTerms || dataTermsConfirmed;
 
   const needsUserBaseUrl = Boolean(selected?.baseUrlField);
   const validUserBaseUrl = !needsUserBaseUrl || isValidRouterAddress(endpointBaseUrl);
@@ -395,9 +400,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     Boolean(selected?.connect) &&
     validUserBaseUrl &&
     apiKey.trim().length > 0 &&
-    dataTermsConfirmed &&
+    dataTermsSatisfied &&
     (!addressMoves || movesConfirmed);
-  const canSaveToken = tokenValue.trim().length > 0 && dataTermsConfirmed;
+  const canSaveToken = tokenValue.trim().length > 0 && dataTermsSatisfied; // secret-scan-ok: boolean form readiness flag
 
   const captureProviderCredential = useCallback(async (input: {
     value: string;
@@ -895,7 +900,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   ) : null;
 
   const dataTerms = (providerName: string, judgement?: boolean) =>
-    dataTermsKind ? (
+    needsThirdPartyDataTerms && dataTermsKind ? (
       <ProviderDataTermsConsent
         providerName={providerName}
         judgement={judgement}
@@ -989,7 +994,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
         {dataTerms(oauthProviderName)}
 
-        {!dataTermsConfirmed ? (
+        {!dataTermsSatisfied ? (
           <Button type="button" disabled className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
             {`Sign in with ${oauthProviderName}`}
             <ExternalLink aria-hidden="true" className="h-4 w-4" />
@@ -1156,7 +1161,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         <Button
           type="button"
           onClick={() => void handleOAuthComplete()}
-          disabled={!callbackUrl.trim() || !dataTermsConfirmed}
+          disabled={!callbackUrl.trim() || !dataTermsSatisfied}
           className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
         >
           Complete setup
@@ -1296,7 +1301,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           approve Arc.
         </p>
         {dataTerms(selectedName, selected.judgement)}
-        {primaryAction(`Sign in with ${deviceProviderLabel}`, () => void startDeviceSignIn(), dataTermsConfirmed)}
+        {primaryAction(`Sign in with ${deviceProviderLabel}`, () => void startDeviceSignIn(), dataTermsSatisfied)}
         <div className="space-y-4 border-t border-border pt-4" data-github-token-fallback>
           <button
             type="button"

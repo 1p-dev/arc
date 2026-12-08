@@ -72,6 +72,8 @@ export interface ProviderConnectCardMeta {
   termsUrl?: string;
   /** Hide from the Add an account chooser while keeping reconnect/edit flows working. */
   hiddenFromAdd?: boolean;
+  /** The customer's data terms for this provider are the platform's own, accepted at sign-up, so the third-party data-terms box isn't shown. */
+  coveredByPlatformTerms?: boolean;
 }
 
 export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
@@ -314,6 +316,7 @@ function parseConnectCardMetaList(value: unknown): ProviderConnectCardMeta[] | u
       ...(docsUrl ? { docsUrl } : {}),
       ...(termsUrl ? { termsUrl } : {}),
       ...(item.hiddenFromAdd === true ? { hiddenFromAdd: true } : {}),
+      ...(item.coveredByPlatformTerms === true ? { coveredByPlatformTerms: true } : {}),
     });
   }
   return cards.length > 0 ? cards : undefined;
