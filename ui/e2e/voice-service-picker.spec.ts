@@ -176,7 +176,7 @@ test.describe("Service for voice notes and dictation", () => {
     test.setTimeout(5 * 60 * 1000);
     const page = await openAccounts(context);
     await addKeyAccount(page, "elevenlabs", "xi-fake-key-for-the-picker-check");
-    await addKeyAccount(page, "openai", "sk-fake-key-for-the-picker-check"); // secret-scan-ok: a made-up key, no provider is dialled
+    await addKeyAccount(page, "openai-api", "sk-fake-key-for-the-picker-check"); // secret-scan-ok: a made-up key, no provider is dialled
 
     await page.goto("/admin/voice/transcription", { waitUntil: "domcontentloaded" });
     const picker = page.locator("[data-voice-service]");
