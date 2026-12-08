@@ -34,7 +34,9 @@ import {
 import { applyImport } from "./import-run.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import { resetBackupJobNoticeCacheForTests } from "./job-notice.js";
+import { isKnownAgentOnTarget, knownTargetAgentIdsForDeps, type TargetAgentProbes } from "./orphan-agent-target.js";
 import { flowArchiveSegment } from "./pack.js";
+import { buildImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
 import { readRestoreState } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
@@ -705,5 +707,84 @@ describe("soft orphan-agent restore (B2.1)", () => {
       includesSecrets: false,
     });
     expect(mergeCard.summary).toContain("1 chat from an agent that no longer exists comes in as it is.");
+  });
+
+  it("fails closed when any target-agent authority probe throws, keeping the dep blocking missing_dependency", () => {
+    const allClearProbes: TargetAgentProbes = {
+      existsInConfig: () => false,
+      existsInPrincipalCache: () => false,
+      existsInHarnessStore: () => false,
+      existsInProfile: () => false,
+      existsInChatCatalog: () => false,
+      existsInSessionStore: () => false,
+    };
+
+    const chatEntity = {
+      type: "chat" as const,
+      id: "agent:deleted-bot:aa:c1",
+      name: "Deleted Bot Chat",
+      deps: ["agent:deleted-bot"],
+    };
+
+    // Control: when all six probes cleanly report absent, the dep is a soft non-blocking orphan_agent.
+    expect(isKnownAgentOnTarget("deleted-bot", allClearProbes)).toBe(false);
+    const softPlan = buildImportPlan({
+      manifest: {
+        exportId: "exp-failclosed-ok",
+        projects: [],
+        entities: [chatEntity],
+        memberships: [],
+      },
+      target: { projects: [], entities: [] },
+      resolution: { defaultCollision: "overwrite", missingDeps: "abort" },
+      knownTargetAgentIds: knownTargetAgentIdsForDeps(chatEntity.deps, allClearProbes),
+    });
+    expect(softPlan.warnings).toEqual([
+      expect.objectContaining({
+        code: "orphan_agent",
+        dependencyKey: "agent:deleted-bot",
+        blocking: false,
+      }),
+    ]);
+
+    // Fail-closed: a throw from ANY of the six probes marks the agent known -> blocking missing_dependency.
+    const probeNames: Array<keyof TargetAgentProbes> = [
+      "existsInConfig",
+      "existsInPrincipalCache",
+      "existsInHarnessStore",
+      "existsInProfile",
+      "existsInChatCatalog",
+      "existsInSessionStore",
+    ];
+    for (const probeName of probeNames) {
+      const brokenProbes: TargetAgentProbes = {
+        ...allClearProbes,
+        [probeName]: () => {
+          throw new Error(`${probeName} failed (DB locked)`);
+        },
+      };
+      expect(isKnownAgentOnTarget("deleted-bot", brokenProbes), probeName).toBe(true);
+      const knownIds = knownTargetAgentIdsForDeps(chatEntity.deps, brokenProbes);
+      expect(knownIds.has("deleted-bot"), probeName).toBe(true);
+
+      const blockedPlan = buildImportPlan({
+        manifest: {
+          exportId: `exp-failclosed-${probeName}`,
+          projects: [],
+          entities: [chatEntity],
+          memberships: [],
+        },
+        target: { projects: [], entities: [] },
+        resolution: { defaultCollision: "overwrite", missingDeps: "abort" },
+        knownTargetAgentIds: knownIds,
+      });
+      expect(blockedPlan.warnings, probeName).toEqual([
+        expect.objectContaining({
+          code: "missing_dependency",
+          dependencyKey: "agent:deleted-bot",
+          blocking: true,
+        }),
+      ]);
+    }
   });
 });

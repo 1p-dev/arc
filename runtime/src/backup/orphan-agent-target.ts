@@ -15,6 +15,24 @@ import { sessionStorePathForAgent } from "../sessions/session-restore.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { parseDepId } from "./manifest.js";
 
+export interface TargetAgentProbes {
+  existsInConfig: (agentId: string) => boolean;
+  existsInPrincipalCache: (agentId: string) => boolean;
+  existsInHarnessStore: (agentId: string) => boolean;
+  existsInProfile: (agentId: string) => boolean;
+  existsInChatCatalog: (agentId: string) => boolean;
+  existsInSessionStore: (agentId: string) => boolean;
+}
+
+const DEFAULT_TARGET_AGENT_PROBES: TargetAgentProbes = {
+  existsInConfig: (agentId) => hasApplier("agent") && getApplier("agent").exists(agentId),
+  existsInPrincipalCache: (agentId) => agentPrincipalOnRegistration(agentId) !== null,
+  existsInHarnessStore: (agentId) => getAgentHarnessOrUnavailable(agentId) !== undefined,
+  existsInProfile: (agentId) => readAgentProfile(agentId) !== null,
+  existsInChatCatalog: (agentId) => listChats({ agentId, limit: 1 }).length > 0,
+  existsInSessionStore: (agentId) => existsSync(sessionStorePathForAgent(agentId)),
+};
+
 /**
  * True when `agentId` is known anywhere on this Arc:
  * - composed `1p.json` / agent config (`agentApplier.exists`)
@@ -23,52 +41,32 @@ import { parseDepId } from "./manifest.js";
  * - on-disk agent profile (`agents/<id>/profile.json`)
  * - chat catalogue (`session_index`, catching runtime/manager agents)
  * - on-disk session store for `agentId`
+ *
+ * Fails closed: if any authority probe throws (locked DB, unreadable config or
+ * profile, broken session store), returns `true` so the dependency stays a
+ * blocking `missing_dependency` rather than downgrading a live agent to orphan.
  */
-export function isKnownAgentOnTarget(agentId: string): boolean {
+export function isKnownAgentOnTarget(agentId: string, probes: Partial<TargetAgentProbes> = {}): boolean {
   if (!agentId) {
     return false;
   }
-  try {
-    if (hasApplier("agent") && getApplier("agent").exists(agentId)) {
+  const effective: TargetAgentProbes = { ...DEFAULT_TARGET_AGENT_PROBES, ...probes };
+  const checks: ReadonlyArray<(id: string) => boolean> = [
+    effective.existsInConfig,
+    effective.existsInPrincipalCache,
+    effective.existsInHarnessStore,
+    effective.existsInProfile,
+    effective.existsInChatCatalog,
+    effective.existsInSessionStore,
+  ];
+  for (const check of checks) {
+    try {
+      if (check(agentId)) {
+        return true;
+      }
+    } catch {
       return true;
     }
-  } catch {
-    // Store/config unavailable in isolated unit tests.
-  }
-  try {
-    if (agentPrincipalOnRegistration(agentId) !== null) {
-      return true;
-    }
-  } catch {
-    // Config unreadable or uninitialized.
-  }
-  try {
-    if (getAgentHarnessOrUnavailable(agentId) !== undefined) {
-      return true;
-    }
-  } catch {
-    // Orchestration DB uninitialized in isolated unit tests.
-  }
-  try {
-    if (readAgentProfile(agentId) !== null) {
-      return true;
-    }
-  } catch {
-    // State dir unreadable.
-  }
-  try {
-    if (listChats({ agentId, limit: 1 }).length > 0) {
-      return true;
-    }
-  } catch {
-    // Chat catalogue DB uninitialized in isolated unit tests.
-  }
-  try {
-    if (existsSync(sessionStorePathForAgent(agentId))) {
-      return true;
-    }
-  } catch {
-    // Session store path unavailable.
   }
   return false;
 }
@@ -78,7 +76,10 @@ export function isKnownAgentOnTarget(agentId: string): boolean {
  * that is known anywhere on this target Arc. Checked once per plan/apply so
  * each unique agent id is probed at most once.
  */
-export function knownTargetAgentIdsForDeps(deps: Iterable<string>): Set<string> {
+export function knownTargetAgentIdsForDeps(
+  deps: Iterable<string>,
+  probes: Partial<TargetAgentProbes> = {},
+): Set<string> {
   const checked = new Set<string>();
   const known = new Set<string>();
   for (const dep of deps) {
@@ -87,7 +88,7 @@ export function knownTargetAgentIdsForDeps(deps: Iterable<string>): Set<string> 
       continue;
     }
     checked.add(parsed.id);
-    if (isKnownAgentOnTarget(parsed.id)) {
+    if (isKnownAgentOnTarget(parsed.id, probes)) {
       known.add(parsed.id);
     }
   }
@@ -97,6 +98,7 @@ export function knownTargetAgentIdsForDeps(deps: Iterable<string>): Set<string> 
 export function knownTargetAgentIdsForManifest(
   entities: ReadonlyArray<{ deps?: readonly string[] }>,
   extraDeps: Iterable<string> = [],
+  probes: Partial<TargetAgentProbes> = {},
 ): Set<string> {
   const allDeps: string[] = [];
   for (const entity of entities) {
@@ -107,5 +109,5 @@ export function knownTargetAgentIdsForManifest(
   for (const dep of extraDeps) {
     allDeps.push(dep);
   }
-  return knownTargetAgentIdsForDeps(allDeps);
+  return knownTargetAgentIdsForDeps(allDeps, probes);
 }
