@@ -13,6 +13,8 @@ export interface EntityDiff {
   name: string;
   action: "new" | "collision" | "missing_dep";
   missing?: string[]; // for missing_dep
+  /** Soft dependencies on deleted/unregistered agents absent from both archive and target. */
+  orphanAgents?: string[];
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
   chatKind?: ImportChatKind;

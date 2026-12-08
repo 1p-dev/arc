@@ -785,6 +785,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         untouched: plan.counts.keep + plan.counts.skip,
         leftOutChatKinds: plan.excludedChatKinds,
         ...(Object.keys(planned.leftOutByKind).length > 0 ? { leftOutByKind: planned.leftOutByKind } : {}),
+        ...(Object.keys(planned.orphanAgentByKind).length > 0 ? { orphanAgentByKind: planned.orphanAgentByKind } : {}),
         fullRestore: planned.fullRestore,
         source: planned.source.label,
         sourceKind: planned.source.kind,

@@ -310,7 +310,7 @@ describe("T-1207 backup apply except leave-outs and real apply errors", () => {
   it("applies cleanly when a missing_dep item is left out via except (1a)", async () => {
     const id = await stageAndPreview({
       workspaces: [
-        { id: "ws-missing", name: "Dev Fake", agentId: "missing-agent", deps: ["agent:missing-agent"] },
+        { id: "ws-missing", name: "Broken", deps: ["skill:missing-skill"] },
         { id: "ws-good", name: "Good Workspace" },
       ],
       tasks: [{ id: "task-good", name: "Good Task" }],
@@ -336,16 +336,16 @@ describe("T-1207 backup apply except leave-outs and real apply errors", () => {
 
   it("applies cleanly when a missing_dep helper chat is left out via exceptKinds: ['helper'] (1a)", async () => {
     const USER = "agent:main:aa:user-keep";
-    const MISSING_HELPER = "agent:missing-agent:subagent:helper-drop";
+    const MISSING_HELPER = "agent:main:subagent:helper-drop";
     const id = await stageAndPreview({
       tasks: [{ id: "task-keep", name: "Kept Task" }],
       chats: [
         { sessionKey: USER, name: "User chat", agentId: "main", deps: [`chat:${MISSING_HELPER}`] },
         {
           sessionKey: MISSING_HELPER,
-          name: "Missing-agent helper",
-          agentId: "missing-agent",
-          deps: ["agent:missing-agent"],
+          name: "Missing-dep helper",
+          agentId: "main",
+          deps: ["skill:missing-skill"],
         },
       ],
     });
@@ -400,7 +400,7 @@ describe("T-1207 backup apply except leave-outs and real apply errors", () => {
 
   it("still aborts apply when a kept missing_dep item is included with missingDeps: abort (1a)", async () => {
     const id = await stageAndPreview({
-      workspaces: [{ id: "ws-missing", name: "Broken", agentId: "missing-agent", deps: ["agent:missing-agent"] }],
+      workspaces: [{ id: "ws-missing", name: "Broken", deps: ["skill:missing-skill"] }],
     });
 
     await expect(

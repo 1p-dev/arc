@@ -48,6 +48,8 @@ export type ImportConfirmFacts = {
   leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
   /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `leftOutChatKinds`). */
   leftOutByKind?: Record<string, number>;
+  /** Planned items whose owning agent no longer exists (soft `orphan_agent`), counted by entity kind. */
+  orphanAgentByKind?: Record<string, number>;
   /** True when the plan applies the `instance` part (a full restore, not a merge). */
   fullRestore?: boolean;
   /** Where the backup comes from: proven host for a pull, or archive's own label for uploaded parts. */
@@ -287,6 +289,36 @@ function joinAnd(parts: readonly string[]): string {
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
+const ORPHAN_KIND_ORDER = ["chat", "workspace", "job", "scheduledTask"] as const;
+
+/**
+ * One plain sentence when items from deleted/unregistered agents come in as
+ * they are (both full restore and merge). Null when there are none.
+ */
+export function formatOrphanAgentItemsLine(counts: Record<string, number> | undefined): string | null {
+  if (!counts) {
+    return null;
+  }
+  const orderedKinds = [
+    ...ORPHAN_KIND_ORDER.filter((kind) => (counts[kind] ?? 0) > 0),
+    ...Object.keys(counts)
+      .filter((kind) => !(ORPHAN_KIND_ORDER as readonly string[]).includes(kind) && (counts[kind] ?? 0) > 0)
+      .toSorted(),
+  ];
+  if (orderedKinds.length === 0) {
+    return null;
+  }
+  let total = 0;
+  const parts = orderedKinds.map((kind) => {
+    const count = counts[kind] ?? 0;
+    total += count;
+    return named(kind, count);
+  });
+  return total === 1
+    ? `${parts[0]} from an agent that no longer exists comes in as it is.`
+    : `${joinAnd(parts)} from agents that no longer exist come in as they are.`;
+}
+
 /**
  * One sentence on a merge when the plan brings automations that arrive switched
  * off (scheduled tasks, declared flow schedules, and active jobs). Absent on a
@@ -388,6 +420,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
   const leftOut = formatLeftOutItems(facts.leftOutChatKinds, facts.leftOutByKind);
+  const orphanLine = formatOrphanAgentItemsLine(facts.orphanAgentByKind);
   const switchedOffLine = switchedOffMergeLine(facts);
   const lines = [
     ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
@@ -396,6 +429,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
     ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
+    ...(orphanLine ? [orphanLine] : []),
     ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),
     ...(switchedOffLine ? [switchedOffLine] : []),
     // Last, so no list above can push it out of sight.

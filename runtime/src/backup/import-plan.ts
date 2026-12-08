@@ -20,6 +20,8 @@ import { importExtractDir, importStagingDir, readMasterManifest } from "./import
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
 import { isMasterManifestV2, parseDepId, type ManifestEntity, type MasterManifestV2 } from "./manifest.js";
+import { isSoftOrphanAgentDep } from "./orphan-agent.js";
+import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
 import { splitFlowId } from "./pack.js";
 import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
@@ -218,6 +220,12 @@ export function buildPlanForApply(
   }
 
   const archiveKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const rawArchivedKeys = new Set(archived.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const unrestorableKeys = new Set([...rawArchivedKeys].filter((key) => !archiveKeys.has(key)));
+  const knownTargetAgentIds = knownTargetAgentIdsForManifest(
+    master.entities,
+    diff.flatMap((item) => item.missing ?? []),
+  );
   const liveDependencyIdByKey: Record<string, string> = {};
   for (const [sourceKey, targetIdRaw] of Object.entries(resolution.entityIdMap ?? {})) {
     if (archiveKeys.has(sourceKey)) {
@@ -341,7 +349,15 @@ export function buildPlanForApply(
       }
       const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
       const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];
-      const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
+      const hasUnresolvedDependency = missing.some(
+        (dependency) =>
+          !liveDependencyIdByKey[dependency] &&
+          !isSoftOrphanAgentDep(dependency, {
+            archivedKeys: rawArchivedKeys,
+            knownTargetAgentIds,
+            liveDependencyIdByKey,
+          }),
+      );
       if (previewAction === "missing_dep" && hasUnresolvedDependency && resolution.missingDeps === "skip") {
         return [key, { operation: "skip" as const }];
       }
@@ -381,6 +397,8 @@ export function buildPlanForApply(
     instanceSpaceNames: instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
     ...(matchedByNameProjectIds.size > 0 ? { matchedByNameProjectIds } : {}),
     ...(ambiguousProjects.size > 0 ? { ambiguousProjects } : {}),
+    ...(unrestorableKeys.size > 0 ? { unrestorableKeys } : {}),
+    ...(knownTargetAgentIds.size > 0 ? { knownTargetAgentIds } : {}),
   });
   // Derive merge switch-off counts from the previewed diff for every flow and
   // job this plan brings, so `planDigestOf(plan, resolution)` covers them.
