@@ -43,7 +43,13 @@ export function createProjectGetTool(sessionKey?: string) {
               type: "text" as const,
               text: JSON.stringify(
                 {
-                  project,
+                  project: project
+                    ? {
+                        ...project,
+                        defaultPoolId: project.defaultPoolId ?? null,
+                        allowedPools: project.allowedPools ?? null,
+                      }
+                    : null,
                   ancestors: listProjectAncestors(projectId),
                   children: listProjectChildren(projectId),
                   defaultWorkspace,
