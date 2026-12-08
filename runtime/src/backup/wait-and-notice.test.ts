@@ -559,8 +559,8 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
       sourcePeerId: "peer-old",
       exportId: "exp-old",
       keyId: "key-1",
-      signingKey: Buffer.alloc(32),
-      claim: null,
+      signingKey: "test-signing-key", // secret-scan-ok: unit test fixture
+      claim: "test-claim",
       state: "claiming",
     });
     updatePull("impRefused1", { state: "refused", refusal: "expired", refusalDetail: null }, now + 1);
