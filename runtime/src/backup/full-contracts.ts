@@ -1138,6 +1138,8 @@ export interface ImportPreviewSummary {
   itemProblemCount?: number;
   /** This instance's built-in items a full restore replaces with the backup's versions, which the review lists before the operator confirms; null for a merge, and absent from a preview made before it was recorded. */
   replacesBuiltIns?: ReplacedBuiltIns | null;
+  /** How many previewed chats belong to each kind (`cron`, `helper`, `user`); absent from previews made before it was recorded. */
+  chatKindCounts?: Record<ImportChatKind, number>;
 }
 
 /**
@@ -1239,6 +1241,9 @@ export interface ImportPreviewResponse {
   started: true;
 }
 
+/** Three-way kind of an archived chat, derived from its session key (`chatKindOf`). */
+export type ImportChatKind = "cron" | "helper" | "user";
+
 /** One entity row of the preview, paged. */
 export interface ImportItem {
   /** Entity type. */
@@ -1255,6 +1260,8 @@ export interface ImportItem {
   addedBy: "selection" | "dependency" | null;
   /** Why a dependency was added, as the merge review shows today; null for a selected item. */
   dependencyReason: string | null;
+  /** For a `chat` row, which kind of chat its session key names (`cron`, `helper`, `user`); absent for other types. */
+  chatKind?: ImportChatKind;
 }
 
 /** `backup.import.items` request, new: the preview's items, paged and filtered. */
@@ -1262,7 +1269,12 @@ export interface ImportItemsRequest extends PageRequest {
   /** Import id. */
   importId: string;
   /** Filters. */
-  filter?: { action?: ImportItem["action"]; type?: EntityTypeV7; query?: string };
+  filter?: {
+    action?: ImportItem["action"];
+    type?: EntityTypeV7;
+    query?: string;
+    excludeChatKinds?: ImportChatKind[];
+  };
 }
 
 /** `backup.import.items` response. */
@@ -1303,6 +1315,8 @@ export interface ImportPlanResponse {
   warnings: ImportWarning[];
   /** Source ids of the projects the apply creates here: every project an item the plan brings or keeps belongs to, when none with its target id exists yet. */
   createdProjects: string[];
+  /** Chats left out by `exceptChatKinds` (including their child chats), counted by kind; absent when none were left out. */
+  excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
 }
 
 /** `backup.import.apply` request, changed: the plan digest, the password check, and background apply. */

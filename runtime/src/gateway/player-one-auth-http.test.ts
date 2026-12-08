@@ -143,7 +143,10 @@ describe("Player One auth HTTP handler", () => {
       // What may sign in from a signed-in browser: a phone app reads this before it offers that path.
       signIn: {
         methods: ["password"],
-        deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
+        deviceCode: {
+          platforms: ["windows", "macos", "linux", "browser", "ios", "android"],
+          appRedirects: ["dev.1p.sidekick:/connect", "https://1p.dev/sidekick-app/connect"],
+        },
       },
     });
     expect(typeof service.gatewayUrl).toBe("string");
@@ -1231,6 +1234,34 @@ describe("device sign-in endpoints", () => {
       { platform: "ios", redirectUri: "dev.1p.sidekick://connect" },
       { platform: "android", redirectUri: "dev.1p.sidekick.evil:/connect" },
       { platform: "android", redirectUri: "intent://connect#Intent;scheme=dev.1p.sidekick;end" },
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...approval, ...body });
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it("takes a phone app at its verified https link too, and refuses anything that only resembles it", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const LINK = "https://1p.dev/sidekick-app/connect";
+    for (const platform of ["ios", "android"]) {
+      const ok = await requestCode(handler, sessionToken, { ...approval, platform, redirectUri: LINK });
+      expect(ok.status, platform).toBe(200);
+    }
+    const stored = Object.values(storedCodes());
+    expect(stored.every((record) => record.redirectUri === LINK)).toBe(true);
+    expect(
+      stored.every((record) => JSON.stringify(record.grant) === JSON.stringify(["node", "operator", "renewal-key"])),
+    ).toBe(true);
+    for (const body of [
+      { platform: "macos", redirectUri: LINK },
+      { platform: "browser", redirectUri: LINK },
+      { platform: "ios", redirectUri: `${LINK}?code=stolen` },
+      { platform: "ios", redirectUri: `${LINK}/` },
+      { platform: "ios", redirectUri: "http://1p.dev/sidekick-app/connect" },
+      { platform: "android", redirectUri: "https://www.1p.dev/sidekick-app/connect" },
+      { platform: "android", redirectUri: "https://1p.dev.evil.example/sidekick-app/connect" },
     ]) {
       const refused = await requestCode(handler, sessionToken, { ...approval, ...body });
       expect(refused.status, JSON.stringify(body)).toBe(400);
@@ -2415,7 +2446,10 @@ describe("sign in with Player One", () => {
         // A hosted gateway on a platform that mints instance tokens takes them on the connect frame; a phone reads this
         // before it sends one. The password install above says nothing, which is how a phone knows not to.
         platformToken: true,
-        deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
+        deviceCode: {
+          platforms: ["windows", "macos", "linux", "browser", "ios", "android"],
+          appRedirects: ["dev.1p.sidekick:/connect", "https://1p.dev/sidekick-app/connect"],
+        },
       },
     });
 

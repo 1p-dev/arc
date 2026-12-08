@@ -13,7 +13,7 @@ import {
   isPlayerOnePlanAccount,
   parsePlayerOnePlanTier,
   PLAYER_ONE_PLAN_META_KEY,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
   playerOnePlanIdOfProfile,
   type PlayerOnePlanTier,
 } from "../canon/player-one-plans.js";
@@ -42,7 +42,7 @@ function readPlanSummaryEntry(profileId: string, read: typeof getProvider): Reco
   if (!planId) {
     return undefined;
   }
-  const marker = read(PLAYER_ONE_PLAN_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
+  const marker = read(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
   const plans = isRecord(marker) && Array.isArray(marker.plans) ? marker.plans : [];
   return plans.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === planId);
 }

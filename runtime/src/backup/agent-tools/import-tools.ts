@@ -21,8 +21,9 @@ import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { errorResult, jsonResult } from "../../agents/tools/common.js";
 import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { VaultToolContext } from "../../vault/access.js";
+import type { ImportChatKind } from "../full-contracts.js";
 import { restoreImportLink } from "../status-tool.js";
-import { checkImportConfirmation, importConfirmCard } from "./import-confirm-card.js";
+import { checkImportConfirmation, formatLeftOutChatKinds, importConfirmCard } from "./import-confirm-card.js";
 import type { AgentResolutionInput } from "./import-plan-run.js";
 import { parseAgentUnlock, type AgentUnlockInput } from "./import-unlock-input.js";
 import type { AgentUnlockOutcome } from "./import-unlock-run.js";
@@ -68,8 +69,11 @@ function resolutionInput(params: Record<string, unknown>): AgentResolutionInput 
     collisions: params.collisions === "overwrite" ? "overwrite" : "skip",
     select: texts(params, "select"),
     except: texts(params, "except"),
+    exceptKinds: params.exceptKinds !== undefined ? (params.exceptKinds as ImportChatKind[]) : undefined,
     projectIdMap: idMap(params, "projectIdMap"),
     entityIdMap: idMap(params, "entityIdMap"),
+    projectNames: idMap(params, "projectNames"),
+    collisionsByType: idMap(params, "collisionsByType"),
   };
 }
 
@@ -86,6 +90,8 @@ export function remedyFor(cause: unknown): string {
         ? "not_previewed"
         : "";
   switch (code) {
+    case "invalid_choice":
+      return "Fix the choice the message names (an except key, projectNames, collisionsByType or a map) and call import_plan again.";
     case "instance_not_applied":
       return "Call import_plan again without naming the instance part in select or the id maps; everything else in the backup merges.";
     case "not_previewed": {
@@ -102,7 +108,7 @@ export function remedyFor(cause: unknown): string {
     case "plan_changed":
       return "This instance changed since the plan: call import_plan again, then import_apply with the same choices.";
     case "invalid_resolution":
-      return "Fix the choice the message names (select, except, collisions or an id map) and call import_plan again.";
+      return "Fix the choice the message names (select, except, exceptKinds, collisions or an id map) and call import_plan again.";
     case "passphrase_required":
     case "wrong_passphrase":
       return "The backup is encrypted and not unlocked: ask the user for its unlock code, ideally saved as a Vault item, then call import_unlock.";
@@ -123,8 +129,30 @@ const RESOLUTION_PROPERTIES = {
     enum: ["skip", "overwrite"],
     description: "What to do with an item already here. Defaults to skip. A chat is never overwritten.",
   },
+  collisionsByType: {
+    type: "object",
+    additionalProperties: { type: "string", enum: ["skip", "overwrite"] },
+    description:
+      "A kind of item (memorySystem, workspace, agent, skill, ...) to its own rule for one already here, over collisions. Chats are always kept.",
+  },
+  projectNames: {
+    type: "object",
+    additionalProperties: { type: "string" },
+    description:
+      "A source project id to the name of the new project it becomes here. Not for one put into an existing project with projectIdMap.",
+  },
   select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
-  except: { type: "array", items: { type: "string" }, description: "Everything but these items, as <type>:<id>." },
+  except: {
+    type: "array",
+    items: { type: "string" },
+    description:
+      "Everything but these items, each as the exact <type>:<id> the plan lists. A key that is not an item in the backup is refused.",
+  },
+  exceptKinds: {
+    type: "array",
+    items: { type: "string", enum: ["cron", "helper", "user"] },
+    description: "Chat kinds to leave out (cron, helper, user); a left-out chat's child chats go with it.",
+  },
   projectIdMap: {
     type: "object",
     additionalProperties: { type: "string" },
@@ -395,12 +423,15 @@ export function createImportPlanTool(): AnyAgentTool {
       const runtime = await loadRuntime();
       try {
         const planned = runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params));
+        const leftOut = formatLeftOutChatKinds(planned.plan.excludedChatKinds);
         return jsonResult({
           ...planned.plan,
           byKind: planned.kinds,
+          ...(leftOut ? { leftOutSummary: `Leaves out ${leftOut}.` } : {}),
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           mappedToLiveAgents: planned.autoMapped,
-          next: "Call import_apply with the same choices.",
+          organisation: planned.organisation,
+          next: "Agree where things go with the operator, then call import_apply with the same choices; its card shows them.",
         });
       } catch (cause) {
         return errorResult({
@@ -468,7 +499,9 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
         planDigest: plan.planDigest,
         kinds: planned.kinds,
         untouched: plan.counts.keep + plan.counts.skip,
+        leftOutChatKinds: plan.excludedChatKinds,
         includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+        organisation: planned.organisation,
       });
       const confirmation = text(params, "confirmation");
       if (!confirmation) {

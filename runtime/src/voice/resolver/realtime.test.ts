@@ -197,6 +197,24 @@ describe("an agent's Realtime with", () => {
     );
     // Nothing named, nothing passed by.
     expect(realtimeCallChoice({}, { callMode: "realtime" }, ["openai"])?.passedBy).toBeUndefined();
+    // xAI's account off for this turn's use (T-1207): the voice lists' words, never the raw reason.
+    const refusedForTurn = () => ({
+      routable: [],
+      notRoutable: [],
+      off: [],
+      customised: false,
+      candidates: [{ key: "openai/gpt-realtime-x", provider: "openai" }],
+      passedOver: [
+        {
+          row: { key: "xai/grok-realtime", provider: "xai" },
+          drop: "provider_unavailable" as const,
+          detail: "not-for-others",
+        },
+      ],
+    });
+    expect(realtimeCallChoice({}, agent, ["openai", "xai"], refusedForTurn, runsXai)?.passedBy?.why).toBe(
+      "not used for other people's work (its account window can turn it on)",
+    );
   });
 });
 

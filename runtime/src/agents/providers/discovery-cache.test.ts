@@ -477,6 +477,41 @@ describe("a discovery refresh reports a catalogue change only when the list chan
     }
   });
 
+  it("the same list in a new order is no change, and a removed model still is", async () => {
+    const events: string[] = [];
+    setCatalogChangedSink((reason) => events.push(reason));
+    try {
+      const ids = Array.from({ length: 200 }, (_, i) => `m-${i}`);
+      // CLIProxyAPI lists from a Go map: the same models come back reshuffled after any change in its registry.
+      const shuffled = ids.map((id, i) => ids[(i * 7) % ids.length] ?? id);
+      expect(new Set(shuffled).size).toBe(ids.length);
+      await refreshProviderDiscovery({ discover: listOf(ids), providers: [box], resolveApiKeys: () => ({}), now: 1 });
+      await refreshProviderDiscovery({
+        discover: listOf(shuffled),
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 400_000,
+      });
+      await refreshProviderDiscovery({
+        discover: listOf(shuffled.toReversed()),
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 800_000,
+      });
+      expect(events).toEqual(["discovery"]);
+
+      await refreshProviderDiscovery({
+        discover: listOf(shuffled.slice(1)),
+        providers: [box],
+        resolveApiKeys: () => ({}),
+        now: 1_200_000,
+      });
+      expect(events).toEqual(["discovery", "discovery"]);
+    } finally {
+      setCatalogChangedSink(null);
+    }
+  });
+
   it("a refresh that fails keeps the list and reports no change", async () => {
     const events: string[] = [];
     setCatalogChangedSink((reason) => events.push(reason));

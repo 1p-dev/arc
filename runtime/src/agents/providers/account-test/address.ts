@@ -10,6 +10,10 @@ import type { AccountTestOutcome } from "./contract.js";
 
 export const ADDRESS_CHECK_METHOD = "This provider has no test of its own; checked that its address answers";
 
+/** The method line when there is no address either, so nothing was checked at all. */
+export const NO_ADDRESS_METHOD =
+  "This provider has no test of its own and no address on record, so nothing was checked";
+
 /** One keyless GET of the provider's address. Any HTTP answer, a 401 or a 404 included, means it answers. */
 export async function checkProviderAddress(
   endpoint: string | undefined,
@@ -18,7 +22,7 @@ export async function checkProviderAddress(
   if (!endpoint?.trim()) {
     return {
       ok: false,
-      method: ADDRESS_CHECK_METHOD,
+      method: NO_ADDRESS_METHOD,
       reason: "unavailable",
       message: "Arc knows no address for this provider, so there is nothing to check.",
     };

@@ -67,6 +67,8 @@ export type FollowupRun = {
    * what the sender sent.
    */
   inboundSystemEntries?: InboundSystemEntry[];
+  /** Exact door-verified attachment paths for this message (e.g. web uploads). */
+  inboundAttachmentPaths?: readonly string[];
   /** Provider message ID, when available (for deduplication). */
   messageId?: string;
   summaryLine?: string;

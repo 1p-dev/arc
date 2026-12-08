@@ -1,5 +1,6 @@
 import { resolveOllamaApiBase } from "../ollama-models.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
+import { providerDeclaresRouterDiscovery } from "./router-discovery.js";
 
 // Connectivity probe for `providers.test`. A real, side-effect-free reachability
 // check against the provider's endpoint: hit its model-list route and report
@@ -61,7 +62,7 @@ export function buildProbeTarget(rec: ProbeInput): ProbeTarget | null {
   } else if (isNativeOllama) {
     // Strip a trailing /v1 -- the native API lives at the root.
     base = resolveOllamaApiBase(base);
-  } else if (type === "cliproxy") {
+  } else if (providerDeclaresRouterDiscovery({ id: type })) {
     base = normalizeCliProxyBaseUrl(base) ?? base;
   }
 

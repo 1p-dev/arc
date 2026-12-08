@@ -19,7 +19,7 @@ import {
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { isHardPoolFenceId } from "../../agents/routing/pools-store.js";
+import { isPoolListFenced } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -454,7 +454,7 @@ export async function createModelSelectionState(params: {
       ? modelRefFor(storedOverride.provider || defaultProvider, parsedStored.model, cfg)
       : null;
     let storedPinOutsideHardPool = false;
-    if (normalizedStoredOverride && isHardPoolFenceId(activePoolId)) {
+    if (normalizedStoredOverride && isPoolListFenced(activePoolId)) {
       const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
       const poolStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
       storedPinOutsideHardPool =
@@ -496,7 +496,7 @@ export async function createModelSelectionState(params: {
     const profile = store.profiles[sessionEntry.authProfileOverride];
     const providerKey = normalizeProviderId(provider);
     const outsideHardPool =
-      Boolean(profile && normalizeProviderId(profile.provider) === providerKey && isHardPoolFenceId(activePoolId)) &&
+      Boolean(profile && normalizeProviderId(profile.provider) === providerKey && isPoolListFenced(activePoolId)) &&
       !resolveAuthProfileOrder({
         cfg,
         store,

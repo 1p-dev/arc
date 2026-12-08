@@ -154,7 +154,8 @@ function RealtimeCalls({
 
 /**
  * Listening on calls (voice routing phase 3, kind `call-listening`): the streaming transcribers a chained call listens
- * with, each provider's pick first, for an agent with no listening of its own. Read once when a call starts.
+ * with, each provider's pick first, for an agent with no listening of its own. Read once when a call starts. Live
+ * composer dictation listens with the same list (runtime `voice/dictation/routing.ts`), so the heading names it.
  */
 function CallListening({
   common,
@@ -168,8 +169,8 @@ function CallListening({
     <section aria-labelledby={headingId} className="space-y-4 pt-4" data-voice-call-listening>
       <SubsectionHeader
         headingId={headingId}
-        title="Listening on calls"
-        description="What a chained call listens with, for an agent with no listening of its own. A call stays on it until it ends."
+        title="Listening on calls and live dictation"
+        description="What a chained call listens with, for an agent with no listening of its own, and what live dictation in the chat box listens with. A call stays on it until it ends; dictation moves down the list when a provider is out of credit."
       />
       <KindLists
         {...common}

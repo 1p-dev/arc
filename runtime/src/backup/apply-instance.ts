@@ -46,7 +46,7 @@ import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { keepTargetProviderMetaKey } from "../agents/providers/store.js";
 import { shouldAutostart, type AutostartCandidate } from "../agents/tools/host-app/reconciler.js";
-import { PLAYER_ONE_PLAN_META_KEY, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import { PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, PLAYER_ONE_PLAN_META_KEY } from "../canon/player-one-plans.js";
 import { instanceSpaceNames, MEMORY_SPACES_TABLE, restorableConnectedRows } from "../memory-space-registry/restore.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
@@ -465,7 +465,7 @@ export const instanceApplier: EntityApplier = {
         keepTargetProviderMetaKey(
           staged,
           resolveUnderRoot(dir, database.path),
-          PLAYER_ONE_PLAN_PROVIDER_ID,
+          PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
           PLAYER_ONE_PLAN_META_KEY,
         );
       }

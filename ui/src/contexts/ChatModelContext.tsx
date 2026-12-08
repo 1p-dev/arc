@@ -143,6 +143,8 @@ interface ChatModelContextValue {
    *  tie-breaker when a bare model id matches more than one catalogue row
    *  (#573): it is the session's own routing verdict, not a guess. */
   routedModel: string | null;
+  /** This chat's resolved active account pool id from `routing.test` (`route.poolId`), or null for default/unknown. */
+  poolId?: string | null;
   /** This chat's route is an Auto pick: a new chat on it is chosen by the
    *  decision model from its first message, so its chip reads "Auto". */
   routeIsAutoPick: boolean;
@@ -342,6 +344,7 @@ interface RoutingTestPayload {
     autoPick?: { models?: string[] };
     primary?: { provider?: string; model?: string };
     dropped?: Array<{ reason?: string }>;
+    poolId?: string;
   };
   routeDecision?: unknown;
   passedOver?: Array<{ reason?: string }>;
@@ -371,6 +374,13 @@ function routeHasNoRoutableModel(payload: unknown): boolean {
       row?.reason === "model_not_routable" ||
       row?.reason === "not_used_in_arc",
   );
+}
+
+function routePoolId(payload: unknown): string | null {
+  const raw = (payload as RoutingTestPayload | undefined)?.route?.poolId;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** Whether the route is an Auto pick: a new chat on it is chosen by the decision model (runtime agents/auto-model). */
@@ -522,6 +532,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [routedModel, setRoutedModel] = useState<string | null>(null);
+  const [defaultPoolId, setDefaultPoolId] = useState<string | null>(null);
+  const [routedPoolId, setRoutedPoolId] = useState<string | null>(null);
   const [defaultAutoPick, setDefaultAutoPick] = useState(false);
   const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
   const [routedNoRoutable, setRoutedNoRoutable] = useState(false);
@@ -560,6 +572,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
+          setDefaultPoolId(routePoolId(res.payload));
           setDefaultNoRoutable(routeHasNoRoutableModel(res.payload));
           setDefaultAutoPick(routeIsAutoPick(res.payload));
           setDefaultEffort(routePrimaryEffort(res.payload));
@@ -582,6 +595,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           if (res.ok) {
             setRoutedChosenBy(readModelChosenBy((res.payload as { chosenBy?: unknown } | undefined)?.chosenBy));
             setRoutedModel(routePrimary(res.payload));
+            setRoutedPoolId(routePoolId(res.payload));
             setRoutedNoRoutable(routeHasNoRoutableModel(res.payload));
             setRoutedAutoPick(routeIsAutoPick(res.payload));
             setRoutedAgentEffort(routePrimaryEffort(res.payload));
@@ -594,6 +608,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         });
       } else {
         setRoutedModel(null);
+        setRoutedPoolId(null);
         setRoutedChosenBy(null);
         setRoutedNoRoutable(false);
         setRoutedAutoPick(null);
@@ -628,6 +643,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // The same order for the level the route lands on, agent route first.
   const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
   const routedEntryEfforts = (agentId ? agentEntryEfforts : null) ?? defaultEntryEfforts;
+  const chatPoolId = (agentId ? routedPoolId : null) ?? defaultPoolId;
 
   // The model is "ready" to show once nothing higher-priority can still arrive
   // and flip the label. An explicit session override is authoritative on its
@@ -1207,6 +1223,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 routingModel,
                 defaultModel,
                 routedModel,
+                poolId: chatPoolId,
                 routeIsAutoPick: routeIsAutoPickNow,
                 modelReady,
                 needsModelSelection,

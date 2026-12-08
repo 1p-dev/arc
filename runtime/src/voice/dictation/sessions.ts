@@ -26,17 +26,24 @@ import {
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
+import {
+  dictationAccountFailureKind,
+  dictationAccountFailureText,
+  type DictationAccountFailureKind,
+} from "./account-failure.js";
 import { createLiveSttSession, type LiveSttSessionFactory } from "./providers.js";
 import {
   formatDictationProviderName,
   resolveDictationRoutePlan,
   type DictationAccountUseRefusal,
   type DictationRoutingDeps,
+  type LiveDictationCandidate,
 } from "./routing.js";
 import {
   DICTATION_CHUNK_FALLBACK_MS,
   DICTATION_IDLE_TIMEOUT_MS,
   DICTATION_MAX_DURATION_MS,
+  DICTATION_REPLAY_MAX_MS,
   DICTATION_STOP_FLUSH_TIMEOUT_MS,
   type DictationCloseReason,
   type DictationContext,
@@ -80,6 +87,15 @@ interface ActiveDictationSession {
   agentDir?: string;
   emit: EmitFn;
   live?: LiveSttSession;
+  /** Live mode: the route plan's live candidates (already gated) and the one in use. */
+  liveCandidates?: LiveDictationCandidate[];
+  liveCandidateIndex?: number;
+  /** Live mode: PCM since the last final, replayed to the next candidate on a switch (bounded). */
+  replay?: { chunks: Buffer[]; bytes: number; maxBytes: number };
+  /** True while moving to the next live candidate after an account failure. */
+  switching?: boolean;
+  /** Builds a live session on a candidate with this take's callbacks. */
+  openLive?: (candidate: LiveDictationCandidate) => LiveSttSession;
   chunkedChain?: RecordingTranscriber[];
   chunkQueue: Promise<void>;
   idleTimer?: ReturnType<typeof setTimeout>;
@@ -212,6 +228,200 @@ function resetIdleTimer(session: ActiveDictationSession, idleTimeoutMs: number):
   session.idleTimer.unref?.();
 }
 
+function replayMaxBytes(sampleRate: number): number {
+  // PCM16 mono: two bytes per sample. The gateway clamps sampleRate to 8-48 kHz.
+  return Math.round((sampleRate * 2 * DICTATION_REPLAY_MAX_MS) / 1000);
+}
+
+function rememberForReplay(session: ActiveDictationSession, pcm16: Buffer): void {
+  const replay = session.replay;
+  if (!replay || pcm16.length === 0) {
+    return;
+  }
+  replay.chunks.push(pcm16);
+  replay.bytes += pcm16.length;
+  while (replay.bytes > replay.maxBytes && replay.chunks.length > 1) {
+    const dropped = replay.chunks.shift();
+    replay.bytes -= dropped?.length ?? 0;
+  }
+}
+
+function clearReplay(session: ActiveDictationSession): void {
+  if (session.replay) {
+    session.replay.chunks = [];
+    session.replay.bytes = 0;
+  }
+}
+
+/**
+ * A live session on one candidate. Its callbacks act only while it is the take's
+ * current upstream, so a superseded socket's late frames never reach the browser.
+ */
+function openCandidateLive(params: {
+  candidate: LiveDictationCandidate;
+  dictationId: string;
+  sampleRate: number;
+  language?: string;
+  context?: DictationContext;
+  createLive: LiveSttSessionFactory;
+  getSession: () => ActiveDictationSession | null;
+}): LiveSttSession {
+  const { candidate, dictationId } = params;
+  const current = (): ActiveDictationSession | undefined => {
+    const session = params.getSession();
+    return session && !session.closed && session.live === live ? session : undefined;
+  };
+  const live: LiveSttSession = params.createLive({
+    provider: candidate.provider,
+    model: candidate.model,
+    apiKey: candidate.connection.apiKey, // secret-scan-ok: resolved provider connection credential
+    baseUrl: candidate.connection.baseUrl,
+    sampleRate: params.sampleRate,
+    language: params.language,
+    context: params.context,
+    callbacks: {
+      onInterim: (text) => {
+        const session = current();
+        if (!session) {
+          return;
+        }
+        session.interimCount += 1;
+        session.emit({ dictationId, kind: "interim", text });
+      },
+      onFinal: (text) => {
+        const session = current();
+        if (!session) {
+          return;
+        }
+        session.finalCount += 1;
+        // Audio up to here is transcribed: a later switch replays only what follows.
+        clearReplay(session);
+        logVoice.debug(`evt=dictation.final id=${dictationId} provider=${candidate.provider} chars=${text.length}`);
+        session.emit({ dictationId, kind: "final", text });
+        if (session.stopResolve) {
+          session.stopResolve();
+        }
+      },
+      onError: (err) => {
+        const session = current();
+        if (!session) {
+          return;
+        }
+        logVoice.warn(
+          `evt=dictation.error id=${dictationId} provider=${candidate.provider} code=${err.code} fatal=${err.fatal}`,
+        );
+        const accountFailure = dictationAccountFailureKind(err.code);
+        if (accountFailure) {
+          void moveToNextLiveCandidate(session, accountFailure);
+          return;
+        }
+        session.emit({ dictationId, kind: "error", code: err.code, message: err.message, fatal: err.fatal });
+        if (err.fatal) {
+          finalizeSession(session, session.stoppingReason ?? "upstream_closed");
+        }
+      },
+      onClose: (reason) => {
+        const session = current();
+        if (!session || session.finalizing) {
+          return;
+        }
+        finalizeSession(session, session.stoppingReason ?? reason);
+      },
+    },
+  });
+  return live;
+}
+
+/**
+ * The current live transcriber's account cannot serve (out of credit, over quota,
+ * key refused): move the take to the next live candidate of the route plan, which
+ * already passed every gate the first pick did, and replay the audio since the
+ * last final. With none left, end the take with a plain fatal error.
+ */
+async function moveToNextLiveCandidate(
+  session: ActiveDictationSession,
+  failure: DictationAccountFailureKind,
+): Promise<void> {
+  if (session.switching || session.closed || session.finalizing) {
+    return;
+  }
+  session.switching = true;
+  const reason = dictationAccountFailureText(session.providerName, failure);
+  const failedProvider = session.provider;
+  const old = session.live;
+  session.live = undefined;
+  try {
+    old?.close();
+  } catch {
+    // Ignore close errors on the failed upstream.
+  }
+  const candidates = session.liveCandidates ?? [];
+  const openLive = session.openLive;
+  for (let index = (session.liveCandidateIndex ?? 0) + 1; openLive && index < candidates.length; index += 1) {
+    if (session.closed) {
+      return;
+    }
+    const candidate = candidates[index];
+    let live: LiveSttSession | undefined;
+    try {
+      live = openLive(candidate);
+      await live.connect();
+    } catch {
+      live?.close();
+      logVoice.warn(`evt=dictation.connect_failed provider=${candidate.provider} model=${candidate.model}`);
+      continue;
+    }
+    if (session.closed || session.finalizing) {
+      live.close();
+      return;
+    }
+    session.live = live;
+    session.liveCandidateIndex = index;
+    session.provider = candidate.provider;
+    session.providerName = candidate.providerName;
+    session.model = candidate.model;
+    session.switching = false;
+    const replay = session.replay;
+    const replayBytes = replay?.bytes ?? 0;
+    for (const chunk of replay?.chunks ?? []) {
+      live.sendPcm16(chunk);
+    }
+    logVoice.info(
+      `evt=dictation.provider_changed id=${session.dictationId} from=${failedProvider} provider=${candidate.provider} model=${candidate.model} code=${failure} replayBytes=${replayBytes}`,
+    );
+    session.emit({
+      dictationId: session.dictationId,
+      kind: "provider_changed",
+      provider: candidate.provider,
+      providerName: candidate.providerName,
+      model: candidate.model,
+      message: `${reason}. Now listening via ${candidate.providerName}.`,
+    });
+    if (session.stoppingReason) {
+      // Stop arrived while switching: flush what was replayed.
+      try {
+        live.commit();
+      } catch {
+        // finalizeSession still flushes held segments.
+      }
+    }
+    return;
+  }
+  session.switching = false;
+  if (session.closed || session.finalizing) {
+    return;
+  }
+  logVoice.warn(`evt=dictation.no_live_provider id=${session.dictationId} from=${failedProvider} code=${failure}`);
+  session.emit({
+    dictationId: session.dictationId,
+    kind: "error",
+    code: "no_live_provider",
+    message: `${reason}, and no other live voice provider is available for dictation.`,
+    fatal: true,
+  });
+  finalizeSession(session, session.stoppingReason ?? "upstream_closed");
+}
+
 export async function startDictationSession(
   params: {
     connId: string;
@@ -266,55 +476,19 @@ export async function startDictationSession(
 
   // 1) Try live Listening on calls candidates in order.
   const connectErrors: string[] = [];
-  for (const candidate of routePlan.liveCandidates) {
-    let sessionRef: ActiveDictationSession | null = null;
-    const live = createLive({
-      provider: candidate.provider,
-      model: candidate.model,
-      apiKey: candidate.connection.apiKey, // secret-scan-ok: resolved provider connection credential
-      baseUrl: candidate.connection.baseUrl,
+  let sessionRef: ActiveDictationSession | null = null;
+  const openLive = (candidate: LiveDictationCandidate): LiveSttSession =>
+    openCandidateLive({
+      candidate,
+      dictationId,
       sampleRate,
       language,
       context: params.context,
-      callbacks: {
-        onInterim: (text) => {
-          if (!sessionRef || sessionRef.closed) {
-            return;
-          }
-          sessionRef.interimCount += 1;
-          sessionRef.emit({ dictationId, kind: "interim", text });
-        },
-        onFinal: (text) => {
-          if (!sessionRef || sessionRef.closed) {
-            return;
-          }
-          sessionRef.finalCount += 1;
-          logVoice.debug(`evt=dictation.final id=${dictationId} provider=${candidate.provider} chars=${text.length}`);
-          sessionRef.emit({ dictationId, kind: "final", text });
-          if (sessionRef.stopResolve) {
-            sessionRef.stopResolve();
-          }
-        },
-        onError: (err) => {
-          if (!sessionRef || sessionRef.closed) {
-            return;
-          }
-          logVoice.warn(
-            `evt=dictation.error id=${dictationId} provider=${candidate.provider} code=${err.code} fatal=${err.fatal}`,
-          );
-          sessionRef.emit({ dictationId, kind: "error", code: err.code, message: err.message, fatal: err.fatal });
-          if (err.fatal) {
-            finalizeSession(sessionRef, sessionRef.stoppingReason ?? "upstream_closed");
-          }
-        },
-        onClose: (reason) => {
-          if (!sessionRef || sessionRef.closed || sessionRef.finalizing) {
-            return;
-          }
-          finalizeSession(sessionRef, sessionRef.stoppingReason ?? reason);
-        },
-      },
+      createLive,
+      getSession: () => sessionRef,
     });
+  for (const [index, candidate] of routePlan.liveCandidates.entries()) {
+    const live = openLive(candidate);
 
     if (!isStartCurrent()) {
       throw new Error("Dictation cancelled.");
@@ -339,6 +513,10 @@ export async function startDictationSession(
         agentDir,
         emit: params.emit,
         live,
+        liveCandidates: routePlan.liveCandidates,
+        liveCandidateIndex: index,
+        replay: { chunks: [], bytes: 0, maxBytes: replayMaxBytes(sampleRate) },
+        openLive,
         chunkQueue: Promise.resolve(),
         closed: false,
         startedAtMs: Date.now(),
@@ -459,6 +637,7 @@ export async function pushDictationAudio(
   resetIdleTimer(session, idleTimeoutMs);
 
   if (session.mode === "live") {
+    rememberForReplay(session, params.audio);
     session.live?.sendPcm16(params.audio);
     return;
   }

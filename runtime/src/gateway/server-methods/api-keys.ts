@@ -1,4 +1,4 @@
-import { type ApiKeyScope, isMcpScope } from "../../canon/api-key-scopes.js";
+import { type ApiKeyScope, hasOwnerApiKeyScope, isMcpScope } from "../../canon/api-key-scopes.js";
 import { loadConfig } from "../../config/config.js";
 import { ensureChannelContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import { endSeatKey } from "../../seat-keys/end.js";
@@ -14,12 +14,14 @@ import {
   reissueApiKey,
   resolveLiveApiKeyById,
   revokeApiKey,
+  setApiKeyOwner,
   setApiKeyStorePreview,
 } from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId, type ProtocolProxyWire } from "../protocol-proxy-endpoints.js";
 import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
 
 // Scoped API-key control plane (api-keys-store.ts) plus the read-only descriptor
 // for the generic completion endpoint (protocol-proxy-endpoints.ts). The
@@ -63,15 +65,28 @@ export type EndpointDescriptor = {
   modelCount: number;
 };
 
-// What the page may issue: a model key, or a harness key made of MCP scopes.
-// The other service scopes (`history.read`, `phone-line`) are minted by the
-// runtime for its own services and never from here. The set rules (one
-// surface per key, `mcp.owner` needs `mcp.chat`) are the store's.
+// What the page may issue: a model key (`completions`, with optional
+// `completions.owner`), or a harness key made of MCP scopes. The other service
+// scopes (`history.read`, `phone-line`) are minted by the runtime for its own
+// services and never from here. The set rules (one surface per key, `mcp.owner`
+// needs `mcp.chat`, `completions.owner` needs `completions`) are the store's.
 function isOperatorIssuableScope(scope: unknown): scope is ApiKeyScope {
-  return scope === "completions" || isMcpScope(scope);
+  return scope === "completions" || scope === "completions.owner" || isMcpScope(scope);
+}
+
+const OWNER_SWITCH_OPERATOR_ONLY = "the owner switch can only be set by the operator from API keys";
+
+/**
+ * Only the operator's own connection (`isOperatorCaller`, never a loopback
+ * `gateway-client` agent tool, `localRuntimeCapability`, non-operator app or
+ * API-key caller) may turn on or change an API key's owner switch (T-1208).
+ */
+function isOperatorOwnerSwitchCaller(client: GatewayClient | null | undefined): boolean {
+  return !client?.internal?.apiKeyCaller && isOperatorCaller(client);
 }
 
 const CREATE_PARAM_FIELDS = new Set(["name", "scopes", "expiresAt"]);
+const SET_OWNER_PARAM_FIELDS = new Set(["id", "owner"]);
 
 type CreateApiKeyParams = {
   name: string;
@@ -102,7 +117,8 @@ function parseCreateParams(
     if (scopeList.length === 0 || !scopeList.every(isOperatorIssuableScope)) {
       return {
         ok: false,
-        message: 'scopes must be ["completions"] or a non-empty set of mcp.* scopes',
+        message:
+          'scopes must be ["completions"] (with optional "completions.owner") or a non-empty set of mcp.* scopes',
       };
     }
     const problem = describeApiKeyScopeProblem(scopeList);
@@ -148,6 +164,7 @@ const LISTED_ENDPOINTS = PROTOCOL_PROXY_ENDPOINTS.filter((endpoint) => endpoint.
 async function countEndpointModels(): Promise<Map<ProtocolProxyId, number>> {
   const counts = new Map<ProtocolProxyId, number>(LISTED_ENDPOINTS.map((endpoint) => [endpoint.id, 0]));
   try {
+    // The API keys page lists what the endpoint serves, the operator's own screen: for no turn (T-1207).
     const models = await listProtocolProxyModels(loadConfig());
     for (const endpoint of LISTED_ENDPOINTS) {
       counts.set(
@@ -207,10 +224,14 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "apikeys.create": async ({ params, respond, context }) => {
+  "apikeys.create": async ({ params, respond, context, client }) => {
     const parsed = parseCreateParams(params);
     if (!parsed.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
+      return;
+    }
+    if (parsed.value.scopes && hasOwnerApiKeyScope(parsed.value.scopes) && !isOperatorOwnerSwitchCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OWNER_SWITCH_OPERATOR_ONLY));
       return;
     }
     try {
@@ -253,7 +274,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     respond(true, { ok: true }, undefined);
   },
 
-  "apikeys.reissue": async ({ params, respond, context }) => {
+  "apikeys.reissue": async ({ params, respond, context, client }) => {
     // A new secret for a live key the operator issued, returned once: the key
     // keeps its id, name, scopes, contact and history, and the old secret stops
     // working at once. A service key the runtime minted for itself
@@ -289,6 +310,10 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+      if (current && hasOwnerApiKeyScope(current.scopes) && !isOperatorOwnerSwitchCaller(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OWNER_SWITCH_OPERATOR_ONLY));
+        return;
+      }
       reissued = current ? reissueApiKey(id) : null;
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -301,6 +326,54 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     const { record, token } = reissued;
     context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
     respond(true, { record, token, ...(record.contactId ? { contactId: record.contactId } : {}) }, undefined);
+  },
+
+  "apikeys.setOwner": async ({ params, respond, context, client }) => {
+    // Only the operator may turn the owner switch on or off for a live plain
+    // model key (`completions`, T-1208). Never reachable from an agent tool,
+    // loopback gateway-client, or an API key caller.
+    if (!isOperatorOwnerSwitchCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OWNER_SWITCH_OPERATOR_ONLY));
+      return;
+    }
+    const unexpectedField = Object.keys(params).find((key) => !SET_OWNER_PARAM_FIELDS.has(key));
+    if (unexpectedField) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `invalid apikeys.setOwner params: unexpected field ${unexpectedField}`),
+      );
+      return;
+    }
+    const id = typeof params.id === "string" ? params.id.trim() : "";
+    const owner = params.owner;
+    if (!id || typeof owner !== "boolean") {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "id must be a non-empty string and owner must be a boolean"),
+      );
+      return;
+    }
+    let updated: ReturnType<typeof setApiKeyOwner>;
+    try {
+      updated = setApiKeyOwner(id, owner);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      return;
+    }
+    if (!updated.ok) {
+      const message =
+        updated.reason === "seat_key"
+          ? `API key ${id} is a seat key and cannot carry the owner switch`
+          : updated.reason === "not_completions_key"
+            ? `API key ${id} is not a completions key and cannot use the completions owner switch`
+            : `unknown, revoked or expired API key: ${id}`;
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+      return;
+    }
+    context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
+    respond(true, { record: updated.record }, undefined);
   },
 
   "apikeys.setPreview": async ({ params, respond, context }) => {

@@ -16,7 +16,7 @@ import { generateNotifyTwiml } from "./twiml.js";
 
 type InitiateContext = Pick<
   CallManagerContext,
-  "activeCalls" | "providerCallIdMap" | "provider" | "config" | "storePath" | "webhookUrl"
+  "activeCalls" | "providerCallIdMap" | "provider" | "config" | "storePath" | "webhookUrl" | "voiceRefusal"
 >;
 
 type SpeakContext = Pick<CallManagerContext, "activeCalls" | "providerCallIdMap" | "provider" | "config" | "storePath">;
@@ -105,6 +105,13 @@ export async function initiateCall(
   }
   if (!ctx.webhookUrl) {
     return { callId: "", success: false, error: "Webhook URL not configured" };
+  }
+
+  // The person called is a caller too: their turn is outside, whoever asked for the call (T-1207). With no voice
+  // account callers may use, the call is not dialled, and core has rung the operator's notice naming the accounts.
+  const voiceRefusal = ctx.voiceRefusal?.();
+  if (voiceRefusal) {
+    return { callId: "", success: false, error: voiceRefusal };
   }
 
   if (ctx.activeCalls.size >= ctx.config.maxConcurrentCalls) {

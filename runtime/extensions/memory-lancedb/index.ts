@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type * as LanceDB from "@lancedb/lancedb";
 import { Type } from "@sinclair/typebox";
 import OpenAI from "openai";
-import { describeConnectionUnavailable, resolveProviderAccess } from "player-one/plugin-sdk/provider-auth";
+import { describeAccessRefusal, resolveProviderAccess } from "player-one/plugin-sdk/provider-auth";
 import { definePluginEntry, type PlayerOnePluginApi } from "./api.js";
 import {
   DEFAULT_CAPTURE_MAX_CHARS,
@@ -165,9 +165,9 @@ class MemoryDB {
  */
 const OPENAI_API_BASE = "https://api.openai.com/v1";
 
-/** What the plugin says while its OpenAI account waits for the operator's OK for Embeddings. */
+/** What the plugin says while its OpenAI account waits for the operator's OK for Memory search. */
 export const MEMORY_EMBEDDING_NEEDS_OK =
-  "Needs your OK: memory search embeds with OpenAI, and no OpenAI account is allowed for Embeddings. Switch Embeddings on in the OpenAI account's Used for panel on the Accounts page (Admin → Accounts). Nothing was embedded.";
+  "Needs your OK: memory search embeds with OpenAI, and no OpenAI account is allowed for Memory search. Switch Memory search on in the OpenAI account's Used for panel on the Accounts page (Admin → Accounts). Nothing was embedded.";
 
 class Embeddings {
   constructor(
@@ -185,11 +185,7 @@ class Embeddings {
       automatic: true,
     });
     if (!access.ok) {
-      throw new Error(
-        access.reason === "kept-out"
-          ? MEMORY_EMBEDDING_NEEDS_OK
-          : describeConnectionUnavailable("openai", access.reason),
-      );
+      throw new Error(access.reason === "kept-out" ? MEMORY_EMBEDDING_NEEDS_OK : describeAccessRefusal(access));
     }
     // The connection's endpoint, never the SDK's own OPENAI_BASE_URL fallback: the key goes only where the connection says.
     const client = new OpenAI({ apiKey: access.apiKey, baseURL: access.baseUrl ?? OPENAI_API_BASE }); // secret-scan-ok: variable, not a literal

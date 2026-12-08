@@ -14,6 +14,7 @@ import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
+import { OUTSIDE_ANY_TURN } from "../turn-use-scope.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
 import { applyProvidersOverlay } from "./overlay.js";
 import { withStreamAuthProfileId } from "./served-model-capture.js";
@@ -191,11 +192,13 @@ export async function probeProviderAccount(params: {
       return buildResult("unknown", "model_not_found", `Unknown model: ${params.provider}/${params.model}`);
     }
 
+    // A probe of one account is the operator's (Test, `models list --probe`), for no turn (T-1207).
     const resolved = await accountProbeDeps.getApiKeyForModel({
       model,
       cfg,
       profileId: params.profileId,
       agentDir,
+      turnContext: OUTSIDE_ANY_TURN,
     });
     // A provider plugin may rewrite the base URL or swap in a per-account
     // runtime token; skipping it would probe the wrong endpoint (same rule as

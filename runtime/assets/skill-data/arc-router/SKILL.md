@@ -42,7 +42,7 @@ Intent is what people want and why, in their own words: what is asked, what done
 An example: an events company runs an arc with a division for each of its three big events this year, and one for its suppliers.
 
 1. The operator tells their chat: "For the Valletta gala, find a venue for 200 guests in March, under €10,000. Ask the three hotels we used last year first."
-2. The chat plays that back in a line, gets a yes, and sends it to the gala's lead, in the operator's words.
+2. The chat sends it to the gala's lead, in the operator's words.
 3. The lead checks it is clear (what, why, done when), puts it on the gala's list in the operator's words, places it in the current round ("Venue shortlist"), and sends it to the worker who already handled the gala's catering, since it knows the guest list and the budget. With it goes the worker's memory list.
 4. The worker searches memory first (last year's hotels, what the suppliers division learned about them), asks the three hotels first as told, builds the shortlist, checks its own work, updates the item, saves what it learned about the hotels, and checks in with a line and a link.
 5. The lead runs its check-in list (memory searched, as asked, its review detailed, the record updated), and accepts it. Nothing needed the operator, so nothing went up.
@@ -98,4 +98,5 @@ An arc's repos can be hosted (GitHub or similar) and shared with other teams, ea
 - **`arc-plan`:** the plan a medium or big piece of work starts with; `arc-coding-plan` adds what code needs.
 - **`arc-team-room`:** only when other teams share the arc's repos.
 - **Packs** add what one kind of work needs on top of the roles, such as `arc-coding` for code; others, such as events, can follow.
+- **`arc-health-coding`:** what code adds to the operator's chat's pace check.
 - **`arc-coding-setup`:** getting each repo ready before any coding division starts.

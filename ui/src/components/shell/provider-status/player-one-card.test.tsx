@@ -751,4 +751,121 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(getProviderAlertMuteMode(stateMutes, blockedChip.key, alertState)).toBe("state");
     expect(reconcileProviderAlertMutes(stateMutes, { [blockedChip.key]: alertState }, true)).toEqual(stateMutes);
   });
+
+  it("renders a real player-one-trial account without crashing even if usage.status omits displayName (T-1208)", async () => {
+    // Exact host.example.com onboard.status row for player-one-trial:plan-free-trial.
+    const accounts = await accountsFromOnboard([
+      {
+        id: "player-one-trial:plan-free-trial",
+        provider: "player-one-trial",
+        providerSwitchedOff: false,
+        source: "profile",
+        type: "api_key",
+        preview: "Vault key",
+        customName: "Player One · Free trial",
+        accountKind: "included",
+        extensionStatus: "installed",
+        headerChipMode: "usage",
+        providerDisplay: {
+          displayName: "Player One AI",
+          logo: "player-one-provider",
+          familyId: "Player One",
+        },
+        usageKind: "cpa-key-billing",
+        usageLabel: "Player One AI",
+      },
+    ]);
+
+    // Exact host.example.com usage.status entry at 666a71ce1b where displayName was missing.
+    const missingDisplayNameSnap = {
+      provider: "player-one-trial",
+      windows: [{ label: "Trial allowance", usedPercent: 2.37 }],
+      plan: "Player One AI trial",
+      usageKind: "cpa-key-billing" as const,
+      profileId: "player-one-trial:plan-free-trial",
+      accountLabel: "Player One · Free trial",
+      observedAt: NOW,
+      lastSuccessAt: NOW,
+    } as unknown as ProviderUsageSnapshot;
+
+    const chips = chipsFor([missingDisplayNameSnap], accounts);
+    expect(chips).toHaveLength(1);
+    expect(chips[0].family).toBe("Player One AI");
+    expect(chips[0].key).toBe("Player One AI");
+    expect(chips[0].profileId).toBe("player-one-trial:plan-free-trial");
+    expect(headerChipSuppliesUsage(chips[0])).toBe(true);
+    expect(headerChipProviderId(chips[0])).toBe("player-one-trial");
+
+    const tabs = buildHeaderStatusTabs(chips);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].label).toBe("Player One · Free trial");
+    expect(tabs[0].title).toBe("Player One · Free trial · Player One AI · Direct");
+
+    const state = headerChipTileState(chips[0], null);
+    expect(state).toEqual({ kind: "meter", percent: 2, label: "Trial allowance", reads: "left" });
+    expect(tileValueText(state)).toBe("98% left");
+
+    const detailHtml = renderToStaticMarkup(
+      <AccountStatusDetail
+        tab={tabs[0]}
+        state={state}
+        cooled={null}
+        healthIssue={null}
+        alertStateKey={null}
+        muteMode="none"
+        uses={undefined}
+        now={NOW}
+        onClose={() => undefined}
+        onOpenDetails={() => undefined}
+        onStatusRefresh={() => undefined}
+        onMuteForever={() => undefined}
+        onUnmute={() => undefined}
+      />,
+    );
+    expect(detailHtml).toContain("Player One · Free trial");
+    expect(detailHtml).toContain("Player One AI trial");
+    expect(detailHtml).toContain("Trial allowance");
+
+    // With the runtime fix in place (displayName: "Player One AI"), the tile key, family and label stay identical.
+    const fixedChips = chipsFor([{ ...missingDisplayNameSnap, displayName: "Player One AI" }], accounts);
+    expect(fixedChips[0]).toMatchObject({
+      key: "Player One AI",
+      family: "Player One AI",
+      profileId: "player-one-trial:plan-free-trial",
+      usageKind: "cpa-key-billing",
+    });
+    expect(buildHeaderStatusTabs(fixedChips)[0]).toMatchObject({
+      label: "Player One · Free trial",
+      title: "Player One · Free trial · Player One AI · Direct",
+    });
+  });
+
+  it("never crashes on an unknown cpa-key-billing snapshot without displayName or a malformed chip without family (T-1208)", () => {
+    const unknownSnap = {
+      provider: "acme-custom-ai",
+      windows: [{ label: "Monthly", usedPercent: 10 }],
+      usageKind: "cpa-key-billing" as const,
+      profileId: "acme-custom-ai:default",
+      accountLabel: "Acme trial",
+      observedAt: NOW,
+      lastSuccessAt: NOW,
+    } as unknown as ProviderUsageSnapshot;
+
+    const chips = chipsFor([unknownSnap], null);
+    expect(chips).toHaveLength(1);
+    expect(chips[0].family).toBe("acme-custom-ai");
+    expect(() => buildHeaderStatusTabs(chips)).not.toThrow();
+
+    // Direct call to buildHeaderStatusTabs with an undefined family and a named account must not throw.
+    const malformedChip = {
+      ...chips[0],
+      family: undefined as unknown as string,
+      name: "Named Account",
+    };
+    const [tab] = buildHeaderStatusTabs([malformedChip]);
+    expect(tab.label).toBe("Named Account");
+    expect(tab.title).toContain("Named Account");
+    expect(headerChipSuppliesUsage(malformedChip)).toBe(true);
+    expect(headerChipProviderId(malformedChip)).toBe("acme-custom-ai");
+  });
 });

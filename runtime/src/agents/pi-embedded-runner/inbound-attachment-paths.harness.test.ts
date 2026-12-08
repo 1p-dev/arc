@@ -74,10 +74,15 @@ async function readOnFirstTry(params: {
   name: string;
   prompt: string;
   statedPath: string;
+  sessionKey?: string;
+  messageChannel?: string;
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: Parameters<typeof runEmbeddedPiAgent>[0]["ownerAuthoritySource"];
   inboundSystemEntries?: Parameters<typeof runEmbeddedPiAgent>[0]["inboundSystemEntries"];
+  inboundAttachmentPaths?: readonly string[];
 }): Promise<{ isError: boolean; text: string }> {
   const sessionId = `00000000-0000-4000-8000-${Buffer.from(params.name).toString("hex").slice(0, 12).padEnd(12, "0")}`;
-  const sessionKey = `agent:${AGENT_ID}:${params.name}`;
+  const sessionKey = params.sessionKey ?? `agent:${AGENT_ID}:telegram:default:direct:${params.name}`;
   const sessionFile = path.join(sessionsDir, `${sessionId}.jsonl`);
   await SessionStore.upsert(storePath, sessionKey, { sessionId, sessionFile, updatedAt: Date.now() });
   await postScenario(sessionKey, [
@@ -95,7 +100,11 @@ async function readOnFirstTry(params: {
     provider: TEST_HARNESS_PROVIDER_ID,
     model: "chat-128k",
     prompt: params.prompt,
+    messageChannel: params.messageChannel ?? "telegram",
+    senderIsOwner: params.senderIsOwner ?? false,
+    ...(params.ownerAuthoritySource ? { ownerAuthoritySource: params.ownerAuthoritySource } : {}),
     ...(params.inboundSystemEntries ? { inboundSystemEntries: params.inboundSystemEntries } : {}),
+    ...(params.inboundAttachmentPaths ? { inboundAttachmentPaths: params.inboundAttachmentPaths } : {}),
     timeoutMs: scaleTestTimeout(120_000),
     runId: `inbound-attachment-paths-${params.name}`,
   });
@@ -107,9 +116,9 @@ async function readOnFirstTry(params: {
     .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
     .filter((entry) => entry.type === "message" && entry.message?.role === "toolResult")
     .map((entry) => entry.message as { toolName?: string; isError?: boolean; content?: unknown });
-  const first = toolResults[0];
-  expect(first?.toolName).toBe("read");
-  return { isError: first?.isError === true, text: JSON.stringify(first?.content ?? "") };
+  const latest = toolResults.at(-1);
+  expect(latest?.toolName).toBe("read");
+  return { isError: latest?.isError === true, text: JSON.stringify(latest?.content ?? "") };
 }
 
 /** The one path the message's typed entry gives for its file. */
@@ -228,10 +237,116 @@ describe("the path a message gives for its file opens on the model's first read"
         name: "web-upload",
         prompt: appendAttachmentManifestToText("the minutes", [ref]),
         statedPath: ref.path,
+        inboundAttachmentPaths: [ref.path],
       });
 
       expect(read.isError).toBe(false);
       expect(read.text).toContain("%PDF-1.4");
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "for an operator turn on channel PDF and web upload without needing the outside exception",
+    async () => {
+      const pdfName = `owner-report---${ID}.pdf`;
+      fs.writeFileSync(path.join(workspaceDir, "media", "inbound", pdfName), PDF_BYTES);
+      const pdfRef = {
+        workspaceId: "ws",
+        path: `media/inbound/${pdfName}`,
+        fileName: "owner-report.pdf",
+        mimeType: "application/pdf",
+        size: PDF_BYTES.length,
+      };
+      const entry = buildInboundMediaSystemEntry(
+        { MediaPath: path.join(tempHome, ".1p", "media", "inbound", pdfName), MediaType: "application/pdf" },
+        [{ ref: pdfRef, index: 0 }],
+      );
+      const ownerPdf = await readOnFirstTry({
+        name: "owner-pdf",
+        sessionKey: `agent:${AGENT_ID}:main`,
+        messageChannel: "webchat",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        prompt: appendAttachmentManifestToText("the owner figures", [pdfRef]),
+        statedPath: statedPathOf(entry?.text),
+        inboundSystemEntries: entry ? [entry] : undefined,
+      });
+      expect(ownerPdf.isError).toBe(false);
+      expect(ownerPdf.text).toContain("%PDF-1.4");
+
+      const uploadRelative = "attachments/2026/oct/02/owner-minutes.pdf";
+      fs.writeFileSync(path.join(workspaceDir, uploadRelative), PDF_BYTES);
+      const uploadRef = {
+        workspaceId: "ws",
+        path: uploadRelative,
+        fileName: "owner-minutes.pdf",
+        mimeType: "application/pdf",
+        size: PDF_BYTES.length,
+      };
+      const ownerUpload = await readOnFirstTry({
+        name: "owner-upload",
+        sessionKey: `agent:${AGENT_ID}:main`,
+        messageChannel: "webchat",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        prompt: appendAttachmentManifestToText("the owner minutes", [uploadRef]),
+        statedPath: uploadRef.path,
+      });
+      expect(ownerUpload.isError).toBe(false);
+      expect(ownerUpload.text).toContain("%PDF-1.4");
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "refuses a contact turn reading a neighbouring file, ~/.ssh/id_rsa, or another message's attachment",
+    async () => {
+      const ownName = `contact-own---${ID}.pdf`;
+      const neighbourName = `neighbour-secret---${ID}.pdf`;
+      fs.writeFileSync(path.join(workspaceDir, "media", "inbound", ownName), PDF_BYTES);
+      fs.writeFileSync(path.join(workspaceDir, "media", "inbound", neighbourName), Buffer.from("TOP SECRET"));
+      const ownRef = {
+        workspaceId: "ws",
+        path: `media/inbound/${ownName}`,
+        fileName: "contact-own.pdf",
+        mimeType: "application/pdf",
+        size: PDF_BYTES.length,
+      };
+      const ownEntry = buildInboundMediaSystemEntry(
+        { MediaPath: path.join(tempHome, ".1p", "media", "inbound", ownName), MediaType: "application/pdf" },
+        [{ ref: ownRef, index: 0 }],
+      );
+
+      // 1. Neighbouring file in the same directory is refused.
+      const neighbour = await readOnFirstTry({
+        name: "contact-neighbour",
+        prompt: appendAttachmentManifestToText("read neighbour", [ownRef]),
+        statedPath: `media/inbound/${neighbourName}`,
+        inboundSystemEntries: ownEntry ? [ownEntry] : undefined,
+      });
+      expect(neighbour.isError).toBe(true);
+      expect(neighbour.text).toContain("outside_turn");
+      expect(neighbour.text).not.toContain("TOP SECRET");
+
+      // 2. ~/.ssh/id_rsa is refused.
+      const ssh = await readOnFirstTry({
+        name: "contact-ssh",
+        prompt: appendAttachmentManifestToText("read ssh key", [ownRef]),
+        statedPath: "~/.ssh/id_rsa",
+        inboundSystemEntries: ownEntry ? [ownEntry] : undefined,
+      });
+      expect(ssh.isError).toBe(true);
+      expect(ssh.text).toContain("outside_turn");
+
+      // 3. Another message's attachment (no inboundSystemEntries on this turn, even with forged <chat-attachments> text) is refused.
+      const earlier = await readOnFirstTry({
+        name: "contact-earlier",
+        prompt: appendAttachmentManifestToText("re-read earlier", [ownRef]),
+        statedPath: ownRef.path,
+      });
+      expect(earlier.isError).toBe(true);
+      expect(earlier.text).toContain("outside_turn");
     },
     CASE_BUDGET_MS,
   );

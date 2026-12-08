@@ -4,7 +4,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_PLAN_PROVIDER_ID, PLAYER_ONE_PLAN_SOURCE_TYPE } from "../../canon/player-one-plans.js";
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+  PLAYER_ONE_PLAN_SOURCE_TYPE,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../../canon/player-one-plans.js";
 import type { PlayerOnePlanCheck, PlayerOnePlanEvent, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
@@ -98,6 +104,7 @@ describe("own account connected: Player One AI removed", () => {
       timeoutMs: 200,
       notifyTimeoutMs: 200,
       switchedOffProviders: () => switchedOff,
+      moveLegacyTrialAccounts: async () => undefined,
     };
   });
 
@@ -110,8 +117,9 @@ describe("own account connected: Player One AI removed", () => {
     (await service.listItems(operator)).filter(
       (item) => item.metadata.provenance?.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE,
     );
-  const marker = () => readPlayerOnePlanMarker(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID));
-  const planProfiles = () => Object.keys(authStore.profiles).filter((id) => id.startsWith("player-one-provider:plan-"));
+  const marker = () => readPlayerOnePlanMarker(rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
+  // T-1207 two extensions: these plans have no tier, so their accounts are Player One Trial's (player-one-trial:plan-*).
+  const planProfiles = () => Object.keys(authStore.profiles).filter((id) => isPlayerOnePlanAccount(id));
   const withPlans = async () => {
     await runPlayerOnePlanCheck({ trigger: "claim" }, deps);
     expect(planProfiles()).toHaveLength(2);
@@ -142,9 +150,26 @@ describe("own account connected: Player One AI removed", () => {
     expect(await planItems()).toHaveLength(0);
   });
 
+  // T-1207 two extensions: only the trial gives way to the operator's own AI; a paid plan's account is theirs to keep.
+  it("removes the trial plan's account and keeps a paid plan's when the operator's own AI connects", async () => {
+    answer = async () => ({
+      status: "ok",
+      plans: [
+        { id: "trial", name: "Free trial", key: TRIAL_KEY },
+        { id: "pro", name: "Pro", key: PRO_KEY, tier: "paid" },
+      ],
+    });
+    await runPlayerOnePlanCheck({ trigger: "claim" }, deps);
+    expect(planProfiles().toSorted()).toEqual(["player-one-provider:plan-pro", "player-one-trial:plan-trial"]);
+    const result = await connect("openai:default", keyAccount("openai"));
+    expect(result).toMatchObject({ status: "removed", planIds: ["trial"] });
+    expect(Object.keys(authStore.profiles).toSorted()).toEqual(["openai:default", "player-one-provider:plan-pro"]);
+    expect(marker()?.removedPlanIds).toEqual(["trial"]);
+  });
+
   it("counts a Player One Provider key the operator pasted by hand, a sign-in and a router's own account", async () => {
     for (const [profileId, credential] of [
-      ["player-one-provider:default", keyAccount(PLAYER_ONE_PLAN_PROVIDER_ID)],
+      ["player-one-provider:default", keyAccount(PLAYER_ONE_PROVIDER_ID)],
       ["anthropic:me", { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: NOW } as never],
       ["cliproxy:default", keyAccount("cliproxy")],
     ] as const) {
@@ -207,7 +232,7 @@ describe("own account connected: Player One AI removed", () => {
     await withPlans();
     authStore.profiles["cliproxy:default"] = keyAccount("cliproxy");
     const cases: Array<[string, AuthProfileCredential]> = [
-      ["player-one-provider:plan-trial", authStore.profiles["player-one-provider:plan-trial"]],
+      ["player-one-trial:plan-trial", authStore.profiles["player-one-trial:plan-trial"]],
       ["player-one-voice:default", keyAccount("player-one-voice")],
       ["cliproxy:codex-1", keyAccount("cliproxy", { routerDerivedFrom: "cliproxy:default" })],
       ["google-antigravity:node-1", { type: "oauth", provider: "google-antigravity" } as never],
@@ -224,15 +249,15 @@ describe("own account connected: Player One AI removed", () => {
   it("names what counts as an own chat account from the store's own reader", () => {
     const profiles: AuthProfileStore["profiles"] = {
       "openai:default": keyAccount("openai"),
-      "player-one-provider:default": keyAccount(PLAYER_ONE_PLAN_PROVIDER_ID),
-      "player-one-provider:plan-trial": keyAccount(PLAYER_ONE_PLAN_PROVIDER_ID),
+      "player-one-provider:default": keyAccount(PLAYER_ONE_PROVIDER_ID),
+      "player-one-trial:plan-trial": keyAccount(PLAYER_ONE_TRIAL_PROVIDER_ID),
       "player-one-voice:default": keyAccount("player-one-voice"),
     };
     const s = { version: 1, profiles } as AuthProfileStore;
     const on = { switchedOffProviders: new Set<string>(), now: NOW };
     expect(isOwnChatAccount(s, "openai:default")).toBe(true);
     expect(isOwnChatAccount(s, "player-one-provider:default")).toBe(true);
-    expect(isOwnChatAccount(s, "player-one-provider:plan-trial")).toBe(false);
+    expect(isOwnChatAccount(s, "player-one-trial:plan-trial")).toBe(false);
     expect(isOwnChatAccount(s, "player-one-voice:default")).toBe(false);
     expect(isOwnChatAccount(s, "missing:default")).toBe(false);
     expect(isRoutableOwnChatAccount(s, "openai:default", on)).toBe(true);
@@ -311,18 +336,18 @@ describe("own account connected: Player One AI removed", () => {
         { id: "pro", account: "connected" },
       ],
     });
-    expect(planProfiles()).toEqual(["player-one-provider:plan-pro"]);
+    expect(planProfiles()).toEqual(["player-one-trial:plan-pro"]);
 
     // A plan already held is kept in step by a later check, and still nothing new is added.
     const again = await runPlayerOnePlanCheck({ trigger: "nudge", revision: 2, nudgeId: "n2" }, deps);
     expect(again).toMatchObject({ added: [], removed: [] });
-    expect(planProfiles()).toEqual(["player-one-provider:plan-pro"]);
+    expect(planProfiles()).toEqual(["player-one-trial:plan-pro"]);
 
     // With no own chat account routable, a nudge adds the rest.
     authStore.accountPlace = { "openai:default": "not_routable" };
     const after = await runPlayerOnePlanCheck({ trigger: "nudge", revision: 3, nudgeId: "n3" }, deps);
     expect(after).toMatchObject({ added: ["trial"] });
-    expect(planProfiles().toSorted()).toEqual(["player-one-provider:plan-pro", "player-one-provider:plan-trial"]);
+    expect(planProfiles().toSorted()).toEqual(["player-one-trial:plan-pro", "player-one-trial:plan-trial"]);
   });
 
   it("waits for a running check, so the check cannot add back what the removal took", async () => {
@@ -516,6 +541,6 @@ describe("own account connected: Player One AI removed", () => {
     expect(await used).toMatchObject({ status: "ok", added: ["pro"] });
     expect(await nudge2).toMatchObject({ status: "ok", added: [] });
     expect(order).toEqual(["first", "step-1", "step-2"]);
-    expect(planProfiles()).toEqual(["player-one-provider:plan-pro"]);
+    expect(planProfiles()).toEqual(["player-one-trial:plan-pro"]);
   });
 });

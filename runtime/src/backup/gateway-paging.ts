@@ -19,6 +19,7 @@ import type {
   ExportNotesResponse,
   ExportScopeV7,
   ExportSection,
+  ImportChatKind,
   ImportItemsRequest,
   ImportItemsResponse,
 } from "./full-contracts.js";
@@ -32,6 +33,7 @@ import {
   exportSectionOf,
   isExportListKind,
   isExportSection,
+  isImportChatKind,
   pageImportItems,
   readCursor,
 } from "./paging.js";
@@ -321,10 +323,15 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
     }
     const rawFilter =
       params?.filter && typeof params.filter === "object" ? (params.filter as Record<string, unknown>) : {};
+    const rawExclude = rawFilter.excludeChatKinds;
+    const excludeChatKinds = Array.isArray(rawExclude)
+      ? rawExclude.filter((value): value is ImportChatKind => isImportChatKind(value))
+      : undefined;
     const filter: ImportItemsRequest["filter"] = {
       action: optionalText(rawFilter.action) as NonNullable<ImportItemsRequest["filter"]>["action"],
       type: optionalText(rawFilter.type) as NonNullable<ImportItemsRequest["filter"]>["type"],
       query: optionalText(rawFilter.query),
+      ...(excludeChatKinds && excludeChatKinds.length > 0 ? { excludeChatKinds } : {}),
     };
     try {
       const page: ImportItemsResponse = pageImportItems(JSON.parse(record.diffJson) as EntityDiff[], {

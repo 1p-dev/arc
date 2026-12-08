@@ -84,12 +84,22 @@ describe("providers account_use: unattended and others", () => {
   it.each(["unattended", "others"] as const)("turns %s on only with the operator's yes on the card", async (use) => {
     const d = deps();
     const call = { action: "account_use", profileId: "vendor-off:plan", allowed: true, use };
-    const no = await executeAccountUse(call, CTX, { ...d, askOperator: async () => false } as never);
-    expect(no).toMatchObject({ status: "error", error: "operator_declined" });
+    const notes: string[] = [];
+    const card = (askOperator: () => Promise<boolean | null>) => ({
+      askOperator,
+      deliverNote: async (params: { input: { text: string } }) => void notes.push(params.input.text),
+      recordNote: async (params: { text: string }) => void notes.push(params.text),
+      askingOrigin: () => ({ origin: "operator" as const, passedOn: false }),
+    });
+    // The turn does not wait for the card (T-1207): the answer comes to the chat as a note.
+    const no = await executeAccountUse(call, CTX, { ...d, card: card(async () => false) } as never);
+    expect(no).toMatchObject({ status: "ok", use, pending: true });
+    await vi.waitFor(() => expect(notes).toHaveLength(1));
     expect(d.write).not.toHaveBeenCalled();
     const askOperator = vi.fn(async () => true);
-    const yes = await executeAccountUse(call, CTX, { ...d, askOperator } as never);
-    expect(yes).toMatchObject({ status: "ok", use });
+    const yes = await executeAccountUse(call, CTX, { ...d, card: card(askOperator) } as never);
+    expect(yes).toMatchObject({ status: "ok", use, pending: true });
+    await vi.waitFor(() => expect(notes).toHaveLength(2));
     expect(askOperator).toHaveBeenCalledWith(
       expect.objectContaining({ line: expect.stringMatching(/^Turn on "(Unattended work|Other people's use)" for /) }),
     );

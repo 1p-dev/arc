@@ -1,6 +1,7 @@
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
-import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
+import { chatKindOf } from "../sessions/session-key-utils.js";
+import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE, type ImportChatKind } from "./full-contracts.js";
 import { connectedMemoryIdsToRestore, plannedConnectedMemoryPlaces } from "./import-connected-memories.js";
 import { isManifestGlobalLinkEntityType, validateManifestProjectIds } from "./manifest.js";
 import type {
@@ -111,6 +112,8 @@ export type ImportPlan = {
   foldSourceConnections: PlannedFoldSourceConnection[];
   /** The connected memories whose places a full restore carries, by registry id (`import-connected-memories.ts`). */
   connectedMemoryIds?: string[];
+  /** Chats left out by `exceptChatKinds` (including their child chats), counted by kind; absent when none were left out. */
+  excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
   warnings: ImportWarning[];
 };
 
@@ -183,6 +186,11 @@ export function proposeProjectMappings(
 /** The key of the `instance` singleton in a selection or a plan. */
 const INSTANCE_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
 
+/** True for a key of the `instance` type, whatever its id. */
+function isInstanceTypeKey(key: string): boolean {
+  return key.startsWith(`${INSTANCE_ENTITY_TYPE}:`);
+}
+
 function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
   return `${entity.type}:${entity.id}`;
 }
@@ -205,6 +213,7 @@ function membershipEntityKey(membership: Pick<ManifestMembership, "entityType" |
 export function buildImportPlan(input: {
   manifest: MasterManifestV2;
   selectedEntityKeys?: string[];
+  exceptChatKinds?: readonly ImportChatKind[];
   projectIdMap: Record<string, string>;
   resolutions?: Record<string, EntityImportResolution>;
   existingEntityIdByKey?: Record<string, string>;
@@ -222,17 +231,84 @@ export function buildImportPlan(input: {
   }
   const entityByKey = new Map(input.manifest.entities.map((entity) => [entityKey(entity), entity]));
   const selected = input.selectedEntityKeys ?? [...entityByKey.keys()];
+
+  // Chats left out by kind, plus every descendant child chat reachable through
+  // their `chat:*` dependencies (`pack-chats.ts` records child chats as deps).
+  const exceptKindsSet = new Set(input.exceptChatKinds ?? []);
+  const excludedChatKeys = new Set<string>();
+  const excludedChatKinds: Partial<Record<ImportChatKind, number>> = {};
+  if (exceptKindsSet.size > 0) {
+    const queue: string[] = [];
+    for (const [key, entity] of entityByKey) {
+      if (entity.type === "chat" && exceptKindsSet.has(chatKindOf(entity.id))) {
+        excludedChatKeys.add(key);
+        queue.push(key);
+      }
+    }
+    while (queue.length > 0) {
+      const currentKey = queue.pop()!;
+      const current = entityByKey.get(currentKey);
+      for (const dependency of current?.deps ?? []) {
+        if (!dependency.startsWith("chat:") || excludedChatKeys.has(dependency)) {
+          continue;
+        }
+        if (entityByKey.has(dependency)) {
+          excludedChatKeys.add(dependency);
+          queue.push(dependency);
+        }
+      }
+    }
+    if (excludedChatKeys.size > 0) {
+      // Count only chats that would otherwise have been brought in (selected or
+      // child chats of a selected chat), so unselected archive chats are not
+      // reported as left out by kind.
+      const reachableChats = new Set<string>();
+      const chatQueue: string[] = [];
+      for (const key of selected) {
+        const entity = entityByKey.get(key);
+        if (entity?.type === "chat" && !reachableChats.has(key)) {
+          reachableChats.add(key);
+          chatQueue.push(key);
+        }
+      }
+      while (chatQueue.length > 0) {
+        const currentKey = chatQueue.pop()!;
+        const current = entityByKey.get(currentKey);
+        for (const dependency of current?.deps ?? []) {
+          if (!dependency.startsWith("chat:") || reachableChats.has(dependency)) {
+            continue;
+          }
+          if (entityByKey.has(dependency)) {
+            reachableChats.add(dependency);
+            chatQueue.push(dependency);
+          }
+        }
+      }
+      for (const key of excludedChatKeys) {
+        if (!reachableChats.has(key)) {
+          continue;
+        }
+        const entity = entityByKey.get(key);
+        if (entity?.type === "chat") {
+          const kind = chatKindOf(entity.id);
+          excludedChatKinds[kind] = (excludedChatKinds[kind] ?? 0) + 1;
+        }
+      }
+    }
+  }
+
   const included = new Set<string>();
   const dependencyReasons = new Map<string, string>();
   const warnings: ImportWarning[] = [];
 
   const visit = (key: string, requiredBy?: string): void => {
-    if (included.has(key)) {
+    if (included.has(key) || excludedChatKeys.has(key)) {
       return;
     }
     // The `instance` part makes an import a full restore, which only the
-    // operator's own selection may ask for; a dependency never brings it in.
-    if (requiredBy !== undefined && key === INSTANCE_KEY && !selected.includes(key)) {
+    // operator's own selection may ask for; a dependency never brings it in,
+    // nor any other entity of its type a hand-made archive may carry.
+    if (requiredBy !== undefined && isInstanceTypeKey(key) && !selected.includes(key)) {
       return;
     }
     const entity = entityByKey.get(key);
@@ -258,6 +334,9 @@ export function buildImportPlan(input: {
   for (const key of selected) {
     if (!entityByKey.has(key)) {
       throw new Error(`selected entity not found in archive: ${key}`);
+    }
+    if (excludedChatKeys.has(key)) {
+      continue;
     }
     visit(key);
   }
@@ -648,6 +727,7 @@ export function buildImportPlan(input: {
     globalLinks: [...plannedGlobalByTarget.values()],
     foldSourceConnections: [...plannedFoldSourceByTarget.values()],
     ...(connectedMemoryIds.size > 0 ? { connectedMemoryIds: [...connectedMemoryIds] } : {}),
+    ...(Object.keys(excludedChatKinds).length > 0 ? { excludedChatKinds } : {}),
     warnings,
   };
 }

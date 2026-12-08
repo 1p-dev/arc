@@ -1,4 +1,11 @@
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { MoreVertical } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ROUTING_COPY } from "./copy";
 import type { RoutingPlace } from "./types";
 
@@ -25,6 +32,7 @@ export function RowMenu({
   onEarlier,
   onLater,
   onAcross,
+  items,
 }: {
   rowId: string;
   /** The grip's id: it names the menu, so the menu is read as the grip's own. */
@@ -38,6 +46,8 @@ export function RowMenu({
   onEarlier: () => void;
   onLater: () => void;
   onAcross: () => void;
+  /** The page's own items, after the moves. */
+  items?: ReadonlyArray<{ label: string; onSelect: () => void }>;
 }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
@@ -69,6 +79,62 @@ export function RowMenu({
             {place === "routable" ? ROUTING_COPY.stopAutomatically : ROUTING_COPY.useAutomatically}
           </DropdownMenuItem>
         ) : null}
+        {items && items.length > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            {items.map((item) => (
+              <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The row's options menu when the row has no drag grip (a lone row in a `plainWhenAlone` list, or a locked row)
+ * and the page gave it actions of its own (such as "Remove from <pool>", D-1207 point 2).
+ */
+export function BareRowMenu({
+  rowId,
+  rowName,
+  disabled,
+  open,
+  onOpenChange,
+  buttonClassName,
+  items,
+}: {
+  rowId: string;
+  rowName: string;
+  disabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  buttonClassName: string;
+  items: ReadonlyArray<{ label: string; onSelect: () => void }>;
+}) {
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          data-routing-row-menu={rowId}
+          aria-label={`Options for ${rowName}`}
+          title="Options"
+          className={buttonClassName}
+        >
+          <MoreVertical className="size-4" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map((item) => (
+          <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+            {item.label}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
