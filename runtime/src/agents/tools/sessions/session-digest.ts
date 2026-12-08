@@ -33,7 +33,7 @@ import { readTranscript, type TranscriptEntry } from "../../../sessions/transcri
 import { SessionDigestInput } from "../registry/tool-schemas.js";
 import { historyMessageSpeaker } from "../sessions-history-format.js";
 import { fenceExternalSenderText, fencePublicChatText, publicChatMessageLabel } from "../sessions-public-chat.js";
-import { gateChatRead, transcriptFileAgentId } from "../transcript-read-gate.js";
+import { gateChatRead, isSessionTranscriptFile, transcriptFileAgentId } from "../transcript-read-gate.js";
 
 // ---------------------------------------------------------------------------
 // Content extraction
@@ -208,6 +208,20 @@ export function createSessionDigestTool(callerSessionKey: string | undefined, re
       let filePath: string | null = null;
 
       // Strategy 1: direct transcript file path
+      if (paramTranscriptFile !== undefined && !isSessionTranscriptFile(paramTranscriptFile)) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                error: "transcript_file_not_accepted",
+                message:
+                  "transcriptFile must be a session transcript (.jsonl) in an agent's sessions folder. Pass sessionKey instead.",
+              }),
+            },
+          ],
+        };
+      }
       if (paramTranscriptFile) {
         try {
           await fs.access(paramTranscriptFile);
