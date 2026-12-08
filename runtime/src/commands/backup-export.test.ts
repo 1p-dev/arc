@@ -41,11 +41,11 @@ import {
   waitForAgentExportDelivery,
 } from "../backup/agent-tools/export-run.js";
 import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
-import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
 import { beginPreparedSet, finishPreparedSet, preparedSetDir, registerFinalizedPart } from "../backup/prepared-set.js";
+import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { setProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -588,7 +588,10 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
         purpose: "ordinary secret",
         operator: true,
       },
-      { metadata: { kind: "password", title: "Ordinary Password", tags: [], aliases: [] }, material: Buffer.from("ordinary-pass") },
+      {
+        metadata: { kind: "password", title: "Ordinary Password", tags: [], aliases: [] },
+        material: Buffer.from("ordinary-pass"),
+      },
     );
 
     const adminUser = { id: "admin-1", username: "admin", role: "admin", isSeedUser: false } as PlayerOneAuthUser;
@@ -628,7 +631,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
 
     try {
       // 1) Arc with no sign-in refuses with exact plain message.
-      setProcessPlayerOneAuthService(null);
+      setProcessPlayerOneAuthServiceForTest(undefined);
       const noAuthRes = await invokeReveal(unlockItemId, {
         connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
       });
@@ -638,7 +641,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
         error: { code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE },
       });
 
-      setProcessPlayerOneAuthService(fakeAuth);
+      setProcessPlayerOneAuthServiceForTest(fakeAuth);
 
       // 2) Missing operator.admin scope refused.
       const noAdminScope = await invokeReveal(unlockItemId, {
@@ -734,7 +737,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       expect(vaultAuditText).not.toContain(PASSPHRASE_SENTINEL);
       expect(vaultAuditText).not.toContain(MOVE_CODE_SENTINEL);
     } finally {
-      setProcessPlayerOneAuthService(null);
+      setProcessPlayerOneAuthServiceForTest(undefined);
     }
   });
 

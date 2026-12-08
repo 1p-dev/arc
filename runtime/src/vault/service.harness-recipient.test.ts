@@ -551,6 +551,8 @@ describe("a harness recipient in the Vault service", () => {
           provenance: { sourceType, sourceId: "crafted-export" },
         },
         material: Buffer.from("crafted-archive-secret"),
+        status: "active",
+        grants: [],
         projectId: "project-a",
         accessMode: "operator-managed",
         creator: { principalType: "operator", principalId: "operator-ui" },
