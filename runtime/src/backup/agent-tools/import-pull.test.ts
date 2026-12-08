@@ -849,27 +849,28 @@ describe("step 5 agent import_pull", () => {
     );
 
     // Run real preview on the verified staged zip against a used Arc (`fresh: false`)
+    const usedArcFreshSources = {
+      listCandidates: async (type: string) => (type === "chat" ? [{ id: "c1", name: "Existing chat" }] : []),
+      workspaceFacts: () => new Map(),
+      projects: () => [],
+      channels: () => undefined,
+      providerAccountIds: async () => [],
+      apiKeys: () => [],
+      vaultItems: async () => [],
+      hostedSites: () => [],
+      dynamicTools: async () => [],
+      installedHooks: () => [],
+      installedPlugins: () => [],
+      a2aPairings: () => [],
+      webhookEndpoints: () => [],
+      phoneLines: () => [],
+      teamChat: () => [],
+      modelRouting: () => [],
+      providerConnections: () => [],
+      teams: () => [],
+    };
     startPreview(spoofedId, {
-      freshSources: {
-        listCandidates: async (type) => (type === "chat" ? [{ id: "c1", name: "Existing chat" }] : []),
-        workspaceFacts: () => new Map(),
-        projects: () => [],
-        channels: () => undefined,
-        providerAccountIds: async () => [],
-        apiKeys: () => [],
-        vaultItems: async () => [],
-        hostedSites: () => [],
-        dynamicTools: async () => [],
-        installedHooks: () => [],
-        installedPlugins: () => [],
-        a2aPairings: () => [],
-        webhookEndpoints: () => [],
-        phoneLines: () => [],
-        teamChat: () => [],
-        modelRouting: () => [],
-        providerConnections: () => [],
-        teams: () => [],
-      },
+      freshSources: usedArcFreshSources,
       runtimeVersion: VERSION,
       oldestMigrationRelease: null,
     });
@@ -887,13 +888,21 @@ describe("step 5 agent import_pull", () => {
     ).toThrow(/not_fresh/);
 
     // Agent merge plan excludes `instance` so zero entities are created/overwritten, and explicitly selecting `instance` is refused!
-    expect(() =>
-      planWithLiveDependencies(spoofedId, {
-        collisions: "skip",
-        select: [`${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_TYPE}`],
-      }),
-    ).toThrow(/instance/);
-    const mergePlan = planWithLiveDependencies(spoofedId, { collisions: "skip" });
+    await expect(
+      planWithLiveDependencies(
+        spoofedId,
+        {
+          collisions: "skip",
+          select: [`${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_TYPE}`],
+        },
+        { freshSources: usedArcFreshSources },
+      ),
+    ).rejects.toThrow(/instance/);
+    const mergePlan = await planWithLiveDependencies(
+      spoofedId,
+      { collisions: "skip" },
+      { freshSources: usedArcFreshSources },
+    );
     expect(mergePlan.plan.counts.create).toBe(0);
     expect(mergePlan.plan.counts.overwrite).toBe(0);
   });
