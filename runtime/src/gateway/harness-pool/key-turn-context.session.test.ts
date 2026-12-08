@@ -189,6 +189,15 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
         callerRunId: "run-outside-in-op",
       }),
     ).toEqual(OUTSIDE);
+    // A held run with no useContext (3-arg holdRunTurnOrigin) fails closed rather than widening to the operator row.
+    holdRunTurnOrigin("run-no-use-ctx", { origin: "contact", passedOn: true }, OPERATORS);
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: OPERATORS,
+        callerRunId: "run-no-use-ctx",
+      }),
+    ).toEqual(OUTSIDE);
   });
 
   it("a run id that belongs to another session stays outside", () => {

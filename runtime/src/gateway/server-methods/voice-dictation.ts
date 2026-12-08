@@ -67,10 +67,9 @@ export function resolveCallerTurnUseContext(params: {
   if (callerSessionKey && params.client && isOwnerConnection(params.client)) {
     const callerRunId = readTrimmedString(params.callerRunId);
     if (callerRunId && isHeldRunOfSession(callerRunId, callerSessionKey)) {
-      const held = readHeldRunTurnUseContext(callerRunId);
-      if (held) {
-        return held;
-      }
+      // Fail closed if the held run carries no useContext (e.g. a 3-arg holdRunTurnOrigin caller): never widen back
+      // to the session row's stored origin.
+      return readHeldRunTurnUseContext(callerRunId) ?? UNKNOWN_TURN_USE_CONTEXT;
     }
     return sessionTurnUseContext(callerSessionKey);
   }
