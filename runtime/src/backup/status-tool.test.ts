@@ -9,7 +9,7 @@ import {
   SUPPORT_TOOLS,
   WORKER_TOOLS,
 } from "../agents/tools/policy/agent-groups-access.js";
-import { TOOLS_ANY_ACTIVE, TOOLS_MANAGEMENT } from "../agents/tools/policy/agent-tool-groups.js";
+import { TOOLS_ANY_ACTIVE, TOOLS_IMPORT_EXPORT, TOOLS_MANAGEMENT } from "../agents/tools/policy/agent-tool-groups.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
@@ -173,21 +173,27 @@ function poisonedSnapshot(): BackupStatusSnapshot {
 }
 
 describe("backup_status: who may call it", () => {
-  it("is owner-only and granted to main alone", () => {
+  it("is owner-only and granted to every active agent with import-export, never support or sandbox", () => {
     const tool = createBackupStatusTool({ read: () => ({ backups: [], imports: [], audit: [] }) });
     expect(tool.name).toBe(BACKUP_STATUS_TOOL_NAME);
     expect(tool.ownerOnly).toBe(true);
-    expect(TOOLS_MANAGEMENT).toContain(BACKUP_STATUS_TOOL_NAME);
-    expect(MAIN_EXTRA_TOOLS).toContain(BACKUP_STATUS_TOOL_NAME);
+    expect(TOOLS_IMPORT_EXPORT).toContain(BACKUP_STATUS_TOOL_NAME);
+    expect(TOOLS_MANAGEMENT).not.toContain(BACKUP_STATUS_TOOL_NAME);
     for (const [name, surface] of Object.entries({
       TOOLS_ANY_ACTIVE,
+      MAIN_EXTRA_TOOLS,
       COORDINATOR_TOOLS,
       WORKER_TOOLS,
+    })) {
+      expect(surface as readonly string[], name).toContain(BACKUP_STATUS_TOOL_NAME);
+    }
+    for (const [name, surface] of Object.entries({
       SUPPORT_TOOLS,
       SANDBOX_BUILTINS,
     })) {
       expect(surface as readonly string[], name).not.toContain(BACKUP_STATUS_TOOL_NAME);
     }
+    expect(WORKER_TOOLS).not.toContain("oc_cron");
   });
 
   it("takes no parameter that could start, move, unlock or release anything", () => {

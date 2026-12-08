@@ -1,10 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { resolveTools, TOOLS_IMPORT_EXPORT, type ResolvedToolConfig } from "player-one/plugin-sdk/tool-policy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { resolveTools, type ResolvedToolConfig } from "player-one/plugin-sdk/tool-policy";
-import { loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import { BUILTIN_PROFILES } from "../../runtime/src/agents/registry/builtin-profiles.js";
 import {
   _resetUnknownRoleWarningsForTests,
   canonicaliseEngramAgentEntry,
@@ -13,6 +12,7 @@ import {
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "../../runtime/src/agents/registry/provision.js";
+import { loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 
 /**
  * CHUNK 13 PIN -- the provisioning RESOLUTION contract, characterised against
@@ -124,13 +124,27 @@ describe("resolveAgentTools: which group an agent is resolved onto", () => {
   it("resolves the default agent onto main, and a coordinator role onto coordinator", () => {
     expect(resolveAgentTools("whoever", "worker", true)).toEqual(resolveTools("main"));
     expect(resolveAgentTools("whoever", "coordinator", false)).toEqual(resolveTools("coordinator"));
-    expect(resolveAgentTools("passthrough", "passthrough", false)).toEqual(
-      resolveTools("passthrough"),
-    );
+    expect(resolveAgentTools("passthrough", "passthrough", false)).toEqual(resolveTools("passthrough"));
   });
 
   it("resolves an ordinary agent onto worker", () => {
     expect(resolveAgentTools("ada", "worker", false)).toEqual(resolveTools("worker"));
+  });
+
+  it("gives the shipped general worker backup_status with import-export while keeping oc_cron main-only", () => {
+    const general = BUILTIN_PROFILES.find((p) => p.agentId === "general");
+    expect(general?.role).toBe("worker");
+    const resolved = resolveAgentTools(general!.agentId, general!.role, false);
+    const generalTools = [...(resolved.allow ?? []), ...(resolved.alsoAllow ?? [])];
+    expect(generalTools).toContain("backup_status");
+    expect(generalTools).toEqual(expect.arrayContaining([...TOOLS_IMPORT_EXPORT]));
+    expect(generalTools).not.toContain("oc_cron");
+
+    const main = resolveAgentTools("main", "worker", true);
+    expect([...(main.allow ?? []), ...(main.alsoAllow ?? [])]).toContain("oc_cron");
+
+    const jailed = resolveAgentTools("jailed", "worker", false, true);
+    expect([...(jailed.allow ?? []), ...(jailed.alsoAllow ?? [])]).not.toContain("backup_status");
   });
 });
 
@@ -170,11 +184,7 @@ describe("isRetainedAgentToolPolicy: what the sweep must not rewrite", () => {
 
 describe("ensureOrdinaryAgentRuntimeTools: restoring progressive disclosure", () => {
   it("adds tools_load and teammate to a profile-backed policy", () => {
-    const next = ensureOrdinaryAgentRuntimeTools(
-      { profile: "coding", alsoAllow: ["read"] },
-      "ada",
-      false,
-    );
+    const next = ensureOrdinaryAgentRuntimeTools({ profile: "coding", alsoAllow: ["read"] }, "ada", false);
     expect(next.alsoAllow).toEqual(["read", "tools_load", "teammate"]);
   });
 
@@ -187,11 +197,7 @@ describe("ensureOrdinaryAgentRuntimeTools: restoring progressive disclosure", ()
   });
 
   it("keeps teammate on an exclusive allowlist that already granted it", () => {
-    const next = ensureOrdinaryAgentRuntimeTools(
-      { allow: ["read", "teammate"] },
-      "ada",
-      false,
-    );
+    const next = ensureOrdinaryAgentRuntimeTools({ allow: ["read", "teammate"] }, "ada", false);
     expect(next.allow).toEqual(["read", "teammate", "tools_load"]);
   });
 
@@ -267,13 +273,27 @@ describe("canonicaliseEngramAgentEntry", () => {
 
   it("reports a change for each field it owns, one at a time", () => {
     for (const mutate of [
-      (e: Record<string, any>) => { e.name = "Nope"; },
-      (e: Record<string, any>) => { e.workspace = "/elsewhere"; },
-      (e: Record<string, any>) => { e.agentDir = "/elsewhere"; },
-      (e: Record<string, any>) => { e.skills = ["nano-todo"]; },
-      (e: Record<string, any>) => { e.tools = { profile: "coding" }; },
-      (e: Record<string, any>) => { e.identity = { name: "Nope", emoji: "x", avatar: "a.webp" }; },
-      (e: Record<string, any>) => { e.model = "sneaked-in"; },
+      (e: Record<string, any>) => {
+        e.name = "Nope";
+      },
+      (e: Record<string, any>) => {
+        e.workspace = "/elsewhere";
+      },
+      (e: Record<string, any>) => {
+        e.agentDir = "/elsewhere";
+      },
+      (e: Record<string, any>) => {
+        e.skills = ["nano-todo"];
+      },
+      (e: Record<string, any>) => {
+        e.tools = { profile: "coding" };
+      },
+      (e: Record<string, any>) => {
+        e.identity = { name: "Nope", emoji: "x", avatar: "a.webp" };
+      },
+      (e: Record<string, any>) => {
+        e.model = "sneaked-in";
+      },
     ]) {
       const entry = legacyEntry();
       canonicaliseEngramAgentEntry(entry, params());

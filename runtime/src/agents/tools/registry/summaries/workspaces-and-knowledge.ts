@@ -123,7 +123,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   import_cancel:
     "Owner only: discards a staged import that will not be applied, deleting its uploaded parts and extracted copy; its record stays as cancelled.",
   backup_status:
-    "Owner only, main only: reads this instance's backups, imports, restores and audit trail with links to the exact pages. Read-only; starting a backup, a move or a restore stays with the operator in the UI.",
+    "Owner only: reads this instance's backups, imports, restores and audit trail with links to the exact pages, and waits on a running job without polling. Read-only.",
   sandbox_memory_search:
     "For sandboxed agents only: semantic search across the memory systems and shared workspaces granted to the agent; no query lists the granted sources. Read hits with sandbox_search_get_file.",
   sandbox_search_get_file:
