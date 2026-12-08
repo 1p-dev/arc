@@ -2,7 +2,10 @@ import { withoutPlanModelsMeta } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DECISIONS_META_KEYS } from "../../judge/decisions-endpoints.js";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
-import { bundledProviderDeclaresRouterDiscovery } from "./router-discovery-bundled.js";
+import {
+  bundledProviderDeclaresRouterDiscovery,
+  bundledProviderDeclaresRouterWireBaseUrls,
+} from "./router-discovery-bundled.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
 /**
@@ -90,7 +93,9 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
         // providers.db while legacy config blocks lag behind (a router is what its
         // manifest says maps its live list, never a provider id).
         const storeEndpointWins =
-          provider.id === AMAZON_BEDROCK_PROVIDER_ID || bundledProviderDeclaresRouterDiscovery(provider);
+          provider.id === AMAZON_BEDROCK_PROVIDER_ID ||
+          bundledProviderDeclaresRouterDiscovery(provider) ||
+          bundledProviderDeclaresRouterWireBaseUrls(provider);
         if (storeEndpointWins && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
           mergedProviders[provider.id] = {
             ...configured,

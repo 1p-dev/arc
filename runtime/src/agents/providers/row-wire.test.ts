@@ -184,4 +184,50 @@ describe("what the operator chose still applies", () => {
     const row = { api: "anthropic-messages", baseUrl: wirePath("opencode", "anthropic-messages") };
     expect(rowWire({ provider: "opencode", row, connection: {} })).toEqual(row);
   });
+
+  it("maps fixed-origin Player One providers onto dev.example.com wires with or without wireBaseUrls hook and leaves unapproved hosts unrewritten", () => {
+    for (const provider of ["player-one-provider", "player-one-trial"] as const) {
+      // With explicit wireBaseUrls hook result
+      expect(
+        rowWire({
+          provider,
+          row: { api: "openai-responses", baseUrl: "https://providers.1p.dev/v1" },
+          connection: { api: "openai-completions", baseUrl: "https://dev.example.com" },
+          wireBaseUrls: {
+            "anthropic-messages": "https://dev.example.com",
+            "openai-responses": "https://dev.example.com/v1",
+            "google-generative-ai": "https://dev.example.com/v1beta",
+          },
+        }),
+      ).toEqual({ api: "openai-responses", baseUrl: "https://dev.example.com/v1" });
+
+      // Without wireBaseUrls hook (empty fallback): must stay on dev.example.com, never fall back to providers.1p.dev
+      expect(
+        rowWire({
+          provider,
+          row: { api: "anthropic-messages", baseUrl: "https://providers.1p.dev" },
+          connection: { api: "openai-completions", baseUrl: "https://dev.example.com/v1/" },
+          wireBaseUrls: {},
+        }),
+      ).toEqual({ api: "anthropic-messages", baseUrl: "https://dev.example.com" });
+      expect(
+        rowWire({
+          provider,
+          row: { api: "google-generative-ai", baseUrl: "https://providers.1p.dev/v1beta" },
+          connection: { api: "openai-completions", baseUrl: "https://dev.example.com" },
+          wireBaseUrls: {},
+        }),
+      ).toEqual({ api: "google-generative-ai", baseUrl: "https://dev.example.com/v1beta" });
+
+      // Unapproved host stays unrewritten so sign-in/stream guards fail closed.
+      expect(
+        rowWire({
+          provider,
+          row: { api: "openai-responses", baseUrl: "https://providers.1p.dev/v1" },
+          connection: { api: "openai-completions", baseUrl: "https://dev.example.com.evil.com" },
+          wireBaseUrls: { "openai-responses": "https://providers.1p.dev/v1" },
+        }),
+      ).toEqual({ api: "openai-responses", baseUrl: "https://dev.example.com.evil.com" });
+    }
+  });
 });

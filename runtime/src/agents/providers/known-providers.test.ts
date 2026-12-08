@@ -10,6 +10,7 @@ import {
   type KnownProvider,
   knownProviderCardProblems,
   knownProvidersWithoutPlugin,
+  officialProviderEndpoints,
   resolveKnownProviderRegion,
 } from "./known-providers.js";
 
@@ -279,6 +280,23 @@ describe("runtime-native vs plugin-owned KNOWN_PROVIDERS", () => {
       "cliproxy",
     ]) {
       expect(fallbackIds.has(pluginOwnedId), `plugin-owned ${pluginOwnedId} must not leak`).toBe(false);
+    }
+  });
+
+  it("projects deduplicated officialProviderEndpoints across all approved Player One proxy origins", () => {
+    for (const id of ["player-one-provider", "player-one-trial"] as const) {
+      const endpoints = officialProviderEndpoints(id);
+      expect(endpoints.length).toBe(new Set(endpoints).size);
+      expect(endpoints).toEqual(
+        expect.arrayContaining([
+          "https://providers.1p.dev",
+          "https://providers.1p.dev/v1",
+          "https://providers.1p.dev/v1beta",
+          "https://dev.example.com",
+          "https://dev.example.com/v1",
+          "https://dev.example.com/v1beta",
+        ]),
+      );
     }
   });
 });

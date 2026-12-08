@@ -125,7 +125,7 @@ describe("what the provider itself refuses about a write", () => {
     expect(providerConnectionProblem({ id: "acme", api: "openai-completions", type: "ollama" })).toBeUndefined();
   });
 
-  it("holds fixed-origin player-one-provider writes strictly to https://providers.1p.dev while leaving 1p-provider untouched", () => {
+  it("holds fixed-origin player-one-provider writes strictly to approved proxy origins while leaving 1p-provider untouched", () => {
     for (const okBaseUrl of [
       undefined,
       "https://providers.1p.dev",
@@ -133,6 +133,10 @@ describe("what the provider itself refuses about a write", () => {
       "https://providers.1p.dev/v1",
       "https://providers.1p.dev/v1/",
       "https://PROVIDERS.1P.DEV:443/v1",
+      "https://dev.example.com",
+      "https://dev.example.com/",
+      "https://dev.example.com/v1",
+      "https://dev.example.com:443/v1/",
     ]) {
       expect(
         providerConnectionProblem({
@@ -147,12 +151,20 @@ describe("what the provider itself refuses about a write", () => {
 
     for (const badBaseUrl of [
       "http://providers.1p.dev",
+      "http://dev.example.com/v1",
       "https://evil.example",
+      "https://providers.1p.dev.evil.com/v1",
+      "https://dev.example.com.",
       "https://providers.1p.dev:8443/v1",
+      "https://providers.1p.dev:0443/v1",
       "https://user:secret@providers.1p.dev/v1", // pii-ok: synthetic hostile URL userinfo test fixture
+      "https://@dev.example.com/v1",
+      "https://dev.example.com/v0/../v1",
       "https://providers.1p.dev/v1/v1",
       "https://providers.1p.dev/v0/management",
       "https://providers.1p.dev/v1?x=1",
+      "https://dev.example.com/v1?",
+      "https://dev.example.com/v1#",
     ]) {
       expect(providerConnectionProblem({ id: "player-one-provider", baseUrl: badBaseUrl }), badBaseUrl).toContain(
         "https://providers.1p.dev",

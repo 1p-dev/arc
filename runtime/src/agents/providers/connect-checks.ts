@@ -111,7 +111,11 @@ function fixedOriginConnectionProblem(write: ProviderConnectionWrite): string | 
     );
     const candidate = fixedOriginUrlKey(write.baseUrl.trim());
     if (!candidate || !allowed.has(candidate)) {
-      return `${known.displayName} connects only over HTTPS to ${known.baseUrl}, not ${JSON.stringify(write.baseUrl)}`;
+      const approvedLabel =
+        known.approvedOrigins && known.approvedOrigins.length > 1
+          ? `its approved endpoints (${known.approvedOrigins.join(", ")})`
+          : known.baseUrl;
+      return `${known.displayName} connects only over HTTPS to ${approvedLabel}, not ${JSON.stringify(write.baseUrl)}`;
     }
   }
   return undefined;
