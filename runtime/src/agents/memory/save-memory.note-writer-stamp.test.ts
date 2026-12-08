@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createSaveMemoryTool } from "./save-memory.js";
 import { readSkillNoteWriters, UNKNOWN_NOTE_WRITER } from "./skill-note-writers.js";
 
@@ -17,7 +17,10 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(join(home, "1p.db"));
   const skill = join(resolvePlayerOneCustomSkillsDir(), "website-builder");
   mkdirSync(skill, { recursive: true });
-  writeFileSync(join(skill, "SKILL.md"), "---\nname: website-builder\ndescription: builds sites\n---\n# Website builder\n");
+  writeFileSync(
+    join(skill, "SKILL.md"),
+    "---\nname: website-builder\ndescription: builds sites\n---\n# Website builder\n",
+  );
 });
 
 afterEach(() => {
@@ -46,10 +49,11 @@ describe("save_memory skill notes stamp their writer", () => {
       lesson: "Keep every page title under sixty characters for search listings.",
     })) as { saved?: boolean };
     expect(second.saved).toBe(true);
-    expect(readSkillNoteWriters("website-builder").map((row) => row.sessionKey).toSorted()).toEqual([
-      "agent:main:aa:other",
-      "agent:main:main",
-    ]);
+    expect(
+      readSkillNoteWriters("website-builder")
+        .map((row) => row.sessionKey)
+        .toSorted(),
+    ).toEqual(["agent:main:aa:other", "agent:main:main"]);
 
     const replaced = (await save("agent:main:main", { notes: "- one distilled lesson" })) as { saved?: boolean };
     expect(replaced.saved).toBe(true);

@@ -17,16 +17,13 @@ describe("skill_note_writers schema migration", () => {
         name: string;
         pk: number;
       }>;
-      expect(columns.map((column) => column.name).toSorted()).toEqual([
-        "session_key",
-        "sha256",
-        "skill",
-        "written_at",
-      ]);
-      expect(columns.filter((column) => column.pk > 0).map((column) => column.name).toSorted()).toEqual([
-        "session_key",
-        "skill",
-      ]);
+      expect(columns.map((column) => column.name).toSorted()).toEqual(["session_key", "sha256", "skill", "written_at"]);
+      expect(
+        columns
+          .filter((column) => column.pk > 0)
+          .map((column) => column.name)
+          .toSorted(),
+      ).toEqual(["session_key", "skill"]);
       expect(readStoredPlayerOneDbSchemaVersion(db)).toBe(PLAYER_ONE_DB_SCHEMA_VERSION);
     } finally {
       db.close();

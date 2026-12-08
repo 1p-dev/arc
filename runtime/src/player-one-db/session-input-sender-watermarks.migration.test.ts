@@ -28,7 +28,9 @@ describe("session_input_sender_watermarks schema migration", () => {
       /const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION \+ 1;/,
     );
     // The chain moved on: skill note writers (T-1207) now ends it.
-    expect(source).toMatch(/const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION \+ 1;/);
+    expect(source).toMatch(
+      /const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION \+ 1;/,
+    );
     expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION;/);
   });
 
