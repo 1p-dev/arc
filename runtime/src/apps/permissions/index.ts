@@ -63,6 +63,8 @@
  *   project's chats (the installation's own app for the chat's project), before it reads a record repo off the host.
  * - `notifications/web-ui.ts`: `appConnectionOf`, so an Arc app's connection is never counted as a web UI browser
  *   for live browser presence or web alert fan-out.
+ * - `backup/reauth.ts`: `isAppClient`, so an Arc app's connection is refused by `verifySignedInAdminBrowser`
+ *   when revealing a minted backup code (`backup.export.revealCode` is browser-operator only).
  *
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `appIsTheOperator`
  * first: yes for an app that acts as the owner, which then passes as the operator's own page does, and no for any
