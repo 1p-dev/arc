@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ACCOUNT_ADD_TARGET_TTL_MS,
   clearAccountAddTargetForPool,
+  matchesConfirmedPools,
+  normalizeAddTargetProviderId,
+  POOL_DISCONNECT_CONFIRM_CODE,
+  poolDisconnectConfirmError,
+  poolsContainingProfiles,
   readAccountAddTarget,
   readPoolMembershipMarker,
   reconcilePoolMembership,
@@ -20,7 +25,7 @@ import {
   removeProfileFromNamedAccountPools,
   writeAccountPool,
 } from "./pools-store.js";
-import { setRoutingDbPathForTests } from "./store.js";
+import { openRoutingStoreHandle, setRoutingDbPathForTests } from "./store.js";
 
 /** D-1207 (Frank, 7 Dec 2026): an account joins only the pool it's added to; Default is seeded once on upgrade. */
 
@@ -284,5 +289,111 @@ describe("no pools yet", () => {
   it("P2-5: Default is no fence before its row exists", () => {
     expect(isPoolListFenced(undefined)).toBe(false);
     expect(isPoolListFenced("g1")).toBe(true);
+  });
+});
+
+describe("T-1208: add target matches every provider card whose id differs from its stored provider", () => {
+  const CARD_TO_STORED: ReadonlyArray<readonly [cardId: string, storedProvider: string]> = [
+    ["claude-code", "anthropic"],
+    ["anthropic-api", "anthropic"],
+    ["anthropic-oauth", "anthropic"],
+    ["anthropic-api-key", "anthropic"],
+    ["codex", "openai-codex"],
+    ["openai-api", "openai"],
+    ["openai-api-key", "openai"],
+    ["google-api", "google"],
+    ["google-api-key", "google"],
+    ["xai-api", "xai"],
+    ["xai-oauth", "xai"],
+    ["xai-api-key", "xai"],
+    ["github-copilot-token", "github-copilot"],
+    // Non-diverging or already auth-normalized cards checked explicitly.
+    ["google-gemini-cli", "google-gemini-cli"],
+    ["google-antigravity", "google-antigravity"],
+    ["kimi", "kimi"],
+    ["kimi-code", "kimi"],
+    ["kimi-coding", "kimi"],
+    ["volcengine-plan", "volcengine"],
+  ];
+
+  beforeEach(() => {
+    pool(DEFAULT_ACCOUNT_POOL_ID, ["seed:existing"]);
+    pool("g1", []);
+    reconcilePoolMembership({ candidates: candidates("seed:existing"), now: NOW });
+  });
+
+  for (const [cardId, storedProvider] of CARD_TO_STORED) {
+    it(`lands a ${storedProvider} account in G1 when started from card "${cardId}"`, () => {
+      expect(normalizeAddTargetProviderId(cardId)).toBe(storedProvider);
+      const written = writeAccountAddTarget("g1", NOW, cardId);
+      expect(written?.providerId).toBe(storedProvider);
+
+      const otherProvider = storedProvider === "openai" ? "xai" : "openai";
+      const result = reconcilePoolMembership({
+        candidates: [
+          { id: "seed:existing", provider: "seed" },
+          { id: `${otherProvider}:unrelated`, provider: otherProvider },
+          { id: `${storedProvider}:via:cliproxy:a1`, provider: storedProvider, routerCopy: true },
+          { id: `${storedProvider}:plan-trial`, provider: storedProvider, platformOwned: true },
+          { id: `${storedProvider}:new`, provider: storedProvider },
+        ],
+        now: NOW + 1,
+      });
+      expect(result.placed).toContainEqual({ id: `${storedProvider}:new`, poolId: "g1" });
+      expect(order("g1")).toEqual([`${storedProvider}:new`]);
+      expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual([
+        "seed:existing",
+        `${otherProvider}:unrelated`,
+        `${storedProvider}:via:cliproxy:a1`,
+        `${storedProvider}:plan-trial`,
+      ]);
+      expect(readAccountAddTarget(NOW + 2)).toBeUndefined();
+    });
+  }
+
+  it("still matches a pre-existing raw card id already stored in routing_settings", () => {
+    const handle = openRoutingStoreHandle();
+    handle?.db
+      .prepare(
+        `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run("accountAddTarget", JSON.stringify({ poolId: "g1", expiresAt: NOW + 60_000, providerId: "claude-code" }));
+
+    const result = reconcilePoolMembership({
+      candidates: [
+        { id: "seed:existing", provider: "seed" },
+        { id: "anthropic:default", provider: "anthropic" },
+      ],
+      now: NOW + 1,
+    });
+    expect(result.placed).toEqual([{ id: "anthropic:default", poolId: "g1" }]);
+    expect(order("g1")).toEqual(["anthropic:default"]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["seed:existing"]);
+  });
+});
+
+describe("T-1208: pool disconnect confirmation helpers", () => {
+  it("reads live pools and enforces exact pool-set matching", () => {
+    pool(DEFAULT_ACCOUNT_POOL_ID, ["anthropic:a"]);
+    pool("g1", ["anthropic:a", "openai:b"]);
+
+    const live = poolsContainingProfiles(["anthropic:a"]);
+    expect(live).toEqual([
+      { id: "default", name: "Default Pool" },
+      { id: "g1", name: "G1" },
+    ]);
+    expect(poolsContainingProfiles(["xai:unpooled"])).toEqual([]);
+
+    expect(matchesConfirmedPools([], undefined)).toBe(true);
+    expect(matchesConfirmedPools(live, undefined)).toBe(false);
+    expect(matchesConfirmedPools(live, ["default"])).toBe(false);
+    expect(matchesConfirmedPools(live, ["default", "g1", "studio"])).toBe(false);
+    expect(matchesConfirmedPools(live, ["g1", "default"])).toBe(true);
+
+    const err = poolDisconnectConfirmError(live);
+    expect(err.code).toBe(POOL_DISCONNECT_CONFIRM_CODE);
+    expect(err.details.pools).toEqual(live);
+    expect(err.message).toContain("Default Pool, G1");
   });
 });

@@ -1,4 +1,5 @@
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
+import { virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
@@ -26,6 +27,11 @@ import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
+import {
+  matchesConfirmedPools,
+  poolDisconnectConfirmError,
+  poolsContainingProfiles,
+} from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -335,15 +341,15 @@ export const onboardHandlers: GatewayRequestHandlers = {
             removeDerivedCount?: unknown;
             acknowledgeReferences?: unknown;
             confirmPlayerOnePlanRemove?: unknown;
+            confirmPoolIds?: unknown;
           }
         | undefined;
+      const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
       const planProfileId =
-        typeof input?.profileId === "string" && isPlayerOnePlanAccount(input.profileId.trim())
-          ? input.profileId.trim()
-          : undefined;
+        requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
-      const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
+      const last = requestedProfileId ? lastAccountProvider(requestedProfileId) : undefined;
       if (last) {
         const gate = await disconnectGate(last, input?.acknowledgeReferences);
         if (!gate.go) {
@@ -360,6 +366,22 @@ export const onboardHandlers: GatewayRequestHandlers = {
           details: { planProfiles: [planProfileId] },
         });
         return;
+      }
+      // Server guard (D-1207 / T-1208 P2-2 & P3-1): read live pools right before removal (after every async ask) for
+      // both the account itself and any router-derived copies that disconnecting a router connection removes with it.
+      if (requestedProfileId) {
+        let derivedProfiles: string[] = [];
+        try {
+          const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+          derivedProfiles = virtualAccountProfilesOf(authStore, requestedProfileId);
+        } catch {
+          derivedProfiles = [];
+        }
+        const livePools = poolsContainingProfiles([requestedProfileId, ...derivedProfiles]);
+        if (livePools.length > 0 && !matchesConfirmedPools(livePools, input?.confirmPoolIds)) {
+          respond(false, undefined, poolDisconnectConfirmError(livePools));
+          return;
+        }
       }
       const result = await handleOnboardAuthRemove({
         profileId: input?.profileId,

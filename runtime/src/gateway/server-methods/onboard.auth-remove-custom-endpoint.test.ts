@@ -75,17 +75,17 @@ function makeOperatorClient(): GatewayClient {
   } as unknown as GatewayClient;
 }
 
-async function callRemove(profileId: string) {
+async function callRemove(profileId: string, confirmPoolIds?: string[]) {
   const respond = vi.fn();
   await onboardHandlers["onboard.auth.remove"]({
-    params: { profileId },
+    params: { profileId, ...(confirmPoolIds ? { confirmPoolIds } : {}) },
     respond: respond as never,
     context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
     client: makeOperatorClient(),
     req: { type: "req", id: "1", method: "onboard.auth.remove" },
     isWebchatConnect: () => false,
   });
-  return respond.mock.calls[0] as [boolean, unknown?, unknown?];
+  return respond.mock.calls[0] as [boolean, unknown?, { code?: string; message?: string; details?: unknown }?];
 }
 
 beforeEach(() => {
@@ -164,7 +164,23 @@ describe("disconnected custom endpoints and non-curated providers stay gone (D-1
     });
     reconcileAccountPoolMembership({ stateDir });
 
-    const [ok] = await callRemove("t1207-test:default");
+    const [refusedOk, , refusedErr] = await callRemove("t1207-test:default");
+    expect(refusedOk).toBe(false);
+    expect(refusedErr).toMatchObject({
+      code: "pool_disconnect_confirm",
+      details: { pools: [{ id: "g1", name: "G1" }] },
+    });
+    expect(getProvider("t1207-test")).toBeDefined();
+
+    const [staleOk, , staleErr] = await callRemove("t1207-test:default", [DEFAULT_ACCOUNT_POOL_ID]);
+    expect(staleOk).toBe(false);
+    expect(staleErr).toMatchObject({
+      code: "pool_disconnect_confirm",
+      details: { pools: [{ id: "g1", name: "G1" }] },
+    });
+    expect(getProvider("t1207-test")).toBeDefined();
+
+    const [ok] = await callRemove("t1207-test:default", ["g1"]);
     expect(ok).toBe(true);
     expect(getProvider("t1207-test")).toBeUndefined();
 
@@ -209,7 +225,7 @@ describe("disconnected custom endpoints and non-curated providers stay gone (D-1
     });
     reconcileAccountPoolMembership({ stateDir });
 
-    const [ok] = await callRemove("groq:default");
+    const [ok] = await callRemove("groq:default", ["g1"]);
     expect(ok).toBe(true);
     expect(getProvider("groq")).toBeUndefined();
 
@@ -262,7 +278,7 @@ describe("disconnected custom endpoints and non-curated providers stay gone (D-1
     });
     reconcileAccountPoolMembership({ stateDir });
 
-    const [ok] = await callRemove("t1207-test:default");
+    const [ok] = await callRemove("t1207-test:default", ["g1"]);
     expect(ok).toBe(true);
     reconcileAccountPoolMembership({ stateDir });
     expect(getProvider("ollama")).toBeDefined();

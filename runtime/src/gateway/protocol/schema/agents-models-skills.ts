@@ -592,6 +592,11 @@ export const ProvidersDeleteParamsSchema = Type.Object(
      * `player_one_plan_remove_confirm` and removes nothing: Player One AI may be the only AI.
      */
     confirmPlayerOnePlanRemove: Type.Optional(Type.Boolean()),
+    /**
+     * Pool ids the caller confirms disconnecting this provider's accounts from (D-1207 / T-1208). Must match the live
+     * pools in `routing.db` at delete time, or the call refuses with `pool_disconnect_confirm`.
+     */
+    confirmPoolIds: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );

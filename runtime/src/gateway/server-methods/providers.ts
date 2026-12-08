@@ -11,7 +11,7 @@ import {
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
-import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sync.js";
+import { notifyAdapterOnDisconnect, virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
@@ -71,6 +71,12 @@ import {
   type ProviderRecord,
 } from "../../agents/providers/store.js";
 import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-providers.js";
+import {
+  clearVanishedRouterCopyPoolsForConnection,
+  matchesConfirmedPools,
+  poolDisconnectConfirmError,
+  poolsContainingProfiles,
+} from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
@@ -752,6 +758,9 @@ export async function removeProviderAfterGates(
   try {
     // Strip both stored profiles and any keyless `<provider>:config` pool id (D-1207 done-gate gap B).
     removeProfilesFromAccountPools([...removedProfiles, `${id}:config`, `${normalizedId}:config`]);
+    for (const profileId of removedProfiles) {
+      clearVanishedRouterCopyPoolsForConnection(profileId);
+    }
   } catch {
     // best-effort pool cleanup; routing.db may be unavailable in unit tests
   }
@@ -1059,36 +1068,54 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove } = params as {
+    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove, confirmPoolIds } = params as {
       id: string;
       acknowledgeReferences?: string;
       confirmPlayerOnePlanRemove?: boolean;
+      confirmPoolIds?: string[];
     };
     const existing = getProvider(id);
     if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
       return;
     }
-    // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
-    // Either plan provider (the trial, or Player One Provider for paid plans): the confirm lists its own plan accounts.
-    const isPlanProvider = isPlayerOnePlanProvider(normalizeProviderId(id));
-    const planProfiles = isPlanProvider
-      ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles).filter(
-          (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizeProviderId(id),
-        )
-      : [];
-    const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
+    const normalizedId = normalizeProviderId(id);
+    const isPlanProvider = isPlayerOnePlanProvider(normalizedId);
+    const readDeleteState = () => {
+      const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+      const planProfiles = isPlanProvider
+        ? heldPlayerOnePlanProfileIds(authStore.profiles).filter(
+            (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizedId,
+          )
+        : [];
+      const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
+      const ownProfiles = listProfilesForProvider(authStore, id);
+      const derivedProfiles = ownProfiles.flatMap((profileId) => virtualAccountProfilesOf(authStore, profileId));
+      const livePools = poolsContainingProfiles([
+        ...ownProfiles,
+        ...derivedProfiles,
+        `${id}:config`,
+        `${normalizedId}:config`,
+      ]);
+      const poolsPending = livePools.length > 0 && !matchesConfirmedPools(livePools, confirmPoolIds);
+      return { planProfiles, planPending, livePools, poolsPending };
+    };
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
-      // is removed and the answer lists it (`disconnect-references.ts`). A pending plan confirm rides on the same
-      // answer, so one confirm covers both.
+      // is removed and the answer lists it (`disconnect-references.ts`). Pending plan and pool confirms ride on the
+      // same answer, so one confirm covers all of them.
       const gate = await disconnectGate(id, acknowledgeReferences);
+      // Re-read auth profiles and live pools AFTER `await disconnectGate` so a concurrent pool edit during the
+      // references scan cannot slip past the guard (T-1208 review P3-1).
+      const { planProfiles, planPending, livePools, poolsPending } = readDeleteState();
       if (!gate.go) {
         respond(
           false,
-          planPending
-            ? { ...gate.payload, playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } }
-            : gate.payload,
+          {
+            ...gate.payload,
+            ...(planPending ? { playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } } : {}),
+            ...(poolsPending ? { pools: livePools } : {}),
+          },
           undefined,
         );
         return;
@@ -1097,8 +1124,12 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, {
           code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
           message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
-          details: { planProfiles },
+          details: { planProfiles, ...(poolsPending ? { pools: livePools } : {}) },
         });
+        return;
+      }
+      if (poolsPending) {
+        respond(false, undefined, poolDisconnectConfirmError(livePools));
         return;
       }
       respond(true, await removeProviderAfterGates(id, { isPlanProvider, planProfiles }), undefined);

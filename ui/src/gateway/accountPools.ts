@@ -182,8 +182,25 @@ export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPo
   return pool;
 }
 
+/** A pool reference returned by server refusals (`pool_remove_last_pool`, `pool_disconnect_confirm`). */
+export type AccountPoolRef = { id: string; name: string };
+
 /** An account a pool change would leave in no pool (`pool_remove_last_pool`, D-1207). */
 export type PoolOrphan = { id: string; routerCopy?: true };
+
+function parsePoolRefList(raw: unknown): AccountPoolRef[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AccountPoolRef[] = [];
+  for (const item of raw) {
+    const rec = (item ?? {}) as { id?: unknown; name?: unknown };
+    if (typeof rec.id === "string" && rec.id.trim()) {
+      const id = rec.id.trim();
+      const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : id;
+      out.push({ id, name });
+    }
+  }
+  return out;
+}
 
 /**
  * The runtime refused a pool change because it would leave these accounts in no pool. Removing an account from its
@@ -191,16 +208,38 @@ export type PoolOrphan = { id: string; routerCopy?: true };
  */
 export class PoolOrphansError extends Error {
   readonly accounts: PoolOrphan[];
-  constructor(message: string, accounts: PoolOrphan[]) {
+  readonly poolsByAccount?: Readonly<Record<string, AccountPoolRef[]>>;
+  constructor(
+    message: string,
+    accounts: PoolOrphan[],
+    poolsByAccount?: Readonly<Record<string, AccountPoolRef[]>>,
+  ) {
     super(message);
     this.name = "PoolOrphansError";
     this.accounts = accounts;
+    this.poolsByAccount = poolsByAccount;
   }
+}
+
+/** Read a `pool_disconnect_confirm` refusal from `onboard.auth.remove` or `providers.delete`. */
+export function poolDisconnectConfirmOf(
+  res: { ok?: boolean; error?: unknown } | undefined,
+): { pools: AccountPoolRef[]; message: string } | undefined {
+  const error = res?.error as { code?: string; message?: string; details?: { pools?: unknown } } | undefined;
+  if (res?.ok || error?.code !== "pool_disconnect_confirm") return undefined;
+  const pools = parsePoolRefList(error.details?.pools);
+  if (pools.length === 0) return undefined;
+  return {
+    pools,
+    message: error.message ?? "Confirm disconnecting this account from its pools.",
+  };
 }
 
 /** Throw `PoolOrphansError` for a `pool_remove_last_pool` refusal; otherwise return. */
 function throwIfOrphans(res: { ok?: boolean; error?: unknown } | undefined): void {
-  const error = res?.error as { code?: string; message?: string; details?: { accounts?: unknown } } | undefined;
+  const error = res?.error as
+    | { code?: string; message?: string; details?: { accounts?: unknown; poolsByAccount?: unknown } }
+    | undefined;
   if (res?.ok || error?.code !== "pool_remove_last_pool") return;
   const accounts = (Array.isArray(error.details?.accounts) ? error.details.accounts : [])
     .map((a: unknown) => {
@@ -208,7 +247,14 @@ function throwIfOrphans(res: { ok?: boolean; error?: unknown } | undefined): voi
       return typeof rec.id === "string" ? { id: rec.id, ...(rec.routerCopy === true ? { routerCopy: true as const } : {}) } : null;
     })
     .filter((a): a is PoolOrphan => a !== null);
-  throw new PoolOrphansError(error.message ?? "That would leave accounts in no pool.", accounts);
+  let poolsByAccount: Record<string, AccountPoolRef[]> | undefined;
+  if (isRecord(error.details?.poolsByAccount)) {
+    poolsByAccount = {};
+    for (const [accountId, rawPools] of Object.entries(error.details.poolsByAccount)) {
+      poolsByAccount[accountId] = parsePoolRefList(rawPools);
+    }
+  }
+  throw new PoolOrphansError(error.message ?? "That would leave accounts in no pool.", accounts, poolsByAccount);
 }
 
 export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPoolInput): Promise<AccountPool> {

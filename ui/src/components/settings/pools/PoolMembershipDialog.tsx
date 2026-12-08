@@ -22,8 +22,9 @@ export type PoolRef = { id: string; name: string };
 
 export type PoolMembershipAsk =
   | { kind: "remove"; account: PoolMembershipAccount; pool: PoolRef; otherPools: PoolRef[] }
-  | { kind: "edit"; pool: PoolRef; accounts: PoolMembershipAccount[] }
-  | { kind: "delete"; pool: PoolRef; accounts: PoolMembershipAccount[] };
+  | { kind: "disconnect"; account: PoolMembershipAccount; pools: PoolRef[] }
+  | { kind: "edit"; pool: PoolRef; accounts: PoolMembershipAccount[]; poolsByAccount?: Readonly<Record<string, PoolRef[]>> }
+  | { kind: "delete"; pool: PoolRef; accounts: PoolMembershipAccount[]; poolsByAccount?: Readonly<Record<string, PoolRef[]>> };
 
 export const DISCONNECT_MAY_ASK = "A disconnect may ask about chats that use the account, or about its plan.";
 
@@ -62,7 +63,11 @@ export function PoolMembershipDialog({
   onMoveToDefault: () => void;
 }) {
   const [alsoFrom, setAlsoFrom] = useState<string[]>([]);
-  const askKey = ask ? `${ask.kind}:${ask.pool.id}:${ask.kind === "remove" ? ask.account.id : ""}` : "";
+  const askKey = ask
+    ? ask.kind === "disconnect"
+      ? `disconnect:${ask.account.id}:${ask.pools.map((p) => p.id).join(",")}`
+      : `${ask.kind}:${ask.pool.id}:${ask.kind === "remove" ? ask.account.id : ""}`
+    : "";
   useEffect(() => setAlsoFrom([]), [askKey]);
   if (!ask) return null;
 
@@ -89,6 +94,14 @@ export function PoolMembershipDialog({
     } else {
       primary = { label: `Remove from ${ask.pool.name}`, run: () => onRemove(alsoFrom) };
     }
+  } else if (ask.kind === "disconnect") {
+    title = `Disconnect ${ask.account.name}?`;
+    body =
+      ask.pools.length === 0
+        ? "This disconnects the account."
+        : `This disconnects it from ${ask.pools.map((p) => p.name).join(", ")}.`;
+    blocked = routerLine([ask.account]);
+    primary = blocked ? null : { label: "Disconnect", run: () => onDisconnect(ask.pools.map((p) => p.id)) };
   } else if (ask.kind === "edit") {
     title = `Save ${ask.pool.name}?`;
     body = `${names(ask.accounts)} ${ask.accounts.length === 1 ? "is" : "are"} in no other pool.`;
@@ -136,7 +149,7 @@ export function PoolMembershipDialog({
                   {warning} {DISCONNECT_MAY_ASK}
                 </p>
               ) : null}
-              {ask.kind === "delete" && !blocked ? <p>{DISCONNECT_MAY_ASK}</p> : null}
+              {(ask.kind === "delete" || ask.kind === "disconnect") && !blocked ? <p>{DISCONNECT_MAY_ASK}</p> : null}
               {blocked ? <p className="font-medium text-foreground" data-router-copy-blocked>{blocked}</p> : null}
               {note ? (
                 <p className="text-foreground" data-pool-membership-note>
