@@ -28,7 +28,7 @@ import {
   type ImportPlanResponse,
   type ImportResolutionV7,
 } from "../full-contracts.js";
-import { planImportV7WithOperations, startApply } from "../import-background.js";
+import { planImportV7WithOperations, requirePreviewed, startApply } from "../import-background.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
@@ -287,6 +287,9 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  * plan was built from: apply needs it again, with the digest.
  */
 export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
+  // An unknown import, or one not yet previewed, says so: the choices are read
+  // against its preview, which it does not have yet.
+  requirePreviewed(importId);
   const archiveKeys = archiveKeysOf(importId);
   checkExceptKeys(input.except, new Set(archiveKeys));
   const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };

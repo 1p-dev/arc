@@ -454,7 +454,7 @@ function diffOf(rec: ImportRecord): EntityDiff[] {
   return rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
 }
 
-function requirePreviewed(importId: string): ImportRecord {
+export function requirePreviewed(importId: string): ImportRecord {
   const rec = getImport(importId);
   if (!rec) {
     throw new RestoreRequestError("not_found", "import not found");
