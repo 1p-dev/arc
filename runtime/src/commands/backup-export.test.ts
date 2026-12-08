@@ -41,6 +41,7 @@ import {
   waitForAgentExportDelivery,
 } from "../backup/agent-tools/export-run.js";
 import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
+import type { ManifestSummaryV7 } from "../backup/full-contracts.js";
 import { beginPreparedSet, finishPreparedSet, preparedSetDir, registerFinalizedPart } from "../backup/prepared-set.js";
 import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
@@ -49,6 +50,7 @@ import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-aut
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { VERSION } from "../version.js";
 import * as vaultGenerate from "../vault/generate.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import * as vaultRuntime from "../vault/runtime.js";
@@ -72,7 +74,7 @@ function makeRuntimeCapture(): { runtime: RuntimeEnv; stdout: string[]; stderr: 
   return { runtime, stdout, stderr };
 }
 
-async function seedReadyEncryptedExport(exportId: string): Promise<void> {
+async function seedReadyEncryptedExport(exportId: string, packedOn: string | null = VERSION): Promise<void> {
   createExport({
     id: exportId,
     createdBy: "client:cli",
@@ -85,7 +87,7 @@ async function seedReadyEncryptedExport(exportId: string): Promise<void> {
     mode: "wholeSet",
     encrypted: true,
     ttlMs: 24 * 60 * 60 * 1000,
-    summary: null,
+    summary: packedOn === null ? null : ({ sourceRuntimeVersion: packedOn } as ManifestSummaryV7),
   });
   const dir = preparedSetDir(exportId);
   mkdirSync(dir, { recursive: true });
@@ -352,6 +354,26 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     );
     expect(r2).toMatchObject({ ok: false, code: "vault_unavailable" });
     expect(JSON.stringify(r2)).not.toContain(MOVE_CODE_SENTINEL);
+  });
+
+  it("mints no move code for an export packed on another build, or with none recorded", async () => {
+    await seedReadyEncryptedExport("expoldbuild1234567890", "0.0.0-a2a.b42ba742a");
+    await seedReadyEncryptedExport("expnobuild12345678901", null);
+    const issueForActor = vi.fn();
+    for (const exportId of ["expoldbuild1234567890", "expnobuild12345678901"]) {
+      const refused = await hostIssueMoveCodeToVault(
+        { actor: "client:cli", exportId },
+        {
+          moveSource: () => ({
+            availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
+            issueForActor,
+            revoke: vi.fn(),
+          }),
+        },
+      );
+      expect(refused).toMatchObject({ ok: false, code: "built_on_other_version" });
+    }
+    expect(issueForActor).not.toHaveBeenCalled();
   });
 
   it("enforces 0700 dir, no symlinks, O_EXCL existing-file refusal and 0600 file modes on --out", async () => {

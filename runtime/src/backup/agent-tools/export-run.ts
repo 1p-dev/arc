@@ -200,6 +200,21 @@ function resolveScopeAndFlags(
   };
 }
 
+/**
+ * A set packed on another build (an upgrade since) is in that build's shape;
+ * one with no recorded build cannot be told apart, so it counts as different.
+ */
+function refuseOtherBuild(exportId: string): { ok: false; code: string; message: string } | null {
+  if (preparedSetSummary(exportId)?.sourceRuntimeVersion === VERSION) {
+    return null;
+  }
+  return {
+    ok: false,
+    code: "built_on_other_version",
+    message: `Backup export ${exportId} was prepared on a different Arc build than this one. Start a fresh export with scope instead of reusing it.`,
+  };
+}
+
 /** Re-mints a move code into Vault or writes files for an already-ready export (e.g. after restart or 1 h code expiry). */
 async function deliverExistingReadyExport(
   params: AgentExportInput & { exportId: string },
@@ -216,14 +231,9 @@ async function deliverExistingReadyExport(
       message: `Backup export ${params.exportId} is ${existing.status}, not ready yet.`,
     };
   }
-  // A set packed on another build (an upgrade since) is in that build's shape;
-  // one with no recorded build cannot be told apart, so it counts as different.
-  if (preparedSetSummary(existing.id)?.sourceRuntimeVersion !== VERSION) {
-    return {
-      ok: false,
-      code: "built_on_other_version",
-      message: `Backup export ${params.exportId} was prepared on a different Arc build than this one. Start a fresh export with scope instead of reusing it.`,
-    };
+  const otherBuild = refuseOtherBuild(existing.id);
+  if (otherBuild) {
+    return otherBuild;
   }
   const prevDelivery = existing.agentDelivery;
   const unlockInfo: AgentExportVaultRefInfo | undefined =
@@ -845,6 +855,10 @@ export async function hostIssueMoveCodeToVault(
   const existing = getExport(exportId);
   if (!existing) {
     return { ok: false, code: "not_found", message: `No backup export ${exportId}.` };
+  }
+  const otherBuild = refuseOtherBuild(exportId);
+  if (otherBuild) {
+    return otherBuild;
   }
   const instanceName = await (deps.vault?.resolveInstanceName ?? resolveExportInstanceName)();
   try {
