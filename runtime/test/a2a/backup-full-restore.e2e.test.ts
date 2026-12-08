@@ -143,6 +143,20 @@ async function backUpAndDownload(
     (status) => status.phase === "done" || status.phase === "failed",
   );
   expect(ready.phase, ready.error ?? "").toBe("done");
+  // A CLI loopback client (`alpha.rpc`, mode: "cli") still gets status without
+  // download links or serve tokens (`backup/gateway.ts` localHostOperator gate).
+  const cliStatus = await alpha.rpc<
+    ExportStatusResponse & { parts: Array<ExportStatusResponse["parts"][number] & { serveToken?: string }> }
+  >("backup.export.status", { exportId: started.exportId });
+  expect(cliStatus.phase).toBe("done");
+  expect(cliStatus.manifestUrl, "CLI loopback client gets no manifest link").toBeNull();
+  expect(cliStatus.infoUrl ?? null, "CLI loopback client gets no info link").toBeNull();
+  expect(cliStatus.bundleUrl ?? null, "CLI loopback client gets no bundle link").toBeNull();
+  expect(cliStatus.parts.length).toBeGreaterThan(0);
+  for (const part of cliStatus.parts) {
+    expect(part.downloadUrl, `CLI loopback client gets no link for part ${part.partNumber}`).toBeNull();
+    expect(part.serveToken ?? "", `CLI loopback client gets no serveToken for part ${part.partNumber}`).toBe("");
+  }
   const files: Array<{ name: string; bytes: Buffer }> = [];
   for (const part of ready.parts) {
     expect(part.downloadUrl, `part ${part.partNumber} has a link`).toBeTruthy();
