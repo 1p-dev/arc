@@ -672,8 +672,9 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     const diff = [
       { type: "agent", id: "main", name: "Main", action: "new" },
       { type: "agent", id: "research", name: "Researcher", action: "new" },
-      // An empty display name must never fall back to id or archive path.
+      // An empty or format-only display name must never fall back to id/path or skew totals.
       { type: "agent", id: "secret-path/agent-x", name: "   ", action: "new" },
+      { type: "agent", id: "invisible-agent", name: "\u200B\u202E", action: "new" },
       { type: "memorySystem", id: "ms-1", name: "Product Notes", action: "new" },
       { type: "workspace", id: "ws-1", name: "Default Home", action: "new" },
       { type: "workspace", id: "ws-2", name: "Code Repo", action: "collision" },
@@ -749,6 +750,13 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     }));
     const fallback = (await call({ importId: "imp-mixed" })).imports[0];
     expect(fallback.chatKindCounts).toEqual({ cron: 2, helper: 2, user: 1 });
+
+    // Re-previewing clears preview while stale diffJson remains in SQLite: both fields stay null until previewed again.
+    updateImportStatus("imp-mixed", "previewing");
+    patchRestoreState("imp-mixed", { preview: null });
+    const repreviewing = (await call({ importId: "imp-mixed" })).imports[0];
+    expect(repreviewing.chatKindCounts).toBeNull();
+    expect(repreviewing.brings).toBeNull();
   });
 
   it("caps and pages brings across groups with bringsCursor and rejects an unknown bringsCursor cleanly", async () => {

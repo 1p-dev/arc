@@ -70,6 +70,9 @@ const BRINGS_PAGE = 50;
 /** Maximum characters kept for one display name in `brings`. */
 const MAX_BRINGS_NAME = 200;
 
+/** Statuses in which no current preview is ready (a re-preview leaves stale `diffJson` until it settles). */
+const PRE_PREVIEW_STATUSES: ReadonlySet<string> = new Set(["uploading", "staged", "previewing"]);
+
 class StatusCursorError extends Error {
   constructor(readonly param: "unrestorableCursor" | "bringsCursor") {
     super(`invalid ${param}`);
@@ -241,6 +244,12 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       import("./restore-state.js"),
       import("./paging.js"),
     ]);
+    if (PRE_PREVIEW_STATUSES.has(record.status)) {
+      if (cursor !== undefined) {
+        pageBringsItems([], { cursor, limit: BRINGS_PAGE });
+      }
+      return null;
+    }
     const state = readRestoreState(record);
     const diff = parseDiffEntities(record);
     if (!state.preview && !diff) {
@@ -253,8 +262,8 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       [];
     const totals = { projects: 0, agents: 0, memorySpaces: 0, workspaces: 0 };
     for (const project of state.preview?.projects ?? []) {
-      const name = typeof project.name === "string" ? project.name.trim() : "";
-      if (!name) {
+      const name = scrubBringsName(project.name);
+      if (name === null) {
         continue;
       }
       totals.projects += 1;
@@ -275,8 +284,8 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       if (!group) {
         continue;
       }
-      const name = typeof entity.name === "string" ? entity.name.trim() : "";
-      if (!name) {
+      const name = scrubBringsName(entity.name);
+      if (name === null) {
         continue;
       }
       totals[group] += 1;
@@ -420,8 +429,15 @@ async function importSource(
     readBrings(),
   ]);
   const restoreState = readRestoreState(record);
-  const diff = parseDiffEntities(record);
-  const chatKindCounts = status.preview?.chatKindCounts ?? (diff ? chatKindCountsFromDiff(diff) : null);
+  let chatKindCounts: Record<ImportChatKind, number> | null = null;
+  if (!PRE_PREVIEW_STATUSES.has(record.status)) {
+    if (status.preview?.chatKindCounts) {
+      chatKindCounts = status.preview.chatKindCounts;
+    } else {
+      const diff = parseDiffEntities(record);
+      chatKindCounts = diff ? chatKindCountsFromDiff(diff) : null;
+    }
+  }
   const bytes =
     restoreState.bytesReceived ??
     sumPartBytes(pull?.parts) ??
