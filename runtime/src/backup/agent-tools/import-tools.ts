@@ -21,9 +21,16 @@ import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { errorResult, jsonResult } from "../../agents/tools/common.js";
 import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { VaultToolContext } from "../../vault/access.js";
-import type { ImportChatKind } from "../full-contracts.js";
+import type { FreshCheckSources } from "../fresh-check.js";
+import type { FreshCheckFinding, ImportChatKind } from "../full-contracts.js";
+import type { StartApplyOptions } from "../import-background.js";
 import { restoreImportLink } from "../status-tool.js";
-import { checkImportConfirmation, formatLeftOutChatKinds, importConfirmCard } from "./import-confirm-card.js";
+import {
+  IMPORT_CONFIRM_ACTION,
+  checkImportConfirmation,
+  formatLeftOutChatKinds,
+  importConfirmCard,
+} from "./import-confirm-card.js";
 import type { AgentResolutionInput } from "./import-plan-run.js";
 import { parseAgentUnlock, type AgentUnlockInput } from "./import-unlock-input.js";
 import type { AgentUnlockOutcome } from "./import-unlock-run.js";
@@ -39,6 +46,10 @@ export type ImportToolContext = {
   platformVersion: string;
   /** The calling agent as the Vault knows it, for an unlock code given as a Vault item. Built from the tool context, never from params. */
   vault?: VaultToolContext;
+  /** Test seam for live freshness reads in unit tests; omitted in production. */
+  freshSources?: Partial<FreshCheckSources>;
+  /** Test seam for apply side effects in unit tests; omitted in production. */
+  applyOptions?: StartApplyOptions;
 };
 
 function actorOf(ctx: ImportToolContext): string {
@@ -113,6 +124,8 @@ export function remedyFor(cause: unknown): string {
     case "passphrase_required":
     case "wrong_passphrase":
       return "The backup is encrypted and not unlocked: ask the user for its unlock code, ideally saved as a Vault item, then call import_unlock.";
+    case "not_fresh":
+      return "This Arc is no longer fresh, so a full restore cannot run: read what was found with backup_status, or call import_plan again to merge instead.";
     case "missing_parts":
     case "foreign_part":
       return "The staged parts are not one whole backup: stage every part of the same backup again with import_archive.";
@@ -406,7 +419,18 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
   };
 }
 
-export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey"> = {}): AnyAgentTool {
+function describeFreshFindings(findings: readonly FreshCheckFinding[]): string {
+  return findings
+    .slice(0, 5)
+    .map((item) => {
+      const area = item.area.kind === "entity" ? item.area.entityType : item.area.store;
+      const examples = item.examples.length > 0 ? `: ${item.examples.join(", ")}` : "";
+      return `${area} (${item.count}${examples})`;
+    })
+    .join("; ");
+}
+
+export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey" | "freshSources"> = {}): AnyAgentTool {
   return {
     name: "import_plan",
     label: "Plan an import",
@@ -426,6 +450,7 @@ export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey"> 
       try {
         const planned = await runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params), {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+          ...(ctx.freshSources ? { freshSources: ctx.freshSources } : {}),
         });
         const leftOut = formatLeftOutChatKinds(planned.plan.excludedChatKinds);
         return jsonResult({
@@ -478,6 +503,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
       try {
         planned = await runtime.planWithLiveDependencies(importId, resolutionInput(params), {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+          ...(ctx.freshSources ? { freshSources: ctx.freshSources } : {}),
         });
       } catch (cause) {
         return errorResult({
@@ -511,6 +537,11 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
         untouched: plan.counts.keep + plan.counts.skip,
         leftOutChatKinds: plan.excludedChatKinds,
         fullRestore: planned.fullRestore,
+        source: planned.source.label,
+        sourceKind: planned.source.kind,
+        replacesBuiltIns: planned.replacesBuiltIns,
+        hasUnlockVaultItem: planned.hasUnlockVaultItem,
+        skippedCollidingChats: planned.skippedCollidingChats,
         switchedOff: {
           flowSchedules: planned.flowScheduleCount,
           activeJobs: planned.activeJobCount,
@@ -522,6 +553,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
       if (!confirmation) {
         return jsonResult({
           status: "needs_confirmation",
+          fullRestore: planned.fullRestore,
           card,
           next: "Show the card with ui_show exactly as given, then end your turn.",
         });
@@ -531,11 +563,76 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
       }
       const uiCards = runtime.getUiCardsRuntime();
       const storedCard = uiCards?.store.get(confirmation) ?? null;
+      const sameSession = (a: string, b: string) => runtime.canonicalSessionKey(a) === runtime.canonicalSessionKey(b);
+      if (!storedCard) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "policy",
+          message: "Not confirmed: unknown_card.",
+          remedy:
+            "Call import_apply without confirmation for a fresh card, show it as given, and wait for the operator.",
+        });
+      }
+      if (!sameSession(storedCard.sessionKey, ctx.sessionKey)) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "policy",
+          message: "Not confirmed: other_chat.",
+          remedy:
+            "Call import_apply without confirmation for a fresh card, show it as given, and wait for the operator.",
+        });
+      }
+      if (storedCard.state !== "answered") {
+        return errorResult({
+          tool: "import_apply",
+          kind: "policy",
+          message: "Not confirmed: not_answered.",
+          remedy: "Wait for the operator to confirm the card.",
+        });
+      }
+      const transcriptPath =
+        uiCards?.store.lockInfo(confirmation)?.transcriptPath ?? runtime.locateSessionTranscript(ctx.sessionKey);
+      const approvingTurn = runtime.resolveCardApprovingTurn({
+        card: storedCard,
+        transcriptPath,
+        callingRun: runtime.readRunTurnOrigin(ctx.runId),
+        readEntries: runtime.readTranscriptEntries,
+      });
+      const cardWasFullRestore = storedCard.data.fullRestore === true;
+      if ((cardWasFullRestore || planned.fullRestore) && !runtime.importApprovingOrigin(approvingTurn)) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "policy",
+          message: "Not confirmed: a full restore requires the operator's own confirmation.",
+          remedy: "Ask the operator to confirm the card in their own chat, then call import_apply again.",
+        });
+      }
+      // If the answered card was raised for a full restore on this import, and
+      // the Arc is no longer fresh now, refuse with the true `not_fresh` reason
+      // rather than masking it as a card mismatch or falling through to a merge.
+      if (
+        cardWasFullRestore &&
+        storedCard.data.importId === importId &&
+        storedCard.title === "Full restore this Arc?" &&
+        storedCard.finalActions.length === 1 &&
+        storedCard.finalActions[0] === IMPORT_CONFIRM_ACTION &&
+        !planned.fullRestore &&
+        planned.fresh &&
+        !planned.fresh.fresh
+      ) {
+        return errorResult({
+          tool: "import_apply",
+          kind: "unsupported",
+          message: `The full restore is blocked (not_fresh): this Arc is no longer fresh (${describeFreshFindings(planned.fresh.findings)}).`,
+          remedy: remedyFor({ code: "not_fresh" }),
+          details: { code: "not_fresh", findings: planned.fresh.findings },
+        });
+      }
       const check = checkImportConfirmation({
         card: storedCard,
         sessionKey: ctx.sessionKey,
         expected: card,
-        sameSession: (a, b) => runtime.canonicalSessionKey(a) === runtime.canonicalSessionKey(b),
+        sameSession,
         normalize: (components) => {
           const result = runtime.validateCardStructure({ components });
           return result.ok ? result.card.components : null;
@@ -548,18 +645,17 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           message: `Not confirmed: ${check.reason}.`,
           remedy:
             check.reason === "not_answered"
-              ? "Wait for the operator to press Import."
+              ? "Wait for the operator to confirm the card."
               : "Call import_apply without confirmation for a fresh card, show it as given, and wait for the operator.",
         });
       }
-      const transcriptPath =
-        uiCards?.store.lockInfo(confirmation)?.transcriptPath ?? runtime.locateSessionTranscript(ctx.sessionKey);
-      const approvingTurn = runtime.resolveCardApprovingTurn({
-        card: storedCard,
-        transcriptPath,
-        callingRun: runtime.readRunTurnOrigin(ctx.runId),
-        readEntries: runtime.readTranscriptEntries,
-      });
+      const applyChecks =
+        ctx.freshSources || ctx.applyOptions?.checks
+          ? {
+              ...ctx.applyOptions?.checks,
+              ...(ctx.freshSources ? { freshSources: ctx.freshSources } : {}),
+            }
+          : undefined;
       try {
         await runtime.applyPlanned({
           importId,
@@ -569,20 +665,37 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           actor: actorOf(ctx),
           ...(approvingTurn ? { approvingTurn } : {}),
           ...(planned.ownTraces ? { ownTraces: planned.ownTraces } : {}),
+          ...(ctx.applyOptions || applyChecks
+            ? {
+                applyOptions: {
+                  ...ctx.applyOptions,
+                  ...(applyChecks ? { checks: applyChecks } : {}),
+                },
+              }
+            : {}),
         });
       } catch (cause) {
+        const code =
+          cause && typeof cause === "object" && typeof (cause as { code?: unknown }).code === "string"
+            ? (cause as { code: string }).code
+            : undefined;
         return errorResult({
           tool: "import_apply",
           kind: "unsupported",
           message: cause instanceof Error ? cause.message : String(cause),
           remedy: remedyFor(cause),
+          ...(code ? { details: { code } } : {}),
         });
       }
       return jsonResult({
         status: "applying",
         importId,
+        fullRestore: planned.fullRestore,
+        ...(planned.skippedCollidingChats.length > 0 ? { skippedCollidingChats: planned.skippedCollidingChats } : {}),
         link: restoreImportLink(importId),
-        next: "Follow it with backup_status.",
+        next: planned.fullRestore
+          ? "The full restore is applying and will restart and go live automatically; follow it with backup_status."
+          : "Follow it with backup_status.",
       });
     },
   };
