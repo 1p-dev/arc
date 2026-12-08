@@ -59,7 +59,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     });
     expect(reg.ok).toBe(true);
 
-    // 1. Live WS connect with no device block (even if declaring a chat UI client id).
+    // 1. Live WS connect with no device block as a software service client.
     const ws = await socket();
     const hello = await connectReq(ws, {
       skipDefaultAuth: true,
@@ -68,10 +68,10 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
       role: "operator",
       scopes: ["operator.admin", "operator.read", "operator.write"],
       client: {
-        id: "webchat-ui",
+        id: "cli",
         version: "1.0.0",
         platform: "linux",
-        mode: "webchat",
+        mode: "backend",
       },
     });
     expect(hello.ok, hello.error?.message).toBe(true);
