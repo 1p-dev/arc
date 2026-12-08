@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
+import { inboundAttachmentPaths } from "../../auto-reply/media-note.js";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
@@ -153,6 +154,7 @@ import {
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
+import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
@@ -555,6 +557,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext);
+  let releaseInboundReadGrant: (() => void) | undefined;
   // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
   // the task, since a lane runs its tasks from its own drain and would drop a scope set before enqueueing.
   const enqueueGlobalInTurn: typeof enqueueGlobal = (task, opts) =>
@@ -609,6 +612,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               config: params.config,
             });
             const resolvedWorkspace = workspaceResolution.workspaceDir;
+            const turnAttachmentPaths = [
+              ...inboundAttachmentPaths(params.inboundSystemEntries),
+              ...(params.inboundAttachmentPaths ?? []),
+            ];
+            releaseInboundReadGrant?.();
+            releaseInboundReadGrant = holdRunInboundAttachmentPaths(
+              params.runId,
+              resolvedWorkspace,
+              turnAttachmentPaths,
+            );
             const redactedSessionId = redactRunIdentifier(params.sessionId);
             const redactedSessionKey = redactRunIdentifier(params.sessionKey);
             const redactedWorkspace = redactRunIdentifier(resolvedWorkspace);
@@ -3912,6 +3925,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   ).finally(() => {
     clearRunQueued(params.runId);
     noteIdleTurnEnded(params);
+    releaseInboundReadGrant?.();
     releaseTurnOrigin();
     releaseOperatorText();
   });

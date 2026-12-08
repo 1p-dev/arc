@@ -76,8 +76,15 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
     storePath: "",
     store: {},
     canonicalKey: sessionKey,
-    entry: [SESSION, READER].includes(sessionKey) ? { sessionId: sessionKey, acp: { agent: "claude" } } : undefined,
+    entry: [SESSION, READER].includes(sessionKey)
+      ? { sessionId: sessionKey, acp: { agent: "claude" }, messageOrigin: "operator" }
+      : undefined,
   }),
+}));
+
+vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions/session-origin.js")>()),
+  readSessionOrigin: (sessionKey: string) => ([SESSION, READER].includes(sessionKey) ? "operator" : undefined),
 }));
 
 vi.mock("../gateway/session-utils.lookup.js", async (importOriginal) => ({

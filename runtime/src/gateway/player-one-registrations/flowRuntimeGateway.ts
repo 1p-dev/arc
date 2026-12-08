@@ -225,7 +225,10 @@ const RUNTIME_TOOL_DESCRIPTORS = {
       type: "object",
       properties: {
         status: { type: "string", enum: ["active", "completed", "cancelled", "archived", "all"] },
-        keywords: { type: "string", description: "Words that must all appear in the job's title or description." },
+        keywords: {
+          type: "string",
+          description: "Words that must all appear in the job's title or description.",
+        },
         limit: { type: "integer", minimum: 1, maximum: 200 },
         offset: { type: "integer", minimum: 0 },
       },
@@ -1156,7 +1159,12 @@ function getRuntimeTool(name: string): (typeof RUNTIME_TOOL_DESCRIPTORS)[Runtime
 }
 function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unknown> {
   if (name === "job_list") {
-    return { tool: "job_list", jobs: "JobSummary[]", counts: "Record<status, number>", omitted: "number?" };
+    return {
+      tool: "job_list",
+      jobs: "JobSummary[]",
+      counts: "Record<status, number>",
+      omitted: "number?",
+    };
   }
   if (name === "job_status") {
     return { tool: "job_status", job: "JobSummary", attention: "object", tasks: "TaskBoardRow[]" };
@@ -1200,6 +1208,21 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
 function parseUrgency(value: unknown): Urgency {
   return normalizeNotificationLevel(typeof value === "string" ? value : undefined);
 }
+type FlowGatewayClient = AppMarkedClient & {
+  internal?: {
+    apiKeyCaller?: { scopes?: readonly string[] } | null;
+  };
+};
+
+function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
+  const caller = client?.internal?.apiKeyCaller;
+  if (!caller) {
+    return false;
+  }
+  const scopes = Array.isArray(caller.scopes) ? caller.scopes : [];
+  return !scopes.includes("mcp.owner");
+}
+
 /**
  * A gateway caller's params, without what only the local bridge may say: `__grantValidated` marks a call whose runtime
  * grant the bridge checked against the run (`flowdown/runtime/local-bridge.ts`), and it earns that run's maker stamp
@@ -1207,21 +1230,36 @@ function parseUrgency(value: unknown): Urgency {
  */
 export function gatewayRuntimeParams(
   params: Record<string, unknown> | undefined,
-  client?: AppMarkedClient,
+  client?: FlowGatewayClient | null,
 ): Record<string, unknown> {
-  const { __grantValidated: _bridgeOnly, __startedByApp: _runtimeOnly, ...rest } = params ?? {};
+  const {
+    __grantValidated: _bridgeOnly,
+    __startedByApp: _runtimeOnly,
+    __starterOrigin: _starterOnly,
+    ...rest
+  } = params ?? {};
   // An app whose turns are outside (`appTurnIsOutside`), as the connect handler marked it (`client.internal.app`), never
   // as the caller says. This installation's own apps act as the owner, so their runs start as the operator's do.
-  return appTurnIsOutside(client) ? { ...rest, __startedByApp: true } : rest;
+  if (appTurnIsOutside(client)) {
+    return { ...rest, __startedByApp: true };
+  }
+  // A non-owner API key (without `mcp.owner`) starting a flow run cannot borrow an operator-built flow's owner flag.
+  if (isNonOwnerApiKeyClient(client)) {
+    return { ...rest, __starterOrigin: "api" };
+  }
+  return rest;
 }
 
 /**
- * The origin that caps a run's build maker (`flow_runs.starterOrigin`): `api` for a run an outside app starts, the parent's
- * cap for a child run, none otherwise.
+ * The origin that caps a run's build maker (`flow_runs.starterOrigin`): `api` for a run an outside app or non-owner
+ * API key starts, the parent's cap for a child run, none otherwise.
  */
 export function flowRunStarterOrigin(params: Record<string, unknown>): MessageOrigin | null {
   if (params.__startedByApp === true) {
     return "api";
+  }
+  if (typeof params.__starterOrigin === "string" && params.__starterOrigin !== "operator") {
+    return params.__starterOrigin as MessageOrigin;
   }
   const parent = typeof params.parentRunId === "string" ? params.parentRunId : undefined;
   return (parent ? readFlowRunStarterOrigin(parent) : undefined) ?? null;
