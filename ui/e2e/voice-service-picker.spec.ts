@@ -112,7 +112,14 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
   const key = dialog.getByLabel("API key");
   await expect(key).toBeVisible({ timeout: 30_000 });
   await key.fill(fakeKey);
-  console.log(`DIALOG-BEFORE-CONNECT ${providerCard}: ${(await dialog.innerText()).replace(/\s+/g, " ").slice(0, 600)}`);
+  const terms = dialog.locator('[data-provider-data-terms] input[type="checkbox"]');
+  if ((await terms.isVisible()) && !(await terms.isChecked())) await terms.check();
+  console.log(`DIALOG-BEFORE-CONNECT ${providerCard}: ${(await dialog.innerText()).replace(/\s+/g, " ").slice(0, 1500)}`);
+  console.log(
+    `BUTTONS ${await dialog.getByRole("button").evaluateAll((nodes) =>
+      nodes.map((n) => `${n.textContent?.trim()}${(n as HTMLButtonElement).disabled ? "(disabled)" : ""}`).join(" | "),
+    )}`,
+  );
   await dialog.getByRole("button", { name: /^(connect|save|add|continue|complete setup)/i }).first().click();
   const lastStep = dialog.locator("[data-last-step]");
   await expect(lastStep).toBeVisible({ timeout: 60_000 });
