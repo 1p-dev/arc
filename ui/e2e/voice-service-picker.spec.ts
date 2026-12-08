@@ -206,7 +206,11 @@ test.describe("Service for voice notes and dictation", () => {
 
     // The picker and both lists it sets, light then dark, as the operator sees them.
     for (const scheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
+      // The theme is next-themes' own browser setting (`aa-theme`), which the Theme choice in Settings writes.
+      await page.evaluate((theme) => window.localStorage.setItem("aa-theme", theme), scheme);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.locator("[data-voice-service]")).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator("html")).toHaveClass(scheme === "dark" ? /\bdark\b/ : /^((?!\bdark\b).)*$/);
       await page.waitForTimeout(700);
       for (const [name, locator] of [
         ["picker", page.locator("[data-voice-service]")],
@@ -218,7 +222,6 @@ test.describe("Service for voice notes and dictation", () => {
         await locator.screenshot({ path: path.join(SHOT_DIR, `${String(shot).padStart(2, "0")}-${name}-${scheme}.png`) });
       }
     }
-    await page.emulateMedia({ colorScheme: "light" });
 
     // The choice survives a reload: it is the lists' own order, kept by the runtime.
     await page.reload({ waitUntil: "domcontentloaded" });
