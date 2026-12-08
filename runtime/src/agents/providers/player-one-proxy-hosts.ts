@@ -24,9 +24,18 @@ const APPROVED_PROXY_HOSTS: ReadonlySet<string> = new Set(PLAYER_ONE_APPROVED_PR
 const APPROVED_BASE_PATHS: ReadonlySet<string> = new Set(["", "/v1"]);
 const APPROVED_WIRE_PATHS: ReadonlySet<string> = new Set(["", "/v1", "/v1beta"]);
 const PRINTABLE_ASCII_RE = /^[\x21-\x7e]+$/;
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const HTTPS_AUTHORITY_AND_PATH_RE = /^https:\/\/([^/]+)(\/.*)?$/i;
 const STRICT_HTTPS_AUTHORITY_RE = /^[A-Za-z0-9.-]+(?::443)?$/;
+
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function hasRawDotSegment(rawPath: string): boolean {
   if (!rawPath) {
@@ -36,7 +45,7 @@ function hasRawDotSegment(rawPath: string): boolean {
 }
 
 function parseApprovedPlayerOneUrl(rawUrl: string | undefined): { origin: string; pathname: string } | undefined {
-  if (typeof rawUrl !== "string" || CONTROL_CHAR_RE.test(rawUrl)) {
+  if (typeof rawUrl !== "string" || hasAsciiControlChar(rawUrl)) {
     return undefined;
   }
   const trimmed = rawUrl.trim();
@@ -131,7 +140,7 @@ export function resolvePlayerOneApprovedSubscriptionUrl(
   configuredBaseUrl: string | undefined,
   subscriptionPath: string,
 ): string | undefined {
-  if (configuredBaseUrl !== undefined && CONTROL_CHAR_RE.test(configuredBaseUrl)) {
+  if (configuredBaseUrl !== undefined && hasAsciiControlChar(configuredBaseUrl)) {
     return undefined;
   }
   const raw = configuredBaseUrl === undefined ? PLAYER_ONE_PROVIDER_BASE_URL : configuredBaseUrl.trim();
