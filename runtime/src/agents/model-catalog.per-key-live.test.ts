@@ -11,18 +11,11 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { saveAuthProfileStore } from "./auth-profiles/store.js";
 import { billingPhraseServingKind } from "./model-billing.js";
-import {
-  __setModelCatalogImportForTest,
-  loadModelCatalog,
-  resetModelCatalogCacheForTest,
-} from "./model-catalog.js";
+import { __setModelCatalogImportForTest, loadModelCatalog, resetModelCatalogCacheForTest } from "./model-catalog.js";
 import type { PiSdkModule } from "./model-catalog.test-harness.js";
 import { buildAllowedModelSet } from "./model-selection.js";
 import { shouldSuppressBuiltInModel } from "./model-suppression.js";
-import {
-  clearDiscoveredModelMetadata,
-  setDiscoveredModelMetadata,
-} from "./providers/discovered-model-metadata.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/discovered-model-metadata.js";
 import {
   hasProviderAccountModelLists,
   providerAccountListsModel,

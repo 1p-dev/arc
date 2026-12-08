@@ -256,10 +256,7 @@ function bundledDeclaresPerKeyRouterDiscovery(providerId: string): boolean {
  * fallback catalogue rows: checks static bundled manifest metadata (no plugin registry or config load) and persisted
  * per-account lists. False before the first fetch.
  */
-export function bundledProviderHasActivePerKeyModelList(
-  providerId: string,
-  profileIds?: ReadonlySet<string>,
-): boolean {
+export function bundledProviderHasActivePerKeyModelList(providerId: string, profileIds?: ReadonlySet<string>): boolean {
   const key = normalizeProviderKey(providerId);
   if (!key) {
     return false;
