@@ -6,8 +6,24 @@
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import { safeExternalUrl } from "@/lib/provider-links";
 
-/** The provider the card belongs to: its plans' accounts are `player-one-provider:plan-<id>`. */
+/** The full Player One Provider (Add an account card, paid plans and client keys). */
 export const PLAYER_ONE_PROVIDER_ID = "player-one-provider";
+
+/** The hidden free-trial Player One extension (`player-one-trial:plan-<id>`), managed by Player One (T-1207). */
+export const PLAYER_ONE_TRIAL_PROVIDER_ID = "player-one-trial";
+
+/** The display title for Player One Trial across windows and dialogs (T-1207). */
+export const PLAYER_ONE_TRIAL_DISPLAY_NAME = "Player One AI";
+
+export function isPlayerOneTrialProvider(providerId: string | undefined): boolean {
+  return typeof providerId === "string" && providerId.trim().toLowerCase() === PLAYER_ONE_TRIAL_PROVIDER_ID;
+}
+
+export function isPlayerOnePlanProvider(providerId: string | undefined): boolean {
+  if (typeof providerId !== "string") return false;
+  const normalized = providerId.trim().toLowerCase();
+  return normalized === PLAYER_ONE_PROVIDER_ID || normalized === PLAYER_ONE_TRIAL_PROVIDER_ID;
+}
 
 export type PlanPill = "in-use" | "available" | "used-up";
 

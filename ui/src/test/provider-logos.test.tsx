@@ -324,7 +324,7 @@ describe("CLIProxyAPI and Player One Provider logos", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/provider-logos/cliproxy.png");
   });
 
-  it.each(["player-one-provider", "1p-provider", "1p-provider-openai"] as const)(
+  it.each(["player-one-provider", "player-one-trial", "1p-provider", "1p-provider-openai"] as const)(
     "maps %s to the approved Player One mark in PROVIDER_LOGOS, ProviderLogo, and model pickers",
     (provider) => {
       expect(PROVIDER_LOGOS[provider]?.src).toBe("/icon-192.png");

@@ -508,9 +508,14 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       bundledIds: ["player-one-provider"],
       bundledOnly: true,
     });
+    // Since T-1207 step 4 player-one-provider maps its own live list: still its own hook, never cliproxy's.
     expect(
       resolveRouterPluginScopeForCapability({ provider: "player-one-provider", capability: "enrichDiscoveredModels" }),
-    ).toBeUndefined();
+    ).toEqual({
+      pluginIds: ["player-one-provider"],
+      bundledIds: ["player-one-provider"],
+      bundledOnly: true,
+    });
 
     // Condition 2: mai's hand-made 1p-provider row (type: openai_compat) and generic custom rows stay untouched.
     upsertProvider(

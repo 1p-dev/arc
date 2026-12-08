@@ -60,13 +60,25 @@ describe("the Player One AI used-up card", () => {
     expect(failure.presentation.links).toEqual([{ label: "Buy a plan", href: PLAYER_ONE_PLAN_BUY_FALLBACK_PATH }]);
   });
 
+  // Mai, 7 Dec 16:35 (via the Arc lead): a paid plan's card names the plan, not the hidden "Player One AI" (a paid plan
+  // shows real model names, T-1207 two extensions); the free trial keeps its words.
+  it("words the card by tier: the paid plan's allowance, or the free trial's Player One AI", () => {
+    expect(new PlayerOnePlanUsedUpError({ now: NOW, tier: "paid" }).message).toBe(
+      "Your Player One plan allowance is used up.",
+    );
+    expect(new PlayerOnePlanUsedUpError({ now: NOW, tier: "free-trial" }).message).toBe(
+      "Your free Player One AI is used up.",
+    );
+    expect(new PlayerOnePlanUsedUpError({ now: NOW }).message).toBe("Your free Player One AI is used up.");
+  });
+
   it("uses paid-plan wording and Upgrade your plan when a paid plan has a buyUrl", () => {
     const paidError = new PlayerOnePlanUsedUpError({
       now: NOW,
       buyUrl: "https://1p.dev/plans/upgrade",
       tier: "paid",
     });
-    expect(paidError.message).toBe("Your Player One AI allowance is used up.");
+    expect(paidError.message).toBe("Your Player One plan allowance is used up.");
     expect(paidError.tier).toBe("paid");
     const failure = createModelFallbackFailureError({
       message: "all models failed",
@@ -76,13 +88,13 @@ describe("the Player One AI used-up card", () => {
     const card = serializeTerminalModelFailure(failure);
     expect(card).toMatchObject({
       reason: "rate_limit",
-      title: "Your Player One AI allowance is used up",
+      title: "Your Player One plan allowance is used up",
       message: "Connect your own AI to carry on now, or upgrade your plan.",
       action: { label: "Connect your own AI", path: "/admin/accounts" },
       links: [{ label: "Upgrade your plan", href: "https://1p.dev/plans/upgrade" }],
     });
     const userText = formatTerminalModelFailureForUser(failure);
-    expect(userText).toContain("Your Player One AI allowance is used up");
+    expect(userText).toContain("Your Player One plan allowance is used up");
     expect(userText.toLowerCase()).not.toContain("free");
   });
 
@@ -96,7 +108,7 @@ describe("the Player One AI used-up card", () => {
     const card = serializeTerminalModelFailure(failure);
     expect(card).toMatchObject({
       reason: "rate_limit",
-      title: "Your Player One AI allowance is used up",
+      title: "Your Player One plan allowance is used up",
       message: "Connect your own AI to carry on now, or buy a plan.",
       action: { label: "Connect your own AI", path: "/admin/accounts" },
       links: [{ label: "Buy a plan", href: PLAYER_ONE_PLAN_BUY_FALLBACK_PATH }],

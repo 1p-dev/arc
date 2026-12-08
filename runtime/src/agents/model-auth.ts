@@ -51,6 +51,7 @@ import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
+import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
 import {
@@ -439,7 +440,10 @@ export async function resolveApiKeyForProvider(params: {
     return poolOrder.includes(profileId);
   })();
   const explicitProfileNotServing =
-    profileId && params.modelId ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) : false;
+    profileId && params.modelId
+      ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) ||
+        accountListsModel(profileId, params.modelId) === false
+      : false;
 
   if (profileId && explicitProfileAllowed && explicitProfileInPool && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
@@ -530,7 +534,12 @@ export async function resolveApiKeyForProvider(params: {
         )
       : undefined;
   const servingOrder = nonServing && nonServing.size > 0 ? order.filter((id) => !nonServing.has(id)) : order;
-  if (params.modelId && order.length > 0 && servingOrder.length === 0) {
+  // The order already left out every account whose own list lacks the model (a per-key router): when that left none,
+  // the same refusal names the model, rather than a missing key or another key of the provider.
+  const providerProfiles = params.modelId && order.length === 0 ? listProfilesForProvider(store, provider) : [];
+  const listedOut =
+    providerProfiles.length > 0 && providerProfiles.every((id) => accountListsModel(id, params.modelId) === false);
+  if (params.modelId && (listedOut || (order.length > 0 && servingOrder.length === 0))) {
     throw new FailoverError(`No account on "${provider}" serves model "${params.modelId}".`, {
       reason: "model_unavailable_on_account",
       provider,

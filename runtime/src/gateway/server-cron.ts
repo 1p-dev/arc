@@ -261,6 +261,7 @@ export function buildGatewayCronService(params: {
     cronEnabled,
     cronConfig: params.cfg.cron,
     defaultAgentId,
+    loadConfig,
     isAgentIdAllowed: (agentId) => {
       const runtimeConfig = loadConfig();
       return agentId !== FALLBACK_AGENT_ID && !isEngramAgentId(agentId) && isRegisteredAgentId(runtimeConfig, agentId);

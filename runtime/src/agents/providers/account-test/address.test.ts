@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ADDRESS_CHECK_METHOD, checkProviderAddress } from "./address.js";
+import { ADDRESS_CHECK_METHOD, checkProviderAddress, NO_ADDRESS_METHOD } from "./address.js";
 
 describe("the address check, for a provider with no test of its own", () => {
   it("counts any HTTP answer as the address answering, and sends no key", async () => {
@@ -27,6 +27,6 @@ describe("the address check, for a provider with no test of its own", () => {
 
   it("says there is nothing to check when the provider has no address", async () => {
     const outcome = await checkProviderAddress(undefined, { signal: new AbortController().signal });
-    expect(outcome).toMatchObject({ ok: false, reason: "unavailable", method: ADDRESS_CHECK_METHOD });
+    expect(outcome).toMatchObject({ ok: false, reason: "unavailable", method: NO_ADDRESS_METHOD });
   });
 });

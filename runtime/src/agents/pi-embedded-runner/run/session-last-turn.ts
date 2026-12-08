@@ -36,6 +36,7 @@ const PER_TURN_FIELDS = [
   "inputSystemEntries",
   "inboundSystemContext",
   "inboundSystemEntries",
+  "inboundAttachmentPaths",
   "clientMessageId",
   // This turn's start id, minted by its run and never repeated (`sessions/turn-start-transcript.ts`).
   "turnStartId",

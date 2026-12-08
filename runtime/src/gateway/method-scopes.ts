@@ -611,6 +611,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "pools.delete",
     "pools.assignProject",
     "pools.assignAgent",
+    // D-1207: remove an account from one pool (never its last), and the Add dialog's target pool.
+    "pools.removeAccount",
+    "pools.setAddTarget",
     "teams.member.set",
     "teams.member.remove",
     // The rest of the session index and the typed Trash (plugin-migration

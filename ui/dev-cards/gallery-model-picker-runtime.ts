@@ -69,6 +69,101 @@ export const FELL_BACK_MODELS = [
 ];
 
 /**
+ * `?p1provider=1`: stubbed picker data shaped like a plan's `/v1/models` (Anthropic, OpenAI, Google;
+ * no Grok), beside a direct Anthropic plan, an unpinned key-only CLIProxyAPI connection, and a synced Google
+ * Antigravity virtual account (T-1207 step 5). Used for before/after gallery shots on a runner, never on mai.
+ */
+export const P1_PROVIDER_MODELS = [
+  row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", {
+    tagline: "Direct Anthropic plan flagship",
+    recommended: true,
+    releasedAt: "2026-11-15",
+    billing: "in_your_plan",
+  }),
+  row("anthropic", "claude-sonnet-5-5", "Claude Sonnet 5.5", {
+    tagline: "Direct Anthropic plan everyday work",
+    releasedAt: "2026-10-10",
+    billing: "in_your_plan",
+  }),
+  row("player-one-provider", "claude-opus-5-5", "Claude Opus 5.5", {
+    canonicalRef: "anthropic/claude-opus-5-5",
+    tagline: "Claude Opus 5.5 through Player One Provider",
+    releasedAt: "2026-11-15",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "claude-sonnet-5-5", "Claude Sonnet 5.5", {
+    canonicalRef: "anthropic/claude-sonnet-5-5",
+    tagline: "Claude Sonnet 5.5 through Player One Provider",
+    releasedAt: "2026-10-10",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "claude-haiku-5-5", "Claude Haiku 5.5", {
+    canonicalRef: "anthropic/claude-haiku-5-5",
+    tagline: "Claude Haiku 5.5 through Player One Provider",
+    releasedAt: "2026-09-20",
+    effort: EFFORT_SWITCH,
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gpt-6.2-sol", "GPT-6.2 Sol", {
+    canonicalRef: "openai/gpt-6.2-sol",
+    tagline: "GPT-6.2 Sol through Player One Provider",
+    releasedAt: "2026-11-10",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gpt-6.2-astra", "GPT-6.2 Astra", {
+    canonicalRef: "openai/gpt-6.2-astra",
+    tagline: "GPT-6.2 Astra through Player One Provider",
+    effort: EFFORT_ASTRA,
+    releasedAt: "2026-11-17",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gemini-4-neon", "Gemini 4 Neon", {
+    canonicalRef: "google/gemini-4-neon",
+    tagline: "Gemini 4 Neon through Player One Provider",
+    releasedAt: "2026-11-05",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gemini-4-hydrogen", "Gemini 4 Hydrogen", {
+    canonicalRef: "google/gemini-4-hydrogen",
+    tagline: "Gemini 4 Hydrogen through Player One Provider",
+    releasedAt: "2026-10-25",
+    billing: "pay_per_use",
+  }),
+  row("cliproxy", "claude-opus-5-5", "Claude Opus 5.5", {
+    canonicalRef: "anthropic/claude-opus-5-5",
+    tagline: "Claude Opus 5.5 through CLIProxyAPI",
+    releasedAt: "2026-11-15",
+    billing: "pay_per_use",
+  }),
+  row("google-antigravity", "claude-opus-5-5", "Claude Opus 5.5", {
+    canonicalRef: "anthropic/claude-opus-5-5",
+    tagline: "Served via Google Antigravity virtual account",
+    releasedAt: "2026-11-15",
+    billing: "in_your_plan",
+  }),
+  row("google-antigravity", "gemini-4-neon", "Gemini 4 Neon", {
+    canonicalRef: "google/gemini-4-neon",
+    tagline: "Served via Google Antigravity virtual account",
+    releasedAt: "2026-11-05",
+    billing: "in_your_plan",
+  }),
+];
+
+const P1_PROVIDER_ACCOUNTS = [
+  { id: "anthropic:default", provider: "anthropic", source: "profile", type: "oauth", accountKind: "subscription" },
+  { id: "player-one-provider:default", provider: "player-one-provider", source: "profile", type: "api_key", accountKind: "api" },
+  { id: "cliproxy:default", provider: "cliproxy", source: "profile", type: "api_key", accountKind: "api" },
+  {
+    id: "google-antigravity:via:cliproxy:a4",
+    provider: "google-antigravity",
+    source: "profile",
+    type: "oauth",
+    accountKind: "subscription",
+    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a4", ref: "a4", label: "CLIProxyAPI" },
+  },
+];
+
+/**
  * `?honest=1`: Unified Routing Phase 2 showcase — honest verdict badges
  * (In your plan, Included, Free, Pay per use, Plan can cost extra, Only when
  * picked, Cooling until ...), Google Antigravity separate from Claude/Gemini,
@@ -327,14 +422,26 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const noAuto = query.get("noauto") === "1";
   const honest = query.get("honest") === "1";
   const t1207 = query.get("t1207") ?? "";
+  const p1Provider = query.get("p1provider") === "1";
   const refusePatch = query.get("refuse") === "1";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
-  const [provider, model] = (honest || t1207 === "1" ? "anthropic/claude-opus-5-5" : routed).split("/");
+  const [provider, model] = (honest || t1207 === "1" || p1Provider ? "anthropic/claude-opus-5-5" : routed).split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
     const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
     const activeModels =
-      t1207 === "empty" ? T1207_EMPTY_MODELS : t1207 === "1" ? T1207_MODELS : honest ? HONEST_MODELS : [...MODELS, ...fellBack];
+      t1207 === "empty"
+        ? T1207_EMPTY_MODELS
+        : t1207 === "1"
+          ? T1207_MODELS
+          : p1Provider
+            ? P1_PROVIDER_MODELS
+            : honest
+              ? HONEST_MODELS
+              : [...MODELS, ...fellBack];
+    if (method === "onboard.status" && p1Provider) {
+      return reply(method, { providers: P1_PROVIDER_ACCOUNTS });
+    }
     if (method === "models.list") {
       return reply(
         method,

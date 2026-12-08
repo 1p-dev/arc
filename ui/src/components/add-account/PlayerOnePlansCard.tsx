@@ -22,7 +22,7 @@ const PILL: Record<PlanPill, { label: string; tone: string }> = {
   "used-up": { label: "Used up", tone: CHIP_WARN },
 };
 
-export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; onUseKey: () => void }) {
+export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; onUseKey?: () => void }) {
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
@@ -124,13 +124,17 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
                 Check again
               </Button>
             </div>
-          ) : (
+          ) : onUseKey ? (
             <div className="space-y-4">
               <p className="text-sm text-foreground">Player One Provider comes with Player One Cloud. Have a Player One key?</p>
               <Button type="button" variant="outline" size="sm" onClick={onUseKey}>
                 Connect with a key
               </Button>
             </div>
+          ) : (
+            <p className="text-sm text-foreground">
+              Player One AI comes with Player One Cloud. There is nothing to set up here.
+            </p>
           )}
         </div>
       </section>

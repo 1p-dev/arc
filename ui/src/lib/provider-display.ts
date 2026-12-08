@@ -46,6 +46,7 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   // Router providers.
   cliproxy: "CLIProxyAPI",
   "player-one-provider": "Player One Provider",
+  "player-one-trial": "Player One AI",
 };
 
 export function providerDisplayName(provider: string): string {

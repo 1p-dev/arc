@@ -43,7 +43,7 @@ import {
   resolvePlayerOneConfigPath as getConfigPath,
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { isProviderExtensionInstalled, isRuntimeNativeProvider } from "../../canon/provider-extension-installed.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
@@ -1661,7 +1661,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
       continue;
     }
     const normalizedId = normalizeProviderIdForAuth(id);
-    if (normalizedId === PLAYER_ONE_PLAN_PROVIDER_ID) {
+    if (isPlayerOnePlanProvider(normalizedId)) {
       continue;
     }
     const keylessAllowed = runsWithoutKey(id, entry as Record<string, unknown>, manifestSnapshot);

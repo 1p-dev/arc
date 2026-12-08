@@ -4,6 +4,7 @@ import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
+import { accountListsModel } from "../providers/router-account-lists.js";
 import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import {
   type AccountPool,
@@ -188,8 +189,14 @@ function resolveProfileModelUnusableUntil(
   return candidates.length > 0 ? Math.max(...candidates) : undefined;
 }
 
+/**
+ * Whether an account can serve `modelId`: a router's synced account by what it serves, and an account of a per-key
+ * router by its own last good list (`router-account-lists.ts`); an account with no list lets the model through.
+ */
 function virtualProfileServesModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
-  return virtualAccountServesModel(store.profiles?.[profileId], modelId);
+  return (
+    virtualAccountServesModel(store.profiles?.[profileId], modelId) && accountListsModel(profileId, modelId) !== false
+  );
 }
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
@@ -252,7 +259,9 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
       params.allowedProfiles !== undefined ||
       params.listed !== undefined ||
       poolFenced ||
-      isHardPoolFenceId(params.poolId)
+      isHardPoolFenceId(params.poolId) ||
+      // A pool's list is the whole set, Default's too (D-1207): nothing outside it fills in.
+      poolListApplies(params)
         ? []
         : usableAccountsOutside(params, full),
     ...(params.use ? { use: params.use } : {}),
@@ -273,6 +282,18 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
  * by the same check (the credential, the config's provider and mode), never one the operator switched off, and those
  * not cooling down first. The partition takes the routable ones only when nothing in the order may serve the kind.
  */
+/** Whether the order comes from a pool's list (any pool once one exists), not from the pre-pool legacy order. */
+function poolListApplies(params: AuthProfileOrderParams): boolean {
+  if (params.listed) {
+    return false;
+  }
+  try {
+    return readAccountPool(params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
   const now = params.now ?? Date.now();
   const listed = new Set(full);
@@ -350,14 +371,10 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       const cred = store.profiles?.[id];
       return Boolean(cred && normalizeProviderIdForAuth(cred.provider) === providerAuthKey);
     });
-    if (!pool.isDefault || isNonDefaultPool) {
-      return { order: inPool, hardFence: true };
-    }
-    if (inPool.length > 0) {
-      const rest = listProfilesForProvider(store, provider).filter((id) => !inPool.includes(id));
-      return { order: [...inPool, ...rest], hardFence: false };
-    }
-    return undefined;
+    // Every pool, Default included, offers only its own accounts (D-1207: Default is an ordinary pool; D-1205: no
+    // isDefault bypass). Only the payer fence differs: Default keeps the managed-infrastructure and env fallbacks
+    // (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside its list.
+    return { order: inPool, hardFence: isNonDefaultPool };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
   const poolOrderForProvider = poolInfo?.order;
@@ -421,6 +438,8 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   if (
     !params.listed &&
     !hardPoolFence &&
+    // Never inside a pool: a pool's list is the whole set (D-1207), so this repair must not pull in its other accounts.
+    poolOrderForProvider === undefined &&
     allowedList === undefined &&
     filtered.length === 0 &&
     explicitProfiles.length > 0 &&

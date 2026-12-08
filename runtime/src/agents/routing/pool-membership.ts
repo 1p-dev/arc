@@ -1,0 +1,326 @@
+/**
+ * Which pools an account belongs to (D-1207, Frank, 7 Dec 2026): an account joins only the pool it is added to, and
+ * the Default Pool is an ordinary pool with its own list. Nothing here treats Default as "every account".
+ *
+ * One reconcile does all automatic placement, so every way an account can appear (the Add dialog, chat onboarding,
+ * the CLI, an agent tool, a machine sign-in, a router sync, a config entry) lands in exactly one pool:
+ * - **First run (the one-time seed, behind `accountPoolMembershipSeedV1`):** only eligible accounts found in no pool
+ *   join Default (Frank's (b), 22:37). An account already in a named pool stays out of Default unless its list names
+ *   it. A re-run changes nothing.
+ * - **Every later run:** an eligible account in no pool (a new one: by design no connected account is ever left in no
+ *   pool, since removing it from its last pool disconnects it) goes to the add target (the pool open in the Add
+ *   dialog, consumed by the first account that uses it) or else to Default. A router copy always goes to Default (a
+ *   sync has no pool context). An account already in a pool is left where it is.
+ *
+ * Eligible accounts are the caller's (`listPoolMemberCandidates`): the Accounts page's rows without env keys,
+ * managed infrastructure or router connections.
+ */
+
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+  normalizeAccountPoolOrder,
+} from "./pools-store.js";
+import { openRoutingStoreHandle } from "./store.js";
+
+/**
+ * The seed's choice, Frank's (b) (T-1207, 7 Dec 2026, 22:37): `false`, only accounts found in no pool join Default.
+ * `true` would be (a), every connected account joining Default once; it's kept for tests only.
+ */
+export const SEED_EVERY_ACCOUNT = false;
+
+export const POOL_MEMBERSHIP_SEED_KEY = "accountPoolMembershipSeedV1";
+export const ACCOUNT_ADD_TARGET_KEY = "accountAddTarget";
+/** How long a pool chosen in the Add dialog waits for its sign-in before an account goes to Default instead. */
+export const ACCOUNT_ADD_TARGET_TTL_MS = 15 * 60_000;
+
+export type PoolMemberCandidate = {
+  id: string;
+  /** The account's provider (normalized for auth), matched against the add target's. */
+  provider?: string;
+  /** A router's copy of an upstream account: never placed by the add target. */
+  routerCopy?: boolean;
+  /** The platform's own (a Player One plan account): never placed by the add target. */
+  platformOwned?: boolean;
+};
+
+export type PoolMembershipMarker = {
+  version: 1;
+  seededAt: number;
+  seedMode: "every-account" | "no-pool-only";
+  seedAdded: number;
+};
+
+/** `providerId`: the provider whose connect set it; only an account of that provider takes it (review P2-3). */
+export type AccountAddTarget = { poolId: string; expiresAt: number; providerId?: string };
+
+export type PoolMembershipReconcileResult = {
+  seeded: boolean;
+  placed: Array<{ id: string; poolId: string }>;
+};
+
+type PoolRow = { id: string; account_order_json: string };
+
+const sameProvider = (a: string, b: string) => normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
+
+function parseOrder(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? normalizeAccountPoolOrder(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readSetting(key: string): unknown {
+  const handle = openRoutingStoreHandle();
+  const row = handle?.stmt(`SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
+    | { value_json: string }
+    | undefined;
+  if (!row?.value_json) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(row.value_json) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseMarker(value: unknown): PoolMembershipMarker | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec.version !== 1) {
+    return undefined;
+  }
+  return {
+    version: 1,
+    seededAt: typeof rec.seededAt === "number" ? rec.seededAt : 0,
+    seedMode: rec.seedMode === "no-pool-only" ? "no-pool-only" : "every-account",
+    seedAdded: typeof rec.seedAdded === "number" ? rec.seedAdded : 0,
+  };
+}
+
+function parseAddTarget(value: unknown): AccountAddTarget | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  const poolId = typeof rec.poolId === "string" ? rec.poolId.trim().toLowerCase() : "";
+  const expiresAt = typeof rec.expiresAt === "number" && Number.isFinite(rec.expiresAt) ? rec.expiresAt : 0;
+  const providerId = typeof rec.providerId === "string" && rec.providerId.trim() ? rec.providerId.trim() : undefined;
+  return poolId ? { poolId, expiresAt, ...(providerId ? { providerId } : {}) } : undefined;
+}
+
+/** The one-time seed's record, or undefined before it has run. */
+export function readPoolMembershipMarker(): PoolMembershipMarker | undefined {
+  return parseMarker(readSetting(POOL_MEMBERSHIP_SEED_KEY));
+}
+
+/** The pool the next new account goes to, while it is live. */
+export function readAccountAddTarget(now: number = Date.now()): AccountAddTarget | undefined {
+  const target = parseAddTarget(readSetting(ACCOUNT_ADD_TARGET_KEY));
+  return target && target.expiresAt > now ? target : undefined;
+}
+
+/**
+ * Set (or with `null`, clear) the pool the next new account joins: the pool open when a connect starts in the Add
+ * dialog. It is not cleared when the dialog closes, since a sign-in can finish after that; the first account placed
+ * consumes it, and it expires after `ACCOUNT_ADD_TARGET_TTL_MS`.
+ */
+export function writeAccountAddTarget(
+  poolId: string | null,
+  now: number = Date.now(),
+  providerId?: string,
+): AccountAddTarget | undefined {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    throw new Error("routing store unavailable");
+  }
+  if (poolId === null) {
+    handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+    handle.bump();
+    return undefined;
+  }
+  const id = normalizeAccountPoolId(poolId);
+  const exists = handle.db.prepare(`SELECT 1 FROM account_pools WHERE id = ?`).get(id);
+  if (!exists && id !== DEFAULT_ACCOUNT_POOL_ID) {
+    throw new Error("account_pool_not_found");
+  }
+  const provider = providerId?.trim();
+  const target: AccountAddTarget = {
+    poolId: id,
+    expiresAt: now + ACCOUNT_ADD_TARGET_TTL_MS,
+    ...(provider ? { providerId: provider } : {}),
+  };
+  handle.db
+    .prepare(
+      `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    )
+    .run(ACCOUNT_ADD_TARGET_KEY, JSON.stringify(target));
+  handle.bump();
+  return target;
+}
+
+/** Clear the add target when it names `poolId` (the pool was deleted). */
+export function clearAccountAddTargetForPool(poolId: string): void {
+  const handle = openRoutingStoreHandle();
+  const target = parseAddTarget(readSetting(ACCOUNT_ADD_TARGET_KEY));
+  if (handle && target && target.poolId === normalizeAccountPoolId(poolId)) {
+    handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+    handle.bump();
+  }
+}
+
+/**
+ * Place accounts into pools as the header says, in one transaction. Idempotent: a run with the same candidates after
+ * a finished run changes nothing.
+ */
+export function reconcilePoolMembership(params: {
+  candidates: readonly PoolMemberCandidate[];
+  now?: number;
+  /** Tests only: the seed choice; production reads `SEED_EVERY_ACCOUNT`. */
+  seedEveryAccount?: boolean;
+}): PoolMembershipReconcileResult {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return { seeded: false, placed: [] };
+  }
+  const now = params.now ?? Date.now();
+  const seedEveryAccount = params.seedEveryAccount ?? SEED_EVERY_ACCOUNT;
+  const candidates = new Map<string, PoolMemberCandidate>();
+  for (const c of params.candidates) {
+    const id = c.id.trim();
+    if (id && !candidates.has(id)) {
+      candidates.set(id, { ...c, id });
+    }
+  }
+  // Read-only first: after the seed, a run where every account already sits in a pool takes no write lock.
+  if (readPoolMembershipMarker()) {
+    const pooled = new Set<string>();
+    for (const row of handle.stmt(`SELECT account_order_json FROM account_pools`).all() as Array<{
+      account_order_json: string;
+    }>) {
+      for (const id of parseOrder(row.account_order_json)) {
+        pooled.add(id);
+      }
+    }
+    const hasDefault = Boolean(handle.stmt(`SELECT 1 FROM account_pools WHERE id = ?`).get(DEFAULT_ACCOUNT_POOL_ID));
+    if (hasDefault && [...candidates.keys()].every((id) => pooled.has(id))) {
+      return { seeded: false, placed: [] };
+    }
+  }
+  const placed: Array<{ id: string; poolId: string }> = [];
+  let seeded = false;
+  let changed = false;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+    const orders = new Map(rows.map((r) => [r.id, parseOrder(r.account_order_json)]));
+    if (!orders.has(DEFAULT_ACCOUNT_POOL_ID)) {
+      handle.db
+        .prepare(
+          `INSERT INTO account_pools
+             (id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, position, created_at, updated_at)
+           VALUES (?, ?, 1, '[]', NULL, '{"kind":"inherit"}', 0, ?, ?)`,
+        )
+        .run(DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, now, now);
+      orders.set(DEFAULT_ACCOUNT_POOL_ID, []);
+      changed = true;
+    }
+    const touched = new Set<string>();
+    const inAnyPool = (id: string) => [...orders.values()].some((order) => order.includes(id));
+    const append = (poolId: string, id: string) => {
+      const order = orders.get(poolId);
+      if (order && !order.includes(id)) {
+        order.push(id);
+        touched.add(poolId);
+        placed.push({ id, poolId });
+      }
+    };
+
+    const markerRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(POOL_MEMBERSHIP_SEED_KEY) as { value_json: string } | undefined;
+    let marker: PoolMembershipMarker | undefined;
+    try {
+      marker = markerRow ? parseMarker(JSON.parse(markerRow.value_json)) : undefined;
+    } catch {
+      marker = undefined;
+    }
+
+    if (!marker) {
+      // The one-time seed.
+      const defaultOrder = orders.get(DEFAULT_ACCOUNT_POOL_ID) ?? [];
+      for (const id of candidates.keys()) {
+        if (seedEveryAccount ? !defaultOrder.includes(id) : !inAnyPool(id)) {
+          append(DEFAULT_ACCOUNT_POOL_ID, id);
+        }
+      }
+      seeded = true;
+    } else {
+      const targetRow = handle.db
+        .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+        .get(ACCOUNT_ADD_TARGET_KEY) as { value_json: string } | undefined;
+      let target: AccountAddTarget | undefined;
+      try {
+        target = targetRow ? parseAddTarget(JSON.parse(targetRow.value_json)) : undefined;
+      } catch {
+        target = undefined;
+      }
+      let targetLive = Boolean(target && target.expiresAt > now && orders.has(target.poolId));
+      for (const c of candidates.values()) {
+        if (inAnyPool(c.id)) {
+          continue;
+        }
+        const takesTarget =
+          !c.routerCopy &&
+          !c.platformOwned &&
+          (!target?.providerId || !c.provider || sameProvider(target.providerId, c.provider));
+        if (takesTarget && targetLive && target) {
+          append(target.poolId, c.id);
+          // One account per add: the first placement consumes the target.
+          handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+          targetLive = false;
+          changed = true;
+        } else {
+          append(DEFAULT_ACCOUNT_POOL_ID, c.id);
+        }
+      }
+    }
+
+    const update = handle.db.prepare(`UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`);
+    for (const poolId of touched) {
+      update.run(JSON.stringify(orders.get(poolId) ?? []), now, poolId);
+      changed = true;
+    }
+    if (!marker) {
+      const nextMarker: PoolMembershipMarker = {
+        version: 1,
+        seededAt: now,
+        seedMode: seedEveryAccount ? "every-account" : "no-pool-only",
+        seedAdded: placed.length,
+      };
+      handle.db
+        .prepare(
+          `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+        )
+        .run(POOL_MEMBERSHIP_SEED_KEY, JSON.stringify(nextMarker));
+      changed = true;
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (changed) {
+    handle.bump();
+  }
+  return { seeded, placed };
+}
