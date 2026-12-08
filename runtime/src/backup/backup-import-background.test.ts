@@ -1190,7 +1190,10 @@ describe("an agent's import of a full backup", () => {
     const all = planFor(id);
     const without = planFor(id, { except: ["scheduledTask:task-1"] });
     expect(without.plan.planDigest).not.toBe(all.plan.planDigest);
-    expect(without.resolution.selection).toEqual({ mode: "all", except: ["scheduledTask:task-1", INSTANCE_ENTITY_KEY] });
+    expect(without.resolution.selection).toEqual({
+      mode: "all",
+      except: ["scheduledTask:task-1", INSTANCE_ENTITY_KEY],
+    });
     expect(getImport(id)?.status).toBe("previewed");
   });
 
