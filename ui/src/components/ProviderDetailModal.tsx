@@ -71,11 +71,11 @@ export function providerStatusUrl(providerId: string, links?: ProviderPageLinks)
 /**
  * The two-column body and the dialog's width. The columns are decided by the
  * room the dialog has, through a size container, not by the viewport
- * (ui-responsive): under 44rem of it the two columns stack, usage and billing
- * first. What the provider publishes about itself is one row across both, under
- * them, with the sync time last. The dialog takes 54rem when it has both
- * columns to fill and 34rem when it has only facts, so a key with nothing to
- * meter is not a wide empty frame.
+ * (ui-responsive): under 44rem of it the two columns stack, use controls first
+ * and usage/billing/facts under them. What the provider publishes about itself
+ * is one row across both, under them, with the sync time last. The dialog takes
+ * 54rem when it has both columns to fill and 34rem when it has only facts, so a
+ * key with nothing to meter is not a wide empty frame.
  */
 const DIALOG_FRAME =
   "flex max-h-[min(52rem,calc(100dvh-6rem))] max-w-none flex-col gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
@@ -153,10 +153,12 @@ function withManagedConnection(facts: AccountFacts): AccountFacts {
  * name is the title, renamed in place where the page allows it, with the
  * provider, the account's kind and plan and who is signed in beneath it. The
  * body is two columns on a desktop and one on a phone: on the left what the
- * account does (its usage, how it bills and, last, what it can do), on the right what it is (the
- * account, its organisation, its credential and identifiers, then what the
- * provider publishes about itself). Every section is a heading over one
- * surface card (ui-surfaces), and a section with nothing to say is left out.
+ * account does (Use in Arc, Used automatically for, access and training
+ * controls), on the right its usage meters (when present), how it bills, and
+ * what it is (the account, its organisation, its credential and identifiers),
+ * with what the provider publishes about itself across the bottom. Every
+ * section is a heading over one surface card (ui-surfaces), and a section with
+ * nothing to say is left out.
  *
  * Callers: the Accounts page (a row's details, with the rename and the
  * account's Used for answer) and the header's usage chips (read only). With a
@@ -391,7 +393,6 @@ export function ProviderDetailModal({
     const badge = planBadge(account, resolvedPlanTier);
     const hasLeftColumn =
       hasUseInArcSection ||
-      Boolean(usage) ||
       hasInteractiveUsedFor ||
       Boolean(effectiveAgentUse && profileId) ||
       Boolean((accountUses?.unattended || accountUses?.others) && profileId && !notUsedInArc) ||
@@ -399,7 +400,16 @@ export function ProviderDetailModal({
       Boolean(effectiveOwnerBilling && profileId) ||
       (!hasInteractiveUsedFor && hasBilling);
     const twoColumns = hasLeftColumn;
-    const noDetails = nothingToSay && !twoColumns && !hasBilling;
+    const usageNode = notUsedInArc ? (
+      <DetailSection title="Usage" description={null}>
+        <div className={cn(DETAIL_CARD, "px-4 py-3")} data-usage-not-used-in-arc>
+          <p className="text-xs text-muted-foreground">Usage not read: not used in Arc</p>
+        </div>
+      </DetailSection>
+    ) : usage ? (
+      <AccountUsageSection snapshot={usage} refresh={refresh} />
+    ) : null;
+    const noDetails = nothingToSay && !twoColumns && !hasBilling && !usageNode;
     const routerPanelEligible =
       Boolean(showRouterPanelControls) && !isVia && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
     const billingNode = (
@@ -412,8 +422,13 @@ export function ProviderDetailModal({
       />
     );
     const factsColumn =
-      facts.groups.length > 0 || (hasInteractiveUsedFor && hasBilling) || noDetails || routerPanelEligible ? (
+      Boolean(usageNode) ||
+      facts.groups.length > 0 ||
+      (hasInteractiveUsedFor && hasBilling) ||
+      noDetails ||
+      routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">
+          {usageNode}
           {hasInteractiveUsedFor ? billingNode : null}
           {facts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
@@ -563,16 +578,6 @@ export function ProviderDetailModal({
                     training={training}
                     fallbackDataPageUrl={fallbackDataPageUrl}
                   />
-                ) : null}
-
-                {notUsedInArc ? (
-                  <DetailSection title="Usage" description={null}>
-                    <div className={cn(DETAIL_CARD, "px-4 py-3")} data-usage-not-used-in-arc>
-                      <p className="text-xs text-muted-foreground">Usage not read: not used in Arc</p>
-                    </div>
-                  </DetailSection>
-                ) : usage ? (
-                  <AccountUsageSection snapshot={usage} refresh={refresh} />
                 ) : null}
 
                 {!hasInteractiveUsedFor ? billingNode : null}

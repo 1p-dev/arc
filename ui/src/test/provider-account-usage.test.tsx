@@ -223,10 +223,9 @@ describe("provider detail: this account's usage", () => {
     ).toBeInTheDocument();
   });
 
-  // Two columns on a desktop (Frank, 2026-11-14): what the account does on the
-  // left, what it is on the right. The split itself is a container query a
-  // real browser proves (the gallery's shooter); this pins which card goes where.
-  it("puts usage and billing in one column and the account's facts in the other", () => {
+  // Two columns on a desktop: controls on the left, usage meters at the top of
+  // the right column above billing and account facts.
+  it("puts usage at the top of the right column above account facts", () => {
     state.usage = {
       updatedAt: Date.now(),
       providers: [
@@ -257,13 +256,100 @@ describe("provider detail: this account's usage", () => {
 
     const use = document.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
     const facts = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
-    expect(use.querySelector("[data-provider-usage]")).not.toBeNull();
+    expect(use.querySelector("[data-provider-usage]")).toBeNull();
     // A chip per phrase, each naming the uses that bill that way.
     const billing = use.querySelector("[data-provider-billing]") as HTMLElement;
     expect(billing.querySelector('[data-billing="in_your_plan"]')?.parentElement?.textContent).toBe("In your planChat and reading PDFs");
     expect(billing.querySelector('[data-billing="plan_can_cost_extra"]')?.parentElement?.textContent).toBe("Plan, can cost extraMaking images");
+    // Usage leads the right column, ahead of Account facts.
+    expect(facts.querySelector("[data-provider-usage]")).not.toBeNull();
+    expect(Array.from(facts.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Account"]);
     expect(facts.textContent).toContain("owner@example.com");
-    expect(facts.querySelector("[data-provider-usage]")).toBeNull();
+  });
+
+  it("places Usage above Billing and Account in the right column when interactive Used for is present, and leaves accounts without meters unchanged", () => {
+    const usedForProp = {
+      accountName: "SuperGrok",
+      biller: "xAI",
+      nameOf: () => undefined,
+      answer: {
+        profileId: "xai:supergrok",
+        stepOpen: false,
+        rows: [{ kind: "chat" as const, place: "routable" as const, routable: true, phrase: "in_your_plan" as const, canBill: false }],
+      },
+    };
+    const account = {
+      provider: "xai",
+      profileId: "xai:supergrok",
+      profileSource: "oauth" as const,
+      email: "owner@example.com",
+      planLabel: "SuperGrok",
+      fetchedAt: 1,
+    };
+
+    state.usage = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          provider: "xai",
+          displayName: "xAI",
+          profileId: "xai:supergrok",
+          windows: [{ label: "Week", usedPercent: 25 }],
+        },
+      ],
+    };
+
+    const { unmount } = render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="xai"
+        profileId="xai:supergrok"
+        title="xAI"
+        account={account}
+        uses={usedForProp.answer.rows}
+        usedFor={usedForProp}
+      />,
+    );
+
+    const leftWithMeters = document.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
+    const rightWithMeters = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(leftWithMeters.querySelector("[data-provider-usage]")).toBeNull();
+    expect(rightWithMeters.querySelector("[data-provider-usage]")).not.toBeNull();
+    expect(Array.from(rightWithMeters.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Billing", "Account"]);
+    unmount();
+
+    // Without meters, the right column keeps Billing first, unchanged.
+    state.usage = { updatedAt: Date.now(), providers: [] };
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="xai"
+        profileId="xai:supergrok"
+        title="xAI"
+        account={account}
+        uses={usedForProp.answer.rows}
+        usedFor={usedForProp}
+      />,
+    );
+
+    const rightWithoutMeters = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(rightWithoutMeters.querySelector("[data-provider-usage]")).toBeNull();
+    expect(Array.from(rightWithoutMeters.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Billing", "Account"]);
+  });
+
+  it("does not render an empty left column when a caller passes only usage and account facts", () => {
+    state.usage = {
+      updatedAt: Date.now(),
+      providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 62 }] })],
+    };
+
+    renderModal(PROFILE_ID);
+
+    expect(document.querySelector('[data-provider-detail-column="use"]')).toBeNull();
+    const facts = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(Array.from(facts.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Account"]);
   });
 
   // Callers with no account context (and anything rendering this modal for a

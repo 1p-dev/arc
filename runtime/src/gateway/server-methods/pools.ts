@@ -26,8 +26,11 @@ import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-a
 import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
 import { acknowledgeOperatorPoolsWrite, isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
 import {
+  type AccountPoolRef,
   clearAccountAddTargetForPool,
   markPoolsRecoveredAfterLoss,
+  normalizeAddTargetProviderId,
+  poolsContainingProfiles,
   prunePoolRecoveryHeldOut,
   writeAccountAddTarget,
 } from "../../agents/routing/pool-membership.js";
@@ -52,7 +55,9 @@ import {
 } from "../../agents/routing/pools-store.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
+import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { getProject, listProjects, updateProject } from "../../projects/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
@@ -111,12 +116,16 @@ export function orphansOfPoolChange(next: ReadonlyMap<string, readonly string[] 
 }
 
 function refuseOrphans(respond: Parameters<GatewayRequestHandler>[0]["respond"], orphans: PoolOrphan[]): void {
+  const poolsByAccount: Record<string, AccountPoolRef[]> = {};
+  for (const orphan of orphans) {
+    poolsByAccount[orphan.id] = poolsContainingProfiles([orphan.id]);
+  }
   respond(false, undefined, {
     code: POOL_REMOVE_LAST_POOL,
     message:
       `${orphans.map((o) => o.id).join(", ")} would be in no pool. Removing an account from its last pool ` +
       "disconnects it, which the operator confirms on Accounts.",
-    details: { accounts: orphans },
+    details: { accounts: orphans, poolsByAccount },
   });
 }
 
@@ -645,6 +654,26 @@ const removeAccountFromPool: GatewayRequestHandler = ({ params, respond }) => {
   }
 };
 
+/** Resolve an Add-dialog cardId (including extension-declared `connectCards[]`) to its stored provider id. */
+function resolveAddTargetProviderId(rawProviderId: string): string | undefined {
+  const trimmed = rawProviderId.trim().toLowerCase();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    for (const plugin of resolveAvailableProviders({ config: loadConfig() })) {
+      for (const card of plugin.connectCards ?? []) {
+        if (card.cardId.trim().toLowerCase() === trimmed) {
+          return normalizeAddTargetProviderId(card.provider ?? plugin.id);
+        }
+      }
+    }
+  } catch {
+    // Fall back to static normalization when plugin manifests are unavailable (e.g. isolated unit tests).
+  }
+  return normalizeAddTargetProviderId(trimmed);
+}
+
 /** The pool the next new account joins: set when a connect starts in the Add dialog (see `pool-membership.ts`). */
 const setAddTarget: GatewayRequestHandler = ({ params, respond }) => {
   try {
@@ -660,8 +689,9 @@ const setAddTarget: GatewayRequestHandler = ({ params, respond }) => {
     }
     // Place any account already waiting in no pool first, so only the account this connect brings takes the target.
     reconcileAccountPoolMembership();
-    const providerId = typeof params.providerId === "string" ? params.providerId.trim() : "";
-    const target = writeAccountAddTarget(poolId, Date.now(), providerId || undefined);
+    const rawProviderId = typeof params.providerId === "string" ? params.providerId.trim() : "";
+    const providerId = rawProviderId ? resolveAddTargetProviderId(rawProviderId) : undefined;
+    const target = writeAccountAddTarget(poolId, Date.now(), providerId);
     respond(true, { target: target ?? null }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));

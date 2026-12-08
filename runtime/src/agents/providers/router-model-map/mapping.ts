@@ -113,6 +113,21 @@ const OWNED_BY_TO_PROVIDER: ReadonlyMap<string, string> = new Map<string, string
   ["zhipu", "zai"],
 ]);
 
+/**
+ * Resolve a router `/v1/models` `owned_by` value to its canonical maker provider id,
+ * or undefined when unknown/absent. Backed by a Map so prototype keys never match.
+ */
+export function resolveRouterOwnedByMaker(ownedBy: string | undefined): string | undefined {
+  if (typeof ownedBy !== "string") {
+    return undefined;
+  }
+  const normalized = ownedBy.trim().toLowerCase();
+  if (!normalized) {
+    return undefined;
+  }
+  return OWNED_BY_TO_PROVIDER.get(normalized);
+}
+
 const DEFAULT_MATCHERS: Required<RouterModelMapMatchers> = {
   stripThinkingSuffix: true,
   useOwnedByHint: true,
@@ -250,7 +265,7 @@ function matchAgainstCatalogue(params: {
 
   // 2. `owned_by` hint + bare id.
   if (matchers.useOwnedByHint && ownedBy) {
-    const hintedProvider = OWNED_BY_TO_PROVIDER.get(ownedBy.trim().toLowerCase());
+    const hintedProvider = resolveRouterOwnedByMaker(ownedBy);
     if (hintedProvider) {
       for (const candidate of bareCandidates) {
         const hit = catalogLookup.findRow(hintedProvider, candidate, IDENTITY_LOOKUP);
@@ -405,6 +420,7 @@ export function resolveRouterModelMapping(params: {
         ) as Record<string, ModelCapabilityGrade>)
       : undefined;
   const billing = matchedEntry?.billing ?? rawModel.billing;
+  const maker = !canonicalRef ? resolveRouterOwnedByMaker(rawModel.ownedBy) : undefined;
 
   return {
     id: routerId,
@@ -418,6 +434,7 @@ export function resolveRouterModelMapping(params: {
     maxTokens: knownMaxTokens ?? SELF_HOSTED_DEFAULT_MAX_TOKENS, // secret-scan-ok: model output token limit
     ...(capabilities && Object.keys(capabilities).length > 0 ? { capabilities } : {}),
     ...(canonicalRef ? { canonicalRef } : {}),
+    ...(maker ? { maker } : {}),
     mappingStatus,
     contextWindowKnown: knownContext !== undefined,
     maxTokensKnown: knownMaxTokens !== undefined,

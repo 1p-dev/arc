@@ -9,12 +9,20 @@ import {
   SUPPORT_TOOLS,
   WORKER_TOOLS,
 } from "../agents/tools/policy/agent-groups-access.js";
-import { TOOLS_ANY_ACTIVE, TOOLS_MANAGEMENT } from "../agents/tools/policy/agent-tool-groups.js";
+import { TOOLS_ANY_ACTIVE, TOOLS_IMPORT_EXPORT, TOOLS_MANAGEMENT } from "../agents/tools/policy/agent-tool-groups.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
 import { preparedSetDir } from "./prepared-set.js";
-import { addExportPart, createExport, createImport, markExportReady, updateImportStatus } from "./registry.js";
+import {
+  addExportPart,
+  createExport,
+  createImport,
+  getImport,
+  markExportReady,
+  updateImportStatus,
+} from "./registry.js";
 import { patchRestoreState } from "./restore-state.js";
 import {
   BACKUP_STATUS_READ_PATHS,
@@ -184,21 +192,27 @@ function poisonedSnapshot(): BackupStatusSnapshot {
 }
 
 describe("backup_status: who may call it", () => {
-  it("is owner-only and granted to main alone", () => {
+  it("is owner-only and granted to every active agent with import-export, never support or sandbox", () => {
     const tool = createBackupStatusTool({ read: () => ({ backups: [], imports: [], audit: [] }) });
     expect(tool.name).toBe(BACKUP_STATUS_TOOL_NAME);
     expect(tool.ownerOnly).toBe(true);
-    expect(TOOLS_MANAGEMENT).toContain(BACKUP_STATUS_TOOL_NAME);
-    expect(MAIN_EXTRA_TOOLS).toContain(BACKUP_STATUS_TOOL_NAME);
+    expect(TOOLS_IMPORT_EXPORT).toContain(BACKUP_STATUS_TOOL_NAME);
+    expect(TOOLS_MANAGEMENT).not.toContain(BACKUP_STATUS_TOOL_NAME);
     for (const [name, surface] of Object.entries({
       TOOLS_ANY_ACTIVE,
+      MAIN_EXTRA_TOOLS,
       COORDINATOR_TOOLS,
       WORKER_TOOLS,
+    })) {
+      expect(surface as readonly string[], name).toContain(BACKUP_STATUS_TOOL_NAME);
+    }
+    for (const [name, surface] of Object.entries({
       SUPPORT_TOOLS,
       SANDBOX_BUILTINS,
     })) {
       expect(surface as readonly string[], name).not.toContain(BACKUP_STATUS_TOOL_NAME);
     }
+    expect(WORKER_TOOLS).not.toContain("oc_cron");
   });
 
   it("takes no parameter that could start, move, unlock or release anything", () => {
@@ -923,5 +937,145 @@ describe("backup_status: what an import waits for and what it cannot restore", (
         process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
       }
     }
+  });
+
+  it("recomputes cached preview not_fresh blockers live and read-only for agent callers without mutating restoreJson", async () => {
+    const askingKey = "agent:main:webchat:status-fresh";
+    const importId = "imp-status-live-fresh";
+    createImport(importId, "agent:main", { startedBySessionKey: askingKey });
+    updateImportStatus(importId, "previewed", { partCount: 1, partsReceived: 1 });
+    patchRestoreState(importId, {
+      phase: "previewing",
+      unlockVaultItemId: "v-unlock-status",
+      moveCodeVaultItemId: "v-move-status",
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "4.0.0",
+          sourceInstanceLabel: null,
+          counts: { instance: 1 },
+          restoredBytes: 120,
+          hasInstanceEntity: true,
+          includesSecrets: true, // secret-scan-ok: a flag field, not a credential
+          encrypted: true,
+        },
+        fullRestore: true,
+        fresh: {
+          fresh: false,
+          checkedAt: "2026-09-30T12:00:00.000Z",
+          findings: [
+            { area: { kind: "entity", entityType: "chat" }, count: 2, examples: ["Onboarding", "Move chat"] },
+            {
+              area: {
+                kind: "store",
+                censusKey: "home:agents/default/agent/auth-profiles.json",
+                store: "providerAccounts",
+              },
+              count: 1,
+              examples: ["player-one-provider:default"],
+            },
+          ],
+        },
+        blockers: [
+          {
+            code: "not_fresh",
+            detail: {
+              instanceOnly: true,
+              findings: [
+                { area: { kind: "entity", entityType: "chat" }, count: 2, examples: ["Onboarding", "Move chat"] },
+              ],
+            },
+          },
+        ],
+        counts: { new: 1, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        requiresTargetProject: false,
+        projects: [],
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+      },
+    });
+
+    const beforeRaw = getImport(importId)!.restoreJson;
+    const baseSources = {
+      listCandidates: async (type: string) =>
+        type === "chat"
+          ? [
+              { id: "agent:main:aa:onboarding", name: "Onboarding" },
+              { id: askingKey, name: "Move chat" },
+            ]
+          : [],
+      workspaceFacts: () => new Map(),
+      projects: () => [{ id: DEFAULT_PROJECT_ID, name: "Default" }],
+      channels: () => ({}),
+      providerAccountIds: async () => ["player-one-provider:default"],
+      providerVaultItemIds: async () => new Set(["v-provider-status"]),
+      apiKeys: () => [],
+      vaultItems: async () => [
+        {
+          id: "v-provider-status",
+          title: "Provider key",
+          metadata: { title: "Provider key", kind: "secret-text" as const, tags: [], aliases: [] },
+        },
+        {
+          id: "v-move-status",
+          title: "Move code",
+          metadata: { title: "Move code", kind: "secret-text" as const, tags: [], aliases: [] },
+        },
+        {
+          id: "v-unlock-status",
+          title: "Unlock code",
+          metadata: { title: "Unlock code", kind: "secret-text" as const, tags: [], aliases: [] },
+        },
+      ],
+      hostedSites: () => [],
+      dynamicTools: async () => [],
+      installedHooks: () => [],
+      installedPlugins: () => [],
+      a2aPairings: () => [],
+      webhookEndpoints: () => [],
+      phoneLines: () => [],
+      teamChat: () => [],
+      modelRouting: () => ["the default models"],
+      providerConnections: () => ["player-one-provider"],
+      teams: () => [],
+    };
+
+    // 1. Live Arc is fresh under the calling session's own traces -> stale not_fresh blocker is omitted.
+    const freshTool = createBackupStatusTool({ sessionKey: askingKey, freshSources: baseSources });
+    const freshOut = JSON.parse(
+      resultText((await freshTool.execute("call-fresh", { importId })) as never),
+    ) as BackupStatusToolOutput;
+    expect(freshOut.imports[0].blockers).toEqual([]);
+    expect(freshOut.imports[0].mergeStillPossible).toBe(false);
+    expect(freshOut.imports[0].progress).not.toContain("blocked:");
+    // Stored preview in DB is byte-identical (strictly read-only).
+    expect(getImport(importId)!.restoreJson).toBe(beforeRaw);
+
+    // 2. Live Arc has one real extra chat -> reports ONLY the live finding, never the stale cached list, and still never mutates DB.
+    const dirtyTool = createBackupStatusTool({
+      sessionKey: askingKey,
+      freshSources: {
+        ...baseSources,
+        listCandidates: async (type: string) =>
+          type === "chat"
+            ? [
+                { id: "agent:main:aa:onboarding", name: "Onboarding" },
+                { id: askingKey, name: "Move chat" },
+                { id: "agent:general:ops-gateb-proof", name: "Ops probe" },
+              ]
+            : [],
+      },
+    });
+    const dirtyOut = JSON.parse(
+      resultText((await dirtyTool.execute("call-dirty", { importId })) as never),
+    ) as BackupStatusToolOutput;
+    expect(dirtyOut.imports[0].blockers).toHaveLength(1);
+    expect(dirtyOut.imports[0].blockers[0].code).toBe("not_fresh");
+    expect(dirtyOut.imports[0].blockers[0].detail).toMatchObject({
+      instanceOnly: true,
+      findings: [{ area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Ops probe"] }],
+    });
+    expect(getImport(importId)!.restoreJson).toBe(beforeRaw);
   });
 });

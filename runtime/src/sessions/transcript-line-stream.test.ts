@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readTranscriptHeadLinesOffLoop, readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
 
 /**
@@ -47,11 +48,11 @@ describe("readTranscriptLinesOffLoop", () => {
   });
 
   it("carries the decoder across a chunk boundary", async () => {
-    // The chunk is 1 MB, so a multi-byte character has to be placed astride the
+    // The chunk is 64 KB, so a multi-byte character has to be placed astride the
     // boundary deliberately. Decoding each chunk on its own splits the character
     // into two replacement characters and the line stops being the line -- the
     // one thing a fixture of pure ASCII can never catch.
-    const chunk = 1024 * 1024;
+    const chunk = 64 * 1024;
     const emoji = Buffer.from("😀", "utf8"); // four bytes
     const head = Buffer.alloc(chunk - 2, 0x61); // 'a'
     const body = Buffer.concat([head, emoji, Buffer.from("\n", "utf8")]);
@@ -61,6 +62,37 @@ describe("readTranscriptLinesOffLoop", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]?.endsWith("😀")).toBe(true);
     expect(lines[0]).toBe(body.subarray(0, body.length - 1).toString("utf8"));
+  });
+
+  it("reads in <= 64 KB chunks so decoded strings stay out of V8 Large Object Space", async () => {
+    const file = write("chunks.jsonl", `${"a".repeat(200 * 1024)}\n`);
+    const readLengths: number[] = [];
+    const realOpen = fsPromises.open.bind(fsPromises);
+    const spy = vi.spyOn(fsPromises, "open").mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+      const handle = await realOpen(...args);
+      if (path.resolve(String(args[0])) !== path.resolve(file)) {
+        return handle;
+      }
+      const realRead = handle.read.bind(handle) as (
+        buf: Buffer,
+        offset: number,
+        length: number,
+        position: number | null,
+      ) => Promise<{ bytesRead: number }>;
+      handle.read = (async (buf: Buffer, offset: number, length: number, position: number | null) => {
+        readLengths.push(length);
+        return await realRead(buf, offset, length, position);
+      }) as typeof handle.read;
+      return handle;
+    }) as typeof fsPromises.open);
+    try {
+      const lines = await linesOf(file);
+      expect(lines).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readLengths.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...readLengths)).toBeLessThanOrEqual(64 * 1024);
   });
 
   it("reports a file that changed under the read", async () => {
@@ -165,11 +197,11 @@ describe("readTranscriptHeadLinesOffLoop", () => {
   /**
    * A read boundary landing INSIDE a two-byte character must not produce two
    * replacement characters, which is what a naive `toString()` per chunk gives
-   * and what a fixture of pure ASCII never catches. The boundary is the 1 MB
+   * and what a fixture of pure ASCII never catches. The boundary is the 64 KB
    * chunk, so the fixture has to be that big to reach it.
    */
   it("carries the decoder across a chunk boundary inside a character", async () => {
-    const chunkBytes = 1024 * 1024;
+    const chunkBytes = 64 * 1024;
     const head = "a".repeat(chunkBytes - 1);
     const file = write("utf8.jsonl", `${head}\u00e9\nsecond\n`);
     const lines: string[] = [];

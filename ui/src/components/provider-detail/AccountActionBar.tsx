@@ -109,7 +109,12 @@ export interface AccountDetailActions {
   onSetAddress?: () => void;
   stepOffered?: boolean;
   onChooseUsedFor?: () => void;
-  /** Two-step removal (or router-managed hint). */
+  /** Pool-scoped removal from the open pool, plus full disconnect (D-1207 / T-1208). */
+  poolName?: string;
+  onRemoveFromPool?: () => void;
+  onDisconnectClick?: () => void;
+  disconnecting?: boolean;
+  /** Legacy two-step removal (retained for isolated callers without pool/disconnect handlers). */
   removing?: boolean;
   confirmRemove?: boolean;
   onRemoveClick?: () => void;
@@ -164,7 +169,9 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
       Boolean(!actions.isMachine && (actions.onTest || notInArc)) ||
       Boolean((!notInArc || actions.managedInLabel) && actions.onRefresh) ||
       Boolean(!notInArc && !actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
-  const hasRightAction = Boolean(actions.managedInLabel || actions.onRemoveClick);
+  const hasRightAction = Boolean(
+    actions.managedInLabel || actions.onRemoveFromPool || actions.onDisconnectClick || actions.onRemoveClick,
+  );
 
   const suspended = Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
   const appealHref = vendorAppealHref(actions.suspendedByProvider);
@@ -374,7 +381,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
           </div>
 
           {hasRightAction ? (
-            <div className="ml-auto flex shrink-0 items-center">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               {actions.managedInLabel ? (
                 <span
                   className="px-2 text-xs text-muted-foreground"
@@ -383,6 +390,34 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                 >
                   Managed in {actions.managedInLabel}
                 </span>
+              ) : actions.onRemoveFromPool || actions.onDisconnectClick ? (
+                <>
+                  {actions.onRemoveFromPool && actions.poolName ? (
+                    <button
+                      type="button"
+                      onClick={actions.onRemoveFromPool}
+                      disabled={actions.removing || actions.disconnecting}
+                      data-account-remove-from-pool={actions.profileId}
+                      title={`Remove this account from ${actions.poolName}.`}
+                      className={cn(PILL_BASE, PILL_SECONDARY)}
+                    >
+                      Remove from {actions.poolName}
+                    </button>
+                  ) : null}
+                  {actions.onDisconnectClick ? (
+                    <button
+                      type="button"
+                      onClick={actions.onDisconnectClick}
+                      disabled={actions.removing || actions.disconnecting}
+                      data-account-disconnect={actions.profileId}
+                      title="Disconnect this account from every pool. You can reconnect it later."
+                      className={cn(PILL_BASE, PILL_DANGER)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {actions.removing || actions.disconnecting ? "Disconnecting…" : "Disconnect"}
+                    </button>
+                  ) : null}
+                </>
               ) : actions.onRemoveClick ? (
                 <button
                   type="button"

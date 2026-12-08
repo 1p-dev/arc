@@ -38,20 +38,38 @@ export const BACKUP_JOB_SYSTEM_ENTRY_TYPE = "backup-job" satisfies SystemEntryTy
 export type BackupJobKind = "export" | "import";
 export type BackupJobOutcome = "completed" | "failed" | "needs_attention" | "discarded";
 export type BackupJobNoticeDeliver = (params: DeliverSessionInputParams) => Promise<unknown>;
+export type BackupJobNoticeAppend = (params: {
+  sessionKey: string;
+  type: SystemEntryType;
+  severity: "info" | "warn" | "error";
+  text: string;
+  data?: Record<string, unknown>;
+  idempotencyKey: string;
+}) => Promise<{ ok: boolean; error?: string }>;
 
 const log = createSubsystemLogger("backup");
 
 /** Global singleton so both runtime and plugin module graphs share one delivery seam. */
-const seam = resolveGlobalSingleton<{ deliver?: BackupJobNoticeDeliver; deletedSent: Set<string> }>(
-  Symbol.for("player-one.backup.job-notice"),
-  () => ({ deletedSent: new Set() }),
-);
+const seam = resolveGlobalSingleton<{
+  deliver?: BackupJobNoticeDeliver;
+  append?: BackupJobNoticeAppend;
+  deletedSent: Set<string>;
+}>(Symbol.for("player-one.backup.job-notice"), () => ({ deletedSent: new Set() }));
 
 const MAX_DELETED_SENT_CACHE = 200;
 
 /** Install the gateway's `deliverSystemSessionInput` door at boot (or a test double). */
 export function installBackupJobNoticeDeliver(deliver: BackupJobNoticeDeliver | undefined): void {
   seam.deliver = deliver;
+}
+
+/**
+ * Install the gateway's direct durable transcript appender (`appendSystemEntryInSessionLane`)
+ * used when an end notice must land durably in the asking chat even though no AI provider is
+ * connected to run a turn (e.g. post-restart after a secrets-free full restore).
+ */
+export function installBackupJobNoticeAppend(append: BackupJobNoticeAppend | undefined): void {
+  seam.append = append;
 }
 
 /** Tests: clear the in-memory deleted-export dedupe cache. */
@@ -279,9 +297,18 @@ export async function notifyBackupJobEnded(params: {
   progressLine?: string;
   error?: string | null;
   detail?: string | null;
+  /**
+   * When true, write the `backup-job` system entry directly into the chat's
+   * durable transcript (`seam.append`) without queuing a model turn — used
+   * after a restore with no usable AI provider so the outcome is never lost to
+   * dead-letter retries and shows immediately (and once a provider connects).
+   */
+  transcriptOnly?: boolean;
 }): Promise<boolean> {
   const deliver = seam.deliver;
-  if (!deliver) {
+  const append = seam.append;
+  const useTranscriptOnly = params.transcriptOnly === true && Boolean(append);
+  if (!useTranscriptOnly && !deliver) {
     return false;
   }
 
@@ -352,19 +379,37 @@ export async function notifyBackupJobEnded(params: {
   }
 
   try {
-    await deliver(
-      backupJobNoticeDelivery({
-        kind: params.kind,
-        id: params.id,
-        sessionKey,
-        outcome,
-        progressLine,
-        error,
-        detail: params.detail ?? null,
-        appliedCount: applyCounts?.applied ?? null,
-        skippedCount: applyCounts?.skipped ?? null,
-      }),
-    );
+    const delivery = backupJobNoticeDelivery({
+      kind: params.kind,
+      id: params.id,
+      sessionKey,
+      outcome,
+      progressLine,
+      error,
+      detail: params.detail ?? null,
+      appliedCount: applyCounts?.applied ?? null,
+      skippedCount: applyCounts?.skipped ?? null,
+    });
+    if (useTranscriptOnly && append) {
+      const sysInput = delivery.input;
+      if (sysInput.kind !== "system") {
+        throw new Error("backup job notice must be a system entry");
+      }
+      const appended = await append({
+        sessionKey: delivery.sessionKey,
+        type: sysInput.type,
+        severity: sysInput.severity ?? "info",
+        text: sysInput.text,
+        data: sysInput.data,
+        idempotencyKey: delivery.idempotencyKey,
+      });
+      if (!appended.ok) {
+        throw new Error(appended.error || "backup job transcript append failed");
+      }
+      log.info(`evt=backup_job_notice_appended kind=${params.kind} id=${params.id} outcome=${outcome}`);
+      return true;
+    }
+    await deliver!(delivery);
     log.info(`evt=backup_job_notice_sent kind=${params.kind} id=${params.id} outcome=${outcome}`);
     return true;
   } catch (cause) {

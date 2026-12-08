@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { resolveStateDir } from "../config/paths.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import {
@@ -32,6 +33,14 @@ type RepairReport = {
   droppedLines: number;
   backupPath?: string;
   reason?: string;
+};
+
+export type RepairScanMode = "hit" | "incremental" | "full";
+
+export type RepairScanStats = {
+  mode: RepairScanMode;
+  bytesScanned: number;
+  durationMs: number;
 };
 
 type RepairWatermark = {
@@ -407,14 +416,26 @@ async function pruneExcessPersistedWatermarks(cacheDir: string): Promise<void> {
   }
 }
 
+type LoadedPersistedRepairWatermark =
+  | { kind: "exact"; watermark: RepairWatermark; sampleBytesRead: number }
+  | { kind: "appended"; watermark: RepairWatermark; sampleBytesRead: number };
+
 /**
  * Load and strictly verify a persisted watermark against the live file on disk.
- * Any difference in `dev`, `ino`, `birthtimeNs`, `size`, `mtimeNs`, `ctimeNs`,
- * head 4 KB SHA-256, tail 4 KB SHA-256, or post-read stat stability rejects the
- * cache file and forces a full repair scan so a damaged or externally-edited
- * file can never skip repair.
+ *
+ * Any difference in `dev`, `ino`, `birthtimeNs`, shrink (`size < verifiedBytes`),
+ * same-size `mtimeNs`/`ctimeNs` drift, head 4 KB SHA-256, boundary-tail 4 KB
+ * SHA-256, missing trailing newline at the persisted boundary, or post-read stat
+ * stability rejects the cache file and forces a full repair scan so a damaged,
+ * truncated, or externally-edited file can never skip repair.
+ *
+ * When the file grew on the same inode after the persisted watermark AND the
+ * verified prefix `[0..verifiedBytes)` still ends in `\n` with matching head and
+ * boundary-tail SHA-256 hashes, returns `kind: "appended"` so callers can run an
+ * incremental check over only the appended delta bytes instead of re-scanning a
+ * 100 MB+ transcript from byte 0.
  */
-async function loadPersistedRepairWatermark(resolvedPath: string): Promise<RepairWatermark | undefined> {
+async function loadPersistedRepairWatermark(resolvedPath: string): Promise<LoadedPersistedRepairWatermark | undefined> {
   const cacheFile = persistedWatermarkFilePath(resolvedPath);
   if (!cacheFile) {
     return undefined;
@@ -468,30 +489,64 @@ async function loadPersistedRepairWatermark(resolvedPath: string): Promise<Repai
   try {
     handle = await openTranscript(resolvedPath);
     const statBefore = statToSnapshot(await handle.stat({ bigint: true }));
-    if (!statBefore || !sameFileSnapshot(record.snapshot, statBefore)) {
+    if (!statBefore || !sameFileIdentity(record.snapshot, statBefore) || statBefore.size < record.snapshot.size) {
       unlinkPersistedRepairWatermark(resolvedPath);
       return undefined;
     }
-    const liveFingerprints = await readHeadAndTailFingerprints(handle, statBefore.size);
+    const isExact = statBefore.size === record.snapshot.size;
+    if (isExact) {
+      if (!sameFileSnapshot(record.snapshot, statBefore)) {
+        unlinkPersistedRepairWatermark(resolvedPath);
+        return undefined;
+      }
+    } else if (!record.endsWithNewline) {
+      unlinkPersistedRepairWatermark(resolvedPath);
+      return undefined;
+    }
+    const liveFingerprints = await readHeadAndTailFingerprints(handle, record.verifiedBytes);
     const statAfter = statToSnapshot(await handle.stat({ bigint: true }));
     if (
       !liveFingerprints ||
       !statAfter ||
       !sameFileSnapshot(statBefore, statAfter) ||
+      liveFingerprints.sampleBytes !== record.sampleBytes ||
       liveFingerprints.headSha256 !== record.headSha256 ||
       liveFingerprints.tailSha256 !== record.tailSha256 ||
-      liveFingerprints.endsWithNewline !== record.endsWithNewline
+      liveFingerprints.endsWithNewline !== record.endsWithNewline ||
+      (!isExact && !liveFingerprints.endsWithNewline)
     ) {
       unlinkPersistedRepairWatermark(resolvedPath);
       return undefined;
     }
+    const sampleBytesRead =
+      liveFingerprints.sampleBytes === record.verifiedBytes
+        ? liveFingerprints.sampleBytes
+        : liveFingerprints.sampleBytes * 2;
+    if (isExact) {
+      return {
+        kind: "exact",
+        sampleBytesRead,
+        watermark: {
+          snapshot: statAfter,
+          verifiedBytes: statAfter.size,
+          headerValid: true,
+          endsWithNewline: record.endsWithNewline,
+          rawSeq: record.rawSeq,
+          preCompactionMeta,
+        },
+      };
+    }
     return {
-      snapshot: statAfter,
-      verifiedBytes: statAfter.size,
-      headerValid: true,
-      endsWithNewline: record.endsWithNewline,
-      rawSeq: record.rawSeq,
-      preCompactionMeta,
+      kind: "appended",
+      sampleBytesRead,
+      watermark: {
+        snapshot: record.snapshot,
+        verifiedBytes: record.verifiedBytes,
+        headerValid: true,
+        endsWithNewline: true,
+        rawSeq: record.rawSeq,
+        preCompactionMeta,
+      },
     };
   } catch (err) {
     if ((err as { code?: unknown } | undefined)?.code === "ENOENT") {
@@ -601,10 +656,15 @@ function isSessionHeader(entry: unknown): entry is { type: string; id: string } 
   return record.type === "session" && typeof record.id === "string" && record.id.length > 0;
 }
 
+type IncrementalWatermarkCheckResult =
+  | { status: "clean"; mode: "hit" | "incremental"; bytesScanned: number }
+  | { status: "fallback" }
+  | { status: "error"; err: unknown };
+
 async function tryIncrementalWatermarkCheck(
   resolvedPath: string,
   cached: RepairWatermark,
-): Promise<{ status: "clean" } | { status: "fallback" } | { status: "error"; err: unknown }> {
+): Promise<IncrementalWatermarkCheckResult> {
   if (!cached.headerValid || cached.verifiedBytes <= 0) {
     return { status: "fallback" };
   }
@@ -626,7 +686,7 @@ async function tryIncrementalWatermarkCheck(
         snapshotBefore: cached.snapshot,
         snapshotAfter: current,
       });
-      return { status: "clean" };
+      return { status: "clean", mode: "hit", bytesScanned: 0 };
     }
     if (current.size <= cached.verifiedBytes || !cached.endsWithNewline) {
       return { status: "fallback" };
@@ -679,7 +739,7 @@ async function tryIncrementalWatermarkCheck(
   if (droppedLines > 0 || nonLinearAppend || scan.changedUnderRead || !scan.snapshotAfter) {
     return { status: "fallback" };
   }
-  if (!sameFileIdentity(cached.snapshot, scan.snapshotAfter) || scan.snapshotAfter.size < cached.verifiedBytes) {
+  if (!sameFileIdentity(cached.snapshot, scan.snapshotAfter) || scan.snapshotAfter.size <= cached.verifiedBytes) {
     return { status: "fallback" };
   }
   const nextRawSeq = cached.rawSeq + appendedRawSeq;
@@ -707,23 +767,57 @@ async function tryIncrementalWatermarkCheck(
       snapshotAfter: scan.snapshotAfter,
     });
   }
-  return { status: "clean" };
+  return { status: "clean", mode: "incremental", bytesScanned: scan.bytesRead };
+}
+
+async function tryHydratePersistedRepairWatermark(resolvedPath: string): Promise<IncrementalWatermarkCheckResult> {
+  const persisted = await loadPersistedRepairWatermark(resolvedPath);
+  if (!persisted) {
+    return { status: "fallback" };
+  }
+  if (persisted.kind === "exact") {
+    hydrateInMemoryFromPersistedWatermark(resolvedPath, persisted.watermark);
+    return { status: "clean", mode: "hit", bytesScanned: persisted.sampleBytesRead };
+  }
+  const inc = await tryIncrementalWatermarkCheck(resolvedPath, persisted.watermark);
+  if (inc.status === "clean") {
+    const updated = REPAIR_WATERMARKS.get(resolvedPath);
+    if (updated) {
+      await persistRepairWatermark(resolvedPath, updated);
+    }
+    return inc;
+  }
+  REPAIR_WATERMARKS.delete(resolvedPath);
+  if (inc.status === "fallback" || (inc.err as { code?: unknown } | undefined)?.code === "ENOENT") {
+    unlinkPersistedRepairWatermark(resolvedPath);
+  }
+  return inc;
 }
 
 export async function repairSessionFileIfNeeded(params: {
   sessionFile: string;
   warn?: (message: string) => void;
+  onScan?: (stats: RepairScanStats) => void;
 }): Promise<RepairReport> {
   const sessionFile = params.sessionFile.trim();
   if (!sessionFile) {
     return { repaired: false, droppedLines: 0, reason: "missing session file" };
   }
+  const startedAt = performance.now();
+  const reportScan = (mode: RepairScanMode, bytesScanned: number): void => {
+    params.onScan?.({
+      mode,
+      bytesScanned,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    });
+  };
   const resolvedPath = path.resolve(sessionFile);
 
   const cached = REPAIR_WATERMARKS.get(resolvedPath);
   if (cached) {
     const inc = await tryIncrementalWatermarkCheck(resolvedPath, cached);
     if (inc.status === "clean") {
+      reportScan(inc.mode, inc.bytesScanned);
       return { repaired: false, droppedLines: 0 };
     }
     REPAIR_WATERMARKS.delete(resolvedPath);
@@ -737,10 +831,19 @@ export async function repairSessionFileIfNeeded(params: {
       return { repaired: false, droppedLines: 0, reason };
     }
   } else {
-    const persisted = await loadPersistedRepairWatermark(resolvedPath);
-    if (persisted) {
-      hydrateInMemoryFromPersistedWatermark(resolvedPath, persisted);
+    const persisted = await tryHydratePersistedRepairWatermark(resolvedPath);
+    if (persisted.status === "clean") {
+      reportScan(persisted.mode, persisted.bytesScanned);
       return { repaired: false, droppedLines: 0 };
+    }
+    if (persisted.status === "error") {
+      const code = (persisted.err as { code?: unknown } | undefined)?.code;
+      if (code === "ENOENT") {
+        return { repaired: false, droppedLines: 0, reason: "missing session file" };
+      }
+      const reason = `failed to read session file: ${persisted.err instanceof Error ? persisted.err.message : "unknown error"}`;
+      params.warn?.(`session file repair skipped: ${reason} (${path.basename(sessionFile)})`);
+      return { repaired: false, droppedLines: 0, reason };
     }
   }
 
@@ -748,7 +851,7 @@ export async function repairSessionFileIfNeeded(params: {
   //
   // Warm turns hit the incremental watermark above and validate only newly
   // appended bytes. Cold turns (first turn after boot, inode change, shrink, or
-  // malformed tail) stream the full file in 1 MB chunks with 10 ms `setImmediate`
+  // malformed tail) stream the full file in 64 KB chunks with 10 ms `setImmediate`
   // yields, establish the watermark, and seed `transcript-seq`'s cache off-loop
   // so the next append avoids a synchronous `readFileSync` full-file scan.
   let fullScan: FullOffLoopTranscriptScan;
@@ -767,16 +870,19 @@ export async function repairSessionFileIfNeeded(params: {
   const { droppedLines, parsedEntries, firstEntry } = fullScan;
 
   if (parsedEntries === 0) {
+    reportScan("full", fullScan.scan.bytesRead);
     return { repaired: false, droppedLines, reason: "empty session file" };
   }
 
   if (!isSessionHeader(firstEntry)) {
+    reportScan("full", fullScan.scan.bytesRead);
     params.warn?.(`session file repair skipped: invalid session header (${path.basename(sessionFile)})`);
     return { repaired: false, droppedLines, reason: "invalid session header" };
   }
 
   if (droppedLines === 0) {
     await recordCleanScanWatermark(resolvedPath, fullScan);
+    reportScan("full", fullScan.scan.bytesRead);
     return { repaired: false, droppedLines: 0 };
   }
 
@@ -837,6 +943,7 @@ export async function repairSessionFileIfNeeded(params: {
   }
 
   params.warn?.(`session file repaired: dropped ${droppedLines} malformed line(s) (${path.basename(sessionFile)})`);
+  reportScan("full", fullScan.scan.bytesRead);
   return { repaired: true, droppedLines, backupPath };
 }
 
@@ -875,10 +982,12 @@ export async function warmTranscriptSeedFromWatermarkOrScan(transcriptPath: stri
         return false;
       }
     } else {
-      const persisted = await loadPersistedRepairWatermark(resolvedPath);
-      if (persisted) {
-        hydrateInMemoryFromPersistedWatermark(resolvedPath, persisted);
+      const persisted = await tryHydratePersistedRepairWatermark(resolvedPath);
+      if (persisted.status === "clean") {
         return Boolean(planTailTranscriptAppend(resolvedPath));
+      }
+      if (persisted.status === "error") {
+        return false;
       }
     }
 

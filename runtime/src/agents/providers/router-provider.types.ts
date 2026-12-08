@@ -64,6 +64,12 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   baseUrl?: string;
   /** Canonical `<provider>/<modelId>` in the curated catalogue when matched. */
   canonicalRef?: string;
+  /**
+   * Display-only canonical maker provider id (e.g. `"anthropic"`, `"openai"`) derived from `/v1/models` `owned_by`
+   * when an unmapped router row has no curated `canonicalRef`. Used solely for picker grouping; capabilities, pricing,
+   * and effort remain gated strictly on `canonicalRef`.
+   */
+  maker?: string;
   /** How this router model was matched (or `"unmapped"` for local/custom models). */
   mappingStatus?: RouterModelMappingStatus;
   /** True only when the router or a matched catalogue row supplied a real context window. */

@@ -3,6 +3,7 @@ import {
   fallbackProviderDefById,
   providerDefs,
   setupIdForProvider,
+  type ProviderDef,
 } from "@/components/setup/provider-defs";
 import type { MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
 import type { BillingPhrase } from "@/lib/billingPhrase";
@@ -29,13 +30,26 @@ export type ConnectMethod = "sign-in" | "key" | "endpoint" | "assistant";
 /** The custom endpoint's card id, which the connect step opens on its address form. */
 export const CUSTOM_CHOICE_ID = "custom";
 
+/** Bundled manifest cards whose cardId differs from their stored provider and which have no copy enrichment row. */
+const BUNDLED_CARD_STORED_PROVIDER: Readonly<Record<string, string>> = {
+  "github-copilot-token": "github-copilot",
+};
+
 /**
- * The provider an account added from this card is stored under, when the card alone says so (D-1207 review R2-1):
- * every card's id is its provider's, except the custom endpoint's, whose provider the person names in its form. The
- * Accounts page scopes the pool it notes for the new account to this provider; unknown means any new account.
+ * The provider an account added from this card is stored under, when the card alone says so (D-1207 review R2-1,
+ * T-1208): resolves through active `defs` (covering bundled and extension `connectCards[]`), then the known card
+ * enrichments and aliases (`claude-code` -> `anthropic`, `codex` -> `openai-codex`, `anthropic-api` -> `anthropic`,
+ * `openai-api` -> `openai`, `google-api` -> `google`, `xai-api` -> `xai`, `github-copilot-token` -> `github-copilot`).
+ * The custom endpoint returns undefined because the person names its provider in the form; unknown means any new account.
  */
-export function storedProviderOfChoice(cardId: string): string | undefined {
-  return cardId === CUSTOM_CHOICE_ID ? undefined : cardId;
+export function storedProviderOfChoice(cardId: string, defs?: readonly ProviderDef[]): string | undefined {
+  const norm = cardId.trim().toLowerCase();
+  if (!norm || norm === CUSTOM_CHOICE_ID || norm.startsWith("memory:")) return undefined;
+  const active = defs?.find((def) => def.id.toLowerCase() === norm);
+  if (active) return catalogueIdOf(active);
+  const fallback = fallbackProviderDefById(norm);
+  if (fallback) return catalogueIdOf(fallback);
+  return BUNDLED_CARD_STORED_PROVIDER[norm] ?? norm;
 }
 
 export interface ProviderChoice {

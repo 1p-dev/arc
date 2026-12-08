@@ -317,3 +317,13 @@ describe("bundled provider attachment manifests match their registrations", () =
     });
   }
 });
+
+describe("connectCards[].coveredByPlatformTerms on bundled provider manifests", () => {
+  it("is set only on Player One's own provider manifests and absent on every third-party provider", () => {
+    const covered = manifests
+      .filter((manifest) => (manifest.connectCards ?? []).some((card) => card.coveredByPlatformTerms === true))
+      .map((manifest) => manifest.id)
+      .toSorted();
+    expect(covered).toEqual(["player-one-provider", "player-one-trial"]);
+  });
+});

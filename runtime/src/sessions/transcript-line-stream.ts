@@ -17,20 +17,22 @@ import type { TranscriptFileSnapshot } from "./transcript-mutations.js";
  * cache: pi's loader 459 ms, and the repair scan's
  * `readFile` + `split` + parse 1554 ms wall of which 1221 ms was one block.
  *
- * This reads the same bytes in 1 MB chunks through `fs.promises` and awaits
+ * This reads the same bytes in 64 KB chunks through `fs.promises` and awaits
  * between them, yielding via `setImmediate` whenever a synchronous line-parse
  * slice reaches 10 ms so timers and readiness probes interleave even on hot
  * page cache or dense chunks. The cost per slice stops growing with the
  * transcript because each slice is bounded in time and chunk size.
  *
- * One megabyte because that is pi's own `SESSION_READ_BUFFER_SIZE`, so this
- * moves the same amount of file per syscall as the loader it stands in for.
+ * Sixty-four kilobytes keeps every decoded chunk string well below V8's Large
+ * Object Space threshold (~256 KB) so transient strings stay in young
+ * generation and are reclaimed by minor GC instead of accumulating in LOS and
+ * spiking RSS across 100 MB+ scans (matching `session-manager-open.ts`).
  *
  * The decoder is carried across chunks: a read boundary that lands inside a
  * multi-byte character must not corrupt the line, which is the one thing a naive
  * `toString()` per chunk gets wrong and a fixture of pure ASCII never catches.
  */
-const READ_CHUNK_BYTES = 1024 * 1024;
+const READ_CHUNK_BYTES = 64 * 1024;
 const DEFAULT_SLICE_YIELD_BUDGET_MS = 10;
 const NEWLINE_BYTE = 0x0a;
 

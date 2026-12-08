@@ -12,7 +12,9 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
+import { agentOwnTraces } from "./agent-tools/import-plan-run.js";
 import { listAudit } from "./audit.js";
+import { checkFresh, type FreshCheckSources } from "./fresh-check.js";
 import {
   type AuditActionV7,
   type AuditListItem,
@@ -170,6 +172,10 @@ export interface BackupStatusQuery {
   unrestorableCursor?: string;
   /** With `importId`: where to continue that import's named holdings list (`brings`). */
   bringsCursor?: string;
+  /** Calling agent chat session key (trusted tool context, never tool params) for live read-only fresh recomputation. */
+  sessionKey?: string;
+  /** Test seam for live freshness reads when recomputing cached `not_fresh` preview blockers. */
+  freshSources?: Partial<FreshCheckSources>;
 }
 
 /** Reads the snapshot; swapped in tests. May be async: the prepared-set and move status readers are. */
@@ -412,6 +418,8 @@ async function importSource(
   paths: BackupStatusReadPaths,
   unrestorableCursor: string | undefined,
   bringsCursor: string | undefined,
+  sessionKey: string | undefined,
+  freshSources: Partial<FreshCheckSources> | undefined,
 ): Promise<BackupStatusImportSource> {
   const readUnrestorable = async () => {
     try {
@@ -433,13 +441,41 @@ async function importSource(
       throw cause;
     }
   };
-  const [status, pull, unrestorable, brings] = await Promise.all([
+  const [rawStatus, pull, unrestorable, brings] = await Promise.all([
     paths.importStatus(record),
     optional(() => paths.pullStatus(record.id)),
     readUnrestorable(),
     readBrings(),
   ]);
   const restoreState = readRestoreState(record);
+  // Read-only live fresh recomputation for agent callers: the cached preview's
+  // `not_fresh` blocker was computed without agent own-traces for the Backups
+  // page, so recompute it strictly in memory with this calling session's own
+  // traces and never mutate `restoreJson` or the stored preview.
+  let status = rawStatus;
+  if (
+    sessionKey &&
+    rawStatus.status === "previewed" &&
+    rawStatus.preview?.blockers?.some((blocker) => blocker.code === "not_fresh")
+  ) {
+    const liveFresh = await checkFresh(freshSources, undefined, agentOwnTraces(record.id, sessionKey));
+    const nextBlockers = rawStatus.preview.blockers.flatMap((blocker) => {
+      if (blocker.code !== "not_fresh") {
+        return [blocker];
+      }
+      return liveFresh.fresh
+        ? []
+        : [{ code: "not_fresh" as const, detail: { instanceOnly: true, findings: liveFresh.findings } }];
+    });
+    status = {
+      ...rawStatus,
+      preview: {
+        ...rawStatus.preview,
+        fresh: liveFresh,
+        blockers: nextBlockers,
+      },
+    };
+  }
   let chatKindCounts: Record<ImportChatKind, number> | null = null;
   if (!PRE_PREVIEW_STATUSES.has(record.status)) {
     if (status.preview?.chatKindCounts) {
@@ -510,6 +546,8 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
             paths,
             query.importId ? query.unrestorableCursor : undefined,
             query.importId ? query.bringsCursor : undefined,
+            query.sessionKey,
+            query.freshSources,
           ),
         ),
       ),
@@ -903,10 +941,16 @@ export function createBackupStatusTool(
   options: {
     read?: BackupStatusReader;
     wait?: (request: BackupWaitRequest) => Promise<BackupWaitOutcome | null>;
+    /** Calling agent chat session key (trusted tool context, never from params). */
+    sessionKey?: string;
+    /** Test seam for live freshness recomputation on previewed imports. */
+    freshSources?: Partial<FreshCheckSources>;
   } = {},
 ): AnyAgentTool {
   const read = options.read ?? readBackupStatusSnapshot;
   const waitJob = options.wait ?? waitForBackupJob;
+  const sessionKey =
+    typeof options.sessionKey === "string" && options.sessionKey.trim() ? options.sessionKey.trim() : undefined;
   return {
     name: BACKUP_STATUS_TOOL_NAME,
     label: "Backup status",
@@ -1034,6 +1078,8 @@ export function createBackupStatusTool(
         auditLimit: boundedInteger(params.auditLimit, DEFAULT_AUDIT_LIMIT, 0, MAX_AUDIT_LIMIT),
         ...(focusImportId && unrestorableCursor ? { unrestorableCursor } : {}),
         ...(focusImportId && bringsCursor ? { bringsCursor } : {}),
+        ...(sessionKey ? { sessionKey } : {}),
+        ...(options.freshSources ? { freshSources: options.freshSources } : {}),
       };
       let snapshot: BackupStatusSnapshot;
       try {

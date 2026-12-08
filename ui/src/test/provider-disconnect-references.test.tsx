@@ -104,8 +104,9 @@ afterEach(cleanup);
 async function pressRemoveTwice(): Promise<HTMLElement> {
   render(<ProvidersSection />);
   fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Confirm remove/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+  const confirmDialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(confirmDialog).getByRole("button", { name: "Disconnect" }));
   return await screen.findByRole("alertdialog");
 }
 
