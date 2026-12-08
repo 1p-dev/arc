@@ -192,7 +192,7 @@ describe("imported scheduled task missing delivery channel", () => {
       { id: "task-chat", name: "Chat task", delivery: { mode: "chat", sessionKey: "agent:main:main" } },
     ];
 
-    const writer = new ZipPartWriter({ outDir: dir, exportId: "exp-missing-chan" });
+    const writer = new ZipPartWriter({ outDir: dir, exportId: "expMissing1" });
     const entities: ManifestEntity[] = [];
     for (const task of tasks) {
       const json = JSON.stringify({
@@ -224,7 +224,7 @@ describe("imported scheduled task missing delivery channel", () => {
 
     const manifest = {
       schemaVersion: 6,
-      exportId: "exp-missing-chan",
+      exportId: "expMissing1",
       partNumber: 1,
       partCount: 1,
       platformVersion: VERSION,
