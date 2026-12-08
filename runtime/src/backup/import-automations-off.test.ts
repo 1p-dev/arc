@@ -931,7 +931,7 @@ describe("imported automations: switched off on merge and stamped from approving
           const jobPath = `jobs/${params.jobId}/bundle.json`;
           const manifest = {
             schemaVersion: 6,
-            exportId: `exp-${importId}`,
+            exportId: `exp${importId}`,
             partNumber: 1,
             partCount: 1,
             platformVersion: VERSION,
@@ -986,7 +986,7 @@ describe("imported automations: switched off on merge and stamped from approving
             foldSourceConnections: [],
             parts: [],
           };
-          const writer = new ZipPartWriter({ outDir: dir, exportId: `exp-${importId}` });
+          const writer = new ZipPartWriter({ outDir: dir, exportId: `exp${importId}` });
           await writer.append(taskPath, Buffer.from(taskJson, "utf-8"));
           await writer.append(flowPath, Buffer.from(flowJson, "utf-8"));
           await writer.append(`flows/${flowSeg}/source/FLOW.md`, Buffer.from(flowMd, "utf-8"));
@@ -1307,7 +1307,7 @@ describe("imported automations: switched off on merge and stamped from approving
 
       const manifest = {
         schemaVersion: 6,
-        exportId: "exp-plan",
+        exportId: "expPlan1",
         partNumber: 1,
         partCount: 1,
         platformVersion: VERSION,
@@ -1363,7 +1363,7 @@ describe("imported automations: switched off on merge and stamped from approving
         parts: [],
       };
 
-      const writer = new ZipPartWriter({ outDir: dir, exportId: "exp-plan" });
+      const writer = new ZipPartWriter({ outDir: dir, exportId: "expPlan1" });
       await writer.append(taskPath, Buffer.from(taskJson, "utf-8"));
       await writer.append(flowPath, Buffer.from(flowJson, "utf-8"));
       await writer.append(`flows/${flowSeg}/source/FLOW.md`, Buffer.from(SCHEDULED_FLOW_MD, "utf-8"));
