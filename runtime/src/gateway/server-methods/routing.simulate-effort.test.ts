@@ -18,11 +18,11 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { setProvidersDbPathForTests } = await import("../../agents/providers/store.js");
+const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
 const { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } =
   await import("../../agents/providers/virtual-account-adapter.js");
 const { flushRouterCaches } = await import("../../agents/routing/router.js");
-const { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } =
+const { closeRoutingStore, setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } =
   await import("../../agents/routing/store.js");
 const { routingHandlers } = await import("./routing.js");
 
@@ -62,6 +62,16 @@ describe("routing.test reports each entry's effective thinking level", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "routing-simulate-effort-"));
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
+    // Connect the fake provider A and B are on, in this test's own providers.db:
+    // the router keeps only connected providers' rows.
+    upsertProvider(
+      { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+      "operator",
+    );
+    // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+    for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+      setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+    }
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue(catalogueOf([A, B]));

@@ -43,7 +43,7 @@ export function isAgentConfigWriter(client: GatewayClient | null | undefined): b
  * (`appIsTheOperator`), and is refused as an agent is otherwise.
  */
 export function isOperatorCaller(client: GatewayClient | null | undefined): boolean {
-  if (!client?.connect?.client || isAgentConfigWriter(client)) {
+  if (!client?.connect?.client || client?.internal?.platformCaller || isAgentConfigWriter(client)) {
     return false;
   }
   return normalizeGatewayClientId(client.connect.client.id) !== GATEWAY_CLIENT_IDS.GATEWAY_CLIENT;

@@ -55,10 +55,15 @@ import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "../../local-runtime-capability.js";
-import { ADMIN_SCOPE } from "../../method-scopes.js";
+import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
 import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
+import {
+  getPlatformCallerChecker,
+  openPlatformCallerConnection,
+  type PlatformCallerConnection,
+} from "../../platform-caller.js";
 import { openPlatformTokenConnection, type PlatformTokenConnection } from "../../platform-token-connection.js";
 import { peekProcessPlatformTokenVerifier } from "../../platform-token-process.js";
 import {
@@ -127,6 +132,8 @@ import {
 } from "./handshake-auth-helpers.js";
 import { resolveHelloOnboardingSnapshot, scheduleHelloAccountProfileBackfill } from "./hello-onboarding.js";
 import {
+  buildSoftwareConnectParams,
+  platformCallerAuthState,
   platformTokenAuthState,
   platformTokenRefusalResponse,
   resolvePlatformTokenConnect,
@@ -417,7 +424,7 @@ export function attachGatewayWsMessageHandler(params: {
         }
 
         const frame = parsed;
-        const connectParams = frame.params as ConnectParams;
+        let connectParams = frame.params as ConnectParams;
         // The machine phrase reaches the agent's prompt, so it is cleaned once,
         // here, and every later reader (the pairing record, the node registry,
         // the standing Sidekick line) takes what this left. A phrase that survives
@@ -543,8 +550,8 @@ export function attachGatewayWsMessageHandler(params: {
         connectParams.role = role;
         connectParams.scopes = scopes;
 
-        const isControlUi = isControlUiClientId(connectParams.client.id);
-        const isWebchat = isWebchatConnect(connectParams);
+        let isControlUi = isControlUiClientId(connectParams.client.id);
+        let isWebchat = isWebchatConnect(connectParams);
         if (enforceOriginCheckForAnyClient || isControlUi || isWebchat || appSession) {
           const hostHeaderOriginFallbackEnabled = resolveControlUiHostHeaderOriginFallback(
             configSnapshot.gateway?.controlUi,
@@ -597,12 +604,13 @@ export function attachGatewayWsMessageHandler(params: {
           controlUiConfig: configSnapshot.gateway?.controlUi,
           deviceRaw,
         });
-        const device = controlUiAuthPolicy.device;
+        let device = controlUiAuthPolicy.device;
 
-        // A device signed in to the platform (`platform-token-connect.ts`): its instance token is the whole of its
-        // auth, checked against the issuer's keys here and refused outright when it is not good, never tried as
-        // another kind of auth. Only a hosted gateway holds a check to take one with.
+        // A device signed in to the platform (`platform-token-connect.ts`), or software presenting an exchanged token
+        // checked by the operator-registered platform caller checker (`platform-caller.ts`): its platform token is the
+        // whole of its auth, never tried as another kind of auth.
         const platformTokenVerifier = peekProcessPlatformTokenVerifier();
+        const registeredPlatformCallerChecker = getPlatformCallerChecker()?.checker;
         const refusePlatformToken = (
           reason: PlatformTokenConnectRefusal,
           extra?: { detail?: string; retryAfterMs?: number },
@@ -636,6 +644,7 @@ export function attachGatewayWsMessageHandler(params: {
           role,
           scopes,
           verifier: platformTokenVerifier,
+          platformCallerChecker: registeredPlatformCallerChecker,
           isPlatformDeviceRevoked: (platformDeviceId) => isDeviceRevoked(platformDeviceRevocationId(platformDeviceId)),
           platformDeviceRecord: (platformDeviceId) => findPlatformDeviceRecord(platformDeviceId),
           rateLimit: platformTokenRateLimit,
@@ -644,7 +653,45 @@ export function attachGatewayWsMessageHandler(params: {
           refusePlatformToken(platformConnect.reason, platformConnect);
           return;
         }
+        if (platformConnect.kind === "software-refused") {
+          markHandshakeFailure("platform-token-refused", { reason: platformConnect.reason });
+          platformTokenLog().info({
+            evt: PLATFORM_TOKEN_REFUSED_EVT,
+            conn: connId,
+            reason: platformConnect.reason,
+          });
+          send({
+            type: "res",
+            id: frame.id,
+            ok: false,
+            error: platformConnect.error,
+          });
+          close(1008, truncateCloseReason(platformConnect.error.message));
+          return;
+        }
         const platformSignIn = platformConnect.kind === "authenticated" ? platformConnect.claims : undefined;
+        const softwareConnect =
+          platformConnect.kind === "software-authenticated" && registeredPlatformCallerChecker
+            ? {
+                actor: platformConnect.actor,
+                expiresAtMs: platformConnect.expiresAtMs,
+                token: platformConnect.token,
+                checker: registeredPlatformCallerChecker,
+              }
+            : undefined;
+        if (softwareConnect) {
+          // Allow-list only: rebuild `connectParams` from a fresh object so no untrusted frame field
+          // (`device`, client id/mode, `caps`, `commands`, `permissions`, `pathEnv`, `instanceId`, etc.)
+          // survives onto `client.connect` or any later handshake step (`ensureDeviceToken`, presence, pairing).
+          device = undefined;
+          connectParams = buildSoftwareConnectParams({
+            frame: connectParams,
+            actor: softwareConnect.actor,
+          });
+          scopes = [...(connectParams.scopes ?? [])];
+          isControlUi = false;
+          isWebchat = false;
+        }
 
         const connectAuthState: ConnectAuthState = appSession
           ? {
@@ -656,32 +703,34 @@ export function attachGatewayWsMessageHandler(params: {
             }
           : platformSignIn
             ? platformTokenAuthState()
-            : localRuntimeCapability
-              ? {
-                  authResult: { ok: true, method: "token" },
-                  authOk: true,
-                  authMethod: "token",
-                  sharedAuthOk: true,
-                  sharedAuthProvided: true,
-                }
-              : localRuntimeCapabilityAuth.kind === "denied"
+            : softwareConnect
+              ? platformCallerAuthState(softwareConnect.actor)
+              : localRuntimeCapability
                 ? {
-                    authResult: { ok: false, reason: "token_mismatch" },
-                    authOk: false,
+                    authResult: { ok: true, method: "token" },
+                    authOk: true,
                     authMethod: "token",
-                    sharedAuthOk: false,
+                    sharedAuthOk: true,
                     sharedAuthProvided: true,
                   }
-                : await resolveConnectAuthState({
-                    resolvedAuth,
-                    connectAuth: connectParams.auth,
-                    hasDeviceIdentity: Boolean(device),
-                    req: upgradeReq,
-                    trustedProxies,
-                    allowRealIpFallback,
-                    rateLimiter: authRateLimiter,
-                    clientIp: browserRateLimitClientIp,
-                  });
+                : localRuntimeCapabilityAuth.kind === "denied"
+                  ? {
+                      authResult: { ok: false, reason: "token_mismatch" },
+                      authOk: false,
+                      authMethod: "token",
+                      sharedAuthOk: false,
+                      sharedAuthProvided: true,
+                    }
+                  : await resolveConnectAuthState({
+                      resolvedAuth,
+                      connectAuth: connectParams.auth,
+                      hasDeviceIdentity: Boolean(device),
+                      req: upgradeReq,
+                      trustedProxies,
+                      allowRealIpFallback,
+                      rateLimiter: authRateLimiter,
+                      clientIp: browserRateLimitClientIp,
+                    });
         let {
           authResult,
           authOk,
@@ -792,11 +841,11 @@ export function attachGatewayWsMessageHandler(params: {
           close(1008, "device identity required");
           return false;
         };
-        // An app's connection has no device by design: its credential is the whole of its auth.
-        if (!appSession && !handleMissingDeviceIdentity()) {
+        // An app's or software caller's connection has no device by design: its credential is the whole of its auth.
+        if (!appSession && !softwareConnect && !handleMissingDeviceIdentity()) {
           return;
         }
-        if (device) {
+        if (device && !softwareConnect) {
           const rejectDeviceAuthInvalid = (reason: string, message: string) => {
             setHandshakeState("failed");
             setCloseCause("device-auth-invalid", {
@@ -869,7 +918,7 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
-        if (!appSession && !platformSignIn) {
+        if (!appSession && !platformSignIn && !softwareConnect) {
           ({ authResult, authOk, authMethod } = await resolveConnectAuthDecision({
             state: {
               authResult,
@@ -950,10 +999,10 @@ export function attachGatewayWsMessageHandler(params: {
         let pairedByThisConnect = false;
         // A platform connect whose socket closed while its token was checked pairs nothing: no record is approved for a
         // connect that cannot go through.
-        if (platformSignIn && isClosed()) {
+        if ((platformSignIn || softwareConnect) && isClosed()) {
           return;
         }
-        if (device && devicePublicKey && !skipPairing) {
+        if (device && devicePublicKey && !skipPairing && !softwareConnect) {
           const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
           const formatAuditList = (items: string[] | undefined): string => {
             if (!items || items.length === 0) {
@@ -1263,6 +1312,11 @@ export function attachGatewayWsMessageHandler(params: {
         if (appSession) {
           scopes = [...appSession.scopes];
           connectParams.scopes = scopes;
+        } else if (softwareConnect) {
+          // Software callers are bounded to read and write tiers at most (never admin, approvals, or pairing),
+          // and every method frame is also re-checked against the registered checker at that method's tier.
+          scopes = [READ_SCOPE, WRITE_SCOPE];
+          connectParams.scopes = scopes;
         }
         // A platform connect binds the record its key paired under to the platform device here, once every check has
         // passed and before anything else is written for it: its device token, its last-connected stamp, its presence,
@@ -1496,6 +1550,7 @@ export function attachGatewayWsMessageHandler(params: {
         // direct self-connection without forwarding headers is classified as
         // unknown (fail-closed) and must not lose its cryptographic authority.
         const allowGatewayRuntimeSessionMutation =
+          !softwareConnect &&
           Boolean(device && isCanonicalGatewayDeviceId(device.id)) &&
           !hasBrowserOriginHeader &&
           connectParams.client.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
@@ -1520,6 +1575,35 @@ export function attachGatewayWsMessageHandler(params: {
           socket.once("close", () => platformToken.end());
           platformTokenLog().info({ evt: PLATFORM_TOKEN_CONNECTED_EVT, conn: connId, device: device?.id, role });
         }
+        const platformCaller: PlatformCallerConnection | undefined = softwareConnect
+          ? openPlatformCallerConnection({
+              actor: softwareConnect.actor,
+              expiresAtMs: softwareConnect.expiresAtMs,
+              token: softwareConnect.token,
+              checker: softwareConnect.checker,
+              onExpired: () => {
+                if (isClosed()) {
+                  return;
+                }
+                platformTokenLog().info({
+                  evt: PLATFORM_TOKEN_EXPIRED_EVT,
+                  conn: connId,
+                  actor: softwareConnect.actor,
+                });
+                setCloseCause(PLATFORM_TOKEN_EXPIRED_CLOSE_REASON);
+                close(PLATFORM_TOKEN_EXPIRED_CLOSE_CODE, PLATFORM_TOKEN_EXPIRED_CLOSE_REASON);
+              },
+            })
+          : undefined;
+        if (platformCaller) {
+          socket.once("close", () => platformCaller.end());
+          platformTokenLog().info({
+            evt: PLATFORM_TOKEN_CONNECTED_EVT,
+            conn: connId,
+            actor: platformCaller.actor,
+            role,
+          });
+        }
         const localHostOperator =
           isLocalClient &&
           isLoopbackAddress(remoteAddr) &&
@@ -1530,6 +1614,7 @@ export function attachGatewayWsMessageHandler(params: {
           scopes.includes(ADMIN_SCOPE) &&
           !appSession &&
           !platformToken &&
+          !platformCaller &&
           !localRuntimeCapability;
         const nextClient: GatewayWsClient = {
           socket,
@@ -1545,12 +1630,14 @@ export function attachGatewayWsMessageHandler(params: {
             allowGatewayRuntimeSessionMutation ||
             localHostOperator ||
             appSession ||
-            platformToken
+            platformToken ||
+            platformCaller
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
                   ...(localHostOperator ? { localHostOperator: true } : {}),
                   ...(appSession ? { app: appConnectionMark(appSession) } : {}),
                   ...(platformToken ? { platformToken } : {}),
+                  ...(platformCaller ? { platformCaller } : {}),
                   ...(allowGatewayRuntimeSessionMutation
                     ? {
                         allowEphemeralSessionDelete: true,

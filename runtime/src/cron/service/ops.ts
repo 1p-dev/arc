@@ -1,5 +1,6 @@
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveCronTimezone } from "../schedule.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../types.js";
 import { cancelActiveRun, interruptAllActiveRuns } from "./active-runs.js";
@@ -894,6 +895,9 @@ export async function enqueueRun(state: CronServiceState, id: string, mode?: "du
   return { ok: true, enqueued: true, runId } as const;
 }
 
-export function wakeNow(state: CronServiceState, opts: { mode: "now" | "next-sentry"; text: string }) {
+export function wakeNow(
+  state: CronServiceState,
+  opts: { mode: "now" | "next-sentry"; text: string; origin?: MessageOrigin },
+) {
   return wake(state, opts);
 }

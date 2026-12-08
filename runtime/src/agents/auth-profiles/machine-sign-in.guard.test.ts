@@ -119,6 +119,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
   "src/auto-reply/reply/directive-handling.auth.ts": { branches: 6, machine: "its own label, before the OAuth one" },
+  "src/backup/fresh-check.ts": {
+    branches: 6,
+    machine:
+      'explicitly skips `type === "machine"` in providerVaultItemIdsFromProfiles and hasUsableProviderCredentials; credentialSecretRef returns undefined for it',
+  },
   "src/backup/pack-instance.ts": { branches: 1, machine: "OAuth only" },
   "src/commands/auth-choice.apply.api-key-providers.ts": { branches: 1, machine: "API key only" },
   "src/commands/daemon-install-helpers.ts": { branches: 2, machine: "key and token refs only" },
@@ -262,6 +267,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
   "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
   "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },
+  "src/backup/fresh-check.ts": {
+    mentions: 2,
+    does: "skipped in providerVaultItemIdsFromProfiles and hasUsableProviderCredentials (type check only; never reads machine sign-in fields)",
+  },
   "src/canon/machine-sign-in.ts": { mentions: 4, does: "the predicate and its docs" },
   "src/commands/models/list.auth-overview.ts": { mentions: 1, does: "its own line" },
   "src/gateway/harness-pool/credential-identity.ts": { mentions: 1, does: "its computer is its identity" },

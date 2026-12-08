@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AcpIdentityReconcileSummary } from "../acp/control-plane/identity-reconcile-policy.js";
 import {
   resetModelFallbackFixture,
-  seedRoutingDefaultChain,
+  seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
@@ -65,7 +65,7 @@ describe("gateway startup primary model warmup", () => {
     // Warmup keys off the router, not agents.defaults.model: without an
     // explicitly configured chain in the routing store the route reads as
     // "platform" and warmup is skipped by design.
-    seedRoutingDefaultChain(["openai-codex/gpt-5.4"]);
+    seedConnectedRoutingDefaultChain(["openai-codex/gpt-5.4"]);
 
     await __testing.prewarmConfiguredPrimaryModel({
       cfg,

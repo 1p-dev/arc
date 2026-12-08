@@ -40,6 +40,7 @@ async function handleSlackPinEvent(params: {
     enqueueSystemEvent(`Slack: ${userLabel} ${action} a ${itemType} in ${ingressContext.channelLabel}.`, {
       sessionKey: ingressContext.sessionKey,
       contextKey: `slack:pin:${contextKeySuffix}:${channelId ?? "unknown"}:${messageId ?? "unknown"}`,
+      origin: ingressContext.origin,
     });
   } catch (err) {
     ctx.runtime.error?.(danger(`slack ${errorLabel} handler failed: ${String(err)}`));

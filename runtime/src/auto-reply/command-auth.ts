@@ -21,12 +21,13 @@ export function isNonUserReplyProvider(provider?: string): boolean {
 }
 
 export function isNonUserReplyTurn(
-  ctx: Pick<MsgContext, "InputProvenance" | "Provider" | "Surface" | "SenderIsApp">,
+  ctx: Pick<MsgContext, "InputProvenance" | "Provider" | "Surface" | "SenderIsApp" | "SenderIsSoftware">,
   opts?: { isSentry?: boolean },
 ): boolean {
   return (
     opts?.isSentry === true ||
     ctx.SenderIsApp === true ||
+    ctx.SenderIsSoftware === true ||
     !inputProvenanceAllowsCommands(ctx.InputProvenance) ||
     isNonUserReplyProvider(ctx.Provider) ||
     isNonUserReplyProvider(ctx.Surface)
@@ -531,14 +532,15 @@ export function resolveCommandAuthorization(params: {
       scopes: isInternalMessageChannel(ctx.Provider) ? ctx.GatewayClientScopes : undefined,
       senderIsOwner: senderIsOwnerByIdentity,
       trustedRunAuthority: senderIsOwnerByTrustedRunAuthority,
-      // An Arc app's message is never the owner's, a wildcard owner list included (`apps/permissions/`).
+      // An Arc app's or software caller's message is never the owner's, a wildcard owner list included.
       fromApp: ctx.SenderIsApp === true,
+      fromSoftware: ctx.SenderIsSoftware === true,
     },
   });
   const senderIsOwner = ownerAuthority.isOwner;
   const requireOwner = enforceOwner || ownerAllowlistConfigured;
   const isOwnerForCommands =
-    ctx.SenderIsApp === true
+    ctx.SenderIsApp === true || ctx.SenderIsSoftware === true
       ? false
       : !requireOwner
         ? true

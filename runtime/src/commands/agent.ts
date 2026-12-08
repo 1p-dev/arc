@@ -204,6 +204,7 @@ import {
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
+import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
@@ -2653,6 +2654,7 @@ async function agentCommandInternalAdmitted(
     // none. Turns typed in the web chat come through here, and until now
     // they never drained the queue: the model did not hear of the change and
     // the chat drew no line for it.
+    const turnOriginClass = resolveSystemEventOriginClass(opts.inputProvenance?.origin);
     const systemEventsEntry = sessionKey
       ? await drainSystemEventsEntry({
           cfg,
@@ -2662,6 +2664,7 @@ async function agentCommandInternalAdmitted(
             sessionEntry?.chatType !== "channel" &&
             sessionKey === normalizeMainKey(cfg.session?.mainKey),
           isNewSession,
+          originClass: turnOriginClass,
         })
       : undefined;
     // A user_prompt answer this turn cannot verify is noted beside it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).

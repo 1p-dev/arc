@@ -34,6 +34,18 @@ function seedRoutingStore(table: ModelRoutingConfig): void {
   writeRoutingTable(table);
 }
 
+/**
+ * An auth profile for each of `providers`: real connection state, so the router
+ * keeps those providers' chain rows (it keeps only connected ones).
+ */
+function connectedAuth(...providers: string[]): NonNullable<PlayerOneConfig["auth"]> {
+  return {
+    profiles: Object.fromEntries(
+      providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }]),
+    ),
+  };
+}
+
 afterEach(() => {
   setRoutingDbPathForTests(null);
   flushRouterCaches();
@@ -93,7 +105,11 @@ function createAgentFallbackConfig(params: { primary?: string; fallbacks?: strin
       : undefined,
     default: { models: [primary, ...(params.fallbacks ?? [])] },
   });
+  const chainProviders = [primary, ...(params.fallbacks ?? []), ...(params.agentFallbacks ?? [])].map(
+    (ref) => ref.split("/")[0],
+  );
   return {
+    auth: connectedAuth(...new Set(chainProviders)),
     agents: {
       defaults: {
         models: {
@@ -866,7 +882,7 @@ describe("model-selection", () => {
         (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
       );
       seedRoutingStore({ default: { models: [unique.id] } });
-      expect(resolveConfiguredModelRef({ cfg: {} as PlayerOneConfig })).toEqual({
+      expect(resolveConfiguredModelRef({ cfg: { auth: connectedAuth(unique.provider) } })).toEqual({
         provider: unique.provider,
         model: unique.id,
       });
@@ -1016,11 +1032,12 @@ describe("model-selection", () => {
 
     it("fills a half the run left empty from the router's default", () => {
       seedRoutingStore({ default: { models: ["routed-provider/routed-model"] } });
-      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "  " })).toEqual({
+      const cfg: PlayerOneConfig = { auth: connectedAuth("routed-provider") };
+      expect(resolveRunModelRef({ cfg, provider: "  " })).toEqual({
         provider: "routed-provider",
         model: "routed-model",
       });
-      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "given" })).toEqual({
+      expect(resolveRunModelRef({ cfg, provider: "given" })).toEqual({
         provider: "given",
         model: "routed-model",
       });
