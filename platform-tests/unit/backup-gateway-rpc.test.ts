@@ -113,6 +113,7 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.export.list",
   "backup.export.notes",
   "backup.export.rerun",
+  "backup.export.revealCode",
   "backup.export.start",
   "backup.export.status",
   "backup.import.apply",

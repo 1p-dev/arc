@@ -159,6 +159,7 @@
     "backup.export.delete",
     "backup.export.rerun",
     "backup.export.hostStart",
+    "backup.export.revealCode",
     "backup.import.create",
     "backup.import.status",
     "backup.import.preview",

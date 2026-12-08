@@ -13,7 +13,18 @@
 //   existing files (`O_EXCL`), and creates part files with mode 0600.
 // - CLI stdout, stderr, `--json` and error output never carry any passphrase, move code or `/__files__/` link.
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,12 +42,16 @@ import {
 } from "../backup/agent-tools/export-run.js";
 import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
 import { beginPreparedSet, finishPreparedSet, preparedSetDir, registerFinalizedPart } from "../backup/prepared-set.js";
+import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import type { RuntimeEnv } from "../runtime.js";
 import * as vaultGenerate from "../vault/generate.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
+import * as vaultRuntime from "../vault/runtime.js";
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
 import { backupExportCommand, backupExportStatusCommand, backupMoveCodeCommand } from "./backup-export.js";
@@ -516,5 +531,241 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     });
     expect(result?.ok).toBe(true);
     expect(spy).toHaveBeenCalledWith({ actor: "user-operator-1", exportId: "expactor1" });
+  });
+
+  it("backup.export.revealCode allows only a signed-in admin browser device session and refuses all 5 non-browser marks, missing/non-admin sessions, and no-sign-in Arcs", async () => {
+    vi.spyOn(vaultGenerate, "generateVaultSecretValue").mockReturnValue(PASSPHRASE_SENTINEL);
+    vi.spyOn(vaultRuntime, "getVaultService").mockResolvedValue(vaultService);
+
+    // Mint unlock code via hostStart and move code via issueToVault — both land with zero grants and are revealable to the operator browser.
+    const outDir = path.join(root, "reveal-host-out");
+    mkdirSync(outDir, { mode: EXPORT_OUT_DIR_MODE });
+    const started = await hostStartExport(
+      { actor: "client:cli", for: "file", includeSecrets: true, outDir },
+      {
+        vault: { getVault: async () => vaultService, resolveInstanceName: async () => "host.example.com" },
+        fileWriter: { assertNotProtected: async () => undefined },
+        startBackupFn: async () => {
+          await seedReadyEncryptedExport("expreveal1234567890abc");
+          return { exportId: "expreveal1234567890abc", mode: null };
+        },
+      },
+    );
+    expect(started.ok).toBe(true);
+    if (!started.ok || !started.unlockCode) {
+      throw new Error("expected hostStart unlockCode");
+    }
+    const unlockItemId = started.unlockCode.vaultRef.slice("vault:{".length, -1);
+    expect(vaultStore.listGrants(unlockItemId)).toEqual([]);
+
+    const issuedMove = await hostIssueMoveCodeToVault(
+      { actor: "client:cli", exportId: "expreveal1234567890abc" },
+      {
+        vault: { getVault: async () => vaultService, resolveInstanceName: async () => "host.example.com" },
+        moveSource: () => ({
+          availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
+          issueForActor: async ({ exportId }) => ({
+            exportId,
+            code: MOVE_CODE_SENTINEL,
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          }),
+          revoke: vi.fn(),
+        }),
+      },
+    );
+    expect(issuedMove.ok).toBe(true);
+    if (!issuedMove.ok) {
+      throw new Error("expected hostIssueMoveCodeToVault ok");
+    }
+    const moveItemId = issuedMove.moveCode.vaultRef.slice("vault:{".length, -1);
+    expect(vaultStore.listGrants(moveItemId)).toEqual([]);
+
+    const ordinaryItem = await vaultService.createItem(
+      {
+        principalType: "operator",
+        principalId: "admin-1",
+        consumer: "test",
+        purpose: "ordinary secret",
+        operator: true,
+      },
+      {
+        metadata: { kind: "password", title: "Ordinary Password", tags: [], aliases: [] },
+        material: Buffer.from("ordinary-pass"),
+      },
+    );
+
+    const adminUser = { id: "admin-1", username: "admin", role: "admin", isSeedUser: false } as PlayerOneAuthUser;
+    const seedUser = { id: "seed-1", username: "owner", role: "member", isSeedUser: true } as PlayerOneAuthUser;
+    const memberUser = { id: "member-1", username: "member", role: "member", isSeedUser: false } as PlayerOneAuthUser;
+    const fakeAuth = {
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "browser-admin-dev"
+          ? adminUser
+          : deviceId === "browser-seed-dev"
+            ? seedUser
+            : deviceId === "browser-member-dev"
+              ? memberUser
+              : null,
+    } as unknown as PlayerOneAuthService;
+
+    const handlers = new Map<string, Parameters<GatewayApi["registerGatewayMethod"]>[1]>();
+    registerBackupGatewayMethods(
+      {
+        registerGatewayMethod: (name, handler) => {
+          handlers.set(name, handler);
+        },
+      },
+      { platformVersion: "test-sha" },
+    );
+    const invokeReveal = async (itemId: string, client: BrowserRevealClient | null) => {
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } | undefined;
+      await handlers.get("backup.export.revealCode")!({
+        params: { itemId },
+        client: client as Parameters<Parameters<GatewayApi["registerGatewayMethod"]>[1]>[0]["client"],
+        respond: (ok, payload, error) => {
+          result = { ok, payload, error };
+        },
+      });
+      return result!;
+    };
+
+    try {
+      // 1) Arc with no sign-in refuses with exact plain message.
+      setProcessPlayerOneAuthServiceForTest(undefined);
+      const noAuthRes = await invokeReveal(unlockItemId, {
+        connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+      });
+      expect(noAuthRes).toEqual({
+        ok: false,
+        payload: undefined,
+        error: { code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE },
+      });
+
+      setProcessPlayerOneAuthServiceForTest(fakeAuth);
+
+      // 2) Missing operator.admin scope refused.
+      const noAdminScope = await invokeReveal(unlockItemId, {
+        connect: { scopes: ["operator.read"], device: { id: "browser-admin-dev" } },
+      });
+      expect(noAdminScope.ok).toBe(false);
+      expect(noAdminScope.error?.code).toBe("INVALID_REQUEST");
+
+      // 3) No device on connection (token-only), device with no session, and non-admin user all refused.
+      const noDevice = await invokeReveal(unlockItemId, { connect: { scopes: ["operator.admin"] } });
+      expect(noDevice.ok).toBe(false);
+      expect(noDevice.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+
+      const unknownDevice = await invokeReveal(unlockItemId, {
+        connect: { scopes: ["operator.admin"], device: { id: "unpaired-device" } },
+      });
+      expect(unknownDevice.ok).toBe(false);
+      expect(unknownDevice.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+
+      const nonAdmin = await invokeReveal(unlockItemId, {
+        connect: { scopes: ["operator.admin"], device: { id: "browser-member-dev" } },
+      });
+      expect(nonAdmin.ok).toBe(false);
+      expect(nonAdmin.error?.code).toBe("browser_operator_required");
+
+      // 4) Each of the 5 internal marks is refused even if paired with an admin device id.
+      const markedClients: Array<[string, BrowserRevealClient]> = [
+        [
+          "localHostOperator (CLI stand-in)",
+          {
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { localHostOperator: true },
+          },
+        ],
+        [
+          "localRuntimeCapability",
+          {
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { localRuntimeCapability: { scope: "host" } },
+          },
+        ],
+        [
+          "app",
+          {
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { app: { id: "app-1", actsAsOwner: true } },
+          },
+        ],
+        [
+          "apiKeyCaller",
+          {
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { apiKeyCaller: { keyId: "k-1" } },
+          },
+        ],
+        [
+          "platformToken",
+          {
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { platformToken: { subject: "admin-1" } },
+          },
+        ],
+      ];
+      for (const [label, client] of markedClients) {
+        expect(verifySignedInAdminBrowser({ client, service: fakeAuth }).ok, label).toBe(false);
+        const res = await invokeReveal(unlockItemId, client);
+        expect(res.ok, label).toBe(false);
+        expect(res.error?.code, label).toBe("browser_operator_required");
+      }
+
+      // 5) Signed-in admin browser session (both admin role and seed user) reveals unlock and move codes — and ONLY `{ value }`.
+      const adminBrowser: BrowserRevealClient = {
+        connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+      };
+      const revealedUnlock = await invokeReveal(unlockItemId, adminBrowser);
+      expect(revealedUnlock).toEqual({ ok: true, payload: { value: PASSPHRASE_SENTINEL }, error: undefined });
+
+      const seedBrowser: BrowserRevealClient = {
+        connect: { scopes: ["operator.admin"], device: { id: "browser-seed-dev" } },
+      };
+      const revealedMove = await invokeReveal(moveItemId, seedBrowser);
+      expect(revealedMove).toEqual({ ok: true, payload: { value: MOVE_CODE_SENTINEL }, error: undefined });
+
+      // 6) Non-backup Vault item is refused even for a valid signed-in admin browser.
+      const refusedOrdinary = await invokeReveal(ordinaryItem.id, adminBrowser);
+      expect(refusedOrdinary.ok).toBe(false);
+      expect(refusedOrdinary.error?.code).toBe("not_backup_code");
+      expect(JSON.stringify(refusedOrdinary)).not.toContain("ordinary-pass");
+
+      // 7) Canary grep: neither secret appears in Vault audit.
+      const vaultAuditText = JSON.stringify(vaultStore.listAudit(200));
+      expect(vaultAuditText).toContain("backup_code_reveal");
+      expect(vaultAuditText).not.toContain(PASSPHRASE_SENTINEL);
+      expect(vaultAuditText).not.toContain(MOVE_CODE_SENTINEL);
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
+    }
+  });
+
+  it("keeps readBackupCodeForOperator and backup.export.revealCode unreachable from agent tools and plugin-sdk", () => {
+    const collectTs = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...collectTs(full));
+        } else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+    const runtimeSrc = path.resolve(import.meta.dirname, "..");
+    const restrictedDirs = [
+      path.join(runtimeSrc, "agents", "tools"),
+      path.join(runtimeSrc, "plugin-sdk"),
+      path.join(runtimeSrc, "backup", "agent-tools"),
+    ];
+    for (const dir of restrictedDirs) {
+      for (const file of collectTs(dir)) {
+        const text = readFileSync(file, "utf8");
+        expect(text, `${file} must not reference readBackupCodeForOperator`).not.toContain("readBackupCodeForOperator");
+        expect(text, `${file} must not reference backup.export.revealCode`).not.toContain("backup.export.revealCode");
+      }
+    }
   });
 });

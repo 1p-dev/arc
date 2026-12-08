@@ -31,7 +31,13 @@ import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
-import { REAUTH_REFUSAL_MESSAGES, signedInUserId, verifyReauthProof, type ReauthClient } from "./reauth.js";
+import {
+  REAUTH_REFUSAL_MESSAGES,
+  signedInUserId,
+  verifyReauthProof,
+  verifySignedInAdminBrowser,
+  type ReauthClient,
+} from "./reauth.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
 import { buildImportStatusResponse } from "./restore-state.js";
 import type { SelectionExclusions } from "./scope.js";
@@ -51,6 +57,8 @@ export interface GatewayApi {
               apiKeyCaller?: unknown;
               app?: { id?: string; name?: string; actsAsOwner?: boolean } | null;
               localHostOperator?: boolean;
+              localRuntimeCapability?: unknown;
+              platformToken?: unknown;
             } | null;
           })
         | null;
@@ -254,9 +262,33 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
     // A backup still being prepared says how far its sizing has got.
     const measuring = status.phase === "preparing" ? (await import("./full-backup.js")).startSizingProgress(id) : null;
+    const parseVaultId = (ref: string | undefined): string | null => {
+      const m = ref ? /^vault:\{([^}]+)\}$/u.exec(ref.trim()) : null;
+      return m?.[1]?.trim() || null;
+    };
+    const unlockId = parseVaultId(rec.agentDelivery?.unlockCodeRef);
+    const moveId = parseVaultId(rec.agentDelivery?.moveCodeRef);
+    const backupCodes =
+      includeLinks && (unlockId || moveId)
+        ? {
+            ...(unlockId
+              ? { unlock: { itemId: unlockId, title: rec.agentDelivery?.unlockCodeTitle || "Backup unlock code" } }
+              : {}),
+            ...(moveId
+              ? {
+                  move: {
+                    itemId: moveId,
+                    title: rec.agentDelivery?.moveCodeTitle || "Backup move code",
+                    ...(rec.agentDelivery?.moveCodeExpiresAt ? { expiresAt: rec.agentDelivery.moveCodeExpiresAt } : {}),
+                  },
+                }
+              : {}),
+          }
+        : null;
     respond(true, {
       ...status,
       measuring,
+      backupCodes,
       // The record's error is the status's: a reader is told the store, not the file (reader-view.ts).
       export: { ...rec, error: status.error },
       parts: status.parts.map((part) => ({
@@ -368,6 +400,75 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       ...(outcome.unlockCode ? { unlockCode: outcome.unlockCode } : {}),
       ...(outcome.folder !== undefined ? { folder: outcome.folder } : {}),
     });
+  });
+
+  // Operator-browser-only reveal for minted backup unlock and move codes
+  // (`VaultItemDetails.tsx` and finished export screen on Backups, D-1207):
+  // Accepts ONLY a signed-in administrator's browser device session (with none
+  // of localHostOperator, localRuntimeCapability, app, apiKeyCaller, or platformToken)
+  // and reveals ONLY live Vault items minted as backup codes (`backup-export` /
+  // `backup-move` provenance + matching tag). Unreachable from agent tools or oc_vault_manage.
+  api.registerGatewayMethod("backup.export.revealCode", async ({ params, respond, client }) => {
+    if (!holdsAdmin(client)) {
+      respond(false, undefined, { code: "INVALID_REQUEST", message: `missing scope: ${ADMIN_SCOPE}` });
+      return;
+    }
+    const browser = verifySignedInAdminBrowser({ client });
+    if (!browser.ok) {
+      respond(false, undefined, { code: browser.code, message: browser.message });
+      return;
+    }
+    const itemId = textFromUnknown(params?.itemId ?? "").trim();
+    if (!itemId) {
+      respond(false, undefined, { code: "invalid_request", message: "A backup code item id is required." });
+      return;
+    }
+    const [{ getVaultService }, { VaultAccessDeniedError }] = await Promise.all([
+      import("../vault/runtime.js"),
+      import("../vault/service.js"),
+    ]);
+    let buf: Buffer | undefined;
+    try {
+      const vault = await getVaultService();
+      buf = await vault.readBackupCodeForOperator(
+        {
+          principalType: "operator",
+          principalId: browser.userId,
+          consumer: "backup-code-reveal",
+          purpose: "operator reveal backup code",
+          operator: true,
+        },
+        itemId,
+      );
+      const value = buf.toString("utf8");
+      respond(true, { value });
+    } catch (error) {
+      if (error instanceof VaultAccessDeniedError) {
+        if (error.reason === "not_found") {
+          respond(false, undefined, { code: "not_found", message: "Backup code item was not found." });
+          return;
+        }
+        if (error.reason === "not_backup_code") {
+          respond(false, undefined, {
+            code: "not_backup_code",
+            message: "Only minted backup unlock and move codes can be revealed here.",
+          });
+          return;
+        }
+        if (error.reason === "expired") {
+          respond(false, undefined, {
+            code: "expired",
+            message: "This backup move code has expired and can no longer be revealed.",
+          });
+          return;
+        }
+        respond(false, undefined, { code: "access_denied", message: "This backup code cannot be revealed." });
+        return;
+      }
+      respond(false, undefined, { code: "vault_unavailable", message: "The Vault is not available." });
+    } finally {
+      buf?.fill(0);
+    }
   });
 
   // -------------------------------------------------------------------------

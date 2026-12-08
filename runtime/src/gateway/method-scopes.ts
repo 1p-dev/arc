@@ -1097,6 +1097,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // backup's passphrase (backup/import-unlock.ts), the first step of a restore.
     "backup.export.start",
     "backup.export.hostStart",
+    "backup.export.revealCode",
     "backup.export.delete",
     "backup.export.rerun",
     "backup.import.create",

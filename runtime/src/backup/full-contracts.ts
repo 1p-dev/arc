@@ -842,6 +842,11 @@ export interface ExportStatusResponse {
   warningCount: number;
   /** Plain failure reason when failed. */
   error: string | null;
+  /** Non-secret Vault item references for minted backup codes on agent/host exports, when present. */
+  backupCodes?: {
+    unlock?: { itemId: string; title: string };
+    move?: { itemId: string; title: string; expiresAt?: string };
+  } | null;
 }
 
 /** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction, a hosted site, an installed plugin or hook) and carried anyway; the system stores under `instance/` fail the export instead. */
