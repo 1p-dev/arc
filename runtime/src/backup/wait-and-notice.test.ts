@@ -452,6 +452,8 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
         leftBehind: [],
         leftBehindCount: 0,
         replacesBuiltIns: null,
+        requiresTargetProject: false,
+        projects: [],
       },
     });
     writeAudit("agent:main", "import.apply", "impGateA1", { applied: 205, skipped: 26, fullRestore: false });
@@ -504,6 +506,8 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
         leftBehind: [],
         leftBehindCount: 0,
         replacesBuiltIns: null,
+        requiresTargetProject: false,
+        projects: [],
       },
     });
     expect(await notifyBackupJobEnded({ kind: "import", id: "impGateA2", outcome: "completed" })).toBe(true);
