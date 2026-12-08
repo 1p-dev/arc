@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import openaiPlugin from "../../extensions/openai/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { normalizeTestText } from "../../test/helpers/normalize-text.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
@@ -13,6 +16,16 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { createSuccessfulImageMediaDecision } from "./media-understanding.test-fixtures.js";
 import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage, buildStatusMessage } from "./status.js";
+
+// The cases connect their providers (the router keeps only connected providers' rows, #1000), and a
+// connected provider's hooks are read from its plugin: through the loader that is a cold jiti transpile
+// per extension (40-120 s). Hand the loader's provider snapshot the same plugins imported through vitest.
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([ollamaPlugin, openaiPlugin]);
 
 const { listPluginCommands } = vi.hoisted(() => ({
   listPluginCommands: vi.fn((): Array<{ name: string; description: string; pluginId: string }> => []),

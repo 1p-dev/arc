@@ -2,7 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
+import ollamaPlugin from "../../extensions/ollama/index.js";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
@@ -35,6 +38,16 @@ import {
   resolveSessionModelRef,
   resolveSessionThinkingState,
 } from "./session-utils.js";
+
+// The cases connect their providers (the router keeps only connected providers' rows, #1000), and a
+// connected provider's hooks are read from its plugin: through the loader that is a cold jiti transpile
+// per extension (40-120 s). Hand the loader's provider snapshot the same plugins imported through vitest.
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, ollamaPlugin]);
 
 function createModelDefaultsConfig(params: {
   primary: string;
