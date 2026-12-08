@@ -90,7 +90,7 @@ export const PollParamsSchema = Type.Object(
  * option by adding a key here and teaching the patch applier about it.
  *
  * `model` is owner/admin-gated in the handler (same gate as the `model`/`provider`
- * params); the other keys apply for any caller.
+ * params), and so are `poolId` and `poolCoversChildren`; the other keys apply for any caller.
  */
 export const SessionOverridesSchema = Type.Object(
   {
@@ -116,6 +116,14 @@ export const SessionOverridesSchema = Type.Object(
      * start-time only, like `skills`.
      */
     autoModel: Type.Optional(Type.Literal(true)),
+    /**
+     * The account pool the new chat starts on, stored on the session before its first turn resolves its route,
+     * as the operator's own choice (`poolAssignedBy: "operator"`). `null` leaves the chat on its agent's, its
+     * project's or the Default Pool. Applied through `sessions.patch`'s own pool rules; owner/admin only.
+     */
+    poolId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    /** Whether helpers started from this chat inherit `poolId` (the default); `false` keeps it to this chat. */
+    poolCoversChildren: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

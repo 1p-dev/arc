@@ -488,6 +488,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         elevatedLevel?: string | null;
         skills?: string[];
         autoModel?: true;
+        poolId?: string | null;
+        poolCoversChildren?: boolean;
       };
       to?: string;
       replyTo?: string;
@@ -744,12 +746,28 @@ export const agentHandlers: GatewayRequestHandlers = {
           );
           return;
         }
+        // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`),
+        // which the agent-side cross-payer guard in sessions.patch never second-guesses. So it takes a real owner/admin
+        // connection, not `client.internal.allowModelOverride`, which a plugin's own run can hold.
+        const requestsPool = raw.poolId !== undefined || raw.poolCoversChildren !== undefined;
+        if (requestsPool && !resolveSenderIsOwnerFromClient(client)) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "account pool overrides are not authorized for this caller."),
+          );
+          return;
+        }
         const patch: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(raw)) {
           if (value === undefined) {
             continue;
           }
           patch[key] = value;
+        }
+        // `null` clears the pool back to the agent's, project's or Default Pool, as sessions.patch reads it.
+        if (patch.poolId !== undefined) {
+          patch.poolAssignedBy = "operator";
         }
         if (Object.keys(patch).length > 0) {
           sessionOverridesPatch = patch as Partial<SessionsPatchParams>;
