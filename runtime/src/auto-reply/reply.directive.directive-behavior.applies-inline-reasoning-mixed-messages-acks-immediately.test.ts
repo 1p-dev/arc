@@ -21,9 +21,15 @@ import { getReplyFromConfig } from "./reply.js";
 
 // One xhigh-capable model per curated provider group, read from the catalogue
 // so the matrix follows the catalogue instead of pinning ids that get retired.
+// Only providers that serve chat without a provider extension: the router keeps
+// only rows it can route (#1000), and these e2e cases load no extension, so a
+// sign-in provider such as openai-codex refuses here as it would on an install
+// without its plugin.
+const ROUTABLE_WITHOUT_EXTENSION = new Set(["anthropic", "openai"]);
 const XHIGH_MODEL_REFS = Object.values(CURATED)
   .map((rows) => rows.find((row) => row.effort?.levels.includes("xhigh")))
   .filter((row) => row !== undefined)
+  .filter((row) => ROUTABLE_WITHOUT_EXTENSION.has(row.provider))
   .map((row) => `${row.provider}/${row.id}`);
 
 async function writeSkill(params: { workspaceDir: string; name: string; description: string }) {

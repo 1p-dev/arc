@@ -71,7 +71,11 @@ export type StageReceivedResult = { ok: true; filename: string } | { ok: false; 
 
 export type BackupMovePullStaging = {
   /** A new import whose parts arrive by pull; the listing's export id and encryption are fixed on it before any part. */
-  createPullImport(actor: string, source: { exportId: string; encrypted: boolean }): Promise<{ importId: string }>;
+  createPullImport(
+    actor: string,
+    source: { exportId: string; encrypted: boolean },
+    options?: { startedBySessionKey?: string | null },
+  ): Promise<{ importId: string }>;
   /** Hold staging space for a part before any byte of it moves. */
   admitStagingBytes(importId: string, bytes: number): Promise<StorageAdmissionResult>;
   /** Identify a verified part, check its export id, rename it into staging and count it in. */
@@ -82,6 +86,8 @@ export type BackupMovePullStaging = {
   stagingFreeBytes(): Promise<number | null>;
   /** Where a part being pulled into this import is written until it is verified: inside the import's staging, never a shared temp folder. */
   pullPartialsDir(importId: string): string;
+  /** Called once an agent-initiated pull finishes and its import is `staged`, to kick off its background preview. */
+  onPullStaged?: (importId: string) => void;
 };
 
 /** The password re-check's answer: who proved it, or why not in a sentence for a log. */
@@ -151,9 +157,9 @@ function productionDeps(): BackupMoveDeps {
       },
     },
     staging: {
-      async createPullImport(actor, source) {
+      async createPullImport(actor, source, options) {
         const { createImportRecord } = await import("../import-staging.js");
-        return { importId: createImportRecord(actor, source).id };
+        return { importId: createImportRecord(actor, source, options).id };
       },
       async admitStagingBytes(importId, bytes) {
         const { admitStagingBytes } = await import("../import-staging.js");
@@ -176,6 +182,20 @@ function productionDeps(): BackupMoveDeps {
       },
       // Light, and asked synchronously by the transfer component before any part byte moves.
       pullPartialsDir,
+      onPullStaged(importId) {
+        void Promise.all([
+          import("../import-background.js"),
+          import("../import-staging.js"),
+          import("../import-unlock.js"),
+        ])
+          .then(([{ startPreview }, { isImportEncrypted }, { isImportUnlocked }]) => {
+            if (isImportEncrypted(importId) && !isImportUnlocked(importId)) {
+              return;
+            }
+            startPreview(importId);
+          })
+          .catch(() => undefined);
+      },
     },
     async verifyReauth(proof, client) {
       const { verifyReauthProof, REAUTH_REFUSAL_MESSAGES } = await import("../reauth.js");

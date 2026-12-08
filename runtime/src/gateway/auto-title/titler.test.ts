@@ -38,7 +38,7 @@ import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
@@ -69,6 +69,22 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+/**
+ * Connect the dev fake provider in this test's own providers.db (a fresh temp
+ * path per test, so it cannot leak): the router keeps only connected providers' rows.
+ */
+function connectDevFake(): void {
+  upsertProvider(
+    { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+    "operator",
+  );
+  // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+  for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+    setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+  }
+  flushRouterCaches();
 }
 
 describe("scheduleAutoTitle", () => {
@@ -133,6 +149,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("uses the model the operator's 'Chat titles' routing rule names", async () => {
+    connectDevFake();
     // The rule the Model Router settings page offers: scope = auto-title.
     writeRoutingTable({
       rules: [
@@ -156,6 +173,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("stays on the account the chat uses, with its pinned credential", async () => {
+    connectDevFake();
     // No rule: the need tier picks on the chat's own account, which has no row
     // for the need here, so the title runs on the chat's own model and profile.
     readAutoTitleSessionRow.mockReturnValue({
@@ -178,6 +196,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("follows the chat to the account it moved to at a limit (A-1125-18)", async () => {
+    connectDevFake();
     // The run wrote the move on the row when it left the limited account, so the title asks the new one.
     readAutoTitleSessionRow.mockReturnValue({
       agentId: "main",
@@ -196,6 +215,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("hands each model the level its route entry carries", async () => {
+    connectDevFake();
     writeRoutingTable({
       rules: [
         {
@@ -220,6 +240,7 @@ describe("scheduleAutoTitle", () => {
   // its second would have served, and only the first was ever asked.
   describe("a rule with more than one model", () => {
     beforeEach(() => {
+      connectDevFake();
       writeRoutingTable({
         rules: [
           {
@@ -465,6 +486,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("parses @<viaProfileId> cleanly on pinned title fallbacks without garbling modelRef.model", async () => {
+    connectDevFake();
     writeRoutingTable({
       rules: [
         {

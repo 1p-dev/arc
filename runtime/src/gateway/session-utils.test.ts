@@ -2,13 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
+import ollamaPlugin from "../../extensions/ollama/index.js";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import {
   resetModelFallbackFixture,
-  seedRoutingDefaultChain,
+  seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { ANTIGRAVITY_HARNESS, harnessOwnModelRef } from "../canon/harnesses/index.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
@@ -35,6 +38,16 @@ import {
   resolveSessionModelRef,
   resolveSessionThinkingState,
 } from "./session-utils.js";
+
+// The cases connect their providers (the router keeps only connected providers' rows, #1000), and a
+// connected provider's hooks are read from its plugin: through the loader that is a cold jiti transpile
+// per extension (40-120 s). Hand the loader's provider snapshot the same plugins imported through vitest.
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, ollamaPlugin]);
 
 function createModelDefaultsConfig(params: {
   primary: string;
@@ -409,14 +422,15 @@ describe("resolveSessionModelRef", () => {
     expect(resolved).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
   });
 
+  // On a provider a unit test can route to: google-gemini-cli, which this test once named, does not route here.
   test("falls back to resolved provider for unprefixed legacy runtime model", () => {
     const cfg = createModelDefaultsConfig({
-      primary: "google-gemini-cli/gemini-3-pro-preview",
+      primary: "openai/gpt-5.4",
     });
     // The default model chain lives in the DB-backed routing store now, not in
     // agents.defaults.model, so the config-only fixture above would silently
     // resolve to the platform default provider.
-    seedRoutingDefaultChain(["google-gemini-cli/gemini-3-pro-preview"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-5.4"]);
 
     const resolved = resolveSessionModelRef(cfg, {
       sessionId: "legacy-session",
@@ -426,7 +440,7 @@ describe("resolveSessionModelRef", () => {
     });
 
     expect(resolved).toEqual({
-      provider: "google-gemini-cli",
+      provider: "openai",
       model: "claude-sonnet-4-6",
     });
   });
@@ -537,7 +551,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("names the entry as the source and carries the route's map", () => {
-    seedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]", "player-one-dev-fake/echo-64k[medium]"]);
+    seedConnectedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]", "player-one-dev-fake/echo-64k[medium]"]);
     const state = resolveSessionThinkingState({
       cfg: {} as PlayerOneConfig,
       entry: {
@@ -564,7 +578,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
     // The route sends this session to echo-64k, which has a per-model default.
     // Nothing is recorded on the session and nothing is pinned, so the model
     // the ladder is asked about must be the route's, as the runner's would be.
-    seedRoutingDefaultChain(["player-one-dev-fake/echo-64k"]);
+    seedConnectedRoutingDefaultChain(["player-one-dev-fake/echo-64k"]);
     const cfg = {
       agents: {
         defaults: {
@@ -609,7 +623,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("keeps the chat's own level above the entry", () => {
-    seedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]"]);
+    seedConnectedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]"]);
     const state = resolveSessionThinkingState({
       cfg: {} as PlayerOneConfig,
       entry: {
@@ -774,7 +788,7 @@ describe("the sessions list names no route default for a coding harness's own su
   };
   // The route default comes from the routing store, not the config: seeded, so that a row falling through to it shows.
   beforeEach(() => {
-    seedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
+    seedConnectedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
   });
   afterEach(() => {
     resetModelFallbackFixture();

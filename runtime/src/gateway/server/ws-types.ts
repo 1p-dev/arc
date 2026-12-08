@@ -27,5 +27,7 @@ export type GatewayWsClient = {
     app?: AppConnectionMark;
     /** A device signed in to the platform, on an instance token (`gateway/platform-token.ts`). */
     platformToken?: PlatformTokenConnection;
+    /** Direct loopback host-shell CLI operator connection with admin scope; never browser, proxy, app or remote. */
+    localHostOperator?: boolean;
   };
 };

@@ -64,6 +64,7 @@ import {
 } from "@/components/settings/VaultAccessPanels";
 import { VAULT_RECORD_LIST_CLASS } from "@/components/settings/vault/VaultRecordRow";
 import { VaultDeleteDialog } from "@/components/settings/vault/VaultDeleteDialog";
+import { BackupCodeReveal } from "@/components/settings/vault/BackupCodeReveal";
 import { VaultGrantRow } from "@/components/settings/vault/VaultGrantRow";
 import { useVaultDirectory, useVaultNames } from "@/components/settings/vault/useVaultNames";
 import { vaultParty } from "@/components/settings/vault/vault-names";
@@ -495,6 +496,11 @@ export function VaultItemDetails({
     ? (projectNames.get(item.projectId) ?? item.projectId)
     : "No project";
   const canReadValue = item.metadata.kind === "secure-note";
+  const sourceType = item.metadata.provenance?.sourceType?.trim();
+  const isBackupCode =
+    (sourceType === "backup-export" && item.metadata.tags.includes("backup-unlock-code")) ||
+    (sourceType === "backup-move" && item.metadata.tags.includes("backup-move-code"));
+  const backupCodeExpired = isBackupCode && item.expiresAt !== undefined && item.expiresAt <= now;
 
   // The share chips are quick controls derived from allow-grants. The Current
   // access rows below remain the authoritative, exact grant view.
@@ -628,7 +634,11 @@ export function VaultItemDetails({
               headingId="vault-item-details-heading"
               testId="vault-item-details-header"
               title="Details"
-              description="What the vault knows about this item. The stored value is never shown."
+              description={
+                isBackupCode
+                  ? "What the vault knows about this backup code."
+                  : "What the vault knows about this item. The stored value is never shown."
+              }
             />
             <div className="space-y-4 rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5">
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
@@ -663,6 +673,24 @@ export function VaultItemDetails({
               </Notice>
             )}
           </section>
+
+          {isBackupCode && (
+            <section aria-labelledby="vault-backup-code-heading" className="space-y-4">
+              <SectionHeader
+                headingId="vault-backup-code-heading"
+                testId="vault-backup-code-header"
+                title="Backup code"
+                description="Backup codes minted by an export can be shown here for you to copy. Other Vault items are never shown."
+              />
+              <div className="rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5">
+                <BackupCodeReveal
+                  itemId={item.ref.id}
+                  label={item.metadata.title}
+                  expired={backupCodeExpired}
+                />
+              </div>
+            </section>
+          )}
 
           <section aria-labelledby="vault-item-share-heading" className="space-y-4">
             <SectionHeader

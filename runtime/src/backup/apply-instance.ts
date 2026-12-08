@@ -55,6 +55,7 @@ import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { withRestoredContactAvatars } from "./contact-list-pictures.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
+  INSTANCE_ENTITY_ID,
   INSTANCE_ENTITY_TYPE,
   PENDING_RESTORE_JOURNAL_PATH,
   censusKey,
@@ -368,6 +369,9 @@ export const instanceApplier: EntityApplier = {
     return false;
   },
   async apply(entity, ctx) {
+    if (entity.id !== INSTANCE_ENTITY_ID) {
+      throw new Error(`instance part: unexpected entity id ${entity.id}`);
+    }
     const importId = ctx.importId;
     if (!importId) {
       throw new Error("instance part: the import id is required to stage it");

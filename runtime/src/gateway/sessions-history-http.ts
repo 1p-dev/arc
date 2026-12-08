@@ -29,6 +29,7 @@ import {
   setSseHeaders,
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
+import { READ_SCOPE } from "./method-scopes.js";
 import {
   attachPlayerOneTranscriptMeta,
   resolveGatewaySessionStoreTarget,
@@ -487,6 +488,12 @@ async function authorizeSessionReaderRequest(params: {
     rateLimiter: params.opts.rateLimiter,
     requiredApiKeyScope: "history.read",
     allowGatewayAuth: params.allowGatewayAuth,
+    ...(params.allowGatewayAuth
+      ? {
+          platformCallerScope: READ_SCOPE,
+          platformCallerRoute: "GET /sessions/:sessionKey/history",
+        }
+      : {}),
   });
   if (authResult.ok) {
     return true;

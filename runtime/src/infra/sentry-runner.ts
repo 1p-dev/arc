@@ -36,16 +36,19 @@ import { CommandLane } from "../process/lanes.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
 import type { OutboundSendDeps } from "./outbound/deliver.js";
 import { deliverOutboundPayloads } from "./outbound/deliver.js";
 import { buildOutboundSessionContext } from "./outbound/session-context.js";
 import { resolveSentryDeliveryTarget, resolveSentrySenderContext } from "./outbound/targets.js";
+import { canRequestOutsideEventsFollowup, recordOutsideEventsFollowupRun } from "./outside-wake-limit.js";
 import { isWithinActiveHours } from "./sentry-active-hours.js";
 import {
   buildExecEventPrompt,
   buildCronEventPrompt,
+  buildOutsideEventsPrompt,
   isCronSystemEvent,
   isExecCompletionEvent,
 } from "./sentry-events-filter.js";
@@ -61,7 +64,13 @@ import {
   setSentryEnabled,
   setSentryWakeHandler,
 } from "./sentry-wake.js";
-import { peekSystemEventEntries } from "./system-events.js";
+import { resolveSystemEventOriginClass } from "./system-event-origin.js";
+import {
+  drainSystemEventEntries,
+  enqueueSystemEvent,
+  peekSystemEventEntries,
+  type SystemEvent,
+} from "./system-events.js";
 
 export type SentryDeps = OutboundSendDeps &
   ChannelHeartbeatDeps & {
@@ -276,13 +285,18 @@ type SentryReasonFlags = {
   isExecEventReason: boolean;
   isCronEventReason: boolean;
   isWakeReason: boolean;
+  isHookReason: boolean;
+  isOutsideEventsReason: boolean;
 };
 
-type SentrySkipReason = "empty-sentry-file";
+type SentrySkipReason = "empty-sentry-file" | "no-outside-events";
 
 type SentryPreflight = SentryReasonFlags & {
   session: ReturnType<typeof resolveSentrySession>;
   pendingEventEntries: ReturnType<typeof peekSystemEventEntries>;
+  insideEventEntries: ReturnType<typeof peekSystemEventEntries>;
+  outsideEventEntries: ReturnType<typeof peekSystemEventEntries>;
+  runOutsideEvents: boolean;
   hasTaggedCronEvents: boolean;
   shouldInspectPendingEvents: boolean;
   skipReason?: SentrySkipReason;
@@ -293,7 +307,9 @@ function resolveSentryReasonFlags(reason?: string): SentryReasonFlags {
   return {
     isExecEventReason: reasonKind === "exec-event",
     isCronEventReason: reasonKind === "cron",
-    isWakeReason: reasonKind === "wake" || reasonKind === "hook",
+    isWakeReason: reasonKind === "wake" || reasonKind === "hook" || reasonKind === "outside-events",
+    isHookReason: reasonKind === "hook",
+    isOutsideEventsReason: reasonKind === "outside-events",
   };
 }
 
@@ -306,7 +322,15 @@ async function resolveSentryPreflight(params: {
   const reasonFlags = resolveSentryReasonFlags(params.reason);
   const session = resolveSentrySession(params.cfg, params.agentId);
   const pendingEventEntries = peekSystemEventEntries(session.sessionKey);
-  const hasTaggedCronEvents = pendingEventEntries.some((event) => event.contextKey?.startsWith("cron:"));
+  const insideEventEntries = pendingEventEntries.filter(
+    (event) => resolveSystemEventOriginClass(event.origin) === "inside",
+  );
+  const outsideEventEntries = pendingEventEntries.filter(
+    (event) => resolveSystemEventOriginClass(event.origin) === "outside",
+  );
+  const hasOutsideEvents = outsideEventEntries.length > 0;
+  const hasInsideEvents = insideEventEntries.length > 0;
+  const hasTaggedCronEvents = insideEventEntries.some((event) => event.contextKey?.startsWith("cron:"));
   const shouldInspectPendingEvents =
     reasonFlags.isExecEventReason || reasonFlags.isCronEventReason || hasTaggedCronEvents;
   const shouldBypassFileGates =
@@ -315,12 +339,40 @@ async function resolveSentryPreflight(params: {
     ...reasonFlags,
     session,
     pendingEventEntries,
+    insideEventEntries,
+    outsideEventEntries,
     hasTaggedCronEvents,
     shouldInspectPendingEvents,
-  } satisfies Omit<SentryPreflight, "skipReason">;
+  };
+
+  if (reasonFlags.isOutsideEventsReason) {
+    if (!hasOutsideEvents) {
+      return {
+        ...basePreflight,
+        runOutsideEvents: true,
+        skipReason: "no-outside-events",
+      };
+    }
+    return {
+      ...basePreflight,
+      runOutsideEvents: true,
+    };
+  }
+
+  if (reasonFlags.isHookReason && hasOutsideEvents) {
+    return {
+      ...basePreflight,
+      runOutsideEvents: true,
+    };
+  }
 
   if (shouldBypassFileGates) {
-    return basePreflight;
+    // Run inside work first whenever inside events exist; otherwise drain pending outside events in their own run.
+    const runOutsideEvents = !hasInsideEvents && hasOutsideEvents;
+    return {
+      ...basePreflight,
+      runOutsideEvents,
+    };
   }
 
   const workspaceDir = resolveAgentWorkspaceDir(params.cfg, params.agentId);
@@ -331,30 +383,48 @@ async function resolveSentryPreflight(params: {
     try {
       const sentryFileContent = await fs.readFile(sentryFilePath, "utf-8");
       if (isSentryContentEffectivelyEmpty(sentryFileContent)) {
+        if (hasOutsideEvents) {
+          return {
+            ...basePreflight,
+            runOutsideEvents: true,
+          };
+        }
         return {
           ...basePreflight,
+          runOutsideEvents: false,
           skipReason: "empty-sentry-file",
         };
       }
-      // File exists with actionable content -> run.
-      return basePreflight;
+      // File exists with actionable content -> run inside heartbeat (outside events follow in a separate run).
+      return {
+        ...basePreflight,
+        runOutsideEvents: false,
+      };
     } catch (err: unknown) {
       if (hasErrnoCode(err, "ENOENT")) {
         // Try the next candidate filename (legacy) before deciding.
         continue;
       }
       // For other read errors, proceed with the run as before.
-      return basePreflight;
+      return {
+        ...basePreflight,
+        runOutsideEvents: false,
+      };
     }
   }
 
-  // Neither SENTRY.md nor a legacy HEARTBEAT.md exists. SENTRY.md is the on/off
-  // switch: with no checklist and no queued trigger (cron/exec/wake bypass this
-  // gate above), there is nothing for an interval beat to do, so skip the LLM
-  // call entirely instead of burning a turn on an ack. An agent or operator arms
-  // Sentry by writing a task into SENTRY.md; it auto-resumes on the next beat.
+  // Neither SENTRY.md nor a legacy HEARTBEAT.md exists. If outside events are
+  // waiting (e.g. a rate-limited wake downgraded to next-sentry), run the
+  // separate outside-events turn; otherwise skip the LLM call.
+  if (hasOutsideEvents) {
+    return {
+      ...basePreflight,
+      runOutsideEvents: true,
+    };
+  }
   return {
     ...basePreflight,
+    runOutsideEvents: false,
     skipReason: "empty-sentry-file",
   };
 }
@@ -363,9 +433,12 @@ type SentryPromptResolution = {
   prompt: string;
   hasExecCompletion: boolean;
   hasCronEvents: boolean;
+  runOutsideEvents: boolean;
   trustedRunAuthority?: "owner";
   /** For a turn scheduled jobs' events start: its provenance, with their origin (`scheduledEventProvenance`). */
   scheduledProvenance?: InputProvenance;
+  /** Most outside non-operator origin carried by pending outside events (outside-events run only). */
+  wakeOutsideOrigin?: MessageOrigin;
 };
 
 function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): string {
@@ -387,7 +460,18 @@ function resolveSentryRunPrompt(params: {
   canRelayToUser: boolean;
   workspaceDir: string;
 }): SentryPromptResolution {
-  const pendingEventEntries = params.preflight.pendingEventEntries;
+  if (params.preflight.runOutsideEvents) {
+    const wakeOutsideOrigin = resolvePendingWakeOutsideOrigin(params.preflight.outsideEventEntries);
+    return {
+      prompt: buildOutsideEventsPrompt({ deliverToUser: params.canRelayToUser }),
+      hasExecCompletion: false,
+      hasCronEvents: false,
+      runOutsideEvents: true,
+      wakeOutsideOrigin,
+    };
+  }
+
+  const pendingEventEntries = params.preflight.insideEventEntries;
   const pendingEvents = params.preflight.shouldInspectPendingEvents
     ? pendingEventEntries.map((event) => event.text)
     : [];
@@ -417,7 +501,69 @@ function resolveSentryRunPrompt(params: {
   const scheduledProvenance =
     !hasExecCompletion && hasCronEvents ? scheduledEventProvenance(cronEventEntries) : undefined;
 
-  return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance };
+  return {
+    prompt,
+    hasExecCompletion,
+    hasCronEvents,
+    runOutsideEvents: false,
+    trustedRunAuthority,
+    scheduledProvenance,
+  };
+}
+
+/**
+ * Pure. Most outside non-operator origin carried by any pending outside system event (e.g. a software
+ * caller's `wake`, origin `"api"`, or a webhook, origin `"hook"`), or undefined when none is outside.
+ */
+export function resolvePendingWakeOutsideOrigin(
+  pendingEventEntries: readonly { origin?: MessageOrigin }[],
+): MessageOrigin | undefined {
+  let wakeOutsideOrigin: MessageOrigin | undefined;
+  for (const event of pendingEventEntries) {
+    if (event.origin !== undefined && event.origin !== "operator") {
+      wakeOutsideOrigin =
+        wakeOutsideOrigin === undefined ? event.origin : moreOutsideOrigin(wakeOutsideOrigin, event.origin);
+    }
+  }
+  return wakeOutsideOrigin;
+}
+
+function shouldReRequestOutsideEvents(
+  wasOutsideRun: boolean,
+  before: readonly SystemEvent[],
+  after: readonly SystemEvent[],
+): boolean {
+  if (after.length === 0) {
+    return false;
+  }
+  if (!wasOutsideRun) {
+    return true;
+  }
+  if (after.length !== before.length) {
+    return true;
+  }
+  return after.some(
+    (event, index) =>
+      event.ts !== before[index]?.ts || event.text !== before[index]?.text || event.origin !== before[index]?.origin,
+  );
+}
+
+function isOutsideScheduleExemptReason(reason: string | undefined): boolean {
+  const kind = resolveSentryReasonKind(reason);
+  return kind === "outside-events" || kind === "hook";
+}
+
+function shouldAdvanceAgentSchedule(reason: string | undefined, res: SentryRunResult): boolean {
+  if (isOutsideScheduleExemptReason(reason)) {
+    return false;
+  }
+  if (res.status === "skipped") {
+    return res.reason !== "disabled" && res.reason !== "no-outside-events";
+  }
+  if (resolveSentryReasonKind(reason) !== "interval" && res.status === "ran" && res.outsideEventsOnly === true) {
+    return false;
+  }
+  return true;
 }
 
 export async function runSentryOnce(opts: {
@@ -528,15 +674,21 @@ export async function runSentryOnce(opts: {
 
   const canRelayToUser = Boolean(delivery.channel !== "none" && delivery.to && visibility.showAlerts);
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance } = resolveSentryRunPrompt(
-    {
-      cfg,
-      sentry,
-      preflight,
-      canRelayToUser,
-      workspaceDir,
-    },
-  );
+  const {
+    prompt,
+    hasExecCompletion,
+    hasCronEvents,
+    runOutsideEvents,
+    trustedRunAuthority,
+    scheduledProvenance,
+    wakeOutsideOrigin,
+  } = resolveSentryRunPrompt({
+    cfg,
+    sentry,
+    preflight,
+    canRelayToUser,
+    workspaceDir,
+  });
   const ctx = {
     Body: appendCronStyleCurrentTimeLine(
       prompt,
@@ -555,15 +707,24 @@ export async function runSentryOnce(opts: {
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
     ...(trustedRunAuthority ? { TrustedRunAuthority: trustedRunAuthority } : {}),
     // A turn scheduled jobs' events start carries the origin of the turns that set them.
-    // Plain sentry heartbeats and exec-event wakes carry internal_system provenance with no origin so
-    // turn-origin resolves them from their session's own origin (Design Gate item 2).
+    // Outside-events runs carry their most outside origin so #1081's dispatch gate keeps them
+    // off owner tools and get-reply-run drains outside events only. Plain inside heartbeats and
+    // exec-event wakes carry internal_system provenance with no origin so turn-origin resolves
+    // them from their session's own origin (Design Gate item 2).
     InputProvenance:
       scheduledProvenance ??
-      ({
-        kind: "internal_system",
-        sourceChannel: hasExecCompletion ? "exec-event" : "heartbeat",
-        sourceTool: hasExecCompletion ? "sentry.exec_event" : "sentry.heartbeat",
-      } satisfies InputProvenance),
+      (runOutsideEvents
+        ? ({
+            kind: "internal_system",
+            sourceChannel: "outside-events",
+            sourceTool: "sentry.outside_events",
+            ...(wakeOutsideOrigin ? { origin: wakeOutsideOrigin } : {}),
+          } satisfies InputProvenance)
+        : ({
+            kind: "internal_system",
+            sourceChannel: hasExecCompletion ? "exec-event" : "heartbeat",
+            sourceTool: hasExecCompletion ? "sentry.exec_event" : "sentry.heartbeat",
+          } satisfies InputProvenance)),
     SessionKey: runSessionKey,
   };
   if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {
@@ -612,7 +773,17 @@ export async function runSentryOnce(opts: {
     return true;
   };
 
+  const ranResult = (): SentryRunResult => ({
+    status: "ran",
+    durationMs: Date.now() - startedAt,
+    ...(runOutsideEvents ? { outsideEventsOnly: true } : {}),
+  });
+
+  let ranReply = false;
   try {
+    if (runOutsideEvents) {
+      recordOutsideEventsFollowupRun(sessionKey, startedAt);
+    }
     // Capture transcript state before the sentry run so we can prune if SENTRY_OK.
     // For isolated sessions, capture the isolated transcript (not the main session's).
     const transcriptState = await captureTranscriptState({
@@ -635,7 +806,23 @@ export async function runSentryOnce(opts: {
           bootstrapContextMode,
         }
       : { isSentry: true, suppressToolErrorWarnings, bootstrapContextMode };
+    if (useIsolatedSession && runOutsideEvents) {
+      // Isolated outside runs execute on `<main>:sentry` while outside events queue on `sessionKey` (main).
+      // Transfer main's pending outside events to the isolated session so get-reply-run drains them as untrusted,
+      // leaving main's inside events untouched and preventing main's outside queue from ever sitting undrained.
+      for (const event of drainSystemEventEntries(sessionKey, { originClass: "outside" })) {
+        enqueueSystemEvent(event.text, {
+          sessionKey: runSessionKey,
+          contextKey: event.contextKey,
+          runAuthority: event.runAuthority,
+          origin: event.origin,
+          scheduledJobs: event.scheduledJobs,
+          scheduledJobMakers: event.scheduledJobMakers,
+        });
+      }
+    }
     const replyResult = await getReplyFromConfig(ctx, replyOpts, cfg);
+    ranReply = true;
     const replyPayload = resolveSentryReplyPayload(replyResult);
     const includeReasoning = sentry?.includeReasoning === true;
     const reasoningPayloads = includeReasoning
@@ -660,7 +847,7 @@ export async function runSentryOnce(opts: {
         silent: !okSent,
         indicatorType: visibility.useIndicator ? resolveIndicatorType("ok-empty") : undefined,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     const ackMaxChars = resolveSentryAckMaxChars(cfg, sentry);
@@ -694,7 +881,7 @@ export async function runSentryOnce(opts: {
         silent: !okSent,
         indicatorType: visibility.useIndicator ? resolveIndicatorType("ok-token") : undefined,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     const mediaUrls = resolveSendableOutboundReplyParts(replyPayload).mediaUrls;
@@ -704,6 +891,7 @@ export async function runSentryOnce(opts: {
     const prevSentryText = typeof entry?.lastHeartbeatText === "string" ? entry.lastHeartbeatText : "";
     const prevSentryAt = typeof entry?.lastHeartbeatSentAt === "number" ? entry.lastHeartbeatSentAt : undefined;
     const isDuplicateMain =
+      !runOutsideEvents &&
       !shouldSkipMain &&
       !mediaUrls.length &&
       Boolean(prevSentryText.trim()) &&
@@ -728,7 +916,7 @@ export async function runSentryOnce(opts: {
         channel: delivery.channel !== "none" ? delivery.channel : undefined,
         accountId: delivery.accountId,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     // Reasoning payloads are text-only; any attachments stay on the main reply.
@@ -748,7 +936,7 @@ export async function runSentryOnce(opts: {
         hasMedia: mediaUrls.length > 0,
         accountId: delivery.accountId,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     if (!visibility.showAlerts) {
@@ -767,7 +955,7 @@ export async function runSentryOnce(opts: {
         accountId: delivery.accountId,
         indicatorType: visibility.useIndicator ? resolveIndicatorType("sent") : undefined,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     const deliveryAccountId = delivery.accountId;
@@ -818,8 +1006,9 @@ export async function runSentryOnce(opts: {
     });
 
     // Record last delivered sentry payload for dedupe (O(1) point write;
-    // update() no-ops when the session no longer exists).
-    if (!shouldSkipMain && normalized.text.trim()) {
+    // update() no-ops when the session no longer exists). Outside-events runs
+    // do not overwrite the operator heartbeat's dedupe state.
+    if (!runOutsideEvents && !shouldSkipMain && normalized.text.trim()) {
       await SessionStore.update(storePath, sessionKey, async () => ({
         lastHeartbeatText: normalized.text,
         lastHeartbeatSentAt: startedAt,
@@ -836,7 +1025,7 @@ export async function runSentryOnce(opts: {
       accountId: delivery.accountId,
       indicatorType: visibility.useIndicator ? resolveIndicatorType("sent") : undefined,
     });
-    return { status: "ran", durationMs: Date.now() - startedAt };
+    return ranResult();
   } catch (err) {
     const reason = formatErrorMessage(err);
     emitSentryEvent({
@@ -849,6 +1038,17 @@ export async function runSentryOnce(opts: {
     });
     log.error(`sentry failed: ${reason}`, { error: reason });
     return { status: "failed", reason };
+  } finally {
+    if (ranReply) {
+      const remainingOutside = peekSystemEventEntries(sessionKey, { originClass: "outside" });
+      const nowMs = opts.deps?.nowMs?.() ?? Date.now();
+      if (
+        shouldReRequestOutsideEvents(runOutsideEvents, preflight.outsideEventEntries, remainingOutside) &&
+        canRequestOutsideEventsFollowup(sessionKey, nowMs)
+      ) {
+        requestSentryNow({ reason: "outside-events", agentId, sessionKey });
+      }
+    }
   }
 }
 
@@ -1004,17 +1204,25 @@ export function startSentryRunner(opts: {
           sessionKey: requestedSessionKey,
           deps: { runtime: state.runtime },
         });
-        if (res.status !== "skipped" || res.reason !== "disabled") {
+        if (shouldAdvanceAgentSchedule(reason, res)) {
           advanceAgentSchedule(targetAgent, now);
         }
         scheduleNext();
-        return res.status === "ran" ? { status: "ran", durationMs: Date.now() - startedAt } : res;
+        return res.status === "ran"
+          ? {
+              status: "ran",
+              durationMs: Date.now() - startedAt,
+              ...(res.outsideEventsOnly ? { outsideEventsOnly: true } : {}),
+            }
+          : res;
       } catch (err) {
         const errMsg = formatErrorMessage(err);
         log.error(`sentry runner: targeted runOnce threw unexpectedly: ${errMsg}`, {
           error: errMsg,
         });
-        advanceAgentSchedule(targetAgent, now);
+        if (!isOutsideScheduleExemptReason(reason)) {
+          advanceAgentSchedule(targetAgent, now);
+        }
         scheduleNext();
         return { status: "failed", reason: errMsg };
       }
@@ -1039,7 +1247,9 @@ export function startSentryRunner(opts: {
         // advance the timer and call scheduleNext so sentrys keep firing.
         const errMsg = formatErrorMessage(err);
         log.error(`sentry runner: runOnce threw unexpectedly: ${errMsg}`, { error: errMsg });
-        advanceAgentSchedule(agent, now);
+        if (!isOutsideScheduleExemptReason(reason)) {
+          advanceAgentSchedule(agent, now);
+        }
         continue;
       }
       if (res.status === "skipped" && res.reason === "requests-in-flight") {
@@ -1049,7 +1259,7 @@ export function startSentryRunner(opts: {
         // the wake layer's 1 s retry and wins, bypassing the cooldown.
         return res;
       }
-      if (res.status !== "skipped" || res.reason !== "disabled") {
+      if (shouldAdvanceAgentSchedule(reason, res)) {
         advanceAgentSchedule(agent, now);
       }
       if (res.status === "ran") {

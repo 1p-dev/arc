@@ -27,7 +27,7 @@ import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { useReauthCheck } from "../ReauthCheck";
 import { DropZone } from "./DropZone";
-import { BuiltInsReplaced, FreshFindings, ItemProblems } from "./PreviewLists";
+import { BuiltInsReplaced, FreshFindings, ItemProblems, OrphanAgentItems } from "./PreviewLists";
 import {
   announcement,
   countedEntities,
@@ -475,6 +475,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           {server?.preview ? <ItemProblems preview={server.preview} /> : null}
           {server?.preview ? <BringsAndLeftBehind preview={server.preview} /> : null}
           <BuiltInsReplaced replaces={server?.preview?.replacesBuiltIns} />
+          <OrphanAgentItems counts={server?.preview?.orphanAgentCounts} />
           <p className="text-xs text-muted-foreground">
             Player One restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
           </p>

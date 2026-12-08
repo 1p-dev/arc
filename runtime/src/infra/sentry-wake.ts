@@ -1,7 +1,7 @@
 import { isSentryActionWakeReason, normalizeSentryWakeReason, resolveSentryReasonKind } from "./sentry-reason.js";
 
 export type SentryRunResult =
-  | { status: "ran"; durationMs: number }
+  | { status: "ran"; durationMs: number; outsideEventsOnly?: boolean }
   | { status: "skipped"; reason: string }
   | { status: "failed"; reason: string };
 

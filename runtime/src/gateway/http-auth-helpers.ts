@@ -9,9 +9,14 @@ import {
   type LocalRuntimeGatewayCapabilityMetadata,
   type LocalRuntimeGatewayHttpOperation,
 } from "./local-runtime-capability.js";
+import type { OperatorScope } from "./method-scopes.js";
+
+export type GatewayBearerAuthorization =
+  | Readonly<{ kind: "gateway" }>
+  | Readonly<{ kind: "platform-caller"; actor: string }>;
 
 export type GatewayRouteBearerAuthorization =
-  | Readonly<{ kind: "gateway" }>
+  | GatewayBearerAuthorization
   | Readonly<{
       kind: "local-runtime-capability";
       capability: LocalRuntimeGatewayCapabilityMetadata;
@@ -27,7 +32,7 @@ function hasForwardingHeaders(req: IncomingMessage): boolean {
   );
 }
 
-export async function authorizeGatewayBearerRequestOrReply(params: {
+export async function authorizeGatewayBearerRequestResultOrReply(params: {
   req: IncomingMessage;
   res: ServerResponse;
   auth: ResolvedGatewayAuth;
@@ -35,10 +40,12 @@ export async function authorizeGatewayBearerRequestOrReply(params: {
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
   allowAuthModeNone?: boolean;
-}): Promise<boolean> {
+  platformCallerScope?: OperatorScope;
+  platformCallerRoute?: string;
+}): Promise<GatewayBearerAuthorization | undefined> {
   if (params.auth.mode === "none" && params.allowAuthModeNone === false) {
     sendGatewayAuthFailure(params.res, { ok: false, reason: "unauthorized" });
-    return false;
+    return undefined;
   }
   const token = getBearerToken(params.req);
   const authResult = await authorizeHttpGatewayConnect({
@@ -48,12 +55,31 @@ export async function authorizeGatewayBearerRequestOrReply(params: {
     trustedProxies: params.trustedProxies,
     allowRealIpFallback: params.allowRealIpFallback,
     rateLimiter: params.rateLimiter,
+    ...(params.platformCallerScope !== undefined ? { platformCallerScope: params.platformCallerScope } : {}),
+    ...(params.platformCallerRoute !== undefined ? { platformCallerRoute: params.platformCallerRoute } : {}),
   });
   if (!authResult.ok) {
     sendGatewayAuthFailure(params.res, authResult);
-    return false;
+    return undefined;
   }
-  return true;
+  if (authResult.method === "platform-caller") {
+    return Object.freeze({ kind: "platform-caller", actor: authResult.user ?? "" } as const);
+  }
+  return GATEWAY_BEARER_AUTHORIZATION;
+}
+
+export async function authorizeGatewayBearerRequestOrReply(params: {
+  req: IncomingMessage;
+  res: ServerResponse;
+  auth: ResolvedGatewayAuth;
+  trustedProxies?: string[];
+  allowRealIpFallback?: boolean;
+  rateLimiter?: AuthRateLimiter;
+  allowAuthModeNone?: boolean;
+  platformCallerScope?: OperatorScope;
+  platformCallerRoute?: string;
+}): Promise<boolean> {
+  return (await authorizeGatewayBearerRequestResultOrReply(params)) !== undefined;
 }
 
 export async function authorizeGatewayRouteBearerRequestOrReply(params: {
@@ -65,6 +91,8 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
   allowAuthModeNone?: boolean;
+  platformCallerScope?: OperatorScope;
+  platformCallerRoute?: string;
   /**
    * Admit an `ek_` key carrying the `phone-line` scope as a line
    * (voice/telephony). Off by default: every other route keeps refusing
@@ -104,6 +132,5 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
     // Any other scoped key falls through and is refused as before.
   }
 
-  const gatewayAuthorized = await authorizeGatewayBearerRequestOrReply(params);
-  return gatewayAuthorized ? GATEWAY_BEARER_AUTHORIZATION : undefined;
+  return await authorizeGatewayBearerRequestResultOrReply(params);
 }
