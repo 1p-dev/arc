@@ -12,6 +12,7 @@ import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isRecord, resolveUserPath } from "../utils.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { isAuthSingleStoreEnabled } from "./auth-profiles/paths.js";
 import { planPlayerOneModelsJson } from "./models-config.plan.js";
 import { syncConfiguredModelMetadata } from "./providers/discovered-model-metadata.js";
 import { applyProvidersOverlay } from "./providers/overlay.js";
@@ -254,6 +255,13 @@ async function resolveAgentDirsForModelsJsonCleanup(params: {
     return [...dirs];
   }
   add(resolvePlayerOneCodingAgentDir());
+  // In per-agent auth store mode (PLAYER_ONE_AUTH_SINGLE_STORE opted out or deferred),
+  // callers only inspect the main/coding agent's auth store; another agent's store may
+  // still hold an account for this provider, so limit pruning to the coding agent dir
+  // rather than touching other agents' models.json files (T-1208 review P3-1).
+  if (!isAuthSingleStoreEnabled()) {
+    return [...dirs];
+  }
   const stateDir = params.stateDir?.trim() ? path.resolve(params.stateDir.trim()) : resolveStateDir();
   add(path.join(stateDir, "agents", "default", "agent"));
   try {

@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import {
   __setModelCatalogAugmentForTest,
@@ -25,6 +26,7 @@ import {
 } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
+import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
 import { clearConfigCache, loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
@@ -82,6 +84,7 @@ let configPath = "";
 const savedEnv: Record<string, string | undefined> = {};
 
 const ENV_KEYS = [
+  "PLAYER_ONE_HOME",
   "PLAYER_ONE_STATE_DIR",
   "PLAYER_ONE_CONFIG_PATH",
   "PLAYER_ONE_AUTH_SINGLE_STORE",
@@ -239,10 +242,12 @@ beforeEach(() => {
   mainAgentDir = path.join(stateDir, "agents", "main", "agent");
   configPath = path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME);
 
+  process.env.PLAYER_ONE_HOME = stateDir;
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
   process.env.PLAYER_ONE_AGENT_DIR = mainAgentDir;
+  recheckAuthSingleStoreEnabled();
 
   writeConfig({});
   closeProvidersStore();
@@ -275,6 +280,7 @@ afterEach(() => {
       process.env[key] = value;
     }
   }
+  recheckAuthSingleStoreEnabled();
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
@@ -294,22 +300,12 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       "anthropic:a": { type: "api_key", provider: "anthropic", key: "fixture-anth" }, // secret-scan-ok -- inert fixture
       "custom-ep:default": { type: "api_key", provider: "custom-ep", key: "fixture-custom" }, // secret-scan-ok -- inert fixture
     });
-    const secondaryAgentDir = path.join(stateDir, "agents", "secondary", "agent");
     writeModelsJson({
       "custom-ep": customProviderBlock({
         modelId: "custom-fast",
         apiKey: "fixture-custom-key", // secret-scan-ok -- inert fixture
       }),
     });
-    writeModelsJson(
-      {
-        "custom-ep": customProviderBlock({
-          modelId: "custom-fast",
-          apiKey: "fixture-custom-key", // secret-scan-ok -- inert fixture
-        }),
-      },
-      secondaryAgentDir,
-    );
 
     // Warm the model catalogue before disconnect so cache invalidation is proven too.
     const beforeCatalog = await loadModelCatalog({ config: cfg });
@@ -321,7 +317,6 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
     expect(ok).toBe(true);
     expect(getProvider("custom-ep")).toBeUndefined();
     expect(readModelsJsonProviders()["custom-ep"]).toBeUndefined();
-    expect(readModelsJsonProviders(secondaryAgentDir)["custom-ep"]).toBeUndefined();
 
     // Catalogue cache must already reflect removal (no manual resetModelCatalogCache call).
     const afterCatalog = await loadModelCatalog({ config: cfg });
@@ -568,6 +563,94 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       });
       expect(delOk).toBe(true);
       expect(readModelsJsonProviders()["player-one-trial"]).toBeDefined();
+    });
+
+    it("in per-agent store mode (PLAYER_ONE_AUTH_SINGLE_STORE=0), limits pruning to the coding agent dir and keeps other agents' blocks", async () => {
+      const secondaryAgentDir = path.join(stateDir, "agents", "secondary", "agent");
+      // Each agent holds its own auth-profiles.json; secondary still has a live account for custom-ep.
+      writeAuthProfiles(
+        { "custom-ep:default": { type: "api_key", provider: "custom-ep", key: "fixture-main" } }, // secret-scan-ok -- inert fixture
+        mainAgentDir,
+      );
+      writeAuthProfiles(
+        { "custom-ep:secondary": { type: "api_key", provider: "custom-ep", key: "fixture-sec" } }, // secret-scan-ok -- inert fixture
+        secondaryAgentDir,
+      );
+      writeModelsJson({ "custom-ep": customProviderBlock({ modelId: "m1" }) }, mainAgentDir);
+      writeModelsJson({ "custom-ep": customProviderBlock({ modelId: "m1" }) }, secondaryAgentDir);
+
+      const [ok] = await callOnboardAuthRemove({ profileId: "custom-ep:default" });
+      expect(ok).toBe(true);
+      expect(readModelsJsonProviders(mainAgentDir)["custom-ep"]).toBeUndefined();
+      expect(readModelsJsonProviders(secondaryAgentDir)["custom-ep"]).toBeDefined();
+
+      // In default single-store mode, all agents share the canonical store so every agent's models.json is pruned.
+      fs.rmSync(path.join(mainAgentDir, "auth-profiles.json"), { force: true });
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
+      recheckAuthSingleStoreEnabled();
+      writeAuthProfiles(
+        { "custom-shared:default": { type: "api_key", provider: "custom-shared", key: "fixture-shared" } }, // secret-scan-ok -- inert fixture
+        resolvePlayerOneCanonicalAuthDir(),
+      );
+      writeModelsJson({ "custom-shared": customProviderBlock({ modelId: "m2" }) }, mainAgentDir);
+      writeModelsJson({ "custom-shared": customProviderBlock({ modelId: "m2" }) }, secondaryAgentDir);
+
+      const [sharedOk] = await callOnboardAuthRemove({ profileId: "custom-shared:default" });
+      expect(sharedOk).toBe(true);
+      expect(readModelsJsonProviders(mainAgentDir)["custom-shared"]).toBeUndefined();
+      expect(readModelsJsonProviders(secondaryAgentDir)["custom-shared"]).toBeUndefined();
+    });
+
+    it("config.patch stays narrow: unrelated edits leave models.json byte-identical, and nulling models.providers.<id> keeps the block while a stored profile or providers.db row remains", async () => {
+      const keepStoredBlock = customProviderBlock({ modelId: "m-stored" });
+      const keepDbBlock = customProviderBlock({ modelId: "m-db" });
+      const otherBlock = customProviderBlock({ modelId: "m-other" });
+      writeConfig({
+        models: {
+          providers: {
+            "keep-stored": keepStoredBlock as NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>[string],
+            "keep-db": keepDbBlock as NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>[string],
+            "other-ep": otherBlock as NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>[string],
+          },
+        },
+      });
+      writeAuthProfiles({
+        "keep-stored:default": { type: "api_key", provider: "keep-stored", key: "fixture-ks" }, // secret-scan-ok -- inert fixture
+      });
+      upsertProvider(
+        {
+          id: "keep-db",
+          type: "openai_compat",
+          baseUrl: "http://127.0.0.1:9/v1",
+          api: "openai-completions",
+          enabled: true,
+          discovery: true,
+        },
+        "connect",
+      );
+      const modelsJsonPath = writeModelsJson({
+        "keep-stored": keepStoredBlock,
+        "keep-db": keepDbBlock,
+        "other-ep": otherBlock,
+      });
+      const rawBefore = fs.readFileSync(modelsJsonPath, "utf8");
+
+      // Unrelated config.patch (agents.defaults + editing another provider's baseUrl) leaves models.json byte-identical.
+      const [unrelatedOk, , unrelatedErr] = await callConfigPatch({
+        agents: { defaults: { models: { "anthropic/claude-sonnet-5-5": {} } } },
+        models: { providers: { "other-ep": { baseUrl: "http://127.0.0.1:10/v1" } } },
+      });
+      expect(unrelatedOk, `unrelated config.patch failed: ${JSON.stringify(unrelatedErr)}`).toBe(true);
+      expect(fs.readFileSync(modelsJsonPath, "utf8")).toBe(rawBefore);
+
+      // Nulling models.providers.<id> keeps the block while a stored profile or providers.db row still exists.
+      const [nullOk, , nullErr] = await callConfigPatch({
+        models: { providers: { "keep-stored": null, "keep-db": null } },
+      });
+      expect(nullOk, `guarded null config.patch failed: ${JSON.stringify(nullErr)}`).toBe(true);
+      expect(readModelsJsonProviders()["keep-stored"]).toBeDefined();
+      expect(readModelsJsonProviders()["keep-db"]).toBeDefined();
+      expect(fs.readFileSync(modelsJsonPath, "utf8")).toBe(rawBefore);
     });
   });
 
