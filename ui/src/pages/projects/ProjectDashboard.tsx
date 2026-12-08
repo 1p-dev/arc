@@ -35,6 +35,7 @@ import { ProjectPicker } from "@/components/ProjectPicker";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
+import { ProjectAccountPoolsCard } from "@/components/projects/ProjectAccountPoolsCard";
 import { ProjectAvatarPicker } from "@/components/projects/ProjectAvatarPicker";
 import { ProjectOverviewParent } from "@/components/projects/ProjectOverviewParent";
 import { ProjectTreeLine } from "@/components/projects/ProjectTreeLine";
@@ -898,6 +899,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
           <ProjectAdvanced
             project={project}
             projects={projects}
+            gateway={gateway}
             chatTotal={chatTotal}
             onOpenProject={(projectId) => {
               setSelectedProjectId(projectId);
@@ -1476,12 +1478,14 @@ function ProjectHeaderEditor({
 function ProjectAdvanced({
   project,
   projects,
+  gateway,
   chatTotal,
   onOpenProject,
   onStartReview,
 }: {
   project: Project;
   projects: Project[];
+  gateway: ReturnType<typeof useGateway>;
   chatTotal: number;
   /** Switches to another project and opens its Overview. */
   onOpenProject: (projectId: string) => void;
@@ -1510,12 +1514,15 @@ function ProjectAdvanced({
 
   if (project.id === DEFAULT_PROJECT_ID) {
     return (
-      <Card className="p-5">
-        <h2 className="text-base font-semibold">Default Project</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Default Project is the safe home for unassigned work and cannot be deleted.
-        </p>
-      </Card>
+      <div className="space-y-6">
+        <ProjectAccountPoolsCard project={project} gateway={gateway} />
+        <Card className="p-5">
+          <h2 className="text-base font-semibold">Default Project</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Default Project is the safe home for unassigned work and cannot be deleted.
+          </p>
+        </Card>
+      </div>
     );
   }
 
@@ -1528,7 +1535,9 @@ function ProjectAdvanced({
   const subProjects = projectChildren(projects, project.id);
 
   return (
-    <Card className="overflow-hidden border-destructive/30">
+    <div className="space-y-6">
+      <ProjectAccountPoolsCard project={project} gateway={gateway} />
+      <Card className="overflow-hidden border-destructive/30">
       <Notice tone="danger" accent className="mx-5 mt-5">
         <AlertTriangle aria-hidden="true" />
         <h2 className="notice-title">Delete project</h2>
@@ -1612,6 +1621,7 @@ function ProjectAdvanced({
         </Button>
       </div>
     </Card>
+    </div>
   );
 }
 

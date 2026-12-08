@@ -39,6 +39,10 @@ export interface Project {
   defaultWorkspaceId: string | null;
   /** The project's parent, or null at the top level. Read through `lib/project-tree.ts`. */
   parentId: string | null;
+  /** Optional account pool IDs this project's agents may use freely; absent inherits Default Pool. */
+  allowedPools?: string[];
+  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  defaultPoolId?: string;
   createdAt: string;
   updatedAt: string;
   counts: ProjectCounts;
@@ -106,7 +110,34 @@ function normalizeProject(project: ProjectWire): Project {
   // The wire boundary: the one place outside lib/project-tree.ts that reads
   // a project's parent, to parse it.
   const parentId = typeof project.parentId === "string" && project.parentId ? project.parentId : null;
-  return { ...project, avatar, defaultWorkspaceId: project.defaultWorkspaceId ?? null, parentId };
+  const defaultPoolId =
+    typeof project.defaultPoolId === "string" && project.defaultPoolId.trim()
+      ? project.defaultPoolId.trim().toLowerCase()
+      : undefined;
+  const allowedPools = Array.isArray(project.allowedPools)
+    ? [...new Set(
+        project.allowedPools
+          .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+          .map((entry) => entry.trim().toLowerCase()),
+      )]
+    : undefined;
+  const normalized: Project = {
+    ...project,
+    avatar,
+    defaultWorkspaceId: project.defaultWorkspaceId ?? null,
+    parentId,
+  };
+  if (defaultPoolId) {
+    normalized.defaultPoolId = defaultPoolId;
+  } else {
+    delete normalized.defaultPoolId;
+  }
+  if (allowedPools && allowedPools.length > 0) {
+    normalized.allowedPools = allowedPools;
+  } else {
+    delete normalized.allowedPools;
+  }
+  return normalized;
 }
 
 function parseMaxProjectDepth(value: unknown): number {

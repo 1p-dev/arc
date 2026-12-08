@@ -52,6 +52,12 @@ export type UpdateAccountPoolInput = {
   strategy?: AccountPoolStrategy;
 };
 
+export type AssignProjectAccountPoolsInput = {
+  projectId: string;
+  defaultPoolId?: string | null;
+  allowedPools?: string[] | null;
+};
+
 export function createFallbackDefaultPool(accountOrder: readonly string[] = []): AccountPool {
   return {
     id: DEFAULT_POOL_ID,
@@ -285,6 +291,20 @@ export async function deleteAccountPool(
   throwIfOrphans(res);
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not delete pool.");
+  }
+}
+
+export async function assignProjectAccountPools(
+  gw: PoolsGateway,
+  input: AssignProjectAccountPoolsInput,
+): Promise<void> {
+  const res = await gw.request("pools.assignProject", {
+    projectId: input.projectId,
+    ...(input.defaultPoolId !== undefined ? { defaultPoolId: input.defaultPoolId } : {}),
+    ...(input.allowedPools !== undefined ? { allowedPools: input.allowedPools } : {}),
+  });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update project pools.");
   }
 }
 
