@@ -1703,5 +1703,64 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     });
     expect(appendedEntries[0].text).toContain("Go live succeeded");
     expect(appendedEntries[0].text).toContain("Connect an AI provider");
+
+    // Partial Go live failure with no provider also writes durably to the transcript (never queues a doomed turn).
+    const partialId = await stageFullArchive({ withAutomations: false, freshSources });
+    const partialPlan = planImportV7WithOperations(partialId, fullResolution, { skipCachedNotFresh: true });
+    await startApply(
+      partialId,
+      {
+        resolution: fullResolution,
+        planDigest: partialPlan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      {
+        requestRestart: vi.fn(async () => "restarting" as const),
+        checks: {
+          runtimeVersion: VERSION,
+          freshSources,
+          ownTraces: { chatSessionKey: askingKey, allowSetupTraces: true },
+        },
+      },
+    );
+    await settledBackgroundWork(partialId);
+    const outcomePartial = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcomePartial?.ok).toBe(true);
+    const recPartial = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await recPartial?.rebuilds;
+
+    const ranPartial = await runPendingAutoGoLive(
+      {},
+      {
+        hasUsableProviders: async () => false,
+        goLiveFn: async () => ({
+          enabled: [],
+          failed: ["channel telegram: bot token rejected"],
+          restarting: false,
+        }),
+      },
+    );
+    expect(ranPartial).toHaveLength(1);
+    expect(deliveredTurns).toHaveLength(0);
+    expect(appendedEntries).toHaveLength(2);
+    expect(appendedEntries[1]).toMatchObject({
+      sessionKey: askingKey,
+      type: "backup-job",
+      idempotencyKey: `backup-job:import:${partialId}`,
+    });
+    expect(appendedEntries[1].text).toContain("Go live only partly succeeded");
+    expect(appendedEntries[1].text).toContain("Connect an AI provider");
   });
 });

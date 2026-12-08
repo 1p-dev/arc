@@ -724,8 +724,8 @@ describe("step 5 agent import_pull", () => {
     expect(readRestoreState(getImport(importId1)!).moveCodeVaultItemId).toBeUndefined();
 
     await until(
-      "pull 1 to finish",
-      () => pair1.next.move.puller.status(importId1)?.state === "pulled",
+      "pull 1 to finish and confirm",
+      () => pair1.next.move.puller.status(importId1)?.state === "pulled" && pair1.confirmed.length === 1,
       pair1.next.move.tick,
     );
     expect(pair1.confirmed).toEqual([1]);
@@ -962,7 +962,11 @@ describe("step 5 agent import_pull", () => {
     const unlockedDetails = (unlocked.details ?? {}) as Record<string, unknown>;
     expect(unlockedDetails.importId).toBe(importId);
     expect(JSON.stringify(unlocked)).not.toContain(UNLOCK_CANARY);
-    await until("unlocked pull to finish", () => next.move.puller.status(importId)?.state === "pulled", next.move.tick);
+    await until(
+      "unlocked pull to finish and confirm",
+      () => next.move.puller.status(importId)?.state === "pulled" && confirmed.length === 1,
+      next.move.tick,
+    );
     expect(confirmed).toEqual([1]);
     forgetImportUnlock(importId);
 
