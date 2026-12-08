@@ -30,6 +30,7 @@
 // check, so requests sent in parallel cannot all pass the check while the first
 // ones are still hashing; a proof that passes clears the count.
 
+import { isAppClient, type AppMarkedClient } from "../apps/permissions/index.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
 import { spendPlatformReauth, type PlatformReauthProof } from "../gateway/platform-reauth.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
@@ -194,7 +195,7 @@ export function verifySignedInAdminBrowser(params: {
   if (
     internal?.localHostOperator === true ||
     Boolean(internal?.localRuntimeCapability) ||
-    Boolean(internal?.app) ||
+    isAppClient(params.client as AppMarkedClient) ||
     Boolean(internal?.apiKeyCaller) ||
     Boolean(internal?.platformToken)
   ) {
