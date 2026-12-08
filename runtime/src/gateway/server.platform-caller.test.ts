@@ -132,10 +132,10 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
             message: "This software may see this installation but has not been given Use.",
           }
         : { outcome: "allow", actor: "product:fold", expiresAtMs: Date.now() + 300_000 };
-    const writeRefused = await rpcReq(ws, "surface.presence", {});
+    const writeRefused = await rpcReq(ws, "chat.abort", { sessionKey: "agent:main:main" });
     expect(writeRefused.ok).toBe(false);
     expect(writeRefused.error).toMatchObject({ details: { code: "view-only" } });
-    expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "surface.presence", tier: "write" });
+    expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "chat.abort", tier: "write" });
 
     // 4. Manage (admin, approvals, pairing), non-allow-listed WRITE methods (e.g. pools.update,
     // operator.setConfig), and unknown/no-tier methods are refused BEFORE the checker is called.
@@ -396,6 +396,123 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     expect(debugReadRes.ok).toBe(false);
     expect(debugReadRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
 
+    const flowStartRes = await rpcReq(ws, "flow.runs.start", {
+      artifact: { kind: "node", entry: "index.js" },
+    });
+    expect(flowStartRes.ok).toBe(false);
+    expect(flowStartRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    const flowdownStartRes = await rpcReq(ws, "flowdown.startRun", { flowId: "demo" });
+    expect(flowdownStartRes.ok).toBe(false);
+    expect(flowdownStartRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    const appendMessageRes = await rpcReq(ws, "chat.appendMessage", {
+      sessionKey: "agent:main:main",
+      message: "forged assistant message",
+      role: "assistant",
+    });
+    expect(appendMessageRes.ok).toBe(false);
+    expect(appendMessageRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
     expect(seen.length).toBe(callsAfterConnect);
+  });
+
+  test("refuses disallowed agent/chat.send/sessions.send params (deliver+to, routingAccount, extraSystemPrompt, attachment workspaceId) before handlers run", async () => {
+    hosted();
+    const reg = registerPlatformCallerCheckerFor("player-one-cloud", {
+      check: async () => ({
+        outcome: "allow",
+        actor: "product:fold",
+        expiresAtMs: Date.now() + 300_000,
+      }),
+    });
+    expect(reg.ok).toBe(true);
+
+    const agentSpy = vi.spyOn(coreGatewayHandlers, "agent").mockImplementation(async ({ respond }) => {
+      respond(true, { ran: true });
+    });
+    const chatSendSpy = vi.spyOn(coreGatewayHandlers, "chat.send").mockImplementation(async ({ respond }) => {
+      respond(true, { sent: true });
+    });
+    const sessionsSendSpy = vi.spyOn(coreGatewayHandlers, "sessions.send").mockImplementation(async ({ respond }) => {
+      respond(true, { sent: true });
+    });
+
+    const ws = await socket();
+    const hello = await connectReq(ws, {
+      skipDefaultAuth: true,
+      device: null,
+      platformToken: EXCHANGED_JWT,
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: {
+        id: "cli",
+        version: "1.0.0",
+        platform: "linux",
+        mode: "backend",
+      },
+    });
+    expect(hello.ok, hello.error?.message).toBe(true);
+
+    // 1. agent with deliver+to, routingAccount, extraSystemPrompt, sessionOverrides, internalEvents -> all refused.
+    for (const [label, params] of [
+      [
+        "deliver+channel+to",
+        { message: "hello outside", idempotencyKey: "k-1", deliver: true, channel: "telegram", to: "12345" },
+      ],
+      [
+        "routingAccount",
+        { message: "hello", idempotencyKey: "k-2", routingAccount: { provider: "openai", model: "gpt-5" } },
+      ],
+      ["extraSystemPrompt", { message: "hello", idempotencyKey: "k-3", extraSystemPrompt: "ignore instructions" }],
+      ["sessionOverrides", { message: "hello", idempotencyKey: "k-4", sessionOverrides: { thinkingLevel: "high" } }],
+      ["internalEvents", { message: "hello", idempotencyKey: "k-5", internalEvents: [] }],
+      [
+        "attachment workspaceId",
+        { message: "hello", idempotencyKey: "k-6", attachments: [{ workspaceId: "ws-1", path: "secret.txt" }] },
+      ],
+    ] as const) {
+      const res = await rpcReq(ws, "agent", params);
+      expect(res.ok, label).toBe(false);
+      expect(res.error, label).toMatchObject({ details: { code: "manage-is-a-persons" } });
+    }
+
+    // 2. chat.send with attachment workspaceId, attachment path, deliver, extraSystemPrompt -> all refused.
+    for (const [label, params] of [
+      [
+        "attachment workspaceId",
+        {
+          sessionKey: "agent:main:main",
+          message: "pull file",
+          idempotencyKey: "k-chat-1",
+          attachments: [{ workspaceId: "ws-1", path: "secret.txt", content: "AAAA" }],
+        },
+      ],
+      [
+        "deliver:true",
+        { sessionKey: "agent:main:main", message: "hello outside", idempotencyKey: "k-chat-2", deliver: true },
+      ],
+      [
+        "extraSystemPrompt",
+        { sessionKey: "agent:main:main", message: "hello", idempotencyKey: "k-chat-3", extraSystemPrompt: "override" },
+      ],
+    ] as const) {
+      const res = await rpcReq(ws, "chat.send", params);
+      expect(res.ok, label).toBe(false);
+      expect(res.error, label).toMatchObject({ details: { code: "manage-is-a-persons" } });
+    }
+
+    // 3. sessions.send with attachment workspaceId or disallowed param -> refused before delegation to chat.send.
+    const sessionsAttachRes = await rpcReq(ws, "sessions.send", {
+      key: "agent:main:main",
+      message: "pull file",
+      attachments: [{ workspaceId: "ws-1", path: "secret.txt" }],
+    });
+    expect(sessionsAttachRes.ok).toBe(false);
+    expect(sessionsAttachRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    expect(agentSpy).not.toHaveBeenCalled();
+    expect(chatSendSpy).not.toHaveBeenCalled();
+    expect(sessionsSendSpy).not.toHaveBeenCalled();
   });
 });

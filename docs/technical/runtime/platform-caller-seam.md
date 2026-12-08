@@ -193,14 +193,30 @@ Why rebuilding `client` matters: roughly 30 runtime readers inspect `connect.cli
 
 On WebSocket, software's `write` (Use) tier is an explicit allow-list (`PLATFORM_CALLER_WRITE_METHODS` in `runtime/src/gateway/platform-caller.ts`), not "every `WRITE_SCOPE` method in `method-scopes.ts`". Many operator/management methods sit in `WRITE_SCOPE` for historical migration reasons (such as `pools.*`, `operator.setConfig`, `gateway.restart`, `agent.delete`, `onboard.*`, `providers.migrateFromEnv`, `webhook.*`, `instructions.set`, `memory_accounts.*`, `flow.providers.*`, and `contacts.channels.*`). Any `WRITE_SCOPE` method not on `PLATFORM_CALLER_WRITE_METHODS` is refused `manage-is-a-persons` **before** the registered checker is called, so newly added `WRITE_SCOPE` methods default to refused until explicitly reviewed and added. The `READ_SCOPE` tier remains open (except methods refused by name/prefix below), and HTTP routes continue to opt in route by route (`GET /v1/models` and `GET /sessions/:sessionKey/history` at `READ_SCOPE`; `POST /v1/chat/completions`, `POST /v1/responses`, and `POST /tools/invoke` at `WRITE_SCOPE`).
 
-`PLATFORM_CALLER_WRITE_METHODS` currently allows these 13 `WRITE_SCOPE` methods:
+`PLATFORM_CALLER_WRITE_METHODS` currently allows these 7 `WRITE_SCOPE` methods:
 
 - `agent`, `agent.wait`: start an agent turn as a non-owner `"api"` caller and wait for its completion.
-- `chat.send`, `chat.abort`, `chat.appendMessage`, `chat.compact`: send, abort, append/queue, or compact a chat session as a non-owner `"api"` caller (`senderIsOwner: false`).
-- `sessions.send`, `sessions.steer`, `sessions.abort`: send into, steer (refused mid-operator-turn via `SenderIsSoftware`), or abort a session turn.
-- `flow.runs.start`, `flowdown.startRun`: start a flow or Flowdown run capped to `__starterOrigin: "api"`.
+- `chat.send`, `chat.abort`: send a chat message as a non-owner `"api"` caller or abort an in-flight chat turn.
+- `sessions.send`, `sessions.abort`: send into a session (delegating to `chat.send` with non-owner `"api"` provenance) or abort an in-flight session turn.
 - `wake`: enqueue a wake system event stamped `origin: "api"` and rendered `System (untrusted):`.
-- `surface.presence`: attach, refresh, or detach a dynamic surface presence entry (safe without a device identity).
+
+Everything else in `WRITE_SCOPE` — including `chat.appendMessage`, `chat.compact`, `sessions.steer`, `surface.presence`, `flow.runs.start`, `flowdown.startRun`, `pools.*`, `operator.setConfig`, `gateway.restart`, `agent.delete`, `onboard.*`, `providers.migrateFromEnv`, `webhook.*`, `instructions.set`, `memory_accounts.*`, `flow.providers.*`, and `contacts.channels.*` — is refused `manage-is-a-persons` before the checker is called.
+
+## Per-method parameter allow-list (`platformCallerParamsRefusal`)
+
+Beside `appParamsRefusal` in `handleGatewayRequest` (`runtime/src/gateway/server-methods.ts`), `platformCallerParamsRefusal` (`runtime/src/gateway/platform-caller.ts`) enforces an explicit per-method parameter allow-list (`PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS`) before any handler runs. Any parameter present that is not on its method's allow-list is refused with `manage-is-a-persons`, so newly added schema fields default to refused:
+
+| Method | Allowed parameters | Notes |
+| --- | --- | --- |
+| `agent` | `message`, `agentId`, `sessionKey`, `sessionId`, `attachments`, `idempotencyKey`, `thinking`, `timeout` | Refuses `deliver`, `bestEffortDeliver`, `channel`, `to`, `replyTo`, `accountId`, `replyChannel`, `replyAccountId`, `threadId`, `provider`, `model`, `routing`, `routingScope`, `routingAccount`, `sessionOverrides`, `extraSystemPrompt`, `inputProvenance`, `internalEvents`, `inputSystemEntry*`, `teamChat`, `lane`, `groupId`, `groupChannel`, `groupSpace`, `label`, `uiResponse`, etc. |
+| `agent.wait` | `runId`, `timeoutMs` | Exact `AgentWaitParamsSchema` fields. |
+| `chat.send` | `sessionKey`, `message`, `attachments`, `idempotencyKey`, `timeoutMs`, `thinking` | Refuses `deliver`, `systemInputProvenance`, `systemProvenanceReceipt`, `uiResponse`, `extraSystemPrompt`, and any target fields. |
+| `sessions.send` | `key`, `message`, `thinking`, `attachments`, `timeoutMs`, `idempotencyKey` | Exact `SessionsSendParamsSchema` fields (`key`, not `sessionKey`); checked at the `sessions.send` door before delegating to `chat.send`. |
+| `chat.abort` | `sessionKey`, `runId` | Exact `ChatAbortParamsSchema` fields. |
+| `sessions.abort` | `key`, `runId` | Exact `SessionsAbortParamsSchema` fields (`key`, not `sessionKey`). |
+| `wake` | `mode`, `text` | Exact `WakeParamsSchema` fields. |
+
+On `agent`, `chat.send`, and `sessions.send`, `attachments` is restricted to inline `ChatAttachment` objects carrying only `type`, `mimeType`, `fileName`, and `content` (`PLATFORM_CALLER_INLINE_ATTACHMENT_KEYS`): any reference field such as `workspaceId` or `path` is refused so software cannot pull operator files into an outside turn. `APP_STAMPED_PARAMS`, `APP_REFUSED_PARAMS` (`apps/permissions/index.ts`), and non-`"user"` `chat.appendMessage` roles are also enforced as defence in depth.
 
 ## Methods refused by name or prefix before the checker
 
@@ -210,7 +226,7 @@ As a second guard alongside Manage scopes (`operator.admin`, `operator.approvals
 - **Push registrations and incoming calls (write tier, device-bound):** `push.register`, `push.unregister`, `push.selfTest`, `push.test`, `push.declineCall`.
 - **Paired-node command dispatch (write tier, drives the operator's paired machines):** `node.invoke`, `node.pending.enqueue`. Software "Use" does not run commands on paired computers.
 - **Belt-and-braces device/node/approval methods (also unreachable via operator role or approvals scope):** `node.invoke.result`, `node.event`, `node.pending.drain`, `node.pending.pull`, `node.pending.ack`, `node.unpair.self`, and all `exec.approval.*` (`exec.approval.list`, `exec.approval.request`, `exec.approval.waitDecision`, `exec.approval.resolve`).
-- `ui.cards.get` and `ui.cards.list` remain reachable on the `READ_SCOPE` tier, and `surface.presence` remains on `PLATFORM_CALLER_WRITE_METHODS` (safe once `connect.device` is absent).
+- `ui.cards.get` and `ui.cards.list` remain reachable on the `READ_SCOPE` tier (safe once `connect.device` is absent).
 
 ## Owner authority and turn-origin audit
 

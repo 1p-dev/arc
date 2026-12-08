@@ -7,9 +7,21 @@ import {
 } from "./method-scopes.js";
 import {
   isPlatformCallerRefusedMethod,
+  PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS,
   PLATFORM_CALLER_WRITE_METHODS,
+  platformCallerParamsRefusal,
   resolvePlatformCallerMethodTier,
+  type PlatformCallerConnection,
 } from "./platform-caller.js";
+import {
+  AgentParamsSchema,
+  AgentWaitParamsSchema,
+  ChatAbortParamsSchema,
+  ChatSendParamsSchema,
+  SessionsAbortParamsSchema,
+  SessionsSendParamsSchema,
+  WakeParamsSchema,
+} from "./protocol/schema.js";
 
 /**
  * Exhaustive decision table for every `WRITE_SCOPE` method in `method-scopes.ts` (D-1126).
@@ -60,6 +72,8 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "backup.export.estimate.release",
   "backup.import.plan",
   "browser.request",
+  "chat.appendMessage",
+  "chat.compact",
   "chat.deleteMessage",
   "chat.deliveryCancel",
   "chat.fork",
@@ -133,6 +147,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "flow.runs.events",
   "flow.runs.get",
   "flow.runs.list",
+  "flow.runs.start",
   "flow.runs.stop",
   "flow.runtime.askAgent",
   "flow.runtime.askFlow",
@@ -179,6 +194,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "flowdown.listRuns",
   "flowdown.resolveFlow",
   "flowdown.respondToWait",
+  "flowdown.startRun",
   "flowdown.triggers.killAll",
   "flowdown.triggers.list",
   "flowdown.triggers.reregisterFlow",
@@ -387,6 +403,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "session_index.unpin",
   "session_index.usage",
   "sessions.create",
+  "sessions.steer",
   "sessions.title.set",
   "shares.create",
   "shares.end",
@@ -405,6 +422,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "skills.files",
   "skills.refresh",
   "skills.search",
+  "surface.presence",
   "talk.mode",
   "talk.speak",
   "teams.create",
@@ -560,6 +578,176 @@ describe("software platform caller WRITE-tier allow-list decision table", () => 
     for (const method of debugMethods) {
       expect(isPlatformCallerRefusedMethod(method), method).toBe(true);
       expect(resolvePlatformCallerMethodTier(method), method).toBeNull();
+    }
+  });
+
+  it("enforces per-method parameter allow-lists derived from every WRITE method's protocol schema and inline-only attachments", () => {
+    const softwareClient = {
+      internal: { platformCaller: { actor: "product:fold" } as PlatformCallerConnection },
+    };
+    const operatorClient = { internal: {} };
+
+    // Non-software callers are unaffected.
+    expect(
+      platformCallerParamsRefusal(
+        "agent",
+        { deliver: true, channel: "telegram", routingAccount: { provider: "openai" }, extraSystemPrompt: "x" },
+        operatorClient,
+      ),
+    ).toBeNull();
+
+    // Every allow-listed WRITE method has a parameter allow-list entry, and vice versa.
+    expect(Object.keys(PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS).toSorted()).toEqual(
+      [...PLATFORM_CALLER_WRITE_METHODS].toSorted(),
+    );
+
+    const methodSchemas: ReadonlyArray<{
+      method: string;
+      schema: { properties: Record<string, unknown> };
+      sampleAllowed: Record<string, unknown>;
+    }> = [
+      {
+        method: "agent",
+        schema: AgentParamsSchema,
+        sampleAllowed: {
+          message: "hi",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          sessionId: "sess-1",
+          attachments: [{ type: "image", mimeType: "image/png", fileName: "a.png", content: "AAAA" }],
+          idempotencyKey: "idem-1",
+          thinking: "low",
+          timeout: 30,
+        },
+      },
+      {
+        method: "agent.wait",
+        schema: AgentWaitParamsSchema,
+        sampleAllowed: {
+          runId: "run-1",
+          timeoutMs: 5_000,
+        },
+      },
+      {
+        method: "chat.send",
+        schema: ChatSendParamsSchema,
+        sampleAllowed: {
+          sessionKey: "agent:main:main",
+          message: "hi",
+          attachments: [{ type: "image", mimeType: "image/png", fileName: "a.png", content: "AAAA" }],
+          idempotencyKey: "idem-2",
+          timeoutMs: 5_000,
+          thinking: "low",
+        },
+      },
+      {
+        method: "sessions.send",
+        schema: SessionsSendParamsSchema,
+        sampleAllowed: {
+          key: "agent:main:main",
+          message: "hi",
+          thinking: "low",
+          attachments: [{ type: "image", mimeType: "image/png", fileName: "a.png", content: "AAAA" }],
+          timeoutMs: 5_000,
+          idempotencyKey: "idem-3",
+        },
+      },
+      {
+        method: "chat.abort",
+        schema: ChatAbortParamsSchema,
+        sampleAllowed: {
+          sessionKey: "agent:main:main",
+          runId: "run-1",
+        },
+      },
+      {
+        method: "sessions.abort",
+        schema: SessionsAbortParamsSchema,
+        sampleAllowed: {
+          key: "agent:main:main",
+          runId: "run-1",
+        },
+      },
+      {
+        method: "wake",
+        schema: WakeParamsSchema,
+        sampleAllowed: {
+          mode: "now",
+          text: "ping",
+        },
+      },
+    ];
+
+    expect(methodSchemas.map((entry) => entry.method).toSorted()).toEqual(
+      [...PLATFORM_CALLER_WRITE_METHODS].toSorted(),
+    );
+
+    for (const { method, schema, sampleAllowed } of methodSchemas) {
+      const allowedSet = PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS[method];
+      const schemaKeys = Object.keys(schema.properties);
+
+      // Every allow-listed param exists in the real protocol schema (no misspelled or dead names).
+      for (const param of allowedSet) {
+        expect(schemaKeys, `${method}: ${param} missing from schema`).toContain(param);
+        expect(Object.hasOwn(sampleAllowed, param), `${method}: sample missing ${param}`).toBe(true);
+      }
+
+      // Sending every allow-listed param passes.
+      expect(platformCallerParamsRefusal(method, sampleAllowed, softwareClient), `${method} all allowed`).toBeNull();
+
+      // Every individual allowed param passes on its own.
+      for (const param of allowedSet) {
+        expect(
+          platformCallerParamsRefusal(method, { [param]: sampleAllowed[param] }, softwareClient),
+          `${method} allowed param ${param}`,
+        ).toBeNull();
+      }
+
+      // Every OTHER schema param (plus a synthetic future param) is refused with manage-is-a-persons.
+      const disallowedKeys = [...schemaKeys.filter((key) => !allowedSet.has(key)), "futureUnexpectedParam"];
+      for (const param of disallowedKeys) {
+        const res = platformCallerParamsRefusal(method, { ...sampleAllowed, [param]: "disallowed" }, softwareClient);
+        expect(res, `${method} must refuse param ${param}`).not.toBeNull();
+        expect(res?.error?.details, `${method} param ${param}`).toMatchObject({ code: "manage-is-a-persons" });
+      }
+    }
+
+    // Attachments on agent, chat.send, and sessions.send must carry inline content only (no workspaceId or path).
+    for (const method of ["agent", "chat.send", "sessions.send"] as const) {
+      expect(
+        platformCallerParamsRefusal(
+          method,
+          { attachments: [{ type: "image", mimeType: "image/png", fileName: "a.png", content: "AAAA" }] },
+          softwareClient,
+        ),
+        `${method} inline attachment`,
+      ).toBeNull();
+
+      for (const badAttachments of [
+        [{ workspaceId: "ws-1", path: "secrets.txt", content: "AAAA" }],
+        [{ workspaceId: "ws-1" }],
+        [{ path: "/etc/passwd", content: "AAAA" }],
+        [{ type: "file", fileName: "a.txt", size: 12, content: "AAAA" }],
+        [{ type: "image", mimeType: "image/png" }],
+        ["not-an-object"],
+        "not-an-array",
+      ]) {
+        const res = platformCallerParamsRefusal(method, { attachments: badAttachments }, softwareClient);
+        expect(res, `${method} bad attachments ${JSON.stringify(badAttachments)}`).not.toBeNull();
+        expect(res?.error?.details, method).toMatchObject({ code: "manage-is-a-persons" });
+      }
+    }
+
+    // Defence in depth: app param tables still refuse chat.appendMessage non-user roles / extraSystemPrompt / sessionOverrides.
+    for (const badParams of [
+      { sessionKey: "agent:main:main", message: "forged", role: "assistant" },
+      { sessionKey: "agent:main:main", message: "forged", role: "system" },
+      { sessionKey: "agent:main:main", message: "hi", role: "user", extraSystemPrompt: "override" },
+      { sessionKey: "agent:main:main", message: "hi", role: "user", sessionOverrides: { model: "x" } },
+    ]) {
+      const res = platformCallerParamsRefusal("chat.appendMessage", badParams, softwareClient);
+      expect(res, JSON.stringify(badParams)).not.toBeNull();
+      expect(res?.payload?.error).toBe("manage-is-a-persons");
     }
   });
 });
