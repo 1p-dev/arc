@@ -143,11 +143,13 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   isHardPoolFenceId,
   isPoolListFenced,
   readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
 } from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
@@ -1479,9 +1481,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   throwAuthProfileFailover({
                     allInCooldown: false,
                     message:
-                      hasHardPoolFence || poolFenced
-                        ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
-                        : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
+                      activePoolId === UNREADABLE_ACCOUNT_POOL_ID
+                        ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+                        : hasHardPoolFence || poolFenced
+                          ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
+                          : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
                   });
                 }
                 // Provider has no configured auth profiles -> env / inline key path.

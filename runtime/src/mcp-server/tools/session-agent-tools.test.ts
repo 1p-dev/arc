@@ -14,6 +14,7 @@ import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secre
 import { scrubHarnessText } from "../../agents/tool-result-mask/harness-text.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "../../agents/tools/run-notice-tool.js";
+import { currentTurnUseScope, effectiveTurnUseContext, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentToolDoorInput } from "../../gateway/agent-tool-door.js";
 import type { WebhookEndpoint } from "../../infra/webhook-endpoints.js";
@@ -159,6 +160,42 @@ describe("the agent tools a harness session is served", () => {
       expect(calls).toEqual([turn]);
     }
     sessionTurn.value = { unattended: false, outside: false };
+  });
+
+  // T-1208: runMcpSessionTool's outer scope must not clobber session-agent-tools' inside useContext between turns.
+  it("keeps an operator harness session's inside scope unclobbered during a between-turns side call", async () => {
+    const seen: Array<{ scope: unknown; effective: unknown }> = [];
+    const probeTool = agentTool("agents_list", {
+      execute: async () => {
+        seen.push({ scope: currentTurnUseScope(), effective: effectiveTurnUseContext(undefined) });
+        return { content: [{ type: "text", text: "ok" }], details: { status: "ok" } };
+      },
+    });
+    const actor = actorFor({ origin: { passedOn: true } });
+
+    try {
+      for (const turn of [
+        { unattended: false, outside: false },
+        { unattended: false, outside: true },
+      ]) {
+        seen.length = 0;
+        sessionTurn.value = turn;
+        const { deps } = depsWith([probeTool], {
+          invoke: async (call) => {
+            const run = async () => ({
+              ok: true as const,
+              result: await call.tool.execute(call.toolCallId, call.args),
+            });
+            return call.useContext ? runInTurnUseScope(call.useContext, run) : run();
+          },
+        });
+        const tools = buildSessionAgentTools(actor, RESERVED, deps);
+        await callTool(tools, "agents_list", { note: "side call" }, actor);
+        expect(seen).toEqual([{ scope: turn, effective: turn }]);
+      }
+    } finally {
+      sessionTurn.value = { unattended: false, outside: false };
+    }
   });
 
   // The review of lane G (eddd3a0a5b), G3: with lane J's auto reply gone, a harness answers a teammate with `teammate`

@@ -8,6 +8,12 @@
 
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  observePoolFence,
+} from "./pool-fence-seen.js";
 import { openRoutingStoreHandle, readRoutingTable } from "./store.js";
 
 export const DEFAULT_ACCOUNT_POOL_ID = "default";
@@ -33,10 +39,13 @@ export function isPoolListFenced(poolId: string | undefined): boolean {
   if (isHardPoolFenceId(poolId)) {
     return true;
   }
+  if (!isRoutingStoreAvailable()) {
+    return isPoolFenceSeen();
+  }
   try {
     return readAccountPool(DEFAULT_ACCOUNT_POOL_ID) !== undefined;
   } catch {
-    return true;
+    return isPoolFenceSeen();
   }
 }
 
@@ -412,6 +421,7 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
     throw err;
   }
   handle.bump();
+  observePoolFence();
   return {
     id,
     name,
@@ -450,6 +460,7 @@ export function deleteAccountPool(id: string): boolean {
   }
   if (deleted) {
     handle.bump();
+    observePoolFence();
   }
   return deleted;
 }
@@ -467,7 +478,7 @@ export function seedDefaultAccountPoolFromLegacy(params?: {
   now?: number;
 }): { seeded: boolean; pool: AccountPool | undefined } {
   const handle = openRoutingStoreHandle();
-  if (!handle) {
+  if (!handle || isRoutingStorePoolsLost()) {
     return { seeded: false, pool: undefined };
   }
   const existingAny = handle.db.prepare(`SELECT 1 FROM account_pools LIMIT 1`).get();
@@ -517,6 +528,7 @@ export function seedDefaultAccountPoolFromLegacy(params?: {
   }
   if (seeded) {
     handle.bump();
+    observePoolFence();
     return { seeded: true, pool: defaultPool };
   }
   return { seeded: false, pool: readAccountPool(DEFAULT_ACCOUNT_POOL_ID) };
@@ -532,7 +544,7 @@ export function appendProfilesToDefaultPool(
   seedParams?: Parameters<typeof seedDefaultAccountPoolFromLegacy>[0],
 ): { changed: boolean; pool: AccountPool | undefined } {
   const handle = openRoutingStoreHandle();
-  if (!handle) {
+  if (!handle || isRoutingStorePoolsLost()) {
     return { changed: false, pool: undefined };
   }
   const toAdd = normalizeAccountPoolOrder(profileIds);
@@ -607,6 +619,7 @@ export function removeProfilesFromAccountPools(profileIds: readonly string[], no
   }
   if (updatedPools > 0) {
     handle.bump();
+    observePoolFence();
   }
   return updatedPools;
 }
@@ -653,6 +666,7 @@ export function removeProfileFromNamedAccountPools(
   }
   if (removedFrom.length > 0) {
     handle.bump();
+    observePoolFence();
   }
   return removedFrom;
 }
@@ -704,6 +718,7 @@ export function inheritAccountPools(fromProfileId: string, toProfileId: string, 
   }
   if (changed) {
     handle.bump();
+    observePoolFence();
   }
   return joined;
 }
@@ -763,6 +778,7 @@ export function rewriteProfilesInAccountPools(
   }
   if (updatedPools > 0) {
     handle.bump();
+    observePoolFence();
   }
   return updatedPools;
 }
@@ -878,6 +894,7 @@ export function writeAgentPool(agentId: string, poolId: string, now: number = Da
     )
     .run(key, normalizedPoolId, now);
   handle.bump();
+  observePoolFence();
 }
 
 /** Clear an agent's explicit pool assignment so it inherits from its project or Default Pool. */
@@ -894,6 +911,7 @@ export function clearAgentPool(agentId: string): boolean {
   const cleared = Number(res.changes ?? 0) > 0;
   if (cleared) {
     handle.bump();
+    observePoolFence();
   }
   return cleared;
 }

@@ -2,7 +2,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
-import { unheldKeyTurnContext } from "../gateway/harness-pool/key-turn-context.js";
+import { sessionTurnUseContext, unheldKeyTurnContext } from "../gateway/harness-pool/key-turn-context.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
@@ -228,10 +228,34 @@ export async function runMcpSessionTool(params: {
 }
 
 /**
- * The turn a harness session's tool call is for: the run its current turn holds in this process, else the origin that
- * turn recorded (`actor.turn()`), read as a run reads its own. Between turns that origin is unstamped, so outside.
+ * The turn a harness session's tool call is for:
+ * 1. the run its current turn holds in this process (`readHeldRunTurnUseContext`),
+ * 2. else an active turn (`turn.runId`) or explicit origin/refusal/job mark on `actor.turn()`, read as a run reads its
+ *    own (so an active contact, refused, or scheduled-job turn stays outside/unattended),
+ * 3. else, between turns (no held run and an unstamped origin), `sessionTurnUseContext(actor.sessionKey)` — the same
+ *    reader `session-agent-tools.ts` uses (operator-origin session row is inside; contact, unknown, or unreadable stays
+ *    outside, T-1208).
+ *
+ * Kept module-private so no external caller can obtain an inside context for an arbitrary `sessionKey` outside
+ * `runMcpSessionTool` (which receives a server-authenticated `McpSessionActor`).
  */
-export function mcpSessionTurnUseContext(actor: Pick<McpSessionActor, "turn" | "sessionKey">): TurnUseContext {
+function mcpSessionTurnUseContext(actor: Pick<McpSessionActor, "turn" | "sessionKey">): TurnUseContext {
   const turn = actor.turn();
-  return readHeldRunTurnUseContext(turn.runId) ?? turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey));
+  const held = readHeldRunTurnUseContext(turn.runId);
+  if (held) {
+    return held;
+  }
+  if (
+    turn.runId !== undefined ||
+    turn.origin.origin !== undefined ||
+    turn.origin.unreadable === true ||
+    turn.origin.unverifiedReason !== undefined ||
+    turn.origin.sessionRefused === true ||
+    turn.origin.doorDefault === true ||
+    (turn.origin.scheduledJobs?.length ?? 0) > 0 ||
+    (turn.origin.receivedScheduledJobs?.length ?? 0) > 0
+  ) {
+    return turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey));
+  }
+  return sessionTurnUseContext(actor.sessionKey);
 }

@@ -10,6 +10,7 @@ import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering-pending.js";
+import { withoutTurnUseScope } from "../turn-use-scope.js";
 import {
   DEFAULT_OUTAGE_RETRY_POLICY,
   isModelOutageFailure,
@@ -536,6 +537,15 @@ function sleepUnlessAborted(delayMs: number, signal: AbortSignal): Promise<boole
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/**
+ * Runs detached queue wakes and drains outside both the caller's gateway request scope (#924) and turn-use scope
+ * (T-1208), so a sender's AsyncLocalStorage never bleeds into a woken session's run. Clearing `turnUseScope` leaves
+ * unscoped key calls as `UNKNOWN_TURN_USE_CONTEXT` (outside), while each woken run enters its own durable turn.
+ */
+function withoutCallerScopes<T>(run: () => T): T {
+  return withoutPluginRuntimeGatewayRequestScope(() => withoutTurnUseScope(run));
 }
 
 export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps) {
@@ -1411,7 +1421,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const chainedAt = now();
     let workerStartedAt = chainedAt;
     queueEnqueued(SESSION_INPUT_INTERRUPT_SERIES);
-    const task = withoutPluginRuntimeGatewayRequestScope(() =>
+    const task = withoutCallerScopes(() =>
       (previous ?? Promise.resolve())
         .then(() => {
           workerStartedAt = now();
@@ -1454,7 +1464,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!started || stopped || kickHandle) {
       return;
     }
-    kickHandle = withoutPluginRuntimeGatewayRequestScope(() =>
+    kickHandle = withoutCallerScopes(() =>
       setImmediate(() => {
         kickHandle = undefined;
         void drainNow();
@@ -1753,8 +1763,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // windows are (once a minute, and per system.queues.status).
       unregisterDepthProvider?.();
       unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
-      // Defence in depth if start() is ever invoked from a request scope; gateway boot runs outside one.
-      pollTimer = withoutPluginRuntimeGatewayRequestScope(() => setInterval(() => void drainNow(), pollMs));
+      // Defence in depth if start() is ever invoked from a request or turn scope; gateway boot runs outside one.
+      pollTimer = withoutCallerScopes(() => setInterval(() => void drainNow(), pollMs));
       pollTimer.unref?.();
       // The prune is maintenance, not dispatch: a job on the gateway's
       // maintenance scheduler, first run at its start and then daily, so its
@@ -1807,7 +1817,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
     async drainNow(): Promise<void> {
-      await withoutPluginRuntimeGatewayRequestScope(() => drainNow());
+      await withoutCallerScopes(() => drainNow());
     },
 
     async waitForIdle(): Promise<void> {

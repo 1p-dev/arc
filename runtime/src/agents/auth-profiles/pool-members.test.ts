@@ -1,0 +1,114 @@
+/**
+ * An account that only drops off the Accounts rows temporarily (an expired sign-in token, a switched-off keyless
+ * provider, a transient read error) must keep its pool memberships and never be moved into Default Pool (D-1207).
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
+import { reconcileAccountPoolMembership } from "./pool-members.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
+
+let stateDir = "";
+let agentDir = "";
+const saved: Record<string, string | undefined> = {};
+
+function writeAuthProfiles(profiles: Record<string, unknown>) {
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles }), "utf8");
+  clearRuntimeAuthProfileStoreSnapshots();
+}
+
+function seedPools(g1: string[]) {
+  writeAccountPool({
+    id: DEFAULT_ACCOUNT_POOL_ID,
+    name: "Default Pool",
+    isDefault: true,
+    accountOrder: ["anthropic:a"],
+    strategy: { kind: "inherit" },
+  });
+  writeAccountPool({ id: "g1", name: "G1", isDefault: false, accountOrder: g1, strategy: { kind: "inherit" } });
+}
+
+beforeEach(() => {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_AGENT_DIR"]) {
+    saved[k] = process.env[k];
+  }
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "pool-members-keep-"));
+  agentDir = path.join(stateDir, "agents", "default", "agent");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+  process.env.PLAYER_ONE_AGENT_DIR = agentDir;
+  closeProvidersStore();
+  closeRoutingStore();
+  setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
+  setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+  clearRuntimeAuthProfileStoreSnapshots();
+});
+
+afterEach(() => {
+  clearRuntimeAuthProfileStoreSnapshots();
+  closeProvidersStore();
+  closeRoutingStore();
+  setProvidersDbPathForTests(null);
+  setRoutingDbPathForTests(null);
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) {
+      delete process.env[k];
+    } else {
+      process.env[k] = v;
+    }
+  }
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("reconcileAccountPoolMembership: temporarily absent accounts keep their pools", () => {
+  it("a G1-only sign-in token that expires and is renewed stays in G1 and out of Default", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const token = (expires: number) => ({ type: "token", provider: "anthropic", token: "test-g1", expires }); // secret-scan-ok -- inert test fixture
+    writeAuthProfiles({ "anthropic:a": apiKey, "anthropic:g1": token(Date.now() + 3_600_000) });
+    seedPools(["anthropic:g1"]);
+    reconcileAccountPoolMembership({ stateDir });
+
+    writeAuthProfiles({ "anthropic:a": apiKey, "anthropic:g1": token(Date.now() - 1_000) });
+    reconcileAccountPoolMembership({ stateDir });
+
+    writeAuthProfiles({ "anthropic:a": apiKey, "anthropic:g1": token(Date.now() + 3_600_000) });
+    reconcileAccountPoolMembership({ stateDir });
+
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1"]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+  });
+
+  it("a G1-only keyless store-only provider switched off and on again stays in G1 and out of Default", () => {
+    writeAuthProfiles({ "anthropic:a": { type: "api_key", provider: "anthropic", key: "test-a" } }); // secret-scan-ok -- inert test fixture
+    const saveRow = (enabled: boolean) =>
+      upsertProvider(
+        {
+          id: "t-local",
+          type: "openai_compat",
+          baseUrl: "http://127.0.0.1:9/v1",
+          api: "openai-completions",
+          enabled,
+          discovery: true,
+        },
+        "connect",
+      );
+    saveRow(true);
+    seedPools(["t-local:config"]);
+    reconcileAccountPoolMembership({ stateDir });
+
+    saveRow(false);
+    reconcileAccountPoolMembership({ stateDir });
+
+    saveRow(true);
+    reconcileAccountPoolMembership({ stateDir });
+
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["t-local:config"]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+  });
+});

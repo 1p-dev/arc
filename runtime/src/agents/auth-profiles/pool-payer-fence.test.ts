@@ -6,12 +6,14 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { resolveCompactionAccount } from "../compaction-account.js";
 import { getApiKeyForModel } from "../model-auth.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import { resolveModelForJob } from "../model-selection.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 import { resolveHelperPoolScope } from "../routing/helper-model.runtime.js";
+import * as poolFenceSeen from "../routing/pool-fence-seen.js";
 import * as poolsStore from "../routing/pools-store.js";
 import { autoProvidersInRoutingOrder, resolveRoute } from "../routing/router.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
@@ -19,6 +21,7 @@ import { resolveAuthProfileOrder, resolveAuthProfileOrderForUse } from "./order.
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { selectAuthProfile } from "./select.js";
 import { resolveSessionAuthProfileOverride } from "./session-override.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
@@ -157,6 +160,8 @@ describe("chat-turn pool payer fence", () => {
 
   beforeEach(() => {
     routingTempDir = mkdtempSync(path.join(os.tmpdir(), "p1-pool-fence-routing-"));
+    closePlayerOneDb();
+    poolFenceSeen.resetRoutingDbDegradedWarnForTests();
     setRoutingDbPathForTests(path.join(routingTempDir, "routing.db"));
     runEmbeddedAttemptMock.mockReset();
     vi.restoreAllMocks();
@@ -170,6 +175,8 @@ describe("chat-turn pool payer fence", () => {
     }
     vi.restoreAllMocks();
     setRoutingDbPathForTests(null);
+    closePlayerOneDb();
+    poolFenceSeen.resetRoutingDbDegradedWarnForTests();
     if (routingTempDir) {
       rmSync(routingTempDir, { recursive: true, force: true });
       routingTempDir = "";
@@ -291,6 +298,10 @@ describe("chat-turn pool payer fence", () => {
           routableFor: "chat",
         }),
       ).toEqual([]);
+      const expectedError =
+        closedPoolId === poolsStore.UNREADABLE_ACCOUNT_POOL_ID
+          ? /Could not read the account pools/i
+          : /No eligible auth profile in pool/i;
       await expect(
         getApiKeyForModel({
           model: model as never,
@@ -298,7 +309,7 @@ describe("chat-turn pool payer fence", () => {
           poolId: closedPoolId,
           routableFor: "chat",
         }),
-      ).rejects.toThrow(/No eligible auth profile in pool/i);
+      ).rejects.toThrow(expectedError);
     }
   });
 
@@ -415,25 +426,27 @@ describe("chat-turn pool payer fence", () => {
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
   });
 
-  it("degrades to default chain when routing.db cannot open on Default Pool, but fails closed with plain message on named/unreadable pool binding (Arc Manager ruling)", async () => {
-    const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-routing-db-"));
+  it("degrades to stored accounts with a warning when routing.db cannot open and no pool-fence flag is set, including agent chats (T-1204 / 7 Dec ruling)", async () => {
+    const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-routing-db-unfenced-"));
+    const authTempDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-auth-unfenced-"));
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    await fs.writeFile(path.join(authTempDir, "auth-profiles.json"), JSON.stringify(makeTwoAccountStore()));
+    process.env.PLAYER_ONE_AGENT_DIR = authTempDir;
+    clearRuntimeAuthProfileStoreSnapshots();
     const cfg = {
-      auth: {
-        profiles: {
-          "anthropic:acct-a": { provider: "anthropic", mode: "api_key" },
-        },
-      },
       models: {
         providers: {
           anthropic: { models: [{ id: "claude-sonnet-4-6" }] },
         },
       },
     } as unknown as PlayerOneConfig;
+    const warnSpy = vi.spyOn(poolFenceSeen, "warnRoutingDbDegraded");
     try {
-      // Point routing.db at a directory path so openRoutingStoreHandle() catches and returns null (store.ts:404).
+      // Point routing.db at a directory path so openRoutingStoreHandle() returns null.
       setRoutingDbPathForTests(unwritableDir);
+      expect(poolFenceSeen.isPoolFenceSeen()).toBe(false);
 
-      // Default Pool explicitly in play -> degrades to default chain (does NOT refuse with poolRefused).
+      // Default Pool explicitly in play -> degrades to stored accounts and emits the degraded warning.
       const defaultRoute = resolveRoute({
         cfg,
         context: {
@@ -444,8 +457,25 @@ describe("chat-turn pool payer fence", () => {
       });
       expect(defaultRoute.source).not.toBe("none");
       expect(defaultRoute.primary).toMatchObject({ provider: "anthropic" });
+      expect(warnSpy).toHaveBeenCalled();
 
-      // Named pool active while routing.db cannot open -> fails closed with plain operator message.
+      // T-1204: a chat carrying an agent (no explicit poolId) on an install that only ever had Default
+      // degrades cleanly instead of pausing on an unreadable agent-tier binding.
+      const agentChatRoute = resolveRoute({
+        cfg,
+        context: { agentId: "main", sessionId: "agent:main:web:t1204-agent-chat" },
+      });
+      expect(agentChatRoute.source).not.toBe("none");
+      expect(agentChatRoute.primary).toMatchObject({ provider: "anthropic" });
+
+      // order.ts also degrades to stored accounts when no fence was seen.
+      const store = makeTwoAccountStore();
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([
+        "anthropic:acct-a",
+        "anthropic:acct-b",
+      ]);
+
+      // An explicit named pool requested while routing.db cannot open still fails closed with plain text.
       const namedRoute = resolveRoute({
         cfg,
         context: { agentId: "main", sessionId: "agent:main:web:named-closed", poolId: "pool-2" },
@@ -454,21 +484,263 @@ describe("chat-turn pool payer fence", () => {
       if (namedRoute.source === "none") {
         expect(namedRoute.poolId).toBe("pool-2");
         expect(namedRoute.poolRefused).toBe(true);
-        expect(namedRoute.reason).toMatch(/pool "pool-2" could not be found/i);
+        expect(namedRoute.reason).toBe(poolFenceSeen.ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+        expect(namedRoute.reason).not.toContain("__unreadable__");
+      }
+    } finally {
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      clearRuntimeAuthProfileStoreSnapshots();
+      setRoutingDbPathForTests(null);
+      await fs.rm(unwritableDir, { recursive: true, force: true });
+      await fs.rm(authTempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed for stored accounts when routing.db cannot open and pool-fence flag is set, while keyless and env/host providers still serve (7 Dec ruling)", async () => {
+    const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-routing-db-fenced-"));
+    const authTempDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-auth-fenced-"));
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevAwsAccess = process.env.AWS_ACCESS_KEY_ID;
+    const prevAwsSecret = process.env.AWS_SECRET_ACCESS_KEY;
+
+    const storeWithManaged = makeTwoAccountStore({
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-acct-a-key" },
+        "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "test-acct-b-key" },
+        "groq:managed": {
+          type: "api_key",
+          provider: "groq",
+          key: "test-managed-key",
+          metadata: { vaultManaged: "managed-infrastructure-groq-v1" },
+        },
+      },
+    });
+    await fs.writeFile(path.join(authTempDir, "auth-profiles.json"), JSON.stringify(storeWithManaged));
+    process.env.PLAYER_ONE_AGENT_DIR = authTempDir;
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    // Create a named pool while routing.db is readable so 1p.db records `routing.poolFenceSeen` = fenced.
+    seedDefaultAndPool2();
+    expect(poolFenceSeen.isPoolFenceSeen()).toBe(true);
+
+    const storedOnlyCfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-sonnet-4-6" }] },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    const keylessAndStoredCfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-sonnet-4-6" }] },
+          ollama: { baseUrl: "http://127.0.0.1:11434", models: [{ id: "llama3.2" }] },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    const envAuthAndStoredCfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-sonnet-4-6" }] },
+          "amazon-bedrock": {
+            auth: "aws-sdk",
+            models: [{ id: "anthropic.claude-3-5-sonnet-20241022-v2:0" }],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    try {
+      setRoutingDbPathForTests(unwritableDir);
+      expect(poolFenceSeen.isPoolFenceSeen()).toBe(true);
+
+      // Stored accounts fail closed in order.ts, while managed infrastructure stays available (hardFence: false).
+      const orderForUse = resolveAuthProfileOrderForUse({
+        store: storeWithManaged,
+        provider: "anthropic",
+        routableFor: "chat",
+      });
+      expect(orderForUse.order).toEqual([]);
+      expect(orderForUse.storeUnavailableFenced).toBe(true);
+      expect(resolveAuthProfileOrder({ store: storeWithManaged, provider: "groq" })).toEqual(["groq:managed"]);
+
+      // Stored-account-only chat (with or without explicit Default poolId) refuses with plain text and no __unreadable__.
+      for (const ctx of [
+        { agentId: "main", sessionId: "agent:main:web:fenced-agent" },
+        { agentId: "main", sessionId: "agent:main:web:fenced-default", poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID },
+      ]) {
+        const refused = resolveRoute({ cfg: storedOnlyCfg, context: ctx });
+        expect(refused.source).toBe("none");
+        if (refused.source === "none") {
+          expect(refused.poolRefused).toBe(true);
+          expect(refused.reason).toBe(poolFenceSeen.ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+          expect(refused.reason).not.toContain("__unreadable__");
+          expect(refused.poolName ?? "").not.toContain("__unreadable__");
+          expect(refused.poolId).toBe(poolsStore.DEFAULT_ACCOUNT_POOL_ID);
+        }
       }
 
-      // Unreadable agent pool binding while routing.db cannot open -> fails closed with plain operator message (no raw sentinel).
-      const unreadableBindingRoute = resolveRoute({
-        cfg,
-        context: { agentId: "main", sessionId: "agent:main:web:unreadable-binding" },
+      // Keyless provider (ollama, no stored profile) still routes and authenticates while stored anthropic stays fenced out.
+      const keylessRoute = resolveRoute({
+        cfg: keylessAndStoredCfg,
+        context: { agentId: "main", sessionId: "agent:main:web:fenced-keyless" },
       });
-      expect(unreadableBindingRoute.source).toBe("none");
-      if (unreadableBindingRoute.source === "none") {
-        expect(unreadableBindingRoute.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
-        expect(unreadableBindingRoute.poolRefused).toBe(true);
-        expect(unreadableBindingRoute.reason).not.toContain("__unreadable__");
-        expect(unreadableBindingRoute.reason).toMatch(/agent's account pool binding/i);
+      expect(keylessRoute.source).not.toBe("none");
+      expect(keylessRoute.primary).toMatchObject({ provider: "ollama", model: "llama3.2" });
+      const ollamaAuth = await getApiKeyForModel({
+        model: {
+          id: "llama3.2",
+          name: "llama3.2",
+          api: "openai-completions",
+          provider: "ollama",
+          baseUrl: "http://127.0.0.1:11434/v1",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 16_000,
+          maxTokens: 2048,
+        } as never,
+        cfg: keylessAndStoredCfg,
+        store: storeWithManaged,
+        poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+      });
+      expect(ollamaAuth.apiKey).toBeTruthy();
+
+      // Env / host-cloud provider (amazon-bedrock with AWS env credentials, no stored profile) still routes and authenticates.
+      process.env.AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"; // secret-scan-ok -- standard AWS docs fixture
+      process.env.AWS_SECRET_ACCESS_KEY = "test-aws-fixture-secret"; // secret-scan-ok -- inert test fixture
+      const envRoute = resolveRoute({
+        cfg: envAuthAndStoredCfg,
+        context: { agentId: "main", sessionId: "agent:main:web:fenced-env" },
+      });
+      expect(envRoute.source).not.toBe("none");
+      expect(envRoute.primary).toMatchObject({ provider: "amazon-bedrock" });
+      const bedrockAuth = await getApiKeyForModel({
+        model: {
+          id: "anthropic.claude-3-5-sonnet-20241022-v2:0",
+          name: "bedrock-claude",
+          api: "bedrock-converse-stream",
+          provider: "amazon-bedrock",
+          baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 16_000,
+          maxTokens: 2048,
+        } as never,
+        cfg: envAuthAndStoredCfg,
+        store: storeWithManaged,
+        poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+      });
+      expect(bedrockAuth.mode).toBe("aws-sdk");
+    } finally {
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
       }
+      if (prevAwsAccess === undefined) {
+        delete process.env.AWS_ACCESS_KEY_ID;
+      } else {
+        process.env.AWS_ACCESS_KEY_ID = prevAwsAccess;
+      }
+      if (prevAwsSecret === undefined) {
+        delete process.env.AWS_SECRET_ACCESS_KEY;
+      } else {
+        process.env.AWS_SECRET_ACCESS_KEY = prevAwsSecret;
+      }
+      clearRuntimeAuthProfileStoreSnapshots();
+      setRoutingDbPathForTests(null);
+      await fs.rm(unwritableDir, { recursive: true, force: true });
+      await fs.rm(authTempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses with plain text (no disk path, no __unreadable__) at key resolution time when fenced and routing.db cannot open (P2-1)", async () => {
+    const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-keytime-p2-1-"));
+    seedDefaultAndPool2();
+    poolFenceSeen.observePoolFence();
+    const store = makeTwoAccountStore();
+    const anthropicModel = {
+      id: "claude-sonnet-4-6",
+      name: "claude-sonnet-4-6",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    } as const;
+    try {
+      setRoutingDbPathForTests(unwritableDir);
+      for (const poolId of [undefined, poolsStore.DEFAULT_ACCOUNT_POOL_ID]) {
+        let caught: unknown;
+        try {
+          await getApiKeyForModel({
+            model: anthropicModel as never,
+            store,
+            ...(poolId ? { poolId } : {}),
+            routableFor: "chat",
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(Error);
+        const message = (caught as Error).message;
+        expect(message).toBe(poolFenceSeen.ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+        expect(message).not.toContain("auth-profiles.json");
+        expect(message).not.toContain("__unreadable__");
+      }
+    } finally {
+      setRoutingDbPathForTests(null);
+      await fs.rm(unwritableDir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed for an explicit profileId with no poolId (e.g. image/TTS callers) when fenced and routing.db cannot open (P2-2)", async () => {
+    const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-explicit-p2-2-"));
+    seedDefaultAndPool2();
+    poolFenceSeen.observePoolFence();
+    const store = makeTwoAccountStore();
+    const anthropicModel = {
+      id: "claude-sonnet-4-6",
+      name: "claude-sonnet-4-6",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    } as const;
+    try {
+      setRoutingDbPathForTests(unwritableDir);
+      let caught: unknown;
+      try {
+        await getApiKeyForModel({
+          model: anthropicModel as never,
+          store,
+          profileId: "anthropic:acct-a",
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      const message = (caught as Error).message;
+      expect(message).toBe(poolFenceSeen.ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+      expect(message).not.toContain("auth-profiles.json");
+      expect(message).not.toContain("__unreadable__");
     } finally {
       setRoutingDbPathForTests(null);
       await fs.rm(unwritableDir, { recursive: true, force: true });

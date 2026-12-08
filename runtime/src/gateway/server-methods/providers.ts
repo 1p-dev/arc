@@ -745,12 +745,12 @@ export async function removeProviderAfterGates(
   }
   const existingProvider = getProvider(id);
   const removedProfiles = authRemoval.removedProfiles;
-  if (removedProfiles.length > 0) {
-    try {
-      removeProfilesFromAccountPools(removedProfiles);
-    } catch {
-      // best-effort pool cleanup; routing.db may be unavailable in unit tests
-    }
+  const normalizedId = normalizeProviderId(id);
+  try {
+    // Strip both stored profiles and any keyless `<provider>:config` pool id (D-1207 done-gate gap B).
+    removeProfilesFromAccountPools([...removedProfiles, `${id}:config`, `${normalizedId}:config`]);
+  } catch {
+    // best-effort pool cleanup; routing.db may be unavailable in unit tests
   }
   // A router's derived/virtual accounts share the connection's key and own no Vault item: their labels name none.
   const derivedProfiles = new Set(authRemoval.derivedProfiles);

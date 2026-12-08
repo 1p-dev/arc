@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { accountKindServed, accountKindServingKind } from "./model-billing.js";
+import {
+  accountKindServed,
+  accountKindServingKind,
+  billingPhraseOfAccount,
+  billingPhraseServingKind,
+  isSubscriptionServed,
+} from "./model-billing.js";
+import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -47,6 +54,26 @@ describe("the account kind a use bills as", () => {
     await withStateDirEnv("model-billing-kind-none-", async () => {
       saveAuthProfileStore({ version: 1, profiles: {} });
       expect(accountKindServingKind("xai", "image-generation")).toBe(accountKindServed("xai"));
+    });
+  });
+
+  it("skips accounts switched off in Arc so an off sign-in never masks a pay-per-use key (T-1207)", async () => {
+    await withStateDirEnv("model-billing-arc-use-off-", async () => {
+      const store: AuthProfileStore = {
+        ...xai,
+        arcUse: {
+          "xai:default": { allowed: false, by: "operator", at: "2026-12-07T11:51:40.000Z" },
+        },
+      };
+      saveAuthProfileStore(store);
+      expect(accountKindServingKind("xai", "chat")).toBe("api");
+      expect(billingPhraseServingKind("xai", "chat")).toBe("pay_per_use");
+      expect(accountKindServed("xai")).toBe("api");
+      expect(isSubscriptionServed("xai")).toBe(false);
+      expect(isSubscriptionServedByStore("xai", store)).toBe(false);
+      // Explicit per-account query still reads the named account itself.
+      expect(billingPhraseOfAccount("xai", "xai:default")).toBe("in_your_plan");
+      expect(billingPhraseOfAccount("xai", "xai:api-key")).toBe("pay_per_use");
     });
   });
 });

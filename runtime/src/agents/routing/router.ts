@@ -41,6 +41,7 @@ import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import {
+  emptyDefaultFailClosedPool,
   emptyFailClosedPool,
   type ResolvedActivePool,
   resolveActivePoolForContext,
@@ -57,6 +58,12 @@ import {
 } from "./kept-out-providers.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+  warnRoutingDbDegraded,
+} from "./pool-fence-seen.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -1726,9 +1733,22 @@ function autoProvidersInRoutingOrderInScope(
       ? resolveEffectivePoolWithMeta(opts).pool
       : (() => {
           try {
-            return readDefaultAccountPool();
+            const def = readDefaultAccountPool();
+            if (def) {
+              return def;
+            }
+            if (!isRoutingStoreAvailable()) {
+              if (isPoolFenceSeen()) {
+                return emptyDefaultFailClosedPool();
+              }
+              warnRoutingDbDegraded();
+            }
+            return undefined;
           } catch {
-            // No pool context -> Default Pool is in play: degrade to default provider order (store.ts:404).
+            if (isPoolFenceSeen()) {
+              return emptyDefaultFailClosedPool();
+            }
+            warnRoutingDbDegraded();
             return undefined;
           }
         })();
@@ -1848,7 +1868,7 @@ function resolveEffectivePoolWithMeta(
 ): ResolvedActivePool {
   const explicitPoolId = ctx.poolId?.trim().toLowerCase();
   try {
-    const resolved = resolveActivePoolForContext(
+    return resolveActivePoolForContext(
       {
         sessionPoolId: ctx.poolId,
         agentId: ctx.agentId,
@@ -1859,37 +1879,31 @@ function resolveEffectivePoolWithMeta(
         readDefaultPool: readDefaultAccountPool,
       },
     );
-    // Degrade to Default Pool ONLY when Default Pool is in play (store.ts:404).
-    // Any named pool or unreadable agent/project pool binding fails closed.
-    if (
-      resolved.poolId === UNREADABLE_ACTIVE_POOL_ID &&
-      (explicitPoolId === DEFAULT_ACCOUNT_POOL_ID || resolved.source === "default")
-    ) {
-      return {
-        poolId: DEFAULT_ACCOUNT_POOL_ID,
-        pool: undefined,
-        source: explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default",
-        exists: true,
-      };
-    }
-    return resolved;
   } catch {
-    if (
-      explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ||
-      (!explicitPoolId && !ctx.agentId?.trim() && !ctx.projectId?.trim())
-    ) {
+    const poolSource: ResolvedActivePool["source"] = explicitPoolId ? "session_explicit" : "default";
+    if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
       return {
-        poolId: DEFAULT_ACCOUNT_POOL_ID,
-        pool: undefined,
-        source: explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default",
-        exists: true,
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: poolSource,
+        exists: false,
       };
     }
+    if (isPoolFenceSeen()) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: emptyDefaultFailClosedPool(),
+        source: poolSource,
+        exists: true,
+        storeUnavailableFenced: true,
+      };
+    }
+    warnRoutingDbDegraded();
     return {
-      poolId: UNREADABLE_ACTIVE_POOL_ID,
-      pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-      source: explicitPoolId ? "session_explicit" : ctx.agentId?.trim() ? "agent" : "project",
-      exists: false,
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      pool: undefined,
+      source: poolSource,
+      exists: true,
     };
   }
 }
@@ -1903,15 +1917,12 @@ function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefin
     return `Chat is turned off for ${pool.name}. Turn chat back on for that pool or choose another pool.`;
   }
   if (pool.id === UNREADABLE_ACTIVE_POOL_ID) {
-    if (resolved.source === "agent") {
-      return "Could not read this agent's account pool binding from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
-    }
-    if (resolved.source === "project") {
-      return "Could not read this project's account pool binding, so chat paused instead of falling back to another payer's accounts. Retry once the store is readable.";
-    }
-    return "Could not read the active account pool from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
+    return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
   }
   if (isHardPoolFenceId(pool.id) && !resolved.exists) {
+    if (!isRoutingStoreAvailable()) {
+      return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    }
     return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
   }
   // Default's empty list may still serve a keyless provider (no stored profile) through its payer policy.
@@ -3082,7 +3093,7 @@ function resolveRouteTier(params: {
     }
   }
 
-  return resolveBelowNeedTiers({
+  const below = resolveBelowNeedTiers({
     cfg,
     ctx,
     compiled,
@@ -3094,6 +3105,10 @@ function resolveRouteTier(params: {
     liveNeedDefault: (chain) => liveChain(chain),
     activePool,
   });
+  if (below.source === "none" && resolvedPool.storeUnavailableFenced) {
+    return { ...noRoute(below.dropped ?? [], ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL), poolRefused: true as const };
+  }
+  return below;
 }
 
 /**
@@ -3265,6 +3280,7 @@ function resolveBelowNeedTiers(params: {
 /** @internal -- unit tests only */
 export const _routerInternals = {
   compileRoutes,
+  formatPoolRefusalReason,
   get compiledCache() {
     return compiledCache;
   },

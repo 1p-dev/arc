@@ -284,6 +284,118 @@ export const HONEST_MODELS = [
   }),
 ];
 
+export const T1207_MODELS = [
+  row("xai", "grok-4.7", "Grok 4.7", {
+    tagline: "xAI flagship model",
+    releasedAt: "2026-11-20",
+    billing: "pay_per_use",
+    servingRefusal: {
+      code: "only_when_picked",
+      placedLabel: "xAI (me@)",
+      keptOutLabel: "xAI (API key)",
+      message: "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    },
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "only_when_picked_account",
+      explanation: "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    },
+  }),
+  row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", {
+    tagline: "Most capable Claude for long-running agentic work",
+    recommended: true,
+    releasedAt: "2026-11-15",
+    billing: "in_your_plan",
+    servedBy: {
+      profileId: "anthropic:default",
+      label: "Claude (Max)",
+      billing: "in_your_plan",
+    },
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "ready",
+      explanation: "Claude Opus 5.5 is ready for chat.",
+    },
+  }),
+  row("anthropic", "claude-legacy-off", "Claude 3.7 Legacy", {
+    tagline: "Older generation",
+    releasedAt: "2026-03-01",
+    off: true,
+    billing: "in_your_plan",
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "disabled_model_for_kind",
+      explanation: "Claude 3.7 Legacy is switched off for chat.",
+    },
+  }),
+  row("openrouter", "deepseek-v3", "DeepSeek V3", {
+    tagline: "Served through OpenRouter pay-per-use API key",
+    releasedAt: "2026-11-01",
+    billing: "pay_per_use",
+    servedBy: {
+      profileId: "openrouter:api",
+      label: "OpenRouter (Work key)",
+      billing: "pay_per_use",
+    },
+    verdict: {
+      automatic: false,
+      pickable: true,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "only_when_picked_account",
+      explanation: "DeepSeek V3 is set to only when picked for chat on this account.",
+    },
+  }),
+  row("openai", "gpt-6.2-astra", "GPT-6.2 Astra", {
+    tagline: "OpenAI frontier tier on your API key",
+    effort: EFFORT_ASTRA,
+    releasedAt: "2026-11-17",
+    billing: "pay_per_use",
+    servedBy: {
+      profileId: "openai:api",
+      label: "OpenAI (API key)",
+      billing: "pay_per_use",
+    },
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "ready",
+      explanation: "GPT-6.2 Astra is ready for chat.",
+    },
+  }),
+];
+
+export const T1207_EMPTY_MODELS = [
+  row("xai", "grok-4.7", "Grok 4.7", {
+    off: true,
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "not_used_in_arc",
+      explanation: "xAI (me@) is not used in Arc. Turn it on in its account window.",
+    },
+  }),
+];
+
 /**
  * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
  * routing.test as the runtime sends it. The pinned states are restored by the page (gallery-model-picker.tsx).
@@ -309,14 +421,24 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const autoPick = query.get("autopick") === "1";
   const noAuto = query.get("noauto") === "1";
   const honest = query.get("honest") === "1";
+  const t1207 = query.get("t1207") ?? "";
   const p1Provider = query.get("p1provider") === "1";
   const refusePatch = query.get("refuse") === "1";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
-  const [provider, model] = (honest || p1Provider ? "anthropic/claude-opus-5-5" : routed).split("/");
+  const [provider, model] = (honest || t1207 === "1" || p1Provider ? "anthropic/claude-opus-5-5" : routed).split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
     const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
-    const activeModels = p1Provider ? P1_PROVIDER_MODELS : honest ? HONEST_MODELS : [...MODELS, ...fellBack];
+    const activeModels =
+      t1207 === "empty"
+        ? T1207_EMPTY_MODELS
+        : t1207 === "1"
+          ? T1207_MODELS
+          : p1Provider
+            ? P1_PROVIDER_MODELS
+            : honest
+              ? HONEST_MODELS
+              : [...MODELS, ...fellBack];
     if (method === "onboard.status" && p1Provider) {
       return reply(method, { providers: P1_PROVIDER_ACCOUNTS });
     }

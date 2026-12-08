@@ -37,6 +37,8 @@ const CHOOSES: Record<string, string> = {
   "src/gateway/harness-pool/seed.ts": "a harness pool's first accounts: routableFor chat",
   "src/gateway/harness-pool/standing.ts": "a harness pool's standing: routableFor chat (listed pools name theirs)",
   "src/gateway/protocol-proxy-account-walk.ts": "the endpoint's account walk for harness requests: routableFor chat",
+  "src/gateway/server-methods/models.ts":
+    "models.list and models.get servedBy: asks the #1049 order and partition which account answers a chat model (routableFor chat)",
   "src/agents/auth-profiles/routability.ts": "partitionRoutableProfiles itself, the decider's one caller",
   "src/agents/auth-profile-rotation.ts": "the run's rotation to the next account: routableFor chat",
   "src/agents/providers/provider-access.ts":

@@ -3,9 +3,12 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   checkCrossPayerPoolAccess,
   effectiveAllowedPoolsForProject,
+  emptyFailClosedPool,
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
   resolveInheritedPoolIdForChild,
+  UNREADABLE_ACTIVE_POOL_ID,
+  UNREADABLE_POOL_DISPLAY_NAME,
 } from "./active-pool.js";
 import { type AccountPool, DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "./pools-store.js";
 
@@ -112,20 +115,36 @@ describe("active-pool resolution hierarchy", () => {
     expect(fromUnboundPreview).toEqual(fromTurn);
   });
 
-  it("fails closed instead of falling back to Default Pool when agent or project pool DB reads are unavailable (Fable P2)", () => {
-    const agentUnavailable = resolveActivePoolForContext(
+  it("follows the 7 Dec ruling when agent or project pool DB reads are unavailable (T-1204 / fail-closed when fenced)", () => {
+    // Unfenced install (only ever had Default): unreadable agent-tier binding degrades to Default instead of pausing (T-1204).
+    const agentUnavailableUnfenced = resolveActivePoolForContext(
       { agentId: "designer", projectId: "proj-none" },
       {
         ...deps,
         readAgentPoolStrict: () => ({ status: "unavailable", error: "routing.db fault" }),
+        isPoolFenceSeen: () => false,
       },
     );
-    expect(agentUnavailable.exists).toBe(false);
-    expect(agentUnavailable.poolId).toBe("__unreadable__");
-    expect(agentUnavailable.source).toBe("agent");
-    expect(agentUnavailable.pool?.accountOrder).toEqual([]);
-    expect(agentUnavailable.pool?.isDefault).toBe(false);
+    expect(agentUnavailableUnfenced.exists).toBe(true);
+    expect(agentUnavailableUnfenced.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(agentUnavailableUnfenced.source).toBe("default");
 
+    // Fenced install: unreadable agent-tier binding resolves to empty-list Default fence (never __unreadable__).
+    const agentUnavailableFenced = resolveActivePoolForContext(
+      { agentId: "designer", projectId: "proj-none" },
+      {
+        ...deps,
+        readAgentPoolStrict: () => ({ status: "unavailable", error: "routing.db fault" }),
+        isPoolFenceSeen: () => true,
+      },
+    );
+    expect(agentUnavailableFenced.exists).toBe(true);
+    expect(agentUnavailableFenced.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(agentUnavailableFenced.storeUnavailableFenced).toBe(true);
+    expect(agentUnavailableFenced.pool?.accountOrder).toEqual([]);
+    expect(agentUnavailableFenced.pool?.isDefault).toBe(true);
+
+    // Unreadable 1p.db (project-tier unavailable) always reads as fenced -> empty-list Default fence (never __unreadable__).
     const projectUnavailable = resolveActivePoolForContext(
       { agentId: "general", projectId: "proj-client" },
       {
@@ -133,11 +152,18 @@ describe("active-pool resolution hierarchy", () => {
         readProjectDefaultPoolStrict: () => ({ status: "unavailable", error: "1p.db fault" }),
       },
     );
-    expect(projectUnavailable.exists).toBe(false);
-    expect(projectUnavailable.poolId).toBe("__unreadable__");
-    expect(projectUnavailable.source).toBe("project");
+    expect(projectUnavailable.exists).toBe(true);
+    expect(projectUnavailable.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(projectUnavailable.storeUnavailableFenced).toBe(true);
     expect(projectUnavailable.pool?.accountOrder).toEqual([]);
-    expect(projectUnavailable.pool?.isDefault).toBe(false);
+    expect(projectUnavailable.pool?.isDefault).toBe(true);
+  });
+
+  it("gives emptyFailClosedPool a plain display name for UNREADABLE_ACTIVE_POOL_ID", () => {
+    const pool = emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID);
+    expect(pool.id).toBe(UNREADABLE_ACTIVE_POOL_ID);
+    expect(pool.name).toBe(UNREADABLE_POOL_DISPLAY_NAME);
+    expect(pool.name).not.toContain("__unreadable__");
   });
 
   it("fails closed when an explicit or inherited non-default pool is missing (zero cross-payer leak)", () => {
@@ -151,7 +177,7 @@ describe("active-pool resolution hierarchy", () => {
     expect(resolved.pool?.isDefault).toBe(false);
   });
 
-  it("fails closed when readPool or readDefaultPool throws", () => {
+  it("fails closed on named pool throw and follows fence flag on Default Pool throw", () => {
     const throwingPool = resolveActivePoolForContext(
       { sessionPoolId: "studio" },
       {
@@ -163,22 +189,39 @@ describe("active-pool resolution hierarchy", () => {
     );
     expect(throwingPool.exists).toBe(false);
     expect(throwingPool.poolId).toBe("__unreadable__");
+    expect(throwingPool.pool?.name).toBe(UNREADABLE_POOL_DISPLAY_NAME);
     expect(throwingPool.pool?.accountOrder).toEqual([]);
     expect(throwingPool.pool?.isDefault).toBe(false);
 
-    const throwingDefault = resolveActivePoolForContext(
+    const throwingDefaultFenced = resolveActivePoolForContext(
       { agentId: "general", projectId: "proj-none" },
       {
         ...deps,
         readDefaultPool: () => {
           throw new Error("default pool read failure");
         },
+        isPoolFenceSeen: () => true,
       },
     );
-    expect(throwingDefault.exists).toBe(false);
-    expect(throwingDefault.poolId).toBe("__unreadable__");
-    expect(throwingDefault.pool?.accountOrder).toEqual([]);
-    expect(throwingDefault.pool?.isDefault).toBe(false);
+    expect(throwingDefaultFenced.exists).toBe(true);
+    expect(throwingDefaultFenced.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(throwingDefaultFenced.storeUnavailableFenced).toBe(true);
+    expect(throwingDefaultFenced.pool?.accountOrder).toEqual([]);
+    expect(throwingDefaultFenced.pool?.isDefault).toBe(true);
+
+    const throwingDefaultUnfenced = resolveActivePoolForContext(
+      { agentId: "general", projectId: "proj-none" },
+      {
+        ...deps,
+        readDefaultPool: () => {
+          throw new Error("default pool read failure");
+        },
+        isPoolFenceSeen: () => false,
+      },
+    );
+    expect(throwingDefaultUnfenced.exists).toBe(true);
+    expect(throwingDefaultUnfenced.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(throwingDefaultUnfenced.pool).toBeUndefined();
   });
 
   it("resolves inherited pool for child sessions only when parent has an assigned/inherited/agent/project pool", () => {

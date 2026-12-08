@@ -19,6 +19,7 @@ import {
 import type { AccountKind } from "../lib/accountKind";
 import type { AccountUsesView } from "../lib/accountUse";
 import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
+import type { ModelServedByInfo, ModelServingRefusalInfo } from "../lib/modelServedBy";
 import type { ModelNotRoutable } from "../lib/notRoutable";
 
 // ---------------------------------------------------------------------------
@@ -686,6 +687,10 @@ export interface ModelChoice {
   verdict?: ModelAvailabilityVerdict;
   /** True when the model is switched off for chat (folds under "Switched off"). */
   off?: boolean;
+  /** Which account will answer this model in this chat, from the #1049 order and partition (T-1207). */
+  servedBy?: ModelServedByInfo;
+  /** Refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+  servingRefusal?: ModelServingRefusalInfo;
   /** Optional human summary of what decided this row's eligibility/routing. */
   decidedBy?: string;
   /** Option A effort-to-id dispatch map when effort-suffixed variants fold into this row. */
@@ -896,42 +901,68 @@ export interface ConnectedModelsResult {
 // the other stayed stale ("two separate lists"). Now they all read the same
 // cached result; a refetch (first mount, runtime reconnect, or explicit refresh)
 // updates everyone via the subscriber set.
-let connectedState: ConnectedModelsResult = { models: [], allModels: [], routers: [], providers: [], loading: true, error: null };
-let connectedInflight: Promise<void> | null = null;
-let connectedInflightRevision = -1;
-let connectedSnapshotRevision = -1;
-let connectedGen = 0;
-const connectedSubscribers = new Set<() => void>();
-
-function publishConnected(next: Partial<ConnectedModelsResult>): void {
-  connectedState = { ...connectedState, ...next };
-  for (const cb of connectedSubscribers) cb();
+interface ConnectedPoolSlot {
+  state: ConnectedModelsResult;
+  inflight: Promise<void> | null;
+  inflightRevision: number;
+  snapshotRevision: number;
+  gen: number;
+  subscribers: Set<() => void>;
 }
 
-function fetchConnectedModels(gw: GatewayClient): Promise<void> {
+function normalizePoolKey(poolId: string | null | undefined): string {
+  const trimmed = typeof poolId === "string" ? poolId.trim().toLowerCase() : "";
+  return trimmed && trimmed !== "default" ? trimmed : "";
+}
+
+const connectedPoolSlots = new Map<string, ConnectedPoolSlot>();
+
+function getConnectedPoolSlot(poolKey: string): ConnectedPoolSlot {
+  let slot = connectedPoolSlots.get(poolKey);
+  if (!slot) {
+    slot = {
+      state: { models: [], allModels: [], routers: [], providers: [], loading: true, error: null },
+      inflight: null,
+      inflightRevision: -1,
+      snapshotRevision: -1,
+      gen: 0,
+      subscribers: new Set<() => void>(),
+    };
+    connectedPoolSlots.set(poolKey, slot);
+  }
+  return slot;
+}
+
+function publishConnected(slot: ConnectedPoolSlot, next: Partial<ConnectedModelsResult>): void {
+  slot.state = { ...slot.state, ...next };
+  for (const cb of slot.subscribers) cb();
+}
+
+function fetchConnectedModels(gw: GatewayClient, poolKey = ""): Promise<void> {
+  const slot = getConnectedPoolSlot(poolKey);
   const catalogRevision = getModelCatalogRevision();
-  if (connectedInflight && connectedInflightRevision === catalogRevision) {
-    return connectedInflight;
+  if (slot.inflight && slot.inflightRevision === catalogRevision) {
+    return slot.inflight;
   }
   if (gw.status !== "connected") {
-    publishConnected({ models: [], allModels: [], routers: [], providers: [], loading: false });
+    publishConnected(slot, { models: [], allModels: [], routers: [], providers: [], loading: false });
     return Promise.resolve();
   }
-  const gen = ++connectedGen;
-  connectedInflightRevision = catalogRevision;
-  publishConnected({ loading: true, error: null });
-  connectedInflight = Promise.all([
-    gw.request("models.list", {}),
+  const gen = ++slot.gen;
+  slot.inflightRevision = catalogRevision;
+  publishConnected(slot, { loading: true, error: null });
+  slot.inflight = Promise.all([
+    gw.request("models.list", poolKey ? { poolId: poolKey } : {}),
     gw.request("onboard.status", {}),
   ])
     .then(([modelsRes, statusRes]) => {
-      if (gen !== connectedGen) return; // superseded by a newer fetch
+      if (gen !== slot.gen) return; // superseded by a newer fetch
       if (!modelsRes.ok || !modelsRes.payload) {
-        publishConnected({ error: modelsRes.error?.message ?? "models.list failed", loading: false });
+        publishConnected(slot, { error: modelsRes.error?.message ?? "models.list failed", loading: false });
         return;
       }
       if (!statusRes.ok || !statusRes.payload) {
-        publishConnected({ error: statusRes.error?.message ?? "onboard.status failed", loading: false });
+        publishConnected(slot, { error: statusRes.error?.message ?? "onboard.status failed", loading: false });
         return;
       }
 
@@ -941,43 +972,57 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
 
       // Connection truth is projected by the runtime for every model.
       const filtered = allModels.filter((model) => model.connected === true);
-      connectedSnapshotRevision = catalogRevision;
-      publishConnected({ models: filtered, allModels, routers, providers: providerInfos, loading: false, error: null });
+      slot.snapshotRevision = catalogRevision;
+      publishConnected(slot, { models: filtered, allModels, routers, providers: providerInfos, loading: false, error: null });
     })
     .catch((err) => {
-      if (gen !== connectedGen) return;
-      publishConnected({ error: err instanceof Error ? err.message : String(err), loading: false });
+      if (gen !== slot.gen) return;
+      publishConnected(slot, { error: err instanceof Error ? err.message : String(err), loading: false });
     })
     .finally(() => {
-      if (gen === connectedGen) {
-        connectedInflight = null;
-        connectedInflightRevision = -1;
+      if (gen === slot.gen) {
+        slot.inflight = null;
+        slot.inflightRevision = -1;
       }
     });
-  return connectedInflight;
+  return slot.inflight;
 }
 
 /** Refetch the shared connected-models list after a reconnect or catalogue
  * change. Requests for the same retained catalogue revision stay deduplicated. */
-export function refreshConnectedModels(gw: GatewayClient): void {
-  void fetchConnectedModels(gw);
+export function refreshConnectedModels(gw: GatewayClient, poolId?: string | null): void {
+  if (poolId !== undefined) {
+    void fetchConnectedModels(gw, normalizePoolKey(poolId));
+    return;
+  }
+  if (connectedPoolSlots.size === 0) {
+    void fetchConnectedModels(gw, "");
+    return;
+  }
+  for (const [poolKey, slot] of connectedPoolSlots) {
+    if (slot.subscribers.size > 0 || slot.inflight || !slot.state.loading) {
+      void fetchConnectedModels(gw, poolKey);
+    }
+  }
 }
 
 /** Kick the shared connected-models fetch IF it hasn't run yet (no force; joins
  *  the in-flight request if one exists). Used by surfaces that DEFER the
  *  catalogue until needed -- e.g. the model picker on first open -- so the
  *  ~120 KB models.list isn't pulled at home-route mount. */
-export function ensureConnectedModelsFetched(gw: GatewayClient): void {
-  const stale = connectedSnapshotRevision !== getModelCatalogRevision();
-  if ((connectedState.loading || stale) && gw.status === "connected") {
-    void fetchConnectedModels(gw);
+export function ensureConnectedModelsFetched(gw: GatewayClient, poolId?: string | null): void {
+  const poolKey = normalizePoolKey(poolId);
+  const slot = getConnectedPoolSlot(poolKey);
+  const stale = slot.snapshotRevision !== getModelCatalogRevision();
+  if ((slot.state.loading || stale) && gw.status === "connected") {
+    void fetchConnectedModels(gw, poolKey);
   }
 }
 
 /**
- * Fetches `onboard.status` + `models.list` ONCE, shared across all
- * callers, and returns only models whose provider matches a connected
- * credential. Every consumer renders the identical list.
+ * Fetches `onboard.status` + `models.list` ONCE per account pool, shared across
+ * all callers on that pool, and returns only models whose provider matches a
+ * connected credential.
  *
  * `autoFetch` (default true) controls whether mounting kicks the fetch. The
  * composer model chip passes `false`: it subscribes to the shared list (so it
@@ -985,18 +1030,22 @@ export function ensureConnectedModelsFetched(gw: GatewayClient): void {
  * heavy fetch to picker-open via ensureConnectedModelsFetched -- keeping the
  * 120 KB catalogue off the home/new-chat load.
  */
-export function useConnectedModels(opts: { autoFetch?: boolean } = {}): ConnectedModelsResult {
+export function useConnectedModels(
+  opts: { autoFetch?: boolean; poolId?: string | null } = {},
+): ConnectedModelsResult {
   const autoFetch = opts.autoFetch ?? true;
+  const poolKey = normalizePoolKey(opts.poolId);
+  const slot = getConnectedPoolSlot(poolKey);
   const gw = useContext(GatewayContext);
   const [, setTick] = useState(0);
   useEffect(() => {
     const cb = () => setTick((t) => t + 1);
-    connectedSubscribers.add(cb);
+    slot.subscribers.add(cb);
     // First consumer to mount kicks the shared fetch. A retained revision also
     // catches provider changes that happened while every picker was unmounted.
-    const stale = connectedSnapshotRevision !== getModelCatalogRevision();
-    if (autoFetch && (connectedState.loading || stale) && gw.status === "connected") {
-      void fetchConnectedModels(gw);
+    const stale = slot.snapshotRevision !== getModelCatalogRevision();
+    if (autoFetch && (slot.state.loading || stale) && gw.status === "connected") {
+      void fetchConnectedModels(gw, poolKey);
     }
     // Refetch while mounted whenever the catalogue revision moves: a reconnect,
     // a hot config change (provider add/remove/disable, effort defaults), a
@@ -1006,14 +1055,14 @@ export function useConnectedModels(opts: { autoFetch?: boolean } = {}): Connecte
     // deferred catalogue load it exists to avoid; the in-flight dedupe in
     // fetchConnectedModels keeps several mounted consumers to one request.
     const unsubRevision = subscribeModelCatalogRevision(() => {
-      if (connectedInflight || !connectedState.loading) refreshConnectedModels(gw);
+      if (slot.inflight || !slot.state.loading) void fetchConnectedModels(gw, poolKey);
     });
     return () => {
-      connectedSubscribers.delete(cb);
+      slot.subscribers.delete(cb);
       unsubRevision();
     };
-  }, [gw, autoFetch]);
-  return connectedState;
+  }, [gw, autoFetch, poolKey, slot]);
+  return slot.state;
 }
 
 // --- Single-model lookup (for the current-model chip, no full catalogue) ------
@@ -1055,14 +1104,23 @@ function readSingleModelLookup(key: string | null): SingleModelLookupState {
   return { key, model: cached.model, settled: true };
 }
 
-function fetchSingleModel(gw: GatewayClient, provider: string, id: string): Promise<ModelChoice | null> {
-  const key = `${provider}/${id}`;
+function singleModelCacheKey(provider: string, id: string, poolKey: string): string {
+  return poolKey ? `${provider}/${id}@pool:${poolKey}` : `${provider}/${id}`;
+}
+
+function fetchSingleModel(
+  gw: GatewayClient,
+  provider: string,
+  id: string,
+  poolKey = "",
+): Promise<ModelChoice | null> {
+  const key = singleModelCacheKey(provider, id, poolKey);
   const revision = getModelCatalogRevision();
   const cached = singleModelCache.get(key);
   if (cached && cached.revision === revision) return Promise.resolve(cached.model);
   const existing = singleModelInflight.get(key);
   if (existing && existing.revision === revision) return existing.promise;
-  const promise = gw.request("models.get", { provider, id }).then(
+  const promise = gw.request("models.get", poolKey ? { provider, id, poolId: poolKey } : { provider, id }).then(
     (res) => {
       if (singleModelInflight.get(key)?.promise === promise) singleModelInflight.delete(key);
       const m = res.ok ? ((res.payload as { model: ModelChoice | null }).model ?? null) : null;
@@ -1092,9 +1150,11 @@ function fetchSingleModel(gw: GatewayClient, provider: string, id: string): Prom
 export function useSingleModelLookup(
   provider: string | null,
   modelId: string | null,
+  poolId?: string | null,
 ): SingleModelLookupResult {
   const gw = useContext(GatewayContext);
-  const key = provider && modelId ? `${provider}/${modelId}` : null;
+  const poolKey = normalizePoolKey(poolId);
+  const key = provider && modelId ? singleModelCacheKey(provider, modelId, poolKey) : null;
   const [lookup, setLookup] = useState<SingleModelLookupState>(() => readSingleModelLookup(key));
 
   // A model switch can change the lookup key without remounting this hook. Swap
@@ -1118,7 +1178,7 @@ export function useSingleModelLookup(
         if (cached.revision === getModelCatalogRevision()) return;
       }
       if (gw.status !== "connected") return;
-      void fetchSingleModel(gw, provider, modelId).then((model) => {
+      void fetchSingleModel(gw, provider, modelId, poolKey).then((model) => {
         if (cancelled) return;
         setLookup((current) =>
           current.key === key && (current.model !== model || !current.settled)
@@ -1136,7 +1196,7 @@ export function useSingleModelLookup(
       cancelled = true;
       unsubscribe();
     };
-  }, [gw, key, provider, modelId]);
+  }, [gw, key, provider, modelId, poolKey]);
 
   return { model: currentLookup.model, settled: currentLookup.settled };
 }
@@ -1146,8 +1206,12 @@ export function useSingleModelLookup(
  * instead of pulling the full ~120 KB catalogue. For surfaces that only need
  * the model row and do not need to distinguish loading from an unknown id.
  */
-export function useSingleModel(provider: string | null, modelId: string | null): ModelChoice | null {
-  return useSingleModelLookup(provider, modelId).model;
+export function useSingleModel(
+  provider: string | null,
+  modelId: string | null,
+  poolId?: string | null,
+): ModelChoice | null {
+  return useSingleModelLookup(provider, modelId, poolId).model;
 }
 
 // --- Authoritative per-session context usage --------------------------------

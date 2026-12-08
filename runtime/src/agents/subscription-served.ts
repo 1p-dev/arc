@@ -12,10 +12,13 @@
 // two to the same answer.
 
 import { providerAccountKind } from "../canon/account-kind.js";
+import type { AccountUseSetting } from "../canon/account-use.js";
 import type { OwnerBillingSetting } from "../canon/owner-billing.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
+import { accountUsableInArc, type AccountUseStore } from "./auth-profiles/account-use-refusal.js";
 import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
+import type { AuthProfileCredential } from "./auth-profiles/types.js";
 
 type StoredCredential = { type?: unknown; provider?: unknown; metadata?: Readonly<Record<string, unknown>> };
 
@@ -61,12 +64,35 @@ export function isSubscriptionServedByStore(
     | {
         profiles?: Readonly<Record<string, unknown>>;
         ownerBilling?: Readonly<Record<string, OwnerBillingSetting>>;
+        arcUse?: Readonly<Record<string, AccountUseSetting>>;
       }
     | undefined,
   modelId?: string,
 ): boolean {
   const target = normalizeProviderKey(provider);
-  const profiles = storedProfilesOf(target, store?.profiles);
+  const allProfiles = storedProfilesOf(target, store?.profiles);
+  const useStore: AccountUseStore | undefined = store?.profiles
+    ? {
+        profiles: Object.fromEntries(
+          Object.entries(store.profiles)
+            .filter(([, value]) => Boolean(value && typeof value === "object"))
+            .map(([id, value]) => {
+              const cred = value as StoredCredential;
+              const owner =
+                typeof cred.provider === "string" && cred.provider.trim()
+                  ? cred.provider
+                  : id.includes(":")
+                    ? id.slice(0, id.indexOf(":"))
+                    : target;
+              return [id, { ...cred, provider: owner } as AuthProfileCredential];
+            }),
+        ),
+        ...(store.arcUse ? { arcUse: store.arcUse as Record<string, AccountUseSetting> } : {}),
+      }
+    : undefined;
+  const profiles = useStore
+    ? allProfiles.filter(([profileId]) => accountUsableInArc(useStore, profileId))
+    : allProfiles;
   if (profiles.length === 0) {
     return providerAccountKind(curatedProviderBillingFacts(target), []) === "subscription";
   }

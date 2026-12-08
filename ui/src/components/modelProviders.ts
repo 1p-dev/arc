@@ -478,7 +478,14 @@ function normaliseProviderId(provider: string): string {
  * a rule that drifts.
  */
 export function collapseProviderRows<
-  T extends { provider: string; source?: string; type?: string; accountPlan?: boolean; accountKind?: AccountKind },
+  T extends {
+    provider: string;
+    source?: string;
+    type?: string;
+    accountPlan?: boolean;
+    accountKind?: AccountKind;
+    uses?: { arc?: { allowed?: boolean } };
+  },
 >(
   rows: readonly T[] | null | undefined,
 ): Map<string, T> {
@@ -486,7 +493,17 @@ export function collapseProviderRows<
   for (const row of rows ?? []) {
     const key = normaliseProviderId(row.provider);
     const existing = map.get(key);
-    if (!existing || credentialRank(row) > credentialRank(existing)) {
+    if (!existing) {
+      map.set(key, row);
+      continue;
+    }
+    const rowUsableInArc = row.uses?.arc?.allowed !== false;
+    const existingUsableInArc = existing.uses?.arc?.allowed !== false;
+    if (rowUsableInArc !== existingUsableInArc) {
+      if (rowUsableInArc) map.set(key, row);
+      continue;
+    }
+    if (credentialRank(row) > credentialRank(existing)) {
       map.set(key, row);
     }
   }

@@ -1,8 +1,11 @@
 /** @vitest-environment jsdom */
 
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RoutingList } from "@/components/routing-list/RoutingList";
 import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
+import { PoolSettingsModal } from "@/components/settings/pools/PoolSettingsModal";
 import { orderAccountsForPool } from "@/lib/accountPoolDisplay";
 import { disconnectStopNote, disconnectThenApply, type RemoveResponse } from "@/lib/poolMembershipDisconnect";
 import { CUSTOM_CHOICE_ID, storedProviderOfChoice } from "@/components/add-account/catalogue";
@@ -152,5 +155,127 @@ describe("the pool noted for a new account (review R2-1)", () => {
     expect(storedProviderOfChoice("google-antigravity")).toBe("google-antigravity");
     // The custom endpoint is the Done Gate's test account: added with G1 open, it must land in G1.
     expect(storedProviderOfChoice(CUSTOM_CHOICE_ID)).toBeUndefined();
+  });
+});
+
+describe("one-account pool remove reachability (D-1207 done-gate gap A)", () => {
+  function OneAccountPoolHarness({
+    otherPools,
+    onRemove,
+    onDisconnect,
+  }: {
+    otherPools: Array<{ id: string; name: string }>;
+    onRemove: (alsoFrom: string[]) => void;
+    onDisconnect: (alsoFrom: string[]) => void;
+  }) {
+    const [ask, setAsk] = useState<PoolMembershipAsk | null>(null);
+    return (
+      <>
+        <RoutingList
+          rows={[
+            {
+              id: "anthropic:g1",
+              place: "routable",
+              name: "Claude G1",
+              provider: "anthropic",
+              account: "Anthropic · Direct",
+              menuItems: [
+                {
+                  label: "Remove from G1",
+                  onSelect: () =>
+                    setAsk({
+                      kind: "remove",
+                      account: { id: "anthropic:g1", name: "Claude G1" },
+                      pool: g1,
+                      otherPools,
+                    }),
+                },
+              ],
+            },
+          ]}
+          line={false}
+          plainWhenAlone
+          label="G1 accounts"
+          onChange={() => {}}
+        />
+        <PoolMembershipDialog
+          ask={ask}
+          onOpenChange={(open) => {
+            if (!open) setAsk(null);
+          }}
+          onRemove={onRemove}
+          onDisconnect={onDisconnect}
+          onMoveToDefault={() => {}}
+        />
+      </>
+    );
+  }
+
+  it("reaches Remove from G1 without a drag handle and opens the full multi-pool dialog", async () => {
+    const onRemove = vi.fn();
+    const onDisconnect = vi.fn();
+    render(<OneAccountPoolHarness otherPools={[defaultPool]} onRemove={onRemove} onDisconnect={onDisconnect} />);
+
+    // Plain one-account row has no drag grip, yet exposes its row options button.
+    expect(document.querySelector("[data-routing-grip]")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Options for Claude G1" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const removeItem = await screen.findByRole("menuitem", { name: "Remove from G1" });
+    fireEvent.click(removeItem);
+
+    expect(screen.getByText("Remove Claude G1 from G1?")).toBeTruthy();
+    expect(screen.getByText("It stays in Default Pool unless you remove it from those too.")).toBeTruthy();
+    expect(screen.getByText("Also remove it from those")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove from G1" }));
+    expect(onRemove).toHaveBeenCalledWith([]);
+    expect(onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it("warns and disconnects when the lone account is in no other pool", async () => {
+    const onRemove = vi.fn();
+    const onDisconnect = vi.fn();
+    render(<OneAccountPoolHarness otherPools={[]} onRemove={onRemove} onDisconnect={onDisconnect} />);
+
+    const trigger = screen.getByRole("button", { name: "Options for Claude G1" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from G1" }));
+
+    expect(screen.getByText("G1 is the only pool it's in.")).toBeTruthy();
+    expect(document.querySelector("[data-last-pool-warning]")?.textContent).toContain(
+      "This is its last pool, so this disconnects the account.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(onDisconnect).toHaveBeenCalledWith([]);
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+});
+
+describe("delete-pool confirmation wording (D-1207 done-gate gap C)", () => {
+  it("explains that accounts only in the pool ask whether to disconnect or move to Default", () => {
+    render(
+      <PoolSettingsModal
+        open
+        mode="edit"
+        pool={{
+          id: "g1",
+          name: "G1",
+          isDefault: false,
+          accountOrder: ["anthropic:g1"],
+          accountCount: 1,
+          strategy: { kind: "inherit" },
+        }}
+        accounts={[{ id: "anthropic:g1", name: "Claude G1", logoId: "anthropic", tag: "Anthropic · Direct" }]}
+        profiles={[]}
+        onOpenChange={vi.fn()}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete pool" }));
+    const confirm = document.querySelector("[data-pool-delete-confirm]");
+    expect(confirm).not.toBeNull();
+    expect(confirm?.textContent).not.toContain("remain in Default Pool");
+    expect(confirm?.textContent).toContain("disconnect it or move it to Default Pool");
   });
 });

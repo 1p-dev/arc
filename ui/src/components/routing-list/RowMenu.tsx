@@ -1,3 +1,4 @@
+import { MoreVertical } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -88,6 +89,52 @@ export function RowMenu({
             ))}
           </>
         ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The row's options menu when the row has no drag grip (a lone row in a `plainWhenAlone` list, or a locked row)
+ * and the page gave it actions of its own (such as "Remove from <pool>", D-1207 point 2).
+ */
+export function BareRowMenu({
+  rowId,
+  rowName,
+  disabled,
+  open,
+  onOpenChange,
+  buttonClassName,
+  items,
+}: {
+  rowId: string;
+  rowName: string;
+  disabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  buttonClassName: string;
+  items: ReadonlyArray<{ label: string; onSelect: () => void }>;
+}) {
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          data-routing-row-menu={rowId}
+          aria-label={`Options for ${rowName}`}
+          title="Options"
+          className={buttonClassName}
+        >
+          <MoreVertical className="size-4" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map((item) => (
+          <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+            {item.label}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
