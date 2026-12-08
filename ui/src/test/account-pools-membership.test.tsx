@@ -219,7 +219,7 @@ describe("one-account pool remove reachability (D-1207 done-gate gap A)", () => 
     // Plain one-account row has no drag grip, yet exposes its row options button.
     expect(document.querySelector("[data-routing-grip]")).toBeNull();
     const trigger = screen.getByRole("button", { name: "Options for Claude G1" });
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(trigger, { key: "Enter" });
     const removeItem = await screen.findByRole("menuitem", { name: "Remove from G1" });
     fireEvent.click(removeItem);
 
@@ -237,7 +237,7 @@ describe("one-account pool remove reachability (D-1207 done-gate gap A)", () => 
     render(<OneAccountPoolHarness otherPools={[]} onRemove={onRemove} onDisconnect={onDisconnect} />);
 
     const trigger = screen.getByRole("button", { name: "Options for Claude G1" });
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from G1" }));
 
     expect(screen.getByText("G1 is the only pool it's in.")).toBeTruthy();
@@ -261,6 +261,7 @@ describe("delete-pool confirmation wording (D-1207 done-gate gap C)", () => {
           name: "G1",
           isDefault: false,
           accountOrder: ["anthropic:g1"],
+          accountCount: 1,
           strategy: { kind: "inherit" },
         }}
         accounts={[{ id: "anthropic:g1", name: "Claude G1", logoId: "anthropic", tag: "Anthropic · Direct" }]}
