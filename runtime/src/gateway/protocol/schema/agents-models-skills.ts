@@ -180,6 +180,8 @@ export const ModelChoiceSchema = Type.Object(
     chatCapable: Type.Optional(Type.Boolean()),
     /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
     canonicalRef: Type.Optional(NonEmptyString),
+    /** Display-only canonical maker provider id for an unmapped router row (from `/v1/models` `owned_by`). */
+    maker: Type.Optional(NonEmptyString),
     /**
      * The "via" tag: the one service behind a router that serves this row, when the router names its plan and it
      * is not the maker's own company (Antigravity serving Claude). `kind` carries the upstream's id in `routers`.

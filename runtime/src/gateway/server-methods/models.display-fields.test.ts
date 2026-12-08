@@ -27,8 +27,8 @@ const CATALOG: ModelCatalogEntry[] = [
   { id: "test-a", name: "Test A", provider: "openai", contextWindow: 400_000, ...DISPLAY },
   { id: "test-b", name: "Test B", provider: "openai" },
   { id: "test-image", name: "Test Image", provider: "openai", capabilities: { chat: "unsupported", image: "native" } },
-  { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: "cliproxy", maker: "anthropic" } as ModelCatalogEntry,
-  { id: "player-one-ai", name: "Player One AI", provider: "player-one-trial", maker: "test-maker" } as ModelCatalogEntry,
+  { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: "cliproxy", maker: "anthropic" },
+  { id: "player-one-ai", name: "Player One AI", provider: "player-one-trial", maker: "test-maker" },
 ];
 
 async function call(method: "models.list" | "models.get", params: Record<string, unknown>) {

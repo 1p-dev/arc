@@ -33,6 +33,7 @@ export function splitCanonicalRef(ref: string): { provider: string; modelId: str
 /** Runtime-side metadata recorded for discovered or synthesized models in the single ModelRegistry path. */
 export type DiscoveredModelMetadata = {
   canonicalRef?: string;
+  maker?: string;
   mappingStatus?: RouterModelMappingStatus;
   contextWindowKnown?: boolean;
   maxTokensKnown?: boolean;

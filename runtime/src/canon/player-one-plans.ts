@@ -101,6 +101,7 @@ const PLAN_MODEL_IDENTITY_FIELDS = [
   "tokenizerFamily",
   "grades",
   "canonicalRef",
+  "maker",
   "mappingStatus",
   "upstream",
   "upstreams",

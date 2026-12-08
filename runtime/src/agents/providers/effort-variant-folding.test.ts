@@ -253,4 +253,26 @@ describe("effort-out-of-model-names: Option A folding & strict (provider, upstre
     });
     expect(extended.levels).toEqual(["low", "medium", "high", "xhigh"]);
   });
+
+  it("preserves display-only maker when folding unmapped effort-suffixed siblings", () => {
+    const rows = [
+      {
+        provider: "player-one-provider",
+        id: "claude-opus-4-8",
+        name: "claude-opus-4-8",
+        maker: "anthropic",
+      },
+      {
+        provider: "player-one-provider",
+        id: "claude-opus-4-8(high)",
+        name: "claude-opus-4-8",
+        maker: "anthropic",
+      },
+    ];
+    const { folded } = foldEffortVariantEntries(rows);
+    expect(folded).toHaveLength(1);
+    expect(folded[0]?.id).toBe("claude-opus-4-8");
+    expect(folded[0]?.maker).toBe("anthropic");
+    expect(folded[0]?.foldedIds).toEqual(["claude-opus-4-8", "claude-opus-4-8(high)"]);
+  });
 });
