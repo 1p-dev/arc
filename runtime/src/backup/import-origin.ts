@@ -22,7 +22,8 @@ import {
   type TurnOrigin,
 } from "../sessions/message-origin.js";
 import { readMidTurnInputProvenance } from "../sessions/transcript-records.js";
-import type { CardRecord, TranscriptEntry } from "../ui-cards/types.js";
+import type { TranscriptEntry } from "../ui-cards/rebuild.js";
+import type { CardRecord } from "../ui-cards/types.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 
 /**
