@@ -117,7 +117,8 @@ function parseCreateParams(
     if (scopeList.length === 0 || !scopeList.every(isOperatorIssuableScope)) {
       return {
         ok: false,
-        message: 'scopes must be ["completions"] (with optional "completions.owner") or a non-empty set of mcp.* scopes',
+        message:
+          'scopes must be ["completions"] (with optional "completions.owner") or a non-empty set of mcp.* scopes',
       };
     }
     const problem = describeApiKeyScopeProblem(scopeList);

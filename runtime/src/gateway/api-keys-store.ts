@@ -434,11 +434,7 @@ export type SetApiKeyOwnerResult =
  * keys and runtime service keys (`history.read`, `phone-line`). Takes effect
  * immediately on the next request because callers read the live row.
  */
-export function setApiKeyOwner(
-  id: string,
-  owner: boolean,
-  nowMs: number = Date.now(),
-): SetApiKeyOwnerResult {
+export function setApiKeyOwner(id: string, owner: boolean, nowMs: number = Date.now()): SetApiKeyOwnerResult {
   const db = getPlayerOneDb();
   const isSeat = db.prepare("SELECT 1 FROM seat_keys WHERE key_id = ?").get(id) !== undefined;
   if (isSeat) {
