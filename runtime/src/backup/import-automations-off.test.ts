@@ -1264,7 +1264,7 @@ describe("imported automations: switched off on merge and stamped from approving
 
       const flowId = `${wsId}::daily-report`;
       const flowSeg = flowArchiveSegment(flowId);
-      // Older archive: NO triggerStates in flow.json, AND crafted build.json claiming empty triggerSubscriptions.
+      // Older archive: NO triggerStates in flow.json and no compiled triggerSubscriptions in build.json.
       const flowJson = JSON.stringify({
         workspaceId: wsId,
         flowName: "daily-report",
@@ -1282,7 +1282,6 @@ describe("imported automations: switched off on merge and stamped from approving
         acceptedAt: new Date().toISOString(),
         acceptedRevision: 1,
         artifactAvailable: 0,
-        compileReport: JSON.stringify({ triggerSubscriptions: [] }),
         artifact: JSON.stringify({ cwd: "/old/flows/daily-report", command: "node", args: ["run.mjs"] }),
       });
 
