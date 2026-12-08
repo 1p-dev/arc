@@ -322,5 +322,55 @@ describe("router-model-map", () => {
     });
     expect(mapped.api).toBe("openai-completions");
     expect(mapped.baseUrl).toBe("http://127.0.0.1:8317/v1");
+    expect(mapped.maker).toBeUndefined();
+  });
+
+  it("carries display-only maker from ownedBy on unmapped rows while keeping canonicalRef strict", () => {
+    const emptyLookup = { findRow: () => undefined, findByBareId: () => [] };
+    const unmappedAnthropic = resolveRouterModelMapping({
+      rawModel: { id: "claude-opus-4-8", ownedBy: "anthropic" },
+      defaultApi: "openai-completions",
+      catalogLookup: emptyLookup,
+    });
+    expect(unmappedAnthropic.canonicalRef).toBeUndefined();
+    expect(unmappedAnthropic.mappingStatus).toBe("unmapped");
+    expect(unmappedAnthropic.capabilities).toBeUndefined();
+    expect(unmappedAnthropic.costUnknown).toBe(true);
+    expect(unmappedAnthropic.contextWindowKnown).toBe(false);
+    expect(unmappedAnthropic.maker).toBe("anthropic");
+
+    const unmappedAlias = resolveRouterModelMapping({
+      rawModel: { id: "grok-4.6", ownedBy: "x-ai" },
+      defaultApi: "openai-completions",
+      catalogLookup: emptyLookup,
+    });
+    expect(unmappedAlias.canonicalRef).toBeUndefined();
+    expect(unmappedAlias.maker).toBe("xai");
+
+    const unmappedUnknown = resolveRouterModelMapping({
+      rawModel: { id: "local-qwen-32b", ownedBy: "local" },
+      defaultApi: "openai-completions",
+      catalogLookup: emptyLookup,
+    });
+    expect(unmappedUnknown.maker).toBeUndefined();
+
+    // Unmapped Antigravity channel rows stay ungrouped (no identityHint fallback).
+    const unmappedAntigravity = resolveRouterModelMapping({
+      rawModel: { id: "claude-opus-9-high", ownedBy: "antigravity" },
+      defaultApi: "openai-completions",
+      catalogLookup: emptyLookup,
+      identityHint: { baseId: "claude-opus-9", makerProvider: "anthropic" },
+    });
+    expect(unmappedAntigravity.canonicalRef).toBeUndefined();
+    expect(unmappedAntigravity.maker).toBeUndefined();
+
+    // Mapped rows use canonicalRef and do not emit a redundant display-only maker.
+    const mapped = resolveRouterModelMapping({
+      rawModel: { id: "claude-opus-4-6", ownedBy: "anthropic" },
+      defaultApi: "openai-completions",
+      catalogLookup,
+    });
+    expect(mapped.canonicalRef).toBe("anthropic/claude-opus-4-6");
+    expect(mapped.maker).toBeUndefined();
   });
 });

@@ -310,3 +310,108 @@ describe("no connect phase renders a connect action without the data terms box",
     expect(walked).toEqual(expect.arrayContaining([REGION_PROVIDER, HELP_PROVIDER, "custom"]));
   });
 });
+
+describe("platform-covered providers (connectCards[].coveredByPlatformTerms)", () => {
+  const PLATFORM_OWN_PROVIDER = "platform-own-fixture";
+  const CUSTOM_URL_PROVIDER = "self-hosted-router-fixture";
+  const THIRD_PARTY_PROVIDER = "third-party-fixture";
+
+  beforeEach(() => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: PLATFORM_OWN_PROVIDER,
+                label: "Platform Own",
+                authKinds: ["api_key"],
+                connectCards: [
+                  {
+                    cardId: PLATFORM_OWN_PROVIDER,
+                    provider: PLATFORM_OWN_PROVIDER,
+                    title: "Platform Own",
+                    auth: "api_key",
+                    coveredByPlatformTerms: true,
+                  },
+                ],
+                card: genericCard({}),
+              },
+              {
+                id: THIRD_PARTY_PROVIDER,
+                label: "Third Party",
+                authKinds: ["api_key"],
+                connectCards: [
+                  {
+                    cardId: THIRD_PARTY_PROVIDER,
+                    provider: THIRD_PARTY_PROVIDER,
+                    title: "Third Party",
+                    auth: "api_key",
+                  },
+                ],
+                card: genericCard({}),
+              },
+              {
+                id: CUSTOM_URL_PROVIDER,
+                label: "Self-Hosted Router",
+                authKinds: ["api_key"],
+                connectCards: [
+                  {
+                    cardId: CUSTOM_URL_PROVIDER,
+                    provider: CUSTOM_URL_PROVIDER,
+                    title: "Self-Hosted Router",
+                    auth: "api_key",
+                    // Custom/self-hosted endpoints must always keep the third-party terms box even if flagged.
+                    coveredByPlatformTerms: true,
+                  },
+                ],
+                card: genericCard({
+                  baseUrlField: { label: "Router URL", placeholder: "https://router.example/v1" },
+                }),
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+  });
+
+  it("hides the third-party data-terms box and enables Save without a tick when coveredByPlatformTerms is true", async () => {
+    render(<ProviderSetupScreen initialProviderId={PLATFORM_OWN_PROVIDER} recheck={() => {}} />);
+    const input = await keyField();
+    expect(document.querySelector("[data-provider-data-terms]")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+
+    const save = screen.getByRole("button", { name: "Save provider" });
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: "p1-live-key" } });
+    expect(save).toBeEnabled();
+  });
+
+  it("still shows the third-party data-terms box and requires its tick for every other provider", async () => {
+    render(<ProviderSetupScreen initialProviderId={THIRD_PARTY_PROVIDER} recheck={() => {}} />);
+    const input = await keyField();
+    expect(document.querySelector("[data-provider-data-terms]")).not.toBeNull();
+
+    const save = screen.getByRole("button", { name: "Save provider" });
+    fireEvent.change(input, { target: { value: "ext-live-key" } });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(consentBox());
+    expect(save).toBeEnabled();
+  });
+
+  it("always keeps the third-party data-terms box for custom/self-hosted endpoints with a baseUrlField", async () => {
+    render(<ProviderSetupScreen initialProviderId={CUSTOM_URL_PROVIDER} recheck={() => {}} />);
+    await screen.findByRole("button", { name: "Save provider" });
+    expect(document.querySelector("[data-provider-data-terms]")).not.toBeNull();
+    fillEveryField();
+    const save = screen.getByRole("button", { name: "Save provider" });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(consentBox());
+    expect(save).toBeEnabled();
+  });
+});

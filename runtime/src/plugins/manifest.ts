@@ -459,6 +459,7 @@ function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): P
   const docsUrl = normalizeHttpsUrl(entry.docsUrl);
   const termsUrl = normalizeHttpsUrl(entry.termsUrl);
   const hiddenFromAdd = entry.hiddenFromAdd === true;
+  const coveredByPlatformTerms = entry.coveredByPlatformTerms === true;
   const quickAdd = entry.quickAdd === true;
   const quickAddOrder =
     typeof entry.quickAddOrder === "number" && Number.isFinite(entry.quickAddOrder) ? entry.quickAddOrder : undefined;
@@ -476,6 +477,7 @@ function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): P
     ...(docsUrl ? { docsUrl } : {}),
     ...(termsUrl ? { termsUrl } : {}),
     ...(hiddenFromAdd ? { hiddenFromAdd } : {}),
+    ...(coveredByPlatformTerms ? { coveredByPlatformTerms } : {}),
   };
 }
 

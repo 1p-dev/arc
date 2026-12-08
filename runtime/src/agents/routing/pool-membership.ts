@@ -21,6 +21,7 @@ import { isRoutingStorePoolsLost, observePoolFence } from "./pool-fence-seen.js"
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  listAccountPools,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
 } from "./pools-store.js";
@@ -35,6 +36,7 @@ export const SEED_EVERY_ACCOUNT = false;
 export const POOL_MEMBERSHIP_SEED_KEY = "accountPoolMembershipSeedV1";
 export const POOL_RECOVERY_HELD_OUT_KEY = "accountPoolRecoveryHeldOut";
 export const ACCOUNT_ADD_TARGET_KEY = "accountAddTarget";
+export const VANISHED_ROUTER_COPY_POOLS_KEY = "vanishedRouterCopyPools";
 /** How long a pool chosen in the Add dialog waits for its sign-in before an account goes to Default instead. */
 export const ACCOUNT_ADD_TARGET_TTL_MS = 15 * 60_000;
 
@@ -65,7 +67,98 @@ export type PoolMembershipReconcileResult = {
 
 type PoolRow = { id: string; account_order_json: string };
 
-const sameProvider = (a: string, b: string) => normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
+/** Error code when a disconnect targets an account still in one or more pools without matching `confirmPoolIds`. */
+export const POOL_DISCONNECT_CONFIRM_CODE = "pool_disconnect_confirm";
+
+export type AccountPoolRef = { id: string; name: string };
+
+/**
+ * Add-dialog card ids (and legacy aliases) whose id differs from the provider their account is stored under (T-1208).
+ * Canonicalised here in addition to the UI so stale or direct RPC targets still match the stored account's provider.
+ */
+const CARD_ID_TO_STORED_PROVIDER: Readonly<Record<string, string>> = {
+  "claude-code": "anthropic",
+  "anthropic-api": "anthropic",
+  "anthropic-oauth": "anthropic",
+  "anthropic-api-key": "anthropic",
+  codex: "openai-codex",
+  "openai-api": "openai",
+  "openai-api-key": "openai",
+  "google-api": "google",
+  "google-api-key": "google",
+  "xai-api": "xai",
+  "xai-oauth": "xai",
+  "xai-api-key": "xai",
+  "github-copilot-token": "github-copilot",
+};
+
+/** Canonical stored provider id for an add-target provider or Add-dialog card id. */
+export function normalizeAddTargetProviderId(providerId: string): string {
+  const trimmed = providerId.trim().toLowerCase();
+  return normalizeProviderIdForAuth(CARD_ID_TO_STORED_PROVIDER[trimmed] ?? trimmed);
+}
+
+/** Live pools in `routing.db` that currently contain any of `profileIds`, in pool order. */
+export function poolsContainingProfiles(profileIds: readonly string[]): AccountPoolRef[] {
+  const targets = new Set(profileIds.map((id) => id.trim()).filter(Boolean));
+  if (targets.size === 0) {
+    return [];
+  }
+  const matched: AccountPoolRef[] = [];
+  for (const pool of listAccountPools()) {
+    if (pool.accountOrder.some((id) => targets.has(id))) {
+      matched.push({ id: pool.id, name: pool.name });
+    }
+  }
+  return matched;
+}
+
+/**
+ * True when `confirmPoolIds` names the exact set of live pools in `livePools` (order-insensitive).
+ * An account in no pool needs no confirm. Missing, extra, or stale pool ids fail closed.
+ */
+export function matchesConfirmedPools(livePools: readonly AccountPoolRef[], confirmPoolIds: unknown): boolean {
+  if (livePools.length === 0) {
+    return true;
+  }
+  if (!Array.isArray(confirmPoolIds)) {
+    return false;
+  }
+  const confirmed = new Set<string>();
+  for (const raw of confirmPoolIds) {
+    if (typeof raw !== "string" || !raw.trim()) {
+      return false;
+    }
+    try {
+      confirmed.add(normalizeAccountPoolId(raw));
+    } catch {
+      return false;
+    }
+  }
+  return confirmed.size === livePools.length && livePools.every((pool) => confirmed.has(pool.id));
+}
+
+/** Structured refusal payload for `pool_disconnect_confirm`, listing every live pool the disconnect leaves. */
+export function poolDisconnectConfirmError(pools: readonly AccountPoolRef[]): {
+  code: string;
+  message: string;
+  details: { pools: AccountPoolRef[] };
+} {
+  const list = pools.map((p) => ({ id: p.id, name: p.name }));
+  const names = list.map((p) => p.name).join(", ");
+  const ids = JSON.stringify(list.map((p) => p.id));
+  const message =
+    list.length === 1
+      ? `This account is in ${names}. Confirm disconnecting it from ${names} (send confirmPoolIds: ${ids}).`
+      : `This account is in ${names}. Confirm disconnecting it from all of them (send confirmPoolIds: ${ids}).`;
+  return {
+    code: POOL_DISCONNECT_CONFIRM_CODE,
+    message,
+    details: { pools: list },
+  };
+}
+
+const sameProvider = (a: string, b: string) => normalizeAddTargetProviderId(a) === normalizeAddTargetProviderId(b);
 
 function parseOrder(raw: string): string[] {
   try {
@@ -291,7 +384,7 @@ export function writeAccountAddTarget(
   if (!exists && id !== DEFAULT_ACCOUNT_POOL_ID) {
     throw new Error("account_pool_not_found");
   }
-  const provider = providerId?.trim();
+  const provider = providerId?.trim() ? normalizeAddTargetProviderId(providerId) : undefined;
   const target: AccountAddTarget = {
     poolId: id,
     expiresAt: now + ACCOUNT_ADD_TARGET_TTL_MS,
@@ -313,6 +406,414 @@ export function clearAccountAddTargetForPool(poolId: string): void {
   const target = parseAddTarget(readSetting(ACCOUNT_ADD_TARGET_KEY));
   if (handle && target && target.poolId === normalizeAccountPoolId(poolId)) {
     handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+    handle.bump();
+  }
+}
+
+export type VanishedRouterCopyRef = {
+  profileId: string;
+  connectionProfileId: string;
+  ref: string;
+};
+
+export type VanishedRouterCopyPoolRecord = {
+  pools: Array<{ poolId: string; index: number }>;
+  harnessPools: Array<{
+    harness: string;
+    accountEntry?: Record<string, unknown>;
+    accountIndex?: number;
+    inOut?: boolean;
+  }>;
+  savedAt: number;
+};
+
+const HARNESS_POOL_KEY_PREFIX = "harnessPool:";
+
+function vanishedRouterCopyKey(connectionProfileId: string, ref: string): string {
+  return `${connectionProfileId.trim()}\u0000${ref.trim()}`;
+}
+
+function parseVanishedRouterCopyMap(raw: unknown): Record<string, VanishedRouterCopyPoolRecord> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, VanishedRouterCopyPoolRecord> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || !value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const rec = value as { pools?: unknown; harnessPools?: unknown; savedAt?: unknown };
+    const pools: Array<{ poolId: string; index: number }> = [];
+    if (Array.isArray(rec.pools)) {
+      for (const item of rec.pools) {
+        const entry = item as { poolId?: unknown; index?: unknown } | null;
+        if (typeof entry?.poolId === "string" && entry.poolId.trim()) {
+          const index =
+            typeof entry.index === "number" && Number.isFinite(entry.index) ? Math.max(0, Math.floor(entry.index)) : 0;
+          pools.push({ poolId: entry.poolId.trim().toLowerCase(), index });
+        }
+      }
+    }
+    const harnessPools: VanishedRouterCopyPoolRecord["harnessPools"] = [];
+    if (Array.isArray(rec.harnessPools)) {
+      for (const item of rec.harnessPools) {
+        const entry = item as {
+          harness?: unknown;
+          accountEntry?: unknown;
+          accountIndex?: unknown;
+          inOut?: unknown;
+        } | null;
+        if (typeof entry?.harness !== "string" || !entry.harness.trim()) {
+          continue;
+        }
+        const accountEntry =
+          entry.accountEntry && typeof entry.accountEntry === "object" && !Array.isArray(entry.accountEntry)
+            ? { ...(entry.accountEntry as Record<string, unknown>) }
+            : undefined;
+        const accountIndex =
+          typeof entry.accountIndex === "number" && Number.isFinite(entry.accountIndex)
+            ? Math.max(0, Math.floor(entry.accountIndex))
+            : undefined;
+        harnessPools.push({
+          harness: entry.harness.trim(),
+          ...(accountEntry ? { accountEntry } : {}),
+          ...(accountIndex !== undefined ? { accountIndex } : {}),
+          ...(entry.inOut === true ? { inOut: true } : {}),
+        });
+      }
+    }
+    if (pools.length > 0 || harnessPools.length > 0) {
+      out[key] = {
+        pools,
+        harnessPools,
+        savedAt: typeof rec.savedAt === "number" && Number.isFinite(rec.savedAt) ? rec.savedAt : 0,
+      };
+    }
+  }
+  return out;
+}
+
+/**
+ * Snapshot pool positions and `harnessPool:*` entries for router copies that vanished in a sync pass, keyed by
+ * `connectionProfileId + via.ref`, so a later sync restoring the same upstream account puts it back into its pools
+ * instead of dumping it into Default Pool (D-1207 / T-1208 P2-1).
+ */
+export function rememberVanishedRouterCopyPools(
+  entries: readonly VanishedRouterCopyRef[],
+  now: number = Date.now(),
+): number {
+  const valid = entries.filter((e) => e.profileId.trim() && e.connectionProfileId.trim() && e.ref.trim());
+  if (valid.length === 0) {
+    return 0;
+  }
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return 0;
+  }
+  let savedCount = 0;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const poolRows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+    const orders = poolRows.map((row) => ({ id: row.id, order: parseOrder(row.account_order_json) }));
+    const harnessRows = handle.db
+      .prepare(`SELECT key, value_json FROM routing_settings WHERE key LIKE 'harnessPool:%'`)
+      .all() as Array<{ key: string; value_json: string }>;
+    const parsedHarnesses: Array<{ harness: string; accounts: unknown[]; out: string[] }> = [];
+    for (const row of harnessRows) {
+      const harness = row.key.slice(HARNESS_POOL_KEY_PREFIX.length);
+      if (!harness) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(row.value_json) as { accounts?: unknown; out?: unknown } | null;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          continue;
+        }
+        parsedHarnesses.push({
+          harness,
+          accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+          out: Array.isArray(parsed.out) ? parsed.out.filter((id): id is string => typeof id === "string") : [],
+        });
+      } catch {
+        // Ignore malformed harnessPool rows.
+      }
+    }
+
+    const existingRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(VANISHED_ROUTER_COPY_POOLS_KEY) as { value_json: string } | undefined;
+    let map: Record<string, VanishedRouterCopyPoolRecord> = {};
+    if (existingRow?.value_json) {
+      try {
+        map = parseVanishedRouterCopyMap(JSON.parse(existingRow.value_json));
+      } catch {
+        map = {};
+      }
+    }
+
+    for (const entry of valid) {
+      const profileId = entry.profileId.trim();
+      const pools: Array<{ poolId: string; index: number }> = [];
+      for (const pool of orders) {
+        const idx = pool.order.indexOf(profileId);
+        if (idx >= 0) {
+          pools.push({ poolId: pool.id, index: idx });
+        }
+      }
+      const harnessPools: VanishedRouterCopyPoolRecord["harnessPools"] = [];
+      for (const hp of parsedHarnesses) {
+        const accountIndex = hp.accounts.findIndex(
+          (item) => (item as { profileId?: unknown } | null)?.profileId === profileId,
+        );
+        const inOut = hp.out.includes(profileId);
+        if (accountIndex >= 0 || inOut) {
+          const accountEntry =
+            accountIndex >= 0 && hp.accounts[accountIndex] && typeof hp.accounts[accountIndex] === "object"
+              ? { ...(hp.accounts[accountIndex] as Record<string, unknown>) }
+              : undefined;
+          harnessPools.push({
+            harness: hp.harness,
+            ...(accountEntry ? { accountEntry, accountIndex } : {}),
+            ...(inOut ? { inOut: true } : {}),
+          });
+        }
+      }
+      if (pools.length > 0 || harnessPools.length > 0) {
+        map[vanishedRouterCopyKey(entry.connectionProfileId, entry.ref)] = {
+          pools,
+          harnessPools,
+          savedAt: now,
+        };
+        savedCount += 1;
+      }
+    }
+
+    if (savedCount > 0) {
+      handle.db
+        .prepare(
+          `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+        )
+        .run(VANISHED_ROUTER_COPY_POOLS_KEY, JSON.stringify(map));
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (savedCount > 0) {
+    handle.bump();
+  }
+  return savedCount;
+}
+
+/**
+ * Restore saved pools and `harnessPool:*` entries for returning router copies matched by `connectionProfileId + via.ref`
+ * (even when the copy returns under a different profileId). Returns the set of `profileId`s placed into at least one
+ * surviving saved pool so callers skip appending them to Default Pool.
+ */
+export function restoreVanishedRouterCopyPools(
+  entries: readonly VanishedRouterCopyRef[],
+  now: number = Date.now(),
+): Set<string> {
+  const restored = new Set<string>();
+  const valid = entries.filter((e) => e.profileId.trim() && e.connectionProfileId.trim() && e.ref.trim());
+  if (valid.length === 0) {
+    return restored;
+  }
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return restored;
+  }
+  let changed = false;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const existingRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(VANISHED_ROUTER_COPY_POOLS_KEY) as { value_json: string } | undefined;
+    let map: Record<string, VanishedRouterCopyPoolRecord> = {};
+    if (existingRow?.value_json) {
+      try {
+        map = parseVanishedRouterCopyMap(JSON.parse(existingRow.value_json));
+      } catch {
+        map = {};
+      }
+    }
+    if (Object.keys(map).length === 0) {
+      handle.db.exec("COMMIT");
+      return restored;
+    }
+
+    const poolRows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+    const orders = new Map(poolRows.map((r) => [r.id, parseOrder(r.account_order_json)]));
+    const touchedPools = new Set<string>();
+    let mapChanged = false;
+
+    for (const entry of valid) {
+      const profileId = entry.profileId.trim();
+      const key = vanishedRouterCopyKey(entry.connectionProfileId, entry.ref);
+      const record = map[key];
+      if (!record) {
+        continue;
+      }
+      delete map[key];
+      mapChanged = true;
+
+      const savedPoolIds = new Set(record.pools.map((p) => p.poolId));
+      let placedInSavedPool = false;
+      for (const saved of record.pools) {
+        const order = orders.get(saved.poolId);
+        if (!order) {
+          continue;
+        }
+        if (!order.includes(profileId)) {
+          const insertAt = Math.min(Math.max(0, saved.index), order.length);
+          order.splice(insertAt, 0, profileId);
+          touchedPools.add(saved.poolId);
+        }
+        placedInSavedPool = true;
+      }
+
+      // If the 250ms reconcile beat us and appended the returning copy to Default, undo that when Default was not one
+      // of its saved pools.
+      if (placedInSavedPool && !savedPoolIds.has(DEFAULT_ACCOUNT_POOL_ID)) {
+        const defaultOrder = orders.get(DEFAULT_ACCOUNT_POOL_ID);
+        if (defaultOrder) {
+          const idx = defaultOrder.indexOf(profileId);
+          if (idx >= 0) {
+            defaultOrder.splice(idx, 1);
+            touchedPools.add(DEFAULT_ACCOUNT_POOL_ID);
+          }
+        }
+      }
+
+      if (placedInSavedPool) {
+        restored.add(profileId);
+      }
+
+      for (const hp of record.harnessPools) {
+        const settingKey = `${HARNESS_POOL_KEY_PREFIX}${hp.harness}`;
+        const row = handle.db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(settingKey) as
+          | { value_json: string }
+          | undefined;
+        if (!row?.value_json) {
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(row.value_json) as Record<string, unknown> | null;
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            continue;
+          }
+          let hpChanged = false;
+          if (hp.accountEntry && Array.isArray(parsed.accounts)) {
+            const accounts = [...parsed.accounts];
+            const alreadyPresent = accounts.some(
+              (item) => (item as { profileId?: unknown } | null)?.profileId === profileId,
+            );
+            if (!alreadyPresent) {
+              const insertAt = Math.min(Math.max(0, hp.accountIndex ?? accounts.length), accounts.length);
+              accounts.splice(insertAt, 0, { ...hp.accountEntry, profileId });
+              parsed.accounts = accounts;
+              hpChanged = true;
+            }
+          }
+          if (hp.inOut && Array.isArray(parsed.out)) {
+            const out = [...parsed.out];
+            if (!out.includes(profileId)) {
+              out.push(profileId);
+              parsed.out = out;
+              hpChanged = true;
+            }
+          }
+          if (hpChanged) {
+            handle.db
+              .prepare(
+                `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+              )
+              .run(settingKey, JSON.stringify(parsed));
+            changed = true;
+          }
+        } catch {
+          // Ignore malformed harnessPool rows.
+        }
+      }
+    }
+
+    const updatePool = handle.db.prepare(
+      `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+    );
+    for (const poolId of touchedPools) {
+      updatePool.run(JSON.stringify(orders.get(poolId) ?? []), now, poolId);
+      changed = true;
+    }
+    if (mapChanged) {
+      if (Object.keys(map).length === 0) {
+        handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(VANISHED_ROUTER_COPY_POOLS_KEY);
+      } else {
+        handle.db
+          .prepare(
+            `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+          )
+          .run(VANISHED_ROUTER_COPY_POOLS_KEY, JSON.stringify(map));
+      }
+      changed = true;
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (changed) {
+    handle.bump();
+    observePoolFence(now);
+  }
+  return restored;
+}
+
+/** Drop saved vanished-copy pool records for a disconnected router connection. */
+export function clearVanishedRouterCopyPoolsForConnection(connectionProfileId: string): void {
+  const prefix = `${connectionProfileId.trim()}\u0000`;
+  if (prefix === "\u0000") {
+    return;
+  }
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return;
+  }
+  let changed = false;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const existingRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(VANISHED_ROUTER_COPY_POOLS_KEY) as { value_json: string } | undefined;
+    if (existingRow?.value_json) {
+      const map = parseVanishedRouterCopyMap(JSON.parse(existingRow.value_json));
+      for (const key of Object.keys(map)) {
+        if (key.startsWith(prefix)) {
+          delete map[key];
+          changed = true;
+        }
+      }
+      if (changed) {
+        if (Object.keys(map).length === 0) {
+          handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(VANISHED_ROUTER_COPY_POOLS_KEY);
+        } else {
+          handle.db
+            .prepare(
+              `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+               ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+            )
+            .run(VANISHED_ROUTER_COPY_POOLS_KEY, JSON.stringify(map));
+        }
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch {
+    handle.db.exec("ROLLBACK");
+  }
+  if (changed) {
     handle.bump();
   }
 }

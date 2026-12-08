@@ -51,6 +51,11 @@ import {
   writeMigratedProfiles,
 } from "../routing/migration-redirects.js";
 import {
+  rememberVanishedRouterCopyPools,
+  restoreVanishedRouterCopyPools,
+  type VanishedRouterCopyRef,
+} from "../routing/pool-membership.js";
+import {
   appendProfilesToDefaultPool,
   readDefaultAccountPool,
   removeProfilesFromAccountPools,
@@ -1110,6 +1115,7 @@ export async function syncAdapterAccounts(
     | (AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> })
     | undefined;
   let postStoreSnapshot: AuthProfileStore | undefined;
+  let preOwnedRefs = new Map<string, { connectionProfileId: string; ref: string }>();
   let migrationStillPendingForConnection = false;
 
   const saved = await updateAuthProfileStoreWithLock({
@@ -1122,6 +1128,12 @@ export async function syncAdapterAccounts(
         migrationStillPendingForConnection = true;
         return false;
       }
+      const refsBefore = new Map<string, { connectionProfileId: string; ref: string }>();
+      for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+        if (isVirtualAccountCredential(cred)) {
+          refsBefore.set(id, { connectionProfileId: cred.via.connectionProfileId, ref: cred.via.ref });
+        }
+      }
       const outcome = applyAdapterAccountsToStore(store, {
         adapterId,
         provider: providerId,
@@ -1130,6 +1142,7 @@ export async function syncAdapterAccounts(
         now,
       });
       syncResult = outcome;
+      preOwnedRefs = refsBefore;
       if (outcome.changed) {
         postStoreSnapshot = structuredClone(store);
       }
@@ -1174,26 +1187,68 @@ export async function syncAdapterAccounts(
     });
   }
 
-  // Append newly added virtual accounts to Default Pool (never reordering existing entries).
+  // Restore saved pools/harnessPools for returning copies (same connection + via.ref) before appending brand-new
+  // virtual accounts to Default Pool (never reordering existing entries, D-1207 / T-1208 P2-1).
   if (syncResult.added.length > 0) {
     log.info(`${providerId}: virtual accounts added: ${syncResult.added.join(", ")}`);
     const storeForSeed = postStoreSnapshot ?? initialStore;
-    try {
-      appendProfilesToDefaultPool(syncResult.added, {
-        providerOrder: readRoutingTable().providerOrder ?? [],
-        accountOrderByProvider: storeForSeed.order,
-        allProfileIds: Object.keys(storeForSeed.profiles ?? {}),
-        resolveProvider: (id) => storeForSeed.profiles?.[id]?.provider,
-        now,
-      });
-    } catch (err) {
-      log.warn(`evt=adapter_sync_pool_append_failed provider=${providerId} err=${String(err)}`);
+    const addedRefs: VanishedRouterCopyRef[] = [];
+    for (const addedId of syncResult.added) {
+      const cred = storeForSeed.profiles?.[addedId];
+      if (cred && isVirtualAccountCredential(cred)) {
+        addedRefs.push({
+          profileId: addedId,
+          connectionProfileId: cred.via.connectionProfileId,
+          ref: cred.via.ref,
+        });
+      }
+    }
+    let restoredIds = new Set<string>();
+    if (addedRefs.length > 0) {
+      try {
+        restoredIds = restoreVanishedRouterCopyPools(addedRefs, now);
+      } catch (err) {
+        log.warn(`evt=adapter_sync_pool_restore_failed provider=${providerId} err=${String(err)}`);
+      }
+    }
+    const newToDefault = syncResult.added.filter((id) => !restoredIds.has(id));
+    if (newToDefault.length > 0) {
+      try {
+        appendProfilesToDefaultPool(newToDefault, {
+          providerOrder: readRoutingTable().providerOrder ?? [],
+          accountOrderByProvider: storeForSeed.order,
+          allProfileIds: Object.keys(storeForSeed.profiles ?? {}),
+          resolveProvider: (id) => storeForSeed.profiles?.[id]?.provider,
+          now,
+        });
+      } catch (err) {
+        log.warn(`evt=adapter_sync_pool_append_failed provider=${providerId} err=${String(err)}`);
+      }
     }
   }
 
-  // Remove vanished accounts from account_pools and harnessPool:* in routing.db (zero session scans).
+  // Snapshot pool positions & harnessPool entries for vanished copies before removing them so a later return restores
+  // their exact pools instead of placing them in Default Pool (D-1207 / T-1208 P2-1).
   if (syncResult.removed.length > 0) {
     log.info(`${providerId}: virtual accounts removed: ${syncResult.removed.join(", ")}`);
+    const removedRefs: VanishedRouterCopyRef[] = [];
+    for (const removedId of syncResult.removed) {
+      const refInfo = preOwnedRefs.get(removedId);
+      if (refInfo) {
+        removedRefs.push({
+          profileId: removedId,
+          connectionProfileId: refInfo.connectionProfileId,
+          ref: refInfo.ref,
+        });
+      }
+    }
+    if (removedRefs.length > 0) {
+      try {
+        rememberVanishedRouterCopyPools(removedRefs, now);
+      } catch (err) {
+        log.warn(`evt=adapter_sync_pool_remember_failed provider=${providerId} err=${String(err)}`);
+      }
+    }
     try {
       removeProfilesFromAccountPools(syncResult.removed, now);
     } catch (err) {

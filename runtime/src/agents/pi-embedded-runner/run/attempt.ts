@@ -240,7 +240,7 @@ import {
   getEphemeralModelContent,
   withEphemeralModelContent,
 } from "../trailing-model-context.js";
-import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
+import { recordSessionLoad, recordSessionRepair, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle, resolveTeardownIdleWaitMs } from "../wait-for-idle-before-flush.js";
 import {
@@ -2560,6 +2560,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       await repairSessionFileIfNeeded({
         sessionFile: params.sessionFile,
         warn: (message) => log.warn(message),
+        onScan: (stats) => recordSessionRepair(params.sessionKey, stats),
       });
       const hadSessionFile = await fs
         .stat(params.sessionFile)

@@ -175,16 +175,23 @@ export type ResolveModelFamilyOptions = {
 
 /**
  * Extract the canonical maker provider id from a model row's `canonicalRef`
- * (`"<maker>/<modelId>"`), or undefined when the row carries none.
+ * (`"<maker>/<modelId>"`), falling back to its display-only `maker` field for
+ * unmapped router rows when `canonicalRef` is absent.
  */
-export function resolveModelMaker(row: { canonicalRef?: string }): string | undefined {
+export function resolveModelMaker(row: { canonicalRef?: string; maker?: string }): string | undefined {
   const ref = row.canonicalRef?.trim();
-  if (!ref) return undefined;
-  const slash = ref.indexOf("/");
-  if (slash <= 0 || slash >= ref.length - 1) return undefined;
-  const maker = normaliseProviderId(ref.slice(0, slash));
-  const modelId = ref.slice(slash + 1).trim();
-  return maker && modelId ? maker : undefined;
+  if (ref) {
+    const slash = ref.indexOf("/");
+    if (slash > 0 && slash < ref.length - 1) {
+      const maker = normaliseProviderId(ref.slice(0, slash));
+      const modelId = ref.slice(slash + 1).trim();
+      if (maker && modelId) return maker;
+    }
+  }
+  const rawMaker = row.maker?.trim();
+  if (!rawMaker || rawMaker.includes("/")) return undefined;
+  const fallback = normaliseProviderId(rawMaker);
+  return fallback || undefined;
 }
 
 /**
@@ -202,7 +209,7 @@ export function resolveModelMaker(row: { canonicalRef?: string }): string | unde
  * back to their provider's own family.
  */
 export function resolveModelFamily(
-  row: { provider: string; canonicalRef?: string },
+  row: { provider: string; canonicalRef?: string; maker?: string },
   options?: ResolveModelFamilyOptions,
 ): ModelFamily {
   const normProvider = normaliseProviderId(row.provider);
@@ -244,7 +251,7 @@ export function resolveModelFamily(
  * credential / freshness filters before grouping so the two pickers share one
  * membership rule.
  */
-export function groupModelsByFamily<T extends { provider: string; canonicalRef?: string }>(
+export function groupModelsByFamily<T extends { provider: string; canonicalRef?: string; maker?: string }>(
   models: T[],
   ranking?: OperatorProviderRanking,
   options?: ResolveModelFamilyOptions,
