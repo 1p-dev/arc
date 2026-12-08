@@ -260,10 +260,24 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
         type: "api_key",
         provider: P1,
         key: "test-plan-key", // secret-scan-ok: test fixture
-        metadata: { accountPlan: true },
+        metadata: { accountPlan: "on" },
       },
     });
     expect(billingPhraseServingKind(P1, "chat", "claude-opus-4-6")).toBe("in_your_plan");
+
+    // A Player One platform plan account on Player One Provider bills as included.
+    writeAuthProfiles({
+      [`${P1}:plan-paid-pro`]: {
+        type: "api_key",
+        provider: P1,
+        key: "test-paid-plan-key", // secret-scan-ok: test fixture
+        metadata: {
+          vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER,
+          playerOnePlanId: "paid-pro",
+        },
+      },
+    });
+    expect(billingPhraseServingKind(P1, "chat", "claude-opus-4-6")).toBe("included");
   });
 
   it("scopes suppression to currently-eligible accounts, handles empty lists, and preserves pre-fetch fallback", async () => {
