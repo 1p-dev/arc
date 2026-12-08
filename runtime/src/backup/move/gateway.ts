@@ -21,8 +21,8 @@ import type {
   PullStartRequest,
   ReauthProof,
 } from "../full-contracts.js";
-import type { ReauthClient } from "../reauth.js";
 import { holdsAdmin } from "../gateway-paging.js";
+import type { ReauthClient } from "../reauth.js";
 import { backupMove } from "./consumer.js";
 import { MoveSourceError } from "./errors.js";
 import { MovePullError } from "./target.js";
@@ -104,9 +104,7 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi, options: M
       return;
     }
     const exportId = textFromUnknown(params?.exportId ?? "");
-    const actor = options.actorOf
-      ? options.actorOf(client, connection)
-      : await backupMove().source.actorOf(client);
+    const actor = options.actorOf ? options.actorOf(client, connection) : await backupMove().source.actorOf(client);
     const { hostIssueMoveCodeToVault } = await import("../agent-tools/export-run.js");
     const outcome = await hostIssueMoveCodeToVault({ actor, exportId });
     if (!outcome.ok) {

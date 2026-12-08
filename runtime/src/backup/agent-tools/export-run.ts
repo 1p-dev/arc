@@ -405,7 +405,10 @@ export async function startAgentExport(
       return {
         ok: false,
         code: safeErrorCode(error, "vault_unavailable"),
-        message: safeErrorMessage(error, "This Arc's Vault is not available, so an encrypted backup export cannot run."),
+        message: safeErrorMessage(
+          error,
+          "This Arc's Vault is not available, so an encrypted backup export cannot run.",
+        ),
       };
     }
   }
