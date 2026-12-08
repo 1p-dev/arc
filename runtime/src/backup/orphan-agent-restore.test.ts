@@ -723,6 +723,10 @@ describe("soft orphan-agent restore (B2.1)", () => {
       type: "chat" as const,
       id: "agent:deleted-bot:aa:c1",
       name: "Deleted Bot Chat",
+      path: "chats/deleted-bot-c1/chat.json",
+      sha256: sha("chat"),
+      bytes: 4,
+      partNumber: 1,
       deps: ["agent:deleted-bot"],
     };
 
