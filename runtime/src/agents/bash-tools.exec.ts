@@ -52,6 +52,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
+import { type MessageOrigin, originToRecord, turnIsInside } from "../sessions/message-origin.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
 import {
   findVaultCommandRefs,
@@ -122,6 +123,7 @@ import { listNodes } from "./tools/nodes-utils.js";
 import { deviceTakeOverRefusal } from "./tools/policy/device-take-over.js";
 import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
+import { readHeldRunTurnOrigin } from "./turn-origin.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
 
 export type { BashSandboxConfig } from "./bash-tools.shared.js";
@@ -413,6 +415,19 @@ function describeVaultReferencesInEnv(env: Record<string, string> | undefined): 
     return `exec denied: the env parameter does not resolve Vault references, so '${key}' would reach the command as literal text. Pass it through the command instead: player-one-vault env ${key}=vault:{${itemId}} -- <command>.`;
   }
   return null;
+}
+
+export function resolveExecStartingOrigin(defaults: ExecToolDefaults | undefined): MessageOrigin | undefined {
+  const startingTurn =
+    defaults?.operatorDeviceTurn?.origin ??
+    readHeldRunTurnOrigin(defaults?.operatorDeviceTurn?.runId ?? defaults?.runId);
+  if (!startingTurn) {
+    return undefined;
+  }
+  if (turnIsInside(startingTurn)) {
+    return "operator";
+  }
+  return originToRecord(startingTurn) ?? "api";
 }
 
 export function createExecTool(
@@ -1014,6 +1029,7 @@ export function createExecTool(
         if (isolatedConnectionRequested) {
           throw new Error(nodeVaultWrapperRefusal(vaultCommandRefs.length > 0));
         }
+        const startingOrigin = resolveExecStartingOrigin(defaults);
         return executeNodeHostCommand({
           command: params.command,
           configuredHost,
@@ -1023,6 +1039,7 @@ export function createExecTool(
           env,
           requestedEnv: params.env,
           requestedShell: params.shell?.trim() || undefined,
+          ...(startingOrigin ? { origin: startingOrigin } : {}),
           requestedNode: params.node?.trim(),
           boundNode: defaults?.node?.trim(),
           maxOutputBytes: requestedMaxOutput,
@@ -1379,6 +1396,7 @@ export function createExecTool(
           logInfo(`exec: memory budget unavailable (${String(err)})`);
         }
       }
+      const startingOrigin = resolveExecStartingOrigin(defaults);
       try {
         run = await runExecProcess({
           command: params.command,
@@ -1395,6 +1413,7 @@ export function createExecTool(
           notifyOnExitEmptySuccess,
           scopeKey: defaults?.scopeKey,
           sessionKey: notifySessionKey,
+          ...(startingOrigin ? { origin: startingOrigin } : {}),
           timeoutSec: effectiveTimeout,
           memoryBudget,
           ...(resolvedMemoryClass ? { memoryClass: resolvedMemoryClass } : {}),

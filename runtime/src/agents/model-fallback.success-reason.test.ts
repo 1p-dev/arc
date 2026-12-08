@@ -27,7 +27,7 @@ vi.mock("./model-fallback-observation.js", async (importOriginal) => {
 
 const { createModelFallbackCompactionController } = await import("./model-fallback-compaction.js");
 const { runWithModelFallback } = await import("./model-fallback.js");
-const { makeModelFallbackCfg } = await import("./test-helpers/model-fallback-config-fixture.js");
+const { makeConnectedModelFallbackCfg } = await import("./test-helpers/model-fallback-config-fixture.js");
 
 // Fixture chain: primary openai/gpt-4.1-mini -> fallback anthropic/claude-haiku-3-5.
 const PRIMARY = "gpt-4.1-mini";
@@ -58,7 +58,7 @@ describe("candidate_succeeded carries the requested model's displacement reason"
     const run = vi.fn().mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
-      cfg: makeModelFallbackCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: PRIMARY,
       sessionInputTokens: 180_000,
@@ -86,7 +86,7 @@ describe("candidate_succeeded carries the requested model's displacement reason"
       .mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
-      cfg: makeModelFallbackCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: PRIMARY,
       sessionInputTokens: 1_000,
@@ -125,7 +125,7 @@ describe("candidate_succeeded carries the requested model's displacement reason"
     });
 
     const result = await runWithModelFallback({
-      cfg: makeModelFallbackCfg(),
+      cfg: makeConnectedModelFallbackCfg(),
       provider: "openai",
       model: PRIMARY,
       sessionInputTokens: controller.getProjectedInputTokens(),

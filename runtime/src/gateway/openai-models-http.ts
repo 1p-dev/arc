@@ -5,6 +5,7 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { authorizeGatewayBearerRequestOrReply } from "./http-auth-helpers.js";
 import { sendJson } from "./http-common.js";
+import { READ_SCOPE } from "./method-scopes.js";
 import { listAgentsForGateway } from "./session-utils.js";
 
 /**
@@ -81,6 +82,8 @@ export async function handleOpenAiModelsHttpRequest(
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
     allowAuthModeNone: opts.allowAuthModeNone,
+    platformCallerScope: READ_SCOPE,
+    platformCallerRoute: "GET /v1/models",
   });
   if (!authorized) {
     return true;

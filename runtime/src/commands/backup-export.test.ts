@@ -555,7 +555,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     expect(spy).toHaveBeenCalledWith({ actor: "user-operator-1", exportId: "expactor1" });
   });
 
-  it("backup.export.revealCode allows only a signed-in admin browser device session and refuses all 5 non-browser marks, missing/non-admin sessions, and no-sign-in Arcs", async () => {
+  it("backup.export.revealCode allows only a signed-in admin browser device session and refuses all 6 non-browser marks, missing/non-admin sessions, and no-sign-in Arcs", async () => {
     vi.spyOn(vaultGenerate, "generateVaultSecretValue").mockReturnValue(PASSPHRASE_SENTINEL);
     vi.spyOn(vaultRuntime, "getVaultService").mockResolvedValue(vaultService);
 
@@ -689,7 +689,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       expect(nonAdmin.ok).toBe(false);
       expect(nonAdmin.error?.code).toBe("browser_operator_required");
 
-      // 4) Each of the 5 internal marks is refused even if paired with an admin device id.
+      // 4) Each of the 6 internal marks is refused even if paired with an admin device id.
       const markedClients: Array<[string, BrowserRevealClient]> = [
         [
           "localHostOperator (CLI stand-in)",
@@ -724,6 +724,13 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
           {
             connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
             internal: { platformToken: { subject: "admin-1" } },
+          },
+        ],
+        [
+          "platformCaller",
+          {
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { platformCaller: { actor: "product:x" } },
           },
         ],
       ];

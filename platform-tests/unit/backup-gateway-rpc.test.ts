@@ -1249,6 +1249,7 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
     projectIdMap: { p1: "p9" },
     perEntity: { "agent:a1": "skip", "workspace:w1": "skip", "job:j2": "overwrite" },
     selectedEntityKeys: ["agent:a1", "job:j2"],
+    exceptEntityKeys: ["workspace:w1"],
   };
 
   async function previewedImport(): Promise<string> {
