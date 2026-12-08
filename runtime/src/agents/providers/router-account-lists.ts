@@ -3,6 +3,7 @@ import { playerOneStatePath } from "../../canon/paths.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { writeJsonAtomic } from "../../infra/json-files.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { BUNDLED_PLUGIN_METADATA } from "../../plugins/bundled-plugin-metadata.js";
 import type { DiscoveredRouterModelRaw } from "./router-provider.types.js";
 
 /**
@@ -43,6 +44,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function normalizeProviderKey(providerId: string): string {
+  return providerId.trim().toLowerCase();
+}
+
 function parseModels(value: unknown): ModelDefinitionConfig[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -69,10 +74,11 @@ export function parseAccountListsFile(value: unknown): Map<string, ProviderLists
     return out;
   }
   for (const [providerId, accounts] of Object.entries(value.providers)) {
-    if (!isObject(accounts)) {
+    const normalizedProvider = normalizeProviderKey(providerId);
+    if (!normalizedProvider || !isObject(accounts)) {
       continue;
     }
-    const byAccount: ProviderLists = new Map();
+    const byAccount: ProviderLists = out.get(normalizedProvider) ?? new Map();
     for (const [profileId, entry] of Object.entries(accounts)) {
       if (!isObject(entry) || typeof entry.fetchedAt !== "number") {
         continue;
@@ -85,7 +91,7 @@ export function parseAccountListsFile(value: unknown): Map<string, ProviderLists
       byAccount.set(profileId, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: entry.fetchedAt });
     }
     if (byAccount.size > 0) {
-      out.set(providerId, byAccount);
+      out.set(normalizedProvider, byAccount);
     }
   }
   return out;
@@ -142,16 +148,18 @@ function persist(): Promise<void> {
 /** Records one account's good list (kept across restarts). */
 export function recordAccountModelList(providerId: string, profileId: string, list: AccountModelList): Promise<void> {
   ensureLoaded();
-  const byAccount = lists.get(providerId) ?? new Map<string, AccountModelList>();
+  const key = normalizeProviderKey(providerId);
+  const byAccount = lists.get(key) ?? new Map<string, AccountModelList>();
   byAccount.set(profileId, list);
-  lists.set(providerId, byAccount);
+  lists.set(key, byAccount);
   return persist();
 }
 
 /** Drops the lists of accounts the provider no longer has (or all of them when `keep` is empty). */
 export function retainAccountModelLists(providerId: string, keep: ReadonlySet<string>): Promise<void> | undefined {
   ensureLoaded();
-  const byAccount = lists.get(providerId);
+  const key = normalizeProviderKey(providerId);
+  const byAccount = lists.get(key);
   if (!byAccount) {
     return undefined;
   }
@@ -163,7 +171,7 @@ export function retainAccountModelLists(providerId: string, keep: ReadonlySet<st
     }
   }
   if (byAccount.size === 0) {
-    lists.delete(providerId);
+    lists.delete(key);
   }
   return changed ? persist() : undefined;
 }
@@ -171,7 +179,89 @@ export function retainAccountModelLists(providerId: string, keep: ReadonlySet<st
 /** Forgets every account list of a provider (deleted, or moved to another endpoint). */
 export function forgetAccountModelLists(providerId: string): Promise<void> | undefined {
   ensureLoaded();
-  return lists.delete(providerId) ? persist() : undefined;
+  return lists.delete(normalizeProviderKey(providerId)) ? persist() : undefined;
+}
+
+function matchingAccountLists(providerId: string, profileIds?: ReadonlySet<string>): AccountModelList[] {
+  ensureLoaded();
+  const byAccount = lists.get(normalizeProviderKey(providerId));
+  if (!byAccount || byAccount.size === 0) {
+    return [];
+  }
+  if (!profileIds) {
+    return [...byAccount.values()];
+  }
+  const matched: AccountModelList[] = [];
+  for (const [profileId, list] of byAccount) {
+    if (profileIds.has(profileId)) {
+      matched.push(list);
+    }
+  }
+  return matched;
+}
+
+/**
+ * Whether the provider has at least one recorded per-account live model list (in memory or persisted across restarts),
+ * optionally scoped to a specific set of currently-eligible profile ids. False before the first fetch.
+ */
+export function hasProviderAccountModelLists(providerId: string, profileIds?: ReadonlySet<string>): boolean {
+  return matchingAccountLists(providerId, profileIds).length > 0;
+}
+
+/**
+ * Whether any recorded per-account live model list for `providerId` (optionally scoped to `profileIds`) carries
+ * `modelId` (matching `models` or `rawModels`, case-insensitively). Returns undefined when no matching list exists.
+ */
+export function providerAccountListsModel(
+  providerId: string,
+  modelId: string | undefined,
+  profileIds?: ReadonlySet<string>,
+): boolean | undefined {
+  const target = modelId?.trim().toLowerCase();
+  if (!target) {
+    return undefined;
+  }
+  const matched = matchingAccountLists(providerId, profileIds);
+  if (matched.length === 0) {
+    return undefined;
+  }
+  return matched.some(
+    (list) =>
+      list.models.some((model) => model.id.trim().toLowerCase() === target) ||
+      (list.rawModels?.some((raw) => raw.id.trim().toLowerCase() === target) ?? false),
+  );
+}
+
+function bundledDeclaresPerKeyRouterDiscovery(providerId: string): boolean {
+  const target = normalizeProviderKey(providerId);
+  if (!target) {
+    return false;
+  }
+  for (const entry of BUNDLED_PLUGIN_METADATA) {
+    for (const [manifestProvider, caps] of Object.entries(entry.manifest.providerRouter ?? {})) {
+      if (
+        normalizeProviderKey(manifestProvider) === target &&
+        caps?.perKeyModels === true &&
+        caps?.enrichDiscoveredModels === true
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Leaf/boot-safe check for whether a bundled per-key router currently has an active live model list replacing its
+ * fallback catalogue rows: checks static bundled manifest metadata (no plugin registry or config load) and persisted
+ * per-account lists. False before the first fetch.
+ */
+export function bundledProviderHasActivePerKeyModelList(providerId: string, profileIds?: ReadonlySet<string>): boolean {
+  const key = normalizeProviderKey(providerId);
+  if (!key) {
+    return false;
+  }
+  return bundledDeclaresPerKeyRouterDiscovery(key) && hasProviderAccountModelLists(key, profileIds);
 }
 
 /**
@@ -182,7 +272,7 @@ export function unionAccountModelLists(
   providerId: string,
 ): { models: ModelDefinitionConfig[]; rawModels?: DiscoveredRouterModelRaw[]; fetchedAt: number } | undefined {
   ensureLoaded();
-  const byAccount = lists.get(providerId);
+  const byAccount = lists.get(normalizeProviderKey(providerId));
   if (!byAccount || byAccount.size === 0) {
     return undefined;
   }
