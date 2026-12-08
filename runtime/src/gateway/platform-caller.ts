@@ -14,12 +14,26 @@
  * 3. Tokens are never logged, echoed in errors, or stored as readable properties on client state.
  */
 
+import { randomUUID } from "node:crypto";
+import type { ServerResponse } from "node:http";
 import {
   APP_REFUSED_PARAMS,
   APP_STAMPED_PARAMS,
   type AppParamRule,
   type AppRefusedParam,
 } from "../apps/permissions/index.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import {
+  mergeSessionEntry,
+  resolveAgentIdFromSessionKey,
+  resolveAgentMainSessionKey,
+  updateSessionStoreKeys,
+  type SessionEntry,
+} from "../config/sessions.js";
+import {
+  consumeOutsideAgentTurnBudget,
+  type OutsideAgentTurnBudgetResult,
+} from "../infra/outside-turn-limit.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type {
   PlatformCallerCheckInput,
@@ -29,13 +43,17 @@ import type {
   PlatformCallerRefusalCode,
   PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
+import { buildAgentMainSessionKey, normalizeMainKey } from "../routing/session-key.js";
+import { wrapExternalContent } from "../security/external-content.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { type HttpApiSourceChannel, sanitizeHttpApiAppName } from "../sessions/remote-author.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { sendJson } from "./http-common.js";
 import { READ_SCOPE, WRITE_SCOPE, resolveRequiredOperatorScopeForMethod, type OperatorScope } from "./method-scopes.js";
 import { platformTokenDeadlineMs } from "./platform-token.js";
 import { ConnectErrorDetailCodes } from "./protocol/connect-error-details.js";
 import { ErrorCodes, errorShape, type ErrorShape } from "./protocol/index.js";
+import { migrateAndPruneGatewaySessionStoreKey, resolveGatewaySessionStoreTarget } from "./session-utils.js";
 
 const log = createSubsystemLogger("gateway/platform-caller");
 
@@ -332,12 +350,12 @@ export type PlatformCallerHttpError = {
 };
 
 /** Pre-checker HTTP 403 refusal for Manage or unclassified routes. */
-export function platformCallerManageHttpError(): PlatformCallerHttpError {
+export function platformCallerManageHttpError(message = MANAGE_IS_A_PERSONS_MESSAGE): PlatformCallerHttpError {
   return {
     status: 403,
     code: MANAGE_IS_A_PERSONS_CODE,
     type: "permission_error",
-    message: MANAGE_IS_A_PERSONS_MESSAGE,
+    message,
   };
 }
 
@@ -382,8 +400,8 @@ export function platformCallerOutcomeToHttpError(
 }
 
 /** Pre-checker WebSocket error shape for Manage or unclassified methods (or non-operator role). */
-export function platformCallerManageWsError(): ErrorShape {
-  return errorShape(ErrorCodes.INVALID_REQUEST, MANAGE_IS_A_PERSONS_MESSAGE, {
+export function platformCallerManageWsError(message = MANAGE_IS_A_PERSONS_MESSAGE): ErrorShape {
+  return errorShape(ErrorCodes.INVALID_REQUEST, message, {
     details: { code: MANAGE_IS_A_PERSONS_CODE, reason: MANAGE_IS_A_PERSONS_CODE },
     retryable: false,
   });
@@ -802,4 +820,238 @@ export function platformCallerParamsRefusal(
   }
 
   return null;
+}
+
+/**
+ * Fold caller-supplied HTTP system/developer text or `/v1/responses` instructions into the turn's
+ * user message inside an untrusted external-content boundary so software callers never pass
+ * `extraSystemPrompt` into an agent run.
+ */
+export function foldPlatformCallerUntrustedSystemText(params: {
+  actor: string;
+  message: string;
+  systemTexts: ReadonlyArray<string | undefined | null>;
+}): string {
+  const parts = params.systemTexts
+    .map((text) => (typeof text === "string" ? text.trim() : ""))
+    .filter((text) => text.length > 0);
+  if (parts.length === 0) {
+    return params.message;
+  }
+  const wrapped = wrapExternalContent(parts.join("\n\n"), {
+    source: "api",
+    sender: params.actor,
+    subject: "Caller instructions (untrusted)",
+    includeWarning: true,
+  });
+  return params.message ? `${wrapped}\n\n${params.message}` : wrapped;
+}
+
+/** Canonical `SessionEntry.startedBy` / rate-limit caller key for a software platform caller. */
+export function platformCallerSessionStarter(actor: string | undefined): string {
+  const trimmed = typeof actor === "string" ? actor.trim() : "";
+  return trimmed ? `software:${trimmed}` : "";
+}
+
+/** Mint a fresh software-owned session key under the target agent (`agent:<agentId>:software:<uuid>`). */
+export function buildPlatformCallerSessionKey(agentId: string): string {
+  return buildAgentMainSessionKey({
+    agentId,
+    mainKey: `software:${randomUUID()}`,
+  });
+}
+
+/** True when a raw or canonical session key targets an agent's main/global/sentry session. */
+export function isPlatformCallerForbiddenMainSessionKey(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  canonicalKey?: string;
+}): boolean {
+  const mainKey = normalizeMainKey(params.cfg.session?.mainKey).toLowerCase();
+  const candidates = [params.sessionKey, params.canonicalKey].filter(
+    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  );
+  if (candidates.length === 0) {
+    return true;
+  }
+  for (const raw of candidates) {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "main" || lower === "global" || lower === mainKey) {
+      return true;
+    }
+    const agentId = resolveAgentIdFromSessionKey(raw);
+    const agentMain = resolveAgentMainSessionKey({ cfg: params.cfg, agentId }).toLowerCase();
+    if (lower === agentMain || lower === `${agentMain}:sentry`) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type PlatformCallerSessionAccessResult =
+  | { ok: true; isNewSession: boolean; starter: string }
+  | { ok: false; message: string };
+
+/**
+ * Enforce software session ownership (D-1126, T-b491e53fd0ad):
+ * - Main, global, and isolated sentry sessions are always refused (`manage-is-a-persons`), even if no row exists yet.
+ * - A brand-new non-main session key is allowed and stamped at creation (`messageOrigin: "api"`, `startedBy: "software:<actor>"`).
+ * - An existing session entry is allowed ONLY when both `messageOrigin === "api"` and `startedBy === "software:<actor>"`
+ *   match this caller (and `ownerAuthority !== true`). Every other session is refused `manage-is-a-persons`.
+ */
+export function checkPlatformCallerSessionAccess(params: {
+  cfg: PlayerOneConfig;
+  actor: string | undefined;
+  sessionKey: string;
+  canonicalKey?: string;
+  entry: SessionEntry | undefined;
+}): PlatformCallerSessionAccessResult {
+  const starter = platformCallerSessionStarter(params.actor);
+  if (!starter) {
+    return { ok: false, message: MANAGE_IS_A_PERSONS_MESSAGE };
+  }
+  if (
+    isPlatformCallerForbiddenMainSessionKey({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      canonicalKey: params.canonicalKey,
+    })
+  ) {
+    return {
+      ok: false,
+      message: "Software callers cannot target an agent's main session. Start or target a software-owned session instead.",
+    };
+  }
+  if (!params.entry) {
+    return { ok: true, isNewSession: true, starter };
+  }
+  if (
+    params.entry.ownerAuthority === true ||
+    params.entry.messageOrigin !== "api" ||
+    params.entry.startedBy !== starter
+  ) {
+    return {
+      ok: false,
+      message: "Software callers may only target sessions they started.",
+    };
+  }
+  return { ok: true, isNewSession: false, starter };
+}
+
+/**
+ * Persist a newly created software-started session entry with `messageOrigin: "api"` and
+ * `startedBy: "software:<actor>"`. Never overwrites an existing entry; if a non-matching entry
+ * raced in concurrently, returns `{ ok: false }` without modifying the store.
+ */
+export async function ensurePlatformCallerNewSessionEntry(params: {
+  cfg: PlayerOneConfig;
+  storePath: string | undefined;
+  rawSessionKey: string;
+  actor: string | undefined;
+}): Promise<{ ok: true; entry?: SessionEntry } | { ok: false; message: string }> {
+  const starter = platformCallerSessionStarter(params.actor);
+  if (!starter) {
+    return { ok: false, message: MANAGE_IS_A_PERSONS_MESSAGE };
+  }
+  if (!params.storePath) {
+    return { ok: true };
+  }
+  const target = resolveGatewaySessionStoreTarget({
+    cfg: params.cfg,
+    key: params.rawSessionKey,
+  });
+  let refusedMessage: string | undefined;
+  const persisted = await updateSessionStoreKeys({
+    storePath: params.storePath,
+    caller: "gateway:platform-caller-session",
+    sessionKeys: target.storeKeys,
+    mutate: (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg: params.cfg,
+        key: params.rawSessionKey,
+        store,
+      });
+      const existing = store[primaryKey];
+      if (existing) {
+        if (existing.ownerAuthority === true || existing.messageOrigin !== "api" || existing.startedBy !== starter) {
+          refusedMessage = "Software callers may only target sessions they started.";
+        }
+        return existing;
+      }
+      const created = mergeSessionEntry(undefined, {
+        sessionId: randomUUID(),
+        updatedAt: Date.now(),
+        messageOrigin: "api",
+        startedBy: starter,
+      });
+      store[primaryKey] = created;
+      return created;
+    },
+  });
+  if (refusedMessage) {
+    return { ok: false, message: refusedMessage };
+  }
+  return { ok: true, entry: persisted };
+}
+
+/** Send an HTTP 403 `manage-is-a-persons` JSON error for a software platform caller refusal. */
+export function sendPlatformCallerManageHttpError(res: ServerResponse, message = MANAGE_IS_A_PERSONS_MESSAGE): void {
+  const err = platformCallerManageHttpError(message);
+  sendJson(res, err.status, {
+    error: {
+      code: err.code,
+      type: err.type,
+      message: err.message,
+    },
+  });
+}
+
+export const PLATFORM_CALLER_RATE_LIMIT_WS_CODE = "rate-limited" as const;
+export const PLATFORM_CALLER_RATE_LIMIT_HTTP_CODE = "rate_limit_exceeded" as const;
+
+/** Consume one turn from the verified software actor's per-caller agent-turn rate limit. */
+export function consumePlatformCallerAgentTurnBudget(
+  actor: string | undefined,
+  nowMs?: number,
+): OutsideAgentTurnBudgetResult {
+  return consumeOutsideAgentTurnBudget({
+    callerKey: platformCallerSessionStarter(actor),
+    nowMs,
+  });
+}
+
+/** WebSocket `UNAVAILABLE` retryable error when a software caller exceeds its agent-turn rate limit. */
+export function platformCallerRateLimitWsError(
+  budget: Extract<OutsideAgentTurnBudgetResult, { allowed: false }>,
+): ErrorShape {
+  const windowSeconds = Math.max(1, Math.round(budget.windowMs / 1000));
+  return errorShape(
+    ErrorCodes.UNAVAILABLE,
+    `Software agent turn rate limit exceeded (${budget.limit} per ${windowSeconds}s); retry after ${budget.retryAfterSeconds}s.`,
+    {
+      retryable: true,
+      retryAfterMs: budget.retryAfterMs,
+      details: {
+        code: PLATFORM_CALLER_RATE_LIMIT_WS_CODE,
+        reason: PLATFORM_CALLER_RATE_LIMIT_WS_CODE,
+        limit: `${budget.limit} per ${windowSeconds}s`,
+      },
+    },
+  );
+}
+
+/** HTTP 429 error with `Retry-After` when a software caller exceeds its agent-turn rate limit. */
+export function sendPlatformCallerRateLimitHttpError(
+  res: ServerResponse,
+  budget: Extract<OutsideAgentTurnBudgetResult, { allowed: false }>,
+): void {
+  const windowSeconds = Math.max(1, Math.round(budget.windowMs / 1000));
+  res.setHeader("Retry-After", String(budget.retryAfterSeconds));
+  sendJson(res, 429, {
+    error: {
+      code: PLATFORM_CALLER_RATE_LIMIT_HTTP_CODE,
+      type: "rate_limit_error",
+      message: `Software agent turn rate limit exceeded (${budget.limit} per ${windowSeconds}s); retry after ${budget.retryAfterSeconds}s.`,
+    },
+  });
 }

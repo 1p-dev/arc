@@ -80,6 +80,11 @@ import { forgetSessionStickyAccounts } from "../harness-pool/session-pin.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { rearmIdleCompactionCheck } from "../idle-compaction-running.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import {
+  checkPlatformCallerSessionAccess,
+  isPlatformCallerClient,
+  platformCallerManageWsError,
+} from "../platform-caller.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -544,6 +549,19 @@ async function handleSessionSend(params: {
     return;
   }
   const { cfg, entry, canonicalKey } = loadSessionEntry(key);
+  if (isPlatformCallerClient(params.client)) {
+    const sessionAccess = checkPlatformCallerSessionAccess({
+      cfg,
+      actor: params.client?.internal?.platformCaller?.actor,
+      sessionKey: key,
+      canonicalKey,
+      entry,
+    });
+    if (!sessionAccess.ok) {
+      params.respond(false, undefined, platformCallerManageWsError(sessionAccess.message));
+      return;
+    }
+  }
   if (!entry?.sessionId) {
     params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${key}`));
     return;

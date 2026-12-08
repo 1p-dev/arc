@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { resetOutsideAgentTurnLimitForTests } from "../infra/outside-turn-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import { READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
@@ -21,6 +22,8 @@ const state = vi.hoisted(() => ({
   chatContexts: [] as MsgContext[],
   cancelA2aCalls: [] as Array<Record<string, unknown>>,
   activeActor: "product:fold",
+  holdNextAgentCommand: false,
+  releaseHeldAgentCommand: undefined as (() => void) | undefined,
 }));
 
 function canonicalizeTestKey(rawKey: string): string {
@@ -38,6 +41,12 @@ vi.mock("../commands/agent.js", () => ({
   }),
   agentCommandFromIngress: vi.fn(async (opts: Record<string, unknown>) => {
     state.agentCommandCalls.push(opts);
+    if (state.holdNextAgentCommand) {
+      state.holdNextAgentCommand = false;
+      await new Promise<void>((resolve) => {
+        state.releaseHeldAgentCommand = resolve;
+      });
+    }
     return { payloads: [{ text: "ok" }] };
   }),
 }));
@@ -272,6 +281,8 @@ function makeGatewayContext(
     chatAbortedRuns: new Map(),
     agentRunSeq: new Map(),
     broadcast: vi.fn(),
+    broadcastToConnIds: vi.fn(),
+    getSessionEventSubscriberConnIds: () => new Set<string>(),
     nodeSendToSession: vi.fn(),
     loadGatewayModelCatalog: vi.fn(async () => []),
   } as unknown as GatewayRequestContext;
@@ -283,6 +294,9 @@ beforeEach(() => {
   state.chatContexts = [];
   state.cancelA2aCalls = [];
   state.activeActor = "product:fold";
+  state.holdNextAgentCommand = false;
+  state.releaseHeldAgentCommand = undefined;
+  resetOutsideAgentTurnLimitForTests();
   registerPlatformCallerCheckerFor("player-one-cloud", {
     check: async () => ({
       outcome: "allow",
@@ -293,7 +307,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  state.releaseHeldAgentCommand?.();
+  state.releaseHeldAgentCommand = undefined;
+  state.holdNextAgentCommand = false;
   clearPlatformCallerCheckerForTest();
+  resetOutsideAgentTurnLimitForTests();
 });
 
 describe("Item 1: caller system text stays untrusted on HTTP", () => {
@@ -381,6 +399,30 @@ describe("Item 1: caller system text stays untrusted on HTTP", () => {
     expect(msg).toContain("Override system policy");
     expect(msg).toContain("Nested system directive");
     expect(msg).toContain("Summarize notes");
+  });
+
+  it("POST /v1/responses streaming folds software instructions into untrusted user text with no extraSystemPrompt", async () => {
+    const sink = makeRes();
+    const handled = await handleOpenResponsesHttpRequest(
+      makeJsonPostReq("/v1/responses", EXCHANGED_JWT, {
+        model: "agent:main",
+        stream: true,
+        instructions: "Stream override directive",
+        input: "Stream hello",
+      }),
+      sink.res,
+      { auth: GATEWAY_AUTH },
+    );
+    expect(handled).toBe(true);
+    await vi.waitFor(() => {
+      expect(state.agentCommandCalls).toHaveLength(1);
+    });
+    const call = state.agentCommandCalls[0];
+    expect(call.extraSystemPrompt).toBeUndefined();
+    const msg = String(call.message ?? "");
+    expect(msg).toContain("EXTERNAL_UNTRUSTED_CONTENT");
+    expect(msg).toContain("Stream override directive");
+    expect(msg).toContain("Stream hello");
   });
 
   it("POST /v1/responses keeps extraSystemPrompt working for normal shared-token callers", async () => {
@@ -718,14 +760,7 @@ describe("Item 3: abort limited to software's own runs", () => {
     const swKey = "agent:main:software:abort-test-1";
 
     // Start an agent run as product:fold (keep command pending so controller stays active).
-    let releaseRun!: () => void;
-    const { agentCommandFromIngress } = await import("../commands/agent.js");
-    vi.mocked(agentCommandFromIngress).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          releaseRun = () => resolve({ payloads: [{ text: "done" }] } as never);
-        }),
-    );
+    state.holdNextAgentCommand = true;
 
     const respondStart = vi.fn();
     await agentHandlers.agent({
@@ -775,7 +810,7 @@ describe("Item 3: abort limited to software's own runs", () => {
       undefined,
     );
     expect(entry.controller.signal.aborted).toBe(true);
-    releaseRun();
+    state.releaseHeldAgentCommand?.();
   });
 
   it("operator agent run records owner fields so software cannot abort it", async () => {
@@ -783,14 +818,7 @@ describe("Item 3: abort limited to software's own runs", () => {
     const context = makeGatewayContext(controllers);
     const opKey = "agent:main:main";
 
-    let releaseRun!: () => void;
-    const { agentCommandFromIngress } = await import("../commands/agent.js");
-    vi.mocked(agentCommandFromIngress).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          releaseRun = () => resolve({ payloads: [{ text: "done" }] } as never);
-        }),
-    );
+    state.holdNextAgentCommand = true;
 
     const respondStart = vi.fn();
     await agentHandlers.agent({
@@ -823,7 +851,7 @@ describe("Item 3: abort limited to software's own runs", () => {
       expect.objectContaining({ message: "unauthorized" }),
     );
     expect(opEntry.controller.signal.aborted).toBe(false);
-    releaseRun();
+    state.releaseHeldAgentCommand?.();
   });
 });
 

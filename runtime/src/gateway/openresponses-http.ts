@@ -56,8 +56,17 @@ import {
 } from "./open-responses.schema.js";
 import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { buildAgentPrompt } from "./openresponses-prompt.js";
-import { resolvePlatformCallerHttpInputProvenance } from "./platform-caller.js";
+import {
+  checkPlatformCallerSessionAccess,
+  consumePlatformCallerAgentTurnBudget,
+  ensurePlatformCallerNewSessionEntry,
+  foldPlatformCallerUntrustedSystemText,
+  resolvePlatformCallerHttpInputProvenance,
+  sendPlatformCallerManageHttpError,
+  sendPlatformCallerRateLimitHttpError,
+} from "./platform-caller.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
+import { loadSessionEntry } from "./session-utils.js";
 
 type OpenResponsesHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -649,11 +658,6 @@ export async function handleOpenResponsesHttpRequest(
   const fileContext = fileContexts.length > 0 ? fileContexts.join("\n\n") : undefined;
   const toolChoiceContext = toolChoicePrompt?.trim();
 
-  // Handle instructions + file context as extra system prompt
-  const extraSystemPrompt = [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext]
-    .filter(Boolean)
-    .join("\n\n");
-
   if (!prompt.message) {
     sendJson(res, 400, {
       error: {
@@ -663,6 +667,53 @@ export async function handleOpenResponsesHttpRequest(
     });
     return true;
   }
+
+  if (platformCaller) {
+    const loaded = loadSessionEntry(sessionKey);
+    const sessionAccess = checkPlatformCallerSessionAccess({
+      cfg: loaded.cfg,
+      actor: platformCaller.actor,
+      sessionKey,
+      canonicalKey: loaded.canonicalKey,
+      entry: loaded.entry,
+    });
+    if (!sessionAccess.ok) {
+      sendPlatformCallerManageHttpError(res, sessionAccess.message);
+      return true;
+    }
+    const turnBudget = consumePlatformCallerAgentTurnBudget(platformCaller.actor);
+    if (!turnBudget.allowed) {
+      sendPlatformCallerRateLimitHttpError(res, turnBudget);
+      return true;
+    }
+    if (sessionAccess.isNewSession) {
+      const ensured = await ensurePlatformCallerNewSessionEntry({
+        cfg: loaded.cfg,
+        storePath: loaded.storePath,
+        rawSessionKey: sessionKey,
+        actor: platformCaller.actor,
+      });
+      if (!ensured.ok) {
+        sendPlatformCallerManageHttpError(res, ensured.message);
+        return true;
+      }
+    }
+  }
+
+  // Handle instructions + file context as extra system prompt for normal clients; for software
+  // platform callers, fold them into the turn as untrusted external text with no `extraSystemPrompt`.
+  const extraSystemPrompt = platformCaller
+    ? ""
+    : [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext]
+        .filter(Boolean)
+        .join("\n\n");
+  const effectiveMessage = platformCaller
+    ? foldPlatformCallerUntrustedSystemText({
+        actor: platformCaller.actor,
+        message: prompt.message,
+        systemTexts: [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext],
+      })
+    : prompt.message;
 
   const responseId = `resp_${randomUUID()}`;
   // #489 (streaming half): a streamed response resource names the model
@@ -682,7 +733,7 @@ export async function handleOpenResponsesHttpRequest(
   if (!stream) {
     try {
       const result = await runResponsesAgentCommand({
-        message: prompt.message,
+        message: effectiveMessage,
         images,
         clientTools: resolvedClientTools,
         extraSystemPrompt,
@@ -1005,7 +1056,7 @@ export async function handleOpenResponsesHttpRequest(
   void (async () => {
     try {
       const result = await runResponsesAgentCommand({
-        message: prompt.message,
+        message: effectiveMessage,
         images,
         clientTools: resolvedClientTools,
         extraSystemPrompt,

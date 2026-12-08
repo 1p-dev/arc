@@ -3,7 +3,7 @@ import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
-import { isRegisteredAgentId } from "../../agents/agent-scope.js";
+import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import { isModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
@@ -102,7 +102,16 @@ import {
 } from "../inline-user-turn-limit.js";
 import { isMcpOwnerDelegationLive } from "../mcp-owner-delegation.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
-import { platformCallerProvenanceMayCommand, platformCallerSenderFields } from "../platform-caller.js";
+import {
+  buildPlatformCallerSessionKey,
+  checkPlatformCallerSessionAccess,
+  consumePlatformCallerAgentTurnBudget,
+  isPlatformCallerClient,
+  platformCallerManageWsError,
+  platformCallerProvenanceMayCommand,
+  platformCallerRateLimitWsError,
+  platformCallerSenderFields,
+} from "../platform-caller.js";
 import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_IDS, hasGatewayClientCap } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -249,24 +258,36 @@ function emitSessionsChanged(
   );
 }
 
+function normalizeOptionalOwnerText(value?: string | null): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed || undefined;
+}
+
 function dispatchAgentRunFromGateway(params: {
   ingressOpts: Parameters<typeof agentCommandFromIngress>[0];
   runId: string;
   idempotencyKey: string;
   respond: GatewayRequestHandlerOptions["respond"];
   context: GatewayRequestHandlerOptions["context"];
+  client?: GatewayRequestHandlerOptions["client"];
   /** The turn was completed without reaching the agent (superseded). */
   onDropped?: () => void;
 }) {
   // Register an AbortController so chat.abort can stop agent RPC runs
   // (mirrors what chat.send does for its own runs).
   const abortController = new AbortController();
+  const ownerConnId = normalizeOptionalOwnerText(params.client?.connId);
+  const ownerDeviceId = normalizeOptionalOwnerText(params.client?.connect?.device?.id);
+  const ownerSoftwareActor = normalizeOptionalOwnerText(params.client?.internal?.platformCaller?.actor);
   params.context.chatAbortControllers.set(params.runId, {
     controller: abortController,
     sessionId: params.ingressOpts.sessionId || params.runId,
     sessionKey: params.ingressOpts.sessionKey || "",
     startedAtMs: Date.now(),
     expiresAtMs: Date.now() + 86_400_000,
+    ...(ownerConnId ? { ownerConnId } : {}),
+    ...(ownerDeviceId ? { ownerDeviceId } : {}),
+    ...(ownerSoftwareActor ? { ownerSoftwareActor } : {}),
     // Mark the entry as an agent RPC run: agent.wait keys its stale-snapshot
     // guards on which run kind is in flight, and without the marker an active
     // agent run reads as "chat run active" and serves a stale chat: snapshot.
@@ -1104,12 +1125,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    const isSoftwareCaller = isPlatformCallerClient(client);
+    const softwareActor = client?.internal?.platformCaller?.actor;
+    if (isSoftwareCaller && !requestedSessionKeyRaw && request.sessionId?.trim()) {
+      respond(
+        false,
+        undefined,
+        platformCallerManageWsError("Software callers must specify a software-owned sessionKey rather than a bare sessionId."),
+      );
+      return;
+    }
+
     const requestedSessionKey =
       requestedSessionKeyRaw ??
-      resolveExplicitAgentSessionKey({
-        cfg,
-        agentId,
-      });
+      (isSoftwareCaller
+        ? buildPlatformCallerSessionKey(agentId ?? resolveDefaultAgentId(cfg))
+        : resolveExplicitAgentSessionKey({
+            cfg,
+            agentId,
+          }));
     if (agentId && requestedSessionKeyRaw) {
       const sessionAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw);
       if (sessionAgentId !== agentId) {
@@ -1239,6 +1273,26 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (requestedSessionKey) {
       const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      let softwareSessionStarter: string | undefined;
+      if (isSoftwareCaller) {
+        const sessionAccess = checkPlatformCallerSessionAccess({
+          cfg,
+          actor: softwareActor,
+          sessionKey: requestedSessionKey,
+          canonicalKey,
+          entry,
+        });
+        if (!sessionAccess.ok) {
+          respond(false, undefined, platformCallerManageWsError(sessionAccess.message));
+          return;
+        }
+        softwareSessionStarter = sessionAccess.starter;
+        const turnBudget = consumePlatformCallerAgentTurnBudget(softwareActor);
+        if (!turnBudget.allowed) {
+          respond(false, undefined, platformCallerRateLimitWsError(turnBudget));
+          return;
+        }
+      }
       // A harness's own subagent runs only under the harness chat that started it (`harness-subagent-session.ts`).
       const subagentRefusal = harnessSubagentSendRefusal(entry);
       if (subagentRefusal) {
@@ -1484,6 +1538,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           cfg,
           key: requestedSessionKey,
         });
+        let softwareSessionRaceRefusal: string | undefined;
         const persisted = await updateSessionStoreKeys({
           storePath,
           caller: "gateway:agent-send",
@@ -1494,7 +1549,26 @@ export const agentHandlers: GatewayRequestHandlers = {
               key: requestedSessionKey,
               store,
             });
-            const patched = mergeSessionEntry(store[primaryKey], nextEntryPatch);
+            const existingStoreEntry = store[primaryKey];
+            if (isSoftwareCaller && existingStoreEntry) {
+              if (
+                existingStoreEntry.ownerAuthority === true ||
+                existingStoreEntry.messageOrigin !== "api" ||
+                existingStoreEntry.startedBy !== softwareSessionStarter
+              ) {
+                softwareSessionRaceRefusal = "Software callers may only target sessions they started.";
+                return existingStoreEntry;
+              }
+            }
+            const patchForWrite =
+              isSoftwareCaller && !existingStoreEntry && softwareSessionStarter
+                ? {
+                    ...nextEntryPatch,
+                    messageOrigin: "api" as const,
+                    startedBy: softwareSessionStarter,
+                  }
+                : nextEntryPatch;
+            const patched = mergeSessionEntry(existingStoreEntry, patchForWrite);
             const withSkills =
               startSkills && !inlineUserTurnRejection
                 ? { ...patched, loadedSkills: pinStartSkills(patched.loadedSkills, startSkills) }
@@ -1539,6 +1613,11 @@ export const agentHandlers: GatewayRequestHandlers = {
             return merged;
           },
         });
+        if (softwareSessionRaceRefusal) {
+          clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
+          respond(false, undefined, platformCallerManageWsError(softwareSessionRaceRefusal));
+          return;
+        }
         sessionEntry = persisted;
       }
       if (inlineUserTurnRejection) {
@@ -1883,6 +1962,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
     }
     dispatchAgentRunFromGateway({
+      client,
       ingressOpts: {
         message,
         images,

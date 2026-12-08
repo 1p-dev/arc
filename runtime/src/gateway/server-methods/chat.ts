@@ -111,7 +111,15 @@ import {
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
-import { platformCallerSenderFields } from "../platform-caller.js";
+import {
+  checkPlatformCallerSessionAccess,
+  consumePlatformCallerAgentTurnBudget,
+  ensurePlatformCallerNewSessionEntry,
+  isPlatformCallerClient,
+  platformCallerManageWsError,
+  platformCallerRateLimitWsError,
+  platformCallerSenderFields,
+} from "../platform-caller.js";
 import {
   GATEWAY_CLIENT_CAPS,
   GATEWAY_CLIENT_MODES,
@@ -170,6 +178,8 @@ export type ChatAbortRequester = {
   connId?: string;
   deviceId?: string;
   isAdmin: boolean;
+  isSoftware?: boolean;
+  softwareActor?: string;
 };
 
 const CHANNEL_AGNOSTIC_SESSION_SCOPES = new Set([
@@ -462,14 +472,28 @@ function connectionStopsAsOperator(
 
 export function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"]): ChatAbortRequester {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
+  const isSoftware = isPlatformCallerClient(client);
+  const softwareActor = normalizeOptionalText(client?.internal?.platformCaller?.actor);
   return {
     connId: normalizeOptionalText(client?.connId),
     deviceId: normalizeOptionalText(client?.connect?.device?.id),
-    isAdmin: scopes.includes(ADMIN_SCOPE),
+    isAdmin: !isSoftware && scopes.includes(ADMIN_SCOPE),
+    ...(isSoftware ? { isSoftware: true, ...(softwareActor ? { softwareActor } : {}) } : {}),
   };
 }
 
 export function canRequesterAbortChatRun(entry: ChatAbortControllerEntry, requester: ChatAbortRequester): boolean {
+  if (requester.isSoftware) {
+    const ownerSoftwareActor = normalizeOptionalText(entry.ownerSoftwareActor);
+    if (!ownerSoftwareActor) {
+      return false;
+    }
+    if (requester.softwareActor && ownerSoftwareActor === requester.softwareActor) {
+      return true;
+    }
+    const ownerConnId = normalizeOptionalText(entry.ownerConnId);
+    return Boolean(ownerConnId && requester.connId && ownerConnId === requester.connId);
+  }
   if (requester.isAdmin) {
     return true;
   }
@@ -1219,9 +1243,11 @@ export const chatHandlers: GatewayRequestHandlers = {
     // stopped every remote turn in the chat, and one RPC disagreed with itself
     // about who owns a run. The comparison is against the device stamped on the
     // task row at send time (K8).
-    void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester }).catch(() => {
-      // Its own log carries the cause; a person's Stop never fails on this.
-    });
+    if (!requester.isSoftware) {
+      void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester }).catch(() => {
+        // Its own log carries the cause; a person's Stop never fails on this.
+      });
+    }
 
     if (!runId) {
       const res = abortChatRunsForSessionKeyWithPartials({
@@ -1257,7 +1283,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         context,
         sessionKey: rawSessionKey,
         runIds: res.runIds,
-        cascadeSubagents: true,
+        cascadeSubagents: !requester.isSoftware,
         mayReach: appCascadeFilter(client, appProjectLookup),
       });
       return;
@@ -1345,7 +1371,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         context,
         sessionKey: rawSessionKey,
         runIds: [runId],
-        cascadeSubagents: true,
+        cascadeSubagents: !requester.isSoftware,
         mayReach: appCascadeFilter(client, appProjectLookup),
       });
     }
@@ -1479,6 +1505,23 @@ export const chatHandlers: GatewayRequestHandlers = {
     const loadedSession = loadSessionEntry(rawSessionKey);
     const { cfg, storePath, canonicalKey: sessionKey } = loadedSession;
     let { entry } = loadedSession;
+    const isSoftwareCaller = isPlatformCallerClient(client);
+    const softwareActor = client?.internal?.platformCaller?.actor;
+    let softwareNewSession = false;
+    if (isSoftwareCaller) {
+      const sessionAccess = checkPlatformCallerSessionAccess({
+        cfg,
+        actor: softwareActor,
+        sessionKey: rawSessionKey,
+        canonicalKey: sessionKey,
+        entry,
+      });
+      if (!sessionAccess.ok) {
+        respond(false, undefined, platformCallerManageWsError(sessionAccess.message));
+        return;
+      }
+      softwareNewSession = sessionAccess.isNewSession;
+    }
     const authorityCfg = loadConfig();
     const sessionAgentId = resolveSessionAgentId({
       sessionKey,
@@ -1560,14 +1603,24 @@ export const chatHandlers: GatewayRequestHandlers = {
       // and as `chat.abort`, not awaited for the same reason, and the same
       // answer shape. Nothing is written and nothing is sent to the peer.
       if (isChatStopCommandText(remoteText.message)) {
-        void cancelA2aDirectChatTurns({
-          sessionKey: rawSessionKey,
-          requester: resolveChatAbortRequester(client),
-        }).catch(() => {
-          // Its own log carries the cause; a person's Stop never fails on this.
-        });
+        const remoteStopRequester = resolveChatAbortRequester(client);
+        if (!remoteStopRequester.isSoftware) {
+          void cancelA2aDirectChatTurns({
+            sessionKey: rawSessionKey,
+            requester: remoteStopRequester,
+          }).catch(() => {
+            // Its own log carries the cause; a person's Stop never fails on this.
+          });
+        }
         respond(true, { ok: true, aborted: false, runIds: [] });
         return;
+      }
+      if (isSoftwareCaller) {
+        const turnBudget = consumePlatformCallerAgentTurnBudget(softwareActor);
+        if (!turnBudget.allowed) {
+          respond(false, undefined, platformCallerRateLimitWsError(turnBudget));
+          return;
+        }
       }
       // FILES, BY STRUCTURE. A message's attachments are the `<chat-attachments>`
       // manifest of workspace references the browser put in it, exactly as in a
@@ -1938,9 +1991,11 @@ export const chatHandlers: GatewayRequestHandlers = {
       // turn, and not awaited because a person's Stop must not wait on another
       // machine. It reads one indexed row and returns for an ordinary chat.
       // Found by the independent review of C1b (B7).
-      void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester: stopRequester }).catch(() => {
-        // Its own log carries the cause; a person's Stop never fails on this.
-      });
+      if (!stopRequester.isSoftware) {
+        void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester: stopRequester }).catch(() => {
+          // Its own log carries the cause; a person's Stop never fails on this.
+        });
+      }
       const res = abortChatRunsForSessionKeyWithPartials({
         context,
         ops: createChatAbortOps(context),
@@ -1981,6 +2036,29 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    if (isSoftwareCaller) {
+      const turnBudget = consumePlatformCallerAgentTurnBudget(softwareActor);
+      if (!turnBudget.allowed) {
+        respond(false, undefined, platformCallerRateLimitWsError(turnBudget));
+        return;
+      }
+      if (softwareNewSession) {
+        const ensured = await ensurePlatformCallerNewSessionEntry({
+          cfg,
+          storePath,
+          rawSessionKey,
+          actor: softwareActor,
+        });
+        if (!ensured.ok) {
+          respond(false, undefined, platformCallerManageWsError(ensured.message));
+          return;
+        }
+        if (ensured.entry) {
+          entry = ensured.entry;
+        }
+      }
+    }
+
     const persistServerOwnedFailure = async (failure: unknown) => {
       try {
         const failureMessage = failure instanceof Error ? failure.message : String(failure);
@@ -2019,6 +2097,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       // waits on it -- which is when the listener would otherwise be installed.
       ensureAgentRunTracking();
       const abortController = new AbortController();
+      const ownerSoftwareActor = normalizeOptionalText(client?.internal?.platformCaller?.actor);
       context.chatAbortControllers.set(clientRunId, {
         controller: abortController,
         sessionId: entry?.sessionId ?? clientRunId,
@@ -2027,6 +2106,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         expiresAtMs: resolveChatRunExpiresAtMs({ now, timeoutMs }),
         ownerConnId: normalizeOptionalText(client?.connId),
         ownerDeviceId: normalizeOptionalText(client?.connect?.device?.id),
+        ...(ownerSoftwareActor ? { ownerSoftwareActor } : {}),
       });
       // The answer names the chat by the key it is filed under, as the remote
       // and harness answers do: a client that sent a bare key (`main`,
