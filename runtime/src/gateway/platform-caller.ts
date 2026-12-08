@@ -14,6 +14,12 @@
  * 3. Tokens are never logged, echoed in errors, or stored as readable properties on client state.
  */
 
+import {
+  APP_REFUSED_PARAMS,
+  APP_STAMPED_PARAMS,
+  type AppParamRule,
+  type AppRefusedParam,
+} from "../apps/permissions/index.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type {
   PlatformCallerCheckInput,
@@ -123,6 +129,31 @@ export function looksLikePlatformJwt(token: string | undefined): token is string
 }
 
 /**
+ * Explicit allow-list of `WRITE_SCOPE` gateway methods reachable by software callers with Use (D-1126).
+ *
+ * Every other `WRITE_SCOPE` method in `method-scopes.ts` (including pools, operator config, onboarding,
+ * webhooks, providers, memory accounts, agent deletion, gateway restart, etc.) is refused with
+ * `manage-is-a-persons` BEFORE the registered checker is called. New WRITE methods default to refused
+ * until explicitly reviewed and added here.
+ */
+export const PLATFORM_CALLER_WRITE_METHODS: ReadonlySet<string> = new Set([
+  // Start an agent turn as a non-owner `"api"` caller (platform-caller-seam.md).
+  "agent",
+  // Wait for completion of an agent turn started via `agent`.
+  "agent.wait",
+  // Abort an in-flight chat turn in a session.
+  "chat.abort",
+  // Send a chat message as a non-owner `"api"` caller (platform-caller-seam.md).
+  "chat.send",
+  // Abort an in-flight turn in a session (companion to `sessions.send`).
+  "sessions.abort",
+  // Send into a session via `chat.send` with non-owner `"api"` provenance (platform-caller-seam.md).
+  "sessions.send",
+  // Enqueue a wake system event stamped `origin: "api"` and rendered `System (untrusted):` (platform-caller-seam.md).
+  "wake",
+]);
+
+/**
  * Gateway methods refused to software callers by name BEFORE the registered checker is called.
  *
  * - Push registrations & incoming calls (`push.*`): act on the calling connection's paired phone
@@ -132,6 +163,8 @@ export function looksLikePlatformJwt(token: string | undefined): token is string
  * - Belt-and-braces device/node/approval methods (also unreachable via operator role / approvals scope):
  *   `node.invoke.result`, `node.event`, `node.pending.drain`, `node.pending.pull`, `node.pending.ack`,
  *   `node.unpair.self`, and `exec.approval.*`.
+ * - Diagnostic/debug methods (`debug.*` prefix, enforced in `isPlatformCallerRefusedMethod`): kept off
+ *   software across every tier (including `debug.session.read` at READ tier).
  */
 export const PLATFORM_CALLER_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "push.register",
@@ -153,9 +186,11 @@ export const PLATFORM_CALLER_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "exec.approval.resolve",
 ]);
 
-/** True when a WS method is refused to software callers by name before calling the checker. */
+/** True when a WS method is refused to software callers by name or prefix before calling the checker. */
 export function isPlatformCallerRefusedMethod(method: string): boolean {
-  return PLATFORM_CALLER_REFUSED_METHODS.has(method) || method.startsWith("exec.approval.");
+  return (
+    PLATFORM_CALLER_REFUSED_METHODS.has(method) || method.startsWith("exec.approval.") || method.startsWith("debug.")
+  );
 }
 
 /**
@@ -173,14 +208,26 @@ export function resolvePlatformCallerTier(scope: OperatorScope | undefined): Pla
 }
 
 /**
- * Resolve the platform caller tier for one WS method, or `null` when refused before the checker
- * (device-bound / node / approval methods refused by name, Manage scopes, or unclassified methods).
+ * Resolve the platform caller tier for one WS method, or `null` when refused before the checker.
+ *
+ * - Methods on `PLATFORM_CALLER_REFUSED_METHODS` or matching `exec.approval.*` / `debug.*` are always refused.
+ * - `READ_SCOPE` methods map to `"read"`.
+ * - `WRITE_SCOPE` methods map to `"write"` ONLY when explicitly listed in `PLATFORM_CALLER_WRITE_METHODS`.
+ * - Manage scopes (`ADMIN_SCOPE`, `APPROVALS_SCOPE`, `PAIRING_SCOPE`), node-only methods, and unclassified
+ *   methods always return `null`.
  */
 export function resolvePlatformCallerMethodTier(method: string): PlatformCallerTier | null {
   if (isPlatformCallerRefusedMethod(method)) {
     return null;
   }
-  return resolvePlatformCallerTier(resolveRequiredOperatorScopeForMethod(method));
+  const scope = resolveRequiredOperatorScopeForMethod(method);
+  if (scope === READ_SCOPE) {
+    return "read";
+  }
+  if (scope === WRITE_SCOPE) {
+    return PLATFORM_CALLER_WRITE_METHODS.has(method) ? "write" : null;
+  }
+  return null;
 }
 
 export type NormalizedPlatformCallerOutcome =
@@ -588,4 +635,171 @@ export function platformCallerSenderFields(client: PlatformCallerMarkedClient): 
     turnProvenance: { ...provenance },
     textMayCommand: false,
   };
+}
+
+/**
+ * Allow-listed keys for an inline software attachment (`ChatAttachment` in `chat-attachments.ts`).
+ * Any other key (including `workspaceId`, `path`, `size`, or future reference fields) is refused
+ * so software can never pull operator workspace or host files into an outside turn.
+ */
+export const PLATFORM_CALLER_INLINE_ATTACHMENT_KEYS: ReadonlySet<string> = new Set([
+  "type",
+  "mimeType",
+  "fileName",
+  "content",
+]);
+
+/**
+ * Per-method parameter allow-list for every method on `PLATFORM_CALLER_WRITE_METHODS`.
+ *
+ * Any parameter present (`value !== undefined`) that is NOT on the method's allow-list is refused
+ * with `manage-is-a-persons` before the handler runs, so any parameter added to a method's schema
+ * later defaults to refused for software callers until explicitly reviewed and added here.
+ */
+export const PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS: Readonly<Record<string, ReadonlySet<string>>> = {
+  // AgentParamsSchema: inline-only attachments, no routing/account/delivery/provenance/prompt/internalEvent overrides.
+  agent: new Set([
+    "message",
+    "agentId",
+    "sessionKey",
+    "sessionId",
+    "attachments",
+    "idempotencyKey",
+    "thinking",
+    "timeout",
+  ]),
+  // AgentWaitParamsSchema: run id and wait timeout only.
+  "agent.wait": new Set(["runId", "timeoutMs"]),
+  // ChatSendParamsSchema: inline-only attachments, no deliver/provenance/prompt/uiResponse overrides.
+  "chat.send": new Set(["sessionKey", "message", "attachments", "idempotencyKey", "timeoutMs", "thinking"]),
+  // SessionsSendParamsSchema: delegates to chat.send with inline-only attachments (`key` is the schema name).
+  "sessions.send": new Set(["key", "message", "thinking", "attachments", "timeoutMs", "idempotencyKey"]),
+  // ChatAbortParamsSchema: sessionKey and optional runId only.
+  "chat.abort": new Set(["sessionKey", "runId"]),
+  // SessionsAbortParamsSchema: `key` (schema name) and optional runId only.
+  "sessions.abort": new Set(["key", "runId"]),
+  // WakeParamsSchema: mode and text only.
+  wake: new Set(["mode", "text"]),
+};
+
+const ATTACHMENT_ALLOWING_METHODS: ReadonlySet<string> = new Set(["agent", "chat.send", "sessions.send"]);
+
+export type PlatformCallerParamRefusal =
+  | { payload: { error: string; message: string }; error?: undefined }
+  | { payload?: undefined; error: ErrorShape };
+
+const SOFTWARE_CHAT_APPEND_REFUSAL: PlatformCallerParamRefusal = {
+  payload: {
+    error: MANAGE_IS_A_PERSONS_CODE,
+    message: "Software adds only user messages to a chat, with no system prompt or session overrides.",
+  },
+};
+
+function platformCallerParamError(message: string): PlatformCallerParamRefusal {
+  return {
+    error: errorShape(ErrorCodes.INVALID_REQUEST, message, {
+      details: { code: MANAGE_IS_A_PERSONS_CODE, reason: MANAGE_IS_A_PERSONS_CODE },
+      retryable: false,
+    }),
+  };
+}
+
+function matchesAppRefusedParam(value: unknown, refused: AppRefusedParam): boolean {
+  return refused === "any" ? value !== undefined : refused.some((candidate) => candidate === value);
+}
+
+function validateSoftwareInlineAttachments(attachments: unknown): PlatformCallerParamRefusal | null {
+  if (attachments === undefined) {
+    return null;
+  }
+  if (!Array.isArray(attachments)) {
+    return platformCallerParamError("Software attachments must be an array of inline attachments.");
+  }
+  for (const item of attachments) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return platformCallerParamError("Software attachments must carry inline content objects.");
+    }
+    const record = item as Record<string, unknown>;
+    for (const [key, value] of Object.entries(record)) {
+      if (value !== undefined && !PLATFORM_CALLER_INLINE_ATTACHMENT_KEYS.has(key)) {
+        return platformCallerParamError(
+          `Software attachments carry inline content only; attachment field "${key}" is not permitted.`,
+        );
+      }
+    }
+    if (record.content === undefined) {
+      return platformCallerParamError("Software attachments must include inline content.");
+    }
+  }
+  return null;
+}
+
+/**
+ * Per-method parameter allow-list gate for software platform callers, called beside `appParamsRefusal`
+ * in `handleGatewayRequest` (`gateway/server-methods.ts`) before any handler runs:
+ *
+ * 1. For every method on `PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS`, refuses any present parameter
+ *    not on that method's allow-list (`manage-is-a-persons`) — blocking outbound delivery (`deliver`,
+ *    `bestEffortDeliver`, `channel`, `to`, `replyTo`, `accountId`, `replyChannel`, `replyAccountId`,
+ *    `threadId`), model/account routing (`provider`, `model`, `routing`, `routingScope`, `routingAccount`,
+ *    `sessionOverrides`), prompt/provenance/event forgery (`extraSystemPrompt`, `inputProvenance`,
+ *    `systemInputProvenance`, `systemProvenanceReceipt`, `internalEvents`, `inputSystemEntry*`, `teamChat`,
+ *    `lane`, `groupId`, `groupChannel`, `groupSpace`, `label`, `uiResponse`), and any future schema fields.
+ * 2. On attachment-accepting methods (`agent`, `chat.send`, `sessions.send`), restricts `attachments`
+ *    to inline `ChatAttachment` objects only (`type`, `mimeType`, `fileName`, `content`), refusing
+ *    `workspaceId`, `path`, and any other reference field.
+ * 3. Also enforces `APP_STAMPED_PARAMS` and `APP_REFUSED_PARAMS` (`apps/permissions/index.ts`) and
+ *    non-`"user"` `chat.appendMessage` roles as defence in depth.
+ */
+export function platformCallerParamsRefusal(
+  method: string,
+  params: unknown,
+  client: PlatformCallerMarkedClient,
+): PlatformCallerParamRefusal | null {
+  if (!isPlatformCallerClient(client)) {
+    return null;
+  }
+  const sent =
+    params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+
+  // 1. Strict per-method parameter allow-list for software WRITE methods.
+  const allowedParams = Object.hasOwn(PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS, method)
+    ? PLATFORM_CALLER_WRITE_METHOD_ALLOWED_PARAMS[method]
+    : undefined;
+  if (allowedParams) {
+    for (const [name, value] of Object.entries(sent)) {
+      if (value !== undefined && !allowedParams.has(name)) {
+        return platformCallerParamError(`Parameter "${name}" on ${method} is not permitted for software callers.`);
+      }
+    }
+    if (ATTACHMENT_ALLOWING_METHODS.has(method)) {
+      const attachmentRefusal = validateSoftwareInlineAttachments(sent.attachments);
+      if (attachmentRefusal) {
+        return attachmentRefusal;
+      }
+    }
+  }
+
+  // 2. Defence in depth: apply APP_STAMPED_PARAMS and APP_REFUSED_PARAMS (and non-user appendMessage roles).
+  for (const table of [APP_STAMPED_PARAMS, APP_REFUSED_PARAMS] as readonly Readonly<Record<string, AppParamRule>>[]) {
+    const rule = Object.hasOwn(table, method) ? table[method] : undefined;
+    if (!rule) {
+      continue;
+    }
+    for (const [name, refused] of Object.entries(rule.refused)) {
+      if (matchesAppRefusedParam(sent[name], refused)) {
+        if (rule.answer.in === "payload") {
+          return method === "chat.appendMessage"
+            ? SOFTWARE_CHAT_APPEND_REFUSAL
+            : { payload: { error: MANAGE_IS_A_PERSONS_CODE, message: rule.answer.message } };
+        }
+        return platformCallerParamError(rule.answer.message.replace(/\ban app\b/gi, "software"));
+      }
+    }
+  }
+  if (method === "chat.appendMessage" && sent.role !== undefined && sent.role !== "user") {
+    return SOFTWARE_CHAT_APPEND_REFUSAL;
+  }
+
+  return null;
 }

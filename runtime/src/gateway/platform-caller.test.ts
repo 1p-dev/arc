@@ -800,7 +800,8 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
 
       expect(resolvePlatformCallerMethodTier("ui.cards.get")).toBe("read");
       expect(resolvePlatformCallerMethodTier("ui.cards.list")).toBe("read");
-      expect(resolvePlatformCallerMethodTier("surface.presence")).toBe("write");
+      expect(resolvePlatformCallerMethodTier("chat.send")).toBe("write");
+      expect(resolvePlatformCallerMethodTier("surface.presence")).toBeNull();
     } finally {
       conn.end();
     }
