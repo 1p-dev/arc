@@ -50,7 +50,7 @@ vi.mock("@/gateway/jobsApi", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
-import { buildPickerFamilies, providerQueryRank } from "@/components/chat/model-picker/pickerRows";
+import { buildPickerFamilies, modelCostLine, providerQueryRank } from "@/components/chat/model-picker/pickerRows";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { groupModelsByFamily } from "@/components/modelProviders";
 
@@ -271,6 +271,9 @@ describe("chat picker (ModelEffortPicker) with maker-grouped router rows", () =>
     expect(antigravity.querySelector("[data-router-group]")).toBeNull();
     expect(p1Claude.textContent).toContain("Claude");
     expect(p1Claude.textContent).toContain("via Player One Provider");
+    expect(p1Claude.textContent).toContain("API");
+    expect(p1Claude.textContent).not.toContain("Sub");
+    expect(directAnthropic.textContent).toContain("Sub");
     expect(p1OpenAi.textContent).toContain("OpenAI");
     expect(p1OpenAi.textContent).toContain("via Player One Provider");
     expect(p1Google.textContent).toContain("Gemini");
@@ -284,6 +287,25 @@ describe("chat picker (ModelEffortPicker) with maker-grouped router rows", () =>
     );
     expect(modelRows).toEqual(["player-one-provider/claude-opus-5-5", "player-one-provider/claude-sonnet-5-5"]);
     expect(within(dialog).getByText(/Claude · via Player One Provider/)).toBeInTheDocument();
+    expect(
+      modelCostLine(
+        makeModel("player-one-provider", "claude-opus-5-5", "Claude Opus 5.5", {
+          canonicalRef: "anthropic/claude-opus-5-5",
+          billing: "in_your_plan",
+          cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+        }),
+        "subscription",
+      ),
+    ).toBe("In your plan");
+    expect(
+      modelCostLine(
+        makeModel("player-one-provider", "codex-auto-review", "codex-auto-review", {
+          billing: "pay_per_use",
+          costUnknown: true,
+        }),
+        "api",
+      ),
+    ).toBeNull();
   });
 });
 

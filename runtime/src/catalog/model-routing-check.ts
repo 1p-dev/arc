@@ -71,6 +71,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../agents/amazon-bedrock-region.js";
+import { bundledProviderHasActivePerKeyModelList } from "../agents/providers/router-account-lists.js";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { isPlayerOneAiModel, playerOneLegacyTrialModelRef } from "../canon/player-one-plans.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
@@ -95,7 +96,7 @@ interface ProviderInfo {
 // never at import, so the boot scan sees the catalogue confirmed at startup
 // and the scan after a refresh sees the refreshed one.
 function providerInfo(provider: string): ProviderInfo | undefined {
-  if (!isCuratedProvider(provider)) {
+  if (!isCuratedProvider(provider) || bundledProviderHasActivePerKeyModelList(provider)) {
     return undefined;
   }
   return { flagship: recommendedModelForProvider(provider) };
@@ -414,7 +415,11 @@ function migrateModelMapKeys(map: Record<string, unknown>, path: string, edits: 
     }
     const provider = key.slice(0, slash);
     const id = key.slice(slash + 1);
-    if (!isCuratedProvider(provider) || heldByPlayerOnePlan(provider, id)) {
+    if (
+      !isCuratedProvider(provider) ||
+      bundledProviderHasActivePerKeyModelList(provider) ||
+      heldByPlayerOnePlan(provider, id)
+    ) {
       continue;
     }
     // A key written as a spelling of a current row moves to the row's own key.
