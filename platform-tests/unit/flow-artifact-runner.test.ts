@@ -83,6 +83,9 @@ afterEach(() => {
   }
 });
 
+/** The operator's own connection: the owner, who may start a run from an artifact of their own (T-1208). */
+const OWNER_CLIENT = { connect: { client: { id: "cli" }, scopes: ["operator.admin"] } };
+
 function makeApi() {
   const handlers = new Map<string, any>();
   const subagentRuns: any[] = [];
@@ -110,6 +113,7 @@ function makeApi() {
       let response: CallResponse | null = null;
       await handler({
         params,
+        client: OWNER_CLIENT,
         respond(ok: boolean, payload?: unknown) {
           response = { ok, payload };
         },
