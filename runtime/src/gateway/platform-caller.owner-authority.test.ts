@@ -13,8 +13,11 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "../agents/tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
+import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolvePendingWakeOutsideOrigin } from "../infra/sentry-runner.js";
+import { enqueueSystemEvent, peekSystemEventEntries, resetSystemEventsForTest } from "../infra/system-events.js";
 import { setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { UNKNOWN_TURN_USE_CONTEXT } from "../sessions/turn-use-context.js";
@@ -378,6 +381,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   clearPlatformCallerCheckerForTest();
   resetRunTurnOriginsForTest();
+  resetSystemEventsForTest();
   state.hostedChat = false;
   state.agentCommandCalls = [];
   state.chatContexts = [];
@@ -403,6 +407,7 @@ beforeEach(() => {
 afterEach(() => {
   clearPlatformCallerCheckerForTest();
   resetRunTurnOriginsForTest();
+  resetSystemEventsForTest();
   setPlayerOneDbPathForTests(null);
   if (state.tmpDir) {
     fs.rmSync(state.tmpDir, { recursive: true, force: true });
@@ -724,6 +729,128 @@ describe("software platform caller owner authority through #1081 dispatch gate",
         sourceChannel: "heartbeat",
         sourceTool: "sentry.heartbeat",
         origin: "api",
+      },
+    });
+    expect(dispatched.origin.origin).toBe("api");
+    expect(dispatched.spy).not.toHaveBeenCalled();
+    expect(dispatched.details?.code).toBe(OUTSIDE_TURN_ERROR_CODE);
+    expect(dispatched.details?.error).toBe(OUTSIDE_TURN_REFUSAL_MESSAGE);
+  });
+
+  it("software wake followed by an operator turn renders software text as System (untrusted):, while operator wake keeps trusted System:", async () => {
+    const swClient = makeSoftwareWsClient();
+    const wakeEvents: Array<{ text: string; origin?: "api" | "operator" }> = [];
+    const wakeCtx = {
+      ...makeGatewayContext(),
+      cron: {
+        wake: (opts: { mode: "now" | "next-sentry"; text: string; origin?: "api" | "operator" }) => {
+          wakeEvents.push({ text: opts.text, origin: opts.origin });
+          enqueueSystemEvent(opts.text, {
+            sessionKey: OWNER_SESSION,
+            ...(opts.origin ? { origin: opts.origin } : { runAuthority: "owner" as const }),
+          });
+          return { ok: true };
+        },
+      },
+    } as unknown as GatewayRequestContext;
+
+    await cronHandlers.wake({
+      params: { mode: "next-sentry", text: "software line 1\nsoftware line 2" },
+      respond: vi.fn() as unknown as RespondFn,
+      req: { id: "req-wake-sw" } as never,
+      client: swClient,
+      isWebchatConnect: () => false,
+      context: wakeCtx,
+    });
+
+    // Operator's own chat.send in main drains queued system events with runAuthority undefined.
+    const drainedForOperatorTurn = await drainSystemEventsEntry({
+      cfg: {} as PlayerOneConfig,
+      sessionKey: OWNER_SESSION,
+      isMainSession: true,
+      isNewSession: false,
+    });
+    expect(drainedForOperatorTurn).toBeDefined();
+    const lines = drainedForOperatorTurn!.text.split("\n");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.startsWith("System (untrusted): ")).toBe(true);
+      expect(line.startsWith("System: ")).toBe(false);
+    }
+    expect(drainedForOperatorTurn!.text).toContain("software line 1");
+    expect(drainedForOperatorTurn!.text).toContain("software line 2");
+
+    // Control: operator's own wake (no outside origin) still renders as trusted System: lines.
+    const operatorClient = {
+      connect: {
+        minProtocol: 3,
+        maxProtocol: 3,
+        role: "operator",
+        scopes: ["operator.admin", READ_SCOPE, WRITE_SCOPE],
+        client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+      },
+      connId: "operator-conn-1",
+    } as unknown as GatewayClient;
+    await cronHandlers.wake({
+      params: { mode: "next-sentry", text: "operator wake note" },
+      respond: vi.fn() as unknown as RespondFn,
+      req: { id: "req-wake-op" } as never,
+      client: operatorClient,
+      isWebchatConnect: () => true,
+      context: wakeCtx,
+    });
+    expect(wakeEvents.at(-1)?.origin).toBeUndefined();
+    const drainedOperatorWake = await drainSystemEventsEntry({
+      cfg: {} as PlayerOneConfig,
+      sessionKey: OWNER_SESSION,
+      isMainSession: true,
+      isNewSession: false,
+    });
+    expect(drainedOperatorWake?.text).toMatch(/^System: \[[^\]]+\] operator wake note$/);
+  });
+
+  it("exec-completion heartbeat with a pending software wake stamps origin=api, renders software text untrusted, and #1081 refuses owner tools", async () => {
+    // Queue both an exec completion event (no outside origin) and a software wake (origin=api).
+    enqueueSystemEvent("Exec finished (session-1, code 0) :: build ok", {
+      sessionKey: OWNER_SESSION,
+    });
+    enqueueSystemEvent("software payload during exec wake", {
+      sessionKey: OWNER_SESSION,
+      origin: "api",
+    });
+
+    const pending = peekSystemEventEntries(OWNER_SESSION);
+    const outsideOrigin = resolvePendingWakeOutsideOrigin(pending);
+    expect(outsideOrigin).toBe("api");
+
+    const drained = await drainSystemEventsEntry({
+      cfg: {} as PlayerOneConfig,
+      sessionKey: OWNER_SESSION,
+      isMainSession: true,
+      isNewSession: false,
+    });
+    expect(drained).toBeDefined();
+    const drainedLines = drained!.text.split("\n");
+    expect(drainedLines.some((line) => line.startsWith("System: ") && line.includes("Exec finished"))).toBe(true);
+    expect(
+      drainedLines.some(
+        (line) => line.startsWith("System (untrusted): ") && line.includes("software payload during exec wake"),
+      ),
+    ).toBe(true);
+    expect(
+      drainedLines.some((line) => line.startsWith("System: ") && line.includes("software payload during exec wake")),
+    ).toBe(false);
+
+    // Feed the resulting exec-event InputProvenance (carrying outsideOrigin="api") through #1081's dispatch gate.
+    const dispatched = await dispatchOwnerToolForTurn("providers", {
+      sessionKey: OWNER_SESSION,
+      messageProvider: "exec-event",
+      senderIsOwner: false,
+      inputProvenance: {
+        kind: "internal_system",
+        sourceChannel: "exec-event",
+        sourceTool: "sentry.exec_event",
+        origin: outsideOrigin,
       },
     });
     expect(dispatched.origin.origin).toBe("api");

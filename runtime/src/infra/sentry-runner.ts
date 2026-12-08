@@ -419,17 +419,28 @@ function resolveSentryRunPrompt(params: {
   // origins of the turns that set them (none when one has none).
   const scheduledProvenance =
     !hasExecCompletion && hasCronEvents ? scheduledEventProvenance(cronEventEntries) : undefined;
-  let wakeOutsideOrigin: MessageOrigin | undefined;
-  if (!hasExecCompletion && !hasCronEvents) {
-    for (const event of pendingEventEntries) {
-      if (event.origin !== undefined && event.origin !== "operator") {
-        wakeOutsideOrigin =
-          wakeOutsideOrigin === undefined ? event.origin : moreOutsideOrigin(wakeOutsideOrigin, event.origin);
-      }
-    }
-  }
+  const wakeOutsideOrigin = !hasCronEvents ? resolvePendingWakeOutsideOrigin(pendingEventEntries) : undefined;
 
   return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance, wakeOutsideOrigin };
+}
+
+/**
+ * Pure. Most outside non-operator origin carried by any pending system event (e.g. a software
+ * caller's `wake`, origin `"api"`), or undefined when none is outside. Applied on both plain
+ * heartbeats and exec-completion wakes so pending outside text never inherits the session's
+ * `"operator"` origin.
+ */
+export function resolvePendingWakeOutsideOrigin(
+  pendingEventEntries: readonly { origin?: MessageOrigin }[],
+): MessageOrigin | undefined {
+  let wakeOutsideOrigin: MessageOrigin | undefined;
+  for (const event of pendingEventEntries) {
+    if (event.origin !== undefined && event.origin !== "operator") {
+      wakeOutsideOrigin =
+        wakeOutsideOrigin === undefined ? event.origin : moreOutsideOrigin(wakeOutsideOrigin, event.origin);
+    }
+  }
+  return wakeOutsideOrigin;
 }
 
 export async function runSentryOnce(opts: {
