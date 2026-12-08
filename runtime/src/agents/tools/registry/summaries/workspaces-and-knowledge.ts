@@ -129,7 +129,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   backup_export_discard:
     "Owner only: discards a prepared backup export on this Arc, deletes its parts on disk and revokes its move code.",
   backup_status:
-    "Owner only, main only: reads this instance's backups, imports, restores and audit trail with links to the exact pages. Read-only; starting a backup, a move or a restore stays with the operator in the UI.",
+    "Owner only: reads this instance's backups, imports, restores and audit trail with links to the exact pages, and waits on a running job without polling. Read-only.",
   sandbox_memory_search:
     "For sandboxed agents only: semantic search across the memory systems and shared workspaces granted to the agent; no query lists the granted sources. Read hits with sandbox_search_get_file.",
   sandbox_search_get_file:

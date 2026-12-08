@@ -236,7 +236,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     label: "Import and export",
     description:
       "Bring chats in from ChatGPT, Claude or another assistant, or a backup the Backups page exported, and apply it once the operator confirms.",
-    tools: [...TOOLS_IMPORT_EXPORT, "backup_status"],
+    tools: [...TOOLS_IMPORT_EXPORT],
   },
 
   // ── Web ──────────────────────────────────────────────────────────────
