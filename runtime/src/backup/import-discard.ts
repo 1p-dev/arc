@@ -9,6 +9,8 @@ import { writeAudit } from "./audit.js";
 import { hasBackgroundWork } from "./import-background.js";
 import { discardImportStaging } from "./import-staging.js";
 import { forgetImportUnlock } from "./import-unlock.js";
+import { emitImportEvent } from "./job-events.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import { endPullOfCancelledImport, isPullFeedingImport } from "./move/readers.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import { unreleasedHold } from "./restore-state.js";
@@ -78,5 +80,7 @@ export async function discardImport(params: {
   // A cancelled import no longer needs its passphrase.
   forgetImportUnlock(importId);
   writeAudit(actor, "import.cancel", importId, params.sessionKey ? { sessionKey: params.sessionKey } : undefined);
+  emitImportEvent({ kind: "discarded", importId });
+  void notifyBackupJobEnded({ kind: "import", id: importId, outcome: "discarded" });
   return { ok: true };
 }

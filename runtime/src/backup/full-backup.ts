@@ -32,6 +32,7 @@ import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
 import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
 import type { ExportEstimateProgress, ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import {
   BackupPassphrase,
@@ -156,6 +157,14 @@ export interface StartBackupParams {
   passphrase?: string;
   /** The build that writes the archive; this process's own by default. */
   platformVersion?: string;
+  /** When false (agent exports), refuse `wont_fit` if the whole set does not fit instead of falling back to rollingWindow. */
+  allowRollingWindow?: boolean;
+  /** Chat session that started an agent-driven backup; omitted for page/CLI starts. */
+  startedBySessionKey?: string;
+  /** Called once the export finishes (ready or failed). */
+  onComplete?: (record: ExportRecord) => void;
+  /** Called if sizing refuses the export before packing starts (e.g. `wont_fit`, `too_many_files`). */
+  onStartRefused?: (exportId: string, error: BackupStartError) => void;
 }
 
 /** A size in decimal units (1 GB is 1,000,000,000 bytes), as the Backups page writes every size. */
@@ -227,6 +236,7 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       actor: params.actor,
       ttlMs: BACKUP_TTL_MS,
       ...(encryption ? { encryption } : {}),
+      ...(params.startedBySessionKey ? { startedBySessionKey: params.startedBySessionKey } : {}),
     });
   } catch (error) {
     passphrase?.dispose();
@@ -237,9 +247,16 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
   }
   const sizing = new AbortController();
   sizingStarts.set(claimed.id, { controller: sizing, request: { scope, selection, flags } });
-  const done = (): void => {
+  const done = (record?: ExportRecord): void => {
     passphrase?.dispose();
     fullStarts.delete(claimed.id);
+    if (record) {
+      try {
+        params.onComplete?.(record);
+      } catch {
+        // Never allow an observer callback to become an unhandled rejection.
+      }
+    }
   };
 
   // Sized and run in the background: the reply has gone. A refusal (too many
@@ -255,9 +272,12 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       } = await estimateExport(
         { scope, selection, flags },
         {
-          plan: preparedSetPlanner((plan) => {
-            held.plan = plan;
-          }),
+          plan: preparedSetPlanner(
+            (plan) => {
+              held.plan = plan;
+            },
+            params.allowRollingWindow === false ? { allowRollingWindow: false } : undefined,
+          ),
           partBytes: DEFAULT_PART_BYTES,
           // Sized now, or by a run already under way: a minute-old answer is
           // the tab's to show, never the start's to decide on.
@@ -277,10 +297,11 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       }
       const plan = held.plan;
       if (!estimate.fits || !plan) {
-        throw new BackupStartError(
-          "wont_fit",
-          `This backup needs about ${formatBytes(estimate.archiveBytes)} and this instance has ${formatBytes(estimate.freeBytes)} free.`,
-        );
+        const message =
+          params.allowRollingWindow === false
+            ? `This backup needs about ${formatBytes(estimate.archiveBytes)} to keep every part on disk, and this instance has ${formatBytes(estimate.freeBytes)} free.`
+            : `This backup needs about ${formatBytes(estimate.archiveBytes)} and this instance has ${formatBytes(estimate.freeBytes)} free.`;
+        throw new BackupStartError("wont_fit", message);
       }
       launchExport(claimed, {
         selection,
@@ -303,10 +324,28 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       if (error instanceof BackupStartError) {
         rememberRefusal(claimed.id, error);
         abandonClaim(claimed.id);
+        try {
+          params.onStartRefused?.(claimed.id, error);
+        } catch {
+          // best-effort observer
+        }
+        if (claimed.startedBySessionKey) {
+          void notifyBackupJobEnded({
+            kind: "export",
+            id: claimed.id,
+            outcome: "failed",
+            sessionKey: claimed.startedBySessionKey,
+            error: error.message,
+          });
+        }
         return;
       }
       // A deleted export has no row left to fail; failClaim leaves it gone.
-      failClaim(claimed.id, { actor: params.actor }, error instanceof Error ? error.message : String(error));
+      failClaim(
+        claimed.id,
+        { actor: params.actor, ...(params.onComplete ? { onComplete: params.onComplete } : {}) },
+        error instanceof Error ? error.message : String(error),
+      );
     }
   })();
 
@@ -330,11 +369,19 @@ export async function startFullBackup(params: {
   actor: string;
   includeSecrets: boolean;
   passphrase?: string;
+  allowRollingWindow?: boolean;
+  startedBySessionKey?: string;
+  onComplete?: (record: ExportRecord) => void;
+  onStartRefused?: (exportId: string, error: BackupStartError) => void;
 }): Promise<ExportStartResponse> {
   return await startBackup({
     actor: params.actor,
     scope: { kind: "instance" },
     flags: { ...FULL_BACKUP_FLAGS, includeSecrets: params.includeSecrets }, // secret-scan-ok: a field name, not a credential
     ...(params.passphrase !== undefined ? { passphrase: params.passphrase } : {}),
+    ...(params.allowRollingWindow === false ? { allowRollingWindow: false } : {}),
+    ...(params.startedBySessionKey ? { startedBySessionKey: params.startedBySessionKey } : {}),
+    ...(params.onComplete ? { onComplete: params.onComplete } : {}),
+    ...(params.onStartRefused ? { onStartRefused: params.onStartRefused } : {}),
   });
 }
