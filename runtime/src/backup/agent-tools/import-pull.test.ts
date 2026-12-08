@@ -35,10 +35,11 @@ import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { composeInstanceTransferPorts, type SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
+import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
+import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, type InstanceTransferPorts } from "../../instance-transfer/index.js";
-import { migratePlayerOneDb } from "../../player-one-db/migrations.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { createVaultAgentContext } from "../../vault/access.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
@@ -49,6 +50,7 @@ import {
   BACKUP_SCHEMA_VERSION_V7,
   formatPartFileName,
   formatPreparedSetManifestFileName,
+  INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_TYPE,
   MOVE_LISTING_ROUTE_PREFIX,
   type AuditActionV7,
@@ -68,7 +70,6 @@ import {
   stagingFreeBytes,
 } from "../import-staging.js";
 import { forgetImportUnlock, isImportUnlocked } from "../import-unlock.js";
-import { INSTANCE_ARCHIVE_PATHS } from "../instance-bundle.js";
 import { createBackupMove, resetBackupMoveForTests, type BackupMove } from "../move/consumer.js";
 import type { BackupMoveDeps, PreparedSetEvent } from "../move/deps.js";
 import { createBackupMoveListingHttpHandler } from "../move/listing-route.js";
@@ -456,9 +457,7 @@ describe("step 5 agent import_pull", () => {
         {
           db,
           tempRoot,
-          now: () => clock.now,
           allowLoopbackHttp: true,
-          retryDelayMs: () => 0,
         },
       );
       shared = {
@@ -467,7 +466,7 @@ describe("step 5 agent import_pull", () => {
         publicBaseUrl: () => origin,
         allowLoopbackHttp: true,
       };
-      move.consumer.bind?.();
+      move.consumer.bind?.(shared);
 
       cleanups.push(async () => {
         move.stop();
@@ -533,26 +532,28 @@ describe("step 5 agent import_pull", () => {
   }
 
   async function storeVaultItem(secret: string, grantAgentId?: string): Promise<string> {
-    const item = await vaultService.createItem(
-      { principalType: "operator", principalId: "operator", operator: true },
-      {
-        title: "Test secret",
-        category: "secret",
-        value: secret,
-        accessMode: "operator-managed",
-        exposure: "secure-only",
-      },
-    );
+    const operatorCtx = {
+      principalType: "operator" as const,
+      principalId: "operator",
+      operator: true,
+      consumer: "test",
+      purpose: "test",
+    };
+    const item = await vaultService.createItem(operatorCtx, {
+      title: "Test secret",
+      category: "secret",
+      value: secret,
+      accessMode: "operator-managed",
+      exposure: "secure-only",
+    });
     if (grantAgentId) {
-      await vaultService.grantAccess(
-        { principalType: "operator", principalId: "operator", operator: true },
-        {
-          itemId: item.id,
-          subjectType: "agent",
-          subjectId: grantAgentId,
-          actions: ["use"],
-        },
-      );
+      await vaultService.grantItem(operatorCtx, {
+        itemId: item.id,
+        principalType: "agent",
+        principalId: grantAgentId,
+        projectId: null,
+        actions: ["use"],
+      });
     }
     return item.id;
   }
@@ -722,7 +723,7 @@ describe("step 5 agent import_pull", () => {
     expect(getImport(importId2)?.status).toBe("staged");
 
     // Grep BOTH move codes and unlock canary out of tool results, logs, backup audit, and Vault audit!
-    const vaultAudit = vaultStore.listAudit({ limit: 50 });
+    const vaultAudit = vaultStore.listAudit(50);
     expect(vaultAudit.some((row) => row.action === "backup_move_code" && row.outcome === "allowed")).toBe(true);
     expect(vaultAudit.some((row) => row.action === "backup_move_code" && row.outcome === "denied")).toBe(true);
     const everything = JSON.stringify([res1, res2, denied, logged, listAudit(100, 0), vaultAudit]);
@@ -783,10 +784,11 @@ describe("step 5 agent import_pull", () => {
     expect(JSON.stringify(refused)).toContain("not_fresh");
     expect(JSON.stringify(refused)).toContain('"discarded":true');
     const [discardedRec] = listImports();
-    expect(discardedRec?.status).toBe("cancelled");
-    expect(fs.existsSync(importStagingPath(discardedRec!.id))).toBe(false);
-    expect(getPull(discardedRec!.id)?.signingKey).toBe("");
-    expect(getPull(discardedRec!.id)?.claim).toBe("");
+    expect(discardedRec).toBeDefined();
+    expect(discardedRec.status).toBe("cancelled");
+    expect(fs.existsSync(importStagingPath(discardedRec.id))).toBe(false);
+    expect(getPull(discardedRec.id)?.signingKey).toBe("");
+    expect(getPull(discardedRec.id)?.claim).toBe("");
 
     // 2) Apply-side proof: spoofed listing claims mergeable counts, but verified manifest is instance-only!
     const pair2 = await createMovePair({
@@ -808,8 +810,27 @@ describe("step 5 agent import_pull", () => {
     // Run real preview on the verified staged zip against a used Arc (`fresh: false`)
     startPreview(spoofedId, {
       freshSources: {
-        entities: () => [{ type: "chat", id: "agent:main:chat-1", name: "Existing chat" }],
+        listCandidates: async (type) => (type === "chat" ? [{ id: "c1", name: "Existing chat" }] : []),
+        workspaceFacts: () => new Map(),
+        projects: () => [],
+        channels: () => undefined,
+        providerAccountIds: async () => [],
+        apiKeys: () => [],
+        vaultItems: async () => [],
+        hostedSites: () => [],
+        dynamicTools: async () => [],
+        installedHooks: () => [],
+        installedPlugins: () => [],
+        a2aPairings: () => [],
+        webhookEndpoints: () => [],
+        phoneLines: () => [],
+        teamChat: () => [],
+        modelRouting: () => [],
+        providerConnections: () => [],
+        teams: () => [],
       },
+      runtimeVersion: VERSION,
+      oldestMigrationRelease: null,
     });
     await settledBackgroundWork(spoofedId);
     expect(getImport(spoofedId)?.status).toBe("previewed");
@@ -819,7 +840,7 @@ describe("step 5 agent import_pull", () => {
       planImportV7(spoofedId, {
         defaultCollision: "overwrite",
         collisionExceptions: {},
-        selection: { mode: "all" },
+        selection: { mode: "all", except: [] },
         missingDeps: "skip",
       }),
     ).toThrow(/not_fresh/);
