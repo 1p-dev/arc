@@ -122,11 +122,13 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
     );
   }
   await card.click();
-  const key = dialog.getByLabel("API key");
+  const key = dialog.locator('input[aria-label="API key"]');
   await expect(key).toBeVisible({ timeout: 30_000 });
   await key.fill(fakeKey);
-  const terms = dialog.locator('[data-provider-data-terms] input[type="checkbox"]');
-  if ((await terms.isVisible()) && !(await terms.isChecked())) await terms.check();
+  // A provider that sends data out asks for an "I understand" tick before it can be saved.
+  for (const box of await dialog.getByRole("checkbox").all()) {
+    if (await box.isVisible()) await box.check();
+  }
   console.log(`DIALOG-BEFORE-CONNECT ${providerCard}: ${(await dialog.innerText()).replace(/\s+/g, " ").slice(0, 1500)}`);
   console.log(
     `BUTTONS ${await dialog.getByRole("button").evaluateAll((nodes) =>
