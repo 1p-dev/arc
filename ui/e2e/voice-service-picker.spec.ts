@@ -108,6 +108,10 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
   await page.getByRole("button", { name: "Add an account" }).click();
   const dialog = page.locator("[data-add-account-dialog]");
   await expect(dialog).toBeVisible({ timeout: 15_000 });
+  await expect(dialog.locator("[data-provider-card]").first()).toBeVisible({ timeout: 15_000 });
+  console.log(
+    `CARDS ${await dialog.locator("[data-provider-card]").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-provider-card")).join(","))}`,
+  );
   await dialog.locator(`[data-provider-card="${providerCard}"]`).click();
   const key = dialog.getByLabel("API key");
   await expect(key).toBeVisible({ timeout: 30_000 });
