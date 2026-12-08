@@ -19,8 +19,8 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { VaultToolContext } from "../../vault/access.js";
-import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { VERSION } from "../../version.js";
+import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { writeAudit } from "../audit.js";
 import { BackupStartError, cancelBackupStart, FULL_BACKUP_FLAGS, startBackup } from "../full-backup.js";
 import { notifyBackupJobEnded } from "../job-notice.js";

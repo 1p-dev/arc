@@ -23,7 +23,9 @@ import * as vaultGenerate from "../../vault/generate.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
+import { VERSION } from "../../version.js";
 import { listAudit } from "../audit.js";
+import type { ManifestSummaryV7 } from "../full-contracts.js";
 import { installBackupJobNoticeDeliver, resetBackupJobNoticeCacheForTests } from "../job-notice.js";
 import {
   beginPreparedSet,
@@ -32,8 +34,6 @@ import {
   preparedSetDir,
   registerFinalizedPart,
 } from "../prepared-set.js";
-import { VERSION } from "../../version.js";
-import type { ManifestSummaryV7 } from "../full-contracts.js";
 import { createExport, getExport, markExportReady, type ExportRecord } from "../registry.js";
 import { buildBackupStatusOutput, readBackupStatusSnapshot } from "../status-tool.js";
 import { EXPORT_FILE_MODE, ExportFileWriteError, writeExportToWorkspaceFolder } from "./export-file-writer.js";
@@ -761,7 +761,13 @@ describe("step 4 agent backup export", () => {
     const reuse = (exportId: string) =>
       startAgentExport(
         { exportId, includeSecrets: true, for: "move", actor: "agent:main", sessionKey: "agent:main:main" },
-        { moveSource: () => ({ availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }), issueForActor, revoke: vi.fn() }) },
+        {
+          moveSource: () => ({
+            availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
+            issueForActor,
+            revoke: vi.fn(),
+          }),
+        },
       );
     const older = await seedReadyExport("expolderbuild1234567890", true, true, "0.0.0-a2a.b42ba742a");
     const unrecorded = await seedReadyExport("expnobuild1234567890a", true, true, null);
