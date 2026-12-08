@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropRouterPrefixedCopies, routerPrefixedCopyBase } from "./src/router-prefixed-ids.js";
+import { dropRouterPrefixedCopies, routerPrefixedCopyBase } from "./prefixed-ids.js";
 
 // Router full integration, S4: a CLIProxyAPI router lists every model again per prefixed account (`a1/<id>`, with
 // force-model-prefix off the plain ids stay). The pooled list keeps one row per model.

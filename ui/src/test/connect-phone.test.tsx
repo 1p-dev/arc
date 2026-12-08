@@ -35,11 +35,28 @@ vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
   },
 }));
 
+// What each QR code drawn on the page holds, read as it is made.
+const qrTexts = vi.hoisted(() => [] as string[]);
+vi.mock("qrcode-generator", async (importOriginal) => {
+  const real = (await importOriginal<{ default: typeof import("qrcode-generator") }>()).default;
+  const wrapped = (...args: Parameters<typeof real>) => {
+    const qr = real(...args);
+    const addData = qr.addData.bind(qr);
+    qr.addData = (...data: Parameters<typeof addData>) => {
+      qrTexts.push(String(data[0]));
+      return addData(...data);
+    };
+    return qr;
+  };
+  return { default: wrapped };
+});
+
 import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
 import ConnectPhone from "@/pages/ConnectPhone";
 
 afterEach(async () => {
   cleanup();
+  qrTexts.length = 0;
   // The page takes its code back after it unmounts; let that land in this test, not the next.
   await new Promise((resolve) => setTimeout(resolve, 0));
   vi.clearAllMocks();
@@ -47,6 +64,29 @@ afterEach(async () => {
 });
 
 describe("Sign in a phone", () => {
+  it("shows the code as a verified https link on 1p.dev, its secrets after the #", async () => {
+    state.createDeviceCode.mockResolvedValue({ code: "the-code" });
+    state.deviceCodeStatus.mockResolvedValue({ state: "waiting" });
+
+    render(
+      <MemoryRouter>
+        <ConnectPhone />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Android" }));
+    await waitFor(() => expect(qrTexts.length).toBeGreaterThan(0));
+    const link = new URL(qrTexts[qrTexts.length - 1]);
+    expect(link.origin + link.pathname).toBe("https://1p.dev/sidekick-app/sign-in");
+    // Nothing a web server would receive: no query, and the path names no secret.
+    expect(link.search).toBe("");
+    const fields = new URLSearchParams(link.hash.slice(1));
+    expect(fields.get("url")).toBe(window.location.origin);
+    expect(fields.get("code")).toBe("the-code");
+    expect(fields.get("verifier")).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
+    // The code itself still names the app's own way back, which the instance takes from a phone.
+    expect(state.createDeviceCode.mock.calls[0][0]).toMatchObject({ platform: "android", redirectUri: "https://1p.dev/sidekick-app/connect" });
+  });
+
   it("asks for a code that waits for approval, then asks about the phone that scanned it", async () => {
     state.createDeviceCode.mockResolvedValue({ code: "the-code" });
     state.deviceCodeStatus

@@ -778,7 +778,7 @@ export function createModelsTool(registrationCtx?: {
         }
         if (action === "voice") {
           const named = typeof params.agent === "string" ? params.agent.trim() : "";
-          return await executeVoiceRoute(named || callerOf(sessionKey).agentId);
+          return await executeVoiceRoute(named || callerOf(sessionKey).agentId, sessionKey || undefined);
         }
         if (action === "effort_defaults") {
           return await executeEffortDefaults();

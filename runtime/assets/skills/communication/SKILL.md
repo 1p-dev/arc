@@ -231,7 +231,7 @@ If you find yourself typing a backslash followed by a letter to mean a control
 character, stop -- that backslash will be shown to the operator. When in doubt,
 picture the string dropped straight into the chat bubble: that is exactly what the
 operator sees. (Keep the prose plain too -- operator names and labels, no raw
-config keys or IDs; see the operator-language preference.)
+config keys or IDs; as your base prompt's short-and-simple line says.)
 
 ---
 

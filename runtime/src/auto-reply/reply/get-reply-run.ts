@@ -509,6 +509,7 @@ export async function runPreparedReply(
     // immediately before the clean turn. It is a new suffix, never base prompt.
     inboundSystemContext: requestSystemContext,
     ...(inboundSystemEntries ? { inboundSystemEntries } : {}),
+    ...(sessionCtx.InboundAttachmentPaths?.length ? { inboundAttachmentPaths: sessionCtx.InboundAttachmentPaths } : {}),
     messageId: sessionCtx.MessageSidFull ?? sessionCtx.MessageSid,
     summaryLine: baseBodyTrimmedRaw,
     enqueuedAt,

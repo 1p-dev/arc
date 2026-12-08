@@ -476,6 +476,10 @@
       "types": "./dist/plugin-sdk/resource-monitor.d.ts",
       "default": "./dist/plugin-sdk/resource-monitor.js"
     },
+    "./plugin-sdk/router-model-map": {
+      "types": "./dist/plugin-sdk/router-model-map.d.ts",
+      "default": "./dist/plugin-sdk/router-model-map.js"
+    },
     "./plugin-sdk/router-provider": {
       "types": "./dist/plugin-sdk/router-provider.d.ts",
       "default": "./dist/plugin-sdk/router-provider.js"

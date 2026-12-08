@@ -81,6 +81,12 @@ export function resolveGatewayStartupPluginIds(params: {
   });
   return manifestRegistry.plugins
     .filter((plugin) => {
+      // An operator extension is on whatever the tenant's plugin settings say (`loader.ts` forces its enable state),
+      // so it is always in the startup scope: left out, its pre-listen tasks would not run before listen and its hooks
+      // would not be registered at listen, on any install whose `plugins.allow` does not name it.
+      if (plugin.operatorExtension === true) {
+        return true;
+      }
       if (plugin.channels.some((channelId) => configuredChannelIds.has(channelId))) {
         return true;
       }

@@ -7,6 +7,10 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { migrateVirtualAccountsIfNeeded } from "../agents/auth-profiles/migrate-virtual-accounts.js";
+import {
+  reconcileAccountPoolMembership,
+  startAccountPoolMembershipWatcher,
+} from "../agents/auth-profiles/pool-members.js";
 import { retireRouterLeftovers } from "../agents/auth-profiles/router-leftovers.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
@@ -188,6 +192,10 @@ export async function startGatewaySidecars(params: {
   // Then retire what that move left behind (old `cliproxy:aN` registrations, `cliproxy` in the
   // legacy provider order, dead router plugin address keys). Fail-open, zero writes when clean.
   await retireRouterLeftovers({ onChanged: flushRouterCaches });
+  // Account pools (D-1207): the one-time seed on first run, then any account found in no pool joins the add target or
+  // Default, now and after every account write. Never throws.
+  reconcileAccountPoolMembership();
+  startAccountPoolMembershipWatcher();
 
   // Voice: the prime runner over the gateway subagent runtime, and the
   // tunnel (plugin-migration chunk 23; the plugin used to do both at its own

@@ -1,5 +1,5 @@
 // Player One AI (A-1201-11, A4): servedModel captured on all four wires for
-// player-one-provider, kept out of every visible surface for plan accounts,
+// both plan providers, kept out of every visible surface for trial plan accounts and the plan row,
 // and kept verbatim for a customer's own cliproxy router and manual keys.
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -15,7 +15,11 @@ import {
   redactDatabaseCopy,
   stripUsageServedModelFromSnapshot,
 } from "../../backup/instance-databases.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import {
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../../canon/player-one-plans.js";
 import { sanitizeChatHistoryMessages } from "../../gateway/chat-history-policy.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
 import { recordSessionTurn } from "../../gateway/usage-db/session-turns.js";
@@ -32,11 +36,11 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profiles/onboard-status.js")>()),
   checkOnboardStatus: () => ({
     hasCredentials: true,
-    sources: ["profile:player-one-provider:plan-trial"],
+    sources: ["profile:player-one-trial:plan-trial"],
     providers: [
       {
-        id: "player-one-provider:plan-trial",
-        provider: "player-one-provider",
+        id: "player-one-trial:plan-trial",
+        provider: "player-one-trial",
         type: "api_key",
         source: "profile",
         customName: "Player One · Trial",
@@ -44,7 +48,7 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
       },
     ],
     accountOrder: {},
-    lastGood: { "player-one-provider": "player-one-provider:plan-trial" },
+    lastGood: { "player-one-trial": "player-one-trial:plan-trial" },
   }),
 }));
 vi.mock("../auth-profiles/account-identity.js", () => ({ backfillAccountProfiles: async () => undefined }));
@@ -73,7 +77,10 @@ import {
   wrapPlayerOneServedModel,
 } from "./served-model-capture.js";
 
-const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
+/** Player One Trial: the plan row `player-one-trial/player-one-ai` and its plan account. */
+const TRIAL = PLAYER_ONE_TRIAL_PROVIDER_ID;
+/** Player One Provider: an operator's own key and its real-named rows. */
+const PROV = PLAYER_ONE_PROVIDER_ID;
 const KEY = "p1-served-model-fixture-key"; // secret-scan-ok: inert fixture, never leaves the test
 const CONTEXT = { messages: [{ role: "user" as const, content: "Say pong", timestamp: 0 }] };
 
@@ -294,7 +301,7 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
         displayName: "Player One AI",
         model: { ref: planRef, wire: api, tools: [] },
       });
-      const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+      const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
       expect(wireId).not.toBe(PLAYER_ONE_AI_MODEL_ID);
 
       vi.stubGlobal(
@@ -302,7 +309,7 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
         vi.fn(async () => sseResponseForWire(api, servedName, `resp-${api}`)),
       );
 
-      const stream = getApiProvider(api)!.stream(buildModel(P1, PLAYER_ONE_AI_MODEL_ID, api, baseUrl), CONTEXT, {
+      const stream = getApiProvider(api)!.stream(buildModel(TRIAL, PLAYER_ONE_AI_MODEL_ID, api, baseUrl), CONTEXT, {
         apiKey: KEY,
       });
       const seenEvents: unknown[] = [];
@@ -362,9 +369,9 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
       const whoami = await createWhoamiTool({
         modelProvider: message.provider,
         modelId: message.model,
-        authProfileId: "player-one-provider:plan-trial",
+        authProfileId: "player-one-trial:plan-trial",
       }).execute("whoami-1", {});
-      expect(whoami).toMatchObject({ status: "ok", provider: P1, model: PLAYER_ONE_AI_MODEL_ID });
+      expect(whoami).toMatchObject({ status: "ok", provider: TRIAL, model: PLAYER_ONE_AI_MODEL_ID });
       expect(JSON.stringify(whoami)).not.toContain(servedName);
       expect(JSON.stringify(whoami)).not.toContain(wireId);
     },
@@ -376,7 +383,7 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
       displayName: "Player One AI",
       model: { ref: "house-model-7", wire: "openai-completions", tools: [] },
     });
-    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
     expect(wireId).toBe("house-model-7");
 
     vi.stubGlobal(
@@ -385,7 +392,7 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
     );
 
     const stream = getApiProvider("openai-completions")!.stream(
-      buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+      buildModel(TRIAL, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
       CONTEXT,
       { apiKey: KEY },
     );
@@ -406,7 +413,7 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
   it("strips a stray responseModel on a plan-row transcript message in chat.history, sessions_history and debug_session_read", () => {
     const leakyRow = {
       role: "assistant",
-      provider: P1,
+      provider: TRIAL,
       model: PLAYER_ONE_AI_MODEL_ID,
       responseModel: "claude-haiku-5-5-secret",
       content: [{ type: "text", text: "hi" }],
@@ -441,7 +448,7 @@ describe("non-plan player-one-provider row (manual key): servedModel filled on a
         vi.fn(async () => sseResponseForWire(api, servedName, `manual-${api}`)),
       );
 
-      const stream = getApiProvider(api)!.stream(buildModel(P1, manualModelId, api, baseUrl), CONTEXT, {
+      const stream = getApiProvider(api)!.stream(buildModel(PROV, manualModelId, api, baseUrl), CONTEXT, {
         apiKey: KEY,
       });
       for await (const _event of stream) {
@@ -503,9 +510,17 @@ describe("mask key: only plan account or plan row, never base URL or router kind
     );
   });
 
-  it("keys shouldMaskServedModel strictly on isPlayerOnePlanAccount or isPlayerOneAiModel", () => {
-    expect(shouldMaskServedModel({ provider: P1, modelId: PLAYER_ONE_AI_MODEL_ID })).toBe(true);
-    expect(shouldMaskServedModel({ authProfileId: "player-one-provider:plan-trial" })).toBe(true);
+  it("keys shouldMaskServedModel strictly on isPlayerOneTrialAccount or isPlayerOneAiModel", () => {
+    expect(shouldMaskServedModel({ provider: TRIAL, modelId: PLAYER_ONE_AI_MODEL_ID })).toBe(true);
+    expect(shouldMaskServedModel({ authProfileId: "player-one-trial:plan-trial" })).toBe(true);
+    // A paid plan's account shows its router's models under their real names: not masked.
+    expect(
+      shouldMaskServedModel({
+        provider: PROV,
+        modelId: "claude-haiku-5-5",
+        authProfileId: "player-one-provider:plan-paid",
+      }),
+    ).toBe(false);
     expect(
       shouldMaskServedModel({ provider: "cliproxy", modelId: "claude-sonnet-5-5", authProfileId: "cliproxy:default" }),
     ).toBe(false);
@@ -518,7 +533,7 @@ describe("mask key: only plan account or plan row, never base URL or router kind
     ).toBe(false);
     expect(
       shouldMaskServedModel({
-        provider: P1,
+        provider: PROV,
         modelId: "claude-haiku-5-5",
         authProfileId: "player-one-provider:default",
       }),
@@ -540,12 +555,12 @@ describe("concurrency, cloning and boundary validation", () => {
     );
 
     const aStream = getApiProvider("anthropic-messages")!.stream(
-      buildModel(P1, "claude-haiku-5-5", "anthropic-messages", PLAYER_ONE_PROVIDER_BASE_URL),
+      buildModel(PROV, "claude-haiku-5-5", "anthropic-messages", PLAYER_ONE_PROVIDER_BASE_URL),
       CONTEXT,
       { apiKey: KEY },
     );
     const rStream = getApiProvider("openai-responses")!.stream(
-      buildModel(P1, "gpt-6-luna", "openai-responses", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+      buildModel(PROV, "gpt-6-luna", "openai-responses", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
       CONTEXT,
       { apiKey: KEY },
     );
@@ -557,7 +572,7 @@ describe("concurrency, cloning and boundary validation", () => {
   it("preserves the internal served model across message clones", () => {
     const original = {
       role: "assistant",
-      provider: P1,
+      provider: TRIAL,
       model: PLAYER_ONE_AI_MODEL_ID,
       content: [{ type: "text", text: "ok" }],
     } as unknown as AssistantMessage;
@@ -598,7 +613,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
     vi.stubGlobal("fetch", baseFetch);
 
     const stream = getApiProvider("openai-completions")!.stream(
-      buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+      buildModel(TRIAL, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
       CONTEXT,
       { apiKey: KEY },
     );
@@ -625,8 +640,8 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
       vi.fn(async () => sseResponseForWire("openai-completions", servedName, "resp-p2-1")),
     );
 
-    const model = buildModel(P1, "claude-haiku-5-5", "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`);
-    const planOptions = withStreamAuthProfileId({ apiKey: KEY }, "player-one-provider:plan-trial");
+    const model = buildModel(PROV, "claude-haiku-5-5", "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`);
+    const planOptions = withStreamAuthProfileId({ apiKey: KEY }, "player-one-trial:plan-trial");
     expect(Object.keys(planOptions)).not.toContain(String(ARC_STREAM_AUTH_PROFILE_ID));
 
     for (const [label, provider] of [
@@ -664,7 +679,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
       displayName: "Player One AI",
       model: { ref: "google/gemini-4-neon", wire: "openai-completions", tools: [] },
     });
-    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
     expect(wireId).toBe("gemini-4-neon");
 
     vi.stubGlobal(
@@ -684,9 +699,9 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
     );
 
     const stream = getApiProvider("openai-completions")!.stream(
-      buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+      buildModel(TRIAL, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
       CONTEXT,
-      withStreamAuthProfileId({ apiKey: KEY }, "player-one-provider:plan-trial"),
+      withStreamAuthProfileId({ apiKey: KEY }, "player-one-trial:plan-trial"),
     );
     for await (const event of stream) {
       expect(JSON.stringify(event)).not.toContain(wireId);
@@ -704,10 +719,10 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
       () => {
         throw new Error(`404 Not Found: model ${wireId} (google/gemini-4-neon) refused`);
       },
-      { timeoutMs: 5_000, authProfileId: "player-one-provider:plan-trial" },
+      { timeoutMs: 5_000, authProfileId: "player-one-trial:plan-trial" },
     );
     const timeoutStream = await timeoutWrapped(
-      buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+      buildModel(TRIAL, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
       CONTEXT,
       { apiKey: KEY },
     );
@@ -751,7 +766,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
       });
       const msg = {
         role: "assistant",
-        provider: P1,
+        provider: TRIAL,
         model: PLAYER_ONE_AI_MODEL_ID,
         content: [],
       } as unknown as AssistantMessage & { responseModel?: string };
@@ -771,7 +786,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
     };
 
     const pending = wrapPlayerOneServedModel(
-      { provider: P1, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
+      { provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
       () => Promise.resolve(makeFakeStream()) as never,
     ) as unknown as Promise<ReturnType<typeof makeFakeStream>>;
     const stream = await pending;
@@ -783,7 +798,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
     // Rejected promise stream rejects cleanly without throwing on release.
     await expect(
       wrapPlayerOneServedModel(
-        { provider: P1, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
+        { provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
         () => Promise.reject(new Error("boom")) as never,
       ) as unknown as Promise<unknown>,
     ).rejects.toThrow("boom");
@@ -822,7 +837,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
 
     const startedAt = Date.now();
     const wrapped = wrapPlayerOneServedModel(
-      { provider: P1, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
+      { provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
       () => {
         void (async () => {
           const res = await fetch("https://providers.1p.dev/v1/chat/completions");
@@ -830,7 +845,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
           await res.body?.cancel();
           resolve({
             role: "assistant",
-            provider: P1,
+            provider: TRIAL,
             model: PLAYER_ONE_AI_MODEL_ID,
             content: [],
           } as unknown as AssistantMessage);
@@ -852,9 +867,9 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
   it("P3-3: leaves responseModel out of sessions_history turn info for plan accounts and plan rows", () => {
     const planProfileRow = {
       role: "assistant",
-      provider: P1,
+      provider: PROV,
       model: "claude-haiku-5-5",
-      authProfileId: "player-one-provider:plan-trial",
+      authProfileId: "player-one-trial:plan-trial",
       responseModel: "claude-haiku-5-5-secret",
       content: [{ type: "text", text: "hi" }],
     };
@@ -882,7 +897,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
     const secretServed = "claude-haiku-5-5-backup-secret";
     const msg = {
       role: "assistant",
-      provider: P1,
+      provider: TRIAL,
       model: PLAYER_ONE_AI_MODEL_ID,
       usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { total: 0 } },
       content: [{ type: "text", text: "ok" }],
@@ -930,7 +945,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
 
     const runOne = async () => {
       const stream = getApiProvider("openai-completions")!.stream(
-        buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+        buildModel(TRIAL, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
         CONTEXT,
         { apiKey: KEY },
       );
@@ -986,7 +1001,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
     };
 
     const wrapped = wrapPlayerOneServedModel(
-      { provider: P1, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
+      { provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
       () => {
         void (async () => {
           // Attempt 1: caller cancels its stalled body branch (triggering that peek's bounded abort).
@@ -997,7 +1012,7 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
           await res2.text();
           resolve({
             role: "assistant",
-            provider: P1,
+            provider: TRIAL,
             model: PLAYER_ONE_AI_MODEL_ID,
             content: [],
           } as unknown as AssistantMessage);

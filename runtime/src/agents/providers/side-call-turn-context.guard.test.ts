@@ -344,7 +344,7 @@ const WIDENERS: Record<string, string> = {
   "src/gateway/protocol-proxy-openai.ts":
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/server-methods/voice-dictation.ts":
-    "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller)",
+    "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller); sessionTurnUseContext: an in-process call's calling session, named only by an owner connection",
   "src/agents/pi-embedded-runner/compact.ts":
     "runInTurnUseScope inside its lane task: the compaction's turn (its caller's, its held run's, else the caller's scope)",
   "src/gateway/server-methods/chat-compact.ts":

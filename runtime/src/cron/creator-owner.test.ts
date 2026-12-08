@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { installDiscordRegistryHooks } from "../auto-reply/test-helpers/command-auth-registry-fixture.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { isCronCreatorChannelOwner, scheduledRunOrigin } from "./creator-owner.js";
+import { effectiveCronJobOrigin, isCronCreatorChannelOwner, scheduledRunOrigin } from "./creator-owner.js";
 import { cronJobOrigin, cronJobsToStamp } from "./origin-migration.js";
+import { createCronServiceState } from "./service/state.js";
+import { executeJobCore } from "./service/timer.js";
 import type { CronJob } from "./types.js";
 
 // A job's channel creator is the owner exactly when a live message from them
@@ -95,5 +97,44 @@ describe("the origin an unstamped job's run acts as, and what a boot migration s
 
     expect(cronJobOrigin(fromMatrix, { sourceOrigin: () => "operator" })).toEqual({ decided: false });
     expect(cronJobsToStamp([fromMatrix], () => "operator")).toEqual([]);
+  });
+
+  it("resolves unstamped channel-created sessionInput timers at fire time via cfg in cron/service/timer.ts (B2/S3)", async () => {
+    const ownerTimer = {
+      ...channelJob({ sessionKey: `agent:main:discord:direct:${OWNER}`, senderId: OWNER }),
+      id: "timer-owner",
+      payload: { kind: "sessionInput" as const, systemMessage: "check", uiMessage: "check", maxRuns: 1 },
+    } as CronJob;
+    const contactTimer = {
+      ...channelJob({ sessionKey: "agent:main:discord:direct:123", senderId: "123" }),
+      id: "timer-contact",
+      payload: { kind: "sessionInput" as const, systemMessage: "check", uiMessage: "check", maxRuns: 1 },
+    } as CronJob;
+
+    expect(effectiveCronJobOrigin(ownerTimer, cfg)).toBe("operator");
+    expect(effectiveCronJobOrigin(contactTimer, cfg)).toBe("contact");
+
+    const deliveredOrigins: Array<{ idempotencyKey: string; origin?: string }> = [];
+    const state = createCronServiceState({
+      storePath: "/tmp/unused-cron-store.json",
+      cronEnabled: true,
+      log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      loadConfig: () => cfg,
+      enqueueSystemEvent: () => {},
+      requestSentryNow: () => {},
+      runIsolatedAgentJob: async () => ({ status: "ok" }),
+      deliverSessionInput: async (params) => {
+        deliveredOrigins.push({ idempotencyKey: params.idempotencyKey, origin: params.origin });
+        return "accepted";
+      },
+    });
+
+    await executeJobCore(state, ownerTimer);
+    await executeJobCore(state, contactTimer);
+
+    expect(deliveredOrigins).toEqual([
+      { idempotencyKey: "timer:timer-owner:1", origin: "operator" },
+      { idempotencyKey: "timer:timer-contact:1", origin: "contact" },
+    ]);
   });
 });

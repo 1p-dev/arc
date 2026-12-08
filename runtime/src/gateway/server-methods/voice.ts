@@ -86,7 +86,7 @@ import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
-import { resolveDictationTurnUseContext } from "./voice-dictation.js";
+import { resolveCallerTurnUseContext, resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 const logVoice = createSubsystemLogger("voice");
 
@@ -1040,7 +1040,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
     const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
     const config = getAgentVoiceConfig(agentId, stateDir) || {};
     // What this connection's turn may use (T-1207).
-    const pageTurn = resolveDictationTurnUseContext({ client, agentId });
+    // An in-process call (the `models` tool's `voice` read) names its calling session; only an owner connection may.
+    const pageTurn = resolveCallerTurnUseContext({ client, callerSessionKey: params?.callerSessionKey, agentId });
     // The Voice pages ask (`checkPlan`) whether the account's plan lets this
     // voice speak; nothing else pays for the two provider reads.
     const voicePlan = params?.checkPlan === true ? await readAgentVoicePlan(config, pageTurn) : undefined;

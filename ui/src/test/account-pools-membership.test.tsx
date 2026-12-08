@@ -1,0 +1,156 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
+import { orderAccountsForPool } from "@/lib/accountPoolDisplay";
+import { disconnectStopNote, disconnectThenApply, type RemoveResponse } from "@/lib/poolMembershipDisconnect";
+import { CUSTOM_CHOICE_ID, storedProviderOfChoice } from "@/components/add-account/catalogue";
+
+/** D-1207 (Frank, 7 Dec 2026): an account joins only the pools it's added to; Default is an ordinary pool. */
+
+afterEach(() => cleanup());
+
+const rows = [
+  { id: "anthropic:a", provider: "anthropic" },
+  { id: "anthropic:g1", provider: "anthropic" },
+  { id: "openai:b", provider: "openai" },
+];
+
+describe("Default shows only its own list", () => {
+  it("lists only Default's accounts, never an account that sits only in G1", () => {
+    const ordered = orderAccountsForPool(rows, { isDefault: true, accountOrder: ["openai:b", "anthropic:a"] });
+    expect(ordered.map((r) => r.id)).toEqual(["openai:b", "anthropic:a"]);
+  });
+
+  it("shows every account on a runtime without pools, its stand-in Default's list first", () => {
+    const ordered = orderAccountsForPool(rows, { isDefault: true, accountOrder: ["openai:b"] }, [], {}, { onlyListed: false });
+    expect(ordered.map((r) => r.id)).toEqual(["openai:b", "anthropic:a", "anthropic:g1"]);
+  });
+});
+
+function renderAsk(ask: PoolMembershipAsk) {
+  const handlers = { onRemove: vi.fn(), onDisconnect: vi.fn(), onMoveToDefault: vi.fn(), onOpenChange: vi.fn() };
+  render(<PoolMembershipDialog ask={ask} {...handlers} />);
+  return handlers;
+}
+
+const claude = { id: "anthropic:a", name: "Claude Work" };
+const g1 = { id: "g1", name: "G1" };
+const studio = { id: "studio", name: "Studio" };
+const defaultPool = { id: "default", name: "Default Pool" };
+
+describe("the Remove dialog", () => {
+  it("removes from this pool only, naming the other pools with 'also remove it from those'", () => {
+    const h = renderAsk({ kind: "remove", account: claude, pool: defaultPool, otherPools: [g1, studio] });
+    expect(screen.getByText("It stays in G1, Studio unless you remove it from those too.")).toBeTruthy();
+    expect(screen.getByText("Also remove it from those")).toBeTruthy();
+    expect(document.querySelector("[data-last-pool-warning]")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also remove it from G1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove from Default Pool" }));
+    expect(h.onRemove).toHaveBeenCalledWith(["g1"]);
+    expect(h.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it("says once that ticking every other pool disconnects it, in the same dialog", () => {
+    const h = renderAsk({ kind: "remove", account: claude, pool: defaultPool, otherPools: [g1] });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also remove it from G1" }));
+    // The body no longer says it stays in G1 once G1 is ticked too (review P3-10).
+    expect(screen.queryByText(/It stays in G1/)).toBeNull();
+    expect(screen.getByText("It's also in G1, and you've chosen to remove it from those too.")).toBeTruthy();
+    expect(document.querySelector("[data-last-pool-warning]")?.textContent).toContain(
+      "This is its last pool, so this disconnects the account.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(h.onDisconnect).toHaveBeenCalledWith(["g1"]);
+    expect(h.onRemove).not.toHaveBeenCalled();
+  });
+
+  it("warns at once when this is its only pool, and says a disconnect may ask its own questions", () => {
+    renderAsk({ kind: "remove", account: claude, pool: g1, otherPools: [] });
+    const warning = document.querySelector("[data-last-pool-warning]")?.textContent ?? "";
+    expect(warning).toContain("This is its last pool, so this disconnects the account.");
+    expect(warning).toContain("A disconnect may ask about chats that use the account, or about its plan.");
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+  });
+
+  it("sends a router copy in its last pool to the router, with nothing to press (Mai, 19:30)", () => {
+    renderAsk({
+      kind: "remove",
+      account: { id: "anthropic:via:cliproxy:a1", name: "D1", routerCopy: true, routerName: "CLIProxyAPI" },
+      pool: defaultPool,
+      otherPools: [],
+    });
+    expect(document.querySelector("[data-router-copy-blocked]")?.textContent).toBe("D1 lives in CLIProxyAPI: remove it there.");
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+  });
+});
+
+describe("a pool edit or delete that would leave accounts in no pool", () => {
+  it("edit: names them and says saving disconnects them, one confirm", () => {
+    const h = renderAsk({ kind: "edit", pool: g1, accounts: [claude] });
+    expect(screen.getByText("Claude Work is in no other pool.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect and save" }));
+    expect(h.onDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("delete: offers disconnecting them or moving them to Default instead", () => {
+    const h = renderAsk({ kind: "delete", pool: g1, accounts: [claude, { id: "openai:b", name: "OpenAI" }] });
+    expect(screen.getByText(/2 accounts are in no other pool and will be disconnected: Claude Work, OpenAI\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Move them to Default instead" }));
+    expect(h.onMoveToDefault).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect and delete" }));
+    expect(h.onDisconnect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("disconnecting in turn before a pool change", () => {
+  const nameOf = (id: string) => ({ "a:1": "First", "a:2": "Second", "a:3": "Third" })[id] ?? id;
+  const asksOwnQuestion = (res: RemoveResponse) => res.error?.code === "references_left";
+
+  it("3 accounts, the 2nd's own ask cancelled: the 3rd is untouched and nothing is saved", async () => {
+    const remove = vi.fn(async (id: string): Promise<RemoveResponse> =>
+      id === "a:2" ? { ok: false, error: { code: "references_left" } } : { ok: true },
+    );
+    const handOver = vi.fn();
+    const apply = vi.fn(async () => undefined);
+    const result = await disconnectThenApply({ ids: ["a:1", "a:2", "a:3"], nameOf, remove, asksOwnQuestion, handOver, apply });
+    expect(remove.mock.calls.map((c) => c[0])).toEqual(["a:1", "a:2"]);
+    expect(handOver).toHaveBeenCalledWith("a:2");
+    expect(apply).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ done: 1, total: 3, applied: false, stopped: { id: "a:2", asks: true } });
+    expect(disconnectStopNote(result, "G1")).toBe(
+      "1 of 3 disconnected; Second asks first, so G1 wasn't changed. Answer it, then try again.",
+    );
+  });
+
+  it("stops on a failure too, saying why, and saves nothing", async () => {
+    const remove = vi.fn(async (id: string): Promise<RemoveResponse> =>
+      id === "a:2" ? { ok: false, error: { code: "onboard_auth_remove_failed", message: "store unreadable" } } : { ok: true },
+    );
+    const apply = vi.fn(async () => undefined);
+    const result = await disconnectThenApply({ ids: ["a:1", "a:2", "a:3"], nameOf, remove, asksOwnQuestion, handOver: vi.fn(), apply });
+    expect(apply).not.toHaveBeenCalled();
+    expect(disconnectStopNote(result, "G1")).toBe(
+      "1 of 3 disconnected; Second couldn't be disconnected (store unreadable), so G1 wasn't changed.",
+    );
+  });
+
+  it("applies the change once every account is disconnected", async () => {
+    const remove = vi.fn(async (): Promise<RemoveResponse> => ({ ok: true }));
+    const apply = vi.fn(async () => undefined);
+    const result = await disconnectThenApply({ ids: ["a:1", "a:2", "a:3"], nameOf, remove, asksOwnQuestion, handOver: vi.fn(), apply });
+    expect(result).toEqual({ done: 3, total: 3, applied: true });
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the pool noted for a new account (review R2-1)", () => {
+  it("is scoped to the card's provider, and unscoped for a custom endpoint, whose provider the form names", () => {
+    expect(storedProviderOfChoice("anthropic")).toBe("anthropic");
+    expect(storedProviderOfChoice("google-antigravity")).toBe("google-antigravity");
+    // The custom endpoint is the Done Gate's test account: added with G1 open, it must land in G1.
+    expect(storedProviderOfChoice(CUSTOM_CHOICE_ID)).toBeUndefined();
+  });
+});

@@ -4,10 +4,12 @@
 import { describe, expect, it } from "vitest";
 import type { OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { accountKindOf, type BillingFacts } from "../../canon/account-kind.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { PLAYER_ONE_PROVIDER_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { withCatalogueAccounts } from "./onboard.js";
 
-const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
+// T-1207 two extensions: a trial plan account is Player One Trial's; the operator's own key stays Player One Provider's.
+const TRIAL = PLAYER_ONE_TRIAL_PROVIDER_ID;
+const P1 = PLAYER_ONE_PROVIDER_ID;
 
 /** The UI's rule over one row (`rowBillingFacts`, `rowCredentialFacts`), here through the canon it is pinned to. */
 function kindOf(row: Record<string, unknown>) {
@@ -23,10 +25,10 @@ describe("onboard.status rows of Player One Provider", () => {
   it("say Included for a plan account and API for the operator's own key", () => {
     const rows = withCatalogueAccounts({
       providers: [
-        { id: `${P1}:plan-trial`, provider: P1, source: "profile", type: "api_key", providerSwitchedOff: false },
+        { id: `${TRIAL}:plan-trial`, provider: TRIAL, source: "profile", type: "api_key", providerSwitchedOff: false },
         { id: `${P1}:default`, provider: P1, source: "profile", type: "api_key", providerSwitchedOff: false },
         {
-          id: `${P1}:plan-other`,
+          id: `${TRIAL}:plan-other`,
           provider: "cliproxy",
           source: "profile",
           type: "api_key",
@@ -35,9 +37,9 @@ describe("onboard.status rows of Player One Provider", () => {
       ],
     } as unknown as OnboardStatus).providers as unknown as Array<Record<string, unknown>>;
     expect(rows.map((row) => [row.id, kindOf(row)])).toEqual([
-      [`${P1}:plan-trial`, "included"],
+      [`${TRIAL}:plan-trial`, "included"],
       [`${P1}:default`, "api"],
-      [`${P1}:plan-other`, "api"],
+      [`${TRIAL}:plan-other`, "api"],
     ]);
   });
 });

@@ -1179,6 +1179,25 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       },
     },
   },
+  // Player One Trial: the hidden "Player One AI" a free-trial plan gives (D-1207 two extensions), on the same fixed
+  // providers.1p.dev origin and wires as Player One Provider. No card: nothing adds or reconnects it by hand, since its
+  // accounts come only from the plan check (its manifest's `providerAccounts.managed`). curated:true, as its one row
+  // is the plan's (`agents/providers/player-one-plan-models.ts`), never a discovered list.
+  "player-one-trial": {
+    id: "player-one-trial",
+    displayName: "Player One AI",
+    type: "player-one-trial",
+    api: "openai-completions",
+    baseUrl: "https://providers.1p.dev",
+    baseUrlByApi: {
+      "anthropic-messages": "https://providers.1p.dev",
+      "openai-responses": "https://providers.1p.dev/v1",
+      "openai-completions": "https://providers.1p.dev/v1",
+      "google-generative-ai": "https://providers.1p.dev/v1beta",
+    },
+    curated: true,
+    fixedOrigin: true,
+  },
 };
 
 /**

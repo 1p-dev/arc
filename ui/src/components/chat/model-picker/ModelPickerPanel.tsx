@@ -75,9 +75,9 @@ import {
 
 const ACCOUNT_SHORT: Record<AccountKind, string> = { api: "API", subscription: "Sub", included: "Included" };
 
-/** A provider in the stacked layout's strip (mock under 700px): a 34px pill
+/** A provider in the stacked layout's strip (mock under 700px): a 34px+ pill
  *  with the row's 9px corners, as wide as its name. */
-const PILL = "relative h-[34px] w-auto shrink-0";
+const PILL = "relative min-h-[34px] w-auto shrink-0";
 
 /** The pill's touch reach: into the strip's 4px padding above and below and
  *  half of the 4px gap either side, about 42px tall in all. */
@@ -197,6 +197,10 @@ export function ModelPickerPanel({
     () => (provider: string) => harnessKind ?? accountKindFor(providerRow(providerRows, provider)),
     [harnessKind, providerRows],
   );
+  const routerLabelOf = useMemo(
+    () => (provider: string) => providerRow(providerRows, provider)?.customName,
+    [providerRows],
+  );
   const families = useMemo(
     () =>
       buildPickerFamilies({
@@ -204,10 +208,11 @@ export function ModelPickerPanel({
         providerOrder,
         isSubscriptionProvider: (provider) => isSubscriptionServed(providerRow(providerRows, provider)),
         accountKindOf,
+        routerLabelOf,
         everyModel: harness !== undefined,
         routers: connected.routers,
       }),
-    [accountKindOf, connected.routers, harness, models, providerOrder, providerRows],
+    [accountKindOf, connected.routers, harness, models, providerOrder, providerRows, routerLabelOf],
   );
 
   const [query, setQuery] = useState("");
@@ -598,6 +603,7 @@ export function ModelPickerPanel({
       <>
         <div className={GROUP_LABEL}>
           {shownFamily.label}
+          {shownFamily.via ? ` · via ${shownFamily.via}` : ""}
           {kind ? ` · ${ACCOUNT_KIND_LABELS[kind]}` : ""}
         </div>
         {live.length === 0 && switchedOff.length > 0 && (

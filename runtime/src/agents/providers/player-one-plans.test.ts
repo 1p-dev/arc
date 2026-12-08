@@ -5,9 +5,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
   PLAYER_ONE_PLAN_PROFILE_MARKER,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_SOURCE_TYPE,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
 } from "../../canon/player-one-plans.js";
 import type { PlayerOnePlan, PlayerOnePlanCheck, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
@@ -107,6 +108,7 @@ describe("Player One AI plan check", () => {
       now: () => 1_765_000_000_000,
       timeoutMs: 200,
       switchedOffProviders: () => new Set(),
+      moveLegacyTrialAccounts: async () => undefined,
     };
   });
 
@@ -119,7 +121,7 @@ describe("Player One AI plan check", () => {
     (await service.listItems(operator)).filter(
       (item) => item.metadata.provenance?.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE,
     );
-  const marker = () => readPlayerOnePlanMarker(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID));
+  const marker = () => readPlayerOnePlanMarker(rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
 
   it("with no plan source (self-hosted) asks nothing, writes nothing and creates no row", async () => {
     source = undefined;
@@ -142,21 +144,24 @@ describe("Player One AI plan check", () => {
     expect(items[0]?.accessMode).toBe("operator-managed");
     expect(isPlatformManagedVaultItem(items[0].metadata)).toBe(true);
     const grants = await service.listItemGrants(operator, items[0].id);
+    // T-1207 two extensions: a plan with no tier is the trial's, so its key is granted to Player One Trial only.
     expect(grants.map((g) => [g.principalType, g.principalId, g.actions])).toEqual([
-      ["integration", `provider:${PLAYER_ONE_PLAN_PROVIDER_ID}`, ["use"]],
+      ["integration", `provider:${PLAYER_ONE_TRIAL_PROVIDER_ID}`, ["use"]],
     ]);
 
-    const credential = authStore.profiles["player-one-provider:plan-trial"]; // secret-scan-ok: a Vault reference
+    const credential = authStore.profiles["player-one-trial:plan-trial"]; // secret-scan-ok: a Vault reference
     expect(credential).toMatchObject({
       type: "api_key",
-      provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+      provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
       keyRef: { source: "vault", provider: "player-one", id: items[0].id },
       metadata: { vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER, displayName: "Player One · Free trial" },
     });
     expect(JSON.stringify(authStore)).not.toContain(TRIAL_KEY);
 
-    const row = rows.get(PLAYER_ONE_PLAN_PROVIDER_ID);
-    expect(row).toMatchObject({ id: PLAYER_ONE_PLAN_PROVIDER_ID, enabled: true, discovery: false });
+    // The marker stays on Player One Provider's row; the trial's account needs Player One Trial's row (T-1207).
+    const row = rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
+    expect(row).toMatchObject({ id: PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, enabled: true, discovery: false });
+    expect(rows.get(PLAYER_ONE_TRIAL_PROVIDER_ID)).toMatchObject({ id: PLAYER_ONE_TRIAL_PROVIDER_ID, enabled: true });
     expect(marker()).toMatchObject({ outcome: "ok", trigger: "claim", plans: [{ id: "trial", name: "Free trial" }] });
     expect(JSON.stringify(row)).not.toContain(TRIAL_KEY);
     expect(deps.emitCatalogChanged).toHaveBeenCalledWith("player-one-plans");
@@ -179,7 +184,7 @@ describe("Player One AI plan check", () => {
     const custom = stored.find((p) => p.id === "custom");
     expect(custom).toBeDefined();
     expect("tier" in (custom ?? {})).toBe(false);
-    expect(JSON.stringify(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID))).not.toContain("enterprise");
+    expect(JSON.stringify(rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))).not.toContain("enterprise");
   });
 
   it("never checks again on a later sign-in, whatever the first outcome was", async () => {
@@ -206,7 +211,7 @@ describe("Player One AI plan check", () => {
       answer = failing;
       const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
       expect(result).toMatchObject({ status: "unreachable", plans: [{ id: "trial", account: "connected" }] });
-      expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
+      expect(authStore.profiles["player-one-trial:plan-trial"]).toBeDefined();
       expect(await planItems()).toHaveLength(1);
       expect(marker()).toMatchObject({ outcome: "unreachable", plans: [{ id: "trial" }] });
     }
@@ -239,14 +244,14 @@ describe("Player One AI plan check", () => {
     answer = async () => ({ status: "ok", plans: [{ id: "pro", name: "Pro", key: PRO_KEY }] });
     const dropped = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     expect(dropped).toMatchObject({ removed: ["trial"] });
-    expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-pro"]);
+    expect(Object.keys(authStore.profiles)).toEqual(["player-one-trial:plan-pro"]);
     expect((await planItems()).map((item) => item.metadata.provenance?.sourceId)).toEqual(["player-one-plan:pro"]);
   });
 
   it("does not add back a plan the operator removed while it is listed, and forgets the removal once it is not", async () => {
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    delete authStore.profiles["player-one-provider:plan-trial"];
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    delete authStore.profiles["player-one-trial:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
     expect(marker()?.removedPlanIds).toEqual(["trial"]);
 
     const again = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
@@ -263,10 +268,10 @@ describe("Player One AI plan check", () => {
   it("Use this plan brings back a plan the operator removed: one check writes its account and key again", async () => {
     answer = async () => ({ status: "ok", plans: [trial(), { id: "pro", name: "Pro", key: PRO_KEY }] });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    delete authStore.profiles["player-one-provider:plan-trial"];
-    delete authStore.profiles["player-one-provider:plan-pro"];
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
-    recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
+    delete authStore.profiles["player-one-trial:plan-trial"];
+    delete authStore.profiles["player-one-trial:plan-pro"];
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
+    recordRemovedPlayerOnePlan("player-one-trial:plan-pro", deps);
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     expect(await planItems()).toHaveLength(0);
     const checks = vi.mocked(source!.check).mock.calls.length;
@@ -281,16 +286,16 @@ describe("Player One AI plan check", () => {
         { id: "pro", account: "removed" },
       ],
     });
-    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
-    expect(authStore.profiles["player-one-provider:plan-pro"]).toBeUndefined();
+    expect(authStore.profiles["player-one-trial:plan-trial"]).toBeDefined();
+    expect(authStore.profiles["player-one-trial:plan-pro"]).toBeUndefined();
     expect(await planItems()).toHaveLength(1);
     expect(marker()).toMatchObject({ trigger: "request", removedPlanIds: ["pro"] });
   });
 
   it("Use this plan waits for a check already running, so that check cannot write the removal back", async () => {
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    delete authStore.profiles["player-one-provider:plan-trial"];
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    delete authStore.profiles["player-one-trial:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
     let release: () => void = () => {};
     answer = () =>
       new Promise<PlayerOnePlanCheck>((resolve) => {
@@ -310,13 +315,13 @@ describe("Player One AI plan check", () => {
     });
     expect(source!.check).toHaveBeenCalledTimes(3);
     expect(marker()?.removedPlanIds).toBeUndefined();
-    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
+    expect(authStore.profiles["player-one-trial:plan-trial"]).toBeDefined();
   });
 
   it("clearing a removal that was never made writes nothing", () => {
-    rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
-      id: PLAYER_ONE_PLAN_PROVIDER_ID,
-      type: PLAYER_ONE_PLAN_PROVIDER_ID,
+    rows.set(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, {
+      id: PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+      type: PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
       enabled: true,
       discovery: false,
       position: 0,
@@ -334,8 +339,8 @@ describe("Player One AI plan check", () => {
 
   it("Use this plan runs ahead of queued nudges on the single lane and keeps removedPlanIds if unreachable", async () => {
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    delete authStore.profiles["player-one-provider:plan-trial"];
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    delete authStore.profiles["player-one-trial:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
 
     const calls: string[] = [];
     let releaseFirst: () => void = () => {};
@@ -413,10 +418,10 @@ describe("Player One AI plan check", () => {
         { id: "trial", account: "connected" },
       ],
     });
-    expect(authStore.profiles["player-one-provider:plan-trial"]?.metadata?.displayName).toBe(
+    expect(authStore.profiles["player-one-trial:plan-trial"]?.metadata?.displayName).toBe(
       `Player One · ${"T".repeat(80)}`,
     );
-    expect(authStore.profiles["player-one-provider:plan-big"]).toBeUndefined();
+    expect(authStore.profiles["player-one-trial:plan-big"]).toBeUndefined();
   });
 
   it("answers a platform nudge with one check, and a revision at or below the last ok one as a duplicate", async () => {
@@ -496,7 +501,7 @@ describe("Player One AI plan check", () => {
         { id: "pro", account: "no-key" },
       ],
     });
-    expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
+    expect(Object.keys(authStore.profiles)).toEqual(["player-one-trial:plan-trial"]);
     expect(marker()).toMatchObject({ outcome: "ok" });
   });
 
@@ -532,8 +537,8 @@ describe("Player One AI plan check", () => {
   });
 
   it("keeps the row's other meta when it writes the marker", async () => {
-    rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
-      id: PLAYER_ONE_PLAN_PROVIDER_ID,
+    rows.set(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, {
+      id: PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
       type: "player-one-provider",
       baseUrl: "https://providers.1p.dev",
       enabled: false,
@@ -542,7 +547,7 @@ describe("Player One AI plan check", () => {
       position: 3,
     });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)).toMatchObject({
+    expect(rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)).toMatchObject({
       enabled: false,
       meta: { label: "kept", planCheck: { outcome: "ok" } },
     });
@@ -568,7 +573,7 @@ describe("Player One AI plan check", () => {
     it("refuses a malformed model and keeps the plan's account", async () => {
       answer = async () => ({ status: "ok", plans: [trial({ model: { ref: "not a ref" } })] });
       await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-      expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
+      expect(Object.keys(authStore.profiles)).toEqual(["player-one-trial:plan-trial"]);
       expect(marker()?.models).toBeUndefined();
       expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
     });
@@ -606,7 +611,7 @@ describe("Player One AI plan check", () => {
 
     it("drops a removed plan's model, so its row goes with its account", async () => {
       await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-      recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+      recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
       expect(marker()?.models).toBeUndefined();
       expect(marker()?.removedPlanIds).toEqual(["trial"]);
       expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
@@ -644,7 +649,7 @@ describe("Player One AI plan check", () => {
     // Trust review of #782, P2-3: the stored marker, the held accounts and the offered model drift apart.
     it("at gateway start offers no model when the marker's plan holds no account", async () => {
       await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-      delete authStore.profiles["player-one-provider:plan-trial"];
+      delete authStore.profiles["player-one-trial:plan-trial"];
       const apply = vi.fn(() => true);
       installPlayerOnePlanModels(vi.fn(), { ...deps, applyPlanModel: apply });
       expect(apply).toHaveBeenCalledWith(undefined);
@@ -682,16 +687,17 @@ describe("Player One AI plan check", () => {
       let proRemoved = false;
       deps.removeAuthProfilesWithLock = vi.fn(async (profileIds: readonly string[]) => {
         const done = await removeProfiles(profileIds);
-        if (!proRemoved) {
+        // Each sync also clears the plan's other-tier id (T-1207): only the check's removal of the trial account counts.
+        if (!proRemoved && profileIds.includes("player-one-trial:plan-trial")) {
           proRemoved = true;
-          recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
+          recordRemovedPlayerOnePlan("player-one-trial:plan-pro", deps);
         }
         return done;
       });
       const check = runPlayerOnePlanCheck({ trigger: "request" }, deps);
       await upsertEntered;
-      delete authStore.profiles["player-one-provider:plan-trial"];
-      recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+      delete authStore.profiles["player-one-trial:plan-trial"];
+      recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
       proceed();
       await check;
       expect(proRemoved).toBe(true);
@@ -699,7 +705,7 @@ describe("Player One AI plan check", () => {
       expect(marker()?.models).toBeUndefined();
       expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
       // The removal's own clean-up runs on the plan lane after the check: let it finish before the Vault closes.
-      await vi.waitFor(() => expect(authStore.profiles["player-one-provider:plan-pro"]).toBeUndefined());
+      await vi.waitFor(() => expect(authStore.profiles["player-one-trial:plan-pro"]).toBeUndefined());
       await vi.waitFor(async () => expect(await planItems()).toHaveLength(0));
     });
 
@@ -728,7 +734,10 @@ describe("Player One AI plan check", () => {
     };
     const writeRow = deps.upsertProvider!;
     deps.upsertProvider = vi.fn((record, updatedBy) => {
-      active -= 1;
+      // One marker write ends each check; the first also writes Player One Trial's row (T-1207), not counted.
+      if (record.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID) {
+        active -= 1;
+      }
       writeRow(record, updatedBy);
     });
     const first = runPlayerOnePlanCheck({ trigger: "claim" }, deps);
@@ -778,12 +787,12 @@ describe("Player One AI plan check", () => {
     const check = runPlayerOnePlanCheck({ trigger: "request" }, deps);
     await upsertEntered;
     // The operator's removal: the account goes (there is none yet), then the removal is recorded.
-    delete authStore.profiles["player-one-provider:plan-trial"];
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    delete authStore.profiles["player-one-trial:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
     proceed();
     const result = await check;
     expect(marker()?.removedPlanIds).toEqual(["trial"]);
-    await vi.waitFor(() => expect(authStore.profiles["player-one-provider:plan-trial"]).toBeUndefined());
+    await vi.waitFor(() => expect(authStore.profiles["player-one-trial:plan-trial"]).toBeUndefined());
     await vi.waitFor(async () => expect(await planItems()).toHaveLength(0));
     expect(result).toMatchObject({ added: [], plans: [{ id: "trial", account: "removed" }] });
   });
@@ -791,9 +800,9 @@ describe("Player One AI plan check", () => {
   it("removes a plan account a check wrote back just before the operator's removal was recorded", async () => {
     // The check wrote the account after the operator's removal took it, and ended before the removal was recorded.
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
-    await vi.waitFor(() => expect(authStore.profiles["player-one-provider:plan-trial"]).toBeUndefined());
+    expect(authStore.profiles["player-one-trial:plan-trial"]).toBeDefined();
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
+    await vi.waitFor(() => expect(authStore.profiles["player-one-trial:plan-trial"]).toBeUndefined());
     await vi.waitFor(async () => expect(await planItems()).toHaveLength(0));
     expect(marker()?.removedPlanIds).toEqual(["trial"]);
   });
@@ -802,13 +811,13 @@ describe("Player One AI plan check", () => {
   // revision was counted as handled, so the platform's retry was a duplicate.
   it("keeps the live account of a plan that cannot be written, and leaves the nudge's revision open", async () => {
     expect(await runNudgedPlayerOnePlanCheck({ id: "n-1", revision: 1 }, deps)).toMatchObject({ outcome: "ok" });
-    const before = authStore.profiles["player-one-provider:plan-trial"];
+    const before = authStore.profiles["player-one-trial:plan-trial"];
     expect(before).toBeDefined();
     answer = async () => ({ status: "ok", plans: [trial({ key: ROTATED_KEY })] });
     deps.upsertAuthProfileWithLock = vi.fn(async () => null);
     const second = await runNudgedPlayerOnePlanCheck({ id: "n-2", revision: 2 }, deps);
     expect(second).toMatchObject({ status: "checked", outcome: "ok" });
-    expect(authStore.profiles["player-one-provider:plan-trial"]).toEqual(before);
+    expect(authStore.profiles["player-one-trial:plan-trial"]).toEqual(before);
     expect(await planItems()).toHaveLength(1);
     expect(marker()?.okRevision).toBe(1);
     expect(await runNudgedPlayerOnePlanCheck({ id: "n-2b", revision: 2 }, deps)).toMatchObject({
@@ -819,8 +828,8 @@ describe("Player One AI plan check", () => {
   // Trust review of #774, P1-1: the key of a plan the operator removed stayed in the Vault after a "none".
   it("on none also deletes the Vault items of plans the operator removed", async () => {
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    delete authStore.profiles["player-one-provider:plan-trial"];
-    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    delete authStore.profiles["player-one-trial:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-trial:plan-trial", deps);
     expect(await planItems()).toHaveLength(1);
     answer = async () => ({ status: "none" });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
@@ -843,7 +852,7 @@ describe("Player One AI plan check", () => {
   // Trust review of #774, P2-2: the marker row was written as an operator connection, which broke the fresh check.
   it("writes the marker row as the plan check's own, and keeps an operator's connection theirs", async () => {
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)?.updatedBy).toBe("plan-check");
+    expect(rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)?.updatedBy).toBe("plan-check");
     for (const [before, after] of [
       ["seed", "plan-check"],
       ["migration", "plan-check"],
@@ -851,8 +860,8 @@ describe("Player One AI plan check", () => {
       ["connect", "connect"],
       ["operator", "operator"],
     ] as const) {
-      rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
-        id: PLAYER_ONE_PLAN_PROVIDER_ID,
+      rows.set(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, {
+        id: PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
         type: "player-one-provider",
         enabled: true,
         discovery: false,
@@ -860,7 +869,7 @@ describe("Player One AI plan check", () => {
         ...(before ? { updatedBy: before } : {}),
       });
       await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-      expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)?.updatedBy, String(before)).toBe(after);
+      expect(rows.get(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)?.updatedBy, String(before)).toBe(after);
     }
   });
 

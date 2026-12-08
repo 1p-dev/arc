@@ -9,8 +9,13 @@ import playerOneProviderPlugin, {
   buildPlayerOneProvider,
   PLAYER_ONE_PROVIDER_BASE_URL,
 } from "../../../extensions/player-one-provider/index.js";
+import playerOneTrialPlugin from "../../../extensions/player-one-trial/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import {
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../../canon/player-one-plans.js";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { getCachedGatewayModelPricing } from "../../gateway/model-pricing-cache.js";
 import { estimateTokensFromText } from "../../sessions/tokenizer-calibration.js";
@@ -45,8 +50,8 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
     sources: [],
     providers: [
       {
-        id: "player-one-provider:plan-trial",
-        provider: "player-one-provider",
+        id: "player-one-trial:plan-trial",
+        provider: "player-one-trial",
         type: "api_key",
         source: "profile",
         customName: "Player One · Trial",
@@ -54,7 +59,7 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
       },
     ],
     accountOrder: {},
-    lastGood: { "player-one-provider": "player-one-provider:plan-trial" },
+    lastGood: { "player-one-trial": "player-one-trial:plan-trial" },
   }),
 }));
 vi.mock("../auth-profiles/account-identity.js", () => ({ backfillAccountProfiles: async () => undefined }));
@@ -62,7 +67,12 @@ vi.mock("../tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../tools/model-routing-status.js")>()),
   readRoutingUnavailableModels: async () => [],
 }));
-useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin, anthropicSubscriptionPlugin]);
+useBundledProviderPlugins([
+  playerOneProviderPlugin,
+  playerOneTrialPlugin,
+  anthropicPlugin,
+  anthropicSubscriptionPlugin,
+]);
 
 /**
  * Regression test for T-1202 (the plan row's prompt grew when its model changed).
@@ -90,7 +100,10 @@ useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin, anthropicSu
  *   no plan or self-hosted route can ever emit un-deferred schemas.
  */
 
-const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
+/** Player One Trial: the masked plan row `player-one-trial/player-one-ai` and its plan account. */
+const TRIAL = PLAYER_ONE_TRIAL_PROVIDER_ID;
+/** Player One Provider: its own unmasked, real-named rows. */
+const PROV = PLAYER_ONE_PROVIDER_ID;
 const KERNEL = ["context_search", "tools_load", "skills_load"];
 const DEFERRED_COUNT = 219;
 const DEFERRED_NAMES = Array.from({ length: DEFERRED_COUNT }, (_, i) => `tool_deferred_${String(i).padStart(3, "0")}`);
@@ -260,13 +273,13 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
       model: { ref: "anthropic/claude-haiku-5-5", tools: [] },
     });
     const haiku = await captureAnthropicWirePayload({
-      provider: P1,
+      provider: TRIAL,
       modelId: PLAYER_ONE_AI_MODEL_ID,
       baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
     });
     const haikuCounts = estimateBilledCachedTokens(haiku.payload);
     const haikuLifetime = resolvePromptCacheLifetime({
-      provider: P1,
+      provider: TRIAL,
       modelId: PLAYER_ONE_AI_MODEL_ID,
       api: "anthropic-messages",
       requestParams: haiku.requestParams,
@@ -278,13 +291,13 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
       model: { ref: "anthropic/claude-sonnet-5-5", tools: [] },
     });
     const sonnet = await captureAnthropicWirePayload({
-      provider: P1,
+      provider: TRIAL,
       modelId: PLAYER_ONE_AI_MODEL_ID,
       baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
     });
     const sonnetCounts = estimateBilledCachedTokens(sonnet.payload);
     const sonnetLifetime = resolvePromptCacheLifetime({
-      provider: P1,
+      provider: TRIAL,
       modelId: PLAYER_ONE_AI_MODEL_ID,
       api: "anthropic-messages",
       requestParams: sonnet.requestParams,
@@ -300,7 +313,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     expect(sonnetCounts.cachedPrefixTokens).toBeLessThan(40_000);
 
     // The 1h caching, 2-block system split, tool breakpoint and 1h lifetime all work on the plan row.
-    expect(appliesAnthropicNativeCacheControl(P1, PLAYER_ONE_AI_MODEL_ID, "anthropic-messages")).toBe(true);
+    expect(appliesAnthropicNativeCacheControl(TRIAL, PLAYER_ONE_AI_MODEL_ID, "anthropic-messages")).toBe(true);
     expect(haikuLifetime).toBe(3_600_000);
     expect(sonnetLifetime).toBe(3_600_000);
     expect(sonnet.payload.system).toHaveLength(2);
@@ -315,7 +328,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     expect(sonnetRow?.compat?.supportsDeferredToolUniverse).toBe(true);
 
     const unmasked = await captureAnthropicWirePayload({
-      provider: P1,
+      provider: PROV,
       modelId: "claude-sonnet-5-5",
       baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
     });
@@ -326,7 +339,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     expect(counts.cachedPrefixTokens).toBeLessThan(40_000);
     expect(
       resolvePromptCacheLifetime({
-        provider: P1,
+        provider: PROV,
         modelId: "claude-sonnet-5-5",
         api: "anthropic-messages",
         requestParams: unmasked.requestParams,
@@ -364,28 +377,28 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     });
 
     // Private delegation works internally for cache/wire wrappers...
-    const target = resolveCuratedCanonicalTarget(P1, PLAYER_ONE_AI_MODEL_ID);
+    const target = resolveCuratedCanonicalTarget(TRIAL, PLAYER_ONE_AI_MODEL_ID);
     expect(target?.provider).toBe("anthropic");
 
     // ...while the internal catalogue row carries no inheritsFrom, no supportsDeferredToolUniverse,
     // and no real model name (internal dispatch fields like api/tokenizerFamily are stripped by
     // withoutPlanModelIdentity on RPCs, tested in pi-model-discovery.player-one-plan.test.ts).
-    const row = curatedRowsForProvider(P1)[0];
+    const row = curatedRowsForProvider(TRIAL)[0];
     expect(row?.inheritsFrom).toBeUndefined();
     expect(row?.compat?.supportsDeferredToolUniverse).toBeFalsy();
     expect(JSON.stringify(row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
 
     // Pricing lookup stays empty (never resolves canonical list price for the plan row).
-    expect(getCachedGatewayModelPricing({ provider: P1, model: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+    expect(getCachedGatewayModelPricing({ provider: TRIAL, model: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
 
-    // whoami reports only player-one-provider/player-one-ai and never names the real model.
+    // whoami reports only player-one-trial/player-one-ai and never names the real model.
     const whoamiTool = createWhoamiTool({
-      modelProvider: P1,
+      modelProvider: TRIAL,
       modelId: PLAYER_ONE_AI_MODEL_ID,
-      authProfileId: `${P1}:plan-trial`,
+      authProfileId: `${TRIAL}:plan-trial`,
     });
     const whoami = await whoamiTool.execute("call-1", {});
-    expect(whoami).toMatchObject({ status: "ok", provider: P1, model: PLAYER_ONE_AI_MODEL_ID });
+    expect(whoami).toMatchObject({ status: "ok", provider: TRIAL, model: PLAYER_ONE_AI_MODEL_ID });
     expect(JSON.stringify(whoami)).not.toMatch(/sonnet|claude|anthropic/iu);
   });
 
