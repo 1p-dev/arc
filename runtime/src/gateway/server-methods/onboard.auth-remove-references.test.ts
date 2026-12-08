@@ -299,8 +299,17 @@ describe("onboard.auth.remove and the disconnect check", () => {
           type: "api_key",
           provider: "anthropic",
           key: "k",
-          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a1", ref: "ref-1" },
-        } as never,
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-4-6"],
+          servedKinds: ["text"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "ref-1",
+            label: "CLIProxy",
+          },
+        },
       },
     };
     writeAccountPool({
