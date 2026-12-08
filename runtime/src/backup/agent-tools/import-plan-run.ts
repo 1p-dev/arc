@@ -795,7 +795,8 @@ const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "works
 
 /** Where the plan puts things and what it does on a clash, read from the plan itself. */
 export function organisationOf(params: {
-  planned: Pick<ReturnType<typeof planImportV7WithOperations>, "response" | "operations" | "projects">;
+  planned: Omit<ReturnType<typeof planImportV7WithOperations>, "excludedDependencyConflicts"> &
+    Partial<Pick<ReturnType<typeof planImportV7WithOperations>, "excludedDependencyConflicts">>;
   resolution: ImportResolutionV7;
   diff: readonly EntityDiff[];
   projects: ReadonlyMap<string, string>;
