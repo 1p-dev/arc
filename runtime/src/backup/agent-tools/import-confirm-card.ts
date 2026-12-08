@@ -16,8 +16,8 @@
 // them could put "Allow notifications?" on a card that restores agents and
 // skills, and the operator's press would mean nothing. Pure.
 
-import type { CardRecord } from "../../ui-cards/types.js";
 import { chatKindOf } from "../../sessions/session-key-utils.js";
+import type { CardRecord } from "../../ui-cards/types.js";
 import type { ImportChatKind } from "../full-contracts.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";

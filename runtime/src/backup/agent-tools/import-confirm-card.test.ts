@@ -150,7 +150,7 @@ describe("countsByKind for cron-run chats", () => {
 
   it("splits them out on the card, and leaves a plan without any unchanged", () => {
     const card = (kinds: Parameters<typeof importConfirmCard>[0]["kinds"]) =>
-      importConfirmCard({ importId: "imp-1", planDigest: "d", kinds, untouched: 0 }).summary;
+      importConfirmCard({ importId: "imp-1", planDigest: "d", kinds, untouched: 0, includesSecrets: false }).summary;
     expect(card({ chat: { create: 202, overwrite: 0, cron: { create: 81, overwrite: 0 } } })).toBe(
       "Adds **202 chats, of which 81 scheduled runs**.",
     );
