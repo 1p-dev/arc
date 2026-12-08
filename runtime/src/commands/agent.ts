@@ -1960,6 +1960,10 @@ async function agentCommandInternalAdmitted(
       flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
       scope: runContext.routing?.scope ?? derivedRouting.scope,
       ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
+      // The same source the chat preview reports (`chatRoutingContext`): it names the tier, it never moves the pool.
+      ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
+        ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
+        : {}),
       ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
       ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
     };
