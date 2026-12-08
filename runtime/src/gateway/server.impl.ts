@@ -2989,6 +2989,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } finally {
       acpBackendsStarted?.();
     }
+    // After sidecars are up, release any cleanly restored agent full-restore
+    // hold through the same `goLive` + `startChannels` path the Backups page uses.
+    bootJobs.start("backup:auto-golive", async () => {
+      try {
+        const { runBootAutoGoLive } = await import("../backup/restore-reconcile.js");
+        await runBootAutoGoLive({ startChannels });
+      } catch (err) {
+        log.warn(`[backup] auto go-live failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
   }
 
   if (!minimalTestGateway) {

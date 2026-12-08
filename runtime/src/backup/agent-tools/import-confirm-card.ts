@@ -21,6 +21,7 @@ import type { ImportChatKind } from "../full-contracts.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";
 const IMPORT_CONFIRM_LABEL = "Import";
+const FULL_RESTORE_CONFIRM_LABEL = "Restore";
 
 /** Per kind of item (`chat`, `agent`, `skill`, ...): how many the plan adds and replaces. */
 export type KindCounts = Record<string, { create: number; overwrite: number }>;
@@ -47,6 +48,16 @@ export type ImportConfirmFacts = {
   leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
   /** True when the plan applies the `instance` part (a full restore, not a merge). */
   fullRestore?: boolean;
+  /** Where the backup comes from: proven host for a pull, or archive's own label for uploaded parts. */
+  source?: string | null;
+  /** How the backup arrived, so the card distinguishes a proven pull host from the archive's self-reported label. */
+  sourceKind?: "pull" | "archive";
+  /** True when a full restore overwrites built-in agents, spaces or projects on this Arc. */
+  replacesBuiltIns?: boolean;
+  /** True when this import was unlocked using a Vault item on this Arc (which stays). */
+  hasUnlockVaultItem?: boolean;
+  /** Colliding backup chats kept (not restored) during a full restore because the asking chat stays. */
+  skippedCollidingChats?: ReadonlyArray<{ sessionKey: string; name: string }>;
   /** Additional automations switched off on a merge (flow schedules and active jobs). */
   switchedOff?: { flowSchedules?: number; activeJobs?: number };
   includesSecrets: boolean;
@@ -158,7 +169,7 @@ export type ImportConfirmCard = {
   title: string;
   summary: string;
   components: Array<Record<string, unknown>>;
-  data: { importId: string; planDigest: string };
+  data: { importId: string; planDigest: string; fullRestore?: boolean };
   finalActions: string[];
 };
 
@@ -282,17 +293,68 @@ function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
   return `${joinAnd(parts)} ${verb} in switched off; turn on the ones you want.`;
 }
 
+/**
+ * A proven pull host (`new URL(origin).host`, e.g. `www.example.com:8443`),
+ * safe for card markdown without stripping a `www.` hostname prefix.
+ */
+function quotedPullHost(host: string): string {
+  const plain = host
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
+    .replace(/[^A-Za-z0-9._:-]/gu, "")
+    .trim();
+  const points = codePointsOf(plain);
+  return points.length > CARD_NAME_LIMIT ? `${points.slice(0, CARD_NAME_LIMIT - 1).join("")}…` : plain;
+}
+
+function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
+  const cleanSource = facts.source
+    ? facts.sourceKind === "pull"
+      ? quotedPullHost(facts.source)
+      : quoted(facts.source)
+    : "";
+  const copyOf = !cleanSource
+    ? "this backup"
+    : facts.sourceKind === "pull"
+      ? `\u201C${cleanSource}\u201D`
+      : `the backup from \u201C${cleanSource}\u201D`;
+  const replacedScope = facts.replacesBuiltIns
+    ? "Its settings and built-in agents, spaces and projects are replaced"
+    : "Its settings are replaced";
+  const stays = facts.hasUnlockVaultItem ? "this chat and the unlock Vault item stay" : "this chat stays";
+  const lines = [
+    `Full restore: this Arc becomes a copy of ${copyOf}.`,
+    `${replacedScope}; ${stays}.`,
+    "The Arc restarts and goes live on its own, and I'll report here when it's back.",
+  ];
+  const skipped = facts.skippedCollidingChats ?? [];
+  if (skipped.length > 0) {
+    const names = capped(skipped.map((chat) => q(chat.name)));
+    lines.push(
+      skipped.length === 1
+        ? `1 chat from the backup (${names}) is not restored because this chat stays.`
+        : `${skipped.length} chats from the backup (${names}) are not restored because this chat stays.`,
+    );
+  }
+  return lines;
+}
+
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  const isMergeOfFullBackup = !isFullRestore && facts.organisation?.kindsLeftOut.includes("instance") === true;
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
   const leftOut = formatLeftOutChatKinds(facts.leftOutChatKinds);
   const switchedOffLine = switchedOffMergeLine(facts);
   const lines = [
+    ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
+    ...(isMergeOfFullBackup ? ["Merge: this Arc keeps its own settings."] : []),
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
     ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
-    ...(facts.organisation ? organisationLines(facts.organisation) : []),
+    ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation) : []),
     ...(switchedOffLine ? [switchedOffLine] : []),
     // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
@@ -300,8 +362,15 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
       : []),
   ];
   const onlyChats = Object.keys(facts.kinds).every((kind) => kind === "chat") && !replaced;
+  const title = isFullRestore
+    ? "Full restore this Arc?"
+    : isMergeOfFullBackup
+      ? "Merge into this Arc?"
+      : onlyChats
+        ? "Import these chats?"
+        : "Import these items?";
   return {
-    title: onlyChats ? "Import these chats?" : "Import these items?",
+    title,
     summary: lines.join(" "),
     components: [
       { id: "root", component: "Column", children: ["actions"] },
@@ -310,11 +379,15 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
         id: "confirm",
         component: "Button",
         variant: "primary",
-        label: IMPORT_CONFIRM_LABEL,
+        label: isFullRestore ? FULL_RESTORE_CONFIRM_LABEL : IMPORT_CONFIRM_LABEL,
         action: { event: { name: IMPORT_CONFIRM_ACTION } },
       },
     ],
-    data: { importId: facts.importId, planDigest: facts.planDigest },
+    data: {
+      importId: facts.importId,
+      planDigest: facts.planDigest,
+      ...(isFullRestore ? { fullRestore: true } : {}),
+    },
     finalActions: [IMPORT_CONFIRM_ACTION],
   };
 }
@@ -377,7 +450,11 @@ export function checkImportConfirmation(params: {
   ) {
     return { ok: false, reason: "not_this_card" };
   }
-  if (card.data.importId !== expected.data.importId || card.data.planDigest !== expected.data.planDigest) {
+  if (
+    card.data.importId !== expected.data.importId ||
+    card.data.planDigest !== expected.data.planDigest ||
+    Boolean(card.data.fullRestore) !== Boolean(expected.data.fullRestore)
+  ) {
     return { ok: false, reason: "not_this_plan" };
   }
   return card.state === "answered" ? { ok: true } : { ok: false, reason: "not_answered" };

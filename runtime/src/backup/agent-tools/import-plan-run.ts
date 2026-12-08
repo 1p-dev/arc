@@ -22,18 +22,29 @@ import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration
 import { getProject, listProjects } from "../../projects/store.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { getApplier } from "../apply.js";
+import { checkFresh, type FreshCheckOwnTraces, type FreshCheckSources } from "../fresh-check.js";
 import {
   INSTANCE_ENTITY_TYPE,
   type EntityTypeV7,
+  type FreshCheckResult,
   type ImportChatKind,
   type ImportPlanResponse,
   type ImportResolutionV7,
 } from "../full-contracts.js";
-import { planImportV7WithOperations, requirePreviewed, startApply } from "../import-background.js";
+import {
+  INSTANCE_ENTITY_KEY,
+  isInstanceSingleton,
+  planImportV7WithOperations,
+  requirePreviewed,
+  startApply,
+  type StartApplyOptions,
+} from "../import-background.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
+import { isPullImport, pullSourceHost } from "../move/readers.js";
 import { getImport } from "../registry.js";
+import { readRestoreState } from "../restore-state.js";
 import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
@@ -61,7 +72,28 @@ export type AgentPlan = {
   autoMapped: Record<string, string>;
   /** Where the items go and the clash rules, as the confirm card names them. */
   organisation: ImportOrganisation;
+  /** Where the backup comes from: proven host for a pull, or archive's own label for uploaded parts. */
+  source: { kind: "pull" | "archive"; label: string | null };
+  /** True when the plan overwrites at least one built-in item on the target. */
+  replacesBuiltIns: boolean;
+  /** True when this import was unlocked using a Vault item on this Arc. */
+  hasUnlockVaultItem: boolean;
+  /** Chats in the backup kept (not restored) during a full restore because the asking chat stays. */
+  skippedCollidingChats: Array<{ sessionKey: string; name: string }>;
+  /** Live freshness result when the archive carries `instance:instance`, else null. */
+  fresh: FreshCheckResult | null;
+  /** The trusted own-traces set used to check freshness, to pass through to apply. */
+  ownTraces?: FreshCheckOwnTraces;
 };
+
+export interface AgentPlanOptions {
+  /** Calling chat's session key (from trusted tool context, never from params). */
+  sessionKey?: string;
+  /** Test seam for live freshness reads (defaults to `checkFresh`'s live stores). */
+  freshSources?: Partial<FreshCheckSources>;
+  /** Explicit own-traces override (defaults to `agentOwnTraces(importId, sessionKey)`). */
+  ownTraces?: FreshCheckOwnTraces;
+}
 
 /** Why an agent's import was refused before any plan: the `instance` part asked for, or a choice that cannot be made. */
 export class AgentImportRefusal extends Error {
@@ -188,13 +220,104 @@ function checkedCollisionsByType(
 export const INSTANCE_REFUSAL =
   "An agent's import merges: this instance's own settings (the instance part) are never applied. Plan again without naming the instance part, and everything else in the backup merges.";
 
+export const FRESH_FULL_RESTORE_CHOICES_REFUSAL =
+  'On a fresh Arc a full backup restores whole: call import_plan with no choices. To bring in only part as a merge (this Arc keeps its own settings), add "instance:instance" to except with your choices.';
+
 /**
- * Whether an agent may apply the `instance` part of this import, a full
- * restore. Never for now: an agent's import always merges. The wider agent
- * backup plan may allow it for a fresh instance here, and nowhere else.
+ * The narrow own-traces exception set for `checkFresh` on an agent restore:
+ * the single asking chat (from trusted `ctx.sessionKey`, never tool params)
+ * and the single Vault item that unlocked this import (from server-side
+ * `restoreJson.unlockVaultItemId`, written only by a successful `unlockForAgent`).
  */
-export function agentAppliesInstance(_importId: string): boolean {
-  return false;
+export function agentOwnTraces(importId: string, sessionKey?: string): FreshCheckOwnTraces | undefined {
+  const chatSessionKey = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : undefined;
+  const rec = getImport(importId);
+  const unlockVaultItemId = rec ? readRestoreState(rec).unlockVaultItemId?.trim() || undefined : undefined;
+  if (!chatSessionKey && !unlockVaultItemId) {
+    return undefined;
+  }
+  return {
+    ...(chatSessionKey ? { chatSessionKey } : {}),
+    ...(unlockVaultItemId ? { unlockVaultItemId } : {}),
+  };
+}
+
+/** True only when both the staged master manifest and the previewed restorable diff carry `instance:instance`. */
+function archiveHasInstanceSingleton(importId: string): boolean {
+  const master = readMasterManifest(importStagingDir(importId));
+  return Boolean(master?.entities.some(isInstanceSingleton)) && diffOfImport(importId).some(isInstanceSingleton);
+}
+
+export interface AgentInstanceDecision {
+  applies: boolean;
+  fresh: FreshCheckResult | null;
+  ownTraces: FreshCheckOwnTraces | undefined;
+}
+
+/**
+ * Single decision gate for whether an agent's plan applies `instance:instance`
+ * (a full restore). Used by both `planWithLiveDependencies` and
+ * `agentAppliesInstance` so there is never a second copy of the rule.
+ */
+export async function evaluateAgentInstanceRestore(
+  importId: string,
+  options: AgentPlanOptions & { except?: readonly string[] } = {},
+): Promise<AgentInstanceDecision> {
+  const ownTraces = options.ownTraces ?? agentOwnTraces(importId, options.sessionKey);
+  if (!archiveHasInstanceSingleton(importId)) {
+    return { applies: false, fresh: null, ownTraces };
+  }
+  const fresh = await checkFresh(options.freshSources, undefined, ownTraces);
+  const explicitMerge = options.except?.includes(INSTANCE_ENTITY_KEY) === true;
+  return { applies: !explicitMerge && fresh.fresh === true, fresh, ownTraces };
+}
+
+/**
+ * Whether an agent may apply the `instance` part of this import (a full
+ * restore): thin wrapper over `evaluateAgentInstanceRestore`.
+ */
+export async function agentAppliesInstance(
+  importId: string,
+  options: AgentPlanOptions & { except?: readonly string[] } = {},
+): Promise<boolean> {
+  return (await evaluateAgentInstanceRestore(importId, options)).applies;
+}
+
+/** True when any choice narrows or reorganises the backup instead of restoring it whole. */
+function hasPartialOrMergeChoices(input: AgentResolutionInput): boolean {
+  return Boolean(
+    (input.select && input.select.length > 0) ||
+    (input.except && input.except.length > 0) ||
+    (input.exceptKinds && input.exceptKinds.length > 0) ||
+    (input.projectNames && Object.keys(input.projectNames).length > 0) ||
+    (input.projectIdMap && Object.keys(input.projectIdMap).length > 0) ||
+    (input.entityIdMap && Object.keys(input.entityIdMap).length > 0) ||
+    (input.collisionsByType && Object.keys(input.collisionsByType).length > 0) ||
+    input.collisions === "overwrite",
+  );
+}
+
+/** True when the caller explicitly named an `instance` key in select, maps or per-type clash rules. */
+function namesInstanceChoice(input: AgentResolutionInput): boolean {
+  const named = [
+    ...(input.select ?? []),
+    ...Object.entries(input.entityIdMap ?? {}).flat(),
+    ...Object.entries(input.projectIdMap ?? {}).flat(),
+  ];
+  const byTypeNamesInstance = Object.keys(input.collisionsByType ?? {}).some(
+    (kind) => kind.trim().toLowerCase() === INSTANCE_ENTITY_TYPE,
+  );
+  return byTypeNamesInstance || named.some(isInstanceKey);
+}
+
+/** Source label shown on the confirm card: proven host for a pull, archive label for uploaded parts. */
+function backupSourceOf(importId: string): { kind: "pull" | "archive"; label: string | null } {
+  if (isPullImport(importId)) {
+    return { kind: "pull", label: pullSourceHost(importId) };
+  }
+  const rec = getImport(importId);
+  const preview = rec ? readRestoreState(rec).preview : null;
+  return { kind: "archive", label: preview?.summary.sourceInstanceLabel ?? null };
 }
 
 /** True for a `<type>:<id>` key of the `instance` type, however it is spaced or cased. */
@@ -290,13 +413,25 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  * plan once more with those mappings. The resolution returned is the one the
  * plan was built from: apply needs it again, with the digest.
  */
-export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
+export async function planWithLiveDependencies(
+  importId: string,
+  input: AgentResolutionInput,
+  options: AgentPlanOptions = {},
+): Promise<AgentPlan> {
   // An unknown import, or one not yet previewed, says so: the choices are read
   // against its preview, which it does not have yet.
   requirePreviewed(importId);
   const archiveKeys = archiveKeysOf(importId);
   checkExceptKeys(input.except, new Set(archiveKeys));
-  const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };
+  const decision = await evaluateAgentInstanceRestore(importId, { ...options, except: input.except });
+  const { applies: appliesInstance, fresh, ownTraces } = decision;
+  if (appliesInstance && hasPartialOrMergeChoices(input)) {
+    if (namesInstanceChoice(input)) {
+      throw new AgentImportRefusal(INSTANCE_REFUSAL);
+    }
+    throw new AgentImportRefusal(FRESH_FULL_RESTORE_CHOICES_REFUSAL, "invalid_choice");
+  }
+  const mergeOnly = appliesInstance ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };
   const diff = diffOfImport(importId);
   const projects = archiveProjects(importId);
   const projectNames = checkedProjectNames(input.projectNames ?? {}, projects, input.projectIdMap ?? {});
@@ -307,7 +442,10 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     ...(Object.keys(clash.exceptions).length > 0 ? { collisionExceptions: clash.exceptions } : {}),
   });
   let resolution = merge(input);
-  let planned = planImportV7WithOperations(importId, resolution);
+  // Live `checkFresh(..., ownTraces)` already decided freshness above, so skip
+  // only a cached preview `not_fresh` blocker (computed without ownTraces for the page).
+  const planOpts = { skipCachedNotFresh: Boolean(appliesInstance && ownTraces) };
+  let planned = planImportV7WithOperations(importId, resolution, planOpts);
   const autoMapped: Record<string, string> = {};
   for (const warning of planned.response.warnings) {
     const key = warning.code === "missing_dependency" ? warning.dependencyKey : undefined;
@@ -318,7 +456,7 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
   }
   if (Object.keys(autoMapped).length > 0) {
     resolution = merge({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
-    planned = planImportV7WithOperations(importId, resolution);
+    planned = planImportV7WithOperations(importId, resolution, planOpts);
   }
   // Whatever the choices, a plan that would still apply an `instance` entity
   // is refused before any card. A guard: the selection (resolveV7Resolution)
@@ -336,6 +474,15 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
   // The flag apply hands the appliers, read where apply reads it: the staged
   // master manifest, not the summary beside it, which an archive could word differently.
   const includesSecrets = readMasterManifest(importStagingDir(importId))?.flags.includeSecrets === true; // secret-scan-ok: a flag name, not a credential
+  const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
+  const skippedCollidingChats = planned.fullRestore
+    ? planned.operations
+        .filter((entity) => entity.sourceKey.startsWith("chat:") && entity.operation === "keep")
+        .map((entity) => ({
+          sessionKey: entity.targetId,
+          name: nameOf.get(entity.sourceKey) ?? entity.targetId,
+        }))
+    : [];
   return {
     plan: planned.response,
     resolution,
@@ -346,6 +493,12 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     includesSecrets,
     autoMapped,
     organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
+    source: backupSourceOf(importId),
+    replacesBuiltIns: planned.fullRestore && planned.operations.some((entity) => entity.operation === "overwrite"),
+    hasUnlockVaultItem: Boolean(ownTraces?.unlockVaultItemId),
+    skippedCollidingChats,
+    fresh,
+    ...(ownTraces ? { ownTraces } : {}),
   };
 }
 
@@ -452,6 +605,9 @@ export async function applyPlanned(params: {
   actor: string;
   sessionKey?: string;
   approvingTurn?: TurnOrigin;
+  ownTraces?: FreshCheckOwnTraces;
+  autoGoLive?: boolean;
+  applyOptions?: StartApplyOptions;
 }): Promise<void> {
   // The page's apply door refuses anything but a previewed import; so does this one.
   if (getImport(params.importId)?.status !== "previewed") {
@@ -464,11 +620,26 @@ export async function applyPlanned(params: {
   if (refusal) {
     throw new Error(refusal);
   }
-  await startApply(params.importId, {
-    resolution: params.resolution,
-    planDigest: params.planDigest,
-    actor: params.actor,
-    ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
-    ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
-  });
+  const checks =
+    params.applyOptions?.checks || params.ownTraces
+      ? {
+          ...params.applyOptions?.checks,
+          ...(params.ownTraces ? { ownTraces: params.ownTraces } : {}),
+        }
+      : undefined;
+  await startApply(
+    params.importId,
+    {
+      resolution: params.resolution,
+      planDigest: params.planDigest,
+      actor: params.actor,
+      ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
+      ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
+      ...(params.autoGoLive ? { autoGoLive: true } : {}),
+    },
+    {
+      ...params.applyOptions,
+      ...(checks ? { checks } : {}),
+    },
+  );
 }

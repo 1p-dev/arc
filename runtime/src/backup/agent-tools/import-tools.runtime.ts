@@ -8,7 +8,7 @@ export { applyPlanned, planWithLiveDependencies, secretsRefusal } from "./import
 export { isImportEncrypted } from "../import-staging.js";
 export { discardImport } from "../import-discard.js";
 export { isPullAwaitingConfirmation } from "../move/readers.js";
-export { resolveCardApprovingTurn } from "../import-origin.js";
+export { importApprovingOrigin, resolveCardApprovingTurn } from "../import-origin.js";
 export { readBackupStatusSnapshot } from "../status-tool.js";
 export { readRunTurnOrigin } from "../../agents/turn-origin.js";
 export {

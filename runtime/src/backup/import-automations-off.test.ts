@@ -1375,7 +1375,7 @@ describe("imported automations: switched off on merge and stamped from approving
       startPreview(impId);
       await settledBackgroundWork(impId);
 
-      const plannedAll = planWithLiveDependencies(impId, { collisions: "skip" });
+      const plannedAll = await planWithLiveDependencies(impId, { collisions: "skip" });
       expect(plannedAll.flowScheduleCount).toBe(1);
       expect(plannedAll.activeJobCount).toBe(1);
       const cardAll = importConfirmCard({
@@ -1393,7 +1393,7 @@ describe("imported automations: switched off on merge and stamped from approving
       );
 
       // Excluding the flow changes both the card summary and planDigest.
-      const plannedNoFlow = planWithLiveDependencies(impId, { collisions: "skip", except: [`flow:${flowId}`] });
+      const plannedNoFlow = await planWithLiveDependencies(impId, { collisions: "skip", except: [`flow:${flowId}`] });
       expect(plannedNoFlow.flowScheduleCount).toBe(0);
       expect(plannedNoFlow.plan.planDigest).not.toBe(plannedAll.plan.planDigest);
 

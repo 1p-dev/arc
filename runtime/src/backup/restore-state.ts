@@ -46,6 +46,10 @@ export interface ImportRestoreState {
   checklist: FinishChecklistItem[];
   /** When the import was first unlocked: a later ask for its passphrase is asking again (a restart forgot it). */
   unlockedAt?: string;
+  /** Exact Vault item id that unlocked this import through `unlockForAgent` (never set by params or the page). */
+  unlockVaultItemId?: string | null;
+  /** Set only by an agent's verified full-restore apply; cleared one-shot when post-restart Go live runs. */
+  autoGoLive?: { actor: string } | null;
   /** Total staged part bytes recorded as parts arrive, so status reads never stat disk. */
   bytesReceived?: number;
   /** Final item counts recorded when apply commits (`import-background.ts`). */

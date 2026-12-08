@@ -174,6 +174,8 @@ async function previewWhenStaged(importId: string): Promise<{ status: string; pr
   if (staged?.status !== "staged") {
     return { status: staged?.status ?? "missing", previewSettled: false };
   }
+  // Preview always runs without ownTraces so the cached preview stays strict
+  // for the Backups page; agent plan and apply enforce live checkFresh with ownTraces.
   startPreview(importId);
   let previewSettled = true;
   try {

@@ -897,7 +897,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
   api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
   api.registerTool((ctx) => createImportPullTool(importContext(ctx)));
-  api.registerTool(() => createImportPlanTool());
+  api.registerTool((ctx) => createImportPlanTool(importContext(ctx)));
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
   api.registerTool((ctx) => createImportUnlockTool(importContext(ctx)));
