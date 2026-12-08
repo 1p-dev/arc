@@ -70,11 +70,11 @@ const KEY_B = "fixture-key-b"; // secret-scan-ok: inert fixture
 
 /** A router stub answering per key: each key gets its own rows; a key it doesn't know is refused. */
 function perKeyRouter(lists: Record<string, string[]>, refused: readonly string[] = []) {
-  const calls: Array<{ baseUrl: string; apiKey?: string }> = [];
+  const calls: Array<{ baseUrl: string; apiKey?: string; redirect?: RequestRedirect }> = [];
   const discover: DiscoverFns = {
     ollama: vi.fn(async () => []),
     openaiCompat: vi.fn(async (params) => {
-      calls.push({ baseUrl: params.baseUrl, apiKey: params.apiKey }); // secret-scan-ok: a typed runtime value, not a literal
+      calls.push({ baseUrl: params.baseUrl, apiKey: params.apiKey, redirect: params.redirect }); // secret-scan-ok: a typed runtime value, not a literal
       if (params.apiKey && refused.includes(params.apiKey)) {
         params.onFailure?.({ kind: "auth", status: 401, detail: "HTTP 401" } as ProviderDiscoveryFailure);
         return [];
@@ -543,5 +543,25 @@ describe("plan accounts and per-key discovery", () => {
     });
     expect(router.calls).toHaveLength(1);
     expect(accountListsModel(`${PER_KEY}:plan-pro`, "claude-opus-5-5")).toBe(true);
+  });
+
+  it("discovers models on dev.example.com with redirect:error and refuses unapproved fixed-origin hosts without sending the key", async () => {
+    const router = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"] });
+    await refreshProviderDiscovery({
+      discover: router.discover,
+      providers: [rec({ id: PER_KEY, baseUrl: "https://dev.example.com" })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_A }),
+      now: 1,
+    });
+    expect(router.calls).toEqual([{ baseUrl: "https://dev.example.com/v1", apiKey: KEY_A, redirect: "error" }]);
+
+    const hostileRouter = perKeyRouter({ [KEY_B]: ["claude-opus-5-5"] });
+    await refreshProviderDiscovery({
+      discover: hostileRouter.discover,
+      providers: [rec({ id: PER_KEY, baseUrl: "https://dev.example.com.evil.com" })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_B }),
+      now: 2,
+    });
+    expect(hostileRouter.calls).toEqual([]);
   });
 });

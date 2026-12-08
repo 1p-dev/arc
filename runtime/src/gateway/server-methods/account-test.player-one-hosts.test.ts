@@ -1,0 +1,151 @@
+// T-1208 (P1-1): account-test.ts routerProbe must anchor same-origin wire filtering to the
+// validated approved proxy baseUrl (e.g. dev.example.com) instead of known.baseUrl,
+// and fail closed on any unapproved host without invoking probeProviderRouterCapabilities.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { accountTestHandlers } from "./account-test.js";
+
+const mocks = vi.hoisted(() => ({
+  loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
+  resolveAccountConnection: vi.fn(),
+  providerAccessStatus: vi.fn(),
+  probeProviderAccount: vi.fn(),
+  resolveProviderWireBaseUrls: vi.fn(),
+  probeProviderRouterCapabilities: vi.fn(),
+  resolveRouterPluginScopeForCapability: vi.fn(),
+}));
+
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
+  loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+}));
+vi.mock("../../agents/providers/account-test/own-tests.js", () => ({
+  findProviderOwnTest: () => undefined,
+}));
+vi.mock("../../agents/providers/provider-access.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/provider-access.js")>()),
+  resolveAccountConnection: mocks.resolveAccountConnection,
+  providerAccessStatus: mocks.providerAccessStatus,
+}));
+vi.mock("../../agents/providers/account-probe.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/account-probe.js")>()),
+  probeProviderAccount: mocks.probeProviderAccount,
+}));
+vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugins/provider-runtime.js")>()),
+  resolveProviderWireBaseUrls: mocks.resolveProviderWireBaseUrls,
+  probeProviderRouterCapabilities: mocks.probeProviderRouterCapabilities,
+}));
+vi.mock("../../plugins/providers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugins/providers.js")>()),
+  resolveRouterPluginScopeForCapability: mocks.resolveRouterPluginScopeForCapability,
+}));
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig: () => ({}),
+}));
+
+async function runAccountTestRpc(params: { provider: string; account: string }) {
+  let payload: unknown;
+  await accountTestHandlers["providers.account.test"]({
+    params,
+    respond: (_ok, res) => {
+      payload = res;
+    },
+    context: {
+      loadGatewayModelCatalog: async () => [
+        { provider: "player-one-provider", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      ],
+    },
+  } as unknown as Parameters<(typeof accountTestHandlers)["providers.account.test"]>[0]);
+  return payload as { result?: { ok?: boolean; routerCapabilities?: unknown } };
+}
+
+describe("account-test routerProbe for approved Player One proxy hosts", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue({
+      version: 1,
+      profiles: {
+        "player-one-provider:default": {
+          type: "api_key",
+          provider: "player-one-provider",
+          key: "sk-synth-key", // secret-scan-ok: inert test fixture
+        },
+      },
+    });
+    mocks.providerAccessStatus.mockReturnValue({ ok: true });
+    mocks.probeProviderAccount.mockResolvedValue({
+      provider: "player-one-provider",
+      model: "claude-haiku-5-5",
+      profileId: "player-one-provider:default",
+      status: "ok",
+      latencyMs: 50,
+    });
+    mocks.resolveRouterPluginScopeForCapability.mockReturnValue({
+      pluginIds: ["player-one-provider"],
+      bundledIds: ["player-one-provider"],
+      bundledOnly: true,
+    });
+  });
+
+  it("anchors wire filtering to dev.example.com and invokes probeProviderRouterCapabilities with d1 wires", async () => {
+    mocks.resolveAccountConnection.mockResolvedValue({
+      ok: true,
+      apiKey: "sk-synth-d1-key", // secret-scan-ok: inert test fixture
+      baseUrl: "https://dev.example.com",
+    });
+    mocks.resolveProviderWireBaseUrls.mockReturnValue({
+      "anthropic-messages": "https://dev.example.com",
+      "openai-responses": "https://dev.example.com/v1",
+      "openai-completions": "https://dev.example.com/v1",
+      "google-generative-ai": "https://dev.example.com/v1beta",
+    });
+    mocks.probeProviderRouterCapabilities.mockResolvedValue({
+      checkedAt: 1,
+      wires: { "anthropic-messages": "verified" },
+      promptCache: "unverified",
+      nativeAnthropicWire: "verified",
+      thinking: "unverified",
+      sessionAffinity: "unverified",
+      notices: [],
+    });
+
+    const res = await runAccountTestRpc({
+      provider: "player-one-provider",
+      account: "player-one-provider:default",
+    });
+
+    expect(res.result?.ok).toBe(true);
+    expect(mocks.probeProviderRouterCapabilities).toHaveBeenCalledTimes(1);
+    expect(mocks.probeProviderRouterCapabilities).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "player-one-provider",
+        context: expect.objectContaining({
+          baseUrl: "https://dev.example.com",
+          wireBaseUrls: {
+            "anthropic-messages": "https://dev.example.com",
+            "openai-responses": "https://dev.example.com/v1",
+            "openai-completions": "https://dev.example.com/v1",
+            "google-generative-ai": "https://dev.example.com/v1beta",
+          },
+        }),
+      }),
+    );
+  });
+
+  it("fails closed on an unapproved baseUrl without calling probeProviderRouterCapabilities", async () => {
+    mocks.resolveAccountConnection.mockResolvedValue({
+      ok: true,
+      apiKey: "sk-synth-never-sent", // secret-scan-ok: inert test fixture
+      baseUrl: "https://dev.example.com.evil.com",
+    });
+
+    await runAccountTestRpc({
+      provider: "player-one-provider",
+      account: "player-one-provider:default",
+    });
+
+    expect(mocks.probeProviderRouterCapabilities).not.toHaveBeenCalled();
+  });
+});
