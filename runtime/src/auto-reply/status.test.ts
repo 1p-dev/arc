@@ -766,19 +766,20 @@ describe("buildStatusMessage", () => {
   });
 
   // A provider the router can route to: google-antigravity, which this test once named, is a sign-in held on a
-  // computer and never serves chat through Arc, so no route names it.
+  // computer and never serves chat through Arc, so no route names it. Not anthropic either, the default provider,
+  // or a kept prefix couldn't be told from a re-added one.
   it("keeps provider prefix from configured model", () => {
-    seedConnectedRoutingDefaultChain(["anthropic/claude-sonnet-4-5"]);
+    seedConnectedRoutingDefaultChain(["openai/gpt-4.1"]);
     const text = buildStatusMessage({
       agent: {
-        model: "anthropic/claude-sonnet-4-5",
+        model: "openai/gpt-4.1",
       },
       sessionScope: "per-sender",
       queue: { mode: "collect", depth: 0 },
       modelAuth: "api-key",
     });
 
-    expect(normalizeTestText(text)).toContain("Model: anthropic/claude-sonnet-4-5");
+    expect(normalizeTestText(text)).toContain("Model: openai/gpt-4.1");
   });
 
   it("handles missing agent config gracefully", () => {
