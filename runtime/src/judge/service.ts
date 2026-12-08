@@ -1,4 +1,5 @@
 import { performance } from "node:perf_hooks";
+import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js";
 import { modelKey } from "../agents/model-key.js";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
@@ -24,6 +25,7 @@ import {
 } from "../agents/routing/kind-resolver.js";
 import { kindAccountFacts, type KindAccountFacts } from "../agents/routing/kind-sources.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
+import { effectiveTurnUseContext } from "../agents/turn-use-scope.js";
 import {
   validateJudgementRequest,
   type JudgementQuestions,
@@ -38,6 +40,7 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
 import {
   judgementAdapters,
@@ -246,6 +249,9 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       return switchedOff;
     },
     account: (provider, use) => {
+      if (use?.turnContext !== undefined) {
+        return judgementAccountFor(provider, { ...params, ...use });
+      }
       const cacheKey = use ? `${provider}\u0000${JSON.stringify(use)}` : provider;
       const existing = accountCache.get(cacheKey);
       if (existing !== undefined) {
@@ -585,11 +591,15 @@ export interface JudgeChatFallback {
 }
 
 /**
- * Pre-resolved decision target, adapter, and provider transport shared across
- * parallel parts of a single batch (e.g. hydrated context_search groups), so
- * routing and provider-access resolution happen once instead of once per part.
+ * Pre-resolved pinned decision target, adapter, and provider transport shared
+ * across parallel parts of a single batch (e.g. hydrated context_search
+ * groups), bound to the caller's turn-use context so routing and
+ * provider-access resolution happen once instead of once per part.
  */
 export type PreparedJudgeTarget = {
+  readonly pin: string;
+  readonly automatic: boolean;
+  readonly turn: TurnUseContext;
   readonly target: JudgementTarget;
   readonly adapter: JudgementAdapter;
   readonly transport: {
@@ -639,38 +649,49 @@ export type JudgeParams = {
 };
 
 /**
- * Resolve the decision model target, adapter, and provider access once ahead
- * of a batch of parallel `judge()` calls. Applies the exact same routing,
- * account-use, and credential rules as `judge()`.
+ * Resolve a pinned decision model target, adapter, and provider access once
+ * ahead of a batch of parallel `judge()` calls. Applies the exact same routing,
+ * account-use, turn-context, and credential rules as a pinned `judge()` call.
+ * Only pinned calls (`model: string`) may be pre-resolved because unpinned
+ * calls fall back across the decision chain on wire failures.
  */
 export async function prepareJudgeTarget(
-  params: Pick<JudgeParams, "model" | "automatic" | "cfg" | "agentDir">,
+  params: Pick<JudgeParams, "automatic" | "cfg" | "agentDir"> & { model: string },
   deps?: JudgeServiceDeps,
 ): Promise<PreparedJudgeTarget> {
+  if (!params.model.trim()) {
+    throw new JudgementError("invalid_request", "prepareJudgeTarget requires a pinned model");
+  }
   const setupStart = performance.now();
-  const resolvedDeps = deps ?? productionDeps(params);
-  const candidates = judgementCandidates(params, resolvedDeps);
+  const { resolvedDeps, candidates, emptyError } = withAuthProfileStoreReadScope(() => {
+    const resolved = deps ?? productionDeps(params);
+    const found = judgementCandidates(params, resolved);
+    const err =
+      found.length === 0
+        ? (pinNotUsable(params.model, resolved) ?? new JudgementError("not_connected", notUsableMessage(resolved)))
+        : undefined;
+    return { resolvedDeps: resolved, candidates: found, emptyError: err };
+  });
   recordJudgeSetup(setupStart);
-  if (candidates.length === 0) {
-    throw (
-      pinNotUsable(params.model, resolvedDeps) ?? new JudgementError("not_connected", notUsableMessage(resolvedDeps))
-    );
+  if (emptyError) {
+    throw emptyError;
   }
-  let lastError: unknown;
-  for (const target of candidates) {
-    try {
-      return await resolveTargetTransport(target, params, resolvedDeps);
-    } catch (error) {
-      lastError = error;
-      if (params.model?.trim() || !(error instanceof JudgementError) || !FALLS_BACK.has(error.kind)) {
-        throw error;
-      }
-    }
+  return await resolveTargetTransport(candidates[0], params, resolvedDeps);
+}
+
+function canReusePreparedTarget(
+  prepared: PreparedJudgeTarget,
+  params: Pick<JudgeParams, "model" | "automatic">,
+): boolean {
+  const pin = params.model?.trim();
+  if (!pin || pin !== prepared.pin) {
+    return false;
   }
-  if (lastError instanceof JudgementError) {
-    throw lastError;
+  if (Boolean(params.automatic) && !prepared.automatic) {
+    return false;
   }
-  throw new JudgementError("not_connected", notUsableMessage(resolvedDeps));
+  const current = effectiveTurnUseContext(undefined);
+  return (!current.outside || prepared.turn.outside) && (!current.unattended || prepared.turn.unattended);
 }
 
 export async function judge(params: JudgeParams, deps?: JudgeServiceDeps): Promise<JudgementResult> {
@@ -711,17 +732,24 @@ async function judgeWithDecisionModels(params: JudgeParams, explicitDeps?: Judge
     recordJudgeSetup(validateStart);
     throw new JudgementError("invalid_request", problems.join("; "));
   }
-  if (params.prepared) {
+  if (params.prepared && canReusePreparedTarget(params.prepared, params)) {
     recordJudgeSetup(validateStart);
     const started = params.prepared.deps.now();
     const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
     return await judgeWithPrepared(params.prepared, params, { started, deadline });
   }
-  const deps = explicitDeps ?? productionDeps(params);
-  const candidates = judgementCandidates(params, deps);
+  const { deps, candidates, emptyError } = withAuthProfileStoreReadScope(() => {
+    const resolved = explicitDeps ?? productionDeps(params);
+    const found = judgementCandidates(params, resolved);
+    const err =
+      found.length === 0
+        ? (pinNotUsable(params.model, resolved) ?? new JudgementError("not_connected", notUsableMessage(resolved)))
+        : undefined;
+    return { deps: resolved, candidates: found, emptyError: err };
+  });
   recordJudgeSetup(validateStart);
-  if (candidates.length === 0) {
-    throw pinNotUsable(params.model, deps) ?? new JudgementError("not_connected", notUsableMessage(deps));
+  if (emptyError) {
+    throw emptyError;
   }
   const started = deps.now();
   const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
@@ -763,16 +791,22 @@ async function resolveTargetTransport(
   deps: JudgeServiceDeps,
 ): Promise<PreparedJudgeTarget> {
   const setupStart = performance.now();
-  const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
+  const turn = effectiveTurnUseContext(undefined);
+  const { adapter, use, account } = withAuthProfileStoreReadScope(() => {
+    const foundAdapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
+    if (!foundAdapter) {
+      return { adapter: undefined, use: undefined, account: undefined };
+    }
+    // The chosen account's key only: a switched-off account's key is never read, nor one kept out of decisions for a
+    // model the list picked by itself.
+    const resolvedUse = accountUse(target, params, deps);
+    const resolvedAccount = deps.account?.(target.provider, resolvedUse);
+    return { adapter: foundAdapter, use: resolvedUse, account: resolvedAccount };
+  });
+  recordJudgeSetup(setupStart);
   if (!adapter) {
-    recordJudgeSetup(setupStart);
     throw new JudgementError("not_connected", `no adapter for decision model provider ${target.provider}`);
   }
-  // The chosen account's key only: a switched-off account's key is never read, nor one kept out of decisions for a
-  // model the list picked by itself.
-  const use = accountUse(target, params, deps);
-  const account = deps.account?.(target.provider, use);
-  recordJudgeSetup(setupStart);
   if (account && !account.usable && account.reason === "accounts-kept-out") {
     throw new JudgementError(
       "account",
@@ -813,6 +847,9 @@ async function resolveTargetTransport(
   const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
   recordJudgeSetup(postStart);
   return {
+    pin: params.model?.trim() ?? modelKey(target.provider, target.model),
+    automatic: Boolean(params.automatic),
+    turn,
     target,
     adapter,
     transport,

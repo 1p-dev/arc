@@ -153,22 +153,24 @@ export function createHydratedJudge(
     if (parts.length === 0) {
       return mergePartRuns([]);
     }
-    let prepared: PreparedJudgeTarget | undefined;
-    if (typeof prepareJudgeTarget === "function") {
-      if (!preparedPromise) {
-        preparedPromise = prepareJudgeTarget({
+    if (!preparedPromise) {
+      preparedPromise = answerWithin(
+        prepareJudgeTarget({
           ...judgementPin(choice),
           cfg: ctx.config,
           agentDir: ctx.agentDir,
-        });
-      }
-      const now = ctx.now ?? Date.now;
-      const prepareStarted = now();
-      try {
-        prepared = await preparedPromise;
-      } catch (error) {
-        return { ok: false, reason: reasonOf(error, "the judge failed"), latencyMs: now() - prepareStarted };
-      }
+        }),
+        RANKER_DEADLINE_MS.judgement + 500,
+        "the judge",
+      );
+    }
+    const now = ctx.now ?? Date.now;
+    const prepareStarted = now();
+    let prepared: PreparedJudgeTarget;
+    try {
+      prepared = await preparedPromise;
+    } catch (error) {
+      return { ok: false, reason: reasonOf(error, "the judge failed"), latencyMs: now() - prepareStarted };
     }
     // Dispatch parts concurrently, yielding a turn between dispatches so
     // per-part request building, validation, and JSON serialization never

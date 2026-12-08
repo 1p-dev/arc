@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
 import {
@@ -313,12 +314,19 @@ describe("prepareJudgeTarget and loop-holder attribution", () => {
     const adapterJudge = vi.fn();
     const choiceOnly = adapter({ supports: ["choice"], judge: adapterJudge });
     const prepared = await prepareJudgeTarget({ model: "typesafe/jev-1.13.0" }, deps({ adapters: [choiceOnly] }));
-    await expect(judge({ state, questions, prepared })).rejects.toMatchObject({ kind: "invalid_request" });
+    await expect(judge({ state, questions, model: "typesafe/jev-1.13.0", prepared })).rejects.toMatchObject({
+      kind: "invalid_request",
+    });
     expect(adapterJudge).not.toHaveBeenCalled();
   });
 
-  it("rejects prepareJudgeTarget when no provider is connected or account is kept out", async () => {
-    await expect(prepareJudgeTarget({}, deps({ isConnected: () => false }))).rejects.toMatchObject({
+  it("rejects prepareJudgeTarget when model is blank, no provider is connected, or account is kept out", async () => {
+    await expect(prepareJudgeTarget({ model: "   " }, deps())).rejects.toMatchObject({
+      kind: "invalid_request",
+    });
+    await expect(
+      prepareJudgeTarget({ model: "typesafe/jev-1.13.0" }, deps({ isConnected: () => false })),
+    ).rejects.toMatchObject({
       kind: "not_connected",
     });
     await expect(
@@ -330,6 +338,107 @@ describe("prepareJudgeTarget and loop-holder attribution", () => {
         }),
       ),
     ).rejects.toMatchObject({ kind: "account" });
+  });
+
+  it("never reuses a target prepared in a looser turn inside an outside or unattended turn", async () => {
+    const operatorAdapterJudge = vi.fn(async ({ model }: { model: string }) => ({
+      model,
+      answers: { refund: { type: "noul" as const, noul: 0.99 } },
+    }));
+    const preparedInOperatorTurn = await runInTurnUseScope({ outside: false, unattended: false }, () =>
+      prepareJudgeTarget(
+        { model: "typesafe/jev-1.13.0", automatic: true },
+        deps({
+          adapters: [adapter({ judge: operatorAdapterJudge })],
+          resolveApiKey: async () => "k-operator-only",
+        }),
+      ),
+    );
+    expect(preparedInOperatorTurn.turn).toEqual({ outside: false, unattended: false });
+
+    const refusedForOutside = deps({
+      adapters: [adapter({ judge: operatorAdapterJudge })],
+      account: () => ({
+        usable: false,
+        reason: "accounts-refused-for-turn",
+        message: "account refused for outside turn",
+      }),
+      resolveApiKey: async () => undefined,
+    });
+
+    // Stricter outside turn must not reuse the operator-prepared key.
+    await expect(
+      runInTurnUseScope({ outside: true, unattended: false }, () =>
+        judge(
+          { state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared: preparedInOperatorTurn },
+          refusedForOutside,
+        ),
+      ),
+    ).rejects.toMatchObject({
+      kind: "not_connected",
+      message: expect.stringContaining("account refused for outside turn"),
+    });
+
+    // Stricter unattended turn must not reuse an attended-prepared key either.
+    await expect(
+      runInTurnUseScope({ outside: false, unattended: true }, () =>
+        judge(
+          { state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared: preparedInOperatorTurn },
+          refusedForOutside,
+        ),
+      ),
+    ).rejects.toMatchObject({
+      kind: "not_connected",
+      message: expect.stringContaining("account refused for outside turn"),
+    });
+    expect(operatorAdapterJudge).not.toHaveBeenCalled();
+
+    // A target prepared inside an outside turn IS safe to reuse in that outside turn (and in an operator turn).
+    const outsideKeyFn = vi.fn(async () => "k-outside");
+    const outsideAdapterJudge = vi.fn(async ({ model }: { model: string }) => ({
+      model,
+      answers: { refund: { type: "noul" as const, noul: 0.88 } },
+    }));
+    const preparedInOutsideTurn = await runInTurnUseScope({ outside: true, unattended: false }, () =>
+      prepareJudgeTarget(
+        { model: "typesafe/jev-1.13.0", automatic: true },
+        deps({
+          adapters: [adapter({ judge: outsideAdapterJudge })],
+          resolveApiKey: outsideKeyFn, // secret-scan-ok: test stub
+        }),
+      ),
+    );
+    await runInTurnUseScope({ outside: true, unattended: false }, () =>
+      judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared: preparedInOutsideTurn }),
+    );
+    await runInTurnUseScope({ outside: false, unattended: false }, () =>
+      judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared: preparedInOutsideTurn }),
+    );
+    expect(outsideKeyFn).toHaveBeenCalledTimes(1);
+    expect(outsideAdapterJudge).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores prepared targets on unpinned calls so chain fallback still reaches the next candidate", async () => {
+    const failingPrimary = adapter({
+      provider: "primary",
+      judge: vi.fn(async () => {
+        throw new JudgementError("transient", "primary unavailable");
+      }),
+    });
+    const healthyBackup = adapter({
+      provider: "backup",
+      judge: vi.fn(async ({ model }: { model: string }) => ({
+        model,
+        answers: { refund: { type: "noul" as const, noul: 0.77 } },
+      })),
+    });
+    const twoProviderDeps = deps({
+      chain: () => ["primary/judge-1", "backup/judge-2"],
+      adapters: [failingPrimary, healthyBackup],
+    });
+    const preparedPrimary = await prepareJudgeTarget({ model: "primary/judge-1" }, twoProviderDeps);
+    const result = await judge({ state, questions, prepared: preparedPrimary, retries: false }, twoProviderDeps);
+    expect(result).toMatchObject({ provider: "backup", model: "judge-2" });
   });
 
   it("records synchronous judge setup time under the judge:setup loop-holder name", async () => {

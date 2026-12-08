@@ -237,6 +237,25 @@ describe("the helper", () => {
     expect(doubles.judge).not.toHaveBeenCalled();
   });
 
+  it("bounds prepareJudgeTarget with the judge deadline so a stalled credential lookup cannot hang", async () => {
+    vi.useFakeTimers();
+    try {
+      doubles.prepareJudgeTarget.mockImplementation(() => new Promise(() => {}));
+      const pending = createHydratedJudge(ctx, chooser(JEV))(
+        "skills",
+        "b",
+        grouped("skills", [candidate("skill", "s", "s: a skill")]),
+      );
+      await vi.advanceTimersByTimeAsync(4_000);
+      const run = await pending;
+      expect(run).toMatchObject({ ok: false });
+      expect(run.ok ? "" : run.reason).toContain("did not answer within");
+      expect(doubles.judge).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails every group with the chooser's reason when there is none", async () => {
     const run = await createHydratedJudge(ctx, chooser(null))(
       "skills",
