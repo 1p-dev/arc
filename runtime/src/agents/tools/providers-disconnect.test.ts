@@ -237,4 +237,68 @@ describe("providers action=disconnect on Player One Provider's plan accounts", (
     expect(String(done.note)).toContain("cliproxy:default");
     expect(String(done.note)).toContain("remove the unused key in CLIProxyAPI's panel");
   });
+
+  it("asks once naming the pools on pool_disconnect_confirm and sends confirmPoolIds on retry", async () => {
+    const poolRefusal = (pools: Array<{ id: string; name: string }>) =>
+      Object.assign(new Error("This account is in pools."), {
+        gatewayCode: "pool_disconnect_confirm",
+        details: { pools },
+      });
+    const gw = gateway((params) => {
+      const confirmed = Array.isArray(params.confirmPoolIds) ? [...(params.confirmPoolIds as string[])].toSorted() : [];
+      if (confirmed.join(",") === "default,g1") {
+        return { ok: true };
+      }
+      throw poolRefusal([
+        { id: "default", name: "Default Pool" },
+        { id: "g1", name: "G1" },
+      ]);
+    });
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    expect(asked.error).toBe("confirm_required");
+    expect(String(asked.message)).toContain("Default Pool, G1");
+
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const done = (await executeDisconnect(
+      { ...params, confirm: token, reason: "owner confirmed" },
+      CTX,
+      gw.client,
+    )) as Record<string, unknown>;
+    expect(done.status).toBe("ok");
+    expect(gw.deletes().at(-1)?.params).toEqual({
+      id: "cliproxy",
+      confirmPoolIds: ["default", "g1"],
+    });
+  });
+
+  it("refuses with references_changed if pool membership changes between confirm and retry", async () => {
+    let calls = 0;
+    const gw = gateway(() => {
+      calls += 1;
+      const pools =
+        calls <= 2
+          ? [{ id: "default", name: "Default Pool" }]
+          : [
+              { id: "default", name: "Default Pool" },
+              { id: "g1", name: "G1" },
+            ];
+      throw Object.assign(new Error("Pools changed."), {
+        gatewayCode: "pool_disconnect_confirm",
+        details: { pools },
+      });
+    });
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const moved = (await executeDisconnect({ ...params, confirm: token, reason: "x" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(moved.error).toBe("references_changed");
+    expect(moved.pools).toEqual([
+      { id: "default", name: "Default Pool" },
+      { id: "g1", name: "G1" },
+    ]);
+  });
 });

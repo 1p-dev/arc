@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "Player One platform gateway and CLI runtime",
   "keywords": [],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "",
   "bin": {
     "1p": "1p.mjs"

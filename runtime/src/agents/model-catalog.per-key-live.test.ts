@@ -144,12 +144,16 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
         rawModel("claude-opus-4-6"),
         rawModel("gpt-6.1-terra"),
         rawModel("codex-auto-review"),
+        rawModel("claude-opus-4-8"),
+        rawModel("custom-mystery"),
       ],
       rawModels: [
         { id: "claude-haiku-5-5", ownedBy: "anthropic" },
         { id: "claude-opus-4-6", ownedBy: "anthropic" },
         { id: "gpt-6.1-terra", ownedBy: "openai" },
         { id: "codex-auto-review", ownedBy: "openai" },
+        { id: "claude-opus-4-8", ownedBy: "anthropic" },
+        { id: "custom-mystery", ownedBy: "local" },
       ],
       fetchedAt: Date.now(),
     });
@@ -170,6 +174,20 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       costMode: "canonical",
     });
     setDiscoveredModelMetadata(P1, "codex-auto-review", {
+      maker: "openai",
+      mappingStatus: "unmapped",
+      costUnknown: true,
+      contextWindowKnown: false,
+      maxTokensKnown: false,
+    });
+    setDiscoveredModelMetadata(P1, "claude-opus-4-8", {
+      maker: "anthropic",
+      mappingStatus: "unmapped",
+      costUnknown: true,
+      contextWindowKnown: false,
+      maxTokensKnown: false,
+    });
+    setDiscoveredModelMetadata(P1, "custom-mystery", {
       mappingStatus: "unmapped",
       costUnknown: true,
       contextWindowKnown: false,
@@ -181,6 +199,8 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       { id: "claude-opus-4-6", name: "Claude Opus 4.6", provider: P1, api: "anthropic-messages", reasoning: true },
       { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", provider: P1, api: "openai-responses", reasoning: true },
       { id: "codex-auto-review", name: "codex-auto-review", provider: P1, api: "openai-responses", reasoning: false },
+      { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: P1, api: "anthropic-messages", reasoning: false },
+      { id: "custom-mystery", name: "custom-mystery", provider: P1, api: "openai-completions", reasoning: false },
     ]);
 
     const cfg = {
@@ -200,13 +220,16 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     expect([...byId.keys()].toSorted()).toEqual([
       "claude-haiku-5-5",
       "claude-opus-4-6",
+      "claude-opus-4-8",
       "codex-auto-review",
+      "custom-mystery",
       "gpt-6.1-terra",
     ]);
 
     // Overlapping fallback row carries canonicalRef for maker grouping and canonical tagline (not fallback copy).
     const haiku = byId.get("claude-haiku-5-5")!;
     expect(haiku.canonicalRef).toBe("anthropic/claude-haiku-5-5");
+    expect(haiku.maker).toBeUndefined();
     expect(haiku.tagline).not.toContain("Billed through Player One");
     expect(haiku.capabilities).toBeDefined();
 
@@ -214,11 +237,22 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     expect(byId.get("claude-opus-4-6")?.canonicalRef).toBe("anthropic/claude-opus-4-6");
     expect(byId.get("gpt-6.1-terra")?.canonicalRef).toBe("openai/gpt-6.1-terra");
 
-    // Unmapped live row survives with unknown cost (never $0) and no canonicalRef.
+    // Unmapped live rows survive with display-only maker (when known), unknown cost (never $0), and no canonicalRef/capabilities.
     const unmapped = byId.get("codex-auto-review")!;
     expect(unmapped.canonicalRef).toBeUndefined();
+    expect(unmapped.maker).toBe("openai");
+    expect(unmapped.capabilities).toBeUndefined();
     expect(unmapped.costUnknown).toBe(true);
     expect(unmapped.cost).toBeUndefined();
+
+    const unmappedClaude = byId.get("claude-opus-4-8")!;
+    expect(unmappedClaude.canonicalRef).toBeUndefined();
+    expect(unmappedClaude.maker).toBe("anthropic");
+    expect(unmappedClaude.capabilities).toBeUndefined();
+
+    const unmappedUnknown = byId.get("custom-mystery")!;
+    expect(unmappedUnknown.canonicalRef).toBeUndefined();
+    expect(unmappedUnknown.maker).toBeUndefined();
 
     // Unserved fallback model is suppressed even when present in config.
     expect(byId.has("grok-4.7")).toBe(false);

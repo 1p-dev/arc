@@ -111,7 +111,7 @@ ARG PLAYER_ONE_DOCKER_APT_UPGRADE
 # OCI base-image metadata for downstream image consumers.
 LABEL org.opencontainers.image.source="https://github.com/1p-dev/arc" \
   org.opencontainers.image.url="https://1p.dev" \
-  org.opencontainers.image.licenses="MIT" \
+  org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
   org.opencontainers.image.title="Player One" \
   org.opencontainers.image.description="Player One gateway and CLI runtime container image"
 

@@ -35,6 +35,7 @@ const SKILL_HINT = "Load the import-export skill before the first call.";
 export type ImportToolContext = {
   sessionKey?: string;
   agentId?: string;
+  runId?: string;
   platformVersion: string;
   /** The calling agent as the Vault knows it, for an unlock code given as a Vault item. Built from the tool context, never from params. */
   vault?: VaultToolContext;
@@ -498,6 +499,11 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
         kinds: planned.kinds,
         untouched: plan.counts.keep + plan.counts.skip,
         leftOutChatKinds: plan.excludedChatKinds,
+        fullRestore: planned.fullRestore,
+        switchedOff: {
+          flowSchedules: planned.flowScheduleCount,
+          activeJobs: planned.activeJobCount,
+        },
         includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
         organisation: planned.organisation,
       });
@@ -512,8 +518,10 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
       if (!ctx.sessionKey) {
         return errorResult({ tool: "import_apply", kind: "policy", message: "This run has no chat to confirm in." });
       }
+      const uiCards = runtime.getUiCardsRuntime();
+      const storedCard = uiCards?.store.get(confirmation) ?? null;
       const check = checkImportConfirmation({
-        card: runtime.getUiCardsRuntime()?.store.get(confirmation) ?? null,
+        card: storedCard,
         sessionKey: ctx.sessionKey,
         expected: card,
         sameSession: (a, b) => runtime.canonicalSessionKey(a) === runtime.canonicalSessionKey(b),
@@ -533,6 +541,14 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
               : "Call import_apply without confirmation for a fresh card, show it as given, and wait for the operator.",
         });
       }
+      const transcriptPath =
+        uiCards?.store.lockInfo(confirmation)?.transcriptPath ?? runtime.locateSessionTranscript(ctx.sessionKey);
+      const approvingTurn = runtime.resolveCardApprovingTurn({
+        card: storedCard,
+        transcriptPath,
+        callingRun: runtime.readRunTurnOrigin(ctx.runId),
+        readEntries: runtime.readTranscriptEntries,
+      });
       try {
         await runtime.applyPlanned({
           importId,
@@ -540,6 +556,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           planDigest: plan.planDigest,
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           actor: actorOf(ctx),
+          ...(approvingTurn ? { approvingTurn } : {}),
         });
       } catch (cause) {
         return errorResult({

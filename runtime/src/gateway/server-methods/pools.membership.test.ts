@@ -29,7 +29,11 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
 type Result = {
   ok: boolean;
   payload?: Record<string, unknown>;
-  error?: { code?: string; message?: string; details?: { accounts?: unknown } };
+  error?: {
+    code?: string;
+    message?: string;
+    details?: { accounts?: unknown; poolsByAccount?: Record<string, Array<{ id: string; name: string }>> };
+  };
 };
 
 async function invoke(method: keyof typeof poolsHandlers, params: Record<string, unknown> = {}): Promise<Result> {
@@ -100,11 +104,14 @@ describe("pool membership methods (D-1207)", () => {
     expect(order("g1")).toEqual(["anthropic:g1", "anthropic:a"]);
   });
 
-  it("refuses the last pool, naming the account, and changes nothing", async () => {
+  it("refuses the last pool, naming the account and its live pools, and changes nothing", async () => {
     const res = await invoke("pools.removeAccount", { profileId: "anthropic:g1", poolId: "g1" });
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe("pool_remove_last_pool");
     expect(res.error?.details?.accounts).toEqual([{ id: "anthropic:g1" }]);
+    expect(res.error?.details?.poolsByAccount).toEqual({
+      "anthropic:g1": [{ id: "g1", name: "G1" }],
+    });
     expect(order("g1")).toEqual(["anthropic:g1", "anthropic:a"]);
   });
 
@@ -182,13 +189,41 @@ describe("pool membership methods (D-1207)", () => {
     expect(readAccountAddTarget()).toBeUndefined();
   });
 
-  it("sets and clears the Add dialog's target pool", async () => {
+  it("sets and clears the Add dialog's target pool and canonicalises provider card ids", async () => {
     const set = await invoke("pools.setAddTarget", { poolId: "g1" });
     expect(set).toMatchObject({ ok: true, payload: { target: { poolId: "g1" } } });
     expect(readAccountAddTarget()?.poolId).toBe("g1");
+
+    const claudeCard = await invoke("pools.setAddTarget", { poolId: "g1", providerId: "claude-code" });
+    expect(claudeCard).toMatchObject({ ok: true, payload: { target: { poolId: "g1", providerId: "anthropic" } } });
+    expect(readAccountAddTarget()?.providerId).toBe("anthropic");
+
+    const codexCard = await invoke("pools.setAddTarget", { poolId: "g1", providerId: "codex" });
+    expect(codexCard).toMatchObject({ ok: true, payload: { target: { poolId: "g1", providerId: "openai-codex" } } });
+
+    const copilotTokenCard = await invoke("pools.setAddTarget", { poolId: "g1", providerId: "github-copilot-token" });
+    expect(copilotTokenCard).toMatchObject({
+      ok: true,
+      payload: { target: { poolId: "g1", providerId: "github-copilot" } },
+    });
+
     const missing = await invoke("pools.setAddTarget", { poolId: "nope" });
     expect(missing.ok).toBe(false);
     await invoke("pools.setAddTarget", { poolId: null });
     expect(readAccountAddTarget()).toBeUndefined();
+  });
+
+  it("keeps an account when another request adds it to a second pool before removeAccount runs", async () => {
+    // anthropic:g1 starts in g1 only; another request adds it to Default Pool before the remove from g1 arrives.
+    const added = await invoke("pools.update", {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      accountOrder: ["anthropic:a", "openai:b", "anthropic:via:cliproxy:a1", "anthropic:g1"],
+    });
+    expect(added.ok).toBe(true);
+
+    const removed = await invoke("pools.removeAccount", { profileId: "anthropic:g1", poolId: "g1" });
+    expect(removed).toMatchObject({ ok: true, payload: { removedFrom: ["g1"] } });
+    expect(order("g1")).toEqual(["anthropic:a"]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toContain("anthropic:g1");
   });
 });
