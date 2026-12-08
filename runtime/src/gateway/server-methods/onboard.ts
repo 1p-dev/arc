@@ -25,6 +25,11 @@ import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
+import {
+  matchesConfirmedPools,
+  poolDisconnectConfirmError,
+  poolsContainingProfiles,
+} from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -333,15 +338,24 @@ export const onboardHandlers: GatewayRequestHandlers = {
             removeDerivedCount?: unknown;
             acknowledgeReferences?: unknown;
             confirmPlayerOnePlanRemove?: unknown;
+            confirmPoolIds?: unknown;
           }
         | undefined;
+      const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
+      // Server guard (D-1207 / T-1208): an account in any pool cannot be disconnected without naming the exact live
+      // pools read from routing.db at remove time. An account in no pool needs no confirm.
+      if (requestedProfileId) {
+        const livePools = poolsContainingProfiles([requestedProfileId]);
+        if (livePools.length > 0 && !matchesConfirmedPools(livePools, input?.confirmPoolIds)) {
+          respond(false, undefined, poolDisconnectConfirmError(livePools));
+          return;
+        }
+      }
       const planProfileId =
-        typeof input?.profileId === "string" && isPlayerOnePlanAccount(input.profileId.trim())
-          ? input.profileId.trim()
-          : undefined;
+        requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
-      const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
+      const last = requestedProfileId ? lastAccountProvider(requestedProfileId) : undefined;
       if (last) {
         const gate = await disconnectGate(last, input?.acknowledgeReferences);
         if (!gate.go) {

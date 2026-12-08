@@ -18,6 +18,7 @@ import {
 import type { LoopbackGatewayClient } from "../../gateway/loopback/client.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { factsConfirm } from "../confirm/facts-confirm.js";
+import { POOL_DISCONNECT_CONFIRM_CODE, type AccountPoolRef } from "../routing/pool-membership.js";
 
 export const PROVIDERS_DISCONNECT_CONFIRM_KIND = "providers:disconnect";
 
@@ -45,23 +46,25 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 /** The `references_left` answer a refused `providers.delete` carried, or undefined for any other failure. */
 function referencesLeftOf(
   error: unknown,
-): { message: string; check: ReferencesCheck; planProfiles?: string[] } | undefined {
+): { message: string; check: ReferencesCheck; planProfiles?: string[]; pools?: AccountPoolRef[] } | undefined {
   const refusal = error as { gatewayCode?: unknown; details?: unknown } | null;
   if (refusal?.gatewayCode !== "references_left") {
     return undefined;
   }
   const body = refusal.details as
-    | { message?: unknown; check?: ReferencesCheck; playerOnePlan?: { planProfiles?: unknown } }
+    | { message?: unknown; check?: ReferencesCheck; playerOnePlan?: { planProfiles?: unknown }; pools?: unknown }
     | undefined;
   const check = body?.check;
   if (!check || typeof check.fingerprint !== "string" || typeof check.total !== "number") {
     return undefined;
   }
   const planProfiles = profileList(body?.playerOnePlan?.planProfiles);
+  const pools = poolList(body?.pools);
   return {
     message: typeof body?.message === "string" ? body.message : "",
     check,
     ...(planProfiles.length > 0 ? { planProfiles } : {}),
+    ...(pools.length > 0 ? { pools } : {}),
   };
 }
 
@@ -69,6 +72,43 @@ function profileList(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((id): id is string => typeof id === "string" && id.length > 0).toSorted()
     : [];
+}
+
+function poolList(value: unknown): AccountPoolRef[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: AccountPoolRef[] = [];
+  for (const item of value) {
+    const rec = item as { id?: unknown; name?: unknown } | null;
+    if (typeof rec?.id === "string" && rec.id.trim()) {
+      const id = rec.id.trim();
+      const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : id;
+      out.push({ id, name });
+    }
+  }
+  return out;
+}
+
+/** The pool confirm a refused `providers.delete` asked for (D-1207 / T-1208), or undefined for any other failure. */
+function poolConfirmOf(
+  error: unknown,
+): { message: string; pools: AccountPoolRef[]; planProfiles?: string[] } | undefined {
+  const refusal = error as { gatewayCode?: unknown; details?: unknown; message?: unknown } | null;
+  if (refusal?.gatewayCode !== POOL_DISCONNECT_CONFIRM_CODE) {
+    return undefined;
+  }
+  const details = refusal.details as { pools?: unknown; planProfiles?: unknown } | undefined;
+  const pools = poolList(details?.pools);
+  if (pools.length === 0) {
+    return undefined;
+  }
+  const planProfiles = profileList(details?.planProfiles);
+  return {
+    message: typeof refusal.message === "string" ? refusal.message : "",
+    pools,
+    ...(planProfiles.length > 0 ? { planProfiles } : {}),
+  };
 }
 
 /** The plan confirm a refused `providers.delete` asked for (A-1201-11), or undefined for any other failure. */
@@ -104,12 +144,13 @@ function leftoverNote(provider: string, leftovers: readonly RouterKeyLeftover[])
 async function removeIt(
   client: Client,
   id: string,
-  opts: { acknowledgeReferences?: string; confirmPlayerOnePlanRemove?: boolean } = {},
+  opts: { acknowledgeReferences?: string; confirmPlayerOnePlanRemove?: boolean; confirmPoolIds?: string[] } = {},
 ): Promise<{ routerClientKeyLeftovers: RouterKeyLeftover[] }> {
   const answer = await client.request<{ routerClientKeyLeftovers?: unknown }>("providers.delete", {
     id,
     ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
     ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+    ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
   });
   // Flush so the provider drops out of the catalogue and pickers (the image-model list too) at once.
   await client.request("models.flushCaches", {}).catch(() => {});
@@ -132,8 +173,9 @@ export async function executeDisconnect(
   if (!(listed?.providers ?? []).some((p) => String(p.id) === targetId)) {
     return err("not_found", `No connected provider with id "${targetId}". Use action=list to see the exact ids.`);
   }
-  let left: { message: string; check: ReferencesCheck; planProfiles?: string[] } | undefined;
+  let left: { message: string; check: ReferencesCheck; planProfiles?: string[]; pools?: AccountPoolRef[] } | undefined;
   let plan: { message: string; planProfiles: string[] } | undefined;
+  let pools: AccountPoolRef[] | undefined;
   try {
     const removed = await removeIt(client, targetId);
     const leftovers = removed.routerClientKeyLeftovers;
@@ -145,17 +187,21 @@ export async function executeDisconnect(
     };
   } catch (error) {
     left = referencesLeftOf(error);
-    plan = left?.planProfiles
-      ? { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles: left.planProfiles }
-      : planConfirmOf(error);
-    if (!left && !plan) {
+    const poolConfirm = left?.pools ? { message: "", pools: left.pools } : poolConfirmOf(error);
+    pools = poolConfirm?.pools;
+    const planProfiles = left?.planProfiles ?? poolConfirm?.planProfiles;
+    plan = planProfiles ? { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles } : planConfirmOf(error);
+    if (!left && !plan && !pools) {
       throw error;
     }
   }
-  // One confirm covers what still names the connection and Player One AI's plan accounts together, bound to both.
+  // One confirm covers what still names the connection, its pools, and Player One AI's plan accounts together.
   const check = left?.check;
+  const poolIds = pools ? pools.map((p) => p.id).toSorted() : [];
+  const poolNames = pools ? pools.map((p) => p.name).join(", ") : "";
   const fingerprint = [
     check?.fingerprint ?? "",
+    ...(poolIds.length > 0 ? [`pools:${poolIds.join(",")}`] : []),
     ...(plan ? [`player-one-plans:${plan.planProfiles.join(",")}`] : []),
   ].join("|");
   const facts = [
@@ -164,6 +210,7 @@ export async function executeDisconnect(
           `disconnect ${targetId}, though ${(left?.message ?? "").replace(/\.$/, "")} (\`references\` beside this answer lists them)`,
         ]
       : [`disconnect ${targetId}`]),
+    ...(pools ? [`this disconnects its accounts from account pools: ${poolNames}`] : []),
     ...(plan ? [`this removes Player One AI (${plan.planProfiles.join(", ")}). ${plan.message}`] : []),
   ].join("; ");
   const verdict = factsConfirm(
@@ -177,19 +224,24 @@ export async function executeDisconnect(
       summary: [
         `disconnect ${targetId}`,
         ...(check ? [`while ${check.total} place(s) still named it`] : []),
+        ...(pools ? [`from ${poolNames}`] : []),
         ...(plan ? ["and remove Player One AI"] : []),
       ].join(" "),
-      intent: plan && !check ? "remove Player One AI" : "disconnect it anyway",
+      intent: plan && !check && !pools ? "remove Player One AI" : "disconnect it anyway",
       why:
-        plan && !check
+        plan && !check && !pools
           ? "Player One AI may be the only AI this install has"
-          : "you are disconnecting it while these still name it",
-      factsChanged: plan
-        ? "what the disconnect takes changed since that token was issued; read the new answer"
-        : "what names the connection changed since that token was issued; read the new list",
+          : pools && !check
+            ? `its accounts are still in ${poolNames}`
+            : "you are disconnecting it while these still name it",
+      factsChanged:
+        plan || pools
+          ? "what the disconnect takes changed since that token was issued; read the new answer"
+          : "what names the connection changed since that token was issued; read the new list",
       data: {
         provider: targetId,
         ...(check ? { counts: check.counts, total: check.total } : {}),
+        ...(pools ? { pools } : {}),
         ...(plan ? { planProfiles: plan.planProfiles } : {}),
       },
     },
@@ -198,6 +250,7 @@ export async function executeDisconnect(
   if (!verdict.ok) {
     return err(verdict.error, verdict.message, {
       ...(check ? { references: check } : {}),
+      ...(pools ? { pools } : {}),
       ...(plan ? { playerOnePlan: plan } : {}),
     });
   }
@@ -206,12 +259,21 @@ export async function executeDisconnect(
     removed = await removeIt(client, targetId, {
       ...(check ? { acknowledgeReferences: check.fingerprint } : {}),
       ...(plan ? { confirmPlayerOnePlanRemove: true } : {}),
+      ...(pools ? { confirmPoolIds: pools.map((p) => p.id) } : {}),
     });
   } catch (error) {
     const again = referencesLeftOf(error);
     if (again) {
       // The list moved between the confirm and the removal: nothing was removed, and the new list asks again.
-      return err("references_changed", `Nothing was removed: ${again.message}`, { references: again.check });
+      return err("references_changed", `Nothing was removed: ${again.message}`, {
+        references: again.check,
+        ...(again.pools ? { pools: again.pools } : {}),
+      });
+    }
+    const poolsAgain = poolConfirmOf(error);
+    if (poolsAgain) {
+      // Pool membership moved between the confirm and the removal: nothing was removed, ask again.
+      return err("references_changed", `Nothing was removed: ${poolsAgain.message}`, { pools: poolsAgain.pools });
     }
     const planAgain = planConfirmOf(error);
     if (planAgain) {

@@ -13,6 +13,8 @@ import {
   setProvidersDbPathForTests,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool } from "../../agents/routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
@@ -86,7 +88,9 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-auth-remove-"));
+  closeRoutingStore();
   setProvidersDbPathForTests(path.join(tmpDir, "providers.db"));
+  setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
   remove.handleOnboardAuthRemove.mockReset().mockResolvedValue({ ok: true as const });
   refs.lastAccountProvider.mockReset().mockReturnValue(undefined);
   refs.disconnectGate.mockReset().mockResolvedValue({ go: true });
@@ -97,7 +101,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeProvidersStore();
+  closeRoutingStore();
   setProvidersDbPathForTests(null);
+  setRoutingDbPathForTests(null);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -232,5 +238,55 @@ describe("onboard.auth.remove and the disconnect check", () => {
     } = await removeAccount({ profileId: "cliproxy:work" }, makeOperatorClient());
     expect(ok).toBe(true);
     expect(getProvider("cliproxy")).toBeDefined();
+  });
+
+  it("refuses disconnecting a pooled account without matching confirmPoolIds, and allows unpooled accounts", async () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+
+    // Unpooled account needs no confirm.
+    const unpooled = await removeAccount({ profileId: "openai:unpooled" });
+    expect(unpooled.call[0]).toBe(true);
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
+
+    // Pooled account without confirmPoolIds is refused.
+    const noConfirm = await removeAccount({ profileId: "anthropic:a" });
+    expect(noConfirm.call[0]).toBe(false);
+    expect(noConfirm.call[2]).toMatchObject({
+      code: "pool_disconnect_confirm",
+      details: {
+        pools: [
+          { id: DEFAULT_ACCOUNT_POOL_ID, name: "Default Pool" },
+          { id: "g1", name: "G1" },
+        ],
+      },
+    });
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
+
+    // Stale confirmPoolIds (missing G1) is refused.
+    const staleConfirm = await removeAccount({ profileId: "anthropic:a", confirmPoolIds: [DEFAULT_ACCOUNT_POOL_ID] });
+    expect(staleConfirm.call[0]).toBe(false);
+    expect(staleConfirm.call[2]).toMatchObject({ code: "pool_disconnect_confirm" });
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
+
+    // Exact matching set (any order) succeeds.
+    const confirmed = await removeAccount({
+      profileId: "anthropic:a",
+      confirmPoolIds: ["g1", DEFAULT_ACCOUNT_POOL_ID],
+    });
+    expect(confirmed.call[0]).toBe(true);
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(2);
   });
 });

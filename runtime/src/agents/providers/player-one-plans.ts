@@ -60,6 +60,7 @@ import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from "../../vault/types.js";
 import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
+import { rewriteProfilesInAccountPools } from "../routing/pools-store.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
 import {
@@ -599,9 +600,16 @@ async function syncPlanAccount(
       throw new Error(`Unable to write the Player One AI plan account for plan ${plan.id}`);
     }
   }
-  // A tier change moves the plan to the other provider: its account under the old one goes (the key stays, granted
-  // to the new one only).
+  // A tier change moves the plan to the other provider: carry its pool memberships over before dropping the old
+  // profile id (the key stays, granted to the new one only).
   const other = planProfileIdsOf(plan.id).filter((id) => id !== profileId);
+  if (other.length > 0) {
+    try {
+      rewriteProfilesInAccountPools(Object.fromEntries(other.map((id) => [id, profileId])));
+    } catch {
+      // Best-effort pool carry-over; routing.db may be unavailable in unit tests.
+    }
+  }
   if (other.length > 0 && !(await d.removeAuthProfilesWithLock(other))) {
     const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
     if (other.some((id) => store.profiles[id])) {

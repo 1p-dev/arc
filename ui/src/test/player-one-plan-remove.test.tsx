@@ -109,8 +109,9 @@ async function renderPage(
 
 async function pressRemove(id: string = PLAN.id as string): Promise<void> {
   fireEvent.click(within(rowOf(id)).getByRole("button", { name: /: details$/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Confirm remove/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+  const confirmDialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(confirmDialog).getByRole("button", { name: "Disconnect" }));
 }
 
 beforeEach(() => {

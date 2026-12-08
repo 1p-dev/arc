@@ -11,7 +11,7 @@ import {
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
-import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sync.js";
+import { notifyAdapterOnDisconnect, virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
@@ -65,6 +65,11 @@ import {
   type ProviderRecord,
 } from "../../agents/providers/store.js";
 import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-providers.js";
+import {
+  matchesConfirmedPools,
+  poolDisconnectConfirmError,
+  poolsContainingProfiles,
+} from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
@@ -1031,38 +1036,65 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove } = params as {
+    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove, confirmPoolIds } = params as {
       id: string;
       acknowledgeReferences?: string;
       confirmPlayerOnePlanRemove?: boolean;
+      confirmPoolIds?: string[];
     };
     const existing = getProvider(id);
     if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
       return;
     }
+    const normalizedId = normalizeProviderId(id);
     // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
     // Either plan provider (the trial, or Player One Provider for paid plans): the confirm lists its own plan accounts.
-    const isPlanProvider = isPlayerOnePlanProvider(normalizeProviderId(id));
+    const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    const isPlanProvider = isPlayerOnePlanProvider(normalizedId);
     const planProfiles = isPlanProvider
-      ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles).filter(
-          (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizeProviderId(id),
+      ? heldPlayerOnePlanProfileIds(authStore.profiles).filter(
+          (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizedId,
         )
       : [];
     const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
+    // Server guard (D-1207 / T-1208): disconnecting a provider whose accounts sit in any pool requires naming the
+    // exact live pools read from routing.db at delete time.
+    const ownProfiles = listProfilesForProvider(authStore, id);
+    const derivedProfiles = ownProfiles.flatMap((profileId) => virtualAccountProfilesOf(authStore, profileId));
+    const livePools = poolsContainingProfiles([
+      ...ownProfiles,
+      ...derivedProfiles,
+      `${id}:config`,
+      `${normalizedId}:config`,
+    ]);
+    const poolsPending = livePools.length > 0 && !matchesConfirmedPools(livePools, confirmPoolIds);
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
-      // is removed and the answer lists it (`disconnect-references.ts`). A pending plan confirm rides on the same
-      // answer, so one confirm covers both.
+      // is removed and the answer lists it (`disconnect-references.ts`). Pending plan and pool confirms ride on the
+      // same answer, so one confirm covers all of them.
       const gate = await disconnectGate(id, acknowledgeReferences);
       if (!gate.go) {
         respond(
           false,
-          planPending
-            ? { ...gate.payload, playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } }
-            : gate.payload,
+          {
+            ...gate.payload,
+            ...(planPending ? { playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } } : {}),
+            ...(poolsPending ? { pools: livePools } : {}),
+          },
           undefined,
         );
+        return;
+      }
+      if (poolsPending) {
+        const poolErr = poolDisconnectConfirmError(livePools);
+        respond(false, undefined, {
+          ...poolErr,
+          details: {
+            ...poolErr.details,
+            ...(planPending ? { planProfiles } : {}),
+          },
+        });
         return;
       }
       if (planPending) {

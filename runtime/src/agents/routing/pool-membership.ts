@@ -21,6 +21,7 @@ import { isRoutingStorePoolsLost, observePoolFence } from "./pool-fence-seen.js"
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  listAccountPools,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
 } from "./pools-store.js";
@@ -65,7 +66,98 @@ export type PoolMembershipReconcileResult = {
 
 type PoolRow = { id: string; account_order_json: string };
 
-const sameProvider = (a: string, b: string) => normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
+/** Error code when a disconnect targets an account still in one or more pools without matching `confirmPoolIds`. */
+export const POOL_DISCONNECT_CONFIRM_CODE = "pool_disconnect_confirm";
+
+export type AccountPoolRef = { id: string; name: string };
+
+/**
+ * Add-dialog card ids (and legacy aliases) whose id differs from the provider their account is stored under (T-1208).
+ * Canonicalised here in addition to the UI so stale or direct RPC targets still match the stored account's provider.
+ */
+const CARD_ID_TO_STORED_PROVIDER: Readonly<Record<string, string>> = {
+  "claude-code": "anthropic",
+  "anthropic-api": "anthropic",
+  "anthropic-oauth": "anthropic",
+  "anthropic-api-key": "anthropic",
+  codex: "openai-codex",
+  "openai-api": "openai",
+  "openai-api-key": "openai",
+  "google-api": "google",
+  "google-api-key": "google",
+  "xai-api": "xai",
+  "xai-oauth": "xai",
+  "xai-api-key": "xai",
+  "github-copilot-token": "github-copilot",
+};
+
+/** Canonical stored provider id for an add-target provider or Add-dialog card id. */
+export function normalizeAddTargetProviderId(providerId: string): string {
+  const trimmed = providerId.trim().toLowerCase();
+  return normalizeProviderIdForAuth(CARD_ID_TO_STORED_PROVIDER[trimmed] ?? trimmed);
+}
+
+/** Live pools in `routing.db` that currently contain any of `profileIds`, in pool order. */
+export function poolsContainingProfiles(profileIds: readonly string[]): AccountPoolRef[] {
+  const targets = new Set(profileIds.map((id) => id.trim()).filter(Boolean));
+  if (targets.size === 0) {
+    return [];
+  }
+  const matched: AccountPoolRef[] = [];
+  for (const pool of listAccountPools()) {
+    if (pool.accountOrder.some((id) => targets.has(id))) {
+      matched.push({ id: pool.id, name: pool.name });
+    }
+  }
+  return matched;
+}
+
+/**
+ * True when `confirmPoolIds` names the exact set of live pools in `livePools` (order-insensitive).
+ * An account in no pool needs no confirm. Missing, extra, or stale pool ids fail closed.
+ */
+export function matchesConfirmedPools(livePools: readonly AccountPoolRef[], confirmPoolIds: unknown): boolean {
+  if (livePools.length === 0) {
+    return true;
+  }
+  if (!Array.isArray(confirmPoolIds)) {
+    return false;
+  }
+  const confirmed = new Set<string>();
+  for (const raw of confirmPoolIds) {
+    if (typeof raw !== "string" || !raw.trim()) {
+      return false;
+    }
+    try {
+      confirmed.add(normalizeAccountPoolId(raw));
+    } catch {
+      return false;
+    }
+  }
+  return confirmed.size === livePools.length && livePools.every((pool) => confirmed.has(pool.id));
+}
+
+/** Structured refusal payload for `pool_disconnect_confirm`, listing every live pool the disconnect leaves. */
+export function poolDisconnectConfirmError(pools: readonly AccountPoolRef[]): {
+  code: string;
+  message: string;
+  details: { pools: AccountPoolRef[] };
+} {
+  const list = pools.map((p) => ({ id: p.id, name: p.name }));
+  const names = list.map((p) => p.name).join(", ");
+  const ids = JSON.stringify(list.map((p) => p.id));
+  const message =
+    list.length === 1
+      ? `This account is in ${names}. Confirm disconnecting it from ${names} (send confirmPoolIds: ${ids}).`
+      : `This account is in ${names}. Confirm disconnecting it from all of them (send confirmPoolIds: ${ids}).`;
+  return {
+    code: POOL_DISCONNECT_CONFIRM_CODE,
+    message,
+    details: { pools: list },
+  };
+}
+
+const sameProvider = (a: string, b: string) => normalizeAddTargetProviderId(a) === normalizeAddTargetProviderId(b);
 
 function parseOrder(raw: string): string[] {
   try {
@@ -291,7 +383,7 @@ export function writeAccountAddTarget(
   if (!exists && id !== DEFAULT_ACCOUNT_POOL_ID) {
     throw new Error("account_pool_not_found");
   }
-  const provider = providerId?.trim();
+  const provider = providerId?.trim() ? normalizeAddTargetProviderId(providerId) : undefined;
   const target: AccountAddTarget = {
     poolId: id,
     expiresAt: now + ACCOUNT_ADD_TARGET_TTL_MS,

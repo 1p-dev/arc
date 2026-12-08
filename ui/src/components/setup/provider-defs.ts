@@ -526,8 +526,10 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
 }
 
 /** The provider id an account of this card is stored under, as the catalogue rows and Accounts page name it. */
-export function catalogueIdOf(def: Pick<ProviderDef, "id" | "connect" | "oauthProvider">): string {
-  return (def.connect?.providerId ?? def.oauthProvider ?? def.id).toLowerCase();
+export function catalogueIdOf(
+  def: Pick<ProviderDef, "id" | "connect" | "oauthProvider" | "tokenProvider">,
+): string {
+  return (def.connect?.providerId ?? def.oauthProvider ?? def.tokenProvider ?? def.id).toLowerCase();
 }
 
 /**
