@@ -16,6 +16,17 @@
  */
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
+export {
+  isApprovedPlayerOneWireUrl,
+  normalizePlayerOneApprovedRootUrl,
+  normalizePlayerOneApprovedWireUrl,
+  PLAYER_ONE_APPROVED_PROXY_HOSTS,
+  PLAYER_ONE_APPROVED_PROXY_ORIGINS,
+  PLAYER_ONE_DEFAULT_PROXY_HOST,
+  PLAYER_ONE_PROVIDER_BASE_URL,
+  resolvePlayerOneApprovedSubscriptionUrl,
+} from "../agents/providers/player-one-proxy-hosts.js";
+
 /** The real model behind a plan, as the platform names it. Arc shows it as Player One AI only. */
 export type PlayerOnePlanModel = {
   /** A catalogue reference (`<maker>/<model>`) or the provider's own id. */

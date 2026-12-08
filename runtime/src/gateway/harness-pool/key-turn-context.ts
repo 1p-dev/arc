@@ -5,25 +5,22 @@
  */
 
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
-import type { McpScope } from "../../canon/api-key-scopes.js";
+import { hasOwnerApiKeyScope } from "../../canon/api-key-scopes.js";
 import { readSessionOrigin } from "../../sessions/session-origin.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { resolveLiveApiKeyById } from "../api-keys-store.js";
 import type { HarnessCaller } from "./caller.js";
 
-/** A request read as inside and attended: the operator's own harness, or a session Arc started for an inside turn. */
+/** A request read as inside and attended: the operator's own key, or a session Arc started for an inside turn. */
 export const INSIDE_TURN_USE_CONTEXT: TurnUseContext = Object.freeze({ unattended: false, outside: false });
-
-/** The owner switch a key carries for the operator's own harness (`mcp-owner-delegation.ts`). */
-const MCP_OWNER_SCOPE: McpScope = "mcp.owner";
 
 /**
  * What a request on Arc's endpoint with no turn held is for the accounts it may use, from what the endpoint knows of
- * its key (T-1206; Plan Owner, 6 Dec 19:12): a harness session's key Arc minted (`resolveHarnessCaller`) is the session
- * that holds it, inside only when the session's row records the operator's origin (`readSessionOrigin`; a row with none
- * is outside, as `originOfSessionRow` reads it); a key carrying the owner switch (`mcp.owner`,
- * `mcp-owner-delegation.ts`) is the operator's own harness, inside; any other key, or one whose records do not read, is
- * from outside (`UNKNOWN_TURN_USE_CONTEXT`). Never unattended: that takes a positive fact.
+ * its key (T-1206, T-1208; Plan Owner, 6 Dec 19:12): a harness session's key Arc minted (`resolveHarnessCaller`) is
+ * the session that holds it, inside only when the session's row records the operator's origin (`readSessionOrigin`; a
+ * row with none is outside, as `originOfSessionRow` reads it); a live key carrying the owner switch (`mcp.owner` on a
+ * harness key, or `completions.owner` on a plain model key) is the operator's own, inside; any other key, or one whose
+ * records do not read, is from outside (`UNKNOWN_TURN_USE_CONTEXT`). Never unattended: that takes a positive fact.
  */
 export function unheldKeyTurnContext(keyId: string, caller?: HarnessCaller): TurnUseContext {
   try {
@@ -32,9 +29,7 @@ export function unheldKeyTurnContext(keyId: string, caller?: HarnessCaller): Tur
       return origin === "operator" ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT;
     }
     const key = resolveLiveApiKeyById(keyId);
-    return key !== null && (key.scopes as readonly string[]).includes(MCP_OWNER_SCOPE)
-      ? INSIDE_TURN_USE_CONTEXT
-      : UNKNOWN_TURN_USE_CONTEXT;
+    return key !== null && hasOwnerApiKeyScope(key.scopes) ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT;
   } catch {
     return UNKNOWN_TURN_USE_CONTEXT;
   }

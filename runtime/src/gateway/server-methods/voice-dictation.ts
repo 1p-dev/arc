@@ -9,6 +9,7 @@
 import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { isHeldRunOfSession, readHeldRunTurnUseContext } from "../../agents/turn-origin.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { loadConfig } from "../../config/config.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
@@ -48,19 +49,28 @@ function isOwnerConnection(client: NonNullable<GatewayRequestHandlerOptions["cli
 }
 
 /**
- * The turn an in-process call answers (T-1207, Roll 91). A tool in a run calls back over the loopback, a connection of
- * its own, so the run's scope never reaches the handler; the tool names its calling session (`callerSessionKey`, from
- * its runner context, never the model's arguments). Only a connection that carries owner authority may name one, and
- * that session is judged as the MCP door judges its own (`sessionTurnUseContext`: its held turn, else its row's origin;
- * a contact's or unknown session is outside). Any other connection, or none named, is judged as itself.
+ * The turn an in-process call answers (T-1207, Roll 91/92). A tool in a run calls back over the loopback, a connection
+ * of its own, so the run's scope never reaches the handler; the tool names its calling session (`callerSessionKey`)
+ * and live run (`callerRunId`, from its runner context, never the model's arguments). Only a connection that carries
+ * owner authority may name them: when `callerRunId` is a run this process currently holds for `callerSessionKey`
+ * (`isHeldRunOfSession`), that run's held turn (`readHeldRunTurnUseContext`) decides, so operator dashboard/main/webchat
+ * chats whose rows carry no stored origin still read as their live run; otherwise it falls back to
+ * `sessionTurnUseContext(callerSessionKey)`. Any other connection, or no session named, is judged as itself.
  */
 export function resolveCallerTurnUseContext(params: {
   client: GatewayRequestHandlerOptions["client"];
   callerSessionKey?: unknown;
+  callerRunId?: unknown;
   agentId?: string;
 }): TurnUseContext {
   const callerSessionKey = readTrimmedString(params.callerSessionKey);
   if (callerSessionKey && params.client && isOwnerConnection(params.client)) {
+    const callerRunId = readTrimmedString(params.callerRunId);
+    if (callerRunId && isHeldRunOfSession(callerRunId, callerSessionKey)) {
+      // Fail closed if the held run carries no useContext (e.g. a 3-arg holdRunTurnOrigin caller): never widen back
+      // to the session row's stored origin.
+      return readHeldRunTurnUseContext(callerRunId) ?? UNKNOWN_TURN_USE_CONTEXT;
+    }
     return sessionTurnUseContext(callerSessionKey);
   }
   return resolveDictationTurnUseContext({ client: params.client, agentId: params.agentId });

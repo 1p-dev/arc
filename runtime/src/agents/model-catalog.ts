@@ -23,6 +23,7 @@ import {
   syncConfiguredModelMetadata,
 } from "./providers/discovered-model-metadata.js";
 import { splitCanonicalRef } from "./providers/discovered-model-metadata.js";
+import { providerHasActivePerKeyModelList } from "./providers/router-discovery.js";
 import type {
   RouterModelBilling,
   RouterModelMappingStatus,
@@ -331,9 +332,11 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
       const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
-      const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
-        ? undefined
-        : normalizeVerifiedCanonicalRef((configuredModel as { canonicalRef?: unknown }).canonicalRef);
+      const normalizedProvider = normalizeProviderId(provider) || provider;
+      const canonicalRef =
+        isCuratedProvider(normalizedProvider) && !providerHasActivePerKeyModelList(normalizedProvider)
+          ? undefined
+          : normalizeVerifiedCanonicalRef((configuredModel as { canonicalRef?: unknown }).canonicalRef);
       const faultInjection =
         (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
@@ -565,15 +568,17 @@ export async function loadModelCatalog(params?: {
           }
           const key = `${p}::${mid.toLowerCase()}`;
           if (
-            metaByKey.get(key)?.contextWindow === undefined &&
+            (providerHasActivePerKeyModelList(p) || metaByKey.get(key)?.contextWindow === undefined) &&
             (m as { contextWindowKnown?: unknown }).contextWindowKnown === false
           ) {
             configuredContextWindowUnknown.add(key);
           }
         }
       }
+      const configuredMetaByKey = new Map<string, ModelCatalogEntry>();
       for (const entry of readConfiguredOptInProviderModels(cfg)) {
         const key = `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`;
+        configuredMetaByKey.set(key, mergeDefinedCatalogMetadata(configuredMetaByKey.get(key), entry));
         metaByKey.set(key, mergeDefinedCatalogMetadata(metaByKey.get(key), entry));
       }
       for (const entry of entries) {
@@ -588,12 +593,18 @@ export async function loadModelCatalog(params?: {
         if (shouldSuppressBuiltInModel({ provider, id, config: cfg })) {
           continue;
         }
-        const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+        const livePerKeyRouter = providerHasActivePerKeyModelList(provider);
+        const entryLookupKey = `${provider.toLowerCase()}::${id.toLowerCase()}`;
+        // Once a per-key router has a live list, its live rows replace the fallback curated catalogue rows, so only
+        // explicit operator-configured overrides overlay here and discovered `canonicalRef` supplies the maker's
+        // canonical metadata.
+        const curated = livePerKeyRouter ? configuredMetaByKey.get(entryLookupKey) : metaByKey.get(entryLookupKey);
         const discoveredMeta = getDiscoveredModelMetadata(provider, id);
-        const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
-          ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
-          : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
-            normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
+        const canonicalRef =
+          isCuratedProvider(normalizeProviderId(provider) || provider) && !livePerKeyRouter
+            ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
+            : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
+              normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
         const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
         const canonicalMeta = canonicalParts
           ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
@@ -663,7 +674,9 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline ?? canonicalMeta?.tagline,
           description: curated?.description ?? canonicalMeta?.description,
           recommended: curated?.recommended,
-          ...(curated?.manualOnly || isCuratedManualOnly(provider, id) ? { manualOnly: true } : {}),
+          ...(curated?.manualOnly || (!livePerKeyRouter && isCuratedManualOnly(provider, id))
+            ? { manualOnly: true }
+            : {}),
           // From the catalogue (or explicitly reported by a router), never a discovery fallback.
           maxTokens,
           knowledgeCutoff: curated?.knowledgeCutoff ?? canonicalMeta?.knowledgeCutoff,
@@ -692,6 +705,7 @@ export async function loadModelCatalog(params?: {
       for (const [key, meta] of metaByKey) {
         if (
           emittedKeys.has(key) ||
+          providerHasActivePerKeyModelList(meta.provider) ||
           (meta.capabilities?.image !== "native" && meta.capabilities?.judgement !== "native") ||
           !hasAuthForProvider({ provider: meta.provider, agentDir })
         ) {

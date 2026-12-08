@@ -33,9 +33,19 @@ import {
   KEY_CREATE_ASSIST_DEF,
   KEY_CREATED_ASSIST_DEF,
   KEY_REVOKE_ASSIST_DEF,
+  KEY_SETTINGS_ASSIST_DEF,
 } from "./api-keys/api-keys-assist";
-import { CreatedKeyDialog, CreateKeyDialog, HarnessKeyDialog, RevokeKeyDialog } from "./api-keys/ApiKeysDialogs";
-import { isHarnessKey, keyMatches, keysCount, sortKeys, type ApiKeyRecord } from "./api-keys/key-format";
+import { CreatedKeyDialog, CreateKeyDialog, HarnessKeyDialog, KeySettingsDialog, RevokeKeyDialog } from "./api-keys/ApiKeysDialogs";
+import {
+  isHarnessKey,
+  isPlainCompletionsKey,
+  keyMatches,
+  keysCount,
+  keyStatus,
+  sortKeys,
+  type ApiKeyRecord,
+} from "./api-keys/key-format";
+import { COMPLETIONS_OWNER_SCOPE } from "@/lib/apiKeyScopes";
 import { KeyListBody, type KeysReadState } from "./api-keys/KeyListBody";
 import { HarnessKeyRow, ModelKeyRow, SPEND_WINDOW_DAYS } from "./api-keys/KeyRows";
 import { SeatKeysSection, type SeatKeyRow } from "./api-keys/SeatKeysSection";
@@ -142,19 +152,28 @@ export default function ApiKeys() {
   // The plaintext key is returned exactly once by the runtime. It lives in
   // state only while the show-once dialog is open and is cleared on close.
   const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
+  const [settingsTargetId, setSettingsTargetId] = useState<string | null>(null);
+  const [savingOwner, setSavingOwner] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
-  useAssistDefinition(createOpen ? KEY_CREATE_ASSIST_DEF : null, "modal");
-  useAssistDefinition(harnessOpen ? HARNESS_KEY_DIALOG_ASSIST_DEF : null, "modal");
-  useAssistDefinition(createdKey ? KEY_CREATED_ASSIST_DEF : null, "modal");
-  useAssistDefinition(revokeTarget ? KEY_REVOKE_ASSIST_DEF : null, "modal");
-
   const sortedKeys = useMemo(() => sortKeys(keys ?? []), [keys]);
   // Each key in its own section: a harness key opens no model endpoint and a
   // model key opens no harness surface, so neither list shows the other's.
   // A machine seat key an older build made opened the model endpoints too, so
   // the ended ones still listed show with their seat in a section of their own.
   const modelKeys = useMemo(() => sortedKeys.filter((k) => !isHarnessKey(k) && !isSeatKey(k)), [sortedKeys]);
+  const settingsTarget = useMemo(
+    () =>
+      settingsTargetId
+        ? modelKeys.find((k) => k.id === settingsTargetId && keyStatus(k) === "active" && isPlainCompletionsKey(k)) ?? null
+        : null,
+    [modelKeys, settingsTargetId],
+  );
+  useAssistDefinition(createOpen ? KEY_CREATE_ASSIST_DEF : null, "modal");
+  useAssistDefinition(harnessOpen ? HARNESS_KEY_DIALOG_ASSIST_DEF : null, "modal");
+  useAssistDefinition(createdKey ? KEY_CREATED_ASSIST_DEF : null, "modal");
+  useAssistDefinition(settingsTarget ? KEY_SETTINGS_ASSIST_DEF : null, "modal");
+  useAssistDefinition(revokeTarget ? KEY_REVOKE_ASSIST_DEF : null, "modal");
   const seatKeys = useMemo(() => sortedKeys.filter(isSeatKey), [sortedKeys]);
   const harnessKeys = useMemo(() => sortedKeys.filter(isHarnessKey), [sortedKeys]);
   const liveHarnessKeys = useMemo(() => harnessKeys.filter((k) => isLiveKey(k)), [harnessKeys]);
@@ -192,11 +211,12 @@ export default function ApiKeys() {
   }, [gw, refresh, refetchUsage]);
 
   const createKey = useCallback(
-    async (name: string, expiresAt: number | null) => {
+    async (name: string, expiresAt: number | null, owner: boolean) => {
       try {
         const res = await gwCall<ApiKeyCreateResponse>(gw, "apikeys.create", {
           name,
           ...(expiresAt === null ? {} : { expiresAt }),
+          ...(owner ? { scopes: ["completions", COMPLETIONS_OWNER_SCOPE] } : {}),
         });
         const token = res.token;
         if (!token) throw new Error("The runtime did not return a key.");
@@ -208,6 +228,26 @@ export default function ApiKeys() {
         void refresh(true);
       } catch (e) {
         toast.error((e as Error).message);
+      }
+    },
+    [gw, refresh],
+  );
+
+  const setKeyOwner = useCallback(
+    async (id: string, owner: boolean) => {
+      setSavingOwner(true);
+      try {
+        const res = await gwCall<{ record?: ApiKeyRecord }>(gw, "apikeys.setOwner", { id, owner });
+        if (res.record) {
+          const updated = res.record;
+          setKeys((prev) => (prev ? prev.map((k) => (k.id === updated.id ? updated : k)) : prev));
+        }
+        toast.success(owner ? "Owner turned on for this key." : "Owner turned off for this key.");
+        void refresh(true);
+      } catch (e) {
+        toast.error((e as Error).message);
+      } finally {
+        setSavingOwner(false);
       }
     },
     [gw, refresh],
@@ -316,7 +356,13 @@ export default function ApiKeys() {
                 }}
               >
                 {shownModelKeys.map((k) => (
-                  <ModelKeyRow key={k.id} k={k} spend={spendByKey.get(k.id)} onRevoke={() => setRevokeTarget(k)} />
+                  <ModelKeyRow
+                    key={k.id}
+                    k={k}
+                    spend={spendByKey.get(k.id)}
+                    onSettings={isPlainCompletionsKey(k) ? () => setSettingsTargetId(k.id) : undefined}
+                    onRevoke={() => setRevokeTarget(k)}
+                  />
                 ))}
               </KeyListBody>
             </section>
@@ -386,6 +432,12 @@ export default function ApiKeys() {
 
       <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={createKey} />
       <CreatedKeyDialog createdKey={createdKey} onClose={() => setCreatedKey(null)} />
+      <KeySettingsDialog
+        target={settingsTarget}
+        saving={savingOwner}
+        onClose={() => setSettingsTargetId(null)}
+        onSetOwner={setKeyOwner}
+      />
       <HarnessKeyDialog
         open={harnessOpen}
         onOpen={() => setHarnessOpen(true)}

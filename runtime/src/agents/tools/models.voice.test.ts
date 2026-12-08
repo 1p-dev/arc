@@ -39,12 +39,16 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 
 const { createModelsTool } = await import("./models.js");
 
-function run(params: Record<string, unknown>, sessionKey = "agent:main:main"): Promise<Record<string, unknown>> {
+function run(
+  params: Record<string, unknown>,
+  sessionKey = "agent:main:main",
+  runId?: string,
+): Promise<Record<string, unknown>> {
   return (
-    createModelsTool({ sessionKey }).execute as (
-      id: string,
-      p: Record<string, unknown>,
-    ) => Promise<Record<string, unknown>>
+    createModelsTool({
+      sessionKey,
+      ...(runId ? { operatorDeviceTurn: { sessionKey, runId } } : {}),
+    }).execute as (id: string, p: Record<string, unknown>) => Promise<Record<string, unknown>>
   )("call", params);
 }
 
@@ -191,5 +195,82 @@ describe("models voice", () => {
       method: "voice.config.get",
       params: { agentId: "nova", route: true, callerSessionKey: "agent:nova:main" },
     });
+  });
+
+  it("sends callerRunId beside callerSessionKey when the tool runs inside a live run", async () => {
+    await run({ action: "voice", agent: "main" }, "agent:main:main", "run-dashboard-op");
+    expect(state.requests).toContainEqual({
+      method: "voice.config.get",
+      params: {
+        agentId: "main",
+        route: true,
+        callerSessionKey: "agent:main:main",
+        callerRunId: "run-dashboard-op",
+      },
+    });
+  });
+
+  it("uses the turn-judged transcription answer for the summary instead of contradicting refused rows", async () => {
+    state.voice = {
+      route: {
+        ...(state.voice.route as Record<string, unknown>),
+        answers: {
+          transcription: {
+            fn: "transcription",
+            agentId: "main",
+            steps: [
+              {
+                step: "listening",
+                decidedBy: "list",
+                fixed: false,
+                candidates: [],
+                passedBy: [{ key: "openai/gpt-transcribe", why: "not used for other people's chats" }],
+              },
+            ],
+            refusal: { code: "no_transcriber", message: "No transcriber is ready for this turn." },
+          },
+        },
+      },
+    };
+    const refused = await run({ action: "voice", agent: "main" });
+    expect(refused.transcription).toEqual({ decidedBy: "list" });
+
+    // When the first models.purposes row is refused for this turn and a later provider can serve, the summary names
+    // the provider that actually serves this turn rather than the unjudged first row.
+    (state.payload.purposes as Record<string, unknown>).transcription = {
+      providers: [],
+      lists: {
+        routable: [
+          { ...row("elevenlabs/scribe_v2", "pay_per_use"), provider: "elevenlabs" },
+          { ...row("openai/gpt-transcribe", "pay_per_use"), provider: "openai" },
+        ],
+        notRoutable: [],
+        off: [],
+        customised: true,
+      },
+    };
+    state.voice = {
+      route: {
+        ...(state.voice.route as Record<string, unknown>),
+        answers: {
+          transcription: {
+            fn: "transcription",
+            agentId: "main",
+            steps: [
+              {
+                step: "listening",
+                provider: "openai",
+                decidedBy: "list",
+                fixed: false,
+                candidates: [{ provider: "openai", access: "automatic" }],
+                passedBy: [{ key: "elevenlabs/scribe_v2", why: "not used for other people's chats" }],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const fallback = await run({ action: "voice", agent: "main" });
+    expect(fallback.transcription).toEqual({ decidedBy: "list", model: "openai/gpt-transcribe" });
   });
 });

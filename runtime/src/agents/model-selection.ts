@@ -35,6 +35,10 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
+import {
+  bundledProviderHasActivePerKeyModelList,
+  providerAccountListsModel,
+} from "./providers/router-account-lists.js";
 import { readProviders } from "./providers/store.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
@@ -795,6 +799,9 @@ export function resolveSubagentConfiguredEffortSelection(params: {
  * uncurated provider's keys are the operator's own and extend the catalogue.
  */
 function admittedAllowlistRef(ref: ModelRef): ModelRef | null {
+  if (bundledProviderHasActivePerKeyModelList(ref.provider)) {
+    return providerAccountListsModel(ref.provider, ref.model) ? ref : null;
+  }
   if (!isCuratedProvider(ref.provider) || isCuratedModel(ref.provider, ref.model)) {
     return ref;
   }

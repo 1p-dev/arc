@@ -597,3 +597,87 @@ describe("active accounts first", () => {
     expect(selected()!.getAttribute("aria-label")).toBe("Personal · Claude · Direct, idle");
   });
 });
+
+describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1208)", () => {
+  it("renders the chat header readout and opens the panel for a Player One Trial account even if usage.status omits displayName", async () => {
+    const trialAccount: ProviderAccountsMap["byProfile"][string] = {
+      provider: "player-one-trial",
+      profileId: "player-one-trial:plan-free-trial",
+      profileSource: "api_key",
+      customName: "Player One · Free trial",
+      accountKind: "included",
+      extensionStatus: "installed",
+      headerChipMode: "usage",
+      providerDisplay: {
+        displayName: "Player One AI",
+        logo: "player-one-provider",
+        familyId: "Player One",
+      },
+      fetchedAt: Date.now(),
+    };
+    const trialAccounts: ProviderAccountsMap = {
+      byProvider: { "player-one-trial": trialAccount },
+      byProfile: { "player-one-trial:plan-free-trial": trialAccount },
+      profiles: {
+        "player-one-trial:plan-free-trial": {
+          id: "player-one-trial:plan-free-trial",
+          provider: "player-one-trial",
+          type: "api_key",
+          customName: "Player One · Free trial",
+          accountKind: "included",
+          extensionStatus: "installed",
+          headerChipMode: "usage",
+        },
+      },
+      usageKinds: {
+        "player-one-trial": { usageKind: "cpa-key-billing", displayName: "Player One AI" },
+      },
+      providerIds: ["player-one-trial"],
+      headerChipModes: { "player-one-trial": "usage" },
+      providerDisplays: {
+        "player-one-trial": {
+          displayName: "Player One AI",
+          logo: "player-one-provider",
+          familyId: "Player One",
+        },
+      },
+    };
+    const now = Date.now();
+    // Reproduce the exact host.example.com usage.status snapshot (displayName omitted).
+    state.usage = {
+      data: {
+        updatedAt: now,
+        providers: [
+          {
+            provider: "player-one-trial",
+            windows: [{ label: "Trial allowance", usedPercent: 2.37 }],
+            plan: "Player One AI trial",
+            usageKind: "cpa-key-billing",
+            profileId: "player-one-trial:plan-free-trial",
+            accountLabel: "Player One · Free trial",
+            observedAt: now,
+            lastSuccessAt: now,
+          } as unknown as never,
+        ],
+      },
+      refreshing: false,
+      refetch: vi.fn(),
+    };
+    arrange({ accounts: trialAccounts });
+
+    renderReadout();
+    const trigger = segment()!;
+    expect(trigger).not.toBeNull();
+    expect(trigger).toHaveTextContent("1 ok");
+
+    fireEvent.click(trigger);
+    await screen.findByRole("tablist", { name: "Provider status" });
+    expect(
+      screen.getByRole("tab", {
+        name: "Player One · Free trial · Player One AI · Direct, 98% of Trial allowance left",
+      }),
+    ).toBeTruthy();
+    expect(screen.getAllByText("98% left").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Player One AI trial")).toBeTruthy();
+  });
+});

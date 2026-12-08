@@ -47,3 +47,12 @@ function declares(rec: RouterRecord, flag: keyof ProviderRouterCapabilities): bo
 export function bundledProviderDeclaresRouterDiscovery(rec: RouterRecord): boolean {
   return declares(rec, "enrichDiscoveredModels");
 }
+
+/**
+ * A bundled router whose plugin resolves wire base URLs from its stored address (`providerRouter.<id>.wireBaseUrls`):
+ * its stored address in providers.db wins over a lagging config block (covers both full and trial Player One routers
+ * as well as CLIProxyAPI without naming provider ids).
+ */
+export function bundledProviderDeclaresRouterWireBaseUrls(rec: RouterRecord): boolean {
+  return declares(rec, "wireBaseUrls");
+}

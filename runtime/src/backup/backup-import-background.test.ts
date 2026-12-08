@@ -1226,7 +1226,7 @@ describe("an agent's import of a full backup", () => {
     for (const code of codes) {
       const remedy = remedyFor(Object.assign(new Error("refused"), { code }));
       expect(remedy, code).not.toMatch(/page|\/|http/i);
-      expect(remedy, code).toMatch(/backup_status|import_plan|import_apply|import_archive/);
+      expect(remedy, code).toMatch(/backup_status|import_plan|import_apply|import_archive|import_unlock/);
     }
     // The old fixed text is gone for a blocker: it now names the blocker.
     expect(remedyFor(Object.assign(new Error("the restore is blocked: too_new"), { code: "too_new" }))).toContain(

@@ -92,6 +92,7 @@ const ADVERTISED = [
   "apikeys.list",
   "apikeys.reissue",
   "apikeys.revoke",
+  "apikeys.setOwner",
   "apikeys.setPreview",
   "arc.approve",
   "arc.move",

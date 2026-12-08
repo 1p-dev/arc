@@ -9,8 +9,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeKindLists } from "../../agents/routing/store.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import { HOUSE_SPEECH_VOICES } from "../../canon/voice-speech-models.js";
 import { curatedDefaultFor, curatedProviderIds } from "../../catalog/curated-models.js";
 import { placeKindRows } from "../../test-utils/kind-lists.js";
@@ -565,5 +566,41 @@ describe("an agent's Realtime with", () => {
     expect(options.map((option) => option.provider)).toEqual(["openai"]);
     expect(options[0]?.voices).toContain(options[0]?.defaultVoice);
     expect((await method("voice.config.get", { agentId: "main" })).payload).not.toHaveProperty("realtimeWith");
+  });
+});
+
+describe("voice.config.get forwards callerRunId for live-run turn resolution (T-1207)", () => {
+  afterEach(() => {
+    resetRunTurnOriginsForTest();
+  });
+
+  it("judges an operator dashboard chat with no stored row origin as inside via its held live run", async () => {
+    const dashboardSession = "agent:main:main";
+    const runId = "run-dashboard-op-voice-config";
+    holdRunTurnOrigin(runId, { origin: "operator", passedOn: false }, dashboardSession, {
+      unattended: false,
+      outside: false,
+    });
+    connectedVoiceProviders.mockClear();
+    let reply: { ok: boolean; payload?: Record<string, unknown> } = { ok: false };
+    await voiceHandlers["voice.config.get"]({
+      params: {
+        agentId: "main",
+        realtimeWith: true,
+        callerSessionKey: dashboardSession,
+        callerRunId: runId,
+      },
+      client: {
+        connId: "loopback",
+        connect: { scopes: ["operator.admin", "operator.read", "operator.write"] },
+      },
+      respond(success: boolean, payload?: Record<string, unknown>) {
+        reply = { ok: success, payload };
+      },
+    } as never);
+    expect(reply.ok).toBe(true);
+    expect(connectedVoiceProviders).toHaveBeenCalledWith({
+      turnContext: { unattended: false, outside: false },
+    });
   });
 });

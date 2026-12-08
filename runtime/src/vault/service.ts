@@ -2022,6 +2022,29 @@ export class VaultService {
   }
 
   /**
+   * The unlock code of an encrypted backup import, named by the agent that
+   * imports it (`backup/agent-tools/import-unlock-run.ts`, decision D-1207:
+   * the user gives the code as a Vault item). The agent (or a coding harness,
+   * as itself) must hold `use` on the item, as for any reference it runs. The
+   * gateway hands the value to the import's unlock in memory and nowhere
+   * else: it is never in the tool's answer, a log or the import's audit.
+   */
+  async resolveForBackupUnlock(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    // Never an operator context: the policy lets one through before it reads a
+    // grant (policy.ts), and this resolve is the agent's own `use` or nothing.
+    if ((context.principalType !== "agent" && context.principalType !== "harness") || context.operator === true) {
+      this.#deny(context, "backup_unlock", undefined, "agent_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "backup_unlock");
+    if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
+      this.#deny(context, "backup_unlock", item.id, "policy_denied");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "backup_unlock", "allowed", item.id);
+    return value;
+  }
+
+  /**
    * A key a harness on a paired computer reads as a file: the same check, and
    * the value handed to that session's Sidekick stream, which writes it
    * owner-only on the computer (`harness-key-files-remote.ts`). On this

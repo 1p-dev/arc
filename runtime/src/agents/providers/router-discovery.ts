@@ -5,6 +5,7 @@ import {
   resolveRouterManagementOwner,
   resolveRouterPluginScopeForCapability,
 } from "../../plugins/providers.js";
+import { hasProviderAccountModelLists } from "./router-account-lists.js";
 
 /**
  * Router discovery, keyed on what a provider's manifest declares and never on a provider id (T-1207 step 4): providers
@@ -69,6 +70,18 @@ export function providerDeclaresRouterDiscovery(rec: RouterRecord): boolean {
  */
 export function providerListsModelsPerKey(rec: RouterRecord): boolean {
   return declaresForRecord(rec, "perKeyModels") && providerDeclaresRouterDiscovery(rec);
+}
+
+/**
+ * Whether a per-key router currently has a live model list (in memory or persisted across restarts) replacing any
+ * fallback curated catalogue rows. False before the first fetch so fallback catalogue rows show until an account lists.
+ */
+export function providerHasActivePerKeyModelList(providerId: string, profileIds?: ReadonlySet<string>): boolean {
+  const id = providerId.trim().toLowerCase();
+  if (!id) {
+    return false;
+  }
+  return providerListsModelsPerKey({ id }) && hasProviderAccountModelLists(id, profileIds);
 }
 
 /**

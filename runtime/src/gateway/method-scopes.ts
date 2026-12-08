@@ -1211,6 +1211,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apikeys.create",
     "apikeys.reissue",
     "apikeys.revoke",
+    "apikeys.setOwner",
     "apikeys.setPreview",
     "skills.install",
     "skills.update",
