@@ -37,6 +37,7 @@ export function registerSlackChannelEvents(params: { ctx: SlackMonitorContext; t
     enqueueSystemEvent(`Slack channel ${params.kind}: ${label}.`, {
       sessionKey,
       contextKey: `slack:channel:${params.kind}:${params.channelId ?? params.channelName ?? "unknown"}`,
+      origin: "group",
     });
   };
 

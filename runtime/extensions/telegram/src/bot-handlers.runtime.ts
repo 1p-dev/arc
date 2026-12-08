@@ -9,6 +9,7 @@ import {
   buildCommandsMessagePaginated,
   buildCommandsPaginationKeyboard,
   formatModelsAvailableHeader,
+  resolveCommandAuthorization,
   resolveStoredModelOverride,
 } from "player-one/plugin-sdk/command-auth";
 import { writeConfigFile } from "player-one/plugin-sdk/config-runtime";
@@ -891,14 +892,52 @@ export const registerTelegramHandlers = ({
         chatId,
       });
       // Fresh config for bindings lookup; other routing inputs are payload-derived.
+      const freshCfg = telegramDeps.loadConfig();
       const route = resolveAgentRoute({
-        cfg: telegramDeps.loadConfig(),
+        cfg: freshCfg,
         channel: "telegram",
         accountId,
         peer: { kind: isGroup ? "group" : "direct", id: peerId },
         parentPeer,
       });
       const sessionKey = route.sessionKey;
+      let reactionOrigin: "operator" | "contact" | "direct" | "group";
+      if (isGroup) {
+        reactionOrigin = "group";
+      } else {
+        let isOwner = false;
+        if (senderId) {
+          try {
+            const auth = resolveCommandAuthorization({
+              ctx: {
+                Provider: "telegram",
+                Surface: "telegram",
+                OriginatingChannel: "telegram",
+                AccountId: accountId,
+                ChatType: "direct",
+                From: `telegram:${chatId}`,
+                SenderId: senderId,
+              },
+              cfg: freshCfg,
+              commandAuthorized: true,
+            });
+            isOwner = auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";
+          } catch {
+            isOwner = false;
+          }
+        }
+        if (isOwner) {
+          reactionOrigin = "operator";
+        } else {
+          const tokens = new Set(sessionKey.trim().toLowerCase().split(":").filter(Boolean));
+          reactionOrigin =
+            tokens.has("group") || tokens.has("channel")
+              ? "group"
+              : tokens.has("direct") || tokens.has("dm")
+                ? "direct"
+                : "contact";
+        }
+      }
 
       // Enqueue system event for each added reaction.
       for (const r of addedReactions) {
@@ -907,6 +946,7 @@ export const registerTelegramHandlers = ({
         telegramDeps.enqueueSystemEvent(text, {
           sessionKey,
           contextKey: `telegram:reaction:add:${chatId}:${messageId}:${user?.id ?? "anon"}:${emoji}`,
+          origin: reactionOrigin,
         });
         logVerbose(
           `telegram: reaction event enqueued chatId=${chatId} messageId=${messageId} fromId=${user?.id ?? "anon"}`,
