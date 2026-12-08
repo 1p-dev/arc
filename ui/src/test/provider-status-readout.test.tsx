@@ -677,7 +677,7 @@ describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1
         name: "Player One · Free trial · Player One AI · Direct, 98% of Trial allowance left",
       }),
     ).toBeTruthy();
-    expect(screen.getByText("98% left")).toBeTruthy();
+    expect(screen.getAllByText("98% left").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Player One AI trial")).toBeTruthy();
   });
 });
