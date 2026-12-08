@@ -22,12 +22,19 @@ import {
   getVirtualAccountModelEfforts,
 } from "../providers/virtual-account-models.js";
 import { clearVirtualAccountMigrationMarkerForTests, lookupMigratedProfile } from "../routing/migration-redirects.js";
-import { readDefaultAccountPool, writeAccountPool } from "../routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  readAccountPool,
+  readDefaultAccountPool,
+  writeAccountPool,
+} from "../routing/pools-store.js";
 import {
   closeRoutingStore,
   openRoutingStoreHandle,
+  readHarnessPoolValue,
   readRoutingTable,
   setRoutingDbPathForTests,
+  writeHarnessPoolValue,
   writeRoutingTable,
 } from "../routing/store.js";
 import {
@@ -1150,5 +1157,98 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     });
     expect(store.profiles["anthropic:via:cliproxy:a9"]).toBeUndefined();
     expect(store.accounts["anthropic:via:cliproxy:a9"]).toBeUndefined();
+  });
+
+  it("restores a vanished router copy to its saved pool position and harnessPool when its via.ref returns (P2-1)", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "anthropic:direct": { type: "api_key", provider: "anthropic", keyRef: KEY_REF },
+        "anthropic:g1-first": { type: "api_key", provider: "anthropic", keyRef: KEY_REF },
+        "anthropic:g1-last": { type: "api_key", provider: "anthropic", keyRef: KEY_REF },
+      },
+    };
+    const copySnap = claudeSnapshot({ ref: "ref-g1-copy", prefix: "a1" });
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      snapshots: [copySnap],
+      now: NOW,
+    });
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const copyId = "anthropic:via:cliproxy:a1";
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:direct"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1-first", copyId, "anthropic:g1-last"],
+      strategy: { kind: "inherit" },
+    });
+    writeHarnessPoolValue("claude", {
+      accounts: [
+        { profileId: "anthropic:g1-first", source: "direct" },
+        { profileId: copyId, source: "router" },
+      ],
+      out: [],
+    });
+
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+
+    // Pass 1: copy vanishes from upstream snapshot -> removed from G1 and harnessPool while absent.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [] }),
+      conn,
+      now: () => NOW + 1000,
+    });
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1-first", "anthropic:g1-last"]);
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(["anthropic:direct"]);
+    expect(readHarnessPoolValue("claude")).toEqual({
+      accounts: [{ profileId: "anthropic:g1-first", source: "direct" }],
+      out: [],
+    });
+
+    // Pass 2: same via.ref returns under a new prefix (a9), alongside a brand-new copy (a2).
+    const returningId = "anthropic:via:cliproxy:a9";
+    const brandNewId = "openai-codex:via:cliproxy:a2";
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({
+        listAccounts: async () => [
+          claudeSnapshot({ ref: "ref-g1-copy", prefix: "a9" }),
+          codexSnapshot({ ref: "ref-brand-new", prefix: "a2" }),
+        ],
+      }),
+      conn,
+      now: () => NOW + 2000,
+    });
+
+    // Returning copy goes back to G1 at its original position (never Default), and restores its harnessPool entry.
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1-first", returningId, "anthropic:g1-last"]);
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(["anthropic:direct", brandNewId]);
+    expect(readHarnessPoolValue("claude")).toEqual({
+      accounts: [
+        { profileId: "anthropic:g1-first", source: "direct" },
+        { profileId: returningId, source: "router" },
+      ],
+      out: [],
+    });
   });
 });

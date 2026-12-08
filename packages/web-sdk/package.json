@@ -2,7 +2,7 @@
   "name": "@1p-dev/web-sdk",
   "version": "0.1.0",
   "description": "Talk to a Player One agent through its public link, from a browser, Node, Deno or a worker.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Player One",
   "repository": {
     "type": "git",

@@ -114,6 +114,10 @@ export type ImportPlan = {
   connectedMemoryIds?: string[];
   /** Chats left out by `exceptChatKinds` (including their child chats), counted by kind; absent when none were left out. */
   excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** Declared flow schedule triggers across planned flows (covered by planDigest, switched off on merge). */
+  flowScheduleCount?: number;
+  /** Active jobs across planned jobs (covered by planDigest, switched off on merge). */
+  activeJobCount?: number;
   warnings: ImportWarning[];
 };
 

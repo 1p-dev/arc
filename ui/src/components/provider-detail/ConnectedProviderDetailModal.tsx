@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
+import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
+import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +15,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { listAccountPools, poolDisconnectConfirmOf, type AccountPoolRef } from "@/gateway/accountPools";
 import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
+import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 import { useGateway } from "@/gateway/hooks";
 import type { ProviderAccount } from "@/gateway/jobsApi";
 import {
@@ -164,6 +168,7 @@ export function ConnectedProviderDetailModal({
 }) {
   const gw = useGateway();
   const [row, setRow] = useState<StatusAccountRow | null>(null);
+  const [derivedProfileIds, setDerivedProfileIds] = useState<string[]>([]);
   const [machineRows, setMachineRows] = useState<Array<{ provider: string; email?: string; computerName?: string }>>([]);
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [usedForAnswer, setUsedForAnswer] = useState<UsedForAnswer | null>(null);
@@ -181,14 +186,21 @@ export function ConnectedProviderDetailModal({
   const [settingOwnerBilling, setSettingOwnerBilling] = useState(false);
   const [settingOwnerBillingModel, setSettingOwnerBillingModel] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [membershipAsk, setMembershipAsk] = useState<PoolMembershipAsk | null>(null);
+  const [membershipNote, setMembershipNote] = useState<string | null>(null);
   const [referencesAsk, setReferencesAsk] = useState<{
     name: string;
     left: ReferencesLeft;
     removeDerivedCount?: number;
+    confirmPoolIds?: string[];
   } | null>(null);
-  const [disconnectAsk, setDisconnectAsk] = useState<ConnectionDisconnectAsk | null>(null);
+  const [planAsk, setPlanAsk] = useState<{
+    name: string;
+    ask: PlayerOnePlanRemoveAsk;
+    acknowledgeReferences?: string;
+    confirmPoolIds?: string[];
+  } | null>(null);
+  const [disconnectAsk, setDisconnectAsk] = useState<(ConnectionDisconnectAsk & { confirmPoolIds?: string[] }) | null>(null);
   const [addOpening, setAddOpening] = useState<AddAccountOpening | null>(null);
 
   const loadAccount = useCallback(async () => {
@@ -237,9 +249,13 @@ export function ConnectedProviderDetailModal({
         };
         const namedEntries: Array<{ id: string; name: string; serviceLabel: string }> = [];
         const collectedMachines: Array<{ provider: string; email?: string; computerName?: string }> = [];
+        const collectedDerived: string[] = [];
         for (const entry of payload.providers ?? []) {
           const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
           const parsedVia = parseVirtualVia(entry.via);
+          if (parsedVia?.connectionProfileId === profileId) {
+            collectedDerived.push(id);
+          }
           const extensionStatus = extensionStatusFromWire(entry.extensionStatus);
           const missingExtensionHint =
             typeof entry.missingExtensionHint === "string" && entry.missingExtensionHint.trim()
@@ -275,6 +291,7 @@ export function ConnectedProviderDetailModal({
           }
         }
         setMachineRows(collectedMachines);
+        setDerivedProfileIds(collectedDerived);
         setAccountNames(disambiguateAccountNames(namedEntries));
       }
     } catch {
@@ -284,21 +301,15 @@ export function ConnectedProviderDetailModal({
 
   useEffect(() => {
     if (!open) {
-      setConfirmRemove(false);
       setTestState({ status: "idle" });
       setRefreshMsg(undefined);
       setRouterHold(null);
+      setMembershipAsk(null);
+      setMembershipNote(null);
       return;
     }
     void loadAccount();
   }, [open, loadAccount]);
-
-  useEffect(
-    () => () => {
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-    },
-    [],
-  );
 
   const effectiveAccount = row?.account ?? account ?? null;
   const effectiveCustomName = row?.customName ?? effectiveAccount?.customName;
@@ -687,20 +698,54 @@ export function ConnectedProviderDetailModal({
   }, [gw, profileId, notifyAfterChange]);
 
   const removeAccount = useCallback(
-    async (opts: { acknowledgeReferences?: string; removeDerivedCount?: number } = {}) => {
+    async (
+      opts: {
+        acknowledgeReferences?: string;
+        removeDerivedCount?: number;
+        confirmPlayerOnePlanRemove?: boolean;
+        confirmPoolIds?: string[];
+      } = {},
+    ) => {
       setRemoving(true);
       try {
         const ack = {
           ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+          ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+          ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
         };
         const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
+        const poolConfirm = poolDisconnectConfirmOf(res);
+        if (poolConfirm) {
+          setMembershipNote(
+            opts.confirmPoolIds && opts.confirmPoolIds.length > 0
+              ? "Its pools changed; confirm disconnecting it from these."
+              : null,
+          );
+          setMembershipAsk({
+            kind: "disconnect",
+            account: { id: profileId, name: displayName },
+            pools: poolConfirm.pools,
+          });
+          return;
+        }
         const left = referencesLeftOf(res);
         if (left) {
           setReferencesAsk({
             name: displayName,
             left,
             ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+          });
+          return;
+        }
+        const plan = playerOnePlanRemoveAskOf(res);
+        if (plan) {
+          setPlanAsk({
+            name: displayName,
+            ask: plan,
+            ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
           });
           return;
         }
@@ -710,10 +755,13 @@ export function ConnectedProviderDetailModal({
             name: displayName,
             syncedCount,
             ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
           });
           return;
         }
         if (res.ok) {
+          setMembershipAsk(null);
+          setMembershipNote(null);
           onOpenChange(false);
           notifyAfterChange();
         } else {
@@ -728,17 +776,28 @@ export function ConnectedProviderDetailModal({
     [gw, profileId, displayName, onOpenChange, notifyAfterChange],
   );
 
-  const handleRemoveClick = useCallback(() => {
-    if (confirmRemove) {
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-      setConfirmRemove(false);
-      void removeAccount();
-    } else {
-      setConfirmRemove(true);
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-      confirmTimerRef.current = setTimeout(() => setConfirmRemove(false), 3000);
-    }
-  }, [confirmRemove, removeAccount]);
+  const handleDisconnectClick = useCallback(() => {
+    setMembershipNote(null);
+    const affectedIds = new Set<string>([profileId, ...derivedProfileIds]);
+    void (async () => {
+      let livePools: AccountPoolRef[] = [];
+      try {
+        const listed = await listAccountPools(gw);
+        if (listed.supported) {
+          livePools = listed.pools
+            .filter((pool) => pool.accountOrder.some((id) => affectedIds.has(id)))
+            .map((pool) => ({ id: pool.id, name: pool.name }));
+        }
+      } catch {
+        // Server still enforces `pool_disconnect_confirm` if the account is in any pool.
+      }
+      setMembershipAsk({
+        kind: "disconnect",
+        account: { id: profileId, name: displayName },
+        pools: livePools,
+      });
+    })();
+  }, [gw, profileId, derivedProfileIds, displayName]);
 
   const effectiveNow = nowMs ?? Date.now();
   const statusBadge = (
@@ -809,8 +868,8 @@ export function ConnectedProviderDetailModal({
         refreshMsg,
         onDismissRefreshMsg: () => setRefreshMsg(undefined),
         removing,
-        confirmRemove,
-        onRemoveClick: !isVia ? handleRemoveClick : undefined,
+        disconnecting: removing,
+        onDisconnectClick: !isVia ? handleDisconnectClick : undefined,
       }
     : undefined;
 
@@ -907,9 +966,44 @@ export function ConnectedProviderDetailModal({
             void removeAccount({
               acknowledgeReferences: left.fingerprint,
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
             });
           }
         }}
+      />
+      <PlayerOnePlanRemoveDialog
+        name={planAsk?.name ?? ""}
+        ask={planAsk?.ask ?? null}
+        onCancel={() => setPlanAsk(null)}
+        onConfirm={() => {
+          const target = planAsk;
+          setPlanAsk(null);
+          if (target) {
+            void removeAccount({
+              confirmPlayerOnePlanRemove: true,
+              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+            });
+          }
+        }}
+      />
+      <PoolMembershipDialog
+        ask={membershipAsk}
+        busy={removing}
+        note={membershipNote}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setMembershipAsk(null);
+            setMembershipNote(null);
+          }
+        }}
+        onRemove={() => {}}
+        onDisconnect={(poolIds) => {
+          setMembershipAsk(null);
+          setMembershipNote(null);
+          void removeAccount(poolIds.length > 0 ? { confirmPoolIds: poolIds } : {});
+        }}
+        onMoveToDefault={() => {}}
       />
       <AlertDialog
         open={disconnectAsk !== null}
@@ -941,6 +1035,7 @@ export function ConnectedProviderDetailModal({
                   void removeAccount({
                     removeDerivedCount: target.syncedCount,
                     ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+                    ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
                   });
                 }
               }}

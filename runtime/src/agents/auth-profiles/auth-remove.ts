@@ -35,6 +35,7 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
 import { forgetRouterKeyRotation } from "../providers/router-key-rotation.js";
 import { getProvider } from "../providers/store.js";
+import { clearVanishedRouterCopyPoolsForConnection } from "../routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { accountBackfillAttempts } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
@@ -215,6 +216,7 @@ export async function handleOnboardAuthRemove(params: {
   if (removed > 0 && removedProvider) {
     try {
       removeProfilesFromAccountPools([profileId, ...derivedProfiles]);
+      clearVanishedRouterCopyPoolsForConnection(profileId);
     } catch (err) {
       log.warn(`Auth profile ${profileId} pool cleanup skipped: ${textFromUnknown(err)}`);
     }

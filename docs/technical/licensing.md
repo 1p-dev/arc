@@ -8,7 +8,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 
 | Part | Path | Licence declared | Declaring file |
 |---|---|---|---|
-| The runtime | `runtime/` | MIT | `runtime/LICENSE` (the full MIT text) and `runtime/package.json`, which sets `"license": "MIT"` on the package named `easy` |
+| The runtime | `runtime/` | Apache-2.0, with MIT for the code derived from the upstream fork | The root `LICENSE` and `runtime/package.json`, which sets `"license": "Apache-2.0"`; `runtime/LICENSE` keeps the upstream MIT text and copyright notice |
 | Bundled extensions | `runtime/extensions/` | None | 82 extension directories, 75 of them with a `package.json`, and none of those manifests carries a `license` field |
 | Shipped skills, skill data and template packs | `runtime/assets/skills/`, `runtime/assets/skill-data/`, `runtime/assets/templates/packs/` | None | No `LICENSE` file and no `license` key in any skill or template front matter. The one exception is the vendored `prose` skill listed below |
 | Web UI | `ui/` | None | `ui/package.json` carries no `license` field and is marked `"private": true` |
@@ -19,9 +19,9 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Voice bot | `services/voice-bot/` | None | Python service with `requirements.txt` only, and no manifest that declares a licence |
 | Test harness and repository tooling | `tests/`, `scripts/`, `plugin/` | None | No `LICENSE` file, and the manifests carry no `license` field |
 
-The repository root carries `LICENSE`, the MIT licence for Player One itself (copyright 2026 Player One), and `NOTICE`, which names the projects Player One is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
+The repository root carries `LICENSE`, the Apache License 2.0 for Player One itself (copyright 2026 Player One, stated in `NOTICE`), and `NOTICE`, which names the projects Player One is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
 
-Two files in the pinned tree state different things and are best read together. `runtime/package.json` declares `"license": "MIT"` for the package that contains the fork and the platform's changes to it. The licence section of `runtime/README.md` states that the upstream project is MIT-licensed, that its licence and copyright notice are preserved in `runtime/LICENSE`, and that modifications made for the Player One platform are proprietary and not published under an open-source licence.
+`runtime/package.json` declares `"license": "Apache-2.0"` for the package that contains the fork and the platform's changes to it. The licence section of `runtime/README.md` states that the upstream project is MIT-licensed, that its licence and copyright notice are preserved in `runtime/LICENSE`, and that Player One's own code, including its changes to the forked code, is under the Apache License 2.0. Both licences apply together: the MIT notice travels with the code derived from upstream, and the Apache licence covers Player One's work.
 
 ## The upstream licence and what it requires
 
@@ -100,4 +100,4 @@ Open an issue on the repository. No file in the tree names another route for lic
 
 ## Trademarks
 
-The Player One name, logo and wordmark are trademarks of Player One, and the MIT licence does not grant them. The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Player One name.
+The Player One name, logo and wordmark are trademarks of Player One, and the Apache License 2.0 does not grant them (section 6). The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Player One name.

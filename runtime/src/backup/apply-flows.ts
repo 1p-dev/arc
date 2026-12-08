@@ -17,6 +17,7 @@ import { listFlows } from "../flowdown/list.js";
 import { getFlowProvider } from "../flowdown/store/provider-registry.js";
 import {
   flowTriggerRequiresStagedActivation,
+  isFlowScheduleDeclaration,
   setFlowTriggerState,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
@@ -30,6 +31,7 @@ import {
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
 import type { EntityApplier } from "./apply-types.js";
+import { resolveImportedAutomationOrigin } from "./import-origin.js";
 import { flowArchiveSegment, splitFlowId, type PortableFlowTriggerState } from "./pack.js";
 import { restoreRedacted } from "./redact.js";
 
@@ -118,11 +120,29 @@ export async function restoreFlowTriggerStates(params: {
   flowPath: string;
   /** Set for a full restore: triggers that would restore active are held disabled; returns their subscription ids. */
   hold?: boolean;
+  /** Set for a merge: schedule triggers enter staged activation (`disabled`) rather than running immediately. */
+  disableSchedules?: boolean;
 }): Promise<string[]> {
-  // The field is additive. Backups created before it existed keep their
-  // previous behaviour and do not mutate live trigger-state rows.
+  // The field is additive. Backups created before it existed have no
+  // `triggerStates` snapshot; on a merge, declared schedule triggers still
+  // arrive disabled so default registration does not start them immediately.
   const rows = parsePortableFlowTriggerStates(params.payload);
   if (rows === null) {
+    if (params.disableSchedules === true) {
+      const flow = (
+        await listFlows({
+          workspaceId: params.workspaceId,
+          includeUnregisteredTriggers: true,
+        })
+      ).find((candidate) => candidate.name === params.flowName && resolve(candidate.path) === resolve(params.flowPath));
+      if (flow) {
+        for (const subscription of flow.triggers) {
+          if (isFlowScheduleDeclaration(subscription)) {
+            setFlowTriggerState({ subscription, state: "disabled" });
+          }
+        }
+      }
+    }
     return [];
   }
 
@@ -158,7 +178,12 @@ export async function restoreFlowTriggerStates(params: {
   for (const { row, subscription } of mapped) {
     // Provider/account admission belongs to the target instance. A backup is
     // not activation evidence, so external ingress always restores disabled.
-    const state = row.state === "active" && flowTriggerRequiresStagedActivation(subscription) ? "disabled" : row.state;
+    // On a merge, schedule triggers use the same staged-activation path so
+    // imported schedules do not duplicate live ones.
+    const requiresStagedActivation =
+      flowTriggerRequiresStagedActivation(subscription) ||
+      (params.disableSchedules === true && isFlowScheduleDeclaration(subscription));
+    const state = row.state === "active" && requiresStagedActivation ? "disabled" : row.state;
     // A full restore holds every trigger that would otherwise run, until Go live.
     const holdThis = params.hold === true && state === "active";
     if (holdThis) {
@@ -375,6 +400,7 @@ export const flowApplier: EntityApplier = {
         // evidence only and must never decide which target build is current.
         build.acceptedRevision = previous + 1;
       }
+      build.makerOrigin = resolveImportedAutomationOrigin(build.makerOrigin, ctx.approvingTurn) ?? null;
       upsertRow("flow_builds", build);
     }
     const heldTriggers = await restoreFlowTriggerStates({
@@ -383,6 +409,7 @@ export const flowApplier: EntityApplier = {
       flowName,
       flowPath: newFlowPath,
       hold: ctx.hold !== undefined,
+      disableSchedules: ctx.hold === undefined,
     });
     if (ctx.hold && heldTriggers.length > 0) {
       ctx.hold.add({ kind: "flowTrigger", flowId: targetId, subscriptionIds: heldTriggers });

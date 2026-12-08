@@ -88,6 +88,8 @@ export interface ProviderDef {
   baseUrlField?: ConnectBaseUrlField;
   /** Hide from Add Account chooser while keeping reconnect/edit flows working. */
   hiddenFromAdd?: boolean;
+  /** The customer's data terms for this provider are the platform's own, accepted at sign-up, so the third-party data-terms box isn't shown. */
+  coveredByPlatformTerms?: boolean;
 }
 
 export interface ProviderKnownFacts {
@@ -472,6 +474,7 @@ function defFromConnectCardMeta(
       : {}),
     ...(card?.baseUrlField ? { baseUrlField: card.baseUrlField } : {}),
     ...(meta.hiddenFromAdd || card?.hiddenFromAdd ? { hiddenFromAdd: true } : {}),
+    ...(meta.coveredByPlatformTerms ? { coveredByPlatformTerms: true } : {}),
     generic: true,
   };
 }
@@ -526,8 +529,10 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
 }
 
 /** The provider id an account of this card is stored under, as the catalogue rows and Accounts page name it. */
-export function catalogueIdOf(def: Pick<ProviderDef, "id" | "connect" | "oauthProvider">): string {
-  return (def.connect?.providerId ?? def.oauthProvider ?? def.id).toLowerCase();
+export function catalogueIdOf(
+  def: Pick<ProviderDef, "id" | "connect" | "oauthProvider" | "tokenProvider">,
+): string {
+  return (def.connect?.providerId ?? def.oauthProvider ?? def.tokenProvider ?? def.id).toLowerCase();
 }
 
 /**

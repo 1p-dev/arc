@@ -7,12 +7,15 @@ import { useRoutingApi } from "@/gateway/routing";
 import {
   createAccountPool,
   deleteAccountPool,
+  listAccountPools,
+  poolDisconnectConfirmOf,
   PoolOrphansError,
   removeAccountFromPool,
   setAccountAddTarget,
   updateAccountPool,
   useAccountPools,
   type AccountPool,
+  type AccountPoolRef,
   type PoolOrphan,
 } from "@/gateway/accountPools";
 import { disconnectStopNote, disconnectThenApply } from "@/lib/poolMembershipDisconnect";
@@ -523,7 +526,6 @@ export function ProvidersSection({
   const [availableProviders, setAvailableProviders] = useState<ConnectableProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   // Per-provider in-flight MIGRATE (legacy env -> secure store), keyed by ProviderInfo.id.
   const [migrating, setMigrating] = useState<string | null>(null);
   // The env row whose Migrate is asking the data terms question first.
@@ -891,27 +893,114 @@ export function ProvidersSection({
     [providerById, routerNameFor],
   );
 
-  /** "Remove from <pool>" on a row: the one ask, naming the other pools the account is in. */
+  /** "Remove from <pool>" on a row or inside its details window: fetches live pools first, then asks once. */
   const openRemoveAsk = useCallback(
     (profileId: string) => {
       if (!activePool) return;
+      const currentPool = { id: activePool.id, name: activePool.name };
       setMembershipNote(null);
-      setMembershipAsk({
-        kind: "remove",
-        account: membershipAccount(profileId),
-        pool: { id: activePool.id, name: activePool.name },
-        otherPools: pools
-          .filter((pool) => pool.id !== activePool.id && pool.accountOrder.includes(profileId))
-          .map((pool) => ({ id: pool.id, name: pool.name })),
-      });
+      void (async () => {
+        let livePools = pools;
+        if (poolsSupported) {
+          try {
+            const listed = await listAccountPools(gw);
+            if (listed.supported) {
+              livePools = listed.pools;
+              setPools(listed.pools);
+            }
+          } catch {
+            // Fall back to current pool state; pools.removeAccount still reads routing.db live on confirm.
+          }
+        }
+        setMembershipAsk({
+          kind: "remove",
+          account: membershipAccount(profileId),
+          pool: currentPool,
+          otherPools: livePools
+            .filter((pool) => pool.id !== currentPool.id && pool.accountOrder.includes(profileId))
+            .map((pool) => ({ id: pool.id, name: pool.name })),
+        });
+      })();
     },
-    [activePool, pools, membershipAccount],
+    [activePool, pools, poolsSupported, gw, setPools, membershipAccount],
+  );
+
+  /**
+   * Every profile id that disconnecting `profileId` removes (T-1208 P2-2 & P3-3):
+   * - for a router connection: the connection itself plus its synced virtual copies (`via.connectionProfileId`);
+   * - for a `:config` row (`providers.delete`): the `:config` row plus every stored and derived profile of that provider.
+   */
+  const disconnectTargetProfileIds = useCallback(
+    (profileId: string): Set<string> => {
+      const ids = new Set<string>([profileId]);
+      const target = providerById.get(profileId);
+      if (profileId.endsWith(":config") && target) {
+        const prov = target.provider;
+        const canon = target.canonicalProvider;
+        if (canon) ids.add(`${canon}:config`);
+        for (const entry of providers) {
+          if (!entry.via && (entry.provider === prov || (canon && entry.canonicalProvider === canon))) {
+            ids.add(entry.id);
+          }
+        }
+      }
+      // Include any synced virtual accounts derived from any connection profile in `ids`.
+      for (const entry of providers) {
+        if (entry.via?.connectionProfileId && ids.has(entry.via.connectionProfileId)) {
+          ids.add(entry.id);
+        }
+      }
+      return ids;
+    },
+    [providerById, providers],
+  );
+
+  /** Full "Disconnect" from the details window: reads live pools from the server and asks once naming every pool. */
+  const openDisconnectAsk = useCallback(
+    (profileId: string) => {
+      setMembershipNote(null);
+      const affectedIds = disconnectTargetProfileIds(profileId);
+      void (async () => {
+        let livePools: AccountPoolRef[] = [];
+        try {
+          const listed = await listAccountPools(gw);
+          if (listed.supported) {
+            setPools(listed.pools);
+            livePools = listed.pools
+              .filter((pool) => pool.accountOrder.some((id) => affectedIds.has(id)))
+              .map((pool) => ({ id: pool.id, name: pool.name }));
+          }
+        } catch {
+          if (poolsSupported) {
+            livePools = pools
+              .filter((pool) => pool.accountOrder.some((id) => affectedIds.has(id)))
+              .map((pool) => ({ id: pool.id, name: pool.name }));
+          }
+        }
+        setMembershipAsk({
+          kind: "disconnect",
+          account: membershipAccount(profileId),
+          pools: livePools,
+        });
+      })();
+    },
+    [gw, setPools, poolsSupported, pools, membershipAccount, disconnectTargetProfileIds],
   );
 
   const askAboutOrphans = useCallback(
-    (kind: "edit" | "delete", pool: { id: string; name: string }, orphans: readonly PoolOrphan[]) => {
+    (
+      kind: "edit" | "delete",
+      pool: { id: string; name: string },
+      orphans: readonly PoolOrphan[],
+      poolsByAccount?: Readonly<Record<string, AccountPoolRef[]>>,
+    ) => {
       setMembershipNote(null);
-      setMembershipAsk({ kind, pool, accounts: orphans.map((o) => membershipAccount(o.id, o.routerCopy)) });
+      setMembershipAsk({
+        kind,
+        pool,
+        accounts: orphans.map((o) => membershipAccount(o.id, o.routerCopy)),
+        ...(poolsByAccount ? { poolsByAccount } : {}),
+      });
     },
     [membershipAccount],
   );
@@ -1115,7 +1204,12 @@ export function ProvidersSection({
       } catch (err) {
         if (err instanceof PoolOrphansError && poolModal.pool) {
           pendingPoolSaveRef.current = payload;
-          askAboutOrphans("edit", { id: poolModal.pool.id, name: payload.name || poolModal.pool.name }, err.accounts);
+          askAboutOrphans(
+            "edit",
+            { id: poolModal.pool.id, name: payload.name || poolModal.pool.name },
+            err.accounts,
+            err.poolsByAccount,
+          );
           return;
         }
         toast.error(err instanceof Error ? err.message : "Could not save pool.");
@@ -1141,7 +1235,7 @@ export function ProvidersSection({
         toast.success(`Deleted ${target?.name ?? "pool"}.`);
       } catch (err) {
         if (err instanceof PoolOrphansError && target) {
-          askAboutOrphans("delete", { id: target.id, name: target.name }, err.accounts);
+          askAboutOrphans("delete", { id: target.id, name: target.name }, err.accounts, err.poolsByAccount);
           return;
         }
         toast.error(err instanceof Error ? err.message : "Could not delete pool.");
@@ -1272,8 +1366,6 @@ export function ProvidersSection({
     [gw, loadProviders],
   );
 
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   // A removal that would disconnect a provider while things still name it answers with the list and removes
   // nothing; it is asked about here, and "Disconnect anyway" sends the same removal with the list's fingerprint.
   const [referencesAsk, setReferencesAsk] = useState<{
@@ -1281,6 +1373,7 @@ export function ProvidersSection({
     name: string;
     left: ReferencesLeft;
     removeDerivedCount?: number;
+    confirmPoolIds?: string[];
   } | null>(null);
   // Disconnecting a router connection asks once with its synced account count.
   const [disconnectAsk, setDisconnectAsk] = useState<{
@@ -1288,6 +1381,7 @@ export function ProvidersSection({
     name: string;
     syncedCount: number;
     acknowledgeReferences?: string;
+    confirmPoolIds?: string[];
   } | null>(null);
 
   // Removing a Player One AI plan account asks once, in the runtime's words (it may be the only AI); "Remove" sends the
@@ -1297,9 +1391,18 @@ export function ProvidersSection({
     name: string;
     ask: PlayerOnePlanRemoveAsk;
     acknowledgeReferences?: string;
+    confirmPoolIds?: string[];
   } | null>(null);
 
-  const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number; confirmPlayerOnePlanRemove?: boolean } = {}) => {
+  const removeAccount = useCallback((
+    profileId: string,
+    opts: {
+      acknowledgeReferences?: string;
+      removeDerivedCount?: number;
+      confirmPlayerOnePlanRemove?: boolean;
+      confirmPoolIds?: string[];
+    } = {},
+  ) => {
     void (async () => {
       setRemoving(profileId);
       try {
@@ -1309,6 +1412,7 @@ export function ProvidersSection({
           ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
           ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+          ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
         };
         const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
           const left = referencesLeftOf(res);
@@ -1318,7 +1422,24 @@ export function ProvidersSection({
             name: provider ? accountName(provider) : providerDisplayName(left.from),
             left,
             ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
           });
+          return true;
+        };
+        const askAboutPools = (res: { ok?: boolean; error?: unknown }): boolean => {
+          const poolConfirm = poolDisconnectConfirmOf(res);
+          if (!poolConfirm) return false;
+          setMembershipNote(
+            opts.confirmPoolIds && opts.confirmPoolIds.length > 0
+              ? "Its pools changed; confirm disconnecting it from these."
+              : null,
+          );
+          setMembershipAsk({
+            kind: "disconnect",
+            account: membershipAccount(profileId),
+            pools: poolConfirm.pools,
+          });
+          void reloadPools();
           return true;
         };
 
@@ -1330,6 +1451,7 @@ export function ProvidersSection({
           // the config.patch below clears any lingering config copy (transition).
           const deleted = await gw.request("providers.delete", { id: provider.provider, ...ack }).catch(() => undefined);
           if (deleted && askAbout(deleted)) return;
+          if (deleted && askAboutPools(deleted)) return;
           // The connection holds Player One AI's plan accounts: removing it asks first, as the account's removal does.
           const plan = deleted ? playerOnePlanRemoveAskOf(deleted) : undefined;
           if (plan) {
@@ -1338,6 +1460,7 @@ export function ProvidersSection({
               name: accountName(provider),
               ask: plan,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+              ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
             });
             return;
           }
@@ -1366,6 +1489,7 @@ export function ProvidersSection({
         } else {
           const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
           if (askAbout(res)) return;
+          if (askAboutPools(res)) return;
           const plan = playerOnePlanRemoveAskOf(res);
           if (plan) {
             setPlanAsk({
@@ -1373,6 +1497,7 @@ export function ProvidersSection({
               name: provider ? accountName(provider) : profileId,
               ask: plan,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+              ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
             });
             return;
           }
@@ -1383,6 +1508,7 @@ export function ProvidersSection({
               name: provider ? accountName(provider) : profileId,
               syncedCount,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+              ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
             });
             return;
           }
@@ -1392,6 +1518,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            void reloadPools();
           } else {
             showRemoveError(provider?.provider ?? profileId, res.error?.message);
           }
@@ -1402,7 +1529,7 @@ export function ProvidersSection({
         setRemoving(null);
       }
     })();
-  }, [gw, providers, loadProviders]);
+  }, [gw, providers, loadProviders, membershipAccount, reloadPools]);
 
   const closeMembership = useCallback(() => {
     setMembershipAsk(null);
@@ -1431,6 +1558,7 @@ export function ProvidersSection({
       try {
         await removeAccountFromPool(gw, { profileId: ask.account.id, poolId: ask.pool.id, alsoFromPoolIds });
         closeMembership();
+        setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Removed ${ask.account.name} from ${ask.pool.name}.`);
       } catch (err) {
         setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
@@ -1445,14 +1573,26 @@ export function ProvidersSection({
   const handleMembershipDisconnect = useCallback(async (alsoFromPoolIds: string[] = []) => {
     const ask = membershipAsk;
     if (!ask) return;
+    if (ask.kind === "disconnect") {
+      // Explicit full disconnect from the details window: one confirm naming the live pools, then removeAccount
+      // sends `confirmPoolIds` and handles any follow-up asks (references, plan, router copies, or stale pools).
+      closeMembership();
+      removeAccount(ask.account.id, {
+        ...(alsoFromPoolIds.length > 0 ? { confirmPoolIds: alsoFromPoolIds } : {}),
+      });
+      return;
+    }
     const ids = ask.kind === "remove" ? [ask.account.id] : ask.accounts.map((a) => a.id);
     setMembershipBusy(true);
+    let confirmedPoolsByAccount: Readonly<Record<string, AccountPoolRef[]>> | undefined =
+      ask.kind === "remove" ? undefined : ask.poolsByAccount;
     if (ask.kind === "remove") {
       // The server decides whether this is the last pool (review P3-8): another tab may have added the account to a
       // pool this page doesn't show yet. Only its refusal naming this account leads on to the disconnect.
       try {
         await removeAccountFromPool(gw, { profileId: ask.account.id, poolId: ask.pool.id, alsoFromPoolIds });
         closeMembership();
+        setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Removed ${ask.account.name} from ${ask.pool.name}; it stays in another pool.`);
         setMembershipBusy(false);
         void reloadPools();
@@ -1464,8 +1604,15 @@ export function ProvidersSection({
           void reloadPools();
           return;
         }
+        confirmedPoolsByAccount = err.poolsByAccount;
       }
     }
+    const confirmPoolIdsFor = (id: string): string[] => {
+      const fromRefusal = confirmedPoolsByAccount?.[id]?.map((p) => p.id);
+      if (fromRefusal && fromRefusal.length > 0) return fromRefusal;
+      if (ask.kind === "remove") return [ask.pool.id, ...alsoFromPoolIds];
+      return [ask.pool.id];
+    };
     // The change that waits on the disconnects; it may refuse again if more accounts became pool-less meanwhile.
     let refusedAgain: PoolOrphansError | undefined;
     const apply = async () => {
@@ -1490,6 +1637,7 @@ export function ProvidersSection({
           else throw err;
         }
       } else {
+        setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Disconnected ${ask.account.name}.`);
       }
     };
@@ -1497,11 +1645,20 @@ export function ProvidersSection({
       const result = await disconnectThenApply({
         ids,
         nameOf: (id) => membershipAccount(id).name,
-        remove: (id) => gw.request("onboard.auth.remove", { profileId: id }),
+        remove: (id) => {
+          const confirmPoolIds = confirmPoolIdsFor(id);
+          return gw.request("onboard.auth.remove", {
+            profileId: id,
+            ...(confirmPoolIds.length > 0 ? { confirmPoolIds } : {}),
+          });
+        },
         asksOwnQuestion: (res) =>
           Boolean(referencesLeftOf(res) || playerOnePlanRemoveAskOf(res) || connectionDisconnectCountOf(res) !== undefined),
         handledElsewhere: (id) => id.endsWith(":config"),
-        handOver: (id) => removeAccount(id),
+        handOver: (id) => {
+          const confirmPoolIds = confirmPoolIdsFor(id);
+          removeAccount(id, confirmPoolIds.length > 0 ? { confirmPoolIds } : {});
+        },
         apply,
       });
       if (!result.applied) {
@@ -1517,7 +1674,7 @@ export function ProvidersSection({
         return;
       }
       if (refusedAgain && ask.kind !== "remove") {
-        askAboutOrphans(ask.kind, ask.pool, refusedAgain.accounts);
+        askAboutOrphans(ask.kind, ask.pool, refusedAgain.accounts, refusedAgain.poolsByAccount);
         return;
       }
       closeMembership();
@@ -1556,18 +1713,6 @@ export function ProvidersSection({
       void reloadPools();
     }
   }, [membershipAsk, gw, closeMembership, afterPoolDeleted, reloadPools]);
-
-  const handleRemoveClick = useCallback((profileId: string) => {
-    if (confirmRemove === profileId) {
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-      setConfirmRemove(null);
-      removeAccount(profileId);
-    } else {
-      setConfirmRemove(profileId);
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-      confirmTimerRef.current = setTimeout(() => setConfirmRemove(null), 3000);
-    }
-  }, [confirmRemove, removeAccount]);
 
   const handleClearCooldown = useCallback(async (p: ProviderInfo, confirm = false) => {
     setClearingCooldown(p.id);
@@ -2621,8 +2766,10 @@ export function ProvidersSection({
       stepOffered,
       onChooseUsedFor: stepOffered ? () => openStep(p) : undefined,
       removing: removing === p.id,
-      confirmRemove: confirmRemove === p.id,
-      onRemoveClick: !isVia ? () => handleRemoveClick(p.id) : undefined,
+      poolName: poolsSupported && activePool ? activePool.name : undefined,
+      onRemoveFromPool: !isVia && poolsSupported && activePool ? () => openRemoveAsk(p.id) : undefined,
+      onDisconnectClick: !isVia ? () => openDisconnectAsk(p.id) : undefined,
+      disconnecting: removing === p.id,
     };
 
     const machineContent = machine ? (
@@ -2852,18 +2999,6 @@ export function ProvidersSection({
         onDelete={handleDeletePool}
       />
 
-      <PoolMembershipDialog
-        ask={membershipAsk}
-        busy={membershipBusy}
-        note={membershipNote}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) closeMembership();
-        }}
-        onRemove={(alsoFrom) => void handleMembershipRemove(alsoFrom)}
-        onDisconnect={(alsoFrom) => void handleMembershipDisconnect(alsoFrom)}
-        onMoveToDefault={() => void handleMembershipMoveToDefault()}
-      />
-
       {/* Embedded (the first-run and update gates) has no page header to carry
           the top-right "Add an account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
@@ -2890,11 +3025,11 @@ export function ProvidersSection({
         onConnected={handleConnected}
         onAdded={announceAdded}
         nameOf={nameOfAccount}
-        // D-1207: the new account joins the pool open here, even if its sign-in finishes after the dialog closes.
+        // D-1207 / T-1208: the new account joins the pool open here, even if its sign-in finishes after the dialog closes.
         onConnectStart={(providerId) => {
           if (!poolsSupported || !activePool) return;
           const pool = activePool;
-          void setAccountAddTarget(gw, pool.id, storedProviderOfChoice(providerId)).then((error) => {
+          void setAccountAddTarget(gw, pool.id, storedProviderOfChoice(providerId, activeProviderDefs)).then((error) => {
             if (error) toast.error(`The new account may land in Default Pool, not ${pool.name}: ${error}`);
           });
         }}
@@ -2927,6 +3062,7 @@ export function ProvidersSection({
             removeAccount(target.profileId, {
               acknowledgeReferences: left.fingerprint,
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
             });
           }
         }}
@@ -2943,6 +3079,7 @@ export function ProvidersSection({
             removeAccount(target.profileId, {
               confirmPlayerOnePlanRemove: true,
               ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
             });
           }
         }}
@@ -2978,6 +3115,7 @@ export function ProvidersSection({
                   removeAccount(target.profileId, {
                     removeDerivedCount: target.syncedCount,
                     ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+                    ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
                   });
                 }
               }}
@@ -3090,6 +3228,19 @@ export function ProvidersSection({
           }
         />
       )}
+
+      {/* Rendered after ProviderDetailModal so pool removal and disconnect confirmations always stack above it. */}
+      <PoolMembershipDialog
+        ask={membershipAsk}
+        busy={membershipBusy}
+        note={membershipNote}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeMembership();
+        }}
+        onRemove={(alsoFrom) => void handleMembershipRemove(alsoFrom)}
+        onDisconnect={(alsoFrom) => void handleMembershipDisconnect(alsoFrom)}
+        onMoveToDefault={() => void handleMembershipMoveToDefault()}
+      />
     </div>
   );
 }
