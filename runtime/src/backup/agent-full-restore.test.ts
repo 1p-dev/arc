@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../agents/turn-origin.js";
 import { getChat, importChats, listChats } from "../chat-catalog/store.js";
@@ -48,6 +49,11 @@ import { type FreshCheckSources } from "./fresh-check.js";
 import { INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
 import { planImportV7WithOperations, settledBackgroundWork, startApply, startPreview } from "./import-background.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
+import {
+  deliverPendingBackupEndNotices,
+  installBackupJobNoticeDeliver,
+  resetBackupJobNoticeCacheForTests,
+} from "./job-notice.js";
 import { flowArchiveSegment } from "./pack.js";
 import { getImport } from "./registry.js";
 import { bundleCensusProblems } from "./restore-census.js";
@@ -181,6 +187,8 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
   });
 
   afterEach(() => {
+    installBackupJobNoticeDeliver(undefined);
+    resetBackupJobNoticeCacheForTests();
     uiCards?.dispose();
     cron?.stop();
     configureScheduledTaskAdapter(null);
@@ -676,6 +684,12 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       | undefined;
     expect(tagRow?.tag).toBe("Restored");
 
+    const deliveredNotices: DeliverSessionInputParams[] = [];
+    installBackupJobNoticeDeliver(async (params) => {
+      deliveredNotices.push(params);
+      return { deliveryId: `notice-${deliveredNotices.length}`, status: "queued" };
+    });
+
     const reconciled = await reconcileRestoreAfterBoot(
       {
         foldConfigured: async () => false,
@@ -686,13 +700,27 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     await reconciled?.rebuilds;
     await whenRestoreReconcileSettled();
     expect(getImport(importId)?.status).toBe("applied");
+    expect(getImport(importId)?.startedBySessionKey).toBe(askingKey);
 
-    // 6. Post-sidecar auto Go live fires once, releases holds, starts channels, and clears autoGoLive.
+    // End notice is deferred until after automatic Go live settles — neither
+    // reconcile nor a premature boot recovery sweep may claim "completed" early.
+    expect(deliveredNotices).toHaveLength(0);
+    expect(await deliverPendingBackupEndNotices()).toEqual({ sent: 0, failed: 0 });
+    expect(deliveredNotices).toHaveLength(0);
+
+    // 6. Post-sidecar auto Go live fires once, releases holds, starts channels, clears autoGoLive, and sends the one end notice.
     const startChannels = vi.fn(async () => {});
     const ran = await runPendingAutoGoLive({ startChannels });
     expect(ran).toHaveLength(1);
     expect(ran[0]?.importId).toBe(importId);
     expect(startChannels).toHaveBeenCalledTimes(1);
+    expect(deliveredNotices).toHaveLength(1);
+    expect(deliveredNotices[0]?.sessionKey).toBe(askingKey);
+    if (deliveredNotices[0]?.input.kind === "system") {
+      expect(deliveredNotices[0].input.data?.outcome).toBe("completed");
+      expect(deliveredNotices[0].input.text).toContain("Go live succeeded");
+      expect(deliveredNotices[0].input.text).not.toMatch(/\/admin\/backups|Backups page/i);
+    }
 
     // Calling again is a strict no-op (one-shot).
     const ranAgain = await runPendingAutoGoLive({ startChannels });
@@ -1273,5 +1301,147 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       }),
     ).rejects.toThrow("simulated boot-gate import failure");
     await whenRestoreReconcileSettled();
+  });
+
+  it("defers the end notice until after auto Go live and reports failed or needs_attention when Go live fails or partly fails", async () => {
+    const askingKey = "agent:main:webchat:ask-golive-fail";
+    const freshSources = emptyFreshSources();
+    const fullResolution = {
+      defaultCollision: "skip" as const,
+      selection: { mode: "all" as const, except: [] },
+      missingDeps: "abort" as const,
+    };
+    const roots = resolveRestoreRoots();
+
+    const deliveredNotices: DeliverSessionInputParams[] = [];
+    installBackupJobNoticeDeliver(async (params) => {
+      deliveredNotices.push(params);
+      return { deliveryId: `notice-${deliveredNotices.length}`, status: "queued" };
+    });
+
+    // Case 1: Go live throws -> asking chat is told Go live failed (never "completed"),
+    // that channels/automations are still held, and what to do.
+    const failImportId = await stageFullArchive({ withAutomations: false, freshSources });
+    const failPlan = planImportV7WithOperations(failImportId, fullResolution);
+    await startApply(
+      failImportId,
+      {
+        resolution: fullResolution,
+        planDigest: failPlan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      { requestRestart: vi.fn(async () => "restarting" as const), checks: { runtimeVersion: VERSION, freshSources } },
+    );
+    await settledBackgroundWork(failImportId);
+
+    const outcome1 = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcome1?.ok).toBe(true);
+
+    const rec1 = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await rec1?.rebuilds;
+    expect(getImport(failImportId)?.status).toBe("applied");
+
+    // Reconcile and boot recovery sweep must NOT send a premature "completed" notice.
+    expect(deliveredNotices).toHaveLength(0);
+    expect(await deliverPendingBackupEndNotices()).toEqual({ sent: 0, failed: 0 });
+    expect(deliveredNotices).toHaveLength(0);
+
+    const ranFail = await runPendingAutoGoLive(
+      {},
+      {
+        goLiveFn: async () => {
+          throw new Error("channel startup timed out");
+        },
+      },
+    );
+    expect(ranFail).toHaveLength(0);
+    expect(deliveredNotices).toHaveLength(1);
+    const failNotice = deliveredNotices[0];
+    expect(failNotice?.sessionKey).toBe(askingKey);
+    if (failNotice?.input.kind === "system") {
+      expect(failNotice.input.data?.outcome).toBe("failed");
+      expect(failNotice.input.severity).toBe("error");
+      expect(failNotice.input.text).toContain("failed");
+      expect(failNotice.input.text).not.toContain("was applied");
+      expect(failNotice.input.text).toContain("channel startup timed out");
+      expect(failNotice.input.text).toContain("still held off");
+      expect(failNotice.input.text).toContain("backup_status");
+      expect(failNotice.input.text).not.toMatch(/\/admin\/backups|Backups page/i);
+    }
+    // Hold stays unreleased on failure and autoGoLive is cleared so later boots do not retry blindly.
+    expect(readRestoreState(getImport(failImportId)!).hold?.releasedAt).toBeNull();
+    expect(readRestoreState(getImport(failImportId)!).autoGoLive).toBeNull();
+    expect(getImport(failImportId)?.error).toContain("channel startup timed out");
+    // Clean up hold marker before next subcase.
+    rmSync(resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH), { force: true });
+
+    // Case 2: Go live completes with partial failures -> asking chat is told needs_attention
+    // (never "completed"), naming the failed item.
+    const partialImportId = await stageFullArchive({ withAutomations: false, freshSources });
+    const partialPlan = planImportV7WithOperations(partialImportId, fullResolution);
+    await startApply(
+      partialImportId,
+      {
+        resolution: fullResolution,
+        planDigest: partialPlan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      { requestRestart: vi.fn(async () => "restarting" as const), checks: { runtimeVersion: VERSION, freshSources } },
+    );
+    await settledBackgroundWork(partialImportId);
+
+    const outcome2 = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcome2?.ok).toBe(true);
+    const rec2 = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await rec2?.rebuilds;
+    expect(deliveredNotices).toHaveLength(1);
+
+    const ranPartial = await runPendingAutoGoLive(
+      {},
+      {
+        goLiveFn: async () => ({
+          enabled: ["scheduledTask:task-1"],
+          failed: ["channel telegram: bot token rejected"],
+          restarting: false,
+        }),
+      },
+    );
+    expect(ranPartial).toHaveLength(1);
+    expect(deliveredNotices).toHaveLength(2);
+    const partialNotice = deliveredNotices[1];
+    expect(partialNotice?.sessionKey).toBe(askingKey);
+    if (partialNotice?.input.kind === "system") {
+      expect(partialNotice.input.data?.outcome).toBe("needs_attention");
+      expect(partialNotice.input.severity).toBe("warn");
+      expect(partialNotice.input.text).not.toContain("was applied");
+      expect(partialNotice.input.text).toContain("Go live only partly succeeded");
+      expect(partialNotice.input.text).toContain("channel telegram: bot token rejected");
+      expect(partialNotice.input.text).toContain("backup_status");
+      expect(partialNotice.input.text).not.toMatch(/\/admin\/backups|Backups page/i);
+    }
   });
 });

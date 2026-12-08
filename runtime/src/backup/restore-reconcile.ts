@@ -273,11 +273,44 @@ export async function runPendingAutoGoLive(
     try {
       const result = await runGoLive(rec.id, actor, deps, options.now);
       ran.push({ importId: rec.id, result });
+      if (result.failed.length > 0) {
+        const failedSummary = result.failed.join("; ");
+        const refreshed = getImport(rec.id);
+        const stillHeld = Boolean(refreshed && unreleasedHold(refreshed));
+        await notifyBackupJobEnded({
+          kind: "import",
+          id: rec.id,
+          outcome: "needs_attention",
+          error: `Go live could not switch on everything: ${failedSummary}`,
+          detail: stillHeld
+            ? `Go live only partly succeeded (${failedSummary}), and some restored channels or automations are still held off. Check backup_status and tell the operator.`
+            : `Go live only partly succeeded (${failedSummary}). Check backup_status and tell the operator which items still need attention.`,
+        });
+      } else {
+        await notifyBackupJobEnded({
+          kind: "import",
+          id: rec.id,
+          outcome: "completed",
+          detail: result.restarting
+            ? "Go live succeeded; a follow-up restart was triggered to finish loading restored extensions."
+            : "Go live succeeded: restored channels and automations are now active.",
+        });
+      }
     } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
       log.warn(
-        { evt: "restore-auto-golive-failed", importId: rec.id, error: String(error) },
+        { evt: "restore-auto-golive-failed", importId: rec.id, error: reason },
         "auto go-live after full restore failed",
       );
+      updateImportStatus(rec.id, "applied", { error: `Go live failed: ${reason}` });
+      await notifyBackupJobEnded({
+        kind: "import",
+        id: rec.id,
+        outcome: "failed",
+        error: `Go live failed: ${reason}`,
+        detail:
+          "The backup applied, but automatic Go live failed so restored channels and automations are still held off. Check backup_status for the error and tell the operator so they can resolve it and finish Go live.",
+      });
     }
   }
   return ran;
@@ -330,11 +363,16 @@ async function reconcileOutcome(
     status: outcome.ok ? "applied" : "needs_attention",
     phase: "reconciling",
   });
-  await notifyBackupJobEnded({
-    kind: "import",
-    id: rec.id,
-    outcome: outcome.ok ? "completed" : "needs_attention",
-  });
+  const stateBeforeNotice = readRestoreState(rec);
+  const deferNoticeForAutoGoLive =
+    outcome.ok && Boolean(stateBeforeNotice.autoGoLive && stateBeforeNotice.hold && !stateBeforeNotice.hold.releasedAt);
+  if (!deferNoticeForAutoGoLive) {
+    await notifyBackupJobEnded({
+      kind: "import",
+      id: rec.id,
+      outcome: outcome.ok ? "completed" : "needs_attention",
+    });
+  }
   const rebuilds = startRebuilds(rec.id, rec.resolutionJson, { ...liveDeps, ...deps });
   return { importId: rec.id, rebuilds };
 }
