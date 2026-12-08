@@ -316,7 +316,7 @@ const WIDENERS: Record<string, string> = {
   "src/gateway/auto-title/titler.ts":
     "leaves the scheduling run's scope, then enters the titled chat's last turn (readSessionLastTurnUseContext)",
   "src/mcp-server/tool-runner.ts":
-    "enters the MCP session's held turn, else its actor's; on the key door, the key's own turn (unheldKeyTurnContext reads the session row's origin, #1018)",
+    "enters the MCP session's held turn, else its active turn's origin, else sessionTurnUseContext(actor.sessionKey) between turns (T-1208); on the key door, unheldKeyTurnContext (#1018)",
   "src/gateway/server-methods/agent-audio-transcription.ts":
     "enters a voice note's turn (the dictation rule) for its transcription",
   "src/gateway/server-methods/chat-append.ts": "enters the dictation rule's turn for chat.appendMessage's recordings",
@@ -351,12 +351,15 @@ const WIDENERS: Record<string, string> = {
     "an inside context for the operator's own Compact now, gated on owner authority (isOperatorCompactClient), else unknown",
   "src/mcp-server/tools/session-agent-tools.ts":
     "sessionTurnUseContext: the MCP door's tools, by the credential-bound actor's own session, never the request's",
+  "src/agents/session-input/service.ts":
+    "withoutTurnUseScope: detaches queued wakes and drains from the caller's AsyncLocalStorage scope (T-1208); each woken run enters its own durable turn, and unscoped calls stay unknown (outside)",
 };
 
 const WIDENER_NAMES = [
   "OUTSIDE_ANY_TURN",
   "runOutsideAnyTurn",
   "runInTurnUseScope",
+  "withoutTurnUseScope",
   "INSIDE_TURN_USE_CONTEXT",
   "outsideAnyTurn",
   "resolveApiKeyForProfile",
@@ -448,6 +451,7 @@ function readTree(): Map<string, string> {
 const WIDENER_SEEDS: readonly DoorSeed[] = [
   { file: "src/agents/turn-use-scope.ts", name: "runInTurnUseScope" },
   { file: "src/agents/turn-use-scope.ts", name: "runOutsideAnyTurn" },
+  { file: "src/agents/turn-use-scope.ts", name: "withoutTurnUseScope" },
   { file: "src/agents/turn-use-scope.ts", name: "OUTSIDE_ANY_TURN" },
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "INSIDE_TURN_USE_CONTEXT" },
   { file: "src/gateway/harness-pool/key-turn-context.ts", name: "sessionTurnUseContext" },
@@ -760,6 +764,25 @@ describe("the widener scan", () => {
     const source =
       'import { openAgentToolDoor } from "./agent-tool-door.js";\nimport { sessionTurnUseContext } from "./harness-pool/key-turn-context.js";\nexport const go = (input: never, requested: string) => openAgentToolDoor({ ...(input as object), turn: { useContext: sessionTurnUseContext(requested) } } as never);\n';
     expect(widenersIn(plant, source)).toContain("sessionTurnUseContext");
+    expect(plant in WIDENERS).toBe(false);
+    const files = new Map(TREE);
+    files.set(plant, source);
+    const walk = walkDoorCallers({
+      files,
+      seeds: WIDENER_SEEDS,
+      stopAtTurn: false,
+      stopFiles: new Set(Object.keys(WIDENERS)),
+    });
+    expect(walk.callers.has(plant)).toBe(true);
+  });
+
+  // T-1208 plant: leaving a turn-use scope lets an inner runInTurnUseScope ignore an outer outsider scope, so any
+  // file calling `withoutTurnUseScope` must be named in WIDENERS.
+  it("on the real tree: a new file calling withoutTurnUseScope is an unnamed widener", () => {
+    const plant = "src/gateway/zz-plant-without-turn-scope.ts";
+    const source =
+      'import { withoutTurnUseScope } from "../agents/turn-use-scope.js";\nexport const go = <T>(fn: () => T) => withoutTurnUseScope(fn);\n';
+    expect(widenersIn(plant, source)).toContain("withoutTurnUseScope");
     expect(plant in WIDENERS).toBe(false);
     const files = new Map(TREE);
     files.set(plant, source);
