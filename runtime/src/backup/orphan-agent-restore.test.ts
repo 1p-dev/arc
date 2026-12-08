@@ -34,6 +34,7 @@ import {
 import { applyImport } from "./import-run.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import { resetBackupJobNoticeCacheForTests } from "./job-notice.js";
+import type { MasterManifestV2 } from "./manifest.js";
 import { isKnownAgentOnTarget, knownTargetAgentIdsForDeps, type TargetAgentProbes } from "./orphan-agent-target.js";
 import { flowArchiveSegment } from "./pack.js";
 import { buildImportPlan } from "./planner.js";
@@ -730,15 +731,27 @@ describe("soft orphan-agent restore (B2.1)", () => {
       deps: ["agent:deleted-bot"],
     };
 
+    const manifestFor = (exportId: string): MasterManifestV2 => ({
+      schemaVersion: 6,
+      exportId,
+      partNumber: 1,
+      partCount: 1,
+      platformVersion: VERSION,
+      createdAt: "2026-09-30T09:00:00.000Z",
+      createdBy: {},
+      selection: {},
+      flags: { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false },
+      scope: { kind: "allProjects" },
+      projects: [],
+      entities: [chatEntity],
+      memberships: [],
+      parts: [],
+    });
+
     // Control: when all six probes cleanly report absent, the dep is a soft non-blocking orphan_agent.
     expect(isKnownAgentOnTarget("deleted-bot", allClearProbes)).toBe(false);
     const softPlan = buildImportPlan({
-      manifest: {
-        exportId: "exp-failclosed-ok",
-        projects: [],
-        entities: [chatEntity],
-        memberships: [],
-      },
+      manifest: manifestFor("exp-failclosed-ok"),
       target: { projects: [], entities: [] },
       resolution: { defaultCollision: "overwrite", missingDeps: "abort" },
       knownTargetAgentIds: knownTargetAgentIdsForDeps(chatEntity.deps, allClearProbes),
@@ -772,12 +785,7 @@ describe("soft orphan-agent restore (B2.1)", () => {
       expect(knownIds.has("deleted-bot"), probeName).toBe(true);
 
       const blockedPlan = buildImportPlan({
-        manifest: {
-          exportId: `exp-failclosed-${probeName}`,
-          projects: [],
-          entities: [chatEntity],
-          memberships: [],
-        },
+        manifest: manifestFor(`exp-failclosed-${probeName}`),
         target: { projects: [], entities: [] },
         resolution: { defaultCollision: "overwrite", missingDeps: "abort" },
         knownTargetAgentIds: knownIds,
