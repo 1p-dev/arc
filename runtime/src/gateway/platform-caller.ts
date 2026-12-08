@@ -123,6 +123,43 @@ export function looksLikePlatformJwt(token: string | undefined): token is string
 }
 
 /**
+ * Explicit allow-list of `WRITE_SCOPE` gateway methods reachable by software callers with Use (D-1126).
+ *
+ * Every other `WRITE_SCOPE` method in `method-scopes.ts` (including pools, operator config, onboarding,
+ * webhooks, providers, memory accounts, agent deletion, gateway restart, etc.) is refused with
+ * `manage-is-a-persons` BEFORE the registered checker is called. New WRITE methods default to refused
+ * until explicitly reviewed and added here.
+ */
+export const PLATFORM_CALLER_WRITE_METHODS: ReadonlySet<string> = new Set([
+  // Start an agent turn as a non-owner `"api"` caller (platform-caller-seam.md).
+  "agent",
+  // Wait for completion of an agent turn started via `agent`.
+  "agent.wait",
+  // Abort an in-flight chat turn in a session.
+  "chat.abort",
+  // Append a message or queue a turn stamped with `"api"` provenance (platform-caller-seam.md).
+  "chat.appendMessage",
+  // Compact a chat session with `senderIsOwner: false` (platform-caller-seam.md).
+  "chat.compact",
+  // Send a chat message as a non-owner `"api"` caller (platform-caller-seam.md).
+  "chat.send",
+  // Start a flow run capped to `__starterOrigin: "api"` (platform-caller-seam.md).
+  "flow.runs.start",
+  // Start a Flowdown run capped to `__starterOrigin: "api"` (platform-caller-seam.md).
+  "flowdown.startRun",
+  // Abort an in-flight turn in a session (companion to `sessions.send`).
+  "sessions.abort",
+  // Send into a session via `chat.send` with non-owner `"api"` provenance (platform-caller-seam.md).
+  "sessions.send",
+  // Steer a session via `chat.send`; refused mid-operator-turn via `SenderIsSoftware` (platform-caller-seam.md).
+  "sessions.steer",
+  // Attach, refresh, or detach a dynamic surface presence entry (kept on 8 Dec; safe without device).
+  "surface.presence",
+  // Enqueue a wake system event stamped `origin: "api"` and rendered `System (untrusted):` (platform-caller-seam.md).
+  "wake",
+]);
+
+/**
  * Gateway methods refused to software callers by name BEFORE the registered checker is called.
  *
  * - Push registrations & incoming calls (`push.*`): act on the calling connection's paired phone
@@ -132,6 +169,8 @@ export function looksLikePlatformJwt(token: string | undefined): token is string
  * - Belt-and-braces device/node/approval methods (also unreachable via operator role / approvals scope):
  *   `node.invoke.result`, `node.event`, `node.pending.drain`, `node.pending.pull`, `node.pending.ack`,
  *   `node.unpair.self`, and `exec.approval.*`.
+ * - Diagnostic/debug methods (`debug.*` prefix, enforced in `isPlatformCallerRefusedMethod`): kept off
+ *   software across every tier (including `debug.session.read` at READ tier).
  */
 export const PLATFORM_CALLER_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "push.register",
@@ -153,9 +192,11 @@ export const PLATFORM_CALLER_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "exec.approval.resolve",
 ]);
 
-/** True when a WS method is refused to software callers by name before calling the checker. */
+/** True when a WS method is refused to software callers by name or prefix before calling the checker. */
 export function isPlatformCallerRefusedMethod(method: string): boolean {
-  return PLATFORM_CALLER_REFUSED_METHODS.has(method) || method.startsWith("exec.approval.");
+  return (
+    PLATFORM_CALLER_REFUSED_METHODS.has(method) || method.startsWith("exec.approval.") || method.startsWith("debug.")
+  );
 }
 
 /**
@@ -173,14 +214,26 @@ export function resolvePlatformCallerTier(scope: OperatorScope | undefined): Pla
 }
 
 /**
- * Resolve the platform caller tier for one WS method, or `null` when refused before the checker
- * (device-bound / node / approval methods refused by name, Manage scopes, or unclassified methods).
+ * Resolve the platform caller tier for one WS method, or `null` when refused before the checker.
+ *
+ * - Methods on `PLATFORM_CALLER_REFUSED_METHODS` or matching `exec.approval.*` / `debug.*` are always refused.
+ * - `READ_SCOPE` methods map to `"read"`.
+ * - `WRITE_SCOPE` methods map to `"write"` ONLY when explicitly listed in `PLATFORM_CALLER_WRITE_METHODS`.
+ * - Manage scopes (`ADMIN_SCOPE`, `APPROVALS_SCOPE`, `PAIRING_SCOPE`), node-only methods, and unclassified
+ *   methods always return `null`.
  */
 export function resolvePlatformCallerMethodTier(method: string): PlatformCallerTier | null {
   if (isPlatformCallerRefusedMethod(method)) {
     return null;
   }
-  return resolvePlatformCallerTier(resolveRequiredOperatorScopeForMethod(method));
+  const scope = resolveRequiredOperatorScopeForMethod(method);
+  if (scope === READ_SCOPE) {
+    return "read";
+  }
+  if (scope === WRITE_SCOPE) {
+    return PLATFORM_CALLER_WRITE_METHODS.has(method) ? "write" : null;
+  }
+  return null;
 }
 
 export type NormalizedPlatformCallerOutcome =

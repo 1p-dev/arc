@@ -189,14 +189,28 @@ Every field of `ConnectParamsSchema` (`runtime/src/gateway/protocol/schema/frame
 
 Why rebuilding `client` matters: roughly 30 runtime readers inspect `connect.client.id` or `connect.client.mode` to make trust or routing decisions — including `isGatewayCliClient` (used by `localHostOperator` and `chat-reports.ts`), `isControlUiClientId` (`sessions.ts:379`), `isChatUiClient` / `isWebchatClient` (`operator-chat-connection.ts`, `cron.ts`, `server-methods.ts`, `server-push.ts`, `server-reply-alerts.ts`), `personDrivenConnection` (`person-driven-connection.ts`, which gates `shares.*` and `a2a.*` on `ui`/`webchat` modes), `GATEWAY_CLIENT` (`agent.ts:1415`, `agent-config-writer.ts:49`, and `allowGatewayRuntimeSessionMutation` with `BACKEND`), and the `device?.id ?? client.id` fallbacks (`nodes.ts`, `nodes-pending.ts`, `nodes.handlers.invoke-result.ts`, `instance-overview.ts`, `faults.ts`, `node-registry.ts`). Writing `GATEWAY_CLIENT_IDS.SOFTWARE` (`"player-one-software"`) and `GATEWAY_CLIENT_MODES.SOFTWARE` (`"software"`) guarantees a software connection matches none of them.
 
-## Device-bound and paired-node methods refused by name before the checker
+## Write tier is an allow-list (`PLATFORM_CALLER_WRITE_METHODS`)
 
-In addition to Manage scopes (`operator.admin`, `operator.approvals`, `operator.pairing`) and unclassified methods, `resolvePlatformCallerMethodTier` (`runtime/src/gateway/platform-caller.ts`) refuses the following methods by name with `manage-is-a-persons` **before** calling the registered checker:
+On WebSocket, software's `write` (Use) tier is an explicit allow-list (`PLATFORM_CALLER_WRITE_METHODS` in `runtime/src/gateway/platform-caller.ts`), not "every `WRITE_SCOPE` method in `method-scopes.ts`". Many operator/management methods sit in `WRITE_SCOPE` for historical migration reasons (such as `pools.*`, `operator.setConfig`, `gateway.restart`, `agent.delete`, `onboard.*`, `providers.migrateFromEnv`, `webhook.*`, `instructions.set`, `memory_accounts.*`, `flow.providers.*`, and `contacts.channels.*`). Any `WRITE_SCOPE` method not on `PLATFORM_CALLER_WRITE_METHODS` is refused `manage-is-a-persons` **before** the registered checker is called, so newly added `WRITE_SCOPE` methods default to refused until explicitly reviewed and added. The `READ_SCOPE` tier remains open (except methods refused by name/prefix below), and HTTP routes continue to opt in route by route (`GET /v1/models` and `GET /sessions/:sessionKey/history` at `READ_SCOPE`; `POST /v1/chat/completions`, `POST /v1/responses`, and `POST /tools/invoke` at `WRITE_SCOPE`).
 
+`PLATFORM_CALLER_WRITE_METHODS` currently allows these 13 `WRITE_SCOPE` methods:
+
+- `agent`, `agent.wait`: start an agent turn as a non-owner `"api"` caller and wait for its completion.
+- `chat.send`, `chat.abort`, `chat.appendMessage`, `chat.compact`: send, abort, append/queue, or compact a chat session as a non-owner `"api"` caller (`senderIsOwner: false`).
+- `sessions.send`, `sessions.steer`, `sessions.abort`: send into, steer (refused mid-operator-turn via `SenderIsSoftware`), or abort a session turn.
+- `flow.runs.start`, `flowdown.startRun`: start a flow or Flowdown run capped to `__starterOrigin: "api"`.
+- `wake`: enqueue a wake system event stamped `origin: "api"` and rendered `System (untrusted):`.
+- `surface.presence`: attach, refresh, or detach a dynamic surface presence entry (safe without a device identity).
+
+## Methods refused by name or prefix before the checker
+
+As a second guard alongside Manage scopes (`operator.admin`, `operator.approvals`, `operator.pairing`), unclassified methods, and the `PLATFORM_CALLER_WRITE_METHODS` allow-list, `isPlatformCallerRefusedMethod` (`runtime/src/gateway/platform-caller.ts`) refuses the following methods by name or prefix with `manage-is-a-persons` **before** calling the registered checker:
+
+- **Diagnostics (`debug.*` prefix across all tiers):** every `debug.*` method — including `debug.eventloop`, `debug.meminfo`, `debug.forge_search`, `debug.session.list`, `debug.session.read` (which is `READ_SCOPE` and accepts a `transcriptFile` path), `debug.session.tokenUsage`, `debug.profile.start`, `debug.profile.stop`, `debug.heapsnapshot`, and any future `debug.*` method.
 - **Push registrations and incoming calls (write tier, device-bound):** `push.register`, `push.unregister`, `push.selfTest`, `push.test`, `push.declineCall`.
 - **Paired-node command dispatch (write tier, drives the operator's paired machines):** `node.invoke`, `node.pending.enqueue`. Software "Use" does not run commands on paired computers.
 - **Belt-and-braces device/node/approval methods (also unreachable via operator role or approvals scope):** `node.invoke.result`, `node.event`, `node.pending.drain`, `node.pending.pull`, `node.pending.ack`, `node.unpair.self`, and all `exec.approval.*` (`exec.approval.list`, `exec.approval.request`, `exec.approval.waitDecision`, `exec.approval.resolve`).
-- `ui.cards.get`, `ui.cards.list`, and `surface.presence` remain reachable in their normal tiers (safe once `connect.device` is absent).
+- `ui.cards.get` and `ui.cards.list` remain reachable on the `READ_SCOPE` tier, and `surface.presence` remains on `PLATFORM_CALLER_WRITE_METHODS` (safe once `connect.device` is absent).
 
 ## Owner authority and turn-origin audit
 

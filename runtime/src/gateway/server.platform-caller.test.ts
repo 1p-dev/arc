@@ -123,7 +123,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "health", tier: "read" });
     expect(peekProcessPlayerOneAuthService()?.getUser("product:fold") ?? null).toBeNull();
 
-    // 3. Write RPC when checker answers view-only -> refused with view-only.
+    // 3. Allow-listed write RPC when checker answers view-only -> refused with view-only.
     answer = (input) =>
       input.tier === "write"
         ? {
@@ -132,18 +132,26 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
             message: "This software may see this installation but has not been given Use.",
           }
         : { outcome: "allow", actor: "product:fold", expiresAtMs: Date.now() + 300_000 };
-    const writeRefused = await rpcReq(ws, "ui.prefs.set", {});
+    const writeRefused = await rpcReq(ws, "surface.presence", {});
     expect(writeRefused.ok).toBe(false);
     expect(writeRefused.error).toMatchObject({ details: { code: "view-only" } });
-    expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "ui.prefs.set", tier: "write" });
+    expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "surface.presence", tier: "write" });
 
-    // 4. Manage (admin, approvals, pairing) and unknown/no-tier methods refused BEFORE checker is called.
+    // 4. Manage (admin, approvals, pairing), non-allow-listed WRITE methods (e.g. pools.update,
+    // operator.setConfig), and unknown/no-tier methods are refused BEFORE the checker is called.
     const countBeforeManage = seen.length;
     answer = () => ({ outcome: "allow", actor: "product:fold", expiresAtMs: Date.now() + 300_000 });
-    for (const method of ["config.patch", "exec.approval.list", "device.pair.list", "unclassified.plugin.method"]) {
+    for (const method of [
+      "config.patch",
+      "exec.approval.list",
+      "device.pair.list",
+      "unclassified.plugin.method",
+      "pools.update",
+      "operator.setConfig",
+    ]) {
       const res = await rpcReq(ws, method, {});
-      expect(res.ok).toBe(false);
-      expect(res.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+      expect(res.ok, method).toBe(false);
+      expect(res.error, method).toMatchObject({ details: { code: "manage-is-a-persons" } });
     }
     expect(seen.length).toBe(countBeforeManage);
 
@@ -342,5 +350,52 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     });
     expect(directPushAnswer?.ok).toBe(false);
     expect(directPushAnswer?.error?.message).toContain("not a paired device");
+  });
+
+  test("refuses non-allow-listed WRITE methods (pools.update, operator.setConfig) and debug.session.read before calling the checker", async () => {
+    hosted();
+    const seen: PlatformCallerCheckInput[] = [];
+    const reg = registerPlatformCallerCheckerFor("player-one-cloud", {
+      check: async (input) => {
+        seen.push(input);
+        return {
+          outcome: "allow",
+          actor: "product:fold",
+          expiresAtMs: Date.now() + 300_000,
+        };
+      },
+    });
+    expect(reg.ok).toBe(true);
+
+    const ws = await socket();
+    const hello = await connectReq(ws, {
+      skipDefaultAuth: true,
+      device: null,
+      platformToken: EXCHANGED_JWT,
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: {
+        id: "cli",
+        version: "1.0.0",
+        platform: "linux",
+        mode: "backend",
+      },
+    });
+    expect(hello.ok, hello.error?.message).toBe(true);
+    const callsAfterConnect = seen.length;
+
+    const poolsRes = await rpcReq(ws, "pools.update", { id: "pool-1", name: "Renamed" });
+    expect(poolsRes.ok).toBe(false);
+    expect(poolsRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    const operatorConfigRes = await rpcReq(ws, "operator.setConfig", {});
+    expect(operatorConfigRes.ok).toBe(false);
+    expect(operatorConfigRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    const debugReadRes = await rpcReq(ws, "debug.session.read", { transcriptFile: "/etc/passwd" });
+    expect(debugReadRes.ok).toBe(false);
+    expect(debugReadRes.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+
+    expect(seen.length).toBe(callsAfterConnect);
   });
 });
