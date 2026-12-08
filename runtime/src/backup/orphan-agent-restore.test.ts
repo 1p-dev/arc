@@ -24,7 +24,13 @@ import { createImportApplyTool } from "./agent-tools/import-tools.js";
 import { getApplier } from "./apply.js";
 import type { FreshCheckSources } from "./fresh-check.js";
 import { INSTANCE_ARCHIVE_PATHS, type ImportResolutionV7, type InstanceBundle } from "./full-contracts.js";
-import { planImportV7, settledBackgroundWork, startApply, startPreview } from "./import-background.js";
+import {
+  planImportV7,
+  planImportV7WithOperations,
+  settledBackgroundWork,
+  startApply,
+  startPreview,
+} from "./import-background.js";
 import { applyImport } from "./import-run.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import { resetBackupJobNoticeCacheForTests } from "./job-notice.js";
@@ -399,11 +405,12 @@ afterEach(() => {
 
 describe("soft orphan-agent restore (B2.1)", () => {
   it("full restore on a fresh Arc keeps orphan-agent chat and workspace, writes no agent, and makes the chat findable in list, search, and project", async () => {
+    const PROJ_ALPHA = "11111111-1111-4111-8111-111111111111";
     const ORPHAN_CHAT = "agent:deleted-kimi:aa:hist-1";
     const ORPHAN_SESSION_ID = "sess-deleted-kimi-1";
     const id = await stageAndPreview({
       includeInstance: true,
-      projects: [{ sourceId: "proj-alpha", name: "Alpha Project" }],
+      projects: [{ sourceId: PROJ_ALPHA, name: "Alpha Project" }],
       workspaces: [
         { id: "ws-shared", name: "Shared Workspace" },
         {
@@ -419,7 +426,7 @@ describe("soft orphan-agent restore (B2.1)", () => {
           sessionId: ORPHAN_SESSION_ID,
           name: "Old Kimi Architecture Chat",
           agentId: "deleted-kimi",
-          projectId: "proj-alpha",
+          projectId: PROJ_ALPHA,
           firstText: "quantum-pineapple-orphan-canary",
         },
       ],
@@ -495,9 +502,9 @@ describe("soft orphan-agent restore (B2.1)", () => {
     // Chat transcript on disk, findable in list, search, and its project.
     const transcriptPath = resolveSessionTranscriptPath(ORPHAN_SESSION_ID, "deleted-kimi");
     expect(existsSync(transcriptPath)).toBe(true);
-    expect(getProject("proj-alpha")).not.toBeNull();
+    expect(getProject(PROJ_ALPHA)).not.toBeNull();
     expect(listChats().some((chat) => chat.sessionKey === ORPHAN_CHAT)).toBe(true);
-    expect(listChats({ projectId: "proj-alpha" }).some((chat) => chat.sessionKey === ORPHAN_CHAT)).toBe(true);
+    expect(listChats({ projectId: PROJ_ALPHA }).some((chat) => chat.sessionKey === ORPHAN_CHAT)).toBe(true);
     expect(sessionIndexSearch("quantum-pineapple-orphan-canary").some((hit) => hit.sessionKey === ORPHAN_CHAT)).toBe(
       true,
     );
@@ -505,7 +512,8 @@ describe("soft orphan-agent restore (B2.1)", () => {
 
   it("Backups page missingDeps: skip keeps orphan-agent items while still skipping a real missing non-agent dep on the same archive; abort still aborts on the real dep", async () => {
     const ORPHAN_CHAT = "agent:dev-fake-1:aa:chat-1";
-    const id = await stageAndPreview({
+    const mixedId = await stageAndPreview({
+      exportId: "expmixed1",
       includeInstance: true,
       workspaces: [
         { id: "ws-orphan", name: "Dev Fake WS", agentId: "dev-fake-1" },
@@ -516,26 +524,47 @@ describe("soft orphan-agent restore (B2.1)", () => {
 
     // Real missing non-agent dependency STILL aborts under missingDeps: "abort", naming ONLY the real dep item.
     await expect(
-      applyImport(id, {
+      applyImport(mixedId, {
         perEntity: {},
         missingDeps: "abort",
       }),
     ).rejects.toThrow("missing dependencies: workspace:ws-broken-skill");
 
-    // Backups page full restore passes missingDeps: "skip": skips ws-broken-skill,
-    // keeps and restores ws-orphan + ORPHAN_CHAT!
+    // On the same archive under the Backups page's missingDeps: "skip",
+    // the real missing-dep item is skipped + keeps its blocking missing_dependency warning,
+    // while orphan-agent items stay operation: "create" with only non-blocking orphan_agent warnings.
     const pageResolution: ImportResolutionV7 = {
       defaultCollision: "overwrite",
       missingDeps: "skip",
       selection: { mode: "all", except: [] },
     };
-    const plan = planImportV7(id, pageResolution);
-    expect(plan.warnings.filter((w) => w.blocking)).toEqual([]);
+    const mixedPlan = planImportV7WithOperations(mixedId, pageResolution);
+    expect(mixedPlan.operations.find((op) => op.sourceKey === "workspace:ws-broken-skill")?.operation).toBe("skip");
+    expect(mixedPlan.operations.find((op) => op.sourceKey === "workspace:ws-orphan")?.operation).toBe("create");
+    expect(mixedPlan.operations.find((op) => op.sourceKey === `chat:${ORPHAN_CHAT}`)?.operation).toBe("create");
+    expect(mixedPlan.response.warnings.filter((w) => w.blocking)).toEqual([
+      expect.objectContaining({
+        code: "missing_dependency",
+        entityKey: "workspace:ws-broken-skill",
+        dependencyKey: "skill:missing-skill",
+        blocking: true,
+      }),
+    ]);
+
+    // When the real broken item is left out (or absent, as on a normal full backup),
+    // the Backups page's missingDeps: "skip" applies cleanly and restores BOTH orphan items.
+    const pageCleanResolution: ImportResolutionV7 = {
+      defaultCollision: "overwrite",
+      missingDeps: "skip",
+      selection: { mode: "all", except: ["workspace:ws-broken-skill"] },
+    };
+    const cleanPlan = planImportV7(mixedId, pageCleanResolution);
+    expect(cleanPlan.warnings.filter((w) => w.blocking)).toEqual([]);
     await startApply(
-      id,
+      mixedId,
       {
-        resolution: pageResolution,
-        planDigest: plan.planDigest,
+        resolution: pageCleanResolution,
+        planDigest: cleanPlan.planDigest,
       },
       {
         requestRestart: async () => "manual",
@@ -546,9 +575,9 @@ describe("soft orphan-agent restore (B2.1)", () => {
         },
       },
     );
-    await settledBackgroundWork(id);
+    await settledBackgroundWork(mixedId);
 
-    const rec = getImport(id)!;
+    const rec = getImport(mixedId)!;
     expect(rec.status, rec.error ?? "").toBe("applied");
     expect(getApplier("workspace").exists("ws-orphan")).toBe(true);
     expect(getApplier("chat").exists(ORPHAN_CHAT)).toBe(true);
