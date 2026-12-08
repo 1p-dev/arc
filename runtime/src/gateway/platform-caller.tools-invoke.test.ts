@@ -1,10 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  OUTSIDE_TURN_ERROR_CODE,
-  OUTSIDE_TURN_REFUSAL_MESSAGE,
-} from "../agents/tools/policy/outside-turn-gate.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "../agents/tools/policy/outside-turn-gate.js";
 import type { PlatformCallerCheckInput } from "../plugins/host-apps-bridge.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { clearPlatformCallerCheckerForTest, registerPlatformCallerCheckerFor } from "./platform-caller.js";

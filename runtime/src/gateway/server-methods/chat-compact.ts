@@ -10,7 +10,6 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
-import { platformCallerSenderFields } from "../platform-caller.js";
 import { normalizeThinkLevel } from "../../auto-reply/thinking.shared.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import {
@@ -22,6 +21,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";

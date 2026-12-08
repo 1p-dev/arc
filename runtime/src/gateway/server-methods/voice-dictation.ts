@@ -11,7 +11,6 @@ import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-auth
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import { isHeldRunOfSession, readHeldRunTurnUseContext } from "../../agents/turn-origin.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
-import { platformCallerSenderFields } from "../platform-caller.js";
 import { loadConfig } from "../../config/config.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
 import {
@@ -29,6 +28,7 @@ import {
 } from "../../voice/dictation/types.js";
 import { resolveHarnessCaller } from "../harness-pool/caller.js";
 import { proxyRequestTurnUseContext, sessionTurnUseContext } from "../harness-pool/key-turn-context.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 

@@ -3,7 +3,6 @@ import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
 import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
-import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../platform-caller.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -83,6 +82,7 @@ import type { MessageOrigin } from "../../sessions/message-origin.js";
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
+import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../platform-caller.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import { parseSkillNames, resolveSkillsForRun, buildSkillsPreamble } from "./runtime/skills-injection.js";

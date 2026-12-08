@@ -10,10 +10,7 @@ import { runBeforeToolCallHook, wrapToolWithBeforeToolCallHook } from "../agents
 import { resolveSessionOwnerAuthority } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
-import {
-  OUTSIDE_TURN_ERROR_CODE,
-  OUTSIDE_TURN_REFUSAL_MESSAGE,
-} from "../agents/tools/policy/outside-turn-gate.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "../agents/tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
@@ -167,10 +164,12 @@ vi.mock("../plugins/runtime/index.js", async (importOriginal) => ({
 }));
 
 vi.mock("../agents/compaction-request.js", () => ({
-  requestSessionCompaction: vi.fn(async (_req: unknown, deps: { fallback: (episodeId: string) => Promise<unknown> }) => {
-    await deps.fallback("ep-software-1");
-    return { status: "compacted" };
-  }),
+  requestSessionCompaction: vi.fn(
+    async (_req: unknown, deps: { fallback: (episodeId: string) => Promise<unknown> }) => {
+      await deps.fallback("ep-software-1");
+      return { status: "compacted" };
+    },
+  ),
   liveSessionCompactionDeps: (own: Record<string, unknown>) => ({ live: true, ...own }),
 }));
 
@@ -221,7 +220,12 @@ const NO_CTX = undefined as unknown as Parameters<ReturnType<typeof toToolDefini
 
 let runCounter = 0;
 
-function makeJsonPostReq(url: string, token: string, body: unknown, extraHeaders?: Record<string, string>): IncomingMessage {
+function makeJsonPostReq(
+  url: string,
+  token: string,
+  body: unknown,
+  extraHeaders?: Record<string, string>,
+): IncomingMessage {
   const payload = JSON.stringify(body);
   const stream = Readable.from([payload]) as unknown as IncomingMessage;
   stream.method = "POST";

@@ -25,7 +25,6 @@ import {
  */
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
-import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
@@ -46,6 +45,7 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {

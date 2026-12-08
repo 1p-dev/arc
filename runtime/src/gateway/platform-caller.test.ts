@@ -717,14 +717,15 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
     }));
     registerPlatformCallerCheckerFor("player-one-cloud", { check: checkerCheck });
 
-    const encodePart = (obj: Record<string, unknown>) =>
-      Buffer.from(JSON.stringify(obj)).toString("base64url");
-    const deviceIdJwt = `${encodePart({ alg: "RS256" })}.${encodePart({ // secret-scan-ok: inert fixture
+    const encodePart = (obj: Record<string, unknown>) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+    const deviceIdJwt = `${encodePart({ alg: "RS256" })}.${encodePart({
+      // secret-scan-ok: inert fixture
       sub: "user:person-1",
       device_id: "plat-dev-1",
       client_id: "sidekick",
     })}.c2lnbmF0dXJl`; // secret-scan-ok: inert fixture
-    const sidekickOnlyJwt = `${encodePart({ alg: "RS256" })}.${encodePart({ // secret-scan-ok: inert fixture
+    const sidekickOnlyJwt = `${encodePart({ alg: "RS256" })}.${encodePart({
+      // secret-scan-ok: inert fixture
       sub: "user:person-1",
       client_id: "sidekick",
     })}.c2lnbmF0dXJl`; // secret-scan-ok: inert fixture

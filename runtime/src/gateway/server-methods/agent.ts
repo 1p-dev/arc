@@ -25,7 +25,6 @@ import {
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
-import { platformCallerProvenanceMayCommand, platformCallerSenderFields } from "../platform-caller.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -103,6 +102,7 @@ import {
 } from "../inline-user-turn-limit.js";
 import { isMcpOwnerDelegationLive } from "../mcp-owner-delegation.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import { platformCallerProvenanceMayCommand, platformCallerSenderFields } from "../platform-caller.js";
 import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_IDS, hasGatewayClientCap } from "../protocol/client-info.js";
 import {
   ErrorCodes,
