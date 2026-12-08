@@ -9,11 +9,13 @@ import { clearPlatformCallerCheckerForTest, registerPlatformCallerCheckerFor } f
 const mockOpenAgentToolDoor = vi.hoisted(() => vi.fn());
 const providersExecuteSpy = vi.hoisted(() => vi.fn(async () => ({ status: "ok", tool: "providers" })));
 
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => ({}),
 }));
 
-vi.mock("../config/sessions.js", () => ({
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   resolveMainSessionKey: () => "agent:main:main",
 }));
 

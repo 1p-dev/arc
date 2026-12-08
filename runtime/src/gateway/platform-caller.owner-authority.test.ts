@@ -245,6 +245,7 @@ function makeRes() {
   const headers = new Map<string, string>();
   let statusCode = 200;
   let body = "";
+  let ended = false;
   const res = {
     get statusCode() {
       return statusCode;
@@ -252,11 +253,23 @@ function makeRes() {
     set statusCode(code: number) {
       statusCode = code;
     },
+    get writableEnded() {
+      return ended;
+    },
     setHeader(name: string, value: string | string[]) {
       headers.set(name.toLowerCase(), Array.isArray(value) ? value.join(", ") : String(value));
     },
     getHeader(name: string) {
       return headers.get(name.toLowerCase());
+    },
+    once() {
+      return res;
+    },
+    off() {
+      return res;
+    },
+    on() {
+      return res;
     },
     write(chunk: string) {
       body += String(chunk);
@@ -266,6 +279,7 @@ function makeRes() {
       if (chunk !== undefined) {
         body += String(chunk);
       }
+      ended = true;
     },
     flushHeaders() {},
   } as unknown as ServerResponse;
