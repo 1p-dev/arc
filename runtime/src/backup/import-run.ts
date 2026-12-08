@@ -9,7 +9,7 @@
 // are in import-legacy-shapes.ts.
 
 import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
@@ -285,9 +285,9 @@ async function readFlowScheduleCountsFromArchive(
         };
         const flowPathRel = typeof meta.flowPathRel === "string" ? meta.flowPathRel.split("\\").join("/") : "";
         const flowDirRel = typeof meta.flowDirRel === "string" ? meta.flowDirRel.split("\\").join("/") : "";
-        if (flowPathRel && flowDirRel && flowPathRel.startsWith(`${flowDirRel}/`)) {
-          const candidate = flowPathRel.slice(flowDirRel.length + 1);
-          if (isSafeRelativePath(candidate)) {
+        if (flowPathRel && flowDirRel) {
+          const candidate = posix.relative(flowDirRel, flowPathRel);
+          if (candidate && isSafeRelativePath(candidate)) {
             relFlowFile = candidate;
           }
         }

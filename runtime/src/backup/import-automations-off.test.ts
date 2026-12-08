@@ -34,7 +34,7 @@ import type { CronJob } from "../cron/types.js";
 import { resetFlowListingCacheForTests } from "../flowdown/list.js";
 import { readJobOrigin } from "../jobs/store/job-origin.js";
 import { listJobsForOrchestratorSweep } from "../jobs/store/jobs.js";
-import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -60,8 +60,8 @@ import {
   resolveCardApprovingTurn,
   resolveGatewayApplyApprovingTurn,
 } from "./import-origin.js";
-import { configureBackupStorageRootForTests, importStagingDir } from "./import-staging.js";
-import type { ManifestEntity, MasterManifestV2 } from "./manifest.js";
+import { importStagingDir, onPartUploaded } from "./import-staging.js";
+import type { ManifestEntity } from "./manifest.js";
 import { flowArchiveSegment } from "./pack.js";
 import { createImport } from "./registry.js";
 import { goLive } from "./restore-golive.js";
@@ -202,15 +202,18 @@ describe("imported automations: switched off on merge and stamped from approving
   let tmp: string;
   let cron: CronService;
   let prevStateDir: string | undefined;
+  let prevHomeDir: string | undefined;
 
   beforeEach(async () => {
     tmp = mkdtempSync(join(tmpdir(), "p1-import-auto-off-"));
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevHomeDir = process.env.PLAYER_ONE_HOME;
     process.env.PLAYER_ONE_STATE_DIR = join(tmp, "state");
+    process.env.PLAYER_ONE_HOME = join(tmp, "home");
     mkdirSync(join(tmp, "state"), { recursive: true });
+    mkdirSync(join(tmp, "home"), { recursive: true });
     setOrchestrationDbPathForTests(join(tmp, "orchestration.db"));
     setPlayerOneDbPathForTests(join(tmp, "1p.db"));
-    configureBackupStorageRootForTests(join(tmp, "backup-storage"));
     resetRunTurnOriginsForTest();
     resetFlowListingCacheForTests();
     cron = makeCronService(join(tmp, "cron-jobs.json"));
@@ -227,9 +230,8 @@ describe("imported automations: switched off on merge and stamped from approving
   });
 
   afterEach(() => {
-    cron.stop();
+    cron?.stop();
     configureScheduledTaskAdapter(null);
-    configureBackupStorageRootForTests(null);
     resetRunTurnOriginsForTest();
     resetFlowListingCacheForTests();
     closeOrchestrationDb();
@@ -238,6 +240,11 @@ describe("imported automations: switched off on merge and stamped from approving
       delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
       process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+    }
+    if (prevHomeDir === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = prevHomeDir;
     }
     rmSync(tmp, { recursive: true, force: true });
   });
@@ -843,7 +850,7 @@ describe("imported automations: switched off on merge and stamped from approving
     });
 
     it("T1/T2/T3/P3: real ui-cards answer path stamps operator on positive press, refuses cross-turn contact press, and fails closed on missing runId or apiKeyCaller", async () => {
-      const uiCards = installUiCardsAtBoot({ db: getPlayerOneDb() });
+      const uiCards = installUiCardsAtBoot();
       try {
         const wsId = "ws-e2e-cards";
         createWorkspaceRow(wsId, join(tmp, "ws-e2e-cards"));
@@ -918,21 +925,22 @@ describe("imported automations: switched off on merge and stamped from approving
             messages: [],
           });
           const jobPath = `jobs/${params.jobId}/bundle.json`;
-          const manifest: MasterManifestV2 = {
+          const manifest = {
             schemaVersion: 6,
             exportId: `exp-${params.importId}`,
-            createdAt: new Date().toISOString(),
-            platformVersion: VERSION,
-            scope: { kind: "projects", projectIds: [DEFAULT_PROJECT_ID] },
-            flags: { includeSecrets: false, includeChatHistory: false, includeAgentWorkspaceFiles: false },
+            partNumber: 1,
             partCount: 1,
-            parts: [{ partNumber: 1, fileName: "part-001.zip", bytes: 0, sha256: "" }],
+            platformVersion: VERSION,
+            createdAt: new Date().toISOString(),
+            createdBy: {},
+            selection: {},
+            flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+            scope: { kind: "allProjects" },
             projects: [
               {
                 sourceId: DEFAULT_PROJECT_ID,
                 name: "Default",
                 description: null,
-                icon: null,
                 isDefault: true,
                 defaultWorkspaceSourceId: null,
               },
@@ -972,16 +980,18 @@ describe("imported automations: switched off on merge and stamped from approving
             memberships: [],
             globalLinks: [],
             foldSourceConnections: [],
+            parts: [],
           };
-          const writer = new ZipPartWriter({ dir, maxPartBytes: 50_000_000 });
+          const writer = new ZipPartWriter({ outDir: dir, exportId: `exp-${params.importId}` });
           await writer.append(taskPath, Buffer.from(taskJson, "utf-8"));
           await writer.append(flowPath, Buffer.from(flowJson, "utf-8"));
           await writer.append(`flows/${flowSeg}/source/FLOW.md`, Buffer.from(flowMd, "utf-8"));
           await writer.append(`flows/${flowSeg}/build.json`, Buffer.from(buildJson, "utf-8"));
           await writer.append(jobPath, Buffer.from(jobJson, "utf-8"));
           await writer.append("manifest.json", Buffer.from(JSON.stringify(manifest), "utf-8"));
-          await writer.finalize();
-          await startPreview(params.importId);
+          const [part] = await writer.close();
+          await onPartUploaded(params.importId, part.path, part.filename);
+          startPreview(params.importId);
           await settledBackgroundWork(params.importId);
           return params.importId;
         }
@@ -1021,9 +1031,7 @@ describe("imported automations: switched off on merge and stamped from approving
           expect(askJson.status).toBe("needs_confirmation");
 
           // 2. Show the card through the real ui_show tool.
-          const showRes = await uiCards.tools
-            .uiShow({ sessionKey: params.sessionKey, transcriptPath })
-            .execute("show-1", askJson.card);
+          const showRes = await uiCards.tools.uiShow({ sessionKey: params.sessionKey }).execute("show-1", askJson.card);
           const { uiId } = JSON.parse((showRes.content[0] as { text: string }).text) as { uiId: string };
 
           // 3. Answer the card through the real ui-cards acceptPress + real readTurnOrigin + guardSessionManager.
@@ -1133,8 +1141,7 @@ describe("imported automations: switched off on merge and stamped from approving
           pressId: "press-t2",
           answerRunInput: {
             senderIsOwner: false,
-            externalChannel: true,
-            chatType: "direct",
+            messageChannel: "telegram",
             trigger: "user",
             inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
           },
@@ -1186,7 +1193,7 @@ describe("imported automations: switched off on merge and stamped from approving
         });
         const planKey = planImportV7WithOperations("imp-t3-key", {
           defaultCollision: "skip",
-          selection: { mode: "all" },
+          selection: { mode: "all", except: [] },
           missingDeps: "abort",
         });
         const keyTurn = resolveGatewayApplyApprovingTurn(
@@ -1194,7 +1201,7 @@ describe("imported automations: switched off on merge and stamped from approving
           true,
         );
         await startApply("imp-t3-key", {
-          resolution: { defaultCollision: "skip", selection: { mode: "all" }, missingDeps: "abort" },
+          resolution: { defaultCollision: "skip", selection: { mode: "all", except: [] }, missingDeps: "abort" },
           planDigest: planKey.response.planDigest,
           actor: "admin",
           ...(keyTurn ? { approvingTurn: keyTurn } : {}),
@@ -1213,12 +1220,12 @@ describe("imported automations: switched off on merge and stamped from approving
         });
         const planOwner = planImportV7WithOperations("imp-t3-owner", {
           defaultCollision: "skip",
-          selection: { mode: "all" },
+          selection: { mode: "all", except: [] },
           missingDeps: "abort",
         });
         const ownerTurn = resolveGatewayApplyApprovingTurn({ connect: { scopes: ["operator.admin"] } }, true);
         await startApply("imp-t3-owner", {
-          resolution: { defaultCollision: "skip", selection: { mode: "all" }, missingDeps: "abort" },
+          resolution: { defaultCollision: "skip", selection: { mode: "all", except: [] }, missingDeps: "abort" },
           planDigest: planOwner.response.planDigest,
           actor: "admin",
           ...(ownerTurn ? { approvingTurn: ownerTurn } : {}),
@@ -1300,21 +1307,22 @@ describe("imported automations: switched off on merge and stamped from approving
       });
       const jobPath = "jobs/j-plan/bundle.json";
 
-      const manifest: MasterManifestV2 = {
+      const manifest = {
         schemaVersion: 6,
         exportId: "exp-plan",
-        createdAt: new Date().toISOString(),
-        platformVersion: VERSION,
-        scope: { kind: "projects", projectIds: [DEFAULT_PROJECT_ID] },
-        flags: { includeSecrets: false, includeChatHistory: false, includeAgentWorkspaceFiles: false },
+        partNumber: 1,
         partCount: 1,
-        parts: [{ partNumber: 1, fileName: "part-001.zip", bytes: 0, sha256: "" }],
+        platformVersion: VERSION,
+        createdAt: new Date().toISOString(),
+        createdBy: {},
+        selection: {},
+        flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+        scope: { kind: "allProjects" },
         projects: [
           {
             sourceId: DEFAULT_PROJECT_ID,
             name: "Default",
             description: null,
-            icon: null,
             isDefault: true,
             defaultWorkspaceSourceId: null,
           },
@@ -1354,18 +1362,20 @@ describe("imported automations: switched off on merge and stamped from approving
         memberships: [],
         globalLinks: [],
         foldSourceConnections: [],
+        parts: [],
       };
 
-      const writer = new ZipPartWriter({ dir, maxPartBytes: 50_000_000 });
+      const writer = new ZipPartWriter({ outDir: dir, exportId: "exp-plan" });
       await writer.append(taskPath, Buffer.from(taskJson, "utf-8"));
       await writer.append(flowPath, Buffer.from(flowJson, "utf-8"));
       await writer.append(`flows/${flowSeg}/source/FLOW.md`, Buffer.from(SCHEDULED_FLOW_MD, "utf-8"));
       await writer.append(`flows/${flowSeg}/build.json`, Buffer.from(buildJson, "utf-8"));
       await writer.append(jobPath, Buffer.from(jobJson, "utf-8"));
       await writer.append("manifest.json", Buffer.from(JSON.stringify(manifest), "utf-8"));
-      await writer.finalize();
+      const [part] = await writer.close();
+      await onPartUploaded(impId, part.path, part.filename);
 
-      await startPreview(impId);
+      startPreview(impId);
       await settledBackgroundWork(impId);
 
       const plannedAll = planWithLiveDependencies(impId, { collisions: "skip" });

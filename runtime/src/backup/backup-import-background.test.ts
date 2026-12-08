@@ -1334,6 +1334,9 @@ describe("an agent organises an import on arrival", () => {
           { sourceProjectId: P2, targetProjectId: P2, create: true },
           { sourceProjectId: P3, targetProjectId: P3, create: true },
         ],
+        fullRestore: false,
+        flowScheduleCount: 0,
+        activeJobCount: 0,
       },
       resolution: { ...everything, projectCreateNames: { [P3]: "Chosen" } },
       diff: [
@@ -1365,6 +1368,9 @@ describe("an agent organises an import on arrival", () => {
           response: { excludedChatKinds } as never,
           operations: [{ sourceKey: "scheduledTask:task-1", operation: "create", targetId: "task-1" }],
           projects: [],
+          fullRestore: false,
+          flowScheduleCount: 0,
+          activeJobCount: 0,
         },
         resolution: { ...everything, exceptChatKinds: ["cron"] },
         diff: [
