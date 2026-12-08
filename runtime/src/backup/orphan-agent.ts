@@ -36,11 +36,7 @@ export function isValidOrphanAgentId(agentId: string): boolean {
   if (!isValidAgentId(agentId) || normalizeAgentId(agentId) !== agentId) {
     return false;
   }
-  if (
-    RESERVED_ORPHAN_AGENT_IDS.has(agentId) ||
-    isRequiredSystemAgentId(agentId) ||
-    isSeededHarnessAgentId(agentId)
-  ) {
+  if (RESERVED_ORPHAN_AGENT_IDS.has(agentId) || isRequiredSystemAgentId(agentId) || isSeededHarnessAgentId(agentId)) {
     return false;
   }
   return true;

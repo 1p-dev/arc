@@ -76,8 +76,8 @@ import {
   type ManifestEntity,
   type MasterManifest,
 } from "./manifest.js";
-import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
+import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { flowArchiveSegment } from "./pack.js";
 import { proposeProjectMappings, type ImportPlan, type PlannedMembership } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";

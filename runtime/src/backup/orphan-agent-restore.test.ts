@@ -632,7 +632,11 @@ describe("soft orphan-agent restore (B2.1)", () => {
     const fullCard = importConfirmCard({
       importId: "imp-full",
       planDigest: "d1",
-      kinds: { chat: { create: 38, overwrite: 0 }, workspace: { create: 8, overwrite: 0 }, instance: { create: 1, overwrite: 0 } },
+      kinds: {
+        chat: { create: 38, overwrite: 0 },
+        workspace: { create: 8, overwrite: 0 },
+        instance: { create: 1, overwrite: 0 },
+      },
       untouched: 0,
       orphanAgentByKind: { chat: 38, workspace: 8 },
       fullRestore: true,

@@ -4,7 +4,6 @@ import { chatKindOf } from "../sessions/session-key-utils.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE, type ImportChatKind } from "./full-contracts.js";
 import { connectedMemoryIdsToRestore, plannedConnectedMemoryPlaces } from "./import-connected-memories.js";
 import { isManifestGlobalLinkEntityType, parseDepId, validateManifestProjectIds } from "./manifest.js";
-import { isValidOrphanAgentId } from "./orphan-agent.js";
 import type {
   EntityType,
   ManifestEntity,
@@ -15,6 +14,7 @@ import type {
   MasterManifestV2,
   ProjectEntityType,
 } from "./manifest.js";
+import { isValidOrphanAgentId } from "./orphan-agent.js";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;

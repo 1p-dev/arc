@@ -20,8 +20,8 @@ import { importExtractDir, importStagingDir, readMasterManifest } from "./import
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
 import { isMasterManifestV2, parseDepId, type ManifestEntity, type MasterManifestV2 } from "./manifest.js";
-import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
+import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { splitFlowId } from "./pack.js";
 import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
