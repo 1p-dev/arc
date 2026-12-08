@@ -574,12 +574,13 @@ describe("apikeys.setOwner", () => {
     expect(ok(historyAttempt.respond)?.[0]).toBe(false);
 
     const seat = createApiKey({ name: "seat", scopes: ["completions"], hash: "seat" });
+    const now = Date.now();
     getPlayerOneDb()
       .prepare(
-        `INSERT INTO seat_keys (key_id, kind, session_key, harness, created_at)
-         VALUES (?, 'harness_session', 'agent:claude:acp:1', 'claude', ?)`,
+        `INSERT INTO seat_keys (key_id, claim_id, resource, session_key, agent_id, project_id, vault_item_id, created_at, expires_at)
+         VALUES (?, 'claim-1', 'harness:claude', 'agent:claude:acp:1', 'claude', 'proj-1', 'vault-1', ?, ?)`,
       )
-      .run(seat.record.id, Date.now());
+      .run(seat.record.id, now, now + 60_000);
     const seatAttempt = call("apikeys.setOwner", { id: seat.record.id, owner: true }, operatorClient());
     await seatAttempt.run();
     expect(ok(seatAttempt.respond)?.[0]).toBe(false);
