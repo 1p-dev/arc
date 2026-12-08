@@ -96,6 +96,59 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
+describe("a caller-named transcript path is confined to agent session folders (T-1208)", () => {
+  const digest = (params: Record<string, unknown>) => createSessionDigestTool(undefined, "main").execute("c", params);
+  const debugRead = (params: Record<string, unknown>) => createDebugSessionReadTool("main").execute("c", params);
+  const outside = () => {
+    const file = path.join(stateDir, "outside.jsonl");
+    fs.writeFileSync(file, fs.readFileSync(mainFile));
+    return file;
+  };
+  const cases: Array<[string, () => string]> = [
+    ["an absolute path outside every agent folder", outside],
+    ["a ../ path out of the sessions folder", () => {
+      outside();
+      return path.join(stateDir, "agents", "main", "sessions", "..", "..", "..", "outside.jsonl");
+    }],
+    ["a symbolic link in the sessions folder pointing out", () => {
+      const link = path.join(stateDir, "agents", "main", "sessions", "out.jsonl");
+      fs.symlinkSync(outside(), link);
+      return link;
+    }],
+    ["a file in the agent folder that is not in sessions/", () => {
+      const file = path.join(stateDir, "agents", "main", "agent.jsonl");
+      fs.writeFileSync(file, '{"type":"message"}');
+      return file;
+    }],
+    ["a sessions/ file with the wrong suffix", () => {
+      const file = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+      fs.writeFileSync(file, '{"type":"message"}');
+      return file;
+    }],
+    ["a directory named like a transcript", () => {
+      const dir = path.join(stateDir, "agents", "main", "sessions", "d.jsonl");
+      fs.mkdirSync(dir);
+      return dir;
+    }],
+    ["a path that is not there", () => path.join(stateDir, "nowhere.jsonl")],
+  ];
+
+  it.each(cases)("refuses %s, in both tools", async (_how, file) => {
+    const target = file();
+    for (const out of [text(await debugRead({ transcriptFile: target })), text(await digest({ transcriptFile: target }))]) {
+      expect(JSON.parse(out)).toMatchObject({ error: "transcript_file_not_accepted" });
+      expect(out).not.toContain("hello main");
+    }
+  });
+
+  it("still reads a transcript in an agent's sessions folder, and a .deleted one", async () => {
+    expect(text(await debugRead({ transcriptFile: mainFile }))).toContain("hello main");
+    const deleted = `${mainFile}.deleted.2026-12-08T00-00-00Z`;
+    fs.copyFileSync(mainFile, deleted);
+    expect(text(await debugRead({ transcriptFile: deleted }))).toContain("hello main");
+  });
+});
+
 describe("debug_session_read and public chats", () => {
   const read = (params: Record<string, unknown>) => createDebugSessionReadTool("main").execute("c", params);
 
