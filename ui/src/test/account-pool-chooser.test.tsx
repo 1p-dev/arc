@@ -144,6 +144,28 @@ describe("AccountPoolChooser, inline", () => {
     expect(more.container.querySelector("[data-pool-only-default]")).toBeNull();
   });
 
+  it("does not offer Inherit when what it lands on has Chat off, and says so", () => {
+    const off = pool("tts", "Voice only", { disabledKinds: { chat: true } });
+    const { container, onChange } = renderChooser({
+      pools: [...POOLS, off],
+      inheritTarget: { id: "tts", name: "Voice only", source: "agent" },
+    });
+    const inherit = container.querySelector('[data-pool-option="inherit"]')!;
+    expect(inherit.textContent).toContain("Voice only · Chat is off in it");
+    expect(inherit.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(inherit);
+    expect(onChange).not.toHaveBeenCalled();
+    // Chosen already (nothing is set), it stays a plain, selected row: there is nothing to clear.
+    cleanup();
+    const chosen = renderChooser({
+      pools: [...POOLS, off],
+      value: null,
+      active: undefined,
+      inheritTarget: { id: "tts", name: "Voice only", source: "agent" },
+    });
+    expect(chosen.container.querySelector('[data-pool-option="inherit"]')?.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("says plainly when the pool set here no longer exists, and never reads it as the Default Pool", () => {
     const { container } = renderChooser({
       value: "gone",

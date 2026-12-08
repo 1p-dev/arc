@@ -224,6 +224,7 @@ function PoolList({
   onChange,
   onCreatePool,
   onlyDefault,
+  inheritChatOff,
   label,
 }: {
   rows: PoolRow[];
@@ -235,6 +236,8 @@ function PoolList({
   onCreatePool?: () => void;
   /** The Default Pool is the only one on offer. */
   onlyDefault: boolean;
+  /** What Inherit lands on has Chat switched off. */
+  inheritChatOff: boolean;
   label: string;
 }) {
   // One row is the tab stop (the chosen one, else the first), the arrows move within the list.
@@ -247,6 +250,7 @@ function PoolList({
           <OptionRow
             selected={value === null}
             disabled={disabled}
+            dim={inheritChatOff && value !== null}
             tabbable={tabStop === "__inherit__"}
             testId="inherit"
             onPick={() => onChange(null)}
@@ -254,7 +258,12 @@ function PoolList({
             <RowText
               name="Inherit"
               chips={<Chip tone="neutral">{inheritTargetName(inheritTarget)}</Chip>}
-              detail={`Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`}
+              detail={
+                inheritChatOff
+                  ? `${inheritTargetName(inheritTarget)} · Chat is off in it`
+                  : `Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`
+              }
+              detailWarn={inheritChatOff}
             />
           </OptionRow>
         ) : null}
@@ -382,6 +391,10 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
   });
   // Nothing but the Default Pool to choose: say so, so a short list is not mistaken for a broken one.
   const onlyDefault = rows.length === 1 && rows[0].isDefault;
+  // Inherit lands on a pool that cannot run chat: it is not offered either (it still names the pool, for a setting on it).
+  const inheritChatOff = inheritTarget
+    ? pools.find((pool) => pool.id === inheritTarget.id)?.disabledKinds?.chat === true
+    : false;
   const activePool = active ? pools.find((pool) => pool.id === active.id) : undefined;
   const activeOutside = active ? (rows.find((row) => row.id === active.id)?.outsideProject ?? false) : false;
   const dangling = danglingPoolId ?? (active && !active.exists ? active.id : null);
@@ -417,6 +430,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       onChange={onChange}
       onCreatePool={onCreatePool}
       onlyDefault={onlyDefault}
+      inheritChatOff={inheritChatOff}
       label={label}
     />
   );
@@ -454,6 +468,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
                 : undefined
             }
             onlyDefault={onlyDefault}
+            inheritChatOff={inheritChatOff}
             label={label}
           />
         )}

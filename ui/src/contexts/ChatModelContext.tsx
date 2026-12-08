@@ -20,6 +20,7 @@ import { markModelCatalogChanged, subscribeModelCatalogRevision } from "@/gatewa
 import { NO_POOL_CONTEXT, parsePoolContext, type PoolContext } from "@/gateway/poolContext";
 import { readRoutingTest } from "@/gateway/routingTestShared";
 import { useProjectOptional } from "@/contexts/ProjectContext";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 /**
  * Provides model + effort selection for the chat composer.
@@ -564,8 +565,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     ctx: NO_POOL_CONTEXT,
   });
   const [poolDraft, setPoolDraft] = useState<PoolDraft | null>(null);
-  // A chat that has not started belongs to the project the composer is scoped to, which the runtime cannot know yet.
-  const blankChatProjectId = useProjectOptional()?.lastProjectId || undefined;
+  // A chat that has not started is filed under the project the composer is scoped to, which the runtime cannot know
+  // yet. The rule is the one that files it (`stampNewChatProject` in AgentRuntimeProvider): a concrete project other
+  // than the Default Project, with Projects on and not in All projects; otherwise it has none, and the runtime reads
+  // the Default Project, as it will for the chat.
+  const projectScope = useProjectOptional();
+  const blankChatProjectId =
+    projectScope &&
+    projectScope.enabled &&
+    !projectScope.allProjects &&
+    projectScope.scopeProjectId &&
+    projectScope.scopeProjectId !== DEFAULT_PROJECT_ID
+      ? projectScope.scopeProjectId
+      : undefined;
   const [defaultAutoPick, setDefaultAutoPick] = useState(false);
   const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
   const [routedNoRoutable, setRoutedNoRoutable] = useState(false);
@@ -681,13 +693,11 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const routedEntryEfforts = (agentId ? agentEntryEfforts : null) ?? defaultEntryEfforts;
   const routedChatPoolId = (agentId ? routedPoolId : null) ?? defaultPoolId;
   // A pool picked before the first message counts at once (the model picker re-scopes to it) until the chat's own
-  // route answers with it; that read-back settles the draft at render time, so no frame shows the old pool.
-  if (
-    poolDraft &&
-    chatSessionKey &&
-    routedPoolContext.forKey === chatSessionKey &&
-    routedPoolContext.ctx.sessionPool?.poolId === poolDraft.poolId
-  ) {
+  // route answers for its key. That answer is the truth, whatever it says: with the pool, the draft has landed; without
+  // it (the first send was refused, the pool was deleted meanwhile, the connection may not set one), the draft never
+  // took, and the chip and the model picker must fall back to what the chat really runs on. Settled at render time, so
+  // no frame shows the old pool.
+  if (poolDraft && chatSessionKey && routedPoolContext.forKey === chatSessionKey) {
     setPoolDraft(null);
   }
   const chatPoolId = poolDraft?.poolId ?? routedChatPoolId;
@@ -1083,6 +1093,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           toast.error(error instanceof Error ? error.message : "Could not change this chat's account pool.");
           return false;
         }
+        // A live write is the truth now: any draft from before the chat started is superseded.
+        setPoolDraft(null);
         markModelCatalogChanged();
         return true;
       }
