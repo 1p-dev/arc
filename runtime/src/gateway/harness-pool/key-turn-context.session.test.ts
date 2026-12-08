@@ -80,9 +80,13 @@ describe("a voice RPC from a harness key reads the turn as the endpoint does", (
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_unknown_seat") })).toEqual(OUTSIDE);
   });
 
-  it("a key that is no seat key is outside unless it carries the owner switch (mcp.owner)", () => {
+  it("a key that is no seat key is outside unless it carries an owner switch (mcp.owner or completions.owner)", () => {
+    keyScopes.set("ak_plain", ["completions"]);
+    keyScopes.set("ak_plain_owner", ["completions", "completions.owner"]);
     keyScopes.set("ak_tool", ["mcp.read"]);
     keyScopes.set("ak_owner", ["mcp.owner"]);
+    expect(resolveDictationTurnUseContext({ client: keyClient("ak_plain") })).toEqual(OUTSIDE);
+    expect(resolveDictationTurnUseContext({ client: keyClient("ak_plain_owner") })).toEqual(INSIDE);
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_tool") })).toEqual(OUTSIDE);
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_gone") })).toEqual(OUTSIDE);
     expect(resolveDictationTurnUseContext({ client: keyClient("ak_owner") })).toEqual(INSIDE);

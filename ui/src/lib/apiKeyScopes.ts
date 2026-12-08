@@ -7,7 +7,7 @@
  * operator reads beside each harness scope.
  */
 
-export const API_KEY_SERVICE_SCOPES = ["completions", "history.read", "phone-line"] as const;
+export const API_KEY_SERVICE_SCOPES = ["completions", "completions.owner", "history.read", "phone-line"] as const;
 
 export const MCP_SCOPES = [
   "mcp.read",
@@ -66,6 +66,13 @@ export const MCP_DEFAULT_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.filter(
 
 /** The owner switch's name wherever a key's scopes are listed. */
 export const MCP_OWNER_LABEL = "Owner";
+
+/** The owner switch scope on a plain LLM-endpoint (`completions`) key (T-1208). */
+export const COMPLETIONS_OWNER_SCOPE = "completions.owner" as const;
+
+/** Plain-language warning shown beside the owner switch on a plain API key. */
+export const COMPLETIONS_OWNER_WARNING =
+  "Owner lets calls with this key count as yours, so they can use accounts you've kept off for other people. Only turn it on for your own scripts and apps.";
 
 /** A harness scope in the operator's words: its choice label, or Owner. */
 export function mcpScopeLabel(scope: string): string {
