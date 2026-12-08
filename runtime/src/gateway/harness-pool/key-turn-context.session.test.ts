@@ -4,7 +4,8 @@
  * session, else the key's own fact. Unknown stays outside: a contact's or unknown session, and a key that is neither a
  * seat key nor carries `mcp.owner`, are refused (the lead's ruling, 7 Dec 19:01).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import type { GatewayRequestHandlerOptions } from "../server-methods/types.js";
 
 const held = vi.hoisted(() => new Map<string, { useContext: { unattended: boolean; outside: boolean } }>());
@@ -39,6 +40,9 @@ const OUTSIDE = { unattended: false, outside: true };
 const OPERATORS = "agent:claude:acp:operator-session";
 const CONTACTS = "agent:claude:acp:contact-session";
 const UNKNOWN = "agent:claude:acp:no-row";
+// Dashboard / main / webchat session rows carry no stored messageOrigin on mai (Roll 92).
+const DASHBOARD = "agent:main:main";
+const CONTACT_CHAT = "agent:main:whatsapp:dm:+15550001111";
 
 function keyClient(keyId: string): GatewayRequestHandlerOptions["client"] {
   return {
@@ -49,12 +53,17 @@ function keyClient(keyId: string): GatewayRequestHandlerOptions["client"] {
 }
 
 beforeEach(() => {
+  resetRunTurnOriginsForTest();
   held.clear();
   origins.clear();
   seats.clear();
   keyScopes.clear();
   origins.set(OPERATORS, "operator");
   origins.set(CONTACTS, "external_user");
+});
+
+afterEach(() => {
+  resetRunTurnOriginsForTest();
 });
 
 describe("sessionTurnUseContext: the MCP door's own session", () => {
@@ -128,5 +137,118 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
     expect(resolveCallerTurnUseContext({ client: OWNER, agentId: "main" })).toEqual(INSIDE);
     expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: 42, agentId: "main" })).toEqual(INSIDE);
     expect(resolveCallerTurnUseContext({ client: connection(["operator.write"]) })).toEqual(OUTSIDE);
+  });
+
+  // Roll 92 (T-1207): dashboard / main / webchat session rows carry no stored messageOrigin, so judging by the row
+  // made the operator's own chat read as outside. On an owner connection, a live run held for that session decides.
+  it("Frank's dashboard chat with no stored row origin reads inside via its held operator run", () => {
+    const release = holdRunTurnOrigin("run-dashboard-op", { origin: "operator", passedOn: false }, DASHBOARD, INSIDE);
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-dashboard-op",
+        agentId: "main",
+      }),
+    ).toEqual(INSIDE);
+    // Whitespace around session key and run id is trimmed; releasing the run falls back to the row (outside).
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: ` ${DASHBOARD} `,
+        callerRunId: " run-dashboard-op ",
+        agentId: "main",
+      }),
+    ).toEqual(INSIDE);
+    release();
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-dashboard-op",
+        agentId: "main",
+      }),
+    ).toEqual(OUTSIDE);
+  });
+
+  it("a contact chat's run stays outside, and an outside run inside an operator session stays outside", () => {
+    holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: true }, CONTACT_CHAT, OUTSIDE);
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: CONTACT_CHAT,
+        callerRunId: "run-contact",
+      }),
+    ).toEqual(OUTSIDE);
+    // Even when the session row records operator, a live outside run held for that session takes precedence.
+    holdRunTurnOrigin("run-outside-in-op", { origin: "contact", passedOn: true }, OPERATORS, OUTSIDE);
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: OPERATORS,
+        callerRunId: "run-outside-in-op",
+      }),
+    ).toEqual(OUTSIDE);
+  });
+
+  it("a run id that belongs to another session stays outside", () => {
+    holdRunTurnOrigin("run-op-other", { origin: "operator", passedOn: false }, DASHBOARD, INSIDE);
+    // Control: the run reads inside when paired with its own session.
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-op-other",
+      }),
+    ).toEqual(INSIDE);
+    // Paired with a different session, isHeldRunOfSession fails and falls back to that session's own row (outside).
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: CONTACT_CHAT,
+        callerRunId: "run-op-other",
+      }),
+    ).toEqual(OUTSIDE);
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: UNKNOWN,
+        callerRunId: "run-op-other",
+      }),
+    ).toEqual(OUTSIDE);
+  });
+
+  it("a non-owner connection naming a held operator run stays outside", () => {
+    holdRunTurnOrigin("run-op-non-owner", { origin: "operator", passedOn: false }, DASHBOARD, INSIDE);
+    // Control: an owner connection naming that run reads inside.
+    expect(
+      resolveCallerTurnUseContext({
+        client: OWNER,
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-op-non-owner",
+      }),
+    ).toEqual(INSIDE);
+    expect(
+      resolveCallerTurnUseContext({
+        client: connection(["operator.write"]),
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-op-non-owner",
+      }),
+    ).toEqual(OUTSIDE);
+    expect(
+      resolveCallerTurnUseContext({
+        client: null,
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-op-non-owner",
+      }),
+    ).toEqual(OUTSIDE);
+    keyScopes.set("ak_tool", ["mcp.read"]);
+    expect(
+      resolveCallerTurnUseContext({
+        client: keyClient("ak_tool"),
+        callerSessionKey: DASHBOARD,
+        callerRunId: "run-op-non-owner",
+      }),
+    ).toEqual(OUTSIDE);
   });
 });

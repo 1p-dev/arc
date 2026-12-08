@@ -80,6 +80,29 @@ describe("the voice explanation's passed-by words for its reader", () => {
     );
   });
 
+  it("forwards turnContext to the transcription list reader so inside and outside turns see their own rows", () => {
+    const turnAware: RecordingTranscriberDeps = {
+      ...refusedForOthers,
+      blockOf: (_provider, _cfg, turnContext) =>
+        turnContext && "outside" in turnContext && !turnContext.outside ? undefined : "not-for-others",
+    };
+    const inside = explainAgentVoice("main", {
+      ...deps,
+      transcriberDeps: turnAware,
+      turnContext: { outside: false, unattended: false },
+    });
+    expect(inside.answers.transcription.steps[0]?.provider).toBe(FIXTURE);
+    expect(inside.answers.transcription.refusal).toBeUndefined();
+
+    const outside = explainAgentVoice("main", {
+      ...deps,
+      transcriberDeps: turnAware,
+      turnContext: { outside: true, unattended: false },
+    });
+    expect(outside.answers.transcription.steps[0]?.provider).toBeUndefined();
+    expect(outside.answers.transcription.refusal?.code).toBe("no_transcriber");
+  });
+
   it("rewords only the two turn rows, for an outsider", () => {
     const answer = (): VoiceAnswer => ({
       fn: "transcription",
