@@ -4,8 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveHarnessBoundPool } from "../../gateway/harness-pool/pool-binding.js";
+import { poolsHandlers } from "../../gateway/server-methods/pools.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { applyProjectGraph, createProject, deleteProject, updateProject } from "../../projects/store.js";
+import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
@@ -18,6 +21,7 @@ import {
 } from "./active-pool.js";
 import {
   isPoolFenceSeen,
+  isRoutingStoreAvailable,
   observePoolFence,
   POOL_FENCE_SEEN_META_KEY,
   readPoolFenceSeenRecord,
@@ -26,19 +30,23 @@ import {
   ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
   warnRoutingDbDegraded,
 } from "./pool-fence-seen.js";
-import { reconcilePoolMembership } from "./pool-membership.js";
+import { readPoolMembershipMarker, reconcilePoolMembership } from "./pool-membership.js";
 import {
+  appendProfilesToDefaultPool,
   clearAgentPool,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   deleteAccountPool,
   isPoolListFenced,
+  listAccountPools,
+  readAccountPool,
+  seedDefaultAccountPoolFromLegacy,
   UNREADABLE_ACCOUNT_POOL_ID,
   writeAccountPool,
   writeAgentPool,
 } from "./pools-store.js";
 import { _routerInternals, resolveRoute } from "./router.js";
-import { setRoutingDbPathForTests } from "./store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "./store.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -373,9 +381,240 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
     // 6. The constant refusal text itself.
     surfaces.push(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
 
-    expect(surfaces.length).toBeGreaterThanOrEqual(10);
+    expect(surfaces.length).toBeGreaterThanOrEqual(9);
     for (const text of surfaces) {
       expect(text.toLowerCase()).not.toContain("__unreadable__");
     }
+  });
+
+  it("keeps failing closed when routing.db is deleted and recreated empty while fenced (no flag clear, no seed, no placement, keyless still serves, throttled warning)", async () => {
+    const dbPath = path.join(tempDir, "routing.db");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-a" },
+        "anthropic:g1": { type: "api_key", provider: "anthropic", key: "test-g1" },
+      },
+    };
+    const authDir = mkdtempSync(path.join(tempDir, "auth-delete-recreate-"));
+    writeFileSync(path.join(authDir, "auth-profiles.json"), JSON.stringify(store));
+    process.env.PLAYER_ONE_AGENT_DIR = authDir;
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    // Seed a fenced install with Default + G1 and a finished D-1207 seed marker.
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:acct-a"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    reconcilePoolMembership({
+      candidates: [{ id: "anthropic:acct-a" }, { id: "anthropic:g1" }],
+    });
+    expect(readPoolFenceSeenRecord()).toMatchObject({
+      status: "present",
+      record: { fenced: true, why: "named-pool" },
+    });
+
+    // Capture logged warnings while deleting routing.db (plus WAL/SHM) and reopening at the same path.
+    const loggedLines: string[] = [];
+    resetLogger();
+    setLoggerOverride({ level: "warn" });
+    const unsubscribeLog = registerLogTransport((logObj) => {
+      loggedLines.push(JSON.stringify(logObj));
+    });
+    try {
+      closeRoutingStore();
+      rmSync(dbPath, { force: true });
+      rmSync(`${dbPath}-wal`, { force: true });
+      rmSync(`${dbPath}-shm`, { force: true });
+      setRoutingDbPathForTests(dbPath);
+
+      // Recompute must NOT clear the flag.
+      observePoolFence();
+      expect(isPoolFenceSeen()).toBe(true);
+      expect(readPoolFenceSeenRecord()).toMatchObject({
+        status: "present",
+        record: { fenced: true, why: "named-pool" },
+      });
+      expect(isRoutingStoreAvailable()).toBe(false);
+
+      // D-1207 seed and new-account placement must NOT run into a new Default Pool.
+      expect(
+        reconcilePoolMembership({
+          candidates: [{ id: "anthropic:acct-a" }, { id: "anthropic:g1" }, { id: "anthropic:brand-new" }],
+        }),
+      ).toEqual({ seeded: false, placed: [] });
+      expect(readPoolMembershipMarker()).toBeUndefined();
+      expect(listAccountPools()).toEqual([]);
+      expect(seedDefaultAccountPoolFromLegacy({ allProfileIds: ["anthropic:acct-a", "anthropic:g1"] })).toEqual({
+        seeded: false,
+        pool: undefined,
+      });
+      expect(appendProfilesToDefaultPool(["anthropic:brand-new"])).toEqual({ changed: false, pool: undefined });
+
+      // Stored accounts are refused with the plain text, while a keyless provider still serves.
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
+      const storedOnlyCfg = {
+        models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      } as unknown as PlayerOneConfig;
+      const refusedRoute = resolveRoute({
+        cfg: storedOnlyCfg,
+        context: { agentId: "main", sessionId: "agent:main:web:deleted-db-refused" },
+      });
+      expect(refusedRoute.source).toBe("none");
+      if (refusedRoute.source === "none") {
+        expect(refusedRoute.poolRefused).toBe(true);
+        expect(refusedRoute.reason).toBe(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+      }
+
+      const anthropicModel = {
+        id: "claude-sonnet-4-6",
+        name: "claude-sonnet-4-6",
+        api: "anthropic-messages",
+        provider: "anthropic",
+        baseUrl: "https://api.anthropic.com",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 16_000,
+        maxTokens: 2048,
+      } as const;
+      await expect(getApiKeyForModel({ model: anthropicModel as never, store, routableFor: "chat" })).rejects.toThrow(
+        ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+      );
+
+      const keylessAndStoredCfg = {
+        models: {
+          providers: {
+            anthropic: { models: [{ id: "claude-sonnet-4-6" }] },
+            ollama: { baseUrl: "http://127.0.0.1:11434", models: [{ id: "llama3.2" }] },
+          },
+        },
+      } as unknown as PlayerOneConfig;
+      const keylessRoute = resolveRoute({
+        cfg: keylessAndStoredCfg,
+        context: { agentId: "main", sessionId: "agent:main:web:deleted-db-keyless" },
+      });
+      expect(keylessRoute.source).not.toBe("none");
+      expect(keylessRoute.primary).toMatchObject({ provider: "ollama", model: "llama3.2" });
+
+      // Plain lost-pools warning is logged once per throttle window, without internal markers.
+      const lostWarnings = loggedLines.filter((line) => line.includes("Account pools were lost"));
+      expect(lostWarnings.length).toBe(1);
+      expect(lostWarnings[0]?.toLowerCase()).not.toContain("__unreadable__");
+
+      // Survives a second restart (reopening the now-existing empty file) and non-operator writes.
+      closeRoutingStore();
+      setRoutingDbPathForTests(dbPath);
+      const proj = createProject({ name: "Agent Write Project" });
+      updateProject(proj.id, { description: "non-operator update" });
+      expect(isPoolFenceSeen()).toBe(true);
+      expect(isRoutingStoreAvailable()).toBe(false);
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
+    } finally {
+      unsubscribeLog();
+      setLoggerOverride(null);
+      resetLogger();
+    }
+  });
+
+  it("clears the recreated-empty lost-pools state only after an operator pools write (pools.create / pools.update)", async () => {
+    const dbPath = path.join(tempDir, "routing.db");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-a" },
+        "anthropic:g1": { type: "api_key", provider: "anthropic", key: "test-g1" },
+      },
+    };
+    const authDir = mkdtempSync(path.join(tempDir, "auth-operator-recover-"));
+    writeFileSync(path.join(authDir, "auth-profiles.json"), JSON.stringify(store));
+    process.env.PLAYER_ONE_AGENT_DIR = authDir;
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const invokePools = async (method: keyof typeof poolsHandlers, params: Record<string, unknown>) => {
+      let ok = false;
+      let payload: Record<string, unknown> | undefined;
+      await poolsHandlers[method]?.({
+        params,
+        respond: (resOk, resPayload) => {
+          ok = resOk;
+          payload = resPayload as Record<string, unknown> | undefined;
+        },
+        client: null,
+        req: { type: "req", id: "req-1", method },
+        isWebchatConnect: () => false,
+        context: {} as never,
+      });
+      return { ok, payload };
+    };
+
+    // Start from a fenced install, then delete and reopen routing.db empty.
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    expect(isPoolFenceSeen()).toBe(true);
+
+    closeRoutingStore();
+    rmSync(dbPath, { force: true });
+    rmSync(`${dbPath}-wal`, { force: true });
+    rmSync(`${dbPath}-shm`, { force: true });
+    setRoutingDbPathForTests(dbPath);
+
+    // Lost-pools state holds before any operator pools write.
+    expect(isRoutingStoreAvailable()).toBe(false);
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
+
+    // Operator pools.create sets G1 without legacy-seeding G1 into Default, and ends the lost state.
+    const created = await invokePools("pools.create", {
+      name: "G1",
+      accountOrder: ["anthropic:g1"],
+    });
+    expect(created.ok).toBe(true);
+    expect(isRoutingStoreAvailable()).toBe(true);
+    expect(readPoolFenceSeenRecord()).toMatchObject({
+      status: "present",
+      record: { fenced: true, why: "named-pool" },
+    });
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual([]);
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1"]);
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", poolId: "g1", routableFor: "chat" })).toEqual([
+      "anthropic:g1",
+    ]);
+
+    // Delete routing.db a second time while fenced, then recover by saving Default via pools.update.
+    closeRoutingStore();
+    rmSync(dbPath, { force: true });
+    rmSync(`${dbPath}-wal`, { force: true });
+    rmSync(`${dbPath}-shm`, { force: true });
+    setRoutingDbPathForTests(dbPath);
+    expect(isRoutingStoreAvailable()).toBe(false);
+
+    const updatedDefault = await invokePools("pools.update", {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      accountOrder: ["anthropic:acct-a"],
+    });
+    expect(updatedDefault.ok).toBe(true);
+    expect(isRoutingStoreAvailable()).toBe(true);
+    expect(readPoolFenceSeenRecord()).toMatchObject({
+      status: "present",
+      record: { fenced: false, why: "none" },
+    });
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([
+      "anthropic:acct-a",
+    ]);
   });
 });

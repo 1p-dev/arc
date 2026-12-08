@@ -18,6 +18,7 @@ import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js"
 import {
   isPoolFenceSeen,
   isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
   warnRoutingDbDegraded,
 } from "../../agents/routing/pool-fence-seen.js";
 import {
@@ -249,7 +250,9 @@ export function resolveHarnessBoundPool(
 
   if (!customized) {
     const def = readPool(DEFAULT_ACCOUNT_POOL_ID) ?? fallbackDefaultPool(params.store);
-    if (params.migrate !== false && isEndpointRoutedHarness(params.harness)) {
+    const shouldMigrate =
+      params.migrate !== false && isEndpointRoutedHarness(params.harness) && !isRoutingStorePoolsLost();
+    if (shouldMigrate) {
       try {
         writeRecord(params.harness, {
           accounts: record?.accounts ?? [],
@@ -267,7 +270,7 @@ export function resolveHarnessBoundPool(
       poolId: def.id,
       poolName: def.name,
       pool: def,
-      migrated: params.migrate !== false && isEndpointRoutedHarness(params.harness),
+      migrated: shouldMigrate,
       ...(routingProfile ? { routingProfile } : {}),
     };
   }

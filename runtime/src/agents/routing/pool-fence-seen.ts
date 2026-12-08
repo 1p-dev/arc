@@ -26,6 +26,8 @@ export const POOL_FENCE_SEEN_META_KEY = "routing.poolFenceSeen";
 export const UNREADABLE_POOL_DISPLAY_NAME = "Account pools";
 export const ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL =
   "Could not read the account pools, so chats can't use your connected accounts until it's readable again. Accounts that need no sign-in still work.";
+export const ROUTING_DB_POOLS_LOST_WARNING =
+  "Account pools were lost because routing.db was recreated empty. Chats can't use your connected accounts until you set up your pools again. Accounts that need no sign-in still work.";
 export const ROUTING_DB_DEGRADED_WARN_INTERVAL_MS = 10 * 60_000;
 
 export type PoolFenceReason = "named-pool" | "agent-binding" | "project-binding" | "none";
@@ -34,6 +36,12 @@ export type PoolFenceSeenRecord = {
   fenced: boolean;
   at: number;
   why: PoolFenceReason;
+  /**
+   * True when `routing.db` was deleted and recreated empty while `fenced` was
+   * true. Persisted in `1p.db` so restarts keep failing closed (no seed, no
+   * placement, no clearing) until an operator pools write sets pools again.
+   */
+  lost?: true;
 };
 
 export type PoolFenceReadResult =
@@ -44,6 +52,9 @@ export type PoolFenceReadResult =
 const log = createSubsystemLogger("routing/pool-fence");
 
 let lastDegradedWarnAt = 0;
+let lastPoolsLostWarnAt = 0;
+let checkedGeneration = -1;
+let lastObservedFile: string | undefined;
 
 function isValidReason(value: unknown): value is PoolFenceReason {
   return value === "named-pool" || value === "agent-binding" || value === "project-binding" || value === "none";
@@ -61,16 +72,88 @@ function parseRecord(raw: string): PoolFenceSeenRecord | undefined {
     }
     const at = typeof rec.at === "number" && Number.isFinite(rec.at) ? rec.at : 0;
     const why: PoolFenceReason = isValidReason(rec.why) ? rec.why : rec.fenced ? "named-pool" : "none";
-    return { fenced: rec.fenced, at, why };
+    const lost = rec.lost === true ? (true as const) : undefined;
+    return { fenced: rec.fenced, at, why, ...(lost ? { lost } : {}) };
   } catch {
     return undefined;
   }
 }
 
-/** Whether `routing.db` can currently be opened and read. */
+function writePoolFenceRecord(record: PoolFenceSeenRecord): PoolFenceSeenRecord | undefined {
+  try {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(POOL_FENCE_SEEN_META_KEY, JSON.stringify(record));
+    return record;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Log a rate-limited warning (at most once per 10 minutes) when a fenced
+ * install's `routing.db` was deleted and recreated empty.
+ * Returns true when a warning was emitted.
+ */
+export function warnRoutingDbPoolsLost(now: number = Date.now()): boolean {
+  if (lastPoolsLostWarnAt !== 0 && now - lastPoolsLostWarnAt < ROUTING_DB_DEGRADED_WARN_INTERVAL_MS) {
+    return false;
+  }
+  lastPoolsLostWarnAt = now;
+  log.warn(ROUTING_DB_POOLS_LOST_WARNING);
+  return true;
+}
+
+/**
+ * True when `routing.db` was deleted and recreated empty while `fenced` was
+ * true, and no operator pools write has set pools again yet. Latches `lost: true`
+ * onto `routing.poolFenceSeen` in `1p.db` on first sight of the recreated store
+ * generation so subsequent restarts stay fail-closed too.
+ */
+export function isRoutingStorePoolsLost(): boolean {
+  let handle: ReturnType<typeof openRoutingStoreHandle>;
+  try {
+    handle = openRoutingStoreHandle();
+  } catch {
+    return false;
+  }
+  if (!handle) {
+    return false;
+  }
+  // If this process switched to a different routing.db path (e.g. a new test temp dir
+  // sharing an in-memory 1p.db), do not treat that unrelated file as a recreated copy
+  // of the previous path's store.
+  if (lastObservedFile !== undefined && handle.file !== undefined && lastObservedFile !== handle.file) {
+    checkedGeneration = handle.generation;
+    return false;
+  }
+  const record = readPoolFenceSeenRecord();
+  if (record.status === "present" && record.record.fenced && record.record.lost === true) {
+    checkedGeneration = handle.generation;
+    warnRoutingDbPoolsLost();
+    return true;
+  }
+  if (handle.generation !== checkedGeneration) {
+    checkedGeneration = handle.generation;
+    if (handle.createdEmpty === true && record.status === "present" && record.record.fenced) {
+      writePoolFenceRecord({ ...record.record, lost: true });
+      warnRoutingDbPoolsLost();
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether `routing.db` can currently be opened, read, and trusted (not recreated empty while fenced). */
 export function isRoutingStoreAvailable(): boolean {
   try {
-    return openRoutingStoreHandle() !== null;
+    if (openRoutingStoreHandle() === null) {
+      return false;
+    }
+    return !isRoutingStorePoolsLost();
   } catch {
     return false;
   }
@@ -187,19 +270,25 @@ function computeCurrentPoolFence(): { fenced: boolean; why: PoolFenceReason } | 
   return { fenced: false, why: "none" };
 }
 
-/**
- * Recompute `routing.poolFenceSeen` while `routing.db` and `1p.db` are readable
- * and persist it to `1p.db` (`player_one_meta`) only when the value changes.
- * Never throws; never clears the flag when either store is unreadable.
- */
-export function observePoolFence(now: number = Date.now()): PoolFenceSeenRecord | undefined {
+function recomputePoolFence(now: number, opts?: { allowClearLost?: boolean }): PoolFenceSeenRecord | undefined {
+  if (!opts?.allowClearLost && isRoutingStorePoolsLost()) {
+    const current = readPoolFenceSeenRecord();
+    return current.status === "present" ? current.record : undefined;
+  }
   const computed = computeCurrentPoolFence();
   if (!computed) {
     return undefined;
   }
+  try {
+    const handle = openRoutingStoreHandle();
+    lastObservedFile = computed.fenced ? handle?.file : undefined;
+  } catch {
+    // Ignore; keep prior lastObservedFile.
+  }
   const existing = readPoolFenceSeenRecord();
   if (
     existing.status === "present" &&
+    existing.record.lost !== true &&
     existing.record.fenced === computed.fenced &&
     existing.record.why === computed.why
   ) {
@@ -210,17 +299,35 @@ export function observePoolFence(now: number = Date.now()): PoolFenceSeenRecord 
     at: now,
     why: computed.why,
   };
+  return writePoolFenceRecord(next);
+}
+
+/**
+ * Recompute `routing.poolFenceSeen` while `routing.db` and `1p.db` are readable
+ * and persist it to `1p.db` (`player_one_meta`) only when the value changes.
+ * Never throws; never clears the flag when either store is unreadable or when
+ * `routing.db` was recreated empty while fenced.
+ */
+export function observePoolFence(now: number = Date.now()): PoolFenceSeenRecord | undefined {
+  return recomputePoolFence(now);
+}
+
+/**
+ * Called only after an operator pools write (`pools.create`, `pools.update`,
+ * `pools.delete`, `pools.assignProject`, `pools.assignAgent`). Ends the
+ * recreated-empty lost-pools lock and recomputes `routing.poolFenceSeen`
+ * normally. Agent-tool writes must never call this.
+ */
+export function acknowledgeOperatorPoolsWrite(now: number = Date.now()): PoolFenceSeenRecord | undefined {
   try {
-    getPlayerOneDb()
-      .prepare(
-        `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      )
-      .run(POOL_FENCE_SEEN_META_KEY, JSON.stringify(next));
-    return next;
+    const handle = openRoutingStoreHandle();
+    if (handle) {
+      checkedGeneration = handle.generation;
+    }
   } catch {
-    return undefined;
+    // Let recomputePoolFence bail cleanly if routing.db cannot open.
   }
+  return recomputePoolFence(now, { allowClearLost: true });
 }
 
 /**
@@ -239,7 +346,10 @@ export function warnRoutingDbDegraded(now: number = Date.now()): boolean {
   return true;
 }
 
-/** Reset the 10-minute degraded-warning throttle between unit tests. */
+/** Reset the 10-minute warning throttles and observed-generation tracker between unit tests. */
 export function resetRoutingDbDegradedWarnForTests(): void {
   lastDegradedWarnAt = 0;
+  lastPoolsLostWarnAt = 0;
+  checkedGeneration = -1;
+  lastObservedFile = undefined;
 }

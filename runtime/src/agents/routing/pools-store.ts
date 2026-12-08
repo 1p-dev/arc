@@ -8,7 +8,12 @@
 
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { isPoolFenceSeen, isRoutingStoreAvailable, observePoolFence } from "./pool-fence-seen.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  observePoolFence,
+} from "./pool-fence-seen.js";
 import { openRoutingStoreHandle, readRoutingTable } from "./store.js";
 
 export const DEFAULT_ACCOUNT_POOL_ID = "default";
@@ -473,7 +478,7 @@ export function seedDefaultAccountPoolFromLegacy(params?: {
   now?: number;
 }): { seeded: boolean; pool: AccountPool | undefined } {
   const handle = openRoutingStoreHandle();
-  if (!handle) {
+  if (!handle || isRoutingStorePoolsLost()) {
     return { seeded: false, pool: undefined };
   }
   const existingAny = handle.db.prepare(`SELECT 1 FROM account_pools LIMIT 1`).get();
@@ -539,7 +544,7 @@ export function appendProfilesToDefaultPool(
   seedParams?: Parameters<typeof seedDefaultAccountPoolFromLegacy>[0],
 ): { changed: boolean; pool: AccountPool | undefined } {
   const handle = openRoutingStoreHandle();
-  if (!handle) {
+  if (!handle || isRoutingStorePoolsLost()) {
     return { changed: false, pool: undefined };
   }
   const toAdd = normalizeAccountPoolOrder(profileIds);

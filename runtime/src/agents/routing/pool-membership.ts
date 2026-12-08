@@ -17,7 +17,7 @@
  */
 
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { observePoolFence } from "./pool-fence-seen.js";
+import { isRoutingStorePoolsLost, observePoolFence } from "./pool-fence-seen.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
@@ -190,6 +190,9 @@ export function reconcilePoolMembership(params: {
 }): PoolMembershipReconcileResult {
   const handle = openRoutingStoreHandle();
   if (!handle) {
+    return { seeded: false, placed: [] };
+  }
+  if (isRoutingStorePoolsLost()) {
     return { seeded: false, placed: [] };
   }
   const now = params.now ?? Date.now();
