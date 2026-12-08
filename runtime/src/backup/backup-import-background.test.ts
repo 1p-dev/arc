@@ -1364,6 +1364,34 @@ describe("an agent organises an import on arrival", () => {
     expect(refusal({ [P1]: DEFAULT_PROJECT_NAME })).toBe("invalid_choice");
     expect(refusal({ [P2]: "Other" })).toBeUndefined();
   });
+
+  it("refuses a new name for the backup's Default Project, which the plan puts into this one by its built-in id", () => {
+    const projects = new Map([
+      [DEFAULT_PROJECT_ID, "Default Project"],
+      [P2, "G1 Infrastructure"],
+    ]);
+    const planned = [
+      { sourceProjectId: DEFAULT_PROJECT_ID, create: false },
+      { sourceProjectId: P2, create: true },
+    ];
+    const refusal = refusalOf(() =>
+      checkNewProjectNames(
+        planned,
+        { ...everything, projectCreateNames: { [DEFAULT_PROJECT_ID]: "host.example.com import gate A" } },
+        projects,
+      ),
+    );
+    expect(refusal?.code).toBe("invalid_choice");
+    expect(refusal?.message).toContain("projectIdMap");
+    expect(refusal?.message).toContain("“host.example.com import gate A”");
+    expect(remedyFor(refusal)).toMatch(/import_plan again/);
+    // The project the plan does make keeps its chosen name.
+    expect(
+      refusalOf(() =>
+        checkNewProjectNames(planned, { ...everything, projectCreateNames: { [P2]: "host.example.com import gate A G1" } }, projects),
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe("Import chosen items on the page leaves out every instance entity", () => {

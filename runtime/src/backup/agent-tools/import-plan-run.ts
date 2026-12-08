@@ -330,6 +330,16 @@ export function checkNewProjectNames(
   resolution: ImportResolutionV7,
   projects: ReadonlyMap<string, string>,
 ): void {
+  // A name for a project the plan puts into one here would be dropped unseen:
+  // the backup's Default Project matches this one by its built-in id.
+  for (const [sourceProjectId, name] of Object.entries(resolution.projectCreateNames ?? {})) {
+    if (planned.some((item) => item.sourceProjectId === sourceProjectId && !item.create)) {
+      const backupName = projects.get(sourceProjectId) ?? sourceProjectId;
+      refuse(
+        `projectNames names “${quoted(name)}” for “${quoted(backupName)}”, but the plan puts that project into a project already here, so no new project would be made. Put it into another project here with projectIdMap, or leave out its projectNames entry.`,
+      );
+    }
+  }
   const live = new Set(listProjects().map((project) => nameKey(project.name)));
   const seen = new Set<string>();
   for (const project of planned.filter((item) => item.create)) {
