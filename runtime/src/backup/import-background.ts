@@ -91,7 +91,7 @@ export const INSTANCE_ENTITY_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID
 
 /** True only for the `instance:instance` singleton entity, never a hand-made `instance:<other id>`. */
 export function isInstanceSingleton(entity: { type: string; id: string }): boolean {
-  return (entity.type as string) === INSTANCE_ENTITY_TYPE && entity.id === INSTANCE_ENTITY_ID;
+  return entity.type === INSTANCE_ENTITY_TYPE && entity.id === INSTANCE_ENTITY_ID;
 }
 
 /** A refusal an RPC handler turns into its error code. */

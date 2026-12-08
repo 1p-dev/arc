@@ -17,7 +17,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../agents/turn-origin.js";
-import { getChat, importChats } from "../chat-catalog/store.js";
+import { getChat, importChats, listChats } from "../chat-catalog/store.js";
 import { saveSessionStore } from "../config/sessions/store.js";
 import { CronService } from "../cron/service.js";
 import { createNoopLogger } from "../cron/service.test-harness.js";
@@ -44,7 +44,7 @@ import {
 } from "./agent-tools/import-tools.js";
 import { listAudit } from "./audit.js";
 import { applyPendingRestore } from "./boot-restore.js";
-import { defaultSources, type FreshCheckSources } from "./fresh-check.js";
+import { type FreshCheckSources } from "./fresh-check.js";
 import { INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
 import { planImportV7WithOperations, settledBackgroundWork, startApply, startPreview } from "./import-background.js";
 import { createImportRecord, onPartUploaded } from "./import-staging.js";
@@ -108,13 +108,12 @@ const SCHEDULED_FLOW_MD = [
 const TAG_ROW = { agentId: "restored-agent", tag: "Restored" };
 
 function emptyFreshSources(overrides: Partial<FreshCheckSources> = {}): Partial<FreshCheckSources> {
-  const live = defaultSources();
   return {
-    list: async (type) => {
+    listCandidates: async (type) => {
       // Read chats from real 1p.db (`session_index`); treat other stores as clean
       // boot defaults so tests isolate chat and Vault freshness cleanly.
       if (type === "chat") {
-        return live.list("chat");
+        return listChats().map((chat) => ({ id: chat.sessionKey, name: chat.title ?? chat.sessionKey }));
       }
       return [];
     },
@@ -156,7 +155,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
         remove: (id) => cron.remove(id),
       },
     });
-    uiCards = installUiCardsAtBoot({ db: getPlayerOneDb(), runtime: null });
+    uiCards = installUiCardsAtBoot();
     wsId = "ws-default";
     createWorkspaceRow(wsId, join(tmp, "ws-default"));
   });
@@ -200,7 +199,8 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     await saveSessionStore(join(sessionsDir, "sessions.json"), {
       [sessionKey]: { sessionId, sessionFile: transcriptPath, updatedAt: Date.now() },
     });
-    importChats([{ sessionKey, sessionId, agentId: "main", title }]);
+    const now = new Date().toISOString();
+    importChats([{ sessionKey, sessionId, agentId: "main", title, createdAt: now, updatedAt: now }]);
     return { sessionId, transcriptPath };
   }
 
@@ -215,7 +215,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       freshSources?: Partial<FreshCheckSources>;
     } = {},
   ): Promise<string> {
-    const importId = createImportRecord();
+    const importId = createImportRecord("operator").id;
     const dir = join(tmp, `parts-${importId}`);
     mkdirSync(dir, { recursive: true });
 
@@ -507,7 +507,13 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     const { transcriptPath } = await seedAskingChat(askingKey, "Move to new Arc");
     const unlockVaultItemId = "vault-unlock-e2e";
     const freshSources = emptyFreshSources({
-      vaultItems: async () => [{ id: unlockVaultItemId, title: "Unlock passphrase" }],
+      vaultItems: async () => [
+        {
+          id: unlockVaultItemId,
+          title: "Unlock passphrase",
+          metadata: { title: "Unlock passphrase", kind: "secret-text", tags: [], aliases: [] },
+        },
+      ],
     });
 
     const importId = await stageFullArchive({
@@ -603,7 +609,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     expect(stateBeforeBoot.hold?.items.some((item) => item.kind === "scheduledTask" && item.id === "task-e2e")).toBe(
       true,
     );
-    expect(stateBeforeBoot.hold?.items.some((item) => item.kind === "flowSchedule")).toBe(true);
+    expect(stateBeforeBoot.hold?.items.some((item) => item.kind === "flowTrigger")).toBe(true);
 
     const roots = resolveRestoreRoots();
     expect(existsSync(resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH))).toBe(true);
@@ -645,7 +651,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     expect(getImport(importId)?.status).toBe("applied");
 
     // 6. Post-sidecar auto Go live fires once, releases holds, starts channels, and clears autoGoLive.
-    const startChannels = vi.fn(async () => ({ started: ["telegram"], failed: [] }));
+    const startChannels = vi.fn(async () => {});
     const ran = await runPendingAutoGoLive({ startChannels });
     expect(ran).toHaveLength(1);
     expect(ran[0]?.importId).toBe(importId);
@@ -683,8 +689,9 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     expect(getChat(askingKey)?.title).toBe("Move to new Arc");
     expect(existsSync(transcriptPath)).toBe(true);
     expect(
-      listAudit({ targetId: importId }).some(
-        (entry) => entry.action === "import.golive" && entry.actor === "agent:main",
+      listAudit(50).some(
+        (entry) =>
+          entry.targetId === importId && String(entry.action) === "import.golive" && entry.actor === "agent:main",
       ),
     ).toBe(true);
   });
@@ -783,8 +790,16 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     });
 
     // Window A: a second chat arrives before import_apply({ confirmation }).
+    const now = new Date().toISOString();
     importChats([
-      { sessionKey: "agent:main:webchat:new-chat", sessionId: "sess-new", agentId: "main", title: "Second chat" },
+      {
+        sessionKey: "agent:main:webchat:new-chat",
+        sessionId: "sess-new",
+        agentId: "main",
+        title: "Second chat",
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
 
     const releaseTurn = holdRunTurnOrigin("run-stale-op", OPERATOR_TURN, askingKey);
@@ -806,7 +821,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     // Window B: Arc appears fresh during planWithLiveDependencies, then turns not_fresh at startApply.
     let chatChecks = 0;
     const flippingSources = emptyFreshSources({
-      list: async (type) => {
+      listCandidates: async (type) => {
         if (type !== "chat") {
           return [];
         }
@@ -1006,7 +1021,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       pageImportId,
       {
         resolution: pageResolution,
-        planDigest: pagePlan.planDigest,
+        planDigest: pagePlan.response.planDigest,
         actor: "operator",
       },
       { requestRestart: vi.fn(async () => "restarting" as const), checks: { runtimeVersion: VERSION, freshSources } },
@@ -1032,7 +1047,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     await pageRec?.rebuilds;
     expect(getImport(pageImportId)?.status).toBe("applied");
 
-    const startChannels = vi.fn(async () => ({ started: [], failed: [] }));
+    const startChannels = vi.fn(async () => {});
     const ranForPage = await runPendingAutoGoLive({ startChannels });
     expect(ranForPage).toHaveLength(0);
     expect(startChannels).not.toHaveBeenCalled();
@@ -1053,7 +1068,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       mergeImportId,
       {
         resolution: mergeResolution,
-        planDigest: mergePlan.planDigest,
+        planDigest: mergePlan.response.planDigest,
         actor: "agent:main",
         autoGoLive: true,
       },
@@ -1070,7 +1085,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       attnImportId,
       {
         resolution: pageResolution,
-        planDigest: attnPlan.planDigest,
+        planDigest: attnPlan.response.planDigest,
         actor: "agent:main",
         autoGoLive: true,
       },
@@ -1104,32 +1119,35 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     expect(readRestoreState(getImport(attnImportId)!).hold?.releasedAt).toBeNull();
 
     // 5. A hand-crafted archive trying to carry orchestration.db:backup_imports is rejected by the census.
-    const forgedProblems = bundleCensusProblems({
-      bundleVersion: 1,
-      sourceRuntimeVersion: VERSION,
-      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
-      includesSecrets: false,
-      configKeys: [],
-      files: [],
-      databases: [],
-      rows: [
-        {
-          censusKey: "table:orchestration.db:backup_imports",
-          database: "orchestration.db",
-          table: "backup_imports",
-          archivePath: "instance/rows/orchestration.db/backup_imports.jsonl",
-          columns: ["id", "status", "restoreJson"],
-          rowCount: 1,
-          sha256: sha("{}\n"),
-          filter: null,
-          secret: false,
-        },
-      ],
-      vault: null,
-      omitted: { vaultItems: [], secretStores: [] },
-      unclassified: [],
-      sourceA2aOrigin: null,
-    });
+    const forgedProblems = bundleCensusProblems(
+      {
+        bundleVersion: 1,
+        sourceRuntimeVersion: VERSION,
+        sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
+        includesSecrets: false,
+        configKeys: [],
+        files: [],
+        databases: [],
+        rows: [
+          {
+            censusKey: "table:orchestration.db:backup_imports",
+            database: "orchestration.db",
+            table: "backup_imports",
+            archivePath: "instance/rows/orchestration.db/backup_imports.jsonl",
+            columns: ["id", "status", "restoreJson"],
+            rowCount: 1,
+            sha256: sha("{}\n"),
+            filter: null,
+            secret: false,
+          },
+        ],
+        vault: null,
+        omitted: { vaultItems: [], secretStores: [] },
+        unclassified: [],
+        sourceA2aOrigin: null,
+      },
+      roots,
+    );
     expect(forgedProblems.length).toBeGreaterThan(0);
   });
 });

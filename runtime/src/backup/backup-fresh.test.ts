@@ -755,7 +755,7 @@ describe("a full restore is decided by the plan, never the selection", () => {
 describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
   const userMeta = (title: string): VaultItemMetadata => ({
     title,
-    kind: "secret",
+    kind: "secret-text" as const,
     tags: [],
     aliases: [],
   });

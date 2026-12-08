@@ -1858,7 +1858,7 @@ describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
         {
           id: "v-unlock-own",
           title: "Unlock code",
-          metadata: { title: "Unlock code", kind: "secret", tags: [], aliases: [] },
+          metadata: { title: "Unlock code", kind: "secret-text", tags: [], aliases: [] },
         },
       ],
     };
@@ -1886,12 +1886,12 @@ describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
         {
           id: "v-unlock-own",
           title: "Unlock code",
-          metadata: { title: "Unlock code", kind: "secret", tags: [], aliases: [] },
+          metadata: { title: "Unlock code", kind: "secret-text", tags: [], aliases: [] },
         },
         {
           id: "v-other",
           title: "Another key",
-          metadata: { title: "Another key", kind: "secret", tags: [], aliases: [] },
+          metadata: { title: "Another key", kind: "secret-text", tags: [], aliases: [] },
         },
       ],
     };
