@@ -82,8 +82,8 @@ import type { MessageOrigin } from "../../sessions/message-origin.js";
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
-import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
 import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../platform-caller.js";
+import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import { parseSkillNames, resolveSkillsForRun, buildSkillsPreamble } from "./runtime/skills-injection.js";
