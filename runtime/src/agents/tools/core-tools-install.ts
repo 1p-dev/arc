@@ -871,9 +871,10 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createBackupStatusTool());
   // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
   // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
-  const importContext = (ctx: { sessionKey?: string; agentId?: string }) => ({
+  const importContext = (ctx: { sessionKey?: string; agentId?: string; runId?: string }) => ({
     sessionKey: ctx.sessionKey,
     agentId: ctx.agentId,
+    runId: ctx.runId,
     platformVersion: getPlayerOneBuildInfo().commit,
   });
   api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
