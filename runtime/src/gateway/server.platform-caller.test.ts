@@ -94,7 +94,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
         : { outcome: "allow", actor: "product:fold", expiresAtMs: Date.now() + 300_000 };
     const writeRefused = await rpcReq(ws, "ui.prefs.set", {});
     expect(writeRefused.ok).toBe(false);
-    expect(writeRefused.error?.details).toMatchObject({ code: "view-only" });
+    expect(writeRefused.error).toMatchObject({ details: { code: "view-only" } });
     expect(seen.at(-1)).toEqual({ token: EXCHANGED_JWT, transport: "ws", method: "ui.prefs.set", tier: "write" });
 
     // 4. Manage (admin, approvals, pairing) and unknown/no-tier methods refused BEFORE checker is called.
@@ -103,7 +103,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     for (const method of ["config.patch", "exec.approval.list", "device.pair.list", "unclassified.plugin.method"]) {
       const res = await rpcReq(ws, method, {});
       expect(res.ok).toBe(false);
-      expect(res.error?.details).toMatchObject({ code: "manage-is-a-persons" });
+      expect(res.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
     }
     expect(seen.length).toBe(countBeforeManage);
 
@@ -125,7 +125,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     });
     const revokedRes = await rpcReq(ws, "health", {});
     expect(revokedRes.ok).toBe(false);
-    expect(revokedRes.error?.details).toMatchObject({ code: "no-access" });
+    expect(revokedRes.error).toMatchObject({ details: { code: "no-access" } });
 
     // 7. Live HTTP no-tier route (/platform/public-url) -> 403 manage-is-a-persons BEFORE checker is called.
     const countBeforeHttpNoTier = seen.length;
