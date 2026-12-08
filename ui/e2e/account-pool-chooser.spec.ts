@@ -14,13 +14,13 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * 1. Opens a chat in that project: the composer's pool chip is a quiet "Default".
  * 2. Opens Chat settings > Account pool (`?settings=account-pool`) and picks G1. G1 is outside the project's allowed
  *    pools, so the cross-payer question appears: Cancel changes nothing, Use G1 writes.
- * 3. Checks the chat now resolves on G1 as the chat's own pool (`routing.test` with the chat's key, and the agent's
- *    `routing(action="pools")` tool run in that chat's session: `activePoolId`, `activePoolSource`), that the chip
- *    reads "G1 · Chat", and that Inherit puts it back on the Default Pool.
+ * 3. Checks the chat now resolves on G1 as the chat's own pool (`routing.test` with the chat's key: `activePool`,
+ *    `sessionPool`, and the session row's `poolId` and `poolAssignedBy`), that the chip reads "G1 · Chat", and that
+ *    Inherit puts it back on the Default Pool.
  * 4. Sets an agent's default pool in Agent > Settings > Models and checks it survives a reload.
  *
- * No model turn runs: the harness has no model to answer one, so "the chat runs on it" is what the chat's own route and
- * its session's tool context resolve, which is what a turn reads.
+ * No model turn runs: the harness has no model to answer one, so "the chat runs on it" is what the chat's own route
+ * resolves from its stored row, which is what a turn reads.
  *
  * Opt-in, because it boots one full runtime and a browser:
  *
@@ -139,25 +139,14 @@ async function readRoute(context: Record<string, unknown>): Promise<RouteRead> {
   return controlPost<RouteRead>("/routing-test", { context });
 }
 
-async function invokeTool(params: { tool: string; args: Record<string, unknown>; sessionKey: string }): Promise<Record<string, unknown>> {
-  const res = await fetch(`${envInfo.httpUrl}/tools/invoke`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${envInfo.gatewayToken}`, "content-type": "application/json" },
-    body: JSON.stringify({ tool: params.tool, args: params.args, sessionKey: params.sessionKey }),
-  });
-  const rawText = await res.text();
-  expect(res.ok, `POST /tools/invoke (${params.tool}) failed (${res.status}): ${rawText}`).toBe(true);
-  const payload = JSON.parse(rawText) as {
-    ok?: boolean;
-    result?: { content?: Array<{ text?: string }>; details?: Record<string, unknown> } | Record<string, unknown>;
-  };
-  expect(payload.ok, `tool ${params.tool} returned ok=false: ${rawText}`).toBe(true);
-  const result = payload.result;
-  if (result && typeof result === "object" && Array.isArray((result as { content?: unknown }).content)) {
-    const first = (result as { content: Array<{ text?: string }> }).content[0];
-    if (first?.text) return JSON.parse(first.text) as Record<string, unknown>;
-  }
-  return (result ?? {}) as Record<string, unknown>;
+type SessionRow = { key?: string; poolId?: string; poolAssignedBy?: string; poolCoversChildren?: boolean };
+
+/** The chat's own row as `sessions.list` projects it (a point query by key). */
+async function readSessionRow(sessionKey: string): Promise<SessionRow> {
+  const listed = (await rpc("sessions.list", { key: sessionKey })) as { sessions?: SessionRow[] };
+  const row = (listed.sessions ?? []).find((entry) => entry.key === sessionKey || entry.key?.endsWith(sessionKey));
+  expect(row, `sessions.list returned no row for ${sessionKey}`).toBeTruthy();
+  return row as SessionRow;
 }
 
 async function seedBrowserSession(context: BrowserContext, selectedProjectId: string): Promise<void> {
@@ -310,8 +299,8 @@ test.describe("unified account pool chooser (T-1208)", () => {
       expect(after.route?.poolId).toBe(envInfo.g1PoolId);
       expect(after.activePool).toMatchObject({ id: envInfo.g1PoolId, source: "session_explicit", exists: true });
       expect(after.sessionPool).toMatchObject({ poolId: envInfo.g1PoolId, assignedBy: "operator" });
-      const tool = await invokeTool({ tool: "routing", args: { action: "pools" }, sessionKey });
-      expect(tool).toMatchObject({ activePoolId: envInfo.g1PoolId, activePoolSource: "session_explicit" });
+      // The session row itself carries the pick, stored as the operator's own choice.
+      expect(await readSessionRow(sessionKey)).toMatchObject({ poolId: envInfo.g1PoolId, poolAssignedBy: "operator" });
 
       // The composer chip follows, with where the pool came from.
       await page.goto(chatPath, { waitUntil: "domcontentloaded" });
@@ -330,6 +319,7 @@ test.describe("unified account pool chooser (T-1208)", () => {
       const cleared = await readRoute({ chatSessionKey: sessionKey });
       expect(cleared.route?.poolId).toBe("default");
       expect(cleared.sessionPool).toBeNull();
+      expect((await readSessionRow(sessionKey)).poolId).toBeUndefined();
     } finally {
       await context.close();
     }

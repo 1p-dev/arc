@@ -34,14 +34,15 @@ export type AccountPoolsHarnessDescriptor = {
   gatewayToken: string;
   logPath: string;
   fakeOAuthUrl: string;
-  /** Loopback bridge exposing real gateway RPC reads (`GET /pools`, `GET /onboard-status`) and a short list of set-up writes (`POST /rpc`). */
+  /** Loopback bridge exposing real gateway RPC reads (`GET /pools`, `GET /onboard-status`) and a short list of set-up writes and one read (`POST /rpc`). */
   controlUrl: string;
   g1PoolId: string;
 };
 
-/** The gateway writes `POST /rpc` on the control server will make; anything else is refused. */
+/** The gateway calls `POST /rpc` on the control server will make (set-up writes, and one read of a chat's row); anything else is refused. */
 const CONTROL_RPC_ALLOWLIST: ReadonlySet<string> = new Set([
   "sessions.create",
+  "sessions.list",
   "pools.assignProject",
   "pools.assignAgent",
 ]);
