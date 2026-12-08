@@ -386,4 +386,67 @@ describe("the safeguard on a transcript of appended entries", () => {
     await run(at("https://api.anthropic.com"));
     expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe("marker preparation failed (first_kept_entry_missing)");
   });
+
+  // T-1208: a leftover plaintext key or command in models.json must never bill a
+  // disconnected provider during compaction when no stored profile exists.
+  it.each(["models_json_key", "models_json_command"] as const)(
+    "refuses a leftover %s when the provider has no stored profile",
+    async (source) => {
+      const piAuth = { ok: true, apiKey: "fixture-models-json-leftover-key", headers: {} }; // secret-scan-ok: inert fixture
+      const handler = registerHandler();
+      const sessionManager = stubSessionManager();
+      setCompactionSafeguardRuntime(sessionManager, {
+        activeOperationId: OPERATION_ID,
+        model: { ...modelFixture(), provider: "custom-ep", id: "custom-model" },
+        cfg: {},
+      });
+      const ctx = {
+        model: undefined,
+        sessionManager,
+        modelRegistry: {
+          getApiKeyAndHeaders: async () => piAuth,
+          getProviderAuthStatus: () => ({ configured: true, source }),
+        },
+      } as unknown as ExtensionContext;
+
+      const result = (await handler(appendedTranscriptEvent(), ctx)) as { cancel?: boolean };
+
+      expect(result.cancel).toBe(true);
+      expect(takeCompactionRefusal(OPERATION_ID)).toEqual({
+        operationId: OPERATION_ID,
+        outcome: "skipped",
+        reason: "the compaction model's provider is not connected",
+      });
+    },
+  );
+
+  it("uses the stored connection's key instead of a leftover models.json key when connected", async () => {
+    const fixtureKey = "fixture-stored-connection-key"; // secret-scan-ok: inert fixture
+    connection.value = { mode: "api-key", source: "profile:custom-ep:default" };
+    connection.value.apiKey = fixtureKey; // secret-scan-ok: inert fixture
+    const piAuth = { ok: true, apiKey: "fixture-models-json-leftover-key", headers: {} }; // secret-scan-ok: inert fixture
+    const handler = registerHandler();
+    const sessionManager = stubSessionManager();
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: OPERATION_ID,
+      model: { ...modelFixture(), provider: "custom-ep", id: "custom-model" },
+      cfg: {},
+    });
+    const ctx = {
+      model: undefined,
+      sessionManager,
+      modelRegistry: {
+        getApiKeyAndHeaders: async () => piAuth,
+        getProviderAuthStatus: () => ({ configured: true, source: "models_json_key" }),
+      },
+    } as unknown as ExtensionContext;
+    vi.mocked(resolveApiKeyForProvider).mockClear();
+
+    await handler(appendedTranscriptEvent(), ctx);
+
+    expect(vi.mocked(resolveApiKeyForProvider)).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "custom-ep" }),
+    );
+    expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe("marker preparation failed (first_kept_entry_missing)");
+  });
 });
