@@ -31,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { A2A_CONNECTIONS_PATHS } from "../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { chatKindOf } from "../sessions/session-key-utils.js";
 import { VERSION } from "../version.js";
 import type { PreparedInstanceRestore } from "./apply-instance.js";
 import { writeAudit } from "./audit.js";
@@ -44,6 +45,7 @@ import {
   type FinishChecklistItem,
   type FreshCheckResult,
   type HeldItem,
+  type ImportChatKind,
   type ImportPlanResponse,
   type ImportPreviewSummary,
   type ImportResolutionV7,
@@ -349,6 +351,12 @@ export async function buildPreviewSummary(
   } else {
     encrypted = await stagedPartsEncrypted(importId);
   }
+  const chatKindCounts: Record<ImportChatKind, number> = { cron: 0, helper: 0, user: 0 };
+  for (const entity of diff.entities) {
+    if (entity.type === "chat") {
+      chatKindCounts[entity.chatKind ?? chatKindOf(entity.id)] += 1;
+    }
+  }
   return {
     summary: { ...deriveSummary(master, fullRestore), encrypted },
     fullRestore,
@@ -369,6 +377,7 @@ export async function buildPreviewSummary(
     itemProblems: boundedItemProblems(diff.itemProblems.slice(0, MAX_ITEM_PROBLEMS_LISTED)),
     itemProblemCount: diff.itemProblems.length,
     replacesBuiltIns,
+    chatKindCounts,
   };
 }
 
@@ -409,6 +418,15 @@ export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readon
     if (unknown !== undefined) {
       throw new RestoreRequestError("invalid_resolution", `selected entity not in the archive: ${unknown}`);
     }
+  }
+  // Only `instance:instance` is the instance part. Any other entity of its
+  // type (a hand-made archive's `instance:<other id>`) is left out of every
+  // selection, a merge's or a full restore's, never planned as an ordinary
+  // item for its applier to fail on mid-apply.
+  if (expanded.selectedEntityKeys) {
+    expanded.selectedEntityKeys = expanded.selectedEntityKeys.filter(
+      (key) => key === INSTANCE_ENTITY_KEY || !key.startsWith(`${INSTANCE_ENTITY_TYPE}:`),
+    );
   }
   return expanded;
 }
@@ -479,7 +497,11 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
 export function planImportV7WithOperations(
   importId: string,
   resolutionV7: ImportResolutionV7,
-): { response: ImportPlanResponse; operations: Array<{ sourceKey: string; operation: string }> } {
+): {
+  response: ImportPlanResponse;
+  operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
+  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean }>;
+} {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
@@ -503,12 +525,19 @@ export function planImportV7WithOperations(
     createdProjects: (plan?.projects ?? [])
       .filter((project) => project.create)
       .map((project) => project.sourceProjectId),
+    ...(plan?.excludedChatKinds ? { excludedChatKinds: plan.excludedChatKinds } : {}),
   };
   const operations = (plan?.entities ?? []).map((entity) => ({
     sourceKey: entity.sourceKey,
     operation: entity.operation,
+    targetId: entity.targetId,
   }));
-  return { response, operations };
+  const projects = (plan?.projects ?? []).map((project) => ({
+    sourceProjectId: project.sourceProjectId,
+    targetProjectId: project.targetProjectId,
+    create: project.create,
+  }));
+  return { response, operations, projects };
 }
 
 // ---------------------------------------------------------------------------
