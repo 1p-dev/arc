@@ -12,6 +12,7 @@ import {
   registeredFlowWebhookLookup,
 } from "./flow-webhook-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
+import { generateVaultSecretValue } from "./generate.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
@@ -47,6 +48,7 @@ import type {
   VaultItemMetadata,
   VaultItemProvenance,
   VaultPrincipalType,
+  VaultRef,
   VaultStoredItem,
   VaultUseBinding,
   VaultUseLimits,
@@ -2018,6 +2020,150 @@ export class VaultService {
     }
     const value = await this.#store.getMaterial(item.id);
     this.#audit(context, "harness_mcp_value", "allowed", item.id);
+    return value;
+  }
+
+  /**
+   * Mints a fresh backup unlock passphrase using the Vault's own generator and
+   * stores it as an operator-owned item with no agent or harness grants
+   * (`backup/agent-tools/export-vault.ts`, D-1207). Neither the agent nor the
+   * user picks the value; the returned `material` Buffer goes straight into
+   * `BackupPassphrase` in memory and is zeroed immediately by the caller.
+   */
+  async mintBackupPassphrase(
+    context: VaultAuthorizationContext,
+    input: {
+      title: string;
+      description?: string;
+      projectId?: string;
+      exportId?: string;
+      tags?: string[];
+    },
+  ): Promise<{ item: VaultStoredItem; ref: VaultRef; commandRef: string; material: Buffer }> {
+    this.#requireOperator(context, "backup_export_passphrase");
+    await this.#ensureInitialized();
+    const projectId = input.projectId?.trim() || context.projectId?.trim() || undefined;
+    const generated = generateVaultSecretValue({ length: 32, format: "base64url" });
+    const material = Buffer.from(generated, "utf8");
+    const storeCopy = Buffer.from(material);
+    try {
+      const created = await this.#store.createItem({
+        metadata: {
+          kind: "password",
+          exposure: "secure-only",
+          title: input.title,
+          ...(input.description ? { description: input.description } : {}),
+          tags: ["backup-unlock-code", ...(input.tags ?? [])],
+          aliases: [],
+          provenance: {
+            sourceType: "backup-export",
+            ...(input.exportId ? { sourceId: input.exportId } : {}),
+          },
+        },
+        material: storeCopy,
+        projectId,
+        accessMode: "operator-managed",
+        creator: {
+          principalType: "operator",
+          principalId: context.principalId || "backup-export",
+          ...(projectId ? { projectId } : {}),
+        },
+      });
+      const item = (await this.#store.getItem(created.id)) ?? created;
+      this.#indexItem(item);
+      this.#audit(context, "backup_export_passphrase", "allowed", item.id);
+      return {
+        item,
+        ref: { source: "vault", provider: "player-one", id: item.id },
+        commandRef: `vault:{${item.id}}`,
+        material,
+      };
+    } catch (error) {
+      material.fill(0);
+      throw error;
+    } finally {
+      storeCopy.fill(0);
+    }
+  }
+
+  /**
+   * Stores a freshly issued backup move code as an operator-owned Vault item
+   * with no agent or harness grants, expiring with the code (`MOVE_CODE_TTL_MS`).
+   * Returns only the Vault reference; the value is never echoed back.
+   */
+  async storeBackupMoveCode(
+    context: VaultAuthorizationContext,
+    input: {
+      code: string;
+      title: string;
+      description?: string;
+      projectId?: string;
+      exportId: string;
+      expiresAt: number;
+      tags?: string[];
+    },
+  ): Promise<{ item: VaultStoredItem; ref: VaultRef; commandRef: string }> {
+    this.#requireOperator(context, "backup_move_code_mint");
+    await this.#ensureInitialized();
+    if (typeof input.code !== "string" || input.code.length === 0) {
+      this.#deny(context, "backup_move_code_mint", undefined, "invalid_move_code");
+    }
+    const projectId = input.projectId?.trim() || context.projectId?.trim() || undefined;
+    const material = Buffer.from(input.code, "utf8");
+    try {
+      const created = await this.#store.createItem({
+        metadata: {
+          kind: "secret-text",
+          exposure: "secure-only",
+          title: input.title,
+          ...(input.description ? { description: input.description } : {}),
+          tags: ["backup-move-code", ...(input.tags ?? [])],
+          aliases: [],
+          provenance: {
+            sourceType: "backup-move",
+            sourceId: input.exportId,
+          },
+        },
+        material,
+        expiresAt: input.expiresAt,
+        projectId,
+        accessMode: "operator-managed",
+        creator: {
+          principalType: "operator",
+          principalId: context.principalId || "backup-export",
+          ...(projectId ? { projectId } : {}),
+        },
+      });
+      const item = (await this.#store.getItem(created.id)) ?? created;
+      this.#indexItem(item);
+      this.#audit(context, "backup_move_code_mint", "allowed", item.id);
+      return {
+        item,
+        ref: { source: "vault", provider: "player-one", id: item.id },
+        commandRef: `vault:{${item.id}}`,
+      };
+    } finally {
+      material.fill(0);
+    }
+  }
+
+  /**
+   * Resolves a backup move code named as a Vault item by an agent pulling a
+   * backup (`backup/agent-tools/import-pull*`, decision D-1207). Mirrors
+   * `resolveForBackupUnlock`: agent or harness principal only, refuses operator
+   * contexts, requires a `use` grant, and audits every outcome under its own
+   * `backup_move_code` action.
+   */
+  async resolveForBackupMoveCode(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    if ((context.principalType !== "agent" && context.principalType !== "harness") || context.operator === true) {
+      this.#deny(context, "backup_move_code", undefined, "agent_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "backup_move_code");
+    if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
+      this.#deny(context, "backup_move_code", item.id, "policy_denied");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "backup_move_code", "allowed", item.id);
     return value;
   }
 

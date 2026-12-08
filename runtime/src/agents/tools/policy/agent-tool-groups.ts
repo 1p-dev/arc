@@ -182,10 +182,13 @@ export const TOOLS_TEAM_ADMIN = ["team_admin"];
 export const TOOLS_IMPORT_EXPORT = [
   "import_conversations",
   "import_archive",
+  "import_pull",
   "import_plan",
   "import_apply",
   "import_cancel",
   "import_unlock",
+  "backup_export",
+  "backup_export_discard",
 ];
 
 export const TOOLS_MANAGEMENT = [
