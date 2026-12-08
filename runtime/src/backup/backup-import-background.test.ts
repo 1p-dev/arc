@@ -21,6 +21,8 @@ import {
 } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VERSION } from "../version.js";
+import { AgentImportRefusal, applyPlanned, planWithLiveDependencies } from "./agent-tools/import-plan-run.js";
+import { createImportCancelTool, remedyFor } from "./agent-tools/import-tools.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
@@ -42,8 +44,10 @@ import {
   startApply,
   startPreview,
 } from "./import-background.js";
+import { discardImport } from "./import-discard.js";
 import { importStagingPath } from "./import-staging-dir.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
+import { putPull } from "./move/store.js";
 import { flowArchiveSegment } from "./pack.js";
 import { getImport, listAppliedImportsWithStaging, updateImportStatus } from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
@@ -94,6 +98,8 @@ const TAG_ROW = { agentId: "restored-agent", tag: "Restored" };
 /** What a test changes in the archive it stages. */
 interface ArchiveOptions {
   withInstance?: boolean;
+  /** The `instance` entity's id in the manifest; a hand-made archive may use any. */
+  instanceId?: string;
   tamperLogo?: boolean;
   /** The scheduled task's dependencies in the manifest. */
   taskDeps?: string[];
@@ -188,7 +194,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
     );
     entities.push({
       type: "instance",
-      id: "instance",
+      id: options.instanceId ?? "instance",
       name: "This instance",
       path: INSTANCE_ARCHIVE_PATHS.primary,
       sha256: sha(bundleJson),
@@ -1056,5 +1062,243 @@ describe("the Finish checklist after a backup made without secrets", () => {
   it("says nothing about sharing when the identity travelled, and still asks to reconnect accounts that stayed behind", () => {
     const items = omittedWith(["path:state:credentials"]);
     expect(items.map((item) => item.kind)).toEqual(["reconnectAccount", "reindexing"]);
+  });
+});
+
+describe("an agent's import of a full backup", () => {
+  const planFor = (importId: string, input: Parameters<typeof planWithLiveDependencies>[1] = {}) =>
+    planWithLiveDependencies(importId, input);
+
+  it("merges into an instance in use with no choices: the instance part is left out for it", async () => {
+    const id = await previewed({ inUse: true });
+    const planned = planFor(id, { collisions: "skip" });
+    expect(planned.plan.counts.create).toBe(1);
+    expect(planned.resolution.selection).toEqual({ mode: "all", except: [INSTANCE_ENTITY_KEY] });
+    await applyPlanned({
+      importId: id,
+      resolution: planned.resolution,
+      planDigest: planned.plan.planDigest,
+      includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+      actor: "agent:main",
+    });
+    await settledBackgroundWork(id);
+    expect(getImport(id)?.status).toBe("applied");
+    expect(jobs.get("task-1")?.enabled).toBe(true);
+    // A merge: nothing of this instance's own was staged, and no restart is pending.
+    expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+  });
+
+  it("refuses a choice naming the instance part, however it is spelled, with a remedy that names no page", async () => {
+    const id = await previewed({ inUse: true });
+    const choices = [
+      { select: [INSTANCE_ENTITY_KEY, "scheduledTask:task-1"] },
+      { select: [" Instance:instance"] },
+      { select: ["INSTANCE:other"] },
+      { entityIdMap: { [INSTANCE_ENTITY_KEY]: "instance" } },
+      { entityIdMap: { "agent:a1": "instance:instance" } },
+    ];
+    for (const choice of choices) {
+      let refusal: unknown;
+      try {
+        planFor(id, choice);
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, JSON.stringify(choice)).toBeInstanceOf(AgentImportRefusal);
+      expect(remedyFor(refusal)).toMatch(/import_plan again without naming the instance part/);
+    }
+    expect(getImport(id)?.status).toBe("previewed");
+  });
+
+  it("leaves out a hand-made archive's instance entity whatever its id", async () => {
+    const id = await previewed({ inUse: true, instanceId: "x" });
+    const planned = planFor(id);
+    expect(planned.resolution.selection).toEqual({ mode: "all", except: ["instance:x"] });
+    expect(planned.plan.counts.create).toBe(1);
+  });
+
+  it("refuses a plan that pulls a hand-made instance entity in as a chosen item's dependency", async () => {
+    // The planner keeps only `instance:instance` out of a selection's dependencies;
+    // any other instance entity arrives as an ordinary one. The check after the plan stops it.
+    const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
+    let refusal: unknown;
+    try {
+      planFor(id, { select: ["scheduledTask:task-1"] });
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(AgentImportRefusal);
+    expect(getImport(id)?.status).toBe("previewed");
+  });
+
+  it("refuses an except key that is not an item in the backup, naming it, so nothing is left out silently", async () => {
+    const id = await previewed({ inUse: true });
+    for (const key of ["scheduledTask", "scheduledTask:*", "scheduledTask:nope", " scheduledTask:task-1"]) {
+      let refusal: unknown;
+      try {
+        planFor(id, { except: [key] });
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, key).toBeInstanceOf(AgentImportRefusal);
+      expect((refusal as AgentImportRefusal).code).toBe("invalid_choice");
+      expect((refusal as Error).message).toContain(JSON.stringify(key));
+      expect(remedyFor(refusal)).toMatch(/except key/);
+    }
+    // An item's exact key leaves it out, and changes the plan.
+    const all = planFor(id);
+    const without = planFor(id, { except: ["scheduledTask:task-1"] });
+    expect(without.plan.planDigest).not.toBe(all.plan.planDigest);
+    expect(without.resolution.selection).toEqual({
+      mode: "all",
+      except: ["scheduledTask:task-1", INSTANCE_ENTITY_KEY],
+    });
+    expect(getImport(id)?.status).toBe("previewed");
+    // An import with no preview is not told its keys are wrong.
+    let unknown: unknown;
+    try {
+      planFor("no-such-import", { except: ["scheduledTask"] });
+    } catch (error) {
+      unknown = error;
+    }
+    expect((unknown as { code?: string }).code).toBe("not_found");
+  });
+
+  it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
+    const codes = [
+      "instance_not_applied",
+      "invalid_choice",
+      "not_previewed",
+      "not_found",
+      "busy",
+      "plan_changed",
+      "invalid_resolution",
+      "passphrase_required",
+      "wrong_passphrase",
+      "missing_parts",
+      "foreign_part",
+      "not_fresh",
+      "too_new",
+      "integrity",
+      "",
+    ];
+    for (const code of codes) {
+      const remedy = remedyFor(Object.assign(new Error("refused"), { code }));
+      expect(remedy, code).not.toMatch(/page|\/|http/i);
+      expect(remedy, code).toMatch(/backup_status|import_plan|import_apply|import_archive/);
+    }
+    // The old fixed text is gone for a blocker: it now names the blocker.
+    expect(remedyFor(Object.assign(new Error("the restore is blocked: too_new"), { code: "too_new" }))).toContain(
+      "too_new",
+    );
+    expect(remedyFor(new Error("import_not_previewed"))).toMatch(/preview has not finished/);
+    // A discarded or applied import is not told to wait for a preview.
+    const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
+    expect(remedyFor(cancelled)).toMatch(/cancelled/);
+    expect(remedyFor(cancelled)).not.toMatch(/preview has not finished/);
+  });
+});
+
+describe("discarding an import", () => {
+  const cancelTool = () =>
+    createImportCancelTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: "test" });
+  const runCancel = async (importId: string) =>
+    (await cancelTool().execute("call-1", { importId })).details as Record<string, unknown>;
+
+  it("deletes the staged parts for an agent with no card, keeps the record as cancelled, and audits the agent and its chat", async () => {
+    const id = await previewed({ inUse: true });
+    expect(existsSync(importStagingPath(id))).toBe(true);
+    const result = await runCancel(id);
+    expect(result).toMatchObject({ status: "cancelled", importId: id });
+    expect(existsSync(importStagingPath(id))).toBe(false);
+    expect(getImport(id)?.status).toBe("cancelled");
+    expect(forgotten).toContain(id);
+    const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
+    expect(row).toMatchObject({ actor: "agent:main" });
+    expect(JSON.stringify(row)).toContain("agent:main:main");
+    // A cancelled import is not applied after all: the apply refuses it cleanly.
+    await expect(
+      applyPlanned({
+        importId: id,
+        resolution: everything,
+        planDigest: "x",
+        includesSecrets: false, // secret-scan-ok: a flag name, not a credential
+        actor: "agent:main",
+      }),
+    ).rejects.toThrow("import_not_previewed");
+  });
+
+  it("refuses an agent while the import is checked, applied, held or fed by a pull, and deletes nothing", async () => {
+    const checking = await previewed({ inUse: true });
+    updateImportStatus(checking, "previewing");
+    const applying = await previewed({ inUse: true });
+    updateImportStatus(applying, "applying");
+    const pulled = await previewed({ inUse: true });
+    putPull({
+      importId: pulled,
+      createdAt: Date.now(),
+      createdBy: "operator",
+      origin: "https://old.example",
+      sourcePeerId: "peer-1",
+      exportId: "exp1",
+      keyId: "key-1",
+      signingKey: "00",
+      claim: "claim-1",
+      state: "pulling",
+    });
+    for (const [id, refusal] of [
+      [checking, "import_busy"],
+      [applying, "import_busy"],
+      [pulled, "pull_running"],
+    ] as const) {
+      const outcome = await discardImport({ importId: id, actor: "agent:main", onlyWhenIdle: true });
+      expect(outcome, id).toMatchObject({ ok: false, refusal });
+      expect(existsSync(importStagingPath(id)), id).toBe(true);
+      expect(listAudit(10, 0, { action: "import.cancel", targetId: id })).toEqual([]);
+    }
+    const result = await runCancel(pulled);
+    expect(result).toMatchObject({ status: "error" });
+    expect(String((result.errorContext as { remedy?: string }).remedy)).toMatch(/backup_status/);
+  });
+
+  it("words a held restore's refusal for the agent with no page button in it", async () => {
+    const rec = createImportRecord("operator");
+    updateImportStatus(rec.id, "needs_attention");
+    patchRestoreState(rec.id, {
+      hold: {
+        importId: rec.id,
+        createdAt: "2026-09-30T12:00:00.000Z",
+        releasedAt: null,
+        items: [{ kind: "scheduledTask", id: "task-1" }],
+      },
+    });
+    const result = await runCancel(rec.id);
+    expect(result).toMatchObject({ status: "error" });
+    expect(JSON.stringify(result)).not.toMatch(/Go live|page/);
+    expect(getImport(rec.id)?.status).toBe("needs_attention");
+  });
+
+  it("refuses an id that is no import, a path above all, and touches nothing", async () => {
+    for (const importId of ["../../state", "nope", ""]) {
+      expect(await discardImport({ importId, actor: "agent:main" })).toMatchObject({ ok: false, refusal: "not_found" });
+    }
+  });
+
+  it("names a token caller of backup.import.cancel by its declared client, labelled, never as a user", async () => {
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const id = await previewed({ inUse: true });
+    const respond = vi.fn();
+    await handlers.get("backup.import.cancel")!({
+      params: { importId: id },
+      respond,
+      client: { connect: { client: { id: "player-one-control-ui" } } },
+    });
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
+    expect(row?.actor).toBe("client:player-one-control-ui");
   });
 });

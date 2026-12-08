@@ -5,9 +5,15 @@
 //   import_archive        archive parts the Backups page exported   -> a staged, previewed import
 //   import_plan           the plan an apply would carry out, with its counts and warnings
 //   import_apply          the operator's confirm card, then the apply
+//   import_cancel         discards a staged import: its parts and extracted copy go, its record stays
+//
+// An agent's import always merges: this instance's own settings (the
+// `instance` part) are never applied (import-plan-run.ts), so a full backup
+// merges into an instance in use.
 //
 // Owner-only: only a turn the operator drives may import. Every write after
-// staging waits for the operator's press on the card `import_apply` hands out.
+// staging waits for the operator's press on the card `import_apply` hands out;
+// a discard needs no card (D-1207: one yes, at the apply).
 // The `import-export` skill teaches the whole road; every description links it.
 
 import type { AnyAgentTool } from "../../agents/tools/common.js";
@@ -57,6 +63,51 @@ function resolutionInput(params: Record<string, unknown>): AgentResolutionInput 
   };
 }
 
+/**
+ * What the agent does next about a refused plan or apply, from the refusal's
+ * code: the tool to call, never a page. The message itself stays the
+ * runtime's own.
+ */
+export function remedyFor(cause: unknown): string {
+  const code =
+    cause && typeof cause === "object" && typeof (cause as { code?: unknown }).code === "string"
+      ? (cause as { code: string }).code
+      : cause instanceof Error && cause.message === "import_not_previewed"
+        ? "not_previewed"
+        : "";
+  switch (code) {
+    case "invalid_choice":
+      return "Fix the choice the message names (an except key or a map) and call import_plan again.";
+    case "instance_not_applied":
+      return "Call import_plan again without naming the instance part in select or the id maps; everything else in the backup merges.";
+    case "not_previewed": {
+      // "import not previewed: <status>": a discarded, applied or failed import is past planning.
+      const status = cause instanceof Error ? /not previewed: (\w+)/.exec(cause.message)?.[1] : undefined;
+      return status && status !== "staged" && status !== "uploading" && status !== "previewing"
+        ? `The import is ${status}, not previewed, so it cannot be planned: stage the backup again with import_archive if it is still wanted.`
+        : "The preview has not finished: follow the import with backup_status, then call import_plan again.";
+    }
+    case "not_found":
+      return "No import has this id: find the importId with backup_status.";
+    case "busy":
+      return "The import is being checked or applied: follow it with backup_status and call again once it settles.";
+    case "plan_changed":
+      return "This instance changed since the plan: call import_plan again, then import_apply with the same choices.";
+    case "invalid_resolution":
+      return "Fix the choice the message names (select, except, collisions or an id map) and call import_plan again.";
+    case "passphrase_required":
+    case "wrong_passphrase":
+      return "The backup is encrypted and not unlocked: it needs its passphrase before it can be planned. backup_status shows when it is unlocked.";
+    case "missing_parts":
+    case "foreign_part":
+      return "The staged parts are not one whole backup: stage every part of the same backup again with import_archive.";
+    case "":
+      return "Read the import's state with backup_status.";
+    default:
+      return `The backup itself is blocked (${code}), whatever the choices: read why with backup_status.`;
+  }
+}
+
 const RESOLUTION_PROPERTIES = {
   importId: { type: "string", description: "The import, from import_conversations or import_archive." },
   collisions: {
@@ -65,7 +116,12 @@ const RESOLUTION_PROPERTIES = {
     description: "What to do with an item already here. Defaults to skip. A chat is never overwritten.",
   },
   select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
-  except: { type: "array", items: { type: "string" }, description: "Everything but these items, as <type>:<id>." },
+  except: {
+    type: "array",
+    items: { type: "string" },
+    description:
+      "Everything but these items, each as the exact <type>:<id> the plan lists. A key that is not an item in the backup is refused.",
+  },
   projectIdMap: {
     type: "object",
     additionalProperties: { type: "string" },
@@ -217,7 +273,7 @@ export function createImportPlanTool(): AnyAgentTool {
           tool: "import_plan",
           kind: "unsupported",
           message: cause instanceof Error ? cause.message : String(cause),
-          remedy: "The import must be previewed first: check it with backup_status.",
+          remedy: remedyFor(cause),
         });
       }
     },
@@ -253,6 +309,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           tool: "import_apply",
           kind: "unsupported",
           message: cause instanceof Error ? cause.message : String(cause),
+          remedy: remedyFor(cause),
         });
       }
       const { plan, resolution } = planned;
@@ -324,6 +381,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           tool: "import_apply",
           kind: "unsupported",
           message: cause instanceof Error ? cause.message : String(cause),
+          remedy: remedyFor(cause),
         });
       }
       return jsonResult({
@@ -336,11 +394,77 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
   };
 }
 
+/** The refusal in the tool's own words: the gateway's names a page button for some. */
+function cancelMessage(outcome: { refusal: string; message: string }): string {
+  return outcome.refusal === "hold_unreleased"
+    ? "This restore is not finished: it still holds items switched off, so it cannot be discarded."
+    : outcome.message;
+}
+
+/** What the agent does about a discard that was refused, by its refusal. */
+function cancelRemedy(refusal: string): string {
+  switch (refusal) {
+    case "not_found":
+      return "No import has this id: find the importId with backup_status.";
+    case "pull_running":
+    case "import_busy":
+      return "Work on this import is under way: follow it with backup_status and discard it once it settles.";
+    case "hold_unreleased":
+      return "This restore is finishing and holds items switched off: it is not a leftover to discard.";
+    default:
+      return "This import is applied: its record stays, and there is nothing left to discard.";
+  }
+}
+
+export function createImportCancelTool(ctx: ImportToolContext): AnyAgentTool {
+  return {
+    name: "import_cancel",
+    label: "Discard an import",
+    ownerOnly: true,
+    description:
+      "Discards a staged import that will not be applied: deletes its uploaded parts and extracted copy and keeps its record as cancelled. Refused while a pull still feeds it, while it is checked or applied, and once applied. Never call it while your own import_archive for the import is still running. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["importId"],
+      properties: {
+        importId: { type: "string", description: "The import to discard, from backup_status." },
+      },
+    },
+    async execute(_toolCallId, rawParams) {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const importId = text(params, "importId");
+      const runtime = await loadRuntime();
+      const outcome = await runtime.discardImport({
+        importId,
+        actor: actorOf(ctx),
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+        onlyWhenIdle: true,
+      });
+      if (!outcome.ok) {
+        return errorResult({
+          tool: "import_cancel",
+          kind: "unsupported",
+          message: cancelMessage(outcome),
+          remedy: cancelRemedy(outcome.refusal),
+        });
+      }
+      return jsonResult({
+        status: "cancelled",
+        importId,
+        next: "Its parts are deleted; backup_status lists it as cancelled.",
+      });
+    },
+  };
+}
+
 export function createImportTools(ctx: ImportToolContext): AnyAgentTool[] {
   return [
     createImportConversationsTool(ctx),
     createImportArchiveTool(ctx),
     createImportPlanTool(),
     createImportApplyTool(ctx),
+    createImportCancelTool(ctx),
   ];
 }

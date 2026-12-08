@@ -337,6 +337,15 @@ function pageLink(link: string | null | undefined): string | null {
 // The output, field by field
 // ---------------------------------------------------------------------------
 
+/** A previewed import blocked only on its `instance` part: everything else still merges. */
+function mergeStillPossible(status: string, blockers: readonly PreviewBlocker[]): boolean {
+  return (
+    status === "previewed" &&
+    blockers.length > 0 &&
+    blockers.every((blocker) => blocker.detail !== null && blocker.detail.instanceOnly === true)
+  );
+}
+
 function blockerOut(blocker: PreviewBlocker): PreviewBlocker {
   return { code: blocker.code, detail: scrubDetails(blocker.detail) };
 }
@@ -387,6 +396,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       source: status.source,
       fullRestore: status.preview?.fullRestore === true,
       blockers: (status.preview?.blockers ?? []).map(blockerOut),
+      mergeStillPossible: mergeStillPossible(status.status, status.preview?.blockers ?? []),
       pullState: pull?.state ?? null,
       pullRefusal: pull?.refusal ?? null,
       error: scrubNullableText(status.error),

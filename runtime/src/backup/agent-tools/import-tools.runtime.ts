@@ -4,6 +4,7 @@
 export { stageArchive, stageConversations } from "./import-stage-run.js";
 export { applyPlanned, planWithLiveDependencies, secretsRefusal } from "./import-plan-run.js";
 export { isImportEncrypted } from "../import-staging.js";
+export { discardImport } from "../import-discard.js";
 export { readBackupStatusSnapshot } from "../status-tool.js";
 export { canonicalSessionKey, getUiCardsRuntime } from "../../ui-cards/index.js";
 // The card catalogue's own normalisation, so the confirm check compares the card
