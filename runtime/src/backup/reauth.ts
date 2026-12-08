@@ -158,6 +158,66 @@ function isAdministrator(user: Pick<PlayerOneAuthUser, "role" | "isSeedUser">): 
   return user.role === "admin" || user.isSeedUser;
 }
 
+/** Plain refusal when an Arc has no sign-in or the connection has no signed-in device session. */
+export const NO_SIGN_IN_REVEAL_MESSAGE =
+  "This Arc has no sign-in, so backup codes can't be shown here; paste them from where you saved them, or set up sign-in.";
+
+/** Plain refusal when a non-browser, non-admin, or marked internal connection asks to reveal a backup code. */
+export const BROWSER_OPERATOR_REQUIRED_MESSAGE =
+  "Open this backup code in a signed-in administrator browser session to view it.";
+
+export interface BrowserRevealClient extends ReauthClient {
+  connect?: { scopes?: unknown; device?: { id?: string } | null } | null;
+  internal?: {
+    localHostOperator?: boolean;
+    localRuntimeCapability?: unknown;
+    app?: unknown;
+    apiKeyCaller?: unknown;
+    platformToken?: unknown;
+  } | null;
+}
+
+/**
+ * Verifies that `client` is a signed-in administrator's browser session bound
+ * to its cryptographically verified device identity (`getUserByDeviceId`),
+ * carrying none of the non-browser / local / M2M internal marks. Never uses
+ * self-declared client mode, Origin, loopback, or scopes as identity proof.
+ */
+export function verifySignedInAdminBrowser(params: {
+  client: BrowserRevealClient | null | undefined;
+  /** Test seam for the auth service; uses the process auth service when omitted. */
+  service?: PlayerOneAuthService | null;
+}):
+  | { ok: true; userId: string }
+  | { ok: false; code: "sign_in_required" | "browser_operator_required"; message: string } {
+  const internal = params.client?.internal;
+  if (
+    internal?.localHostOperator === true ||
+    Boolean(internal?.localRuntimeCapability) ||
+    Boolean(internal?.app) ||
+    Boolean(internal?.apiKeyCaller) ||
+    Boolean(internal?.platformToken)
+  ) {
+    return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
+  }
+  const service = params.service === undefined ? peekProcessPlayerOneAuthService() : params.service;
+  if (!service) {
+    return { ok: false, code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE };
+  }
+  const deviceId = params.client?.connect?.device?.id?.trim();
+  if (!deviceId) {
+    return { ok: false, code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE };
+  }
+  const user = service.getUserByDeviceId(deviceId);
+  if (!user) {
+    return { ok: false, code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE };
+  }
+  if (!isAdministrator(user)) {
+    return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
+  }
+  return { ok: true, userId: user.id };
+}
+
 /**
  * The id of the user signed in on the requesting connection's browser device,
  * or null (a token-only or CLI client, or no auth service in this process).

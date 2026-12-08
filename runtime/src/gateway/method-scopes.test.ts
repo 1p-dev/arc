@@ -97,6 +97,7 @@ describe("method scope resolution", () => {
     // a restore replaces the stores.
     ["backup.export.start", ["operator.admin"]],
     ["backup.export.hostStart", ["operator.admin"]],
+    ["backup.export.revealCode", ["operator.admin"]],
     ["backup.export.delete", ["operator.admin"]],
     ["backup.export.rerun", ["operator.admin"]],
     ["backup.import.create", ["operator.admin"]],
@@ -210,6 +211,7 @@ describe("method scope resolution", () => {
     for (const method of [
       "backup.export.start",
       "backup.export.hostStart",
+      "backup.export.revealCode",
       "backup.export.delete",
       "backup.export.rerun",
       "backup.import.create",

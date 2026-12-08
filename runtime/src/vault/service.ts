@@ -17,7 +17,18 @@ import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
-import { isUserPromptCapturedVaultItem, operatorOnlyMetadataChange, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
+import {
+  BACKUP_EXPORT_SOURCE_TYPE,
+  BACKUP_MOVE_CODE_TAG,
+  BACKUP_MOVE_SOURCE_TYPE,
+  BACKUP_UNLOCK_CODE_TAG,
+  hasBackupCodeSourceType,
+  isBackupCodeVaultItem,
+  isUserPromptCapturedVaultItem,
+  operatorOnlyMetadataChange,
+  ROUTER_MINTED_SOURCE_TYPE,
+  stripBackupCodeProvenance,
+} from "./provenance.js";
 import { routerMintedEndpoint } from "./provider-credential-destination.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
@@ -617,6 +628,10 @@ export class VaultService {
     ) {
       this.#deny(context, "create", undefined, "provenance_source_fixed");
     }
+    // Backup unlock and move codes are written exclusively by `mintBackupPassphrase` and `storeBackupMoveCode`.
+    if (hasBackupCodeSourceType(input.metadata)) {
+      this.#deny(context, "create", undefined, "provenance_source_fixed");
+    }
     const initialAccess =
       input.initialAccess ?? (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
     const created = await this.#store.createItem({
@@ -730,6 +745,7 @@ export class VaultService {
     await this.#ensureInitialized();
     const result = await this.#store.importItem({
       ...input,
+      metadata: stripBackupCodeProvenance(input.metadata),
       importedBy: input.importedBy ?? actorFromContext(context),
     });
     if (result.status === "imported") {
@@ -2053,10 +2069,10 @@ export class VaultService {
           exposure: "secure-only",
           title: input.title,
           ...(input.description ? { description: input.description } : {}),
-          tags: ["backup-unlock-code", ...(input.tags ?? [])],
+          tags: [BACKUP_UNLOCK_CODE_TAG, ...(input.tags ?? [])],
           aliases: [],
           provenance: {
-            sourceType: "backup-export",
+            sourceType: BACKUP_EXPORT_SOURCE_TYPE,
             ...(input.exportId ? { sourceId: input.exportId } : {}),
           },
         },
@@ -2117,10 +2133,10 @@ export class VaultService {
           exposure: "secure-only",
           title: input.title,
           ...(input.description ? { description: input.description } : {}),
-          tags: ["backup-move-code", ...(input.tags ?? [])],
+          tags: [BACKUP_MOVE_CODE_TAG, ...(input.tags ?? [])],
           aliases: [],
           provenance: {
-            sourceType: "backup-move",
+            sourceType: BACKUP_MOVE_SOURCE_TYPE,
             sourceId: input.exportId,
           },
         },
@@ -2145,6 +2161,30 @@ export class VaultService {
     } finally {
       material.fill(0);
     }
+  }
+
+  /**
+   * Reveals a minted backup unlock code or live move code exclusively to a
+   * re-authenticated operator on the Vault item page (`backup.export.revealCode`).
+   * Refuses every non-operator caller, every non-backup Vault item, inactive
+   * items, and expired move codes. Never reachable from agent tools or `oc_vault_manage`.
+   */
+  async readBackupCodeForOperator(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    this.#requireOperator(context, "backup_code_reveal", itemId);
+    await this.#ensureInitialized();
+    const item = await this.#store.getItem(itemId);
+    if (!item || item.status !== "active") {
+      this.#deny(context, "backup_code_reveal", undefined, "not_found");
+    }
+    if (!isBackupCodeVaultItem(item.metadata)) {
+      this.#deny(context, "backup_code_reveal", item.id, "not_backup_code");
+    }
+    if (item.expiresAt !== undefined && item.expiresAt <= Date.now()) {
+      this.#deny(context, "backup_code_reveal", item.id, "expired");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "backup_code_reveal", "allowed", item.id);
+    return value;
   }
 
   /**
@@ -2531,6 +2571,16 @@ export class VaultService {
     }
     if (isUserPromptCapturedVaultItem(current.metadata) && !isUserPromptCapturedVaultItem(next)) {
       this.#deny(context, action, current.id, "capture_marker_required");
+    }
+    // No caller (operator included) may turn an ordinary item into a minted backup code,
+    // or alter the provenance sourceType of a minted backup code after creation.
+    const wasBackupCode = hasBackupCodeSourceType(current.metadata);
+    const nextBackupCode = hasBackupCodeSourceType(next);
+    if (
+      nextBackupCode !== wasBackupCode ||
+      (wasBackupCode && next.provenance?.sourceType.trim() !== current.metadata.provenance?.sourceType.trim())
+    ) {
+      this.#deny(context, action, current.id, "provenance_source_fixed");
     }
     // Only the operator names an item's provider, says it was typed or linked on Accounts, or changes its exposure
     // (`operatorOnlyMetadataChange`). `oc_vault_manage` runs as the operator in the operator's own turn, so it holds

@@ -485,6 +485,10 @@ export interface ExportStatusResponse {
   warnings: ExportWarning[];
   warningCount: number;
   error: string | null;
+  backupCodes?: {
+    unlock?: { itemId: string; title: string };
+    move?: { itemId: string; title: string; expiresAt?: string };
+  } | null;
 }
 
 export interface ExportWarning {
