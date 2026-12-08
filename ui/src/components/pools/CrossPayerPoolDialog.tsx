@@ -17,11 +17,25 @@ import { PoolPayerFacts } from "./PoolPayerFacts";
 export type CrossPayerRequest = {
   poolName: string;
   payerSummary: string | null;
-  projectName: string | null;
-  /** The pools the project allows without asking, by name. */
+  /** The projects the pick is outside of: one for a chat, any number for an agent's pool. */
+  projectNames: string[];
+  /** The pools the project allows without asking, by name (for one project). */
   projectAllows: string[];
+  /** For a pick outside several projects: what each allows. */
+  projectAllowsBy?: ReadonlyArray<{ project: string; allows: readonly string[] }>;
   appliesTo: string;
 };
+
+function joinNames(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** "Example Org's allowed pools", "the allowed pools of Example Org and Studio", or the bare "this project's allowed pools". */
+export function allowedPoolsOf(projectNames: readonly string[]): string {
+  if (projectNames.length === 0) return "this project's allowed pools";
+  if (projectNames.length === 1) return `${projectNames[0]}'s allowed pools`;
+  return `the allowed pools of ${joinNames(projectNames)}`;
+}
 
 /**
  * The confirmation an operator's own pick of a pool outside the project's allowed pools raises (the plan's cross-payer
@@ -58,8 +72,7 @@ export function CrossPayerPoolDialog({
                 </span>
                 <div className="min-w-0 space-y-1">
                   <AlertDialogTitle className="text-base leading-6">
-                    Use {request.poolName} outside {request.projectName ? `${request.projectName}'s` : "this project's"}{" "}
-                    allowed pools?
+                    Use {request.poolName} outside {allowedPoolsOf(request.projectNames)}?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     Switching pools changes whose accounts run and pay for turns in this scope.
@@ -71,6 +84,7 @@ export function CrossPayerPoolDialog({
               poolName={request.poolName}
               payerSummary={request.payerSummary}
               projectAllows={request.projectAllows}
+              projectAllowsBy={request.projectAllowsBy}
               appliesTo={request.appliesTo}
             />
             <AlertDialogFooter>

@@ -17,7 +17,8 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * 3. Checks the chat now resolves on G1 as the chat's own pool (`routing.test` with the chat's key: `activePool`,
  *    `sessionPool`, and the session row's `poolId` and `poolAssignedBy`), that the chip reads "G1 · Chat", and that
  *    Inherit puts it back on the Default Pool.
- * 4. Sets an agent's default pool in Agent > Settings > Models and checks it survives a reload.
+ * 4. Sets an agent's default pool in Agent > Settings > Models, which asks first as the agent works in the Default
+ *    Project (Cancel changes nothing, Use G1 writes), and checks it survives a reload.
  *
  * No model turn runs: the harness has no model to answer one, so "the chat runs on it" is what the chat's own route
  * resolves from its stored row, which is what a turn reads.
@@ -340,6 +341,20 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await expect(select).toContainText("Inherit");
       await select.click();
       await page.getByRole("option", { name: /^G1/ }).click();
+      // The agent works in no project of its own, so in the Default Project, which allows only the Default Pool: an
+      // agent's pool outranks the project's, so the pick asks first, as a chat's pick does. Cancel changes nothing.
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("Use G1 outside");
+      await expect(dialog.locator('[data-pool-fact="applies-to"]')).toContainText("Every chat of this agent");
+      await capture(page, "agent-models-cross-payer");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+      expect((await controlGet<{ agentPools?: Record<string, string> }>("/pools")).agentPools?.[AGENT_ID]).toBeUndefined();
+      await expect(select).toContainText("Inherit");
+
+      await select.click();
+      await page.getByRole("option", { name: /^G1/ }).click();
+      await dialog.getByRole("button", { name: /^Use G1$/ }).click();
       await expect(select).toContainText("G1", { timeout: 15_000 });
       await capture(page, "agent-models-g1");
 

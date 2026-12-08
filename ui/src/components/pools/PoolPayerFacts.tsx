@@ -12,17 +12,30 @@ export type PoolPayerFactsProps = {
   payerSummary: string | null;
   /** The pools the project allows without asking, by name; left out when not known. */
   projectAllows?: readonly string[];
+  /** When the pick is outside more than one project: what each allows, one line each (it replaces `projectAllows`). */
+  projectAllowsBy?: ReadonlyArray<{ project: string; allows: readonly string[] }>;
   /** What the change covers ("This chat and helpers it starts"). */
   appliesTo: string;
   className?: string;
 };
 
-function Fact({ term, children, testId }: { term: string; children: string; testId: string }) {
+function Fact({
+  term,
+  children,
+  lines,
+  testId,
+}: {
+  term: string;
+  children?: string;
+  /** Several lines, one under another, where a single value would run on. */
+  lines?: readonly string[];
+  testId: string;
+}) {
   return (
     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
       <dt className="text-muted-foreground">{term}</dt>
       <dd data-pool-fact={testId} className="min-w-0 break-words text-foreground">
-        {children}
+        {lines ? lines.map((line) => <span key={line} className="block">{line}</span>) : children}
       </dd>
     </div>
   );
@@ -32,6 +45,7 @@ export function PoolPayerFacts({
   poolName,
   payerSummary,
   projectAllows,
+  projectAllowsBy,
   appliesTo,
   className,
 }: PoolPayerFactsProps) {
@@ -45,7 +59,9 @@ export function PoolPayerFacts({
           {payerSummary}
         </Fact>
       ) : null}
-      {projectAllows && projectAllows.length > 0 ? (
+      {projectAllowsBy && projectAllowsBy.length > 1 ? (
+        <Fact term="Projects allow" testId="allows" lines={projectAllowsBy.map((entry) => `${entry.project}: ${entry.allows.join(", ")}`)} />
+      ) : projectAllows && projectAllows.length > 0 ? (
         // "Project allows", not the project's name: the question's title already names it, and a long name wraps the column.
         <Fact term="Project allows" testId="allows">
           {projectAllows.join(", ")}

@@ -42,7 +42,7 @@ export function usePoolPick(params: {
           request: {
             poolName: pool?.name ?? context.activePool?.inheritedFallback?.name ?? target.id,
             payerSummary: pool?.payerSummary ?? null,
-            projectName: policy?.projectName ?? null,
+            projectNames: policy?.projectName ? [policy.projectName] : [],
             projectAllows: names,
             appliesTo: appliesToWords(coversChildren),
           },

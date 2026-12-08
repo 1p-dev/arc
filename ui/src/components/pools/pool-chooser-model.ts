@@ -198,6 +198,9 @@ export function inheritTargetName(fallback: PoolFallback | null | undefined): st
   return fallback?.name ?? DEFAULT_POOL_NAME;
 }
 
+/** What an agent's pool covers, for the confirmation dialog's "Applies to" row. */
+export const AGENT_APPLIES_TO = "Every chat of this agent that has no pool of its own";
+
 /** One line of what the pick changes, for the confirmation dialog's "Applies to" row. */
 export function appliesToWords(coversChildren: boolean): string {
   return coversChildren ? "This chat and helpers it starts" : "This chat only";
