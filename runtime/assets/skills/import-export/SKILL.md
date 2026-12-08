@@ -63,7 +63,7 @@ Check the export itself before converting: these formats change without notice.
 
 ## An archive the Backups page exported
 
-`import_archive` with every part of the backup (`export-...-part-NNN.zip`, and its manifest file if there is one). Then `import_plan` and `import_apply` as above.
+`import_archive` with every part of the backup (`export-...-part-NNN.zip`, and its manifest file if there is one). Unlock it if it is encrypted, tell the operator what it holds and agree where it goes (both below), and only then `import_plan` and `import_apply` as above.
 
 **Leaving out chats by kind:** `import_plan` and `import_apply` take `exceptKinds` (`"cron"`, `"helper"`, `"user"`) to leave out cron runs, helper chats (subagents and other spawned runs), or user chats. A left-out chat's child chats go with it, and the confirm card counts what is left out by kind. Pass the same `exceptKinds` to `import_apply` as to `import_plan`.
 
@@ -113,6 +113,8 @@ In the tools:
 
 **Plan with what was agreed, then say it back in your message beside the card:** where each project goes, which spaces and workspaces are kept or replaced, what is left out, and how clashes are handled. The card is the one yes.
 
+**Never send the operator to a page,** the Restore tab included: you do every step here. On a merge, imported scheduled tasks, flow schedules and jobs come in switched off, and the card counts them.
+
 **What the card shows**, in the tool's words:
 
 - what is added and replaced;
@@ -124,7 +126,7 @@ In the tools:
 
 Names from the backup are shown plain and quoted, so a name can't pass for a line of the card.
 
-**If the operator changes their mind on the card, plan again with the change and show the new card. Don't apply the old one.** Call `import_plan` again, then `import_apply` for a new card. The tool refuses a card answered on the old one.
+**If the operator changes their mind on the card, plan again with the change and show the new card, and say the earlier card no longer counts. Don't apply the old one.** Call `import_plan` again, then `import_apply` for a new card. The tool refuses a card answered on the old one.
 
 ## Following a backup or import
 
