@@ -1483,7 +1483,7 @@ describe("an agent organises an import on arrival", () => {
     });
 
     // Without projectIdMap or projectNames, the single same-name project here is matched automatically.
-    const matched = planWithLiveDependencies(id, {});
+    const matched = await planWithLiveDependencies(id, {}, { freshSources: world({ inUse: true }) });
     expect(matched.plan.warnings).toEqual([]);
     expect(matched.plan.createdProjects).toEqual([]);
     expect(matched.organisation.projects).toEqual([
@@ -1491,28 +1491,43 @@ describe("an agent organises an import on arrival", () => {
     ]);
 
     // Explicit projectIdMap always wins (even over a same-name match), and produces its own digest.
-    const explicitSame = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveWork.id } });
+    const explicitSame = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: liveWork.id } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(explicitSame.plan.warnings).toEqual([]);
     expect(explicitSame.organisation.projects).toEqual([{ from: " work ", to: liveWork.name, isNew: false }]);
     expect(explicitSame.plan.planDigest).not.toBe(matched.plan.planDigest);
 
-    const explicitTarget = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveOther.id } });
+    const explicitTarget = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: liveOther.id } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(explicitTarget.plan.warnings).toEqual([]);
     expect(explicitTarget.plan.createdProjects).toEqual([]);
     expect(explicitTarget.organisation.projects).toEqual([{ from: " work ", to: liveOther.name, isNew: false }]);
 
     // Explicit projectNames creates a new project under the chosen name instead of matching by name.
-    const created = planWithLiveDependencies(id, { projectNames: { [P1]: "Work from host.example.com" } });
+    const created = await planWithLiveDependencies(
+      id,
+      { projectNames: { [P1]: "Work from host.example.com" } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(created.plan.warnings).toEqual([]);
     expect(created.plan.createdProjects).toEqual([P1]);
     expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from host.example.com", isNew: true }]);
 
     // The confirm card lists the same-name mapping in the tool's words, covered by the plan digest.
-    const applyTool = createImportApplyTool({
-      agentId: "main",
-      sessionKey: "agent:main:main",
-      platformVersion: VERSION,
-    });
+    const applyTool = createImportApplyTool(
+      {
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        platformVersion: VERSION,
+      },
+      { freshSources: world({ inUse: true }) },
+    );
     const cardResult = (await applyTool.execute("call-same-name", { importId: id })).details as {
       status?: string;
       card?: { summary?: string; data?: { planDigest?: string } };
@@ -1539,7 +1554,7 @@ describe("an agent organises an import on arrival", () => {
       memberships: [{ sourceProjectId: P1, entityType: "scheduled_task", sourceEntityId: "task-1" }],
     });
 
-    const ambiguous = planWithLiveDependencies(id, {});
+    const ambiguous = await planWithLiveDependencies(id, {}, { freshSources: world({ inUse: true }) });
     expect(ambiguous.plan.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1556,11 +1571,19 @@ describe("an agent organises an import on arrival", () => {
     );
 
     // An explicit choice resolves the ambiguous match either way.
-    const resolvedMap = planWithLiveDependencies(id, { projectIdMap: { [P1]: first.id } });
+    const resolvedMap = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: first.id } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(resolvedMap.plan.warnings).toEqual([]);
     expect(resolvedMap.organisation.projects).toEqual([{ from: "Work", to: "Work", isNew: false }]);
 
-    const resolvedCreate = planWithLiveDependencies(id, { projectNames: { [P1]: "Work (host.example.com)" } });
+    const resolvedCreate = await planWithLiveDependencies(
+      id,
+      { projectNames: { [P1]: "Work (host.example.com)" } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(resolvedCreate.plan.warnings).toEqual([]);
     expect(resolvedCreate.plan.createdProjects).toEqual([P1]);
     expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (host.example.com)", isNew: true }]);
