@@ -301,7 +301,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
           key: "k",
           accountKind: "subscription",
           servedModels: ["claude-sonnet-4-6"],
-          servedKinds: ["text"],
+          servedKinds: ["chat"],
           via: {
             adapter: "cliproxy",
             connectionProfileId: "cliproxy:default",
