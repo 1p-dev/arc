@@ -1458,7 +1458,12 @@ describe("an agent organises an import on arrival", () => {
       { from: " work ", to: liveWork.name, isNew: false, matchedByName: true },
     ]);
 
-    // Explicit projectIdMap always wins (even over a same-name match).
+    // Explicit projectIdMap always wins (even over a same-name match), and produces its own digest.
+    const explicitSame = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveWork.id } });
+    expect(explicitSame.plan.warnings).toEqual([]);
+    expect(explicitSame.organisation.projects).toEqual([{ from: " work ", to: liveWork.name, isNew: false }]);
+    expect(explicitSame.plan.planDigest).not.toBe(matched.plan.planDigest);
+
     const explicitTarget = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveOther.id } });
     expect(explicitTarget.plan.warnings).toEqual([]);
     expect(explicitTarget.plan.createdProjects).toEqual([]);
@@ -1469,6 +1474,20 @@ describe("an agent organises an import on arrival", () => {
     expect(created.plan.warnings).toEqual([]);
     expect(created.plan.createdProjects).toEqual([P1]);
     expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from host.example.com", isNew: true }]);
+
+    // The confirm card lists the same-name mapping in the tool's words, covered by the plan digest.
+    const applyTool = createImportApplyTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      platformVersion: VERSION,
+    });
+    const cardResult = (await applyTool.execute("call-same-name", { importId: id })).details as {
+      status?: string;
+      card?: { summary?: string; data?: { planDigest?: string } };
+    };
+    expect(cardResult.status).toBe("needs_confirmation");
+    expect(cardResult.card?.summary).toContain("Projects: \u201Cwork\u201D \u2192 \u201CWork\u201D (same name).");
+    expect(cardResult.card?.data?.planDigest).toBe(matched.plan.planDigest);
   });
 
   it("leaves a backup project unmapped with a warning naming the candidates when two or more projects here share its name", async () => {
@@ -1503,6 +1522,16 @@ describe("an agent organises an import on arrival", () => {
         }),
       ]),
     );
+
+    // An explicit choice resolves the ambiguous match either way.
+    const resolvedMap = planWithLiveDependencies(id, { projectIdMap: { [P1]: first.id } });
+    expect(resolvedMap.plan.warnings).toEqual([]);
+    expect(resolvedMap.organisation.projects).toEqual([{ from: "Work", to: "Work", isNew: false }]);
+
+    const resolvedCreate = planWithLiveDependencies(id, { projectNames: { [P1]: "Work (host.example.com)" } });
+    expect(resolvedCreate.plan.warnings).toEqual([]);
+    expect(resolvedCreate.plan.createdProjects).toEqual([P1]);
+    expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (host.example.com)", isNew: true }]);
   });
 });
 

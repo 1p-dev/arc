@@ -71,6 +71,8 @@ export type PlannedProject = {
   targetProjectId: string;
   /** True when no project with the target id exists here yet: the apply creates it. */
   create: boolean;
+  /** True when matched automatically to a single project here with the same name. */
+  matchedByName?: true;
 };
 
 export type PlannedProjectDefaultWorkspace = {
@@ -97,6 +99,7 @@ export type ImportWarning = {
   foldProjectSlug?: string;
   sourceName?: string;
   candidateSourceIds?: string[];
+  candidateProjects?: Array<{ id: string; name: string }>;
   blocking: boolean;
 };
 
@@ -223,6 +226,10 @@ export function buildImportPlan(input: {
   liveProjectIds?: ReadonlySet<string>;
   /** The names this instance's own memory spaces answer to, lower-cased, which no connected memory's places take. */
   instanceSpaceNames?: ReadonlySet<string>;
+  /** Source project ids matched automatically to a single project here with the same name. */
+  matchedByNameProjectIds?: ReadonlySet<string>;
+  /** Source projects left unmapped because two or more projects here share their name. */
+  ambiguousProjects?: ReadonlyMap<string, { sourceName: string; candidates: Array<{ id: string; name: string }> }>;
 }): ImportPlan {
   validateManifestProjectIds(input.manifest);
   for (const [sourceProjectId, targetProjectId] of Object.entries(input.projectIdMap)) {
@@ -404,10 +411,12 @@ export function buildImportPlan(input: {
       const source = parseProjectSkillEntityId(entity.id);
       const targetProjectId = input.projectIdMap[source.projectId];
       if (!targetProjectId) {
+        const ambiguous = input.ambiguousProjects?.get(source.projectId);
         warnings.push({
           code: "unmapped_project",
           sourceProjectId: source.projectId,
           entityKey: key,
+          ...(ambiguous ? { sourceName: ambiguous.sourceName, candidateProjects: ambiguous.candidates } : {}),
           blocking: true,
         });
       } else {
@@ -521,10 +530,12 @@ export function buildImportPlan(input: {
     }
     const targetProjectId = input.projectIdMap[membership.sourceProjectId];
     if (!targetProjectId) {
+      const ambiguous = input.ambiguousProjects?.get(membership.sourceProjectId);
       warnings.push({
         code: "unmapped_project",
         sourceProjectId: membership.sourceProjectId,
         entityKey: key,
+        ...(ambiguous ? { sourceName: ambiguous.sourceName, candidateProjects: ambiguous.candidates } : {}),
         blocking: true,
       });
       continue;
@@ -654,12 +665,14 @@ export function buildImportPlan(input: {
     }
     const targetProjectId = input.projectIdMap[connection.sourceProjectId];
     if (!targetProjectId) {
+      const ambiguous = input.ambiguousProjects?.get(connection.sourceProjectId);
       warnings.push({
         code: "unmapped_project",
         sourceProjectId: connection.sourceProjectId,
         foldProjectId: connection.foldProjectId,
         foldProjectSlug: connection.foldProjectSlug,
         sourceName: connection.sourceName,
+        ...(ambiguous ? { candidateProjects: ambiguous.candidates } : {}),
         blocking: true,
       });
       continue;
@@ -708,11 +721,14 @@ export function buildImportPlan(input: {
     if (!restoredProjectIds.has(project.sourceId) || !targetProjectId) {
       return [];
     }
+    const create = input.liveProjectIds !== undefined && !input.liveProjectIds.has(targetProjectId);
+    const matchedByName = !create && input.matchedByNameProjectIds?.has(project.sourceId) === true;
     return [
       {
         sourceProjectId: project.sourceId,
         targetProjectId,
-        create: input.liveProjectIds !== undefined && !input.liveProjectIds.has(targetProjectId),
+        create,
+        ...(matchedByName ? { matchedByName: true as const } : {}),
       },
     ];
   });
