@@ -75,6 +75,7 @@ import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "./local-runtime-capability.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 
@@ -953,6 +954,8 @@ export async function handleOpenAiHttpRequest(
     // This is the one route that admits it: the line, not the key, says which
     // agent answers, and every phone turn runs non-owner.
     acceptPhoneLineKey: true,
+    platformCallerScope: WRITE_SCOPE,
+    platformCallerRoute: "POST /v1/chat/completions",
   });
   if (handled === false) {
     return false;

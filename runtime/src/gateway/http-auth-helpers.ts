@@ -9,6 +9,7 @@ import {
   type LocalRuntimeGatewayCapabilityMetadata,
   type LocalRuntimeGatewayHttpOperation,
 } from "./local-runtime-capability.js";
+import type { OperatorScope } from "./method-scopes.js";
 
 export type GatewayRouteBearerAuthorization =
   | Readonly<{ kind: "gateway" }>
@@ -35,6 +36,8 @@ export async function authorizeGatewayBearerRequestOrReply(params: {
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
   allowAuthModeNone?: boolean;
+  platformCallerScope?: OperatorScope;
+  platformCallerRoute?: string;
 }): Promise<boolean> {
   if (params.auth.mode === "none" && params.allowAuthModeNone === false) {
     sendGatewayAuthFailure(params.res, { ok: false, reason: "unauthorized" });
@@ -48,6 +51,8 @@ export async function authorizeGatewayBearerRequestOrReply(params: {
     trustedProxies: params.trustedProxies,
     allowRealIpFallback: params.allowRealIpFallback,
     rateLimiter: params.rateLimiter,
+    ...(params.platformCallerScope !== undefined ? { platformCallerScope: params.platformCallerScope } : {}),
+    ...(params.platformCallerRoute !== undefined ? { platformCallerRoute: params.platformCallerRoute } : {}),
   });
   if (!authResult.ok) {
     sendGatewayAuthFailure(params.res, authResult);
@@ -65,6 +70,8 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
   allowAuthModeNone?: boolean;
+  platformCallerScope?: OperatorScope;
+  platformCallerRoute?: string;
   /**
    * Admit an `ek_` key carrying the `phone-line` scope as a line
    * (voice/telephony). Off by default: every other route keeps refusing

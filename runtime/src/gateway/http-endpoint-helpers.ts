@@ -11,6 +11,7 @@ import type {
   LocalRuntimeGatewayCapabilityMetadata,
   LocalRuntimeGatewayHttpOperation,
 } from "./local-runtime-capability.js";
+import type { OperatorScope } from "./method-scopes.js";
 
 export async function handleGatewayPostJsonEndpoint(
   req: IncomingMessage,
@@ -24,6 +25,8 @@ export async function handleGatewayPostJsonEndpoint(
     rateLimiter?: AuthRateLimiter;
     localRuntimeOperation?: LocalRuntimeGatewayHttpOperation;
     allowAuthModeNone?: boolean;
+    platformCallerScope?: OperatorScope;
+    platformCallerRoute?: string;
     /** See authorizeGatewayRouteBearerRequestOrReply: admit a phone-line key on this route. */
     acceptPhoneLineKey?: boolean;
   },
@@ -55,6 +58,8 @@ export async function handleGatewayPostJsonEndpoint(
       rateLimiter: opts.rateLimiter,
       allowAuthModeNone: opts.allowAuthModeNone,
       acceptPhoneLineKey: opts.acceptPhoneLineKey,
+      ...(opts.platformCallerScope !== undefined ? { platformCallerScope: opts.platformCallerScope } : {}),
+      ...(opts.platformCallerRoute !== undefined ? { platformCallerRoute: opts.platformCallerRoute } : {}),
     });
     if (!authorization) {
       return undefined;
@@ -73,6 +78,8 @@ export async function handleGatewayPostJsonEndpoint(
       allowRealIpFallback: opts.allowRealIpFallback,
       rateLimiter: opts.rateLimiter,
       allowAuthModeNone: opts.allowAuthModeNone,
+      ...(opts.platformCallerScope !== undefined ? { platformCallerScope: opts.platformCallerScope } : {}),
+      ...(opts.platformCallerRoute !== undefined ? { platformCallerRoute: opts.platformCallerRoute } : {}),
     });
     if (!authorized) {
       return undefined;

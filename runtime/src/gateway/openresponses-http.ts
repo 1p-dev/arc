@@ -44,6 +44,7 @@ import { resolveHttpApiAppName, resolveSharedTokenHttpInputProvenance } from "./
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   CreateResponseBodySchema,
@@ -452,6 +453,8 @@ export async function handleOpenResponsesHttpRequest(
     rateLimiter: opts.rateLimiter,
     maxBodyBytes,
     allowAuthModeNone: false,
+    platformCallerScope: WRITE_SCOPE,
+    platformCallerRoute: "POST /v1/responses",
   });
   if (handled === false) {
     return false;

@@ -21,10 +21,18 @@
  * Effects come in as parameters; the caller applies the answer.
  */
 
+import type { PlatformCallerChecker } from "../../../plugins/host-apps-bridge.js";
+import {
+  ACCESS_UNAVAILABLE_CODE,
+  MANAGE_IS_A_PERSONS_CODE,
+  platformCallerManageWsError,
+  platformCallerOutcomeToWsError,
+  runPlatformCallerCheck,
+} from "../../platform-caller.js";
 import type { PlatformTokenClaims, PlatformTokenRefusal, PlatformTokenVerifier } from "../../platform-token.js";
 import { PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES } from "../../player-one-auth-service.js";
 import { ConnectErrorDetailCodes, type ConnectErrorDetailCode } from "../../protocol/connect-error-details.js";
-import { ErrorCodes, type ConnectParams } from "../../protocol/index.js";
+import { ErrorCodes, type ConnectParams, type ErrorShape } from "../../protocol/index.js";
 import type { GatewayRole } from "../../role-policy.js";
 import type { ConnectAuthState } from "./auth-context.js";
 
@@ -42,7 +50,9 @@ export type PlatformTokenConnectRefusal =
 export type PlatformTokenConnect =
   | { kind: "none" }
   | { kind: "refused"; reason: PlatformTokenConnectRefusal; detail?: string; retryAfterMs?: number }
-  | { kind: "authenticated"; claims: PlatformTokenClaims };
+  | { kind: "authenticated"; claims: PlatformTokenClaims }
+  | { kind: "software-authenticated"; actor: string; expiresAtMs: number; token: string }
+  | { kind: "software-refused"; error: ErrorShape; reason: string; counted: boolean };
 
 /** The gateway's auth rate limiter, for this connection's address and the platform-token scope. */
 export type PlatformTokenRateLimit = {
@@ -67,18 +77,61 @@ export async function resolvePlatformTokenConnect(params: {
   scopes: readonly string[];
   /** The process's check; undefined on a self-hosted gateway or with device sign-in through the platform off. */
   verifier: PlatformTokenVerifier | undefined;
+  /** The operator-registered software caller checker, or undefined when none is registered (self-hosted). */
+  platformCallerChecker?: PlatformCallerChecker;
   isPlatformDeviceRevoked: (platformDeviceId: string) => Promise<boolean>;
   /** The Arc device id of the record bound to this platform device, or null. */
   platformDeviceRecord: (platformDeviceId: string) => Promise<string | null>;
   rateLimit?: PlatformTokenRateLimit;
 }): Promise<PlatformTokenConnect> {
   const answer = await decide(params);
-  // A taken token does not clear the count here: the handshake clears it once the device's signature and nonce are
-  // checked too, so a good token replayed under a bad signature does not wipe an address's failures.
-  if (answer.kind === "refused" && COUNTED_REFUSALS.has(answer.reason)) {
+  // A taken device token does not clear the count here: the handshake clears it once the device's signature and nonce
+  // are checked too, so a good token replayed under a bad signature does not wipe an address's failures.
+  if (
+    (answer.kind === "refused" && COUNTED_REFUSALS.has(answer.reason)) ||
+    (answer.kind === "software-refused" && answer.counted)
+  ) {
     params.rateLimit?.recordFailure();
   }
   return answer;
+}
+
+async function checkSoftwareConnect(
+  checker: PlatformCallerChecker,
+  token: string,
+  role: GatewayRole,
+  rateLimit?: PlatformTokenRateLimit,
+): Promise<PlatformTokenConnect> {
+  // Software connects as operator (read/write tiers at most), never as a paired node.
+  if (role !== "operator") {
+    return {
+      kind: "software-refused",
+      error: platformCallerManageWsError(),
+      reason: MANAGE_IS_A_PERSONS_CODE,
+      counted: false,
+    };
+  }
+  const outcome = await runPlatformCallerCheck(checker, {
+    token,
+    transport: "ws",
+    method: "connect",
+    tier: "read",
+  });
+  if (outcome.outcome === "allow") {
+    rateLimit?.reset();
+    return {
+      kind: "software-authenticated",
+      actor: outcome.actor,
+      expiresAtMs: outcome.expiresAtMs,
+      token,
+    };
+  }
+  return {
+    kind: "software-refused",
+    error: platformCallerOutcomeToWsError(outcome, "connect"),
+    reason: outcome.outcome === "unavailable" ? ACCESS_UNAVAILABLE_CODE : outcome.code,
+    counted: outcome.outcome === "refuse" && outcome.code === "invalid_token",
+  };
 }
 
 async function decide(params: Parameters<typeof resolvePlatformTokenConnect>[0]): Promise<PlatformTokenConnect> {
@@ -86,7 +139,8 @@ async function decide(params: Parameters<typeof resolvePlatformTokenConnect>[0])
   if (auth?.platformToken === undefined) {
     return { kind: "none" };
   }
-  if (!params.verifier) {
+  const softwareChecker = params.platformCallerChecker;
+  if (!params.verifier && !softwareChecker) {
     return { kind: "refused", reason: "not-hosted" };
   }
   if (
@@ -99,28 +153,58 @@ async function decide(params: Parameters<typeof resolvePlatformTokenConnect>[0])
     return { kind: "refused", reason: "not-alone" };
   }
   const deviceId = params.deviceId;
-  if (!deviceId) {
-    return { kind: "refused", reason: "no-device" };
+  if (!softwareChecker) {
+    if (!deviceId) {
+      return { kind: "refused", reason: "no-device" };
+    }
+    if (!platformTokenProfileAllows(params.role, params.scopes)) {
+      return { kind: "refused", reason: "scope-not-allowed" };
+    }
+    const limit = params.rateLimit?.check();
+    if (limit && !limit.allowed) {
+      return { kind: "refused", reason: "rate-limited", retryAfterMs: limit.retryAfterMs };
+    }
+    const verdict = await params.verifier!.verifyPlatformToken(auth.platformToken);
+    if (!verdict.ok) {
+      return { kind: "refused", reason: verdict.reason, detail: verdict.detail };
+    }
+    if (await params.isPlatformDeviceRevoked(verdict.claims.deviceId)) {
+      return { kind: "refused", reason: "device-revoked" };
+    }
+    const holder = await params.platformDeviceRecord(verdict.claims.deviceId);
+    if (holder !== null && holder !== deviceId) {
+      return { kind: "refused", reason: "device-bound-elsewhere" };
+    }
+    return { kind: "authenticated", claims: verdict.claims };
   }
-  if (!platformTokenProfileAllows(params.role, params.scopes)) {
-    return { kind: "refused", reason: "scope-not-allowed" };
-  }
+
+  // With a software checker registered: rate-limit first, try the device verifier when a signed device block and
+  // verifier are both present, and hand tokens the device verifier does not take (or device-less software connects)
+  // to the registered software checker.
   const limit = params.rateLimit?.check();
   if (limit && !limit.allowed) {
     return { kind: "refused", reason: "rate-limited", retryAfterMs: limit.retryAfterMs };
   }
-  const verdict = await params.verifier.verifyPlatformToken(auth.platformToken);
-  if (!verdict.ok) {
-    return { kind: "refused", reason: verdict.reason, detail: verdict.detail };
+  if (deviceId && params.verifier) {
+    const verdict = await params.verifier.verifyPlatformToken(auth.platformToken);
+    if (verdict.ok) {
+      if (!platformTokenProfileAllows(params.role, params.scopes)) {
+        return { kind: "refused", reason: "scope-not-allowed" };
+      }
+      if (await params.isPlatformDeviceRevoked(verdict.claims.deviceId)) {
+        return { kind: "refused", reason: "device-revoked" };
+      }
+      const holder = await params.platformDeviceRecord(verdict.claims.deviceId);
+      if (holder !== null && holder !== deviceId) {
+        return { kind: "refused", reason: "device-bound-elsewhere" };
+      }
+      return { kind: "authenticated", claims: verdict.claims };
+    }
+    if (verdict.reason !== "invalid") {
+      return { kind: "refused", reason: verdict.reason, detail: verdict.detail };
+    }
   }
-  if (await params.isPlatformDeviceRevoked(verdict.claims.deviceId)) {
-    return { kind: "refused", reason: "device-revoked" };
-  }
-  const holder = await params.platformDeviceRecord(verdict.claims.deviceId);
-  if (holder !== null && holder !== deviceId) {
-    return { kind: "refused", reason: "device-bound-elsewhere" };
-  }
-  return { kind: "authenticated", claims: verdict.claims };
+  return await checkSoftwareConnect(softwareChecker, auth.platformToken, params.role, params.rateLimit);
 }
 
 /** Whether the scopes a frame asks for sit inside its role's bootstrap profile: five operator scopes, or none for a node. */
@@ -135,6 +219,17 @@ export function platformTokenAuthState(): ConnectAuthState {
     authResult: { ok: true, method: "platform-token" },
     authOk: true,
     authMethod: "platform-token",
+    sharedAuthOk: false,
+    sharedAuthProvided: false,
+  };
+}
+
+/** The auth state of a software connection approved by the registered platform caller checker. */
+export function platformCallerAuthState(actor: string): ConnectAuthState {
+  return {
+    authResult: { ok: true, method: "platform-caller", user: actor },
+    authOk: true,
+    authMethod: "platform-caller",
     sharedAuthOk: false,
     sharedAuthProvided: false,
   };
