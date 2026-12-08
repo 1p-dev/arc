@@ -69,7 +69,7 @@ export async function drainSystemEventsEntry(params: {
     return formatEnvelopeZonedTime(date, envelope, { displaySeconds: true }) ?? "unknown-time";
   };
 
-  const systemLines: string[] = [];
+  const systemLines: Array<{ text: string; untrusted: boolean }> = [];
   const shown: SystemEventsEntryEvent[] = [];
   const queued = drainSystemEventEntries(params.sessionKey, {
     runAuthority: params.runAuthority,
@@ -94,25 +94,35 @@ export async function drainSystemEventsEntry(params: {
     }
     const slot = sessionSettingsSlot(event.contextKey);
     if (slot === undefined || newestOfSetting.get(slot) === index) {
-      systemLines.push(`[${formatSystemEventTimestamp(event.ts)}] ${compacted}`);
+      const untrusted = event.origin !== undefined && event.origin !== "operator";
+      systemLines.push({
+        text: `[${formatSystemEventTimestamp(event.ts)}] ${compacted}`,
+        untrusted,
+      });
     }
   });
   if (params.isMainSession && params.isNewSession) {
     const summary = await buildChannelSummary(params.cfg);
     if (summary.length > 0) {
-      systemLines.unshift(...summary);
+      systemLines.unshift(...summary.map((line) => ({ text: line, untrusted: false })));
     }
   }
   if (systemLines.length === 0) {
     return undefined;
   }
 
-  // Format events as trusted System: lines for the model. Inbound sanitization
-  // rewrites any user-supplied "System:" to "System (untrusted):", so these
-  // gateway-originated lines are distinguishable by the model. Each sub-line of
-  // a multi-line event gets its own System: prefix so continuation lines can't
-  // be mistaken for anyone's words.
-  const text = systemLines.flatMap((line) => line.split("\n").map((subline) => `System: ${subline}`)).join("\n");
+  // Format gateway-originated events as trusted System: lines for the model.
+  // Any event carrying a non-operator origin (e.g. a software caller's `wake`,
+  // origin "api") is rendered as "System (untrusted):" — the same prefix
+  // inbound sanitization uses — so outside words never enter an owner turn
+  // with the gateway's trust. Each sub-line of a multi-line event gets its own
+  // prefix so continuation lines can't be mistaken for anyone's words.
+  const text = systemLines
+    .flatMap((entry) => {
+      const prefix = entry.untrusted ? "System (untrusted):" : "System:";
+      return entry.text.split("\n").map((subline) => `${prefix} ${subline}`);
+    })
+    .join("\n");
   return { type: "system-events", text, data: { events: shown }, idempotencyKey: "system-events" };
 }
 

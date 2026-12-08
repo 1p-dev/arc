@@ -7,6 +7,7 @@ import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-me
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
@@ -1788,12 +1789,15 @@ function emitJobFinished(
   });
 }
 
-export function wake(state: CronServiceState, opts: { mode: "now" | "next-sentry"; text: string }) {
+export function wake(
+  state: CronServiceState,
+  opts: { mode: "now" | "next-sentry"; text: string; origin?: MessageOrigin },
+) {
   const text = opts.text.trim();
   if (!text) {
     return { ok: false } as const;
   }
-  state.deps.enqueueSystemEvent(text);
+  state.deps.enqueueSystemEvent(text, opts.origin ? { origin: opts.origin } : undefined);
   if (opts.mode === "now") {
     state.deps.requestSentryNow({ reason: "wake" });
   }

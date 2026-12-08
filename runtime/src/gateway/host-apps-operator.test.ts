@@ -69,6 +69,7 @@ vi.mock("../agents/providers/store.js", () => ({
 }));
 
 const { createHostAppsOperatorBridge, disconnectRouterAsOperatorFor } = await import("./host-apps-operator.js");
+const { clearPlatformCallerCheckerForTest, getPlatformCallerChecker } = await import("./platform-caller.js");
 const { getHostAppsOperatorBridge, registerHostAppsOperatorBridge } = await import("../plugins/host-apps-bridge.js");
 const sdk = await import("../plugin-sdk/host-apps.js");
 const { createPluginRegistry } = await import("../plugins/registry.js");
@@ -175,10 +176,12 @@ beforeEach(() => {
   calls.list = [];
   hostSite.ensure = undefined;
   hostSite.remove = undefined;
+  clearPlatformCallerCheckerForTest();
   registerHostAppsOperatorBridge(createHostAppsOperatorBridge());
 });
 
 afterEach(() => {
+  clearPlatformCallerCheckerForTest();
   registerHostAppsOperatorBridge(null);
 });
 
@@ -351,5 +354,70 @@ describe("disconnectRouterAsOperator", () => {
     ).toMatchObject({ ok: false, code: "unavailable" });
     expect(gate).not.toHaveBeenCalled();
     expect(removeProvider).not.toHaveBeenCalled();
+  });
+});
+
+describe("registerPlatformCallerChecker operator-only guard and single-registration rules", () => {
+  const dummyChecker = {
+    check: async () => ({ outcome: "allow" as const, actor: "product:fold", expiresAtMs: Date.now() + 60_000 }),
+  };
+
+  it("refuses ordinary plugins, forged apis, and missing bridge without registering anything", () => {
+    const { ordinary, forged } = apis();
+    for (const caller of [ordinary, forged, null, undefined, "player-one-cloud"] as unknown[]) {
+      expect(sdk.registerPlatformCallerChecker(caller as object, dummyChecker)).toEqual({
+        ok: false,
+        code: "operator_only",
+        message: expect.any(String),
+      });
+    }
+    expect(getPlatformCallerChecker()).toBeUndefined();
+
+    registerHostAppsOperatorBridge(null);
+    const { operator } = apis();
+    expect(sdk.registerPlatformCallerChecker(operator, dummyChecker)).toEqual({
+      ok: false,
+      code: "unavailable",
+      message: expect.any(String),
+    });
+    expect(getPlatformCallerChecker()).toBeUndefined();
+  });
+
+  it("validates checker shape, refuses a second active registration, and allows re-registering after unregister", () => {
+    const { operator } = apis();
+    expect(sdk.registerPlatformCallerChecker(operator, null as never)).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+    expect(sdk.registerPlatformCallerChecker(operator, {} as never)).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+
+    const first = sdk.registerPlatformCallerChecker(operator, dummyChecker);
+    expect(first.ok).toBe(true);
+    expect(getPlatformCallerChecker()?.pluginId).toBe("player-one-cloud");
+    expect(getPlatformCallerChecker()?.checker).toBe(dummyChecker);
+
+    const secondChecker = {
+      check: async () => ({ outcome: "refuse" as const, code: "no-access" as const, message: "no" }),
+    };
+    expect(sdk.registerPlatformCallerChecker(operator, secondChecker)).toEqual({
+      ok: false,
+      code: "already_registered",
+      message: expect.stringContaining("player-one-cloud"),
+    });
+    expect(getPlatformCallerChecker()?.checker).toBe(dummyChecker);
+
+    if (first.ok) {
+      first.unregister();
+      // Idempotent second unregister is a no-op.
+      first.unregister();
+    }
+    expect(getPlatformCallerChecker()).toBeUndefined();
+
+    const replacement = sdk.registerPlatformCallerChecker(operator, secondChecker);
+    expect(replacement.ok).toBe(true);
+    expect(getPlatformCallerChecker()?.checker).toBe(secondChecker);
   });
 });

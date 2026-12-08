@@ -31,6 +31,8 @@ import {
   type HostAppReconcileResult,
   type HostAppRefreshDiscoveryOptions,
   type HostAppRuntimeInfo,
+  type PlatformCallerChecker,
+  type PlatformCallerCheckerRegisterResult,
 } from "../plugins/host-apps-bridge.js";
 
 export type {
@@ -60,6 +62,13 @@ export type {
   HostAppStateSummary,
   HostAppStatus,
   HostAppUrlBindingSummary,
+  PlatformCallerCheckInput,
+  PlatformCallerCheckResult,
+  PlatformCallerChecker,
+  PlatformCallerCheckerRegisterCode,
+  PlatformCallerCheckerRegisterResult,
+  PlatformCallerRefusalCode,
+  PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
 
 function requireBridge() {
@@ -192,4 +201,16 @@ export async function deleteOperatorSecret(
 ): Promise<HostAppSecretDeleteResult> {
   const bridge = getHostAppsOperatorBridge();
   return bridge ? bridge.deleteOperatorSecret(api, ref) : OPERATOR_BRIDGE_MISSING;
+}
+
+/**
+ * Register the single platform caller checker for software presenting exchanged platform tokens.
+ * Refuses ordinary plugins (`operator_only`) and refuses a second active registration (`already_registered`).
+ */
+export function registerPlatformCallerChecker(
+  api: object,
+  checker: PlatformCallerChecker,
+): PlatformCallerCheckerRegisterResult {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.registerPlatformCallerChecker(api, checker) : OPERATOR_BRIDGE_MISSING;
 }

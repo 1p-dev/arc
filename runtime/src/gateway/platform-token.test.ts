@@ -138,6 +138,21 @@ describe("an instance token is refused", () => {
     ["when its device is blank", () => sign({ ...goodClaims, device_id: "  " }), "invalid"],
     ["when it names no person", () => sign({ ...goodClaims, sub: undefined }), "invalid"],
     ["when it has no exp", () => sign({ ...goodClaims, exp: undefined }), "invalid"],
+    [
+      "when it is an exchanged software token (org subject + act, no device_id, no sidekick client_id)",
+      () =>
+        sign({
+          iss: ISSUER,
+          aud: AUDIENCE,
+          sub: "organization:org-rose",
+          organization_id: "org-rose",
+          principal_type: "organization",
+          act: { sub: "product:fold", principal_type: "product" },
+          iat: NOW_S - 10,
+          exp: NOW_S + 290,
+        }),
+      "invalid",
+    ],
     ["when it is not a JWT at all", async () => "not-a-token", "invalid"],
   ];
 

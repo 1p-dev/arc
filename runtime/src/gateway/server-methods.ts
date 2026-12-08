@@ -368,6 +368,17 @@ export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
   const { respond: respondRaw, client, isWebchatConnect, context } = opts;
+  // Software authenticated with an exchanged platform token (`gateway/platform-caller.ts`): re-check every
+  // method frame at its tier, refusing Manage (admin, approvals, pairing) and unclassified methods before the
+  // registered checker is ever called.
+  const platformCaller = client?.internal?.platformCaller;
+  if (platformCaller) {
+    const callerCheck = await platformCaller.checkMethod(opts.req.method);
+    if (!callerCheck.ok) {
+      respondRaw(false, undefined, callerCheck.error);
+      return;
+    }
+  }
   const authError = authorizeGatewayMethod(opts.req.method, client);
   if (authError) {
     respondRaw(false, undefined, authError);
