@@ -152,7 +152,6 @@ import { maybeHandleHarnessModelDirective } from "../auto-reply/reply/directive-
 import { extractThinkDirective } from "../auto-reply/reply/directives.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
-import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
 import {
   formatThinkingLevels,
   normalizeThinkLevel,
@@ -205,6 +204,7 @@ import {
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
+import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";

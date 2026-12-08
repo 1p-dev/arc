@@ -3,13 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProcessSession } from "./bash-process-registry.js";
-import { resolveExecStartingOrigin } from "./bash-tools.exec.js";
-import { runBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
-import { systemInputProvenance } from "./session-input/system-input-provenance.js";
-import type { SessionSystemInput } from "./session-input/types.js";
-import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
-import { OUTSIDE_TURN_ERROR_CODE } from "./tools/policy/outside-turn-gate.js";
-import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 import {
   buildExecExitOutcome,
   emitExecSystemEvent,
@@ -19,12 +12,19 @@ import {
   registerExecCompletionCallback,
   resetExecWakeBudgetsForTests,
 } from "./bash-tools.exec-runtime.js";
+import { resolveExecStartingOrigin } from "./bash-tools.exec.js";
 import {
   getDurableWake,
   listDurableWakes,
   resetDurableWakeLedgerForTests,
   setDurableWakeLedgerPathForTests,
 } from "./durable-wake-ledger.js";
+import { runBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
+import { systemInputProvenance } from "./session-input/system-input-provenance.js";
+import type { SessionSystemInput } from "./session-input/types.js";
+import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
+import { OUTSIDE_TURN_ERROR_CODE } from "./tools/policy/outside-turn-gate.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
   status: "queued" as const,
@@ -329,7 +329,12 @@ describe("registerExecCompletionCallback", () => {
         const opVerdict = await runBeforeToolCallHook({
           toolName: "providers",
           params: {},
-          ctx: { agentId: "main", sessionKey: "agent:main:main", runId: "run-exec-op-done", enforceOutsideTurnGate: true },
+          ctx: {
+            agentId: "main",
+            sessionKey: "agent:main:main",
+            runId: "run-exec-op-done",
+            enforceOutsideTurnGate: true,
+          },
         });
         const apiVerdict = await runBeforeToolCallHook({
           toolName: "providers",

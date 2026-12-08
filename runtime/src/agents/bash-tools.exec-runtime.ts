@@ -20,10 +20,10 @@ import { maskStoredSecretsInOutput } from "./tool-result-mask/output.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export { normalizeExecAsk, normalizeExecHost, normalizeExecSecurity } from "../infra/exec-approvals.js";
 import { logWarn } from "../logger.js";
-import type { MessageOrigin } from "../sessions/message-origin.js";
 import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
 import {
   addSession,
