@@ -617,4 +617,145 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
       "anthropic:acct-a",
     ]);
   });
+
+  it("keeps unplaced pre-loss accounts (G1) out of Default after operator saves Default and reconcile runs, while placing newly connected accounts (P2-A)", async () => {
+    const dbPath = path.join(tempDir, "routing.db");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "test-a" },
+        "anthropic:g1": { type: "api_key", provider: "anthropic", key: "test-g1" },
+      },
+    };
+    const authDir = mkdtempSync(path.join(tempDir, "auth-recovery-holdout-"));
+    writeFileSync(path.join(authDir, "auth-profiles.json"), JSON.stringify(store));
+    process.env.PLAYER_ONE_AGENT_DIR = authDir;
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const invokePools = async (method: keyof typeof poolsHandlers, params: Record<string, unknown>) => {
+      let ok = false;
+      let payload: Record<string, unknown> | undefined;
+      await poolsHandlers[method]?.({
+        params,
+        respond: (resOk, resPayload) => {
+          ok = resOk;
+          payload = resPayload as Record<string, unknown> | undefined;
+        },
+        client: null,
+        req: { type: "req", id: "req-1", method },
+        isWebchatConnect: () => false,
+        context: {} as never,
+      });
+      return { ok, payload };
+    };
+
+    // Start from a fenced install with Default (acct-a) and G1 (g1), then delete routing.db.
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:acct-a"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    expect(isPoolFenceSeen()).toBe(true);
+
+    closeRoutingStore();
+    rmSync(dbPath, { force: true });
+    rmSync(`${dbPath}-wal`, { force: true });
+    rmSync(`${dbPath}-shm`, { force: true });
+    setRoutingDbPathForTests(dbPath);
+    expect(isRoutingStoreAvailable()).toBe(false);
+
+    // Operator saves Default with ONLY acct-a (leaving G1 unplaced for now).
+    const updatedDefault = await invokePools("pools.update", {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      accountOrder: ["anthropic:acct-a"],
+    });
+    expect(updatedDefault.ok).toBe(true);
+    expect(isRoutingStoreAvailable()).toBe(true);
+    expect(readPoolMembershipMarker()).toBeDefined();
+
+    // Reconcile runs (next account write or restart): G1 must stay out of Default and unroutable.
+    expect(
+      reconcilePoolMembership({
+        candidates: [{ id: "anthropic:acct-a" }, { id: "anthropic:g1" }],
+      }),
+    ).toEqual({ seeded: false, placed: [] });
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:acct-a"]);
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([
+      "anthropic:acct-a",
+    ]);
+
+    // A brand-new account connected AFTER recovery still joins Default normally, while G1 stays held out.
+    expect(
+      reconcilePoolMembership({
+        candidates: [{ id: "anthropic:acct-a" }, { id: "anthropic:g1" }, { id: "anthropic:new-after-recovery" }],
+      }),
+    ).toEqual({
+      seeded: false,
+      placed: [{ id: "anthropic:new-after-recovery", poolId: DEFAULT_ACCOUNT_POOL_ID }],
+    });
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual([
+      "anthropic:acct-a",
+      "anthropic:new-after-recovery",
+    ]);
+
+    // Once the operator explicitly creates G1 with anthropic:g1, it routes in G1 and stays out of Default.
+    const createdG1 = await invokePools("pools.create", {
+      name: "G1",
+      accountOrder: ["anthropic:g1"],
+    });
+    expect(createdG1.ok).toBe(true);
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1"]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).not.toContain("anthropic:g1");
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", poolId: "g1", routableFor: "chat" })).toEqual([
+      "anthropic:g1",
+    ]);
+  });
+
+  it("does not defeat the recreated-empty lock after a transient 1p.db read failure (P3-B)", () => {
+    const dbPath = path.join(tempDir, "routing.db");
+    const real1pDbPath = path.join(tempDir, "real-1p.db");
+    const corrupt1pDbPath = path.join(tempDir, "corrupt-1p.db");
+    writeFileSync(corrupt1pDbPath, "not a sqlite db");
+
+    // Persist fenced: true in a real on-disk 1p.db.
+    setPlayerOneDbPathForTests(real1pDbPath);
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    expect(isPoolFenceSeen()).toBe(true);
+
+    // Delete routing.db and reopen empty while 1p.db is transiently unreadable.
+    closeRoutingStore();
+    rmSync(dbPath, { force: true });
+    rmSync(`${dbPath}-wal`, { force: true });
+    rmSync(`${dbPath}-shm`, { force: true });
+    setRoutingDbPathForTests(dbPath);
+    setPlayerOneDbPathForTests(corrupt1pDbPath);
+
+    // First check during transient 1p.db failure fails closed without marking the generation clean.
+    expect(isRoutingStoreAvailable()).toBe(false);
+
+    // Once 1p.db recovers on the same routing.db generation, observePoolFence must NOT clear the flag.
+    setPlayerOneDbPathForTests(real1pDbPath);
+    observePoolFence();
+    expect(isPoolFenceSeen()).toBe(true);
+    expect(isRoutingStoreAvailable()).toBe(false);
+    expect(readPoolFenceSeenRecord()).toMatchObject({
+      status: "present",
+      record: { fenced: true, why: "named-pool", lost: true },
+    });
+  });
 });

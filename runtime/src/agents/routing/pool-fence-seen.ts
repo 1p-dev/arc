@@ -54,6 +54,7 @@ const log = createSubsystemLogger("routing/pool-fence");
 let lastDegradedWarnAt = 0;
 let lastPoolsLostWarnAt = 0;
 let checkedGeneration = -1;
+let cachedPoolsLost = false;
 let lastObservedFile: string | undefined;
 
 function isValidReason(value: unknown): value is PoolFenceReason {
@@ -123,27 +124,44 @@ export function isRoutingStorePoolsLost(): boolean {
   if (!handle) {
     return false;
   }
+  if (handle.generation === checkedGeneration) {
+    if (cachedPoolsLost) {
+      warnRoutingDbPoolsLost();
+    }
+    return cachedPoolsLost;
+  }
   // If this process switched to a different routing.db path (e.g. a new test temp dir
   // sharing an in-memory 1p.db), do not treat that unrelated file as a recreated copy
   // of the previous path's store.
   if (lastObservedFile !== undefined && handle.file !== undefined && lastObservedFile !== handle.file) {
     checkedGeneration = handle.generation;
+    cachedPoolsLost = false;
     return false;
   }
   const record = readPoolFenceSeenRecord();
-  if (record.status === "present" && record.record.fenced && record.record.lost === true) {
-    checkedGeneration = handle.generation;
-    warnRoutingDbPoolsLost();
-    return true;
-  }
-  if (handle.generation !== checkedGeneration) {
-    checkedGeneration = handle.generation;
-    if (handle.createdEmpty === true && record.status === "present" && record.record.fenced) {
-      writePoolFenceRecord({ ...record.record, lost: true });
+  if (record.status === "unreadable") {
+    // Transient 1p.db read error: do not mark this generation checked so the next
+    // call re-evaluates once 1p.db recovers. If routing.db was just recreated empty,
+    // fail closed in the meantime.
+    if (handle.createdEmpty === true) {
       warnRoutingDbPoolsLost();
       return true;
     }
+    return false;
   }
+  checkedGeneration = handle.generation;
+  if (record.status === "present" && record.record.fenced && record.record.lost === true) {
+    cachedPoolsLost = true;
+    warnRoutingDbPoolsLost();
+    return true;
+  }
+  if (handle.createdEmpty === true && record.status === "present" && record.record.fenced) {
+    writePoolFenceRecord({ ...record.record, lost: true });
+    cachedPoolsLost = true;
+    warnRoutingDbPoolsLost();
+    return true;
+  }
+  cachedPoolsLost = false;
   return false;
 }
 
@@ -319,15 +337,20 @@ export function observePoolFence(now: number = Date.now()): PoolFenceSeenRecord 
  * normally. Agent-tool writes must never call this.
  */
 export function acknowledgeOperatorPoolsWrite(now: number = Date.now()): PoolFenceSeenRecord | undefined {
+  const updated = recomputePoolFence(now, { allowClearLost: true });
+  if (!updated) {
+    checkedGeneration = -1;
+    cachedPoolsLost = false;
+    return undefined;
+  }
   try {
     const handle = openRoutingStoreHandle();
-    if (handle) {
-      checkedGeneration = handle.generation;
-    }
+    checkedGeneration = handle ? handle.generation : -1;
   } catch {
-    // Let recomputePoolFence bail cleanly if routing.db cannot open.
+    checkedGeneration = -1;
   }
-  return recomputePoolFence(now, { allowClearLost: true });
+  cachedPoolsLost = false;
+  return updated;
 }
 
 /**
@@ -351,5 +374,6 @@ export function resetRoutingDbDegradedWarnForTests(): void {
   lastDegradedWarnAt = 0;
   lastPoolsLostWarnAt = 0;
   checkedGeneration = -1;
+  cachedPoolsLost = false;
   lastObservedFile = undefined;
 }

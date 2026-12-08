@@ -33,6 +33,7 @@ import { openRoutingStoreHandle } from "./store.js";
 export const SEED_EVERY_ACCOUNT = false;
 
 export const POOL_MEMBERSHIP_SEED_KEY = "accountPoolMembershipSeedV1";
+export const POOL_RECOVERY_HELD_OUT_KEY = "accountPoolRecoveryHeldOut";
 export const ACCOUNT_ADD_TARGET_KEY = "accountAddTarget";
 /** How long a pool chosen in the Add dialog waits for its sign-in before an account goes to Default instead. */
 export const ACCOUNT_ADD_TARGET_TTL_MS = 15 * 60_000;
@@ -117,9 +118,147 @@ function parseAddTarget(value: unknown): AccountAddTarget | undefined {
   return poolId ? { poolId, expiresAt, ...(providerId ? { providerId } : {}) } : undefined;
 }
 
+function parseHeldOut(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return normalizeAccountPoolOrder(value);
+}
+
 /** The one-time seed's record, or undefined before it has run. */
 export function readPoolMembershipMarker(): PoolMembershipMarker | undefined {
   return parseMarker(readSetting(POOL_MEMBERSHIP_SEED_KEY));
+}
+
+/**
+ * Accounts that were already connected when `routing.db` was recovered after
+ * being deleted and recreated empty, and were not yet placed into any pool.
+ * They stay held out of automatic placement (and therefore unroutable) until
+ * the operator explicitly places them in a pool.
+ */
+export function readPoolRecoveryHeldOut(): string[] {
+  return parseHeldOut(readSetting(POOL_RECOVERY_HELD_OUT_KEY));
+}
+
+/**
+ * Record recovery after a deleted/recreated-empty `routing.db` loss:
+ * - Writes `accountPoolMembershipSeedV1` (if absent) so the one-time seed does
+ *   not re-run and dump pre-existing accounts into Default Pool.
+ * - Persists every currently unpooled account from `existingAccountIds` into
+ *   `accountPoolRecoveryHeldOut` so automatic placement skips them until the
+ *   operator places them explicitly. Newly connected accounts added after
+ *   recovery are not in this set and get placed normally.
+ */
+export function markPoolsRecoveredAfterLoss(existingAccountIds: readonly string[], now: number = Date.now()): string[] {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return [];
+  }
+  const normalizedExisting = normalizeAccountPoolOrder(existingAccountIds);
+  let heldOut: string[] = [];
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const markerRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(POOL_MEMBERSHIP_SEED_KEY) as { value_json: string } | undefined;
+    let marker: PoolMembershipMarker | undefined;
+    try {
+      marker = markerRow ? parseMarker(JSON.parse(markerRow.value_json)) : undefined;
+    } catch {
+      marker = undefined;
+    }
+    if (!marker) {
+      const nextMarker: PoolMembershipMarker = {
+        version: 1,
+        seededAt: now,
+        seedMode: "no-pool-only",
+        seedAdded: 0,
+      };
+      handle.db
+        .prepare(
+          `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+        )
+        .run(POOL_MEMBERSHIP_SEED_KEY, JSON.stringify(nextMarker));
+    }
+
+    const pooled = new Set<string>();
+    const rows = handle.db.prepare(`SELECT account_order_json FROM account_pools`).all() as Array<{
+      account_order_json: string;
+    }>;
+    for (const row of rows) {
+      for (const id of parseOrder(row.account_order_json)) {
+        pooled.add(id);
+      }
+    }
+
+    const prevRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(POOL_RECOVERY_HELD_OUT_KEY) as { value_json: string } | undefined;
+    let prevHeldOut: string[] = [];
+    try {
+      prevHeldOut = prevRow ? parseHeldOut(JSON.parse(prevRow.value_json)) : [];
+    } catch {
+      prevHeldOut = [];
+    }
+
+    heldOut = normalizeAccountPoolOrder([...prevHeldOut, ...normalizedExisting]).filter((id) => !pooled.has(id));
+    if (heldOut.length === 0) {
+      handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(POOL_RECOVERY_HELD_OUT_KEY);
+    } else {
+      handle.db
+        .prepare(
+          `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+        )
+        .run(POOL_RECOVERY_HELD_OUT_KEY, JSON.stringify(heldOut));
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  handle.bump();
+  return heldOut;
+}
+
+/**
+ * Remove any accounts from `accountPoolRecoveryHeldOut` that the operator has
+ * since placed into a pool. No-op when nothing is held out.
+ */
+export function prunePoolRecoveryHeldOut(): void {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return;
+  }
+  const current = readPoolRecoveryHeldOut();
+  if (current.length === 0) {
+    return;
+  }
+  const pooled = new Set<string>();
+  const rows = handle.stmt(`SELECT account_order_json FROM account_pools`).all() as Array<{
+    account_order_json: string;
+  }>;
+  for (const row of rows) {
+    for (const id of parseOrder(row.account_order_json)) {
+      pooled.add(id);
+    }
+  }
+  const remaining = current.filter((id) => !pooled.has(id));
+  if (remaining.length === current.length) {
+    return;
+  }
+  if (remaining.length === 0) {
+    handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(POOL_RECOVERY_HELD_OUT_KEY);
+  } else {
+    handle.db
+      .prepare(
+        `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(POOL_RECOVERY_HELD_OUT_KEY, JSON.stringify(remaining));
+  }
+  handle.bump();
 }
 
 /** The pool the next new account goes to, while it is live. */
@@ -214,8 +353,10 @@ export function reconcilePoolMembership(params: {
         pooled.add(id);
       }
     }
+    const heldOut = new Set(readPoolRecoveryHeldOut());
+    const heldOutStale = [...heldOut].some((id) => pooled.has(id));
     const hasDefault = Boolean(handle.stmt(`SELECT 1 FROM account_pools WHERE id = ?`).get(DEFAULT_ACCOUNT_POOL_ID));
-    if (hasDefault && [...candidates.keys()].every((id) => pooled.has(id))) {
+    if (hasDefault && !heldOutStale && [...candidates.keys()].every((id) => pooled.has(id) || heldOut.has(id))) {
       observePoolFence(now);
       return { seeded: false, placed: [] };
     }
@@ -259,10 +400,24 @@ export function reconcilePoolMembership(params: {
       marker = undefined;
     }
 
+    const heldOutRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(POOL_RECOVERY_HELD_OUT_KEY) as { value_json: string } | undefined;
+    let heldOutList: string[] = [];
+    try {
+      heldOutList = heldOutRow ? parseHeldOut(JSON.parse(heldOutRow.value_json)) : [];
+    } catch {
+      heldOutList = [];
+    }
+    const heldOut = new Set(heldOutList);
+
     if (!marker) {
       // The one-time seed.
       const defaultOrder = orders.get(DEFAULT_ACCOUNT_POOL_ID) ?? [];
       for (const id of candidates.keys()) {
+        if (heldOut.has(id)) {
+          continue;
+        }
         if (seedEveryAccount ? !defaultOrder.includes(id) : !inAnyPool(id)) {
           append(DEFAULT_ACCOUNT_POOL_ID, id);
         }
@@ -280,7 +435,7 @@ export function reconcilePoolMembership(params: {
       }
       let targetLive = Boolean(target && target.expiresAt > now && orders.has(target.poolId));
       for (const c of candidates.values()) {
-        if (inAnyPool(c.id)) {
+        if (inAnyPool(c.id) || heldOut.has(c.id)) {
           continue;
         }
         const takesTarget =
@@ -296,6 +451,23 @@ export function reconcilePoolMembership(params: {
         } else {
           append(DEFAULT_ACCOUNT_POOL_ID, c.id);
         }
+      }
+    }
+
+    if (heldOut.size > 0) {
+      const remaining = heldOutList.filter((id) => !inAnyPool(id));
+      if (remaining.length !== heldOutList.length) {
+        if (remaining.length === 0) {
+          handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(POOL_RECOVERY_HELD_OUT_KEY);
+        } else {
+          handle.db
+            .prepare(
+              `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+               ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+            )
+            .run(POOL_RECOVERY_HELD_OUT_KEY, JSON.stringify(remaining));
+        }
+        changed = true;
       }
     }
 
