@@ -113,7 +113,15 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
   console.log(
     `CARDS ${await dialog.locator("[data-provider-card]").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-provider-card")).join(","))}`,
   );
-  await dialog.locator(`[data-provider-card="${providerCard}"]`).click();
+  const card = dialog.locator(`[data-provider-card="${providerCard}"]`);
+  if (!(await card.isVisible({ timeout: 3_000 }).catch(() => false))) {
+    console.log(
+      `NO-CARD ${providerCard}; matching text: ${await dialog
+        .locator("[data-provider-card]")
+        .evaluateAll((nodes, wanted) => nodes.filter((n) => new RegExp(wanted, "i").test(n.textContent ?? "")).map((n) => `${n.getAttribute("data-provider-card")}=${n.textContent?.replace(/\s+/g, " ").slice(0, 60)}`).join(" ; "), providerCard)}; inputs: ${await dialog.locator("input").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("placeholder") ?? n.getAttribute("aria-label")).join(","))}`,
+    );
+  }
+  await card.click();
   const key = dialog.getByLabel("API key");
   await expect(key).toBeVisible({ timeout: 30_000 });
   await key.fill(fakeKey);
