@@ -8,16 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import {
   assignProjectAccountPools,
   DEFAULT_POOL_ID,
+  DEFAULT_POOL_NAME,
   useAccountPools,
 } from "@/gateway/accountPools";
 import type { GatewayClient } from "@/gateway/client";
@@ -151,29 +146,23 @@ export function ProjectAccountPoolsCard({
             <Label htmlFor="project-default-pool-select" className="text-xs font-medium">
               Default pool
             </Label>
-            <Select
-              value={defaultPoolId}
+            <AccountPoolChooser
+              variant="dropdown"
+              id="project-default-pool-select"
+              label="Default pool"
+              triggerData={{ "data-project-default-pool-select": true }}
+              pools={pools}
+              value={defaultPoolId === INHERIT_DEFAULT_POOL_VALUE ? null : defaultPoolId}
+              allowInherit
+              inheritTarget={{ id: DEFAULT_POOL_ID, name: DEFAULT_POOL_NAME, source: "default" }}
+              danglingPoolId={
+                defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE && !pools.some((pool) => pool.id === defaultPoolId)
+                  ? defaultPoolId
+                  : null
+              }
               disabled={saving}
-              onValueChange={setDefaultPoolId}
-            >
-              <SelectTrigger
-                id="project-default-pool-select"
-                className="h-9 max-w-md text-sm"
-                data-project-default-pool-select
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={INHERIT_DEFAULT_POOL_VALUE}>
-                  Inherit Default Pool
-                </SelectItem>
-                {pools.map((pool) => (
-                  <SelectItem key={pool.id} value={pool.id}>
-                    {pool.name} ({accountCountLabel(pool.accountCount)})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onChange={(next) => setDefaultPoolId(next ?? INHERIT_DEFAULT_POOL_VALUE)}
+            />
             <p className="text-xs text-muted-foreground">
               New chats and tasks in this project start on this pool unless the chat or agent has its own pool.
             </p>
