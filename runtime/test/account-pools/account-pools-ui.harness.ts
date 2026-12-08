@@ -158,7 +158,7 @@ async function main(): Promise<void> {
         PLAYER_ONE_NO_RESPAWN: "1",
         PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl,
         NODE_OPTIONS: nodeOptions,
-        PLAYER_ONE_TEST_FAKE_ANTHROPIC_OAUTH_BASE_URL: fakeOAuth!.baseUrl,
+        PLAYER_ONE_TEST_FAKE_ANTHROPIC_OAUTH_BASE_URL: fakeOAuth.baseUrl,
       }),
     });
 
