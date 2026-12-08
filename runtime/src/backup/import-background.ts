@@ -89,6 +89,11 @@ const log = getTaggedLogger("backup-restore");
 /** The key of the `instance` singleton in a selection or a plan. */
 export const INSTANCE_ENTITY_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
 
+/** True only for the `instance:instance` singleton entity, never a hand-made `instance:<other id>`. */
+export function isInstanceSingleton(entity: { type: string; id: string }): boolean {
+  return (entity.type as string) === INSTANCE_ENTITY_TYPE && entity.id === INSTANCE_ENTITY_ID;
+}
+
 /** A refusal an RPC handler turns into its error code. */
 export class RestoreRequestError extends Error {
   constructor(
@@ -177,8 +182,11 @@ function deriveSummary(master: MasterManifest, hasInstance: boolean): ManifestSu
 }
 
 function readInstanceBundle(extractDir: string, master: MasterManifest): InstanceBundle {
-  const entity = master.entities.find((candidate) => (candidate.type as string) === INSTANCE_ENTITY_TYPE);
-  const path = entity?.path || INSTANCE_ARCHIVE_PATHS.primary;
+  const entity = master.entities.find(isInstanceSingleton);
+  if (!entity) {
+    throw new Error("instance bundle entity missing");
+  }
+  const path = entity.path || INSTANCE_ARCHIVE_PATHS.primary;
   return JSON.parse(readFileSync(safeStagingPath(extractDir, path), "utf-8")) as InstanceBundle;
 }
 
@@ -306,7 +314,7 @@ export async function buildPreviewSummary(
   if (!master) {
     throw new Error("master manifest missing");
   }
-  const fullRestore = master.entities.some((entity) => (entity.type as string) === INSTANCE_ENTITY_TYPE);
+  const fullRestore = master.entities.some(isInstanceSingleton);
   const blockers: PreviewBlocker[] = [];
   if (!diff.schemaVersionOk && diff.schemaVersion > NEWEST_SUPPORTED_SCHEMA) {
     blockers.push({
@@ -322,7 +330,7 @@ export async function buildPreviewSummary(
   let encrypted: boolean;
   // The `instance` part itself cannot be read: the backup cannot be restored
   // whole, and Import chosen items, which leaves that part out, still can.
-  const instanceProblem = diff.itemProblems.find((item) => (item.type as string) === INSTANCE_ENTITY_TYPE);
+  const instanceProblem = diff.itemProblems.find(isInstanceSingleton);
   if (instanceProblem) {
     encrypted = await stagedPartsEncrypted(importId);
     blockers.push({
@@ -359,7 +367,7 @@ export async function buildPreviewSummary(
     }
   }
   return {
-    summary: { ...deriveSummary(master, fullRestore), encrypted },
+    summary: { ...deriveSummary(master, fullRestore), hasInstanceEntity: fullRestore, encrypted },
     fullRestore,
     fresh,
     blockers,

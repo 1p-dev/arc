@@ -35,6 +35,7 @@ import {
   remedyFor,
 } from "./agent-tools/import-tools.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
+import { instanceApplier } from "./apply-instance.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
 import type { FreshCheckSources } from "./fresh-check.js";
@@ -65,7 +66,7 @@ import { flowArchiveSegment } from "./pack.js";
 import { getImport, listAppliedImportsWithStaging, updateImportStatus } from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import { goLive } from "./restore-golive.js";
-import { heldCodeStagingDir } from "./restore-hold.js";
+import { RestoreHoldCollector, heldCodeStagingDir } from "./restore-hold.js";
 import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-reconcile.js";
 import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
 import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
@@ -124,6 +125,10 @@ interface ArchiveOptions {
   extraFiles?: Array<{ entry: InstanceBundle["files"][number]; content: string }>;
   /** Extra chat entities for kind-filter tests (`chatKind`, `exceptKinds`, child chats). */
   chats?: Array<{ sessionKey: string; name: string; deps?: string[] }>;
+  /** Entities prepended before the main entities (e.g. a hand-made `instance:x` listed first). */
+  prependEntities?: Array<{ entity: Record<string, unknown>; files?: Array<[string, string]> }>;
+  /** Optional v7 summary attached to the manifest. */
+  manifestSummary?: Record<string, unknown>;
   /** Last word on the bundle before it is written. */
   editBundle?: (bundle: InstanceBundle) => void;
 }
@@ -137,18 +142,23 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
   });
   const taskPath = `scheduledTasks/${flowArchiveSegment("task-1")}/task.json`;
   files.push([taskPath, task]);
-  const entities: Array<Record<string, unknown>> = [
-    {
-      type: "scheduledTask",
-      id: "task-1",
-      name: "Morning summary",
-      path: taskPath,
-      sha256: sha(task),
-      bytes: task.length,
-      deps: options.taskDeps ?? [],
-      partNumber: 1,
-    },
-  ];
+  const entities: Array<Record<string, unknown>> = [];
+  for (const extra of options.prependEntities ?? []) {
+    for (const file of extra.files ?? []) {
+      files.push(file);
+    }
+    entities.push(extra.entity);
+  }
+  entities.push({
+    type: "scheduledTask",
+    id: "task-1",
+    name: "Morning summary",
+    path: taskPath,
+    sha256: sha(task),
+    bytes: task.length,
+    deps: options.taskDeps ?? [],
+    partNumber: 1,
+  });
   for (const chat of options.chats ?? []) {
     const segment = flowArchiveSegment(chat.sessionKey);
     const transcriptPath = `chats/${segment}/transcript.jsonl`;
@@ -265,10 +275,11 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       defaultWorkspaceSourceId: null,
     })),
     memberships: [],
-    foldSourceConnections: [],
     globalLinks: [],
+    foldSourceConnections: [],
     entities,
     parts: [],
+    ...(options.manifestSummary ? { summary: options.manifestSummary } : {}),
   };
   const writer = new ZipPartWriter({ outDir: importStagingDir(importId), exportId: "exp1" });
   for (const [name, data] of files) {
@@ -1675,5 +1686,122 @@ describe("leaving out chats by kind", () => {
     expect(bad.status).toBe("error");
     expect(bad.errorContext?.remedy).toContain("exceptKinds");
     expect(bad.errorContext?.remedy).not.toMatch(/page|\/|http/i);
+  });
+});
+
+describe("reading the instance bundle by its singleton key (T-1207-full-restore-reads-wrong-instance-bundle)", () => {
+  it("reads preview, integrity checks and leftBehind from instance:instance when a hand-made instance:x is listed first", async () => {
+    const decoyBundle: InstanceBundle = {
+      bundleVersion: 1,
+      sourceRuntimeVersion: VERSION,
+      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
+      includesSecrets: false,
+      configKeys: [],
+      files: [
+        {
+          censusKey: "path:state:not-in-census",
+          root: "state",
+          path: "not-in-census/evil.txt",
+          archivePath: "instance/files/state/not-in-census/evil.txt",
+          bytes: 4,
+          sha256: sha("evil"),
+          mode: null,
+          secret: false,
+        },
+      ],
+      databases: [],
+      rows: [],
+      vault: null,
+      omitted: { vaultItems: [], secretStores: [] },
+      unclassified: ["decoy-left-behind"],
+      sourceA2aOrigin: null,
+    };
+    const decoyJson = JSON.stringify(decoyBundle);
+    const id = await previewed({
+      prependEntities: [
+        {
+          entity: {
+            type: "instance",
+            id: "x",
+            name: "Decoy instance",
+            path: "instance/decoy.json",
+            sha256: sha(decoyJson),
+            bytes: decoyJson.length,
+            deps: [],
+            partNumber: 1,
+          },
+          files: [["instance/decoy.json", decoyJson]],
+        },
+      ],
+      editBundle: (bundle) => {
+        bundle.unclassified = ["real-left-behind"];
+      },
+    });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.fullRestore).toBe(true);
+    expect(status.preview?.summary.hasInstanceEntity).toBe(true);
+    expect(status.preview?.leftBehind).toEqual(["real-left-behind"]);
+    expect(status.preview?.blockers).toEqual([]);
+  });
+
+  it("treats an archive with only instance:x (no instance:instance) as a non-full restore with no not_fresh or integrity blockers", async () => {
+    const decoyJson = JSON.stringify({ bundleVersion: 999, bogus: true });
+    const id = await previewed({
+      inUse: true,
+      withInstance: false,
+      prependEntities: [
+        {
+          entity: {
+            type: "instance",
+            id: "x",
+            name: "Decoy instance",
+            path: "instance/decoy.json",
+            sha256: sha(decoyJson),
+            bytes: decoyJson.length,
+            deps: [],
+            partNumber: 1,
+          },
+          files: [["instance/decoy.json", decoyJson]],
+        },
+      ],
+      manifestSummary: {
+        sourceRuntimeVersion: VERSION,
+        sourceInstanceLabel: "Forged",
+        counts: { instance: 1, scheduledTask: 1 },
+        restoredBytes: 100,
+        hasInstanceEntity: true,
+        includesSecrets: false, // secret-scan-ok: a flag field, not a credential
+        encrypted: false,
+      },
+    });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.fullRestore).toBe(false);
+    expect(status.preview?.summary.hasInstanceEntity).toBe(false);
+    expect(status.preview?.fresh).toBeNull();
+    expect(status.preview?.blockers).toEqual([]);
+  });
+
+  it("refuses in instanceApplier when the entity id is not the instance singleton", async () => {
+    await expect(
+      instanceApplier.apply(
+        {
+          type: "instance",
+          id: "x",
+          name: "Decoy",
+          path: "instance/decoy.json",
+          sha256: sha("{}"),
+          bytes: 2,
+          deps: [],
+          partNumber: 1,
+        },
+        {
+          stagingDir: tmp,
+          resolution: "overwrite",
+          includeSecrets: false, // secret-scan-ok: a flag field, not a credential
+          importId: "imp-decoy",
+          hold: new RestoreHoldCollector(),
+        },
+      ),
+    ).rejects.toThrow(/unexpected entity id/i);
   });
 });
