@@ -29,9 +29,29 @@ import ts from "typescript";
  */
 export type DoorSeed = { file: string; name: string; handsOn?: boolean };
 
-export type DoorWalkInput = {
-  /** Source by path relative to the runtime's root (`src/…`, `extensions/…`). */
-  files: ReadonlyMap<string, string>;
+export type DoorTreeIndex = {
+  readonly files: ReadonlyMap<string, string>;
+  readonly referrersOf: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly unresolvedCandidates: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly parsedCache: Map<string, ParsedFile>;
+  readonly declUsesCache: Map<string, Uses[]>;
+};
+
+export type DoorWalkInput = (
+  | {
+      /** Source by path relative to the runtime's root (`src/…`, `extensions/…`). */
+      files: ReadonlyMap<string, string>;
+      index?: undefined;
+      overlay?: undefined;
+    }
+  | {
+      /** Pre-indexed tree built once by `createDoorTreeIndex` and shared across walks and plant overlays. */
+      index: DoorTreeIndex;
+      /** Optional added or replaced files layered over `index` without mutating it. */
+      overlay?: ReadonlyMap<string, string>;
+      files?: undefined;
+    }
+) & {
   seeds: readonly DoorSeed[];
   /** Files that enter the turn scope themselves: their exports hand no door on. */
   stopFiles?: ReadonlySet<string>;
@@ -92,12 +112,7 @@ const NO_TURN_ENTRIES = ["runOutsideAnyTurn", "OUTSIDE_ANY_TURN"] as const;
 /** The property both doors read the turn from: a declaration that sets it says whose turn the key is for. */
 const TURN_PROPERTY = "turnContext";
 
-/** The file a specifier names, or undefined for a package outside the runtime. */
-export function resolveSpecifier(
-  from: string,
-  specifier: string,
-  files: ReadonlyMap<string, string>,
-): string | undefined {
+function specifierCandidates(from: string, specifier: string): string[] | undefined {
   let base: string;
   if (specifier.startsWith(SDK_PREFIX)) {
     base = `src/plugin-sdk/${specifier.slice(SDK_PREFIX.length)}`;
@@ -115,12 +130,140 @@ export function resolveSpecifier(
     return undefined;
   }
   const stem = base.replace(/\.(?:js|ts|mjs|mts)$/, "");
-  for (const candidate of [`${stem}.ts`, `${stem}.mts`, base, `${stem}/index.ts`]) {
-    if (files.has(candidate)) {
+  return [`${stem}.ts`, `${stem}.mts`, base, `${stem}/index.ts`];
+}
+
+function resolveSpecifierWith(from: string, specifier: string, hasFile: (file: string) => boolean): string | undefined {
+  const candidates = specifierCandidates(from, specifier);
+  if (!candidates) {
+    return undefined;
+  }
+  for (const candidate of candidates) {
+    if (hasFile(candidate)) {
       return candidate;
     }
   }
   return undefined;
+}
+
+/** The file a specifier names, or undefined for a package outside the runtime. */
+export function resolveSpecifier(
+  from: string,
+  specifier: string,
+  files: ReadonlyMap<string, string>,
+): string | undefined {
+  return resolveSpecifierWith(from, specifier, (candidate) => files.has(candidate));
+}
+
+const CANDIDATE_SPECIFIER_RE = /(["'`])((?:\.[^"'`\r\n]*|player-one\/plugin-sdk\/[^"'`\r\n]+))\1/g;
+const ESCAPED_SPECIFIER_HINT_RE = /(?:["'`]\\(?:x|u|\.|[\r\n])|(?:from|import)\s*(?:\(\s*)?["'`][^"'`\r\n]*\\)/;
+
+function collectAstSpecifiers(path: string, source: string): string[] {
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const specifiers: string[] = [];
+  for (const statement of sf.statements) {
+    if (
+      (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
+      specifiers.push(statement.moduleSpecifier.text);
+    }
+  }
+  const visitDynamic = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visitDynamic);
+  };
+  visitDynamic(sf);
+  return specifiers;
+}
+
+function indexFileSpecifiers(
+  from: string,
+  source: string,
+  hasFile: (file: string) => boolean,
+  addReferrer: (target: string, referrer: string) => void,
+  addUnresolved?: (candidate: string, referrer: string) => void,
+): void {
+  const record = (specifier: string) => {
+    const candidates = specifierCandidates(from, specifier);
+    if (!candidates) {
+      return;
+    }
+    for (const candidate of candidates) {
+      if (hasFile(candidate)) {
+        addReferrer(candidate, from);
+        return;
+      }
+    }
+    if (addUnresolved) {
+      for (const candidate of candidates) {
+        addUnresolved(candidate, from);
+      }
+    }
+  };
+  let needsAst = ESCAPED_SPECIFIER_HINT_RE.test(source);
+  if (!needsAst) {
+    CANDIDATE_SPECIFIER_RE.lastIndex = 0;
+    let match = CANDIDATE_SPECIFIER_RE.exec(source);
+    while (match !== null) {
+      const specifier = match[2];
+      if (specifier.includes("\\")) {
+        needsAst = true;
+        break;
+      }
+      record(specifier);
+      match = CANDIDATE_SPECIFIER_RE.exec(source);
+    }
+  }
+  if (needsAst) {
+    for (const specifier of collectAstSpecifiers(from, source)) {
+      record(specifier);
+    }
+  }
+}
+
+/**
+ * Build a reusable index of a source tree so multiple walks (and single-file plant overlays) share one reverse
+ * specifier map and parse ASTs lazily, only for files reached from a seed or door-exporting module.
+ */
+export function createDoorTreeIndex(files: ReadonlyMap<string, string>): DoorTreeIndex {
+  const referrersOf = new Map<string, Set<string>>();
+  const unresolvedCandidates = new Map<string, Set<string>>();
+  const hasFile = (candidate: string) => files.has(candidate);
+  const addReferrer = (target: string, referrer: string) => {
+    let set = referrersOf.get(target);
+    if (!set) {
+      set = new Set<string>();
+      referrersOf.set(target, set);
+    }
+    set.add(referrer);
+  };
+  const addUnresolved = (candidate: string, referrer: string) => {
+    let set = unresolvedCandidates.get(candidate);
+    if (!set) {
+      set = new Set<string>();
+      unresolvedCandidates.set(candidate, set);
+    }
+    set.add(referrer);
+  };
+  for (const [file, source] of files) {
+    indexFileSpecifiers(file, source, hasFile, addReferrer, addUnresolved);
+  }
+  return {
+    files,
+    referrersOf,
+    unresolvedCandidates,
+    parsedCache: new Map<string, ParsedFile>(),
+    declUsesCache: new Map<string, Uses[]>(),
+  };
 }
 
 function modifierKinds(node: ts.Node): ts.SyntaxKind[] {
@@ -134,7 +277,7 @@ function bindingNames(name: ts.BindingName): string[] {
   return name.elements.flatMap((element) => (ts.isOmittedExpression(element) ? [] : bindingNames(element.name)));
 }
 
-function parseFile(path: string, source: string, files: ReadonlyMap<string, string>): ParsedFile {
+function parseFile(path: string, source: string, hasFile: (file: string) => boolean): ParsedFile {
   const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const parsed: ParsedFile = { imports: [], reExports: [], localExports: new Map(), decls: [] };
   const addLocalExport = (local: string, exported: string) => {
@@ -146,12 +289,17 @@ function parseFile(path: string, source: string, files: ReadonlyMap<string, stri
       if (!clause || clause.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) {
         continue;
       }
-      const target = resolveSpecifier(path, statement.moduleSpecifier.text, files);
+      const target = resolveSpecifierWith(path, statement.moduleSpecifier.text, hasFile);
       if (!target) {
         continue;
       }
       if (clause.name) {
-        parsed.imports.push({ kind: "named", local: clause.name.text, imported: "default", target });
+        parsed.imports.push({
+          kind: "named",
+          local: clause.name.text,
+          imported: "default",
+          target,
+        });
       }
       const bindings = clause.namedBindings;
       if (bindings && ts.isNamespaceImport(bindings)) {
@@ -176,7 +324,7 @@ function parseFile(path: string, source: string, files: ReadonlyMap<string, stri
       }
       const clause = statement.exportClause;
       if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
-        const target = resolveSpecifier(path, statement.moduleSpecifier.text, files);
+        const target = resolveSpecifierWith(path, statement.moduleSpecifier.text, hasFile);
         if (!target) {
           continue;
         }
@@ -233,7 +381,7 @@ function parseFile(path: string, source: string, files: ReadonlyMap<string, stri
       node.arguments[0] &&
       ts.isStringLiteralLike(node.arguments[0])
     ) {
-      const target = resolveSpecifier(path, node.arguments[0].text, files);
+      const target = resolveSpecifierWith(path, node.arguments[0].text, hasFile);
       if (target) {
         parsed.imports.push({ kind: "dynamic", target });
       }
@@ -275,7 +423,12 @@ function isOwnName(identifier: ts.Identifier): boolean {
 }
 
 function usesOf(node: ts.Node): Uses {
-  const uses: Uses = { identifiers: new Set(), called: new Set(), properties: [], passesTurn: false };
+  const uses: Uses = {
+    identifiers: new Set(),
+    called: new Set(),
+    properties: [],
+    passesTurn: false,
+  };
   const isCallee = (expression: ts.Node): boolean => {
     let child = expression;
     let parent = child.parent;
@@ -354,273 +507,428 @@ function usesOf(node: ts.Node): Uses {
 }
 
 export function walkDoorCallers(input: DoorWalkInput): DoorWalk {
-  const { files } = input;
+  const base = input.index ?? createDoorTreeIndex(input.files);
+  const overlay = input.index ? input.overlay : undefined;
   const stopFiles = input.stopFiles ?? new Set<string>();
   const stopAtTurn = input.stopAtTurn ?? true;
-  const parsed = new Map<string, ParsedFile>();
-  const declUses = new Map<string, Uses[]>();
-  for (const [path, source] of files) {
-    const file = parseFile(path, source, files);
-    parsed.set(path, file);
-    declUses.set(
-      path,
-      file.decls.map((decl) => usesOf(decl.node)),
-    );
-  }
-  const doors = new Map<string, Set<string>>();
   const maxDepth = input.maxDepth ?? Number.POSITIVE_INFINITY;
+
+  const hasFile = overlay?.size
+    ? (file: string) => overlay.has(file) || base.files.has(file)
+    : (file: string) => base.files.has(file);
+  const getSource = overlay?.size
+    ? (file: string) => overlay.get(file) ?? base.files.get(file)
+    : (file: string) => base.files.get(file);
+
+  let invalidated: Set<string> | undefined;
+  let extraReferrersOf: Map<string, Set<string>> | undefined;
+  let localParsed: Map<string, ParsedFile> | undefined;
+  let localDeclUses: Map<string, Uses[]> | undefined;
+  if (overlay && overlay.size > 0) {
+    const invalidatedSet = new Set<string>();
+    for (const file of overlay.keys()) {
+      invalidatedSet.add(file);
+      for (const referrer of base.unresolvedCandidates.get(file) ?? []) {
+        invalidatedSet.add(referrer);
+      }
+    }
+    const extraRefs = new Map<string, Set<string>>();
+    const addExtraReferrer = (target: string, referrer: string) => {
+      let set = extraRefs.get(target);
+      if (!set) {
+        set = new Set<string>();
+        extraRefs.set(target, set);
+      }
+      set.add(referrer);
+    };
+    for (const file of invalidatedSet) {
+      const source = getSource(file);
+      if (source !== undefined) {
+        indexFileSpecifiers(file, source, hasFile, addExtraReferrer);
+      }
+    }
+    invalidated = invalidatedSet;
+    extraReferrersOf = extraRefs;
+    localParsed = new Map<string, ParsedFile>();
+    localDeclUses = new Map<string, Uses[]>();
+  }
+
+  const getParsed = (file: string): ParsedFile | undefined => {
+    if (!hasFile(file)) {
+      return undefined;
+    }
+    const cache = invalidated?.has(file) && localParsed ? localParsed : base.parsedCache;
+    let parsed = cache.get(file);
+    if (!parsed) {
+      const source = getSource(file);
+      if (source === undefined) {
+        return undefined;
+      }
+      parsed = parseFile(file, source, hasFile);
+      cache.set(file, parsed);
+    }
+    return parsed;
+  };
+
+  const getDeclUses = (file: string, parsed: ParsedFile): Uses[] => {
+    const cache = invalidated?.has(file) && localDeclUses ? localDeclUses : base.declUsesCache;
+    let uses = cache.get(file);
+    if (!uses) {
+      uses = parsed.decls.map((decl) => usesOf(decl.node));
+      cache.set(file, uses);
+    }
+    return uses;
+  };
+
+  const doors = new Map<string, Set<string>>();
   const depthOf = new Map<string, number>();
   const addDoor = (file: string, name: string, depth = 0): boolean => {
     if (depth > maxDepth) {
       return false;
     }
-    depthOf.set(`${file}#${name}`, Math.min(depth, depthOf.get(`${file}#${name}`) ?? depth));
+    const key = `${file}#${name}`;
+    const prevDepth = depthOf.get(key);
+    const nextDepth = prevDepth === undefined ? depth : Math.min(depth, prevDepth);
+    depthOf.set(key, nextDepth);
     const set = doors.get(file) ?? new Set<string>();
-    if (set.has(name)) {
-      return false;
+    const isNew = !set.has(name);
+    if (isNew) {
+      set.add(name);
+      doors.set(file, set);
     }
-    set.add(name);
-    doors.set(file, set);
-    return true;
+    return isNew || (prevDepth !== undefined && nextDepth < prevDepth);
   };
+
   const quiet = new Set<string>();
+  const callers = new Map<string, Set<string>>();
+  const turnSetters = new Set<string>();
+  const exportedByFile = new Map<string, Map<string, string>>();
+  const exportedDepths = new Map<string, Map<string, number>>();
+  const reExportQueue: string[] = [];
+  const inReExportQueue = new Set<string>();
+  const evalQueue: string[] = [];
+  const inEvalQueue = new Set<string>();
+
+  const enqueueReExport = (file: string) => {
+    if (!inReExportQueue.has(file)) {
+      inReExportQueue.add(file);
+      reExportQueue.push(file);
+    }
+  };
+  const enqueueEval = (file: string) => {
+    if (!inEvalQueue.has(file)) {
+      inEvalQueue.add(file);
+      evalQueue.push(file);
+    }
+  };
+
   for (const seed of input.seeds) {
-    addDoor(seed.file, seed.name);
+    if (addDoor(seed.file, seed.name) && hasFile(seed.file)) {
+      enqueueReExport(seed.file);
+      enqueueEval(seed.file);
+    }
     if (seed.handsOn === false) {
       quiet.add(`${seed.file}#${seed.name}`);
     }
   }
-  const callers = new Map<string, Set<string>>();
-  const turnSetters = new Set<string>();
 
-  /** The door names a module exports, its own and its re-exports' followed, each with the door it ends at. */
-  const exportedDoors = (file: string, seen = new Set<string>()): Map<string, string> => {
-    const out = new Map<string, string>();
-    if (seen.has(file)) {
-      return out;
-    }
-    seen.add(file);
-    for (const name of doors.get(file) ?? []) {
-      out.set(name, `${file}#${name}`);
-    }
-    for (const reExport of parsed.get(file)?.reExports ?? []) {
-      const inner = exportedDoors(reExport.target, seen);
-      if (reExport.names === "star") {
-        for (const [name, origin] of inner) {
-          if (name !== "default" && !out.has(name)) {
-            out.set(name, origin);
-          }
-        }
-      } else {
-        for (const [exported, imported] of reExport.names) {
-          const origin = inner.get(imported);
-          if (origin) {
-            out.set(exported, origin);
-          }
-        }
+  while (reExportQueue.length > 0 || evalQueue.length > 0) {
+    while (reExportQueue.length > 0) {
+      const file = reExportQueue.pop();
+      if (file === undefined) {
+        break;
       }
-    }
-    return out;
-  };
-
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const [path, file] of parsed) {
-      const uses = declUses.get(path) ?? [];
-      const byIdentifier = new Map<string, string>();
-      const byNamespace = new Map<string, Map<string, string>>();
-      const byDynamicProperty = new Map<string, string>();
-      for (const binding of file.imports) {
-        const exported = exportedDoors(binding.target);
-        if (exported.size === 0) {
+      inReExportQueue.delete(file);
+      const parsed = getParsed(file);
+      if (!parsed) {
+        continue;
+      }
+      const next = new Map<string, string>();
+      for (const name of doors.get(file) ?? []) {
+        next.set(name, `${file}#${name}`);
+      }
+      for (const reExport of parsed.reExports) {
+        const inner = exportedByFile.get(reExport.target);
+        if (!inner || inner.size === 0) {
           continue;
         }
-        if (binding.kind === "named") {
-          const origin = exported.get(binding.imported);
-          if (origin) {
-            byIdentifier.set(binding.local, origin);
+        if (reExport.names === "star") {
+          for (const [name, origin] of inner) {
+            if (name !== "default" && !next.has(name)) {
+              next.set(name, origin);
+            }
           }
-        } else if (binding.kind === "namespace") {
-          byNamespace.set(binding.local, exported);
         } else {
-          for (const [name, origin] of exported) {
-            byDynamicProperty.set(name, origin);
-          }
-        }
-      }
-      // A file's own doors (a seed's, a helper's) are reached by its other declarations by name.
-      for (const name of doors.get(path) ?? []) {
-        byIdentifier.set(name, `${path}#${name}`);
-      }
-      // A declaration that uses a door, or a tainted declaration of the same file, is tainted: to a fixpoint.
-      const tainted = file.decls.map(() => new Set<string>());
-      // What a declaration reaches by CALLING a door (or a local declaration that does): only this hands a door on.
-      const calls = file.decls.map(() => new Set<string>());
-      const setsTurn = file.decls.map(
-        (_, index) =>
-          stopAtTurn && (SCOPE_ENTRIES.some((entry) => uses[index].identifiers.has(entry)) || uses[index].passesTurn),
-      );
-      const localTaint = new Map<string, Set<string>>();
-      const localCalls = new Map<string, Set<string>>();
-      let grew = true;
-      while (grew) {
-        grew = false;
-        file.decls.forEach((decl, index) => {
-          const use = uses[index];
-          const reached = tainted[index];
-          const called = calls[index];
-          const before = reached.size + called.size;
-          for (const identifier of use.identifiers) {
-            if (decl.names.includes(identifier)) {
-              continue;
-            }
-            const isCall = use.called.has(identifier);
-            const origin = byIdentifier.get(identifier);
+          for (const [exported, imported] of reExport.names) {
+            const origin = inner.get(imported);
             if (origin) {
-              reached.add(origin);
-              if (isCall && !quiet.has(origin)) {
-                called.add(origin);
-              }
-            }
-            for (const inner of localTaint.get(identifier) ?? []) {
-              reached.add(inner);
-            }
-            for (const inner of localCalls.get(identifier) ?? []) {
-              // A local declaration that calls a door, used here at all (called, or handed on as a callback).
-              called.add(inner);
+              next.set(exported, origin);
             }
           }
-          for (const property of use.properties) {
-            const namespace = property.object ? byNamespace.get(property.object) : undefined;
-            const origin = namespace?.get(property.name) ?? byDynamicProperty.get(property.name);
-            if (origin) {
-              reached.add(origin);
-              if (property.called && !quiet.has(origin)) {
-                called.add(origin);
-              }
-            }
-          }
-          if (reached.size + called.size > before) {
-            grew = true;
-            if (!setsTurn[index]) {
-              for (const name of decl.names) {
-                localTaint.set(name, new Set([...(localTaint.get(name) ?? []), ...reached]));
-                localCalls.set(name, new Set([...(localCalls.get(name) ?? []), ...called]));
-              }
-            }
-          }
-        });
+        }
       }
-      // A declaration that sets the turn and calls a door, and any of the file's declarations that uses one: each is a
-      // turn setter, whatever it returns.
-      if (stopAtTurn) {
-        const setterNames = new Set<string>();
-        // Whether a declaration calls a door at all, through the file's own declarations too, whatever turn they set.
-        const callsDoor = file.decls.map((_, index) => calls[index].size > 0);
-        const callerNames = new Set<string>();
-        let spread = true;
-        while (spread) {
-          spread = false;
-          file.decls.forEach((decl, index) => {
-            if (!callsDoor[index] && [...uses[index].called].some((name) => callerNames.has(name))) {
-              callsDoor[index] = true;
-            }
-            if (callsDoor[index]) {
-              for (const name of decl.names) {
-                if (!callerNames.has(name)) {
-                  callerNames.add(name);
-                  spread = true;
-                }
-              }
-            }
-          });
-        }
-        const isSetter = file.decls.map(
-          (_, index) => callsDoor[index] && NO_TURN_ENTRIES.some((entry) => uses[index].identifiers.has(entry)),
-        );
-        let more = true;
-        while (more) {
-          more = false;
-          file.decls.forEach((decl, index) => {
-            if (isSetter[index]) {
-              for (const name of decl.names) {
-                if (!setterNames.has(name)) {
-                  setterNames.add(name);
-                  more = true;
-                }
-              }
-              return;
-            }
-            if (
-              [...uses[index].identifiers].some(
-                (identifier) => setterNames.has(identifier) && !decl.names.includes(identifier),
-              )
-            ) {
-              isSetter[index] = true;
-              more = true;
-            }
-          });
-        }
-        file.decls.forEach((decl, index) => {
-          if (!isSetter[index]) {
-            return;
-          }
-          for (const name of decl.names) {
-            for (const exported of file.localExports.get(name) ?? []) {
-              turnSetters.add(`${path}#${exported}`);
-            }
-          }
-          if (decl.isDefault) {
-            turnSetters.add(`${path}#default`);
-          }
-        });
+      const prev = exportedByFile.get(file);
+      if (next.size === 0 && !prev) {
+        continue;
       }
-      const reachedHere = new Set<string>();
-      file.decls.forEach((decl, index) => {
-        const reached = tainted[index];
-        if (reached.size === 0) {
-          return;
-        }
-        for (const origin of reached) {
-          // A seed's own declarations reaching its own doors do not make the file a caller of itself.
-          if (!origin.startsWith(`${path}#`)) {
-            reachedHere.add(origin);
-          }
-        }
-        // A declaration that sets the turn itself (enters a run's scope, or leaves every turn for the operator's own
-        // listing) hands no door on: whatever calls it is judged by the turn it sets.
-        if (stopFiles.has(path) || setsTurn[index] || calls[index].size === 0) {
-          return;
-        }
-        const exportedNames = [
-          ...decl.names.flatMap((name) => file.localExports.get(name) ?? []),
-          ...(decl.isDefault ? ["default"] : []),
-        ];
-        const depth = 1 + Math.min(...[...calls[index]].map((origin) => depthOf.get(origin) ?? 0));
-        for (const exported of exportedNames) {
-          if (addDoor(path, exported, depth)) {
+      const prevDepths = exportedDepths.get(file);
+      let changed = !prev || prev.size !== next.size;
+      if (!changed && prev) {
+        for (const [name, origin] of next) {
+          if (prev.get(name) !== origin || prevDepths?.get(name) !== depthOf.get(origin)) {
             changed = true;
+            break;
+          }
+        }
+      }
+      if (!changed) {
+        continue;
+      }
+      exportedByFile.set(file, next);
+      const nextDepths = new Map<string, number>();
+      for (const [name, origin] of next) {
+        const depth = depthOf.get(origin);
+        if (depth !== undefined) {
+          nextDepths.set(name, depth);
+        }
+      }
+      exportedDepths.set(file, nextDepths);
+
+      const notifyReferrer = (referrer: string) => {
+        const refParsed = getParsed(referrer);
+        if (!refParsed) {
+          return;
+        }
+        if (refParsed.reExports.some((reExport) => reExport.target === file)) {
+          enqueueReExport(referrer);
+        }
+        if (
+          refParsed.imports.some(
+            (binding) => binding.target === file && (binding.kind !== "named" || next.has(binding.imported)),
+          )
+        ) {
+          enqueueEval(referrer);
+        }
+      };
+      for (const referrer of base.referrersOf.get(file) ?? []) {
+        notifyReferrer(referrer);
+      }
+      if (extraReferrersOf) {
+        for (const referrer of extraReferrersOf.get(file) ?? []) {
+          notifyReferrer(referrer);
+        }
+      }
+    }
+
+    const path = evalQueue.pop();
+    if (path === undefined) {
+      break;
+    }
+    inEvalQueue.delete(path);
+    const file = getParsed(path);
+    if (!file) {
+      continue;
+    }
+    const byIdentifier = new Map<string, string>();
+    const byNamespace = new Map<string, Map<string, string>>();
+    const byDynamicProperty = new Map<string, string>();
+    for (const binding of file.imports) {
+      const exported = exportedByFile.get(binding.target);
+      if (!exported || exported.size === 0) {
+        continue;
+      }
+      if (binding.kind === "named") {
+        const origin = exported.get(binding.imported);
+        if (origin) {
+          byIdentifier.set(binding.local, origin);
+        }
+      } else if (binding.kind === "namespace") {
+        byNamespace.set(binding.local, exported);
+      } else {
+        for (const [name, origin] of exported) {
+          byDynamicProperty.set(name, origin);
+        }
+      }
+    }
+    // A file's own doors (a seed's, a helper's) are reached by its other declarations by name.
+    for (const name of doors.get(path) ?? []) {
+      byIdentifier.set(name, `${path}#${name}`);
+    }
+    if (byIdentifier.size === 0 && byNamespace.size === 0 && byDynamicProperty.size === 0) {
+      continue;
+    }
+    const uses = getDeclUses(path, file);
+    // A declaration that uses a door, or a tainted declaration of the same file, is tainted: to a fixpoint.
+    const tainted = file.decls.map(() => new Set<string>());
+    // What a declaration reaches by CALLING a door (or a local declaration that does): only this hands a door on.
+    const calls = file.decls.map(() => new Set<string>());
+    const setsTurn = file.decls.map(
+      (_, index) =>
+        stopAtTurn && (SCOPE_ENTRIES.some((entry) => uses[index].identifiers.has(entry)) || uses[index].passesTurn),
+    );
+    const localTaint = new Map<string, Set<string>>();
+    const localCalls = new Map<string, Set<string>>();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      file.decls.forEach((decl, index) => {
+        const use = uses[index];
+        const reached = tainted[index];
+        const called = calls[index];
+        const before = reached.size + called.size;
+        for (const identifier of use.identifiers) {
+          if (decl.names.includes(identifier)) {
+            continue;
+          }
+          const isCall = use.called.has(identifier);
+          const origin = byIdentifier.get(identifier);
+          if (origin) {
+            reached.add(origin);
+            if (isCall && !quiet.has(origin)) {
+              called.add(origin);
+            }
+          }
+          for (const inner of localTaint.get(identifier) ?? []) {
+            reached.add(inner);
+          }
+          for (const inner of localCalls.get(identifier) ?? []) {
+            // A local declaration that calls a door, used here at all (called, or handed on as a callback).
+            called.add(inner);
+          }
+        }
+        for (const property of use.properties) {
+          const namespace = property.object ? byNamespace.get(property.object) : undefined;
+          const origin = namespace?.get(property.name) ?? byDynamicProperty.get(property.name);
+          if (origin) {
+            reached.add(origin);
+            if (property.called && !quiet.has(origin)) {
+              called.add(origin);
+            }
+          }
+        }
+        if (reached.size + called.size > before) {
+          grew = true;
+          if (!setsTurn[index]) {
+            for (const name of decl.names) {
+              localTaint.set(name, new Set([...(localTaint.get(name) ?? []), ...reached]));
+              localCalls.set(name, new Set([...(localCalls.get(name) ?? []), ...called]));
+            }
           }
         }
       });
-      // `export { imported as name }` of a door the file imported hands that door on under the new name.
-      if (!stopFiles.has(path)) {
-        for (const [local, exportedNames] of file.localExports) {
-          if (byIdentifier.has(local) && !file.decls.some((decl) => decl.names.includes(local))) {
-            const origin = byIdentifier.get(local);
-            for (const exported of exportedNames) {
-              if (addDoor(path, exported, origin ? (depthOf.get(origin) ?? 0) : 0)) {
-                changed = true;
+    }
+    // A declaration that sets the turn and calls a door, and any of the file's declarations that uses one: each is a
+    // turn setter, whatever it returns.
+    if (stopAtTurn) {
+      const setterNames = new Set<string>();
+      // Whether a declaration calls a door at all, through the file's own declarations too, whatever turn they set.
+      const callsDoor = file.decls.map((_, index) => calls[index].size > 0);
+      const callerNames = new Set<string>();
+      let spread = true;
+      while (spread) {
+        spread = false;
+        file.decls.forEach((decl, index) => {
+          if (!callsDoor[index] && [...uses[index].called].some((name) => callerNames.has(name))) {
+            callsDoor[index] = true;
+          }
+          if (callsDoor[index]) {
+            for (const name of decl.names) {
+              if (!callerNames.has(name)) {
+                callerNames.add(name);
+                spread = true;
               }
+            }
+          }
+        });
+      }
+      const isSetter = file.decls.map(
+        (_, index) => callsDoor[index] && NO_TURN_ENTRIES.some((entry) => uses[index].identifiers.has(entry)),
+      );
+      let more = true;
+      while (more) {
+        more = false;
+        file.decls.forEach((decl, index) => {
+          if (isSetter[index]) {
+            for (const name of decl.names) {
+              if (!setterNames.has(name)) {
+                setterNames.add(name);
+                more = true;
+              }
+            }
+            return;
+          }
+          if (
+            [...uses[index].identifiers].some(
+              (identifier) => setterNames.has(identifier) && !decl.names.includes(identifier),
+            )
+          ) {
+            isSetter[index] = true;
+            more = true;
+          }
+        });
+      }
+      file.decls.forEach((decl, index) => {
+        if (!isSetter[index]) {
+          return;
+        }
+        for (const name of decl.names) {
+          for (const exported of file.localExports.get(name) ?? []) {
+            turnSetters.add(`${path}#${exported}`);
+          }
+        }
+        if (decl.isDefault) {
+          turnSetters.add(`${path}#default`);
+        }
+      });
+    }
+    const reachedHere = new Set<string>();
+    let addedDoor = false;
+    file.decls.forEach((decl, index) => {
+      const reached = tainted[index];
+      if (reached.size === 0) {
+        return;
+      }
+      for (const origin of reached) {
+        // A seed's own declarations reaching its own doors do not make the file a caller of itself.
+        if (!origin.startsWith(`${path}#`)) {
+          reachedHere.add(origin);
+        }
+      }
+      // A declaration that sets the turn itself (enters a run's scope, or leaves every turn for the operator's own
+      // listing) hands no door on: whatever calls it is judged by the turn it sets.
+      if (stopFiles.has(path) || setsTurn[index] || calls[index].size === 0) {
+        return;
+      }
+      const exportedNames = [
+        ...decl.names.flatMap((name) => file.localExports.get(name) ?? []),
+        ...(decl.isDefault ? ["default"] : []),
+      ];
+      const depth = 1 + Math.min(...[...calls[index]].map((origin) => depthOf.get(origin) ?? 0));
+      for (const exported of exportedNames) {
+        if (addDoor(path, exported, depth)) {
+          addedDoor = true;
+        }
+      }
+    });
+    // `export { imported as name }` of a door the file imported hands that door on under the new name.
+    if (!stopFiles.has(path)) {
+      for (const [local, exportedNames] of file.localExports) {
+        if (byIdentifier.has(local) && !file.decls.some((decl) => decl.names.includes(local))) {
+          const origin = byIdentifier.get(local);
+          for (const exported of exportedNames) {
+            if (addDoor(path, exported, origin ? (depthOf.get(origin) ?? 0) : 0)) {
+              addedDoor = true;
             }
           }
         }
       }
-      if (reachedHere.size > 0 && callers.get(path)?.size !== reachedHere.size) {
-        callers.set(path, reachedHere);
-        changed = true;
-      }
+    }
+    if (addedDoor) {
+      enqueueReExport(path);
+      enqueueEval(path);
+    }
+    if (reachedHere.size > 0 && callers.get(path)?.size !== reachedHere.size) {
+      callers.set(path, reachedHere);
     }
   }
   return { callers, doors, turnSetters };

@@ -21,6 +21,8 @@ import {
   refreshAndPersistSessionFileRepairWatermark,
   repairSessionFileIfNeeded,
   resetSessionFileRepairWatermarkForTests,
+  warmTranscriptSeedFromWatermarkOrScan,
+  type RepairScanStats,
 } from "./session-file-repair.js";
 
 function buildSessionHeaderAndMessage() {
@@ -821,6 +823,335 @@ describe("persisted repair watermark across restarts", () => {
         expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
       });
       expect(tailRescan).toBeGreaterThanOrEqual(fileSize);
+    });
+  });
+
+  it("hydrates persisted watermark incrementally across restart after a ~400 B tail append instead of full-scanning", async () => {
+    const { stateDir, file, fileSize, seqEntries } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      // Cold scan persists the watermark to disk.
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+
+      // Simulate restart: wipe all in-memory caches while keeping the disk watermark.
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      // Simulate a ~400 B valid tail append arriving after turn teardown and before Turn 1 after restart.
+      const appendedLine = `${JSON.stringify({
+        type: "message",
+        id: "b0000400",
+        parentId: "a0000002",
+        timestamp: "2026-12-06T00:12:30.000Z",
+        message: {
+          role: "user",
+          content: `post-teardown tail append ${"z".repeat(180)}`,
+          timestamp: 1_700_002_100_000,
+        },
+      })}\n`;
+      const appendedBytes = Buffer.byteLength(appendedLine, "utf-8");
+      expect(appendedBytes).toBeGreaterThanOrEqual(350);
+      expect(appendedBytes).toBeLessThanOrEqual(450);
+      await fs.appendFile(file, appendedLine, "utf-8");
+
+      const scans: RepairScanStats[] = [];
+      const restartBytesRead = await measureBytesRead(file, async () => {
+        expect(
+          await repairSessionFileIfNeeded({
+            sessionFile: file,
+            onScan: (stats) => scans.push(stats),
+          }),
+        ).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      // Must verify only head/boundary-tail samples + appended delta + re-persist samples (<= 24 KB),
+      // NOT full-scan the > 300 KB transcript.
+      expect(restartBytesRead).toBeGreaterThan(0);
+      expect(restartBytesRead).toBeLessThanOrEqual(24 * 1024);
+      expect(restartBytesRead).toBeLessThan(fileSize);
+      expect(scans).toHaveLength(1);
+      expect(scans[0]).toMatchObject({ mode: "incremental", bytesScanned: appendedBytes });
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries + 1);
+
+      const opened = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail: true });
+      expect(opened.path).toBe("tail");
+      expect(isTailLoadedSessionManager(opened.manager)).toBe(true);
+
+      // A second restart with no further appends must hit the newly re-persisted watermark in <= 16 KB.
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const secondScans: RepairScanStats[] = [];
+      const secondRestartBytesRead = await measureBytesRead(file, async () => {
+        expect(
+          await repairSessionFileIfNeeded({
+            sessionFile: file,
+            onScan: (stats) => secondScans.push(stats),
+          }),
+        ).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      expect(secondRestartBytesRead).toBeGreaterThan(0);
+      expect(secondRestartBytesRead).toBeLessThanOrEqual(16 * 1024);
+      expect(secondScans).toHaveLength(1);
+      expect(secondScans[0]).toMatchObject({ mode: "hit", bytesScanned: 8192 });
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries + 1);
+
+      // In-memory exact hit reports mode="hit" with bytesScanned=0.
+      const memScans: RepairScanStats[] = [];
+      expect(
+        await repairSessionFileIfNeeded({
+          sessionFile: file,
+          onScan: (stats) => memScans.push(stats),
+        }),
+      ).toEqual({ repaired: false, droppedLines: 0 });
+      expect(memScans).toHaveLength(1);
+      expect(memScans[0]).toMatchObject({ mode: "hit", bytesScanned: 0 });
+    });
+  });
+
+  it("warmTranscriptSeedFromWatermarkOrScan also hydrates incrementally across restart after a ~400 B tail append", async () => {
+    const { stateDir, file, fileSize, seqEntries } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const appendedLine = `${JSON.stringify({
+        type: "message",
+        id: "b0000401",
+        parentId: "a0000002",
+        timestamp: "2026-12-06T00:12:35.000Z",
+        message: {
+          role: "user",
+          content: `warm append ${"w".repeat(200)}`,
+          timestamp: 1_700_002_200_000,
+        },
+      })}\n`;
+      await fs.appendFile(file, appendedLine, "utf-8");
+
+      const warmBytesRead = await measureBytesRead(file, async () => {
+        expect(await warmTranscriptSeedFromWatermarkOrScan(file)).toBe(true);
+      });
+      expect(warmBytesRead).toBeGreaterThan(0);
+      expect(warmBytesRead).toBeLessThanOrEqual(24 * 1024);
+      expect(warmBytesRead).toBeLessThan(fileSize);
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries + 1);
+    });
+  });
+
+  it("rejects persisted watermark and forces full scan when file is truncated after watermark", async () => {
+    const { stateDir, file, fileSize } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const truncatedSize = Math.floor(fileSize / 2);
+      await fs.truncate(file, truncatedSize);
+
+      let result: Awaited<ReturnType<typeof repairSessionFileIfNeeded>> | undefined;
+      const bytesRead = await measureBytesRead(file, async () => {
+        result = await repairSessionFileIfNeeded({ sessionFile: file });
+      });
+      expect(bytesRead).toBeGreaterThanOrEqual(truncatedSize);
+      expect(result?.repaired).toBe(true);
+      expect(result?.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and forces full scan when head is edited before boundary alongside a tail append", async () => {
+    const { stateDir, file, fileSize } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      // Corrupt the first message line (within the head 4 KB sample) preserving byte length, then append 400 B.
+      const raw = Buffer.from(await fs.readFile(file));
+      const firstMsgStart = raw.indexOf('\n{"type":"message"') + 1;
+      expect(firstMsgStart).toBeGreaterThan(0);
+      expect(firstMsgStart).toBeLessThan(4096 - 16);
+      const handle = await fs.open(file, "r+");
+      try {
+        await handle.write(Buffer.from("{{BROKEN", "utf-8"), 0, 8, firstMsgStart);
+      } finally {
+        await handle.close();
+      }
+      await fs.appendFile(
+        file,
+        `${JSON.stringify({
+          type: "message",
+          id: "b0000402",
+          parentId: "a0000002",
+          timestamp: "2026-12-06T00:12:40.000Z",
+          message: { role: "user", content: `append ${"x".repeat(200)}`, timestamp: 1_700_002_300_000 },
+        })}\n`,
+        "utf-8",
+      );
+
+      let result: Awaited<ReturnType<typeof repairSessionFileIfNeeded>> | undefined;
+      const bytesRead = await measureBytesRead(file, async () => {
+        result = await repairSessionFileIfNeeded({ sessionFile: file });
+      });
+      expect(bytesRead).toBeGreaterThanOrEqual(fileSize);
+      expect(result?.repaired).toBe(true);
+      expect(result?.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and forces full scan when boundary tail is edited before boundary alongside a tail append", async () => {
+    const { stateDir, file, fileSize } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      // Corrupt the last line right before verifiedBytes (within the 4 KB boundary tail), then append 400 B.
+      const raw = Buffer.from(await fs.readFile(file));
+      const lastLineStart = raw.lastIndexOf('\n{"type":"message"') + 1;
+      expect(lastLineStart).toBeGreaterThan(fileSize - 4096);
+      const handle = await fs.open(file, "r+");
+      try {
+        await handle.write(Buffer.from("{{BROKEN", "utf-8"), 0, 8, lastLineStart);
+      } finally {
+        await handle.close();
+      }
+      await fs.appendFile(
+        file,
+        `${JSON.stringify({
+          type: "message",
+          id: "b0000403",
+          parentId: "a0000002",
+          timestamp: "2026-12-06T00:12:45.000Z",
+          message: { role: "user", content: `append ${"y".repeat(200)}`, timestamp: 1_700_002_400_000 },
+        })}\n`,
+        "utf-8",
+      );
+
+      let result: Awaited<ReturnType<typeof repairSessionFileIfNeeded>> | undefined;
+      const bytesRead = await measureBytesRead(file, async () => {
+        result = await repairSessionFileIfNeeded({ sessionFile: file });
+      });
+      expect(bytesRead).toBeGreaterThanOrEqual(fileSize);
+      expect(result?.repaired).toBe(true);
+      expect(result?.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and forces full scan on atomic rewrite-in-place with larger size (inode change + append)", async () => {
+    const { stateDir, file, fileSize } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      const beforeStat = await fs.stat(file);
+      const raw = Buffer.from(await fs.readFile(file));
+      const midLineStart = raw.indexOf('\n{"type":"message"', Math.floor(raw.length / 2)) + 1;
+      expect(midLineStart).toBeGreaterThan(0);
+      raw.write("{{BROKEN", midLineStart, "utf-8");
+      const appended = Buffer.from(
+        `${JSON.stringify({
+          type: "message",
+          id: "b0000404",
+          parentId: "a0000002",
+          timestamp: "2026-12-06T00:12:50.000Z",
+          message: { role: "user", content: `rewritten + append ${"q".repeat(180)}`, timestamp: 1_700_002_500_000 },
+        })}\n`,
+        "utf-8",
+      );
+      const replacement = `${file}.external-rewrite`;
+      await fs.writeFile(replacement, Buffer.concat([raw, appended]));
+      await fs.rename(replacement, file);
+      expect((await fs.stat(file)).ino).not.toBe(beforeStat.ino);
+
+      let result: Awaited<ReturnType<typeof repairSessionFileIfNeeded>> | undefined;
+      const bytesRead = await measureBytesRead(file, async () => {
+        result = await repairSessionFileIfNeeded({ sessionFile: file });
+      });
+      expect(bytesRead).toBeGreaterThanOrEqual(fileSize);
+      expect(result?.repaired).toBe(true);
+      expect(result?.droppedLines).toBe(1);
+    });
+  });
+
+  it("rejects persisted watermark and forces full scan when persisted watermark had no trailing newline and bytes are appended", async () => {
+    const { stateDir, file } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      // Strip the trailing newline BEFORE the initial scan so the persisted watermark records endsWithNewline=false.
+      const raw = await fs.readFile(file, "utf-8");
+      expect(raw.endsWith("\n")).toBe(true);
+      await fs.writeFile(file, raw.slice(0, -1), "utf-8");
+      const trimmedSize = (await fs.stat(file)).size;
+
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      // Appending a JSONL line without a prior newline fuses two JSON objects into one corrupt line.
+      await fs.appendFile(
+        file,
+        `${JSON.stringify({
+          type: "message",
+          id: "b0000405",
+          parentId: "a0000002",
+          timestamp: "2026-12-06T00:12:55.000Z",
+          message: { role: "user", content: `fused ${"f".repeat(180)}`, timestamp: 1_700_002_600_000 },
+        })}\n`,
+        "utf-8",
+      );
+
+      let result: Awaited<ReturnType<typeof repairSessionFileIfNeeded>> | undefined;
+      const bytesRead = await measureBytesRead(file, async () => {
+        result = await repairSessionFileIfNeeded({ sessionFile: file });
+      });
+      expect(bytesRead).toBeGreaterThanOrEqual(trimmedSize);
+      expect(result?.repaired).toBe(true);
+      expect(result?.droppedLines).toBe(1);
+    });
+  });
+
+  it("falls back to full scan when a non-linear branched entry is appended after persisted watermark", async () => {
+    const { stateDir, file, fileSize, seqEntries } = await createPersistedWatermarkFixture();
+    await withIsolatedStateDir(stateDir, async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+      resetSessionFileRepairWatermarkForTests();
+      resetTranscriptPreCompactionMetadataForTests();
+      resetSessionTranscriptSeqSeedCacheForTest();
+
+      // Branch off an earlier ancestor (`a0000001`) rather than the current leaf (`a0000002`).
+      await fs.appendFile(
+        file,
+        `${JSON.stringify({
+          type: "message",
+          id: "b0000406",
+          parentId: "a0000001",
+          timestamp: "2026-12-06T00:13:00.000Z",
+          message: { role: "user", content: "branched message", timestamp: 1_700_002_700_000 },
+        })}\n`,
+        "utf-8",
+      );
+
+      const scans: RepairScanStats[] = [];
+      const bytesRead = await measureBytesRead(file, async () => {
+        expect(
+          await repairSessionFileIfNeeded({
+            sessionFile: file,
+            onScan: (stats) => scans.push(stats),
+          }),
+        ).toEqual({ repaired: false, droppedLines: 0 });
+      });
+      expect(bytesRead).toBeGreaterThanOrEqual(fileSize);
+      expect(scans).toHaveLength(1);
+      expect(scans[0]?.mode).toBe("full");
+      expect(scans[0]?.bytesScanned).toBeGreaterThanOrEqual(fileSize);
+      expect(planTailTranscriptAppend(file)?.rawSeq).toBe(seqEntries + 1);
     });
   });
 });

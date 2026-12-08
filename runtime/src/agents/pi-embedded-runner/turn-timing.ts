@@ -9,6 +9,8 @@
 //                                embedded run is enqueued on its lanes
 //   lane-wait                    time queued behind other runs on the
 //                                session/global command lanes
+//   session-repair               pre-load transcript repair scan duration, mode
+//                                (hit, incremental, full), and bytes scanned
 //   session-load                 transcript prewarm + SessionManager.open
 //   llm-request->first-event     provider request to first stream event
 //                                (true time-to-first-token)
@@ -138,6 +140,19 @@ export function markLaneAcquired(sessionKey: string | undefined): void {
       (sinceEntry !== undefined ? ` since-gateway-entry=${sinceEntry}ms` : ""),
   );
   m.delete(sessionKey);
+}
+
+/** Report the pre-load transcript repair scan duration, mode, and bytes scanned. */
+export function recordSessionRepair(
+  sessionKey: string | undefined,
+  stats: { mode: "hit" | "incremental" | "full"; bytesScanned: number; durationMs: number },
+): void {
+  if (!turnTimingEnabled()) {
+    return;
+  }
+  log.info(
+    `[turn-timing] session=${sessionTag(sessionKey)} session-repair=${stats.durationMs}ms mode=${stats.mode} bytes=${stats.bytesScanned}`,
+  );
 }
 
 /** Report the transcript load duration (prewarm + SessionManager.open). */
