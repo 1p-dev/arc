@@ -112,7 +112,7 @@ export function formatOrphanAgentCountsLine(counts: Partial<Record<EntityTypeV7,
     ...ORPHAN_KIND_ORDER.filter((kind) => (counts[kind] ?? 0) > 0),
     ...(Object.keys(counts) as EntityTypeV7[])
       .filter((kind) => !ORPHAN_KIND_ORDER.includes(kind) && (counts[kind] ?? 0) > 0)
-      .toSorted(),
+      .sort(),
   ];
   if (orderedKinds.length === 0) return null;
   let total = 0;
