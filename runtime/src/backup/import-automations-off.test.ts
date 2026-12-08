@@ -1282,7 +1282,7 @@ describe("imported automations: switched off on merge and stamped from approving
         acceptedAt: new Date().toISOString(),
         acceptedRevision: 1,
         artifactAvailable: 0,
-        compileReport: { triggerSubscriptions: [] },
+        compileReport: JSON.stringify({ triggerSubscriptions: [] }),
         artifact: JSON.stringify({ cwd: "/old/flows/daily-report", command: "node", args: ["run.mjs"] }),
       });
 
