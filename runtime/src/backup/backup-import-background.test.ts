@@ -1977,7 +1977,11 @@ describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
     expect(agentOwnTraces(id, "agent:main:main")).toEqual({
       chatSessionKey: "agent:main:main",
       unlockVaultItemId: "v-unlock-own",
+      allowSetupTraces: true,
     });
+    // agentOwnTraces is the single source of allowSetupTraces and always sets it true (never false or omitted).
+    expect(agentOwnTraces(id)).toEqual({ unlockVaultItemId: "v-unlock-own", allowSetupTraces: true });
+    expect(agentOwnTraces("missing-import-id")).toEqual({ allowSetupTraces: true });
     const freshWithOwnTraces: Partial<FreshCheckSources> = {
       ...world({ inUse: false }),
       listCandidates: async (type) => (type === "chat" ? [{ id: "agent:main:main", name: "Asking chat" }] : []),

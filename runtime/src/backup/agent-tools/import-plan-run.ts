@@ -17,20 +17,30 @@
 //     hand-made archive meets the refusal, and it would otherwise write
 //     credentials of its author's choosing into live rows.
 
+import { existsSync, readFileSync } from "node:fs";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { getMemorySystem } from "../../knowledge/memory-systems.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { getProject, listProjects } from "../../projects/store.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { getApplier } from "../apply.js";
-import { checkFresh, type FreshCheckOwnTraces, type FreshCheckSources } from "../fresh-check.js";
 import {
+  checkFresh,
+  hasUsableProviderCredentials,
+  type FreshCheckOwnTraces,
+  type FreshCheckSources,
+} from "../fresh-check.js";
+import {
+  INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_TYPE,
   type EntityTypeV7,
   type FreshCheckResult,
   type ImportChatKind,
   type ImportPlanResponse,
   type ImportResolutionV7,
+  type InstanceBundle,
 } from "../full-contracts.js";
+import { StagedArchive, safeStagingPath } from "../import-archive.js";
 import {
   INSTANCE_ENTITY_KEY,
   isInstanceSingleton,
@@ -39,7 +49,13 @@ import {
   startApply,
   type StartApplyOptions,
 } from "../import-background.js";
-import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
+import {
+  importExtractDir,
+  importStagingDir,
+  isImportEncrypted,
+  listStagedPartPaths,
+  readMasterManifest,
+} from "../import-staging.js";
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
 import { isPullImport, pullSourceHost } from "../move/readers.js";
@@ -78,6 +94,10 @@ export type AgentPlan = {
   replacesBuiltIns: boolean;
   /** True when this import was unlocked using a Vault item on this Arc. */
   hasUnlockVaultItem: boolean;
+  /** True when this import's move code came from a Vault item on this Arc. */
+  hasMoveCodeVaultItem: boolean;
+  /** True when a full restore will leave usable AI provider credentials on the restored Arc (always true for merges). */
+  hasProviderKeys: boolean;
   /** Chats in the backup kept (not restored) during a full restore because the asking chat stays. */
   skippedCollidingChats: Array<{ sessionKey: string; name: string }>;
   /** Live freshness result when the archive carries `instance:instance`, else null. */
@@ -225,21 +245,177 @@ export const FRESH_FULL_RESTORE_CHOICES_REFUSAL =
 
 /**
  * The narrow own-traces exception set for `checkFresh` on an agent restore:
- * the single asking chat (from trusted `ctx.sessionKey`, never tool params)
- * and the single Vault item that unlocked this import (from server-side
- * `restoreJson.unlockVaultItemId`, written only by a successful `unlockForAgent`).
+ * the single asking chat (from trusted `ctx.sessionKey`, never tool params),
+ * the exact move-code and unlock Vault items recorded server-side on this
+ * import (`restoreJson.moveCodeVaultItemId`, `restoreJson.unlockVaultItemId`),
+ * and `allowSetupTraces: true` (built ONLY here, never from tool params or on
+ * the Backups page) for first-run setup traces needed before an agent can run.
  */
-export function agentOwnTraces(importId: string, sessionKey?: string): FreshCheckOwnTraces | undefined {
+export function agentOwnTraces(importId: string, sessionKey?: string): FreshCheckOwnTraces {
   const chatSessionKey = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : undefined;
   const rec = getImport(importId);
-  const unlockVaultItemId = rec ? readRestoreState(rec).unlockVaultItemId?.trim() || undefined : undefined;
-  if (!chatSessionKey && !unlockVaultItemId) {
-    return undefined;
-  }
+  const state = rec ? readRestoreState(rec) : null;
+  const unlockVaultItemId = state?.unlockVaultItemId?.trim() || undefined;
+  const moveCodeVaultItemId = state?.moveCodeVaultItemId?.trim() || undefined;
   return {
     ...(chatSessionKey ? { chatSessionKey } : {}),
     ...(unlockVaultItemId ? { unlockVaultItemId } : {}),
+    ...(moveCodeVaultItemId ? { moveCodeVaultItemId } : {}),
+    allowSetupTraces: true,
   };
+}
+
+const AUTH_PROFILES_ARCHIVE_REL_PATH = "agents/default/agent/auth-profiles.json";
+
+/**
+ * Decides whether a full restore of `importId` will leave the restored Arc
+ * with at least one usable AI provider credential.
+ *
+ * Rule: inspect the backup's own `home/agents/default/agent/auth-profiles.json`
+ * (never guessed from `includesSecrets` alone). A vault-sourced credential ref
+ * counts as usable ONLY when its Vault item id is carried in the backup's
+ * `instance/vault/items.jsonl` OR already exists in this target Arc's Vault.
+ * Secret buffers are zeroed immediately after parsing. Fails closed (`false`)
+ * if the bundle or auth-profiles cannot be read.
+ */
+export async function backupHasUsableProviderKeys(
+  importId: string,
+  options: Pick<AgentPlanOptions, "freshSources"> = {},
+): Promise<boolean> {
+  const master = readMasterManifest(importStagingDir(importId));
+  const instanceEntity = master?.entities.find(isInstanceSingleton);
+  if (!master || !instanceEntity) {
+    return false;
+  }
+  const extractDir = importExtractDir(importId);
+  const bundlePath = instanceEntity.path || INSTANCE_ARCHIVE_PATHS.primary;
+  let bundle: InstanceBundle | null = null;
+  try {
+    const absBundle = safeStagingPath(extractDir, bundlePath);
+    if (existsSync(absBundle)) {
+      bundle = JSON.parse(readFileSync(absBundle, "utf-8")) as InstanceBundle;
+    }
+  } catch {
+    bundle = null;
+  }
+
+  const parts = listStagedPartPaths(importId);
+  let archive: StagedArchive | null = null;
+  try {
+    if (parts.length > 0) {
+      archive = await StagedArchive.open(importId, parts, master.exportId ?? null);
+    }
+    if (!bundle && archive?.has(bundlePath)) {
+      const rawBundle = await archive.readBuffer(bundlePath, 16 * 1024 * 1024);
+      bundle = JSON.parse(rawBundle.toString("utf-8")) as InstanceBundle;
+    }
+    if (!bundle) {
+      return false;
+    }
+    const authEntry = bundle.files.find((file) => file.root === "home" && file.path === AUTH_PROFILES_ARCHIVE_REL_PATH);
+    if (!authEntry) {
+      return false;
+    }
+
+    let authBuf: Buffer | null = null;
+    let parsedAuth: Partial<AuthProfileStore> | null = null;
+    try {
+      if (archive?.has(authEntry.archivePath)) {
+        authBuf = await archive.readBuffer(authEntry.archivePath, 16 * 1024 * 1024);
+      } else {
+        const extractedAuth = safeStagingPath(extractDir, authEntry.archivePath);
+        if (existsSync(extractedAuth)) {
+          authBuf = readFileSync(extractedAuth);
+        }
+      }
+      if (!authBuf) {
+        return false;
+      }
+      parsedAuth = JSON.parse(authBuf.toString("utf-8")) as Partial<AuthProfileStore>;
+    } catch {
+      return false;
+    } finally {
+      authBuf?.fill(0);
+    }
+
+    const profiles =
+      parsedAuth && typeof parsedAuth === "object" && parsedAuth.profiles && typeof parsedAuth.profiles === "object"
+        ? parsedAuth.profiles
+        : {};
+    if (Object.keys(profiles).length === 0) {
+      return false;
+    }
+
+    const availableVaultIds = new Set<string>();
+    const vaultArchivePath = bundle.vault?.archivePath;
+    if (vaultArchivePath) {
+      let vaultBuf: Buffer | null = null;
+      try {
+        if (archive?.has(vaultArchivePath)) {
+          vaultBuf = await archive.readBuffer(vaultArchivePath, 32 * 1024 * 1024);
+        } else {
+          const extractedVault = safeStagingPath(extractDir, vaultArchivePath);
+          if (existsSync(extractedVault)) {
+            vaultBuf = readFileSync(extractedVault);
+          }
+        }
+        if (vaultBuf) {
+          for (const line of vaultBuf.toString("utf-8").split("\n")) {
+            const trimmed = line.trim();
+            if (!trimmed) {
+              continue;
+            }
+            try {
+              const row = JSON.parse(trimmed) as { item?: { id?: unknown }; id?: unknown };
+              const id = typeof row.item?.id === "string" ? row.item.id : typeof row.id === "string" ? row.id : "";
+              if (id.trim()) {
+                availableVaultIds.add(id.trim());
+              }
+            } catch {
+              // Skip malformed line.
+            }
+          }
+        }
+      } catch {
+        // Unreadable backup vault lines contribute no IDs.
+      } finally {
+        vaultBuf?.fill(0);
+      }
+    }
+
+    try {
+      if (options.freshSources?.vaultItems) {
+        for (const item of await options.freshSources.vaultItems()) {
+          if (item.id?.trim()) {
+            availableVaultIds.add(item.id.trim());
+          }
+        }
+      } else {
+        const { getVaultService } = await import("../../vault/runtime.js");
+        const service = await getVaultService();
+        const items = await service.listItems({
+          principalType: "operator",
+          principalId: "backup-restore",
+          consumer: "backup-restore",
+          purpose: "check backup provider vault references",
+          operator: true,
+        });
+        for (const item of items) {
+          if (item.id?.trim()) {
+            availableVaultIds.add(item.id.trim());
+          }
+        }
+      }
+    } catch {
+      // Fail closed: unreadable target vault contributes no IDs.
+    }
+
+    return hasUsableProviderCredentials(profiles, availableVaultIds, parsedAuth.usageStats);
+  } catch {
+    return false;
+  } finally {
+    archive?.close();
+  }
 }
 
 /** True only when both the staged master manifest and the previewed restorable diff carry `instance:instance`. */
@@ -483,6 +659,7 @@ export async function planWithLiveDependencies(
           name: nameOf.get(entity.sourceKey) ?? entity.targetId,
         }))
     : [];
+  const hasProviderKeys = planned.fullRestore ? await backupHasUsableProviderKeys(importId, options) : true;
   return {
     plan: planned.response,
     resolution,
@@ -496,6 +673,8 @@ export async function planWithLiveDependencies(
     source: backupSourceOf(importId),
     replacesBuiltIns: planned.fullRestore && planned.operations.some((entity) => entity.operation === "overwrite"),
     hasUnlockVaultItem: Boolean(ownTraces?.unlockVaultItemId),
+    hasMoveCodeVaultItem: Boolean(ownTraces?.moveCodeVaultItemId),
+    hasProviderKeys,
     skippedCollidingChats,
     fresh,
     ...(ownTraces ? { ownTraces } : {}),

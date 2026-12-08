@@ -22,6 +22,7 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
+import { hasLiveUsableProviderCredentials } from "./fresh-check.js";
 import { PENDING_RESTORE_JOURNAL_PATH, type ImportGoLiveResponse } from "./full-contracts.js";
 import { emitImportEvent } from "./job-events.js";
 import { notifyBackupJobEnded } from "./job-notice.js";
@@ -258,9 +259,10 @@ export async function runBootAutoGoLive(
  */
 export async function runPendingAutoGoLive(
   deps: Partial<GoLiveDeps> = {},
-  options: { goLiveFn?: typeof goLive; now?: () => Date } = {},
+  options: { goLiveFn?: typeof goLive; now?: () => Date; hasUsableProviders?: () => Promise<boolean> } = {},
 ): Promise<Array<{ importId: string; result: ImportGoLiveResponse }>> {
   const runGoLive = options.goLiveFn ?? goLive;
+  const checkProviders = options.hasUsableProviders ?? hasLiveUsableProviderCredentials;
   const ran: Array<{ importId: string; result: ImportGoLiveResponse }> = [];
   for (const rec of listImportsByStatus(["applied"])) {
     const state = readRestoreState(rec);
@@ -270,6 +272,8 @@ export async function runPendingAutoGoLive(
     const { actor } = state.autoGoLive;
     // Clear one-shot before calling goLive so a restart or error cannot fire it twice.
     patchRestoreState(rec.id, { autoGoLive: null });
+    const hasProviders = await checkProviders().catch(() => false);
+    const noProviderHint = hasProviders ? "" : " Connect an AI provider to continue in this chat.";
     try {
       const result = await runGoLive(rec.id, actor, deps, options.now);
       ran.push({ importId: rec.id, result });
@@ -282,18 +286,23 @@ export async function runPendingAutoGoLive(
           id: rec.id,
           outcome: "needs_attention",
           error: `Go live could not switch on everything: ${failedSummary}`,
-          detail: stillHeld
-            ? `Go live only partly succeeded (${failedSummary}), and some restored channels or automations are still held off. Check backup_status and tell the operator.`
-            : `Go live only partly succeeded (${failedSummary}). Check backup_status and tell the operator which items still need attention.`,
+          detail:
+            (stillHeld
+              ? `Go live only partly succeeded (${failedSummary}), and some restored channels or automations are still held off. Check backup_status and tell the operator.`
+              : `Go live only partly succeeded (${failedSummary}). Check backup_status and tell the operator which items still need attention.`) +
+            noProviderHint,
+          transcriptOnly: !hasProviders,
         });
       } else {
         await notifyBackupJobEnded({
           kind: "import",
           id: rec.id,
           outcome: "completed",
-          detail: result.restarting
-            ? "Go live succeeded; a follow-up restart was triggered to finish loading restored extensions."
-            : "Go live succeeded: restored channels and automations are now active.",
+          detail:
+            (result.restarting
+              ? "Go live succeeded; a follow-up restart was triggered to finish loading restored extensions."
+              : "Go live succeeded: restored channels and automations are now active.") + noProviderHint,
+          transcriptOnly: !hasProviders,
         });
       }
     } catch (error) {
@@ -309,7 +318,9 @@ export async function runPendingAutoGoLive(
         outcome: "failed",
         error: `Go live failed: ${reason}`,
         detail:
-          "The backup applied, but automatic Go live failed so restored channels and automations are still held off. Check backup_status for the error and tell the operator so they can resolve it and finish Go live.",
+          "The backup applied, but automatic Go live failed so restored channels and automations are still held off. Check backup_status for the error and tell the operator so they can resolve it and finish Go live." +
+          noProviderHint,
+        transcriptOnly: !hasProviders,
       });
     }
   }
