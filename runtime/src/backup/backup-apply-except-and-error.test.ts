@@ -72,8 +72,10 @@ interface FixtureOptions {
   startedBySessionKey?: string;
 }
 
+const EXPORT_ID = "expexcept1";
+
 async function stageAndPreview(options: FixtureOptions): Promise<string> {
-  const rec = createImportRecord("operator", { encrypted: options.encrypted === true });
+  const rec = createImportRecord("operator", { exportId: EXPORT_ID, encrypted: options.encrypted === true });
   if (options.startedBySessionKey) {
     setImportStartedBySessionKeyIfUnset(rec.id, options.startedBySessionKey);
   }
@@ -155,7 +157,7 @@ async function stageAndPreview(options: FixtureOptions): Promise<string> {
 
   const manifest = {
     schemaVersion: 6,
-    exportId: "exp-except",
+    exportId: EXPORT_ID,
     partNumber: 1,
     partCount: 1,
     platformVersion: VERSION,
@@ -174,7 +176,7 @@ async function stageAndPreview(options: FixtureOptions): Promise<string> {
 
   const writer = new ZipPartWriter({
     outDir: importStagingDir(rec.id),
-    exportId: "exp-except",
+    exportId: EXPORT_ID,
     ...(options.encrypted
       ? {
           encryption: {
