@@ -925,10 +925,41 @@ export function ProvidersSection({
     [activePool, pools, poolsSupported, gw, setPools, membershipAccount],
   );
 
+  /**
+   * Every profile id that disconnecting `profileId` removes (T-1208 P2-2 & P3-3):
+   * - for a router connection: the connection itself plus its synced virtual copies (`via.connectionProfileId`);
+   * - for a `:config` row (`providers.delete`): the `:config` row plus every stored and derived profile of that provider.
+   */
+  const disconnectTargetProfileIds = useCallback(
+    (profileId: string): Set<string> => {
+      const ids = new Set<string>([profileId]);
+      const target = providerById.get(profileId);
+      if (profileId.endsWith(":config") && target) {
+        const prov = target.provider;
+        const canon = target.canonicalProvider;
+        if (canon) ids.add(`${canon}:config`);
+        for (const entry of providers) {
+          if (!entry.via && (entry.provider === prov || (canon && entry.canonicalProvider === canon))) {
+            ids.add(entry.id);
+          }
+        }
+      }
+      // Include any synced virtual accounts derived from any connection profile in `ids`.
+      for (const entry of providers) {
+        if (entry.via?.connectionProfileId && ids.has(entry.via.connectionProfileId)) {
+          ids.add(entry.id);
+        }
+      }
+      return ids;
+    },
+    [providerById, providers],
+  );
+
   /** Full "Disconnect" from the details window: reads live pools from the server and asks once naming every pool. */
   const openDisconnectAsk = useCallback(
     (profileId: string) => {
       setMembershipNote(null);
+      const affectedIds = disconnectTargetProfileIds(profileId);
       void (async () => {
         let livePools: AccountPoolRef[] = [];
         try {
@@ -936,13 +967,13 @@ export function ProvidersSection({
           if (listed.supported) {
             setPools(listed.pools);
             livePools = listed.pools
-              .filter((pool) => pool.accountOrder.includes(profileId))
+              .filter((pool) => pool.accountOrder.some((id) => affectedIds.has(id)))
               .map((pool) => ({ id: pool.id, name: pool.name }));
           }
         } catch {
           if (poolsSupported) {
             livePools = pools
-              .filter((pool) => pool.accountOrder.includes(profileId))
+              .filter((pool) => pool.accountOrder.some((id) => affectedIds.has(id)))
               .map((pool) => ({ id: pool.id, name: pool.name }));
           }
         }
@@ -953,7 +984,7 @@ export function ProvidersSection({
         });
       })();
     },
-    [gw, setPools, poolsSupported, pools, membershipAccount],
+    [gw, setPools, poolsSupported, pools, membershipAccount, disconnectTargetProfileIds],
   );
 
   const askAboutOrphans = useCallback(

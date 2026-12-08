@@ -289,4 +289,83 @@ describe("onboard.auth.remove and the disconnect check", () => {
     expect(confirmed.call[0]).toBe(true);
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(2);
   });
+
+  it("refuses disconnecting a router connection whose derived copy sits in G1 until G1 is confirmed (P2-2)", async () => {
+    authStoreMock.store = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" },
+        "anthropic:via:cliproxy:a1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "k",
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a1", ref: "ref-1" },
+        } as never,
+      },
+    };
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a1"],
+      strategy: { kind: "inherit" },
+    });
+
+    const refused = await removeAccount({ profileId: "cliproxy:default" });
+    expect(refused.call[0]).toBe(false);
+    expect(refused.call[2]).toMatchObject({
+      code: "pool_disconnect_confirm",
+      details: { pools: [{ id: "g1", name: "G1" }] },
+    });
+    expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
+
+    const confirmed = await removeAccount({ profileId: "cliproxy:default", confirmPoolIds: ["g1"] });
+    expect(confirmed.call[0]).toBe(true);
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads live pools after disconnectGate so a concurrent pool edit during the scan is caught (P3-1)", async () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    refs.lastAccountProvider.mockReturnValue("anthropic");
+    refs.disconnectGate.mockImplementationOnce(async () => {
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:a"],
+        strategy: { kind: "inherit" },
+      });
+      return { go: true };
+    });
+
+    const stale = await removeAccount({
+      profileId: "anthropic:a",
+      acknowledgeReferences: "fp",
+      confirmPoolIds: [DEFAULT_ACCOUNT_POOL_ID],
+    });
+    expect(stale.call[0]).toBe(false);
+    expect(stale.call[2]).toMatchObject({
+      code: "pool_disconnect_confirm",
+      details: {
+        pools: [
+          { id: DEFAULT_ACCOUNT_POOL_ID, name: "Default Pool" },
+          { id: "g1", name: "G1" },
+        ],
+      },
+    });
+    expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
+  });
 });

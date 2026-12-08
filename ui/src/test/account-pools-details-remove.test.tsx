@@ -331,4 +331,64 @@ describe("Details window Remove from pool & Disconnect (T-1208)", () => {
       confirmPoolIds: ["default", "g1"],
     });
   });
+
+  it("Disconnect on a router connection names the pools of its derived copies on the first ask (P2-2)", async () => {
+    const ROUTER = {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerType: "cliproxy",
+      customName: "CLIProxyAPI",
+    };
+    const COPY = {
+      id: "anthropic:via:cliproxy:a1",
+      provider: "anthropic",
+      source: "profile",
+      type: "api_key",
+      customName: "D1",
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", label: "CLIProxyAPI", prefix: "a1", ref: "r1" },
+    };
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: [ROUTER, COPY] } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            pools: [
+              makePool("default", "Default Pool", [], true),
+              makePool("g1", "G1", [COPY.id], false),
+            ],
+            defaultPoolId: "default",
+          },
+        };
+      }
+      if (method === "onboard.auth.remove") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={vi.fn()}
+        providerId="cliproxy"
+        profileId={ROUTER.id}
+        title="CLIProxyAPI"
+      />,
+    );
+
+    // Wait for onboard.status to populate derivedProfileIds, then press Disconnect.
+    await waitFor(() => expect(callsOf("onboard.status")).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("This disconnects it from G1.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+    await waitFor(() => expect(callsOf("onboard.auth.remove")).toHaveLength(1));
+    expect(callsOf("onboard.auth.remove")[0]?.[1]).toEqual({
+      profileId: ROUTER.id,
+      confirmPoolIds: ["g1"],
+    });
+  });
 });

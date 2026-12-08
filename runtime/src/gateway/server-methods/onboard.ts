@@ -1,4 +1,5 @@
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
+import { virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
@@ -342,15 +343,6 @@ export const onboardHandlers: GatewayRequestHandlers = {
           }
         | undefined;
       const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
-      // Server guard (D-1207 / T-1208): an account in any pool cannot be disconnected without naming the exact live
-      // pools read from routing.db at remove time. An account in no pool needs no confirm.
-      if (requestedProfileId) {
-        const livePools = poolsContainingProfiles([requestedProfileId]);
-        if (livePools.length > 0 && !matchesConfirmedPools(livePools, input?.confirmPoolIds)) {
-          respond(false, undefined, poolDisconnectConfirmError(livePools));
-          return;
-        }
-      }
       const planProfileId =
         requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
@@ -372,6 +364,22 @@ export const onboardHandlers: GatewayRequestHandlers = {
           details: { planProfiles: [planProfileId] },
         });
         return;
+      }
+      // Server guard (D-1207 / T-1208 P2-2 & P3-1): read live pools right before removal (after every async ask) for
+      // both the account itself and any router-derived copies that disconnecting a router connection removes with it.
+      if (requestedProfileId) {
+        let derivedProfiles: string[] = [];
+        try {
+          const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+          derivedProfiles = virtualAccountProfilesOf(authStore, requestedProfileId);
+        } catch {
+          derivedProfiles = [];
+        }
+        const livePools = poolsContainingProfiles([requestedProfileId, ...derivedProfiles]);
+        if (livePools.length > 0 && !matchesConfirmedPools(livePools, input?.confirmPoolIds)) {
+          respond(false, undefined, poolDisconnectConfirmError(livePools));
+          return;
+        }
       }
       const result = await handleOnboardAuthRemove({
         profileId: input?.profileId,

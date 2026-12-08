@@ -112,13 +112,21 @@ function poolConfirmOf(
 }
 
 /** The plan confirm a refused `providers.delete` asked for (A-1201-11), or undefined for any other failure. */
-function planConfirmOf(error: unknown): { message: string; planProfiles: string[] } | undefined {
+function planConfirmOf(
+  error: unknown,
+): { message: string; planProfiles: string[]; pools?: AccountPoolRef[] } | undefined {
   const refusal = error as { gatewayCode?: unknown; details?: unknown; message?: unknown } | null;
   if (refusal?.gatewayCode !== PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE) {
     return undefined;
   }
-  const planProfiles = profileList((refusal.details as { planProfiles?: unknown } | undefined)?.planProfiles);
-  return { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles };
+  const details = refusal.details as { planProfiles?: unknown; pools?: unknown } | undefined;
+  const planProfiles = profileList(details?.planProfiles);
+  const pools = poolList(details?.pools);
+  return {
+    message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+    planProfiles,
+    ...(pools.length > 0 ? { pools } : {}),
+  };
 }
 
 type RouterKeyLeftover = { label: string; message: string };
@@ -187,10 +195,15 @@ export async function executeDisconnect(
     };
   } catch (error) {
     left = referencesLeftOf(error);
-    const poolConfirm = left?.pools ? { message: "", pools: left.pools } : poolConfirmOf(error);
+    const directPlan = planConfirmOf(error);
+    const poolConfirm = left?.pools
+      ? { message: "", pools: left.pools }
+      : directPlan?.pools
+        ? { message: "", pools: directPlan.pools }
+        : poolConfirmOf(error);
     pools = poolConfirm?.pools;
     const planProfiles = left?.planProfiles ?? poolConfirm?.planProfiles;
-    plan = planProfiles ? { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles } : planConfirmOf(error);
+    plan = planProfiles ? { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles } : directPlan;
     if (!left && !plan && !pools) {
       throw error;
     }

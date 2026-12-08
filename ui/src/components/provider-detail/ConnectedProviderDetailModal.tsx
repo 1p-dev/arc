@@ -168,6 +168,7 @@ export function ConnectedProviderDetailModal({
 }) {
   const gw = useGateway();
   const [row, setRow] = useState<StatusAccountRow | null>(null);
+  const [derivedProfileIds, setDerivedProfileIds] = useState<string[]>([]);
   const [machineRows, setMachineRows] = useState<Array<{ provider: string; email?: string; computerName?: string }>>([]);
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [usedForAnswer, setUsedForAnswer] = useState<UsedForAnswer | null>(null);
@@ -248,9 +249,13 @@ export function ConnectedProviderDetailModal({
         };
         const namedEntries: Array<{ id: string; name: string; serviceLabel: string }> = [];
         const collectedMachines: Array<{ provider: string; email?: string; computerName?: string }> = [];
+        const collectedDerived: string[] = [];
         for (const entry of payload.providers ?? []) {
           const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
           const parsedVia = parseVirtualVia(entry.via);
+          if (parsedVia?.connectionProfileId === profileId) {
+            collectedDerived.push(id);
+          }
           const extensionStatus = extensionStatusFromWire(entry.extensionStatus);
           const missingExtensionHint =
             typeof entry.missingExtensionHint === "string" && entry.missingExtensionHint.trim()
@@ -286,6 +291,7 @@ export function ConnectedProviderDetailModal({
           }
         }
         setMachineRows(collectedMachines);
+        setDerivedProfileIds(collectedDerived);
         setAccountNames(disambiguateAccountNames(namedEntries));
       }
     } catch {
@@ -772,13 +778,14 @@ export function ConnectedProviderDetailModal({
 
   const handleDisconnectClick = useCallback(() => {
     setMembershipNote(null);
+    const affectedIds = new Set<string>([profileId, ...derivedProfileIds]);
     void (async () => {
       let livePools: AccountPoolRef[] = [];
       try {
         const listed = await listAccountPools(gw);
         if (listed.supported) {
           livePools = listed.pools
-            .filter((pool) => pool.accountOrder.includes(profileId))
+            .filter((pool) => pool.accountOrder.some((id) => affectedIds.has(id)))
             .map((pool) => ({ id: pool.id, name: pool.name }));
         }
       } catch {
@@ -790,7 +797,7 @@ export function ConnectedProviderDetailModal({
         pools: livePools,
       });
     })();
-  }, [gw, profileId, displayName]);
+  }, [gw, profileId, derivedProfileIds, displayName]);
 
   const effectiveNow = nowMs ?? Date.now();
   const statusBadge = (
