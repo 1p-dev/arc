@@ -1413,7 +1413,11 @@ describe("an agent organises an import on arrival", () => {
     // The project the plan does make keeps its chosen name.
     expect(
       refusalOf(() =>
-        checkNewProjectNames(planned, { ...everything, projectCreateNames: { [P2]: "host.example.com import gate A G1" } }, projects),
+        checkNewProjectNames(
+          planned,
+          { ...everything, projectCreateNames: { [P2]: "host.example.com import gate A G1" } },
+          projects,
+        ),
       ),
     ).toBeUndefined();
   });
