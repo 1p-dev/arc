@@ -540,11 +540,11 @@ export function resolveOpenAiRequestExecutionContext(params: {
   const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
   // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
   // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
-  const isPlatformCaller = params.platformCaller !== undefined;
-  const inputProvenance = isPlatformCaller
+  const platformCaller = params.platformCaller;
+  const inputProvenance = platformCaller
     ? resolvePlatformCallerHttpInputProvenance({
         surface: OPENAI_HTTP_SOURCE_CHANNEL,
-        actor: params.platformCaller.actor,
+        actor: platformCaller.actor,
       })
     : resolveSharedTokenHttpInputProvenance({
         sessionKey,
@@ -558,7 +558,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
     sessionKey,
     messageChannel: context.messageChannel,
     routingSurface: resolveRoutingSurface(params.req, params.clientTag),
-    senderIsOwner: !isPlatformCaller,
+    senderIsOwner: platformCaller === undefined,
     allowModelOverride: true,
     provider: qualifiedOverride ? qualifiedProvider : undefined,
     modelOverride: qualifiedOverride ? qualifiedModel : undefined,

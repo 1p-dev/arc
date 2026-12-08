@@ -630,12 +630,12 @@ export async function handleOpenResponsesHttpRequest(
   const messageChannel = resolved.messageChannel;
   // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
   // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
-  const isPlatformCaller = handled.platformCaller !== undefined;
-  const senderIsOwner = !isPlatformCaller;
-  const inputProvenance = isPlatformCaller
+  const platformCaller = handled.platformCaller;
+  const senderIsOwner = platformCaller === undefined;
+  const inputProvenance = platformCaller
     ? resolvePlatformCallerHttpInputProvenance({
         surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
-        actor: handled.platformCaller.actor,
+        actor: platformCaller.actor,
       })
     : resolveSharedTokenHttpInputProvenance({
         sessionKey,

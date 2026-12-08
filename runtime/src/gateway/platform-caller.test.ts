@@ -736,12 +736,12 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
       deviceId: "arc-dev-1",
       role: "operator",
       scopes: [READ_SCOPE],
-      verifier: { verifyPlatformToken: async () => ({ ok: false, reason: "invalid" }) },
+      verifier: { verifyPlatformToken: async () => ({ ok: false, reason: "invalid", detail: "bad-sig" }) },
       platformCallerChecker: { check: checkerCheck },
       isPlatformDeviceRevoked: async () => false,
       platformDeviceRecord: async () => null,
     });
-    expect(wsInvalid).toEqual({ kind: "refused", reason: "invalid", detail: undefined });
+    expect(wsInvalid).toEqual({ kind: "refused", reason: "invalid", detail: "bad-sig" });
 
     // 2. WS connect without a device block presenting a device-shaped JWT -> refused no-device, checker never called.
     const wsNoDevice = await resolvePlatformTokenConnect({
@@ -749,7 +749,7 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
       deviceId: undefined,
       role: "operator",
       scopes: [READ_SCOPE],
-      verifier: { verifyPlatformToken: async () => ({ ok: false, reason: "invalid" }) },
+      verifier: { verifyPlatformToken: async () => ({ ok: false, reason: "invalid", detail: "bad-sig" }) },
       platformCallerChecker: { check: checkerCheck },
       isPlatformDeviceRevoked: async () => false,
       platformDeviceRecord: async () => null,
