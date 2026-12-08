@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import { judge, judgementCandidates, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
+import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
+import {
+  judge,
+  judgementCandidates,
+  prepareJudgeTarget,
+  resolveJudgementTarget,
+  type JudgeServiceDeps,
+} from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
 const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
@@ -268,5 +275,77 @@ describe("the Decision Models lists", () => {
       }),
     );
     expect(result).toMatchObject({ provider: OTHER, model: "judge-b-lead" });
+  });
+});
+
+describe("prepareJudgeTarget and loop-holder attribution", () => {
+  it("resolves target and provider access once and reuses them across parallel judge calls", async () => {
+    const adapterJudge = vi.fn(async ({ model }: { model: string }) => ({
+      model,
+      answers: { refund: { type: "noul" as const, noul: 0.97 } },
+    }));
+    const adapterDouble = adapter({ judge: adapterJudge });
+    const resolveApiKey = vi.fn(async () => "k-prepared");
+    const isConnected = vi.fn(() => true);
+    const prepared = await prepareJudgeTarget(
+      { model: "typesafe/jev-1.13.0", automatic: true },
+      deps({ adapters: [adapterDouble], resolveApiKey, isConnected }),
+    );
+    const connectedCallsAfterPrepare = isConnected.mock.calls.length;
+    const results = await Promise.all([
+      judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared }),
+      judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared }),
+      judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared }),
+    ]);
+    expect(resolveApiKey).toHaveBeenCalledTimes(1);
+    expect(isConnected).toHaveBeenCalledTimes(connectedCallsAfterPrepare);
+    expect(adapterJudge).toHaveBeenCalledTimes(3);
+    for (const result of results) {
+      expect(result).toMatchObject({
+        provider: "typesafe",
+        model: "jev-1.13.0",
+        answers: { refund: { type: "noul", noul: 0.97 } },
+      });
+    }
+  });
+
+  it("refuses unsupported question types even when given a prepared target", async () => {
+    const adapterJudge = vi.fn();
+    const choiceOnly = adapter({ supports: ["choice"], judge: adapterJudge });
+    const prepared = await prepareJudgeTarget({ model: "typesafe/jev-1.13.0" }, deps({ adapters: [choiceOnly] }));
+    await expect(judge({ state, questions, prepared })).rejects.toMatchObject({ kind: "invalid_request" });
+    expect(adapterJudge).not.toHaveBeenCalled();
+  });
+
+  it("rejects prepareJudgeTarget when no provider is connected or account is kept out", async () => {
+    await expect(prepareJudgeTarget({}, deps({ isConnected: () => false }))).rejects.toMatchObject({
+      kind: "not_connected",
+    });
+    await expect(
+      prepareJudgeTarget(
+        { model: "typesafe/jev-1.13.0", automatic: true },
+        deps({
+          account: (_provider, use) =>
+            use ? { usable: false, reason: "accounts-kept-out" } : { usable: true, profileId: "p1" },
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "account" });
+  });
+
+  it("records synchronous judge setup time under the judge:setup loop-holder name", async () => {
+    takeBusiestLoopHolderSinceLastRead(); // drain any prior window
+    const slowChain = () => {
+      const until = Date.now() + 5;
+      while (Date.now() < until) {
+        // intentional short sync spin to cross the >= 1 ms loop-holder threshold
+      }
+      return ["typesafe/jev-1.13.0"];
+    };
+    await prepareJudgeTarget({ model: "typesafe/jev-1.13.0" }, deps({ chain: slowChain }));
+    const busiest = takeBusiestLoopHolderSinceLastRead();
+    expect(busiest).not.toBeNull();
+    expect(busiest?.name).toBe("judge:setup");
+    expect(busiest?.holds).toBeGreaterThanOrEqual(1);
+    expect(busiest?.ms).toBeGreaterThanOrEqual(1);
   });
 });

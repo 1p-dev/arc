@@ -7,10 +7,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const doubles = vi.hoisted(() => ({
   judge: vi.fn(),
+  prepareJudgeTarget: vi.fn(),
   completeSimpleText: vi.fn(),
 }));
 
-vi.mock("../../judge/service.js", () => ({ judge: doubles.judge }));
+vi.mock("../../judge/service.js", () => ({
+  judge: doubles.judge,
+  prepareJudgeTarget: doubles.prepareJudgeTarget,
+}));
 vi.mock("../../agents/simple-completion.js", () => ({ completeSimpleText: doubles.completeSimpleText }));
 
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
@@ -64,9 +68,12 @@ const chooser = (choice: HelperChoice | null) => ({
   noRankerReason: () => "none here",
 });
 
+const PREPARED_STUB = { target: { provider: "typesafe", model: "jev-1.13.0" } };
+
 beforeEach(() => {
   clock.now = 0;
   doubles.judge.mockReset();
+  doubles.prepareJudgeTarget.mockReset().mockResolvedValue(PREPARED_STUB);
   doubles.completeSimpleText.mockReset();
 });
 
@@ -84,6 +91,7 @@ describe("the hydrated judge on Jev", () => {
       outputTokens: 2,
     });
     expect(doubles.judge).toHaveBeenCalledTimes(1);
+    expect(doubles.prepareJudgeTarget).toHaveBeenCalledTimes(1);
     const call = doubles.judge.mock.calls[0]?.[0];
     expect(call).toMatchObject({
       state: { brief: "the brief" },
@@ -91,6 +99,7 @@ describe("the hydrated judge on Jev", () => {
       cfg: CONFIG,
       agentDir: "/agents/main",
       deadlineMs: 3000,
+      prepared: PREPARED_STUB,
     });
     expect(call.questions.c01.instructions).toContain(HYDRATE_READER);
     expect(call.questions.c01.instructions).toContain("at a cost of about 12 kB of its context");
@@ -192,6 +201,40 @@ describe("the helper", () => {
       judgeGroup("tools", "b", grouped("tools", [candidate("tool", "t", "t: a tool")])),
     ]);
     expect(ranker.chooseRanker).toHaveBeenCalledTimes(1);
+    expect(doubles.prepareJudgeTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it("prepares target access once and yields between parallel part dispatches", async () => {
+    const events: string[] = [];
+    let partIdx = 0;
+    doubles.judge.mockImplementation(async (params: { questions: JudgementQuestions; prepared?: unknown }) => {
+      partIdx += 1;
+      const idx = partIdx;
+      expect(params.prepared).toBe(PREPARED_STUB);
+      events.push(`dispatch-${idx}`);
+      if (idx === 1) {
+        setImmediate(() => events.push("yield-tick"));
+      }
+      return answerAll(100)(params);
+    });
+    const notes = Array.from({ length: 40 }, (_, i) => candidate("memory", `note-${i}`, "n".repeat(1_000)));
+    const keyed = grouped("memory", notes);
+    const run = await createHydratedJudge(ctx, chooser(JEV))("memory", "the brief", keyed);
+    expect(run.ok).toBe(true);
+    expect(doubles.prepareJudgeTarget).toHaveBeenCalledTimes(1);
+    expect(doubles.judge).toHaveBeenCalledTimes(2);
+    expect(events).toEqual(["dispatch-1", "yield-tick", "dispatch-2"]);
+  });
+
+  it("returns the prepare failure reason without calling judge when target preparation fails", async () => {
+    doubles.prepareJudgeTarget.mockRejectedValue(new Error("no decision model provider is connected"));
+    const run = await createHydratedJudge(ctx, chooser(JEV))(
+      "skills",
+      "b",
+      grouped("skills", [candidate("skill", "s", "s: a skill")]),
+    );
+    expect(run).toMatchObject({ ok: false, reason: "no decision model provider is connected" });
+    expect(doubles.judge).not.toHaveBeenCalled();
   });
 
   it("fails every group with the chooser's reason when there is none", async () => {

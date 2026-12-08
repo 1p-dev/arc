@@ -12,7 +12,7 @@
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
 import { judgementPin, type HelperChoice } from "../../agents/routing/helper-model.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
-import { judge } from "../../judge/service.js";
+import { judge, prepareJudgeTarget, type PreparedJudgeTarget } from "../../judge/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { RankedSearchDeps, RankerRun } from "../context-search-ranked.js";
 import type { RankedSearchRuntimeContext } from "../context-search-ranker.runtime.js";
@@ -52,12 +52,17 @@ export type HydratedJudgeOptions = {
   log?: (entry: HydratedJudgeLog) => void;
 };
 
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 async function judgePart(
   ctx: RankedSearchRuntimeContext,
   choice: HelperChoice,
   brief: string,
   part: JudgePart,
   situation?: JudgeSituation,
+  prepared?: PreparedJudgeTarget,
 ): Promise<RankerRun> {
   const now = ctx.now ?? Date.now;
   const started = now();
@@ -72,6 +77,7 @@ async function judgePart(
         cfg: ctx.config,
         agentDir: ctx.agentDir,
         deadlineMs,
+        ...(prepared ? { prepared } : {}),
       }),
       deadlineMs + 500,
       "the judge",
@@ -129,6 +135,7 @@ export function createHydratedJudge(
       subsystem.warn("hydrated judge part failed", { ...entry, agentId: ctx.agentId });
     });
   let chosen: HelperChoice | null | undefined;
+  let preparedPromise: Promise<PreparedJudgeTarget> | undefined;
   return async (group, brief, keyed) => {
     if (chosen === undefined) {
       chosen = ranker.chooseRanker();
@@ -143,9 +150,38 @@ export function createHydratedJudge(
     }
     const family = curatedTokenizerFamily(choice.provider, choice.model);
     const parts = planJudgeParts(group, brief, keyed, family, situation);
-    const runs = await Promise.all(
-      parts.map(async (part) => ({ part, run: await judgePart(ctx, choice, brief, part, situation) })),
-    );
+    if (parts.length === 0) {
+      return mergePartRuns([]);
+    }
+    let prepared: PreparedJudgeTarget | undefined;
+    if (typeof prepareJudgeTarget === "function") {
+      if (!preparedPromise) {
+        preparedPromise = prepareJudgeTarget({
+          ...judgementPin(choice),
+          cfg: ctx.config,
+          agentDir: ctx.agentDir,
+        });
+      }
+      const now = ctx.now ?? Date.now;
+      const prepareStarted = now();
+      try {
+        prepared = await preparedPromise;
+      } catch (error) {
+        return { ok: false, reason: reasonOf(error, "the judge failed"), latencyMs: now() - prepareStarted };
+      }
+    }
+    // Dispatch parts concurrently, yielding a turn between dispatches so
+    // per-part request building, validation, and JSON serialization never
+    // coalesce into a single long synchronous block across 8+ parts.
+    const pending: Array<Promise<{ part: JudgePart; run: RankerRun }>> = [];
+    for (let index = 0; index < parts.length; index += 1) {
+      if (index > 0) {
+        await yieldEventLoop();
+      }
+      const part = parts[index];
+      pending.push(judgePart(ctx, choice, brief, part, situation, prepared).then((run) => ({ part, run })));
+    }
+    const runs = await Promise.all(pending);
     const failed = runs.filter(({ run }) => !run.ok);
     // A group that failed whole is the search's to report (`failedGroups`);
     // a part lost while others answered is logged here, where it is dropped.

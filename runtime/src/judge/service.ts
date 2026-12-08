@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import { modelKey } from "../agents/model-key.js";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
@@ -36,6 +37,7 @@ import {
   curatedTokenizerFamily,
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { recordLoopHolder } from "../infra/loop-holders.js";
 import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
 import {
   judgementAdapters,
@@ -97,6 +99,13 @@ export function judgementAdapterProviders(): string[] {
 
 const DEFAULT_DEADLINE_MS = 20_000;
 const RETRY_DELAYS_MS = [300, 900] as const;
+
+function recordJudgeSetup(startedAtMs: number): void {
+  const elapsed = Math.round(performance.now() - startedAtMs);
+  if (elapsed >= 1) {
+    recordLoopHolder("judge:setup", elapsed);
+  }
+}
 
 export interface JudgementTarget {
   provider: string;
@@ -200,16 +209,52 @@ export interface JudgeServiceDeps {
  * inline in the config is never used (operator, 2026-11-12).
  */
 export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
+  // Memoize synchronous per-provider and store lookups for the lifetime of this
+  // single resolution pass: `judgementCandidates` and `accountUse` query every
+  // chain/offered provider repeatedly on the same tick, and each uncached check
+  // walks provider manifests + auth stores synchronously.
+  let cachedChain: string[] | undefined;
+  let cachedOffered: string[] | undefined;
+  let cachedKindLists: KindStoredLists | undefined;
+  let cachedProviderOrder: readonly string[] | undefined;
+  let cachedIgnored: ReadonlySet<string> | undefined;
+  const connectedCache = new Map<string, boolean>();
+  const switchedOffCache = new Map<string, boolean>();
+  const accountCache = new Map<string, JudgementAccount>();
+
   return {
-    chain: () => judgementChain(),
+    chain: () => (cachedChain ??= judgementChain()),
     optIns: judgementOptInRefs,
     adapters: judgementAdapters(),
     isConnected: (provider) => {
+      const existing = connectedCache.get(provider);
+      if (existing !== undefined) {
+        return existing;
+      }
       const answer = providerAccessStatus({ provider, cfg: params.cfg, agentDir: params.agentDir });
-      return answer.ok || answer.reason !== "not-connected";
+      const connected = answer.ok || answer.reason !== "not-connected";
+      connectedCache.set(provider, connected);
+      return connected;
     },
-    isSwitchedOff: (provider) => isProviderSwitchedOff(provider),
-    account: (provider, use) => judgementAccountFor(provider, { ...params, ...use }),
+    isSwitchedOff: (provider) => {
+      const existing = switchedOffCache.get(provider);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const switchedOff = isProviderSwitchedOff(provider);
+      switchedOffCache.set(provider, switchedOff);
+      return switchedOff;
+    },
+    account: (provider, use) => {
+      const cacheKey = use ? `${provider}\u0000${JSON.stringify(use)}` : provider;
+      const existing = accountCache.get(cacheKey);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const resolved = judgementAccountFor(provider, { ...params, ...use });
+      accountCache.set(cacheKey, resolved);
+      return resolved;
+    },
     // The account `account` chose, for the same use, so a key kept out of decisions is never read for a list's pick.
     resolveApiKey: async (provider, profileId, use) => {
       const access = await resolveProviderAccess({
@@ -234,17 +279,21 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
     now: () => Date.now(),
     dispatchModelId: curatedDispatchModelId,
     native: curatedJudgementChain,
-    offered: () => judgementOfferedRefs(),
-    kindLists: () => readKindLists("judgement"),
+    offered: () => (cachedOffered ??= judgementOfferedRefs()),
+    kindLists: () => (cachedKindLists ??= readKindLists("judgement")),
     providerOrder: () => {
+      if (cachedProviderOrder !== undefined) {
+        return cachedProviderOrder;
+      }
       try {
-        return readRoutingTable().providerOrder ?? [];
+        cachedProviderOrder = readRoutingTable().providerOrder ?? [];
       } catch {
         // No routing store (embedded and test contexts): no operator order.
-        return [];
+        cachedProviderOrder = [];
       }
+      return cachedProviderOrder;
     },
-    ignored: readOperatorIgnoredModelKeys,
+    ignored: () => (cachedIgnored ??= readOperatorIgnoredModelKeys()),
     accountFacts: kindAccountFacts({ kind: "judgement", agentDir: params.agentDir }),
   };
 }
@@ -535,6 +584,25 @@ export interface JudgeChatFallback {
   job: { scope: string; label: string };
 }
 
+/**
+ * Pre-resolved decision target, adapter, and provider transport shared across
+ * parallel parts of a single batch (e.g. hydrated context_search groups), so
+ * routing and provider-access resolution happen once instead of once per part.
+ */
+export type PreparedJudgeTarget = {
+  readonly target: JudgementTarget;
+  readonly adapter: JudgementAdapter;
+  readonly transport: {
+    apiKey: string; // secret-scan-ok: resolved runtime credential
+    baseUrl?: string;
+    model: string;
+    fetchFn?: typeof fetch;
+  };
+  readonly family: string;
+  readonly budget: JudgeBudget;
+  readonly deps: Pick<JudgeServiceDeps, "sleep" | "now" | "dispatchModelId">;
+};
+
 export type JudgeParams = {
   state: JudgementState;
   questions: JudgementQuestions;
@@ -563,13 +631,51 @@ export type JudgeParams = {
    * Absent: a transient failure is retried inside the deadline.
    */
   retries?: false;
+  /**
+   * Pre-resolved target and provider transport from `prepareJudgeTarget`, so
+   * parallel batch callers do not repeat routing and credential resolution per part.
+   */
+  prepared?: PreparedJudgeTarget;
 };
 
-export async function judge(
-  params: JudgeParams,
-  deps: JudgeServiceDeps = productionDeps(params),
-): Promise<JudgementResult> {
-  const started = deps.now();
+/**
+ * Resolve the decision model target, adapter, and provider access once ahead
+ * of a batch of parallel `judge()` calls. Applies the exact same routing,
+ * account-use, and credential rules as `judge()`.
+ */
+export async function prepareJudgeTarget(
+  params: Pick<JudgeParams, "model" | "automatic" | "cfg" | "agentDir">,
+  deps?: JudgeServiceDeps,
+): Promise<PreparedJudgeTarget> {
+  const setupStart = performance.now();
+  const resolvedDeps = deps ?? productionDeps(params);
+  const candidates = judgementCandidates(params, resolvedDeps);
+  recordJudgeSetup(setupStart);
+  if (candidates.length === 0) {
+    throw (
+      pinNotUsable(params.model, resolvedDeps) ?? new JudgementError("not_connected", notUsableMessage(resolvedDeps))
+    );
+  }
+  let lastError: unknown;
+  for (const target of candidates) {
+    try {
+      return await resolveTargetTransport(target, params, resolvedDeps);
+    } catch (error) {
+      lastError = error;
+      if (params.model?.trim() || !(error instanceof JudgementError) || !FALLS_BACK.has(error.kind)) {
+        throw error;
+      }
+    }
+  }
+  if (lastError instanceof JudgementError) {
+    throw lastError;
+  }
+  throw new JudgementError("not_connected", notUsableMessage(resolvedDeps));
+}
+
+export async function judge(params: JudgeParams, deps?: JudgeServiceDeps): Promise<JudgementResult> {
+  const nowFn = deps?.now ?? params.prepared?.deps.now ?? Date.now;
+  const started = nowFn();
   try {
     return await judgeWithDecisionModels(params, deps);
   } catch (error) {
@@ -591,19 +697,29 @@ export async function judge(
         questions: params.questions,
         chatFallback: params.chatFallback,
         ...(params.deadlineMs !== undefined ? { deadlineMs: params.deadlineMs } : {}),
-        spentMs: deps.now() - started,
+        spentMs: nowFn() - started,
       },
       error,
     );
   }
 }
 
-async function judgeWithDecisionModels(params: JudgeParams, deps: JudgeServiceDeps): Promise<JudgementResult> {
+async function judgeWithDecisionModels(params: JudgeParams, explicitDeps?: JudgeServiceDeps): Promise<JudgementResult> {
+  const validateStart = performance.now();
   const problems = validateJudgementRequest(params.state, params.questions);
   if (problems.length > 0) {
+    recordJudgeSetup(validateStart);
     throw new JudgementError("invalid_request", problems.join("; "));
   }
+  if (params.prepared) {
+    recordJudgeSetup(validateStart);
+    const started = params.prepared.deps.now();
+    const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
+    return await judgeWithPrepared(params.prepared, params, { started, deadline });
+  }
+  const deps = explicitDeps ?? productionDeps(params);
   const candidates = judgementCandidates(params, deps);
+  recordJudgeSetup(validateStart);
   if (candidates.length === 0) {
     throw pinNotUsable(params.model, deps) ?? new JudgementError("not_connected", notUsableMessage(deps));
   }
@@ -641,39 +757,22 @@ async function judgeWithDecisionModels(params: JudgeParams, deps: JudgeServiceDe
 
 type JudgeRequestBody = { state: JudgementState; questions: JudgementQuestions };
 
-/**
- * One target's answer: one call when the request fits the target's limits,
- * else the split's parts side by side, put back together (split.ts). A part
- * that fails costs only what it held; a question no part answered fails the
- * whole call, so the next decision model can try.
- */
-async function judgeOn(
+async function resolveTargetTransport(
   target: JudgementTarget,
-  params: JudgeRequestBody & {
-    signal?: AbortSignal;
-    split?: JudgeSplitMode;
-    retries?: false;
-    model?: string;
-    automatic?: boolean;
-  },
+  params: { model?: string; automatic?: boolean },
   deps: JudgeServiceDeps,
-  clock: { started: number; deadline: number },
-): Promise<JudgementResult> {
+): Promise<PreparedJudgeTarget> {
+  const setupStart = performance.now();
   const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
   if (!adapter) {
+    recordJudgeSetup(setupStart);
     throw new JudgementError("not_connected", `no adapter for decision model provider ${target.provider}`);
-  }
-  const unsupported = Object.entries(params.questions).filter(([, q]) => !adapter.supports.includes(q.type));
-  if (unsupported.length > 0) {
-    throw new JudgementError(
-      "invalid_request",
-      `${target.provider} cannot answer ${unsupported.map(([id, q]) => `${id} (${q.type})`).join(", ")}; it supports ${adapter.supports.join(", ")}`,
-    );
   }
   // The chosen account's key only: a switched-off account's key is never read, nor one kept out of decisions for a
   // model the list picked by itself.
   const use = accountUse(target, params, deps);
   const account = deps.account?.(target.provider, use);
+  recordJudgeSetup(setupStart);
   if (account && !account.usable && account.reason === "accounts-kept-out") {
     throw new JudgementError(
       "account",
@@ -703,18 +802,86 @@ async function judgeOn(
     }
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
+  const postStart = performance.now();
   const transport = {
     apiKey, // secret-scan-ok: resolved runtime credential
     baseUrl: accessBaseUrl ?? deps.resolveBaseUrl(target.provider),
     model: accessWireModelId ?? target.model,
     fetchFn: accessFetch ?? deps.fetchFn,
   };
+  const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
+  const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
+  recordJudgeSetup(postStart);
+  return {
+    target,
+    adapter,
+    transport,
+    family,
+    budget,
+    deps: {
+      sleep: deps.sleep,
+      now: deps.now,
+      ...(deps.dispatchModelId ? { dispatchModelId: deps.dispatchModelId } : {}),
+    },
+  };
+}
+
+/**
+ * One target's answer: one call when the request fits the target's limits,
+ * else the split's parts side by side, put back together (split.ts). A part
+ * that fails costs only what it held; a question no part answered fails the
+ * whole call, so the next decision model can try.
+ */
+async function judgeOn(
+  target: JudgementTarget,
+  params: JudgeRequestBody & {
+    signal?: AbortSignal;
+    split?: JudgeSplitMode;
+    retries?: false;
+    model?: string;
+    automatic?: boolean;
+  },
+  deps: JudgeServiceDeps,
+  clock: { started: number; deadline: number },
+): Promise<JudgementResult> {
+  const adapter = deps.adapters.find((candidate) => candidate.provider === target.provider);
+  if (!adapter) {
+    throw new JudgementError("not_connected", `no adapter for decision model provider ${target.provider}`);
+  }
+  const unsupported = Object.entries(params.questions).filter(([, q]) => !adapter.supports.includes(q.type));
+  if (unsupported.length > 0) {
+    throw new JudgementError(
+      "invalid_request",
+      `${target.provider} cannot answer ${unsupported.map(([id, q]) => `${id} (${q.type})`).join(", ")}; it supports ${adapter.supports.join(", ")}`,
+    );
+  }
+  const prepared = await resolveTargetTransport(target, params, deps);
+  return await judgeWithPrepared(prepared, params, clock);
+}
+
+async function judgeWithPrepared(
+  prepared: PreparedJudgeTarget,
+  params: JudgeRequestBody & {
+    signal?: AbortSignal;
+    split?: JudgeSplitMode;
+    retries?: false;
+  },
+  clock: { started: number; deadline: number },
+): Promise<JudgementResult> {
+  const { target, adapter, transport, family, budget, deps } = prepared;
+  const unsupported = Object.entries(params.questions).filter(([, q]) => !adapter.supports.includes(q.type));
+  if (unsupported.length > 0) {
+    throw new JudgementError(
+      "invalid_request",
+      `${target.provider} cannot answer ${unsupported.map(([id, q]) => `${id} (${q.type})`).join(", ")}; it supports ${adapter.supports.join(", ")}`,
+    );
+  }
   const ask = (request: JudgeRequestBody) =>
     askWithRetries(target, adapter, transport, request, params.signal, deps, clock, params.retries);
   const whole: JudgeRequestBody = { state: params.state, questions: params.questions };
-  const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
-  const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
+  const splitStart = performance.now();
   const plan = planSplit(whole, (request) => fitsJudgeBudget(request, family, budget));
+  recordJudgeSetup(splitStart);
   if (!plan) {
     const response = await ask(whole);
     return {
@@ -772,7 +939,7 @@ async function askWithRetries(
   transport: { apiKey: string; baseUrl?: string; model: string; fetchFn?: typeof fetch },
   request: JudgeRequestBody,
   callerSignal: AbortSignal | undefined,
-  deps: JudgeServiceDeps,
+  deps: Pick<JudgeServiceDeps, "sleep" | "now" | "dispatchModelId">,
   clock: { started: number; deadline: number },
   retries?: false,
 ): Promise<JudgementAdapterResponse> {
