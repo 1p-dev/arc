@@ -2,7 +2,7 @@
  * A CLIProxyAPI router lists each account's models a second time under the prefix its operator set on that account
  * (`<prefix>/<model>`, CLIProxyAPI v8.0.52 `sdk/cliproxy/service_models.go` applyModelPrefixes). With
  * `force-model-prefix: false` the plain ids stay too, so the pooled model list carries a copy of every model per
- * prefixed account. Leaf-only: a pure filter kept inside the CLIProxyAPI adapter extension.
+ * prefixed account. Leaf-only: a pure filter, shared through `player-one/plugin-sdk/router-model-map`.
  */
 
 /** A prefix as CLIProxyAPI accepts one: a plain word, no slash (`a1`, `team-a`). */

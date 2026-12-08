@@ -92,6 +92,7 @@ const ADVERTISED = [
   "apikeys.list",
   "apikeys.reissue",
   "apikeys.revoke",
+  "apikeys.setOwner",
   "apikeys.setPreview",
   "arc.approve",
   "arc.move",
@@ -376,6 +377,8 @@ const ADVERTISED = [
   "pools.create",
   "pools.delete",
   "pools.list",
+  "pools.removeAccount",
+  "pools.setAddTarget",
   "pools.update",
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   "shares.create",

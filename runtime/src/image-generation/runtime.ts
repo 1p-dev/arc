@@ -3,9 +3,11 @@ import { describeFailoverError, isFailoverError } from "../agents/failover-error
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeAccessRefusal, describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
+  accountUseRefusalOfReason,
   isProviderSwitchedOff,
+  providerAccessStatus,
   type ProviderAccessReason,
   resolveProviderAccess,
   rowUse,
@@ -73,7 +75,7 @@ async function resolveAdapterConnection(params: {
     accessDeps(params.authStore),
   );
   if (!access.ok) {
-    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+    return { ok: false, error: describeAccessRefusal(access) };
   }
   if ((access.wireModelId || access.fetch) && !params.provider.supportsVirtualTransport) {
     return { ok: false, error: describeConnectionUnavailable(access.provider, "unavailable") };
@@ -332,18 +334,44 @@ export function resolveImageGenerationSelectionPlan(params: {
     return { candidates: [], excluded, pinned: false, connectedProviders, blockedSelection };
   }
 
-  return { candidates, excluded, pinned: false, connectedProviders, keptOut: describeKeptOut(order) };
+  return {
+    candidates,
+    excluded,
+    pinned: false,
+    connectedProviders,
+    keptOut: describeKeptOut(order, { cfg: params.cfg, agentDir: params.agentDir, authStore: params.authStore }),
+  };
 }
 
+/**
+ * The sentence for a provider the list passed over: for one whose accounts this turn may not use (T-1207), the seam's
+ * own, worded for the turn (the reason only for an outsider, the account and its switch for the operator); else the
+ * reason's.
+ */
+function passedOverSentence(provider: string, reason: ProviderAccessReason, store: PassedOverStore): string {
+  if (accountUseRefusalOfReason(reason) === undefined) {
+    return describeConnectionUnavailable(provider, reason);
+  }
+  // Asked of the same store the list read, so the sentence names the account the list passed over.
+  const status = providerAccessStatus(
+    { provider, cfg: store.cfg, agentDir: store.agentDir, kind: "image-generation" },
+    accessDeps(store.authStore),
+  );
+  return status.ok ? describeConnectionUnavailable(provider, reason) : describeAccessRefusal(status);
+}
+
+/** The store a selection plan read its accounts from. */
+type PassedOverStore = { cfg?: PlayerOneConfig; agentDir?: string; authStore?: AuthProfileStore };
+
 /** What the lists passed over, for the message that says nothing can serve: the seam's own words for a provider, then the model rows. */
-function describeKeptOut(order: KindOrder): string[] {
+function describeKeptOut(order: KindOrder, store: PassedOverStore): string[] {
   const sentences: string[] = [];
   const providers = new Set<string>();
   for (const entry of order.passedOver) {
     if (entry.drop === "provider_unavailable") {
       if (!providers.has(entry.row.provider)) {
         providers.add(entry.row.provider);
-        sentences.push(describeConnectionUnavailable(entry.row.provider, entry.detail as ProviderAccessReason));
+        sentences.push(passedOverSentence(entry.row.provider, entry.detail as ProviderAccessReason, store));
       }
     } else {
       sentences.push(`${entry.row.key}: ${describeKindDrop(entry)}.`);

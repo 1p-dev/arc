@@ -216,8 +216,18 @@ export async function handleInlineActions(params: {
         resolveGatewayMessageChannel(ctx.Surface) ?? resolveGatewayMessageChannel(ctx.Provider) ?? undefined;
 
       const { createPlayerOneTools } = await import("../../agents/player-one-tools.runtime.js");
+      const { runBeforeToolCallHook } = await import("../../agents/pi-tools.before-tool-call.js");
       const { readTurnOrigin } = await import("../../agents/turn-origin.js");
       const { withSessionPassOnMark } = await import("../../agents/tools/policy/inside-session.js");
+      const commandTurnOrigin = withSessionPassOnMark(
+        readTurnOrigin({
+          sessionKey,
+          senderIsOwner: command.senderIsOwner,
+          ownerAuthoritySource: command.ownerAuthoritySource,
+          messageChannel: channel,
+        }),
+        sessionKey,
+      );
       const tools = createPlayerOneTools({
         agentSessionKey: sessionKey,
         agentChannel: channel,
@@ -234,15 +244,7 @@ export async function handleInlineActions(params: {
         operatorDeviceTurn: {
           sessionKey,
           // Marked when its chat may not pass an inside origin on (a group, a contact's chat): `withSessionPassOnMark`.
-          origin: withSessionPassOnMark(
-            readTurnOrigin({
-              sessionKey,
-              senderIsOwner: command.senderIsOwner,
-              ownerAuthoritySource: command.ownerAuthoritySource,
-              messageChannel: channel,
-            }),
-            sessionKey,
-          ),
+          origin: commandTurnOrigin,
         },
       });
       const authorizedTools = applyOwnerOnlyToolPolicy(tools, command.senderIsOwner);
@@ -254,13 +256,29 @@ export async function handleInlineActions(params: {
       }
 
       const toolCallId = `cmd_${generateSecureToken(8)}`;
+      const toolParams = {
+        command: rawArgs,
+        commandName: skillInvocation.command.name,
+        skillName: skillInvocation.command.skillName,
+      };
       try {
-        const result = await tool.execute(toolCallId, {
-          command: rawArgs,
-          commandName: skillInvocation.command.name,
-          skillName: skillInvocation.command.skillName,
-          // oxlint-disable-next-line typescript/no-explicit-any
-        } as any);
+        const hookOutcome = await runBeforeToolCallHook({
+          toolName: tool.name,
+          params: toolParams,
+          toolCallId,
+          ctx: {
+            agentId,
+            sessionKey,
+            turnOrigin: commandTurnOrigin,
+            enforceOutsideTurnGate: true,
+          },
+        });
+        if (hookOutcome.blocked) {
+          typing.cleanup();
+          return { kind: "reply", reply: { text: hookOutcome.reason } };
+        }
+        // oxlint-disable-next-line typescript/no-explicit-any
+        const result = await tool.execute(toolCallId, hookOutcome.params as any);
         const text = extractTextFromToolResult(result) ?? "✅ Done.";
         typing.cleanup();
         return { kind: "reply", reply: { text } };

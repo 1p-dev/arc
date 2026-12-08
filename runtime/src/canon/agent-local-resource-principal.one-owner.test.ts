@@ -223,6 +223,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/policy/inside-session.ts",
   "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
+  "agents/tools/policy/outside-turn-gate.ts",
   "agents/tools/registry/former-group-dynamic-tools.ts",
   // The Trash: every agent's deleted chats, refused to an agent with no local principal. The trash tool and the
   // recovery tools that trash or delete chats ask this one gate.
@@ -233,6 +234,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   // team tools read each test's agents afresh.
   "agents/tools/teams/team-tools.test-helpers.ts",
   "agents/tools/timer-tool.ts",
+  "agents/turn-origin.ts",
   "context-connections/default-service.ts",
   "context-sources/service.ts",
   "flowdown/capability-inventory.ts",

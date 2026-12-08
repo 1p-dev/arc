@@ -14,6 +14,13 @@
  */
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  warnRoutingDbDegraded,
+} from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPool,
   buildDefaultPoolAccountOrder,
@@ -72,6 +79,12 @@ function nonMachineProfileIds(store: AuthProfileStore | undefined): string[] {
 }
 
 function fallbackDefaultPool(store: AuthProfileStore | undefined): AccountPool {
+  if (!isRoutingStoreAvailable()) {
+    if (isPoolFenceSeen()) {
+      return emptyDefaultFailClosedPool();
+    }
+    warnRoutingDbDegraded();
+  }
   let providerOrder: string[] = [];
   try {
     providerOrder = readRoutingTable().providerOrder ?? [];
@@ -237,7 +250,9 @@ export function resolveHarnessBoundPool(
 
   if (!customized) {
     const def = readPool(DEFAULT_ACCOUNT_POOL_ID) ?? fallbackDefaultPool(params.store);
-    if (params.migrate !== false && isEndpointRoutedHarness(params.harness)) {
+    const shouldMigrate =
+      params.migrate !== false && isEndpointRoutedHarness(params.harness) && !isRoutingStorePoolsLost();
+    if (shouldMigrate) {
       try {
         writeRecord(params.harness, {
           accounts: record?.accounts ?? [],
@@ -255,7 +270,7 @@ export function resolveHarnessBoundPool(
       poolId: def.id,
       poolName: def.name,
       pool: def,
-      migrated: params.migrate !== false && isEndpointRoutedHarness(params.harness),
+      migrated: shouldMigrate,
       ...(routingProfile ? { routingProfile } : {}),
     };
   }

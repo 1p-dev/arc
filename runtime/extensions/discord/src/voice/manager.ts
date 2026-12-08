@@ -596,6 +596,9 @@ export class DiscordVoiceManager {
     const speaker = await this.resolveSpeakerContext(entry.guildId, userId);
     const prompt = speaker.label ? `${speaker.label}: ${transcript}` : transcript;
 
+    // The turn the run reads for the accounts it may use: its reply is spoken by the same turn (T-1207), so a voice
+    // whose account is off for other people never speaks a speaker's reply, and the owner's stays served.
+    let turnContext: Parameters<typeof textToSpeech>[0]["turnContext"];
     const result = await agentCommandFromIngress(
       {
         message: prompt,
@@ -605,6 +608,9 @@ export class DiscordVoiceManager {
         senderIsOwner: speaker.senderIsOwner,
         allowModelOverride: false,
         deliver: false,
+        onTurnUseContext: (context) => {
+          turnContext = context;
+        },
       },
       this.params.runtime,
     );
@@ -635,6 +641,8 @@ export class DiscordVoiceManager {
       cfg: ttsCfg,
       channel: "discord",
       overrides: directive.overrides,
+      // Absent (the run never reached its model), the speech is judged an unknown turn: outside.
+      ...(turnContext ? { turnContext } : {}),
     });
     if (!ttsResult.success || !ttsResult.audioPath) {
       logger.warn(`discord voice: TTS failed: ${ttsResult.error ?? "unknown error"}`);

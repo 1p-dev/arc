@@ -97,11 +97,15 @@ describe("runWithModelFallback for a turn its accounts are switched off for", ()
     const skipped = result.attempts.find(
       (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
     );
-    expect(skipped?.error).toContain("switched off for this kind of turn");
+    // One reason per refusal (T-1207-use-in-arc-refusal-names-both-reasons): the unattended switch alone, never joined,
+    // and a refusal by choice rather than a credentials fault (T-1207).
+    expect(skipped?.error).toContain("is not used for unattended work. Turn it on in its account window.");
+    expect(skipped?.error).not.toContain("other people's work");
+    expect(skipped).toMatchObject({ reason: "no_usable_account", code: "not_for_unattended" });
   });
 
-  // #1020's all-off skip meets this one: an account off in Arc says so first, on an unattended turn too, never "off for
-  // this kind of turn" (the decider answers not_used_in_arc before not_for_unattended).
+  // #1020's all-off skip meets this one: an account off in Arc says so first, on an unattended turn too, never "not used
+  // for unattended work" (the decider answers not_used_in_arc before not_for_unattended).
   it("says not_used_in_arc for an account off in Arc on an unattended turn", async () => {
     const { result, dispatched } = await walk({ unattended: true }, true);
 
@@ -110,7 +114,34 @@ describe("runWithModelFallback for a turn its accounts are switched off for", ()
       (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
     );
     expect(skipped).toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc" });
-    expect(skipped?.error).not.toContain("switched off for this kind of turn");
+    expect(skipped?.error).not.toContain("is not used for unattended work");
+  });
+
+  // Read by an outsider (T-1207 Done Gate): the same skip gives the reason only, never the account or "turn it on".
+  it("tells an outsider's unattended turn the reason only when it passes over the primary", async () => {
+    const { result, dispatched } = await walk({ unattended: true, outside: true });
+
+    expect(dispatched).toEqual([`${FALLBACK.provider}/${FALLBACK.model}`]);
+    const skipped = result.attempts.find(
+      (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
+    );
+    // The decider names the first switch that refuses it (an API key's "Other people's use" may be off by default too);
+    // whichever it is, the words are the reason alone.
+    const words: Record<string, string> = {
+      not_for_unattended: "This isn't used for unattended work.",
+      not_for_others: "This isn't used for other people's chats.",
+    };
+    expect(skipped?.reason).toBe("no_usable_account");
+    expect(skipped?.error).toBe(words[String(skipped?.code)]);
+  });
+
+  it("tells an outsider the reason only for an account off in Arc", async () => {
+    const { result } = await walk({ outside: true }, true);
+    const skipped = result.attempts.find(
+      (attempt) => attempt.provider === PRIMARY.provider && attempt.model === PRIMARY.model,
+    );
+    expect(skipped).toMatchObject({ reason: "no_usable_account", code: "not_used_in_arc" });
+    expect(skipped?.error).toBe("This isn't available.");
   });
 
   // CONTROL: a turn somebody watches keeps the primary, as before.

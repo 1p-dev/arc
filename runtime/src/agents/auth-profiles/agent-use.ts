@@ -21,6 +21,7 @@ import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
+import { type TurnOnAsAsked, type TurnOnChange, turnOnChangedSince } from "./turn-on-as-asked.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
 type VirtualAccountAgentUseMeta = {
@@ -133,14 +134,23 @@ export function agentsMayUseAccount(store: AuthProfileStore, profileId: string):
 
 export type AgentUseWrite =
   | { ok: true; setting: AgentUseSetting }
-  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten" };
+  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten" }
+  | { ok: false; error: "changed"; what: TurnOnChange };
 
 /**
  * Sets one account's switch, recording who and when, through the store's locked update. Refused for an account that
  * is not there or is no sign-in. `by` is `operator` from Accounts, or the confirming session with its why.
  */
 export async function setAccountAgentUse(
-  params: { profileId: string; allowed: boolean; by: string; now?: number; agentDir?: string },
+  params: {
+    profileId: string;
+    allowed: boolean;
+    by: string;
+    now?: number;
+    agentDir?: string;
+    /** For a yes on the operator's card: written only if the switch is still as the card showed it (T-1207). */
+    asAsked?: TurnOnAsAsked;
+  },
   deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
 ): Promise<AgentUseWrite> {
   const setting: AgentUseSetting = {
@@ -149,6 +159,7 @@ export async function setAccountAgentUse(
     at: new Date(params.now ?? Date.now()).toISOString(),
   };
   let refused: "unknown_account" | "no_switch" | undefined;
+  let changed: TurnOnChange | undefined;
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
@@ -161,12 +172,22 @@ export async function setAccountAgentUse(
         refused = "no_switch";
         return false;
       }
+      const current = params.asAsked ? accountAgentUse(fresh, params.profileId) : undefined;
+      if (params.asAsked && current) {
+        changed = turnOnChangedSince(current, params.asAsked, { terms: false });
+        if (changed) {
+          return false;
+        }
+      }
       fresh.agentUse = { ...fresh.agentUse, [params.profileId]: setting };
       return true;
     },
   });
   if (refused) {
     return { ok: false, error: refused };
+  }
+  if (changed) {
+    return { ok: false, error: "changed", what: changed };
   }
   return store ? { ok: true, setting } : { ok: false, error: "unwritten" };
 }

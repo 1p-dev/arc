@@ -120,12 +120,25 @@ function Spend({ spend, canSpend }: { spend?: ApiKeyUsageTotals; canSpend: boole
  * in fixed columns so they line up from row to row, and under the facts on a
  * phone.
  */
-export function ModelKeyRow({ k, spend, onRevoke }: { k: ApiKeyRecord; spend?: ApiKeyUsageTotals; onRevoke: () => void }) {
+export function ModelKeyRow({
+  k,
+  spend,
+  onSettings,
+  onRevoke,
+}: {
+  k: ApiKeyRecord;
+  spend?: ApiKeyUsageTotals;
+  onSettings?: () => void;
+  onRevoke: () => void;
+}) {
   const status = keyStatus(k);
   return (
     <article
       data-key-id={k.id}
-      className={cn(KEYS_ROW_CLASS, "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_11rem_6rem]")}
+      className={cn(
+        KEYS_ROW_CLASS,
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_11rem_auto]",
+      )}
     >
       <div className="col-span-2 min-w-0 space-y-1 sm:col-span-1">
         <KeyName live={status === "active"} tag={<KeyStatusTag status={status} />}>
@@ -145,7 +158,20 @@ export function ModelKeyRow({ k, spend, onRevoke }: { k: ApiKeyRecord; spend?: A
       <div className="min-w-0 space-y-0.5 sm:text-right" data-key-spend>
         <Spend spend={spend} canSpend={k.scopes.includes(MODEL_SCOPE)} />
       </div>
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {status === "active" && onSettings ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={KEYS_ACTION_BUTTON_CLASS}
+            onClick={onSettings}
+            aria-label={`Settings for ${k.name}`}
+            title={`Settings for ${k.name}`}
+          >
+            Settings
+          </Button>
+        ) : null}
         {status !== "revoked" ? <RevokeButton label={`Revoke ${k.name}`} onClick={onRevoke} /> : null}
       </div>
     </article>

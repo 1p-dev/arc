@@ -1,4 +1,5 @@
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { PLAYER_ONE_VOICE_PROVIDER_ID } from "../../canon/player-one-voice.js";
 import {
   isProviderExtensionInstalled,
   type ProviderExtensionInstalledResolver,
@@ -122,6 +123,13 @@ export function isCredentialExtensionInstalled(
     return false;
   }
   if (isFixtureOrTestCatalogueProvider(normalized)) {
+    return true;
+  }
+  // Player One Voice is the runtime's own transcriber (media-understanding/player-one-voice-provider.ts), not an
+  // extension's: no extension ever provides it, so none can be missing. Its catalogue file made it read as
+  // extension-backed, which dropped the platform's key from every order and refused every hosted transcription as
+  // "no account that can serve" (T-1207, broken since v4.0.52).
+  if (normalized === PLAYER_ONE_VOICE_PROVIDER_ID && cred.type === "api_key") {
     return true;
   }
   const checkInstalled = deps?.isExtensionInstalled ?? isProviderExtensionInstalled;

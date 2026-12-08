@@ -78,7 +78,7 @@ Ask the operator only for what you cannot do:
 - a key the Vault does not have: a `secret` field in a `form` card (the `models-providers` recipe), or Accounts. A key typed in chat stays in the transcript: never ask for one there;
 - a real problem: a refusal you cannot fix (`oauth_required`, a project mismatch), or a key the provider rejects. Say what and why plainly; try the other item first if there is one.
 
-An existing Vault key goes only to its provider's own endpoints, or to a new connection on the host its provider already sends it to (1p-provider's key as Player One Provider). A custom endpoint takes only a key entered for it (ask for one with a `secret` field and connect it within half an hour) or a key you put in the Vault yourself. A key that exists only in the environment shows on Accounts as ready to import with one click. Voyage AI embeds only, Deepgram transcribes only, ElevenLabs speaks and transcribes only; each has its own card, as Groq does.
+An existing Vault key goes only to its provider's own endpoints, or to a new connection on the host its provider already sends it to (1p-provider's key as Player One Provider). Player One Trial takes no key: its accounts come only from a plan. A custom endpoint takes only a key entered for it (ask for one with a `secret` field and connect it within half an hour) or a key you put in the Vault yourself. A key that exists only in the environment shows on Accounts as ready to import with one click. Voyage AI embeds only, Deepgram transcribes only, ElevenLabs speaks and transcribes only; each has its own card, as Groq does.
 
 ## Proving it works
 

@@ -61,7 +61,13 @@ import {
   voiceConnectionStatus,
 } from "./connection.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
-import { type AudioSayProvider, audioSayVoiceModel, resolveAudioSay } from "./resolver/audio-say.js";
+import {
+  type AudioSayProvider,
+  AUDIO_SAY_TURN_REFUSAL_CODE,
+  audioSayConnectionRefusalCode,
+  audioSayVoiceModel,
+  resolveAudioSay,
+} from "./resolver/audio-say.js";
 import { logVoiceRoute } from "./resolver/log.js";
 import { speechRowAllowed } from "./resolver/speech.js";
 
@@ -394,7 +400,7 @@ export function createAudioSayTool(
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Accounts page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Accounts page, or add an API key to it), or connect it with the providers tool, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Accounts page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Accounts page, or add an API key to it), or connect it with the providers tool, then retry. On `error: provider_refused_for_turn`, say its message as it is, and do not retry or connect anything. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -487,6 +493,10 @@ export function createAudioSayTool(
       );
       if ("refusal" in route) {
         logVoiceRoute(route.answer);
+        if (route.refusal.operatorNote) {
+          // The accounts a turn refusal refused, for the operator only: the answer below names none.
+          log.info(`audio_say refused for the turn: ${route.refusal.operatorNote}`);
+        }
         return fail(route.refusal.code, route.refusal.message, route.refusal.details);
       }
       const { candidates, list, failed } = route;
@@ -518,12 +528,14 @@ export function createAudioSayTool(
           baseUrl = connection.baseUrl;
         } catch (error) {
           if (error instanceof VoiceConnectionError) {
-            return refuse(
-              "provider_not_connected",
-              error.message,
-              { provider, reason: error.reason },
-              "its connection cannot serve",
-            );
+            const code = audioSayConnectionRefusalCode(error.reason);
+            if (code === AUDIO_SAY_TURN_REFUSAL_CODE) {
+              // The seam's sentence is worded for the turn (an outsider gets the reason only); the log names the
+              // provider for the operator.
+              log.info(`audio_say refused for the turn: ${provider}: ${error.reason}`);
+              return refuse(code, error.message, undefined, "its account is not used for this turn");
+            }
+            return refuse(code, error.message, { provider, reason: error.reason }, "its connection cannot serve");
           }
           return refuse("connection_failed", (error as Error).message, undefined, "its connection failed");
         }

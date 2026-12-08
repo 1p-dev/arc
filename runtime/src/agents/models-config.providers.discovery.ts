@@ -334,6 +334,8 @@ export async function discoverOpenAICompatibleLocalModels(params: {
   onFailure?: ProviderDiscoveryFailureReporter;
   /** Receives the parsed raw `/models` entries before fallback defaults are stamped. */
   onRawModels?: (rawModels: DiscoveredRouterModelRaw[]) => void;
+  /** Optional Fetch redirect mode (set `"error"` for fixed-origin providers). */
+  redirect?: RequestRedirect;
 }): Promise<ModelDefinitionConfig[]> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return [];
@@ -346,6 +348,7 @@ export async function discoverOpenAICompatibleLocalModels(params: {
     const trimmedApiKey = params.apiKey?.trim();
     const response = await fetch(url, {
       headers: trimmedApiKey ? { Authorization: `Bearer ${trimmedApiKey}` } : undefined,
+      ...(params.redirect ? { redirect: params.redirect } : {}),
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {

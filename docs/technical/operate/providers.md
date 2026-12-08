@@ -186,7 +186,7 @@ Load handles them in one way for all of them: legacy rules in `legacy.rules.ts` 
 1. Press **Test** on the card. The page calls `providers.testAccount` with the provider and the account (its profile id, or a memory account's id), and the provider decides how its account is tested (operator, 2026-11-15: each provider offers its own test). The contract is in `runtime/src/agents/providers/account-test/contract.ts`, and the runner tries, in order:
    - **A chat**, when the provider has a chat model: its cheapest row that can carry a chat (`selectProviderTestModel`, graded `agentic: native`), sent "Reply with OK. Do not use tools." with a 16-token output floor, through the same path as `providers.probe`. It proves the key, the plan and the billing, which a free key check cannot.
    - **The provider's own test**: `testAccount` on the web search, speech, media understanding or image generation provider that speaks to it (exported to plugins through `player-one/plugin-sdk/account-test`), or, for a provider with no plugin, `CORE_ACCOUNT_TESTS` in `account-test/core-tests.ts`. A free key check where the API has one, else the cheapest real call of its kind. It runs on exactly that account's key and endpoint (`resolveAccountConnection` in the provider access seam), so a parked or cooling account is still tested and a sibling never answers for it.
-   - **Its address**, with no key sent, for a provider with neither: "This provider has no test of its own; checked that its address answers".
+   - **Its address**, with no key sent, for a provider with neither: "This provider has no test of its own; checked that its address answers". A provider with no address on record either gets "This provider has no test of its own and no address on record, so nothing was checked", and fails as unavailable.
 2. Read the result. It always says which test ran (`method`), what a pass found (`detail`) and how long it took, and a failure carries a closed reason (`auth`, `billing`, `rate_limit`, `timeout`, `unreachable`, `unavailable`, `failed`) and the provider's own words with the key struck out. One line per test is logged (`evt=account-test`), with no key and no message.
 3. Trust it about that one account. Every test is pinned to the exact account, and on an expired sign-in the chat test forces one real refresh attempt first, so a dead credential reaches its verdict in one press.
 
@@ -201,6 +201,7 @@ Load handles them in one way for all of them: legacy rules in `legacy.rules.ts` 
 | Deepgram | `GET /v1/projects` on the connection's region, free |
 | fal | `GET https://api.fal.ai/v1/account/billing`, free; a 403 means fal knows the key but it may not read billing, which passes. A connection on an address of its own gets the address check, so its key never goes to fal's platform API |
 | Groq, before its chat models are listed | `GET /models`, free |
+| Player One Voice (the platform's included transcription) | `GET /models` on the platform's fixed Groq endpoint with the platform key, free, no audio sent; the key never goes to any other address |
 | TypeSafe | `GET /v1/models`, free, the check its key passed when it was connected |
 | Voyage | One word embedded with its cheapest embedding model |
 | Fold and Fold Community memory accounts | Listing the spaces or projects the key can reach |

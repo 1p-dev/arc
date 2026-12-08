@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DictationMicButton, DictationVuPill } from "@/components/chat/DictationControls";
+import { DictationMicButton, DictationNotice, DictationVuPill } from "@/components/chat/DictationControls";
 import { VoiceOptionsBody } from "@/components/chat/VoiceOptionsBody";
 import { REARM_IDLE_STOP_MS, useLiveDictation } from "@/hooks/useLiveDictation";
 import {
@@ -367,6 +368,62 @@ describe("DictationMicButton & DictationVuPill", () => {
     expect(screen.queryByTestId("dictation-loop-indicator")).toBeNull();
     expect(screen.getByRole("status").getAttribute("aria-label")).toContain("Listening via Included Whisper (chunked)");
   });
+
+  it("draws the mic, its arrow, the listening pill and the notices as squircles like the composer's other buttons; only dots and the loop badge stay round (Frank, 7 Dec 2026)", () => {
+    // The global `corner-shape: squircle` (index.css) applies unless an element opts out with [corner-shape:round].
+    const opted = (el: Element) => el.getAttribute("class")?.includes("[corner-shape:round]") ?? false;
+    const roundOnly = (root: HTMLElement) =>
+      [root, ...root.querySelectorAll("*")].filter(opted).map((el) => el.getAttribute("data-testid") ?? el.tagName.toLowerCase());
+    const mic = (phone: boolean, continueListeningEnabled: boolean) => (
+      <DictationMicButton
+        mode="dictate"
+        phone={phone}
+        continueListeningEnabled={continueListeningEnabled}
+        optionsOpen={false}
+        onStart={vi.fn()}
+        onOpenOptions={vi.fn()}
+      />
+    );
+    const { container, rerender } = render(mic(false, false));
+    expect(screen.getByTestId("composer-mic-split")).toBeInTheDocument();
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(false, true));
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(true, false));
+    expect(screen.getByTestId("composer-mic-button").className).toContain("rounded-full");
+    expect(roundOnly(container)).toEqual([]);
+    rerender(mic(true, true));
+    expect(roundOnly(container)).toEqual(["composer-mic-loop-mark"]);
+
+    const pill = (autoSendCountdownActive: boolean) => (
+      <DictationVuPill
+        phase="listening"
+        session={null}
+        phone={false}
+        continueListeningActive={false}
+        autoSendCountdownActive={autoSendCountdownActive}
+        sampleLevels={() => 0}
+        onCancel={vi.fn()}
+        onStop={vi.fn()}
+      />
+    );
+    rerender(pill(false));
+    expect(roundOnly(container)).toEqual(["dictation-live-dot"]);
+    rerender(pill(true));
+    expect(roundOnly(container)).toEqual(["span"]);
+    expect(screen.getByTestId("dictation-sending-countdown").className).not.toContain("[corner-shape:round]");
+
+    // The notices in the mic's place: squircles too, and a tap listens again.
+    const onClick = vi.fn();
+    rerender(<DictationNotice kind="paused" onClick={onClick} />);
+    expect(screen.getByTestId("dictation-loop-paused")).toHaveTextContent("Paused · tap the mic to keep listening");
+    expect(roundOnly(container)).toEqual([]);
+    fireEvent.click(screen.getByTestId("dictation-loop-paused"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    rerender(<DictationNotice kind="max-duration" onClick={onClick} />);
+    expect(screen.getByTestId("dictation-max-duration-notice")).toHaveTextContent("Stopped at 5-min limit · text kept");
+    expect(roundOnly(container)).toEqual([]);
+  });
 });
 
 describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", () => {
@@ -427,6 +484,73 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     });
     expect(onSubmitText).not.toHaveBeenCalled();
     expect(result.current.state.phase).toBe("listening");
+  });
+
+  it("names the new transcriber when the server moves a take after an account failure (T-1207)", async () => {
+    const fake = createFakeGateway();
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "quick",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(result.current.state.session?.providerName).toBe("xAI");
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "interim", text: "draft from xai" });
+    });
+    expect(text).toBe("draft from xai");
+
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-1",
+        kind: "provider_changed",
+        provider: "elevenlabs",
+        providerName: "ElevenLabs",
+        model: "scribe_v2_realtime",
+        message: "xAI is out of credit or quota. Now listening via ElevenLabs.",
+      });
+    });
+    expect(result.current.state.phase).toBe("listening");
+    // The failed transcriber's draft leaves the box; the replayed audio brings the words back.
+    expect(text).toBe("");
+    expect(result.current.state.interimRange).toBeNull();
+    expect(result.current.state.session).toMatchObject({
+      dictationId: "dict-1",
+      provider: "elevenlabs",
+      providerName: "ElevenLabs",
+      model: "scribe_v2_realtime",
+    });
+    expect(toast.info).toHaveBeenCalledWith("xAI is out of credit or quota. Now listening via ElevenLabs.");
+
+    render(
+      <DictationVuPill
+        phase="listening"
+        session={result.current.state.session}
+        phone={false}
+        continueListeningActive={false}
+        sampleLevels={() => 0}
+        onCancel={() => {}}
+        onStop={() => {}}
+      />,
+    );
+    expect(screen.getByRole("status").getAttribute("aria-label")).toContain(
+      "Listening via ElevenLabs · scribe_v2_realtime",
+    );
   });
 
   it("auto-sends after sustained silence when Auto send is on and user did not edit", async () => {

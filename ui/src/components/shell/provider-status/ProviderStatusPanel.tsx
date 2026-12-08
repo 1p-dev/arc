@@ -19,6 +19,7 @@ import { ConnectedProviderDetailModal } from "@/components/provider-detail/Conne
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { PassthroughIndicatorView, PassthroughTabLabel } from "@/components/PassthroughIndicator";
 import { providerStatusTabClassName } from "@/lib/provider-status-tabs";
+import { providerDisplayName } from "@/lib/provider-display";
 import {
   getProviderAlertMuteMode,
   withProviderAlertMute,
@@ -133,9 +134,10 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                 const isDirectAccount = Boolean(
                   !viaRouter && (tab.chip.profileId || tab.chip.account) && !tab.chip.provider?.signIn,
                 );
+                const chipFamily = typeof tab.chip.family === "string" ? tab.chip.family.trim() : "";
                 const accessibleIdentity = [
                   tab.label,
-                  tab.label.toLowerCase().startsWith(tab.chip.family.toLowerCase()) ? undefined : tab.chip.family,
+                  chipFamily && !tab.label.toLowerCase().startsWith(chipFamily.toLowerCase()) ? chipFamily : undefined,
                   viaRouter ? `via ${viaRouter}` : isDirectAccount ? "Direct" : undefined,
                 ]
                   .filter((part): part is string => Boolean(part))
@@ -409,7 +411,11 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
   } = status;
   if (!detailsChip || !accountHasDetails(detailsChip.account)) return null;
   const profileId = detailsChip.account.profileId;
-  const title = providerPanelLabel(detailsChip.provider?.displayName ?? detailsChip.family);
+  const title = providerPanelLabel(
+    detailsChip.provider?.displayName?.trim() ||
+      detailsChip.family ||
+      providerDisplayName(detailsChip.account.provider),
+  );
   const planTier = planTierLabel(detailsChip.account) ?? detailsChip.provider?.plan;
   if (!profileId) {
     return (

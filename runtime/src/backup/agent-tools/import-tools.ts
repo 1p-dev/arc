@@ -6,6 +6,7 @@
 //   import_plan           the plan an apply would carry out, with its counts and warnings
 //   import_apply          the operator's confirm card, then the apply
 //   import_cancel         discards a staged import: its parts and extracted copy go, its record stays
+//   import_unlock         unlocks an encrypted import with the code the user gave, or a Vault item
 //
 // An agent's import always merges: this instance's own settings (the
 // `instance` part) are never applied (import-plan-run.ts), so a full backup
@@ -19,16 +20,25 @@
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { errorResult, jsonResult } from "../../agents/tools/common.js";
 import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
+import type { VaultToolContext } from "../../vault/access.js";
 import type { ImportChatKind } from "../full-contracts.js";
 import { restoreImportLink } from "../status-tool.js";
 import { checkImportConfirmation, formatLeftOutChatKinds, importConfirmCard } from "./import-confirm-card.js";
 import type { AgentResolutionInput } from "./import-plan-run.js";
+import { parseAgentUnlock, type AgentUnlockInput } from "./import-unlock-input.js";
+import type { AgentUnlockOutcome } from "./import-unlock-run.js";
 
 const loadRuntime = createLazyRuntimeModule(() => import("./import-tools.runtime.js"));
 
 const SKILL_HINT = "Load the import-export skill before the first call.";
 
-export type ImportToolContext = { sessionKey?: string; agentId?: string; platformVersion: string };
+export type ImportToolContext = {
+  sessionKey?: string;
+  agentId?: string;
+  platformVersion: string;
+  /** The calling agent as the Vault knows it, for an unlock code given as a Vault item. Built from the tool context, never from params. */
+  vault?: VaultToolContext;
+};
 
 function actorOf(ctx: ImportToolContext): string {
   return `agent:${ctx.agentId ?? "main"}`;
@@ -101,7 +111,7 @@ export function remedyFor(cause: unknown): string {
       return "Fix the choice the message names (select, except, exceptKinds, collisions or an id map) and call import_plan again.";
     case "passphrase_required":
     case "wrong_passphrase":
-      return "The backup is encrypted and not unlocked: it needs its passphrase before it can be planned. backup_status shows when it is unlocked.";
+      return "The backup is encrypted and not unlocked: ask the user for its unlock code, ideally saved as a Vault item, then call import_unlock.";
     case "missing_parts":
     case "foreign_part":
       return "The staged parts are not one whole backup: stage every part of the same backup again with import_archive.";
@@ -166,8 +176,71 @@ function stagedResult(staged: { importId: string; status: string; previewSettled
     next:
       staged.status === "previewed"
         ? "Read the preview with backup_status, then call import_plan."
-        : "Follow it with backup_status; an encrypted archive is unlocked by the operator on the page, at the link.",
+        : staged.status === "uploading" || staged.status === "staged"
+          ? "If the backup is encrypted, ask the user for its unlock code (best saved as a Vault item) and call import_unlock; otherwise follow it with backup_status."
+          : "Follow it with backup_status.",
   };
+}
+
+/** The unlock argument both import_archive and import_unlock take. */
+const UNLOCK_PROPERTY = {
+  type: "object",
+  additionalProperties: false,
+  description:
+    'The backup\'s unlock code, as the user gave it: { vaultRef: "vault:{id}" } for a Vault item (preferred; oc_vault gives it as commandRef), or { code } for a code typed in chat, used exactly as given. Never echoed back.',
+  properties: {
+    vaultRef: { type: "string", description: "A Vault item's reference, vault:{id}." },
+    code: { type: "string", description: "The unlock code itself, as the user typed it." },
+  },
+} as const;
+
+/** What the agent is told about an unlock: never the code, only how it went and what to do next. */
+function unlockReport(outcome: AgentUnlockOutcome) {
+  if (outcome.ok) {
+    return { unlocked: true, with: outcome.source === "vault" ? "the Vault item" : "the code given" };
+  }
+  return { unlocked: false, refusal: outcome.refusal, message: outcome.message, remedy: unlockRemedy(outcome.refusal) };
+}
+
+function unlockRemedy(refusal: string): string {
+  switch (refusal) {
+    case "wrong_passphrase":
+      return "That code does not open this backup: ask the user for the right one, then call import_unlock again.";
+    case "too_many_attempts":
+      return "Too many wrong codes for this backup: wait 15 minutes, then call import_unlock with the right one.";
+    case "vault_ref_refused":
+      return "Ask the user to grant this agent use of the item, or to give the code another way, then call import_unlock again.";
+    case "vault_ref_invalid":
+    case "unlock_invalid":
+      return 'Give unlock as { vaultRef: "vault:{id}" } or { code }, exactly one, and call import_unlock again.';
+    case "not_encrypted":
+      return "Nothing to unlock: follow the import with backup_status, then call import_plan.";
+    case "not_found":
+      return "No import has this id: find the importId with backup_status.";
+    case "no_part":
+      return "Stage the backup's parts with import_archive first, then call import_unlock.";
+    default:
+      return "Read the import's state with backup_status, and call import_unlock again.";
+  }
+}
+
+/** Reads `unlock` from params; an error result when it is malformed. The code is never in the refusal. */
+function unlockFrom(
+  params: Record<string, unknown>,
+  tool: string,
+): AgentUnlockInput | undefined | { error: ReturnType<typeof errorResult> } {
+  const parsed = parseAgentUnlock(params.unlock);
+  if (parsed && "refusal" in parsed) {
+    return {
+      error: errorResult({
+        tool,
+        kind: "unsupported",
+        message: parsed.message,
+        remedy: unlockRemedy(parsed.refusal),
+      }),
+    };
+  }
+  return parsed;
 }
 
 export function createImportConversationsTool(ctx: ImportToolContext): AnyAgentTool {
@@ -240,15 +313,26 @@ export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
           items: { type: "string" },
           description: "Each part's path, relative to the workspace.",
         },
+        unlock: UNLOCK_PROPERTY,
       },
     },
     async execute(_toolCallId, rawParams) {
       const params = (rawParams ?? {}) as Record<string, unknown>;
+      const unlock = unlockFrom(params, "import_archive");
+      if (unlock && "error" in unlock) {
+        return unlock.error;
+      }
       const runtime = await loadRuntime();
       const result = await runtime.stageArchive({
         workspaceId: text(params, "workspaceId"),
         paths: texts(params, "paths") ?? [],
         actor: actorOf(ctx),
+        ...(unlock
+          ? {
+              unlock: (importId: string) =>
+                runtime.unlockForAgent({ importId, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+            }
+          : {}),
       });
       if (!result.ok) {
         return errorResult({
@@ -258,7 +342,62 @@ export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
           details: { code: result.code },
         });
       }
-      return jsonResult(stagedResult(result.staged));
+      return jsonResult({
+        ...stagedResult(result.staged),
+        ...(result.unlock ? { unlock: unlockReport(result.unlock) } : {}),
+      });
+    },
+  };
+}
+
+export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
+  return {
+    name: "import_unlock",
+    label: "Unlock an encrypted import",
+    ownerOnly: true,
+    description:
+      "Unlocks a staged encrypted backup with the unlock code the user gave, best as a Vault item the agent may use, then previews it. The code is checked against the backup's own parts, never echoed, logged or stored; ten wrong codes pause it for 15 minutes. " +
+      SKILL_HINT,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["importId", "unlock"],
+      properties: {
+        importId: { type: "string", description: "The import, from import_archive or backup_status." },
+        unlock: UNLOCK_PROPERTY,
+      },
+    },
+    async execute(_toolCallId, rawParams) {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      const unlock = unlockFrom(params, "import_unlock");
+      if (unlock && "error" in unlock) {
+        return unlock.error;
+      }
+      if (!unlock) {
+        return errorResult({
+          tool: "import_unlock",
+          kind: "unsupported",
+          message: "unlock is required.",
+          remedy: unlockRemedy("unlock_invalid"),
+        });
+      }
+      const importId = text(params, "importId");
+      const runtime = await loadRuntime();
+      const result = await runtime.unlockStaged(importId, (id) =>
+        runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+      );
+      if (!result.unlock.ok) {
+        return errorResult({
+          tool: "import_unlock",
+          kind: result.unlock.refusal === "vault_ref_refused" ? "policy" : "unsupported",
+          message: result.unlock.message,
+          remedy: unlockRemedy(result.unlock.refusal),
+        });
+      }
+      return jsonResult({
+        ...(result.staged ? stagedResult(result.staged) : { importId }),
+        unlock: unlockReport(result.unlock),
+      });
     },
   };
 }
@@ -492,5 +631,6 @@ export function createImportTools(ctx: ImportToolContext): AnyAgentTool[] {
     createImportPlanTool(),
     createImportApplyTool(ctx),
     createImportCancelTool(ctx),
+    createImportUnlockTool(ctx),
   ];
 }

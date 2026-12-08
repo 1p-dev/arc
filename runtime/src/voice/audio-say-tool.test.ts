@@ -15,6 +15,7 @@ import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speec
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { accountUseRefusalSentence } from "../canon/account-use.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -163,6 +164,27 @@ describe("what audio_say refuses before it spends anything", () => {
     expect(String(result.message)).toContain("Accounts page");
     // No key page and no key prompt: a provider is connected once, on the Accounts page.
     expect(result).not.toHaveProperty("keyUrls");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // T-1207 (Done Gate row 3): an outsider's turn whose voice accounts are both off for other people is told the real
+  // reason in the seam's words for the turn, never "not connected", with no account, provider, key or "turn it on".
+  it("tells an outside turn, both voices off for others, the real reason and names no account", async () => {
+    const fetchMock = stubFetch();
+    credentials.connectedVoiceProviders.mockReturnValue([]);
+    credentials.voiceConnectionStatus.mockImplementation((provider: string) => ({
+      provider,
+      connected: false,
+      reason: "not-for-others",
+      // The seam's sentence for an outside turn (provider-access words it by `accountUseRefusalMessage`).
+      message: accountUseRefusalSentence("not_for_others", `${provider} (main)`, { outside: true }),
+    }));
+    for (const params of [{ text: "hello" }, { text: "hello", provider: "elevenlabs" }]) {
+      const result = await run(params);
+      expect(result.error).toBe("provider_refused_for_turn");
+      expect(String(result.message)).toContain("isn't used for other people's chats");
+      expect(JSON.stringify(result)).not.toMatch(/elevenlabs|openai|\(main\)|turn it on|account window|key/i);
+    }
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,11 @@
+import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
+import { sessionTurnUseContext, unheldKeyTurnContext } from "../gateway/harness-pool/key-turn-context.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
 import type { McpSessionActor } from "./session-actor.js";
 import {
   type McpConnection,
@@ -197,10 +202,14 @@ export async function runMcpTool(params: {
   connection?: McpConnection;
 }): Promise<McpCallToolResult> {
   const { tool, caller, args, dispatch, connection } = params;
-  return await answerToolCall(
-    tool.name,
-    `key=${caller.keyId}`,
-    async () => await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args),
+  // A key's call runs in no run: the key says whose turn it is (T-1207), by the one rule Arc's endpoint judges an unheld
+  // key by: the operator's own harness (its owner switch) inside, any other key outside.
+  return await runInTurnUseScope(unheldKeyTurnContext(caller.keyId), () =>
+    answerToolCall(
+      tool.name,
+      `key=${caller.keyId}`,
+      async () => await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args),
+    ),
   );
 }
 
@@ -211,5 +220,42 @@ export async function runMcpSessionTool(params: {
   args: Record<string, unknown>;
 }): Promise<McpCallToolResult> {
   const { tool, actor, args } = params;
-  return await answerToolCall(tool.name, actor.logId, async () => await tool.run({ actor }, args));
+  // A harness session's call runs in no run of this process: its door says whose turn it is for (T-1207), so every key
+  // the tool asks for (a search's ranking, a decision, an image, a web search) is judged by that turn.
+  return await runInTurnUseScope(mcpSessionTurnUseContext(actor), () =>
+    answerToolCall(tool.name, actor.logId, async () => await tool.run({ actor }, args)),
+  );
+}
+
+/**
+ * The turn a harness session's tool call is for:
+ * 1. the run its current turn holds in this process (`readHeldRunTurnUseContext`),
+ * 2. else an active turn (`turn.runId`) or explicit origin/refusal/job mark on `actor.turn()`, read as a run reads its
+ *    own (so an active contact, refused, or scheduled-job turn stays outside/unattended),
+ * 3. else, between turns (no held run and an unstamped origin), `sessionTurnUseContext(actor.sessionKey)` — the same
+ *    reader `session-agent-tools.ts` uses (operator-origin session row is inside; contact, unknown, or unreadable stays
+ *    outside, T-1208).
+ *
+ * Kept module-private so no external caller can obtain an inside context for an arbitrary `sessionKey` outside
+ * `runMcpSessionTool` (which receives a server-authenticated `McpSessionActor`).
+ */
+function mcpSessionTurnUseContext(actor: Pick<McpSessionActor, "turn" | "sessionKey">): TurnUseContext {
+  const turn = actor.turn();
+  const held = readHeldRunTurnUseContext(turn.runId);
+  if (held) {
+    return held;
+  }
+  if (
+    turn.runId !== undefined ||
+    turn.origin.origin !== undefined ||
+    turn.origin.unreadable === true ||
+    turn.origin.unverifiedReason !== undefined ||
+    turn.origin.sessionRefused === true ||
+    turn.origin.doorDefault === true ||
+    (turn.origin.scheduledJobs?.length ?? 0) > 0 ||
+    (turn.origin.receivedScheduledJobs?.length ?? 0) > 0
+  ) {
+    return turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey));
+  }
+  return sessionTurnUseContext(actor.sessionKey);
 }

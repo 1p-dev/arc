@@ -62,28 +62,43 @@ describe("providers agent_use", () => {
 
   const ON = { action: "agent_use", profileId: "google-antigravity:node-1", allowed: true };
 
+  /** The card, answered by `askOperator`, and the notes the chat gets once it is answered (T-1207: nothing waits). */
+  function card(askOperator: (ask: { line: string; turn: unknown }) => Promise<boolean | null>) {
+    const notes: string[] = [];
+    return {
+      notes,
+      deps: {
+        askOperator: vi.fn(askOperator),
+        deliverNote: async (params: { input: { text: string } }) => void notes.push(params.input.text),
+        recordNote: async (params: { text: string }) => void notes.push(params.text),
+        askingOrigin: () => ({ origin: "operator" as const, passedOn: false }),
+      },
+    };
+  }
+
   it("turning on raises the operator's card and writes nothing until the operator says yes", async () => {
     const d = deps();
     let answer!: (yes: boolean | null) => void;
     const asks: Array<{ line: string; turn: unknown }> = [];
-    const askOperator = vi.fn(
-      (ask: { line: string; turn: unknown }) =>
+    const c = card(
+      (ask) =>
         new Promise<boolean | null>((resolve) => {
           asks.push(ask);
           answer = resolve;
         }),
     );
-    const pending = executeAgentUse(ON, CTX, d as never, { askOperator });
-    await vi.waitFor(() => expect(askOperator).toHaveBeenCalledTimes(1));
+    const pending = await executeAgentUse(ON, CTX, d as never, c.deps as never);
+    expect(pending).toMatchObject({ status: "ok", profileId: "google-antigravity:node-1", pending: true });
     expect(asks[0]?.line).toBe('Turn on "Let my agents use it" for Google Antigravity?');
-    expect(asks[0]?.turn).toEqual({ sessionKey: "agent:main:main", agentId: "main" });
+    expect(asks[0]?.turn).toEqual({ sessionKey: "agent:main:main", agentId: "main", runId: "run-1" });
     expect(d.write).not.toHaveBeenCalled();
     answer(true);
-    expect(await pending).toMatchObject({ status: "ok", profileId: "google-antigravity:node-1" });
+    await vi.waitFor(() => expect(c.notes).toHaveLength(1));
     expect(d.write).toHaveBeenCalledWith({
       profileId: "google-antigravity:node-1",
       allowed: true,
       by: "agent:main:main: approved by the operator on the card",
+      asAsked: { allowed: false, row: null },
     });
     expect(recorded.logs).toContain(
       "evt=agent-use-set-by-agent agent=main session=agent:main:main origin=operator passedOn=false scheduledJobs=0 profile=google-antigravity:node-1 allowed=true",
@@ -92,20 +107,22 @@ describe("providers agent_use", () => {
 
   it("raises the card in the operator's device turn when the call has one", async () => {
     const d = deps();
-    const askOperator = vi.fn(async () => true);
+    const c = card(async () => true);
     const turn = { sessionKey: "agent:main:main", agentId: "main", runId: "run-1" };
-    await executeAgentUse(ON, { ...CTX, operatorDeviceTurn: turn }, d as never, { askOperator });
-    expect(askOperator).toHaveBeenCalledWith(expect.objectContaining({ turn }));
+    await executeAgentUse(ON, { ...CTX, operatorDeviceTurn: turn }, d as never, c.deps as never);
+    expect(c.deps.askOperator).toHaveBeenCalledWith(expect.objectContaining({ turn }));
   });
 
   it.each([
-    [false, "operator_declined", /said no/],
-    [null, "operator_no_answer", /did not answer/],
-  ] as const)("writes nothing when the card answers %s", async (yes, error, message) => {
+    [false, /said no/],
+    [null, /did not answer/],
+  ] as const)("writes nothing when the card answers %s, and tells the chat", async (yes, message) => {
     const d = deps();
-    const answer = await executeAgentUse(ON, CTX, d as never, { askOperator: async () => yes });
-    expect(answer).toMatchObject({ status: "error", error });
-    expect(String((answer as unknown as { message: string }).message)).toMatch(message);
+    const c = card(async () => yes);
+    const answer = await executeAgentUse(ON, CTX, d as never, c.deps as never);
+    expect(answer).toMatchObject({ status: "ok", pending: true });
+    await vi.waitFor(() => expect(c.notes).toHaveLength(1));
+    expect(c.notes[0]).toMatch(message);
     expect(d.write).not.toHaveBeenCalled();
     expect(recorded.logs).toEqual([]);
   });
@@ -113,28 +130,27 @@ describe("providers agent_use", () => {
   it("writes nothing while a card from the same chat is already waiting", async () => {
     const d = deps();
     let release!: (yes: boolean) => void;
-    const first = executeAgentUse(ON, CTX, d as never, {
-      askOperator: () => new Promise<boolean>((resolve) => (release = resolve)),
-    });
-    await vi.waitFor(() => expect(release).toBeDefined());
-    const second = await executeAgentUse(ON, CTX, d as never, { askOperator: async () => true });
+    const first = card(() => new Promise<boolean>((resolve) => (release = resolve)));
+    await executeAgentUse(ON, CTX, d as never, first.deps as never);
+    const second = await executeAgentUse(ON, CTX, d as never, card(async () => true).deps as never);
     expect(second).toMatchObject({ status: "error", error: "operator_busy" });
     release(false);
-    await first;
+    await vi.waitFor(() => expect(first.notes).toHaveLength(1));
     expect(d.write).not.toHaveBeenCalled();
   });
 
   it("the agent's own confirm token never turns it on", async () => {
     const d = deps();
-    const askOperator = vi.fn(async () => false);
+    const c = card(async () => false);
     const answer = await executeAgentUse(
       { ...ON, confirm: "confirm-made-up", reason: "I confirm it myself." },
       CTX,
       d as never,
-      { askOperator },
+      c.deps as never,
     );
-    expect(askOperator).toHaveBeenCalledTimes(1);
-    expect(answer).toMatchObject({ status: "error", error: "operator_declined" });
+    expect(c.deps.askOperator).toHaveBeenCalledTimes(1);
+    expect(answer).toMatchObject({ status: "ok", pending: true });
+    await vi.waitFor(() => expect(c.notes).toHaveLength(1));
     expect(d.write).not.toHaveBeenCalled();
   });
 
@@ -152,10 +168,10 @@ describe("providers agent_use", () => {
       },
       Date.now(),
     );
-    const answer = await executeAgentUse({ ...ON, confirm: token, reason: "I confirm it myself." }, CTX, d as never, {
-      askOperator: async () => false,
-    });
-    expect(answer).toMatchObject({ status: "error", error: "operator_declined" });
+    const c = card(async () => false);
+    await executeAgentUse({ ...ON, confirm: token, reason: "I confirm it myself." }, CTX, d as never, c.deps as never);
+    await vi.waitFor(() => expect(c.notes).toHaveLength(1));
+    expect(c.notes[0]).toMatch(/said no/);
     expect(d.write).not.toHaveBeenCalled();
   });
 

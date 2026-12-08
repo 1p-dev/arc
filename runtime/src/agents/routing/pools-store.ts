@@ -8,6 +8,12 @@
 
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  observePoolFence,
+} from "./pool-fence-seen.js";
 import { openRoutingStoreHandle, readRoutingTable } from "./store.js";
 
 export const DEFAULT_ACCOUNT_POOL_ID = "default";
@@ -24,6 +30,25 @@ export function isHardPoolFenceId(poolId: string | undefined): boolean {
   return Boolean(normalized && normalized !== DEFAULT_ACCOUNT_POOL_ID);
 }
 
+/**
+ * Whether a pool's own list fences which accounts a chat on it may use (D-1207): every named pool, and Default once its
+ * row exists. Before any pool exists, or when `routing.db` cannot open (the Arc Manager's degrade ruling,
+ * `pool-payer-fence.test.ts`), Default is no fence and every account serves.
+ */
+export function isPoolListFenced(poolId: string | undefined): boolean {
+  if (isHardPoolFenceId(poolId)) {
+    return true;
+  }
+  if (!isRoutingStoreAvailable()) {
+    return isPoolFenceSeen();
+  }
+  try {
+    return readAccountPool(DEFAULT_ACCOUNT_POOL_ID) !== undefined;
+  } catch {
+    return isPoolFenceSeen();
+  }
+}
+
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/;
 
 export type AccountPoolStrategy =
@@ -36,7 +61,7 @@ export type AccountPool = {
   id: string;
   /** Default display name ("Default Pool", "Pool #2", ...) — optionally renamed by the user. */
   name: string;
-  /** Built-in Default Pool cannot be deleted; all accounts belong to it automatically on add/sync. */
+  /** Built-in Default Pool cannot be deleted. It is an ordinary pool: an account belongs to it only when added to it (D-1207). */
   isDefault: boolean;
   /** Flat ordered list of account profileIds (direct and via-adapter accounts freely interleaved). */
   accountOrder: string[];
@@ -396,6 +421,7 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
     throw err;
   }
   handle.bump();
+  observePoolFence();
   return {
     id,
     name,
@@ -434,6 +460,7 @@ export function deleteAccountPool(id: string): boolean {
   }
   if (deleted) {
     handle.bump();
+    observePoolFence();
   }
   return deleted;
 }
@@ -451,7 +478,7 @@ export function seedDefaultAccountPoolFromLegacy(params?: {
   now?: number;
 }): { seeded: boolean; pool: AccountPool | undefined } {
   const handle = openRoutingStoreHandle();
-  if (!handle) {
+  if (!handle || isRoutingStorePoolsLost()) {
     return { seeded: false, pool: undefined };
   }
   const existingAny = handle.db.prepare(`SELECT 1 FROM account_pools LIMIT 1`).get();
@@ -501,6 +528,7 @@ export function seedDefaultAccountPoolFromLegacy(params?: {
   }
   if (seeded) {
     handle.bump();
+    observePoolFence();
     return { seeded: true, pool: defaultPool };
   }
   return { seeded: false, pool: readAccountPool(DEFAULT_ACCOUNT_POOL_ID) };
@@ -516,7 +544,7 @@ export function appendProfilesToDefaultPool(
   seedParams?: Parameters<typeof seedDefaultAccountPoolFromLegacy>[0],
 ): { changed: boolean; pool: AccountPool | undefined } {
   const handle = openRoutingStoreHandle();
-  if (!handle) {
+  if (!handle || isRoutingStorePoolsLost()) {
     return { changed: false, pool: undefined };
   }
   const toAdd = normalizeAccountPoolOrder(profileIds);
@@ -591,8 +619,108 @@ export function removeProfilesFromAccountPools(profileIds: readonly string[], no
   }
   if (updatedPools > 0) {
     handle.bump();
+    observePoolFence();
   }
   return updatedPools;
+}
+
+/**
+ * Take one account out of the named pools only (D-1207 "Remove" inside a pool), atomically. Returns the pools it
+ * left. Callers check first that it stays in some pool; removing it from its last pool is a disconnect.
+ */
+export function removeProfileFromNamedAccountPools(
+  profileId: string,
+  poolIds: readonly string[],
+  now: number = Date.now(),
+): string[] {
+  const id = profileId.trim();
+  const targets = new Set(poolIds.map((p) => normalizeAccountPoolId(p)));
+  const handle = openRoutingStoreHandle();
+  if (!handle || !id || targets.size === 0) {
+    return [];
+  }
+  const removedFrom: string[] = [];
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as Array<{
+      id: string;
+      account_order_json: string;
+    }>;
+    const updateStmt = handle.db.prepare(
+      `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+    );
+    for (const row of rows) {
+      if (!targets.has(row.id)) {
+        continue;
+      }
+      const current = parseStoredAccountOrder(row.account_order_json);
+      if (current.includes(id)) {
+        updateStmt.run(JSON.stringify(current.filter((x) => x !== id)), now, row.id);
+        removedFrom.push(row.id);
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (removedFrom.length > 0) {
+    handle.bump();
+    observePoolFence();
+  }
+  return removedFrom;
+}
+
+/**
+ * A reconnect that landed on a new id (`settleOAuthConnect`, outcome "replaced") gives the new id exactly the pools of
+ * the row it reconnects, right after that row in each list (D-1207 review P1-1): a G1 account reconnected stays in G1
+ * and never lands in Default. Any automatic placement the new id already got is undone first. Atomic.
+ */
+export function inheritAccountPools(fromProfileId: string, toProfileId: string, now: number = Date.now()): string[] {
+  const from = fromProfileId.trim();
+  const to = toProfileId.trim();
+  const handle = openRoutingStoreHandle();
+  if (!handle || !from || !to || from === to) {
+    return [];
+  }
+  const joined: string[] = [];
+  let changed = false;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as Array<{
+      id: string;
+      account_order_json: string;
+    }>;
+    if (!rows.some((row) => parseStoredAccountOrder(row.account_order_json).includes(from))) {
+      handle.db.exec("COMMIT");
+      return [];
+    }
+    const updateStmt = handle.db.prepare(
+      `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+    );
+    for (const row of rows) {
+      const current = parseStoredAccountOrder(row.account_order_json);
+      const without = current.filter((id) => id !== to);
+      const at = without.indexOf(from);
+      const next = at >= 0 ? [...without.slice(0, at + 1), to, ...without.slice(at + 1)] : without;
+      if (at >= 0) {
+        joined.push(row.id);
+      }
+      if (next.length !== current.length || next.some((id, i) => id !== current[i])) {
+        updateStmt.run(JSON.stringify(next), now, row.id);
+        changed = true;
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (changed) {
+    handle.bump();
+    observePoolFence();
+  }
+  return joined;
 }
 
 /**
@@ -650,6 +778,7 @@ export function rewriteProfilesInAccountPools(
   }
   if (updatedPools > 0) {
     handle.bump();
+    observePoolFence();
   }
   return updatedPools;
 }
@@ -765,6 +894,7 @@ export function writeAgentPool(agentId: string, poolId: string, now: number = Da
     )
     .run(key, normalizedPoolId, now);
   handle.bump();
+  observePoolFence();
 }
 
 /** Clear an agent's explicit pool assignment so it inherits from its project or Default Pool. */
@@ -781,6 +911,7 @@ export function clearAgentPool(agentId: string): boolean {
   const cleared = Number(res.changes ?? 0) > 0;
   if (cleared) {
     handle.bump();
+    observePoolFence();
   }
   return cleared;
 }

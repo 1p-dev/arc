@@ -116,5 +116,10 @@ export async function loadEmbeddingProvider(params: {
     return result;
   }
   // The provider in hand embeds with another model than the index's (a catalogue id that moved on), or none can serve.
-  return held(made ? "model-changed" : causeOf(result.unavailable));
+  // An account this turn may not use is named by the seam's own sentence (T-1207), never as the model failing.
+  const refusedForTurn =
+    !made && result.unavailable && "message" in result.unavailable && result.unavailable.message
+      ? describeEmbeddingUnavailable(result.unavailable)
+      : undefined;
+  return held(made ? "model-changed" : causeOf(result.unavailable), refusedForTurn);
 }

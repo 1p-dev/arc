@@ -58,6 +58,8 @@ export interface ModelEffortState {
   activeModel: string | null;
   /** What following routing gives this chat. */
   routingModel: string | null;
+  /** Active account pool id for this chat (from `routing.test` `route.poolId`), or null for default/unknown. */
+  poolId?: string | null;
   /** The effective model's catalogue row (`models.get`), once known. */
   current: ModelChoice | null;
   /** The route has answered and the row lookup has settled: the label is
@@ -291,19 +293,20 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       (ctx?.isChatStarted?.() === false && ctx.activeEffortIsOverride === true ? ctx.activeEffort : null) ??
       harness?.effort ??
       null);
+  const chatPoolId = onHarness ? null : (ctx?.poolId ?? null);
   const [provider, modelId] = splitModelRef(effectiveModel);
-  const lookup = useSingleModelLookup(provider, modelId);
+  const lookup = useSingleModelLookup(provider, modelId, chatPoolId);
   const fallbackNotice = ctx?.modelFallback ?? null;
   const [fbProvider, fbModelId] = splitModelRef(fallbackNotice?.active ?? null);
-  const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId);
+  const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId, chatPoolId);
   const tempFallbackNotice = ctx?.temporaryFallback?.active ? ctx.temporaryFallback : null;
   const [tempFbProvider, tempFbModelId] = splitModelRef(tempFallbackNotice?.fallbackModel ?? null);
-  const tempFallbackLookup = useSingleModelLookup(tempFbProvider, tempFbModelId);
+  const tempFallbackLookup = useSingleModelLookup(tempFbProvider, tempFbModelId, chatPoolId);
   const repinRaw = ctx?.repinNotice ?? null;
   const [repinOldProvider, repinOldId] = splitModelRef(repinRaw?.oldModel ?? null);
   const [repinNewProvider, repinNewId] = splitModelRef(repinRaw?.newModel ?? null);
-  const repinOldLookup = useSingleModelLookup(repinOldProvider, repinOldId);
-  const repinNewLookup = useSingleModelLookup(repinNewProvider, repinNewId);
+  const repinOldLookup = useSingleModelLookup(repinOldProvider, repinOldId, chatPoolId);
+  const repinNewLookup = useSingleModelLookup(repinNewProvider, repinNewId, chatPoolId);
 
   const routeThinking = ctx?.routeThinking ?? null;
   const routedEntryEfforts = ctx?.routedEntryEfforts ?? null;
@@ -529,6 +532,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     effectiveModel,
     activeModel,
     routingModel,
+    poolId: chatPoolId,
     current,
     ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null || Boolean(decisionMatchesEffective)),
     label: autoModel ? "Auto" : label,

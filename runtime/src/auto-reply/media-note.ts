@@ -293,12 +293,51 @@ export function buildInboundMediaSystemEntry(
   const imagePaths = noted
     .filter((entry) => entry.type?.toLowerCase().startsWith("image/") || IMAGE_FILE_RE.test(entry.path))
     .map((entry) => entry.path);
+  // Exact file paths the door placed on this message (workspace copy where one was written, else the
+  // media-store path), so the outside-turn dispatch gate can allow `read` on this message's own files alone.
+  const attachmentPaths = [
+    ...new Set(
+      noted
+        .map((entry) => inWorkspace.get(entry.index)?.path ?? entry.path)
+        .filter((filePath): filePath is string => typeof filePath === "string" && filePath.trim().length > 0),
+    ),
+  ];
+  const data: Record<string, unknown> = {
+    ...(imagePaths.length > 0 ? { imagePaths } : {}),
+    ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+  };
   return {
     type: INBOUND_MEDIA_ENTRY_TYPE,
     text,
-    ...(imagePaths.length > 0 ? { data: { imagePaths } } : {}),
+    ...(Object.keys(data).length > 0 ? { data } : {}),
     idempotencyKey: INBOUND_MEDIA_ENTRY_TYPE,
   };
+}
+
+/**
+ * Extract the exact door-recorded inbound attachment paths from this turn's `inboundSystemEntries`.
+ * Only reads `type === "inbound-media"` entries built by the door; ignores untrusted message text.
+ */
+export function inboundAttachmentPaths(entries?: readonly InboundSystemEntry[]): string[] {
+  if (!entries?.length) {
+    return [];
+  }
+  const paths: string[] = [];
+  for (const entry of entries) {
+    if (entry.type !== INBOUND_MEDIA_ENTRY_TYPE) {
+      continue;
+    }
+    const raw = entry.data?.attachmentPaths;
+    if (!Array.isArray(raw)) {
+      continue;
+    }
+    for (const item of raw) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        paths.push(item.trim());
+      }
+    }
+  }
+  return [...new Set(paths)];
 }
 
 export type InboundMediaNoteAttachment = {

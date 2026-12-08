@@ -1,13 +1,14 @@
 /**
  * Player One AI (A-1201-11, plan sections 2, 4 and 7): a plan's real model, offered as one row named "Player One AI".
  *
- * A plan account offers exactly one model, `player-one-provider/player-one-ai`. It runs the plan's real model on that
+ * A trial plan account offers exactly one model, `player-one-trial/player-one-ai`. It runs the plan's real model on that
  * model's own wire, with the real model's limits and request facts, at the plan's fixed effort. Nothing Arc shows or
  * records names the real model: the row's id and name are the plan's, and the real id is handed to the adapter only,
  * at the one seam every provider stream passes (`agents/pi-api-registry.ts`, `streamAsPlayerOnePlanModel`).
  *
- * How: while a plan holds a model, the catalogue in hand carries one Player One Provider row in place of the
- * provider's curated rows (a catalogue overlay, `catalog/catalogue-holder.ts`). Every reader of the catalogue then
+ * How: while a trial plan holds a model, the catalogue in hand carries a Player One Trial entry whose one row is the
+ * plan's (a catalogue overlay, `catalog/catalogue-holder.ts`); Player One Provider keeps its own rows (D-1207, two
+ * extensions). Every reader of the catalogue then
  * agrees without a line of its own: the registry the picker and dispatch build (`register-curated-providers.ts`), the
  * extension's `buildProvider` and onboarding default, the router's implicit default, the need picks of unattended jobs,
  * the effort ladder (one level, so no choice), the request contract and the Anthropic shaper. The row is the real
@@ -16,16 +17,18 @@
  *
  * The plan's model is kept on the plan check's marker (`player-one-plans.ts`), which calls `applyPlayerOnePlanModel`
  * on every write and at gateway start. A later check with another model changes the row and the wire id on the next
- * read; the ref stays `player-one-provider/player-one-ai`, so a chat pinned to it keeps it.
+ * read; the ref stays `player-one-trial/player-one-ai`, so a chat pinned to it keeps it.
  *
  * Keyed on the provider id and the plan row id only: never on a base URL, a router kind or a header. A customer's
  * own `cliproxy` router is another provider, and keeps its real names.
  */
+import { createHash } from "node:crypto";
 import {
   isPlayerOneAiModel,
   PLAYER_ONE_AI_DISPLAY_NAME,
   PLAYER_ONE_AI_MODEL_ID,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
 } from "../../canon/player-one-plans.js";
 import {
   type CuratedModel,
@@ -37,6 +40,7 @@ import {
   type CatalogueOverlay,
   type CatalogueSnapshot,
   heldCatalogue,
+  type LoadedProvider,
   setCatalogueOverlay,
 } from "../../catalog/catalogue-holder.js";
 import { clampEffortLevel } from "../../catalog/effort-ladder.js";
@@ -169,17 +173,17 @@ export function findPlayerOnePlanModelRow(
   base: CatalogueSnapshot,
   ref: string,
 ): { row?: CuratedModel; wireModelId: string } {
-  const own = base.providers.find((entry) => entry.id === PLAYER_ONE_PLAN_PROVIDER_ID)?.models ?? [];
+  const own = base.providers.find((entry) => entry.id === PLAYER_ONE_PROVIDER_ID)?.models ?? [];
   const byName = (rows: readonly CuratedModel[], name: string) =>
     rows.find((row) => namesOf(row).includes(name.toLowerCase()));
   const slash = ref.indexOf("/");
   const prefix = slash > 0 ? ref.slice(0, slash) : undefined;
   const rest = slash > 0 ? ref.slice(slash + 1) : ref;
-  const ownRow = byName(own, prefix === PLAYER_ONE_PLAN_PROVIDER_ID ? rest : ref);
+  const ownRow = byName(own, prefix === PLAYER_ONE_PROVIDER_ID ? rest : ref);
   if (ownRow) {
     return { row: ownRow, wireModelId: ownRow.id };
   }
-  if (!prefix || prefix === PLAYER_ONE_PLAN_PROVIDER_ID) {
+  if (!prefix || prefix === PLAYER_ONE_PROVIDER_ID) {
     return { wireModelId: rest };
   }
   const inheriting = own.find((row) => row.inheritsFrom?.toLowerCase() === ref.toLowerCase());
@@ -308,7 +312,7 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     ...facts,
     id: PLAYER_ONE_AI_MODEL_ID,
     name: inUse.displayName,
-    provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+    provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
     recommended: true,
     api,
     reasoning,
@@ -353,12 +357,18 @@ const state = resolveGlobalSingleton<State>(Symbol.for("player-one.playerOnePlan
   unknownLogged: new Set(),
 }));
 
+/** What the synthesised trial entry's `bytes` say: a provider file with no rows. */
+const TRIAL_ENTRY_BYTES = JSON.stringify({ provider: PLAYER_ONE_TRIAL_PROVIDER_ID, models: [] });
+const TRIAL_ENTRY_SHA256 = createHash("sha256").update(TRIAL_ENTRY_BYTES).digest("hex");
+
 function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
   const cached = state.built.get(base);
   if (cached) {
     return cached;
   }
-  const index = base.providers.findIndex((entry) => entry.id === PLAYER_ONE_PLAN_PROVIDER_ID);
+  // Player One Trial has no catalogue file of its own: its entry is Player One Provider's account and billing facts
+  // with the plan row as its one row, added while a trial plan holds a model. Player One Provider keeps its own rows.
+  const source = base.providers.find((entry) => entry.id === PLAYER_ONE_PROVIDER_ID);
   const { row: real, wireModelId } = findPlayerOnePlanModelRow(base, inUse.model.ref);
   if (!real) {
     const once = `${inUse.planId}\0${inUse.model.ref}`;
@@ -371,20 +381,30 @@ function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
     }
   }
   const row = buildPlayerOneAiRow(real, inUse);
-  const snapshot: CatalogueSnapshot =
-    index < 0
-      ? base
-      : {
-          ...base,
-          providers: base.providers.map((entry, at) =>
-            // The provider's own rows are hidden while the plan holds a model, not retired: no successor moves a
-            // pin onto another of them (the routing store's chains, a chat's pin), so every pin is as written
-            // when the plan goes.
-            at === index ? { ...entry, models: [row], disabled: [], superseded: {} } : entry,
-          ),
-        };
+  const trial: LoadedProvider | undefined = source
+    ? {
+        ...source,
+        id: PLAYER_ONE_TRIAL_PROVIDER_ID,
+        // No file stands behind the entry: its bytes list no rows, so nothing reading a file's rows (the new-models
+        // notice) takes Player One Provider's rows for the trial's.
+        bytes: TRIAL_ENTRY_BYTES,
+        sha256: TRIAL_ENTRY_SHA256,
+        models: [row],
+        disabled: [],
+        superseded: {},
+        removed: [],
+        removedPatterns: [],
+        kinds: {},
+      }
+    : undefined;
+  const snapshot: CatalogueSnapshot = trial
+    ? {
+        ...base,
+        providers: [...base.providers.filter((entry) => entry.id !== PLAYER_ONE_TRIAL_PROVIDER_ID), trial],
+      }
+    : base;
   const canonicalRef = real
-    ? (real.inheritsFrom ?? (real.provider !== PLAYER_ONE_PLAN_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
+    ? (real.inheritsFrom ?? (real.provider !== PLAYER_ONE_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
     : undefined;
   const built: Built = { snapshot, wireModelId, canonicalRef, known: Boolean(real) };
   state.built.set(base, built);

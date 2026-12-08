@@ -8,7 +8,12 @@ import {
   PLAYER_ONE_PROVIDER_BASE_URL,
   playerOneProviderDefaultModelRef,
 } from "../../../extensions/player-one-provider/index.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { buildPlayerOneTrialProvider } from "../../../extensions/player-one-trial/index.js";
+import {
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
+} from "../../canon/player-one-plans.js";
 import {
   currentCatalogue,
   heldCatalogue,
@@ -41,7 +46,10 @@ import {
   streamAsPlayerOnePlanModel,
 } from "./player-one-plan-models.js";
 
-const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
+/** Player One Trial: the provider a trial plan's row, `player-one-ai`, is offered under. */
+const TRIAL = PLAYER_ONE_TRIAL_PROVIDER_ID;
+/** Player One Provider: its own catalogue rows, where the plan's real model is looked up. */
+const PROVIDER = PLAYER_ONE_PROVIDER_ID;
 const HAIKU = "anthropic/claude-haiku-5-5";
 const GEMINI = "google/gemini-4-neon";
 
@@ -127,10 +135,10 @@ describe("a plan's model as the platform sends it", () => {
 describe("the ref the plan names", () => {
   it("finds Player One Provider's own row, by its id or the maker row it inherits from, and sends that row's id", () => {
     const byMaker = findPlayerOnePlanModelRow(heldCatalogue(), HAIKU);
-    expect(byMaker.row?.provider).toBe(P1);
+    expect(byMaker.row?.provider).toBe(PROVIDER);
     expect(byMaker.wireModelId).toBe("claude-haiku-5-5");
     expect(findPlayerOnePlanModelRow(heldCatalogue(), "claude-haiku-5-5").row).toBe(byMaker.row);
-    expect(findPlayerOnePlanModelRow(heldCatalogue(), `${P1}/claude-haiku-5-5`).row).toBe(byMaker.row);
+    expect(findPlayerOnePlanModelRow(heldCatalogue(), `${PROVIDER}/claude-haiku-5-5`).row).toBe(byMaker.row);
   });
 
   it("sends a model the catalogue has no row for under the provider's own id", () => {
@@ -142,11 +150,11 @@ describe("the ref the plan names", () => {
   });
 });
 
-describe("Player One Provider while a plan holds a model", () => {
+describe("Player One Trial while a trial plan holds a model", () => {
   it("offers one row, Player One AI, recommended, with the real model's limits and nothing that names it", () => {
     const real = realRow(HAIKU).row!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    const rows = curatedRowsForProvider(P1);
+    const rows = curatedRowsForProvider(TRIAL);
     expect(rows.map((row) => row.id)).toEqual([PLAYER_ONE_AI_MODEL_ID]);
     const row = rows[0];
     expect(row).toMatchObject({
@@ -162,11 +170,15 @@ describe("Player One Provider while a plan holds a model", () => {
     expect(row.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(row.inheritsFrom).toBeUndefined();
     expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
-    // The extension's own build and the registry projection read the same row.
-    expect(buildPlayerOneProvider().models.map((m) => [m.id, m.name])).toEqual([
+    // The trial extension's own build and the registry projection read the same row.
+    expect(buildPlayerOneTrialProvider().models.map((m) => [m.id, m.name])).toEqual([
       [PLAYER_ONE_AI_MODEL_ID, "Player One AI"],
     ]);
-    expect(curatedModelDefinitionsForProvider(P1)).toHaveLength(1);
+    expect(curatedModelDefinitionsForProvider(TRIAL)).toHaveLength(1);
+    // T-1207 two extensions: Player One Provider's own rows stay offered; the plan row is under player-one-trial.
+    const providerIds = buildPlayerOneProvider().models.map((m) => m.id);
+    expect(providerIds).toContain("claude-haiku-5-5");
+    expect(providerIds).not.toContain(PLAYER_ONE_AI_MODEL_ID);
   });
 
   // Trust review of #782, P1-1: the agent tools (models, auto-model) read a row's grades in-process; the real
@@ -175,31 +187,38 @@ describe("Player One Provider while a plan holds a model", () => {
     const real = realRow(HAIKU).row!;
     expect(curatedModelGrades(real.provider, real.id)).toBeDefined();
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(curatedModelGrades(P1, PLAYER_ONE_AI_MODEL_ID)).toBeUndefined();
+    expect(curatedModelGrades(TRIAL, PLAYER_ONE_AI_MODEL_ID)).toBeUndefined();
   });
 
-  it("is the onboarding default: the provider's recommended row is the plan row", () => {
-    expect(playerOneProviderDefaultModelRef()).not.toBe(`${P1}/${PLAYER_ONE_AI_MODEL_ID}`);
+  it("is the trial's recommended row, and leaves Player One Provider's onboarding default its own", () => {
+    const providerDefault = playerOneProviderDefaultModelRef();
+    expect(providerDefault).not.toBe(`${PROVIDER}/${PLAYER_ONE_AI_MODEL_ID}`);
+    expect(curatedDefaultModelRef(TRIAL)).toBeUndefined();
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(playerOneProviderDefaultModelRef()).toBe(`${P1}/${PLAYER_ONE_AI_MODEL_ID}`);
-    expect(curatedDefaultModelRef(P1)).toBe(`${P1}/${PLAYER_ONE_AI_MODEL_ID}`);
+    expect(curatedDefaultModelRef(TRIAL)).toBe(`${TRIAL}/${PLAYER_ONE_AI_MODEL_ID}`);
+    // T-1207 two extensions: Player One Provider's rows stay offered, so its default does not move to the plan row.
+    expect(playerOneProviderDefaultModelRef()).toBe(providerDefault);
   });
 
   it("runs an unattended cheap job (the slug generator's pick) on the plan row, not refused", () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    const pick = pickFor("cheap", { cfg: {}, account: { provider: P1 }, attended: false });
+    const pick = pickFor("cheap", { cfg: {}, account: { provider: TRIAL }, attended: false });
     expect(pick.source).toBe("catalogue");
-    expect(pick.ref).toEqual({ provider: P1, model: PLAYER_ONE_AI_MODEL_ID });
+    expect(pick.ref).toEqual({ provider: TRIAL, model: PLAYER_ONE_AI_MODEL_ID });
   });
 
   it("lets the plan's own facts override the catalogue's", () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, contextWindow: 64_000, maxOutput: 8_000, input: ["text"] }));
-    expect(curatedRowsForProvider(P1)[0]).toMatchObject({ contextWindow: 64_000, maxTokens: 8_000, input: ["text"] });
+    expect(curatedRowsForProvider(TRIAL)[0]).toMatchObject({
+      contextWindow: 64_000,
+      maxTokens: 8_000,
+      input: ["text"],
+    });
   });
 
   it("runs a model the catalogue does not know on safe defaults: 128k, text only, no reasoning, Chat Completions", () => {
     applyPlayerOnePlanModel(inUse({ ref: "house-model-7" }));
-    expect(curatedRowsForProvider(P1)[0]).toMatchObject({
+    expect(curatedRowsForProvider(TRIAL)[0]).toMatchObject({
       id: PLAYER_ONE_AI_MODEL_ID,
       api: "openai-completions",
       contextWindow: PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW,
@@ -207,7 +226,7 @@ describe("Player One Provider while a plan holds a model", () => {
       reasoning: false,
       effort: { levels: ["off"], default: "off" },
     });
-    expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("house-model-7");
+    expect(playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe("house-model-7");
   });
 
   // Trust review of #782, P2-2: a real row on a wire Player One Provider does not serve would fail every turn.
@@ -221,22 +240,25 @@ describe("Player One Provider while a plan holds a model", () => {
     );
   });
 
-  it("goes back to the catalogue's rows when no plan holds a model", () => {
+  it("takes the trial's row away when no plan holds a model", () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
     applyPlayerOnePlanModel(undefined);
-    expect(curatedRowsForProvider(P1).map((row) => row.id)).toContain("claude-haiku-5-5");
-    expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
-    expect(playerOnePlanCanonicalRef({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+    expect(curatedRowsForProvider(TRIAL)).toEqual([]);
+    expect(curatedRowsForProvider(PROVIDER).map((row) => row.id)).toContain("claude-haiku-5-5");
+    expect(playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
   });
 
   // T-1202: keep inheritsFrom off the public row while exposing a gateway-only canonical ref,
   // and drop supportsDeferredToolUniverse even when the underlying maker row sets it.
   it("resolves a gateway-only canonical ref without putting inheritsFrom or supportsDeferredToolUniverse on the row", () => {
     applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-sonnet-5-5" }));
-    expect(playerOnePlanCanonicalRef({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("anthropic/claude-sonnet-5-5");
-    expect(playerOnePlanCanonicalRef({ provider: P1, id: "claude-sonnet-5-5" })).toBeUndefined();
+    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe(
+      "anthropic/claude-sonnet-5-5",
+    );
+    expect(playerOnePlanCanonicalRef({ provider: PROVIDER, id: "claude-sonnet-5-5" })).toBeUndefined();
     expect(playerOnePlanCanonicalRef({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
-    const row = curatedRowsForProvider(P1)[0];
+    const row = curatedRowsForProvider(TRIAL)[0];
     expect(row?.inheritsFrom).toBeUndefined();
     expect(row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
     expect(row?.compat?.anthropicAdaptiveThinking).toBe(true);
@@ -244,17 +266,21 @@ describe("Player One Provider while a plan holds a model", () => {
 
     // Direct maker row not listed in player-one-provider.jsonc (e.g. claude-opus-4-6) also strips supportsDeferredToolUniverse.
     applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-opus-4-6" }));
-    expect(playerOnePlanCanonicalRef({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("anthropic/claude-opus-4-6");
-    const opus46Row = curatedRowsForProvider(P1)[0];
+    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe(
+      "anthropic/claude-opus-4-6",
+    );
+    const opus46Row = curatedRowsForProvider(TRIAL)[0];
     expect(opus46Row?.inheritsFrom).toBeUndefined();
     expect(opus46Row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
     expect(JSON.stringify(opus46Row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
   });
 
-  it("leaves every other provider's rows, a customer's router's included, as they are", () => {
-    const before = currentCatalogue().providers.filter((entry) => entry.id !== P1);
+  it("leaves every other provider's rows, Player One Provider's and a customer's router's included, as they are", () => {
+    // T-1207 two extensions: the overlay only adds the trial's entry; Player One Provider's rows are no longer replaced.
+    const before = currentCatalogue().providers;
+    expect(before.some((entry) => entry.id === TRIAL)).toBe(false);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(currentCatalogue().providers.filter((entry) => entry.id !== P1)).toEqual(before);
+    expect(currentCatalogue().providers.filter((entry) => entry.id !== TRIAL)).toEqual(before);
     expect(curatedRowsForProvider("anthropic").map((row) => row.id)).toContain("claude-haiku-5-5");
   });
 });
@@ -267,7 +293,7 @@ describe("the plan's fixed effort", () => {
       (level) => level !== ladder.default && level !== "off" && level !== "adaptive",
     )!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: planLevel }));
-    const spec = effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID });
+    const spec = effortSpecForModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID });
     expect(spec.levels).toEqual([planLevel]);
     expect(spec.default).toBe(planLevel);
     expect(spec.toggles).toBeUndefined();
@@ -275,7 +301,7 @@ describe("the plan's fixed effort", () => {
       expect(clampEffortLevel(asked, spec), asked).toBe(planLevel);
     }
     // What models.list stamps on the entry, and what a session's stored level is reconciled against.
-    expect(resolveEffectiveEffortSpecOrDerived({ provider: P1, modelId: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
+    expect(resolveEffectiveEffortSpecOrDerived({ provider: TRIAL, modelId: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
       planLevel,
     ]);
   });
@@ -283,16 +309,16 @@ describe("the plan's fixed effort", () => {
   it("with no level from the plan is the real model's native level; a level off the real ladder snaps onto it", () => {
     const real = realRow(HAIKU).row!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.native]);
+    expect(effortSpecForModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.native]);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: "minimal" }));
-    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
+    expect(effortSpecForModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
       clampEffortLevel("minimal", real.effort!),
     ]);
   });
 
   it("keeps adaptive off on non-Anthropic reasoning:false rows (e.g. Grok on openai-responses)", () => {
     applyPlayerOnePlanModel(inUse({ ref: "player-one-provider/grok-4.20-0309-reasoning", reasoning: false }));
-    const spec = effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID });
+    const spec = effortSpecForModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID });
     expect(spec).toEqual({ levels: ["off"], native: "off", default: "off" });
     expect(spec.adaptive).toBeUndefined();
   });
@@ -302,7 +328,7 @@ describe("the plan's tools", () => {
   it("refuses on the row every Anthropic server tool the plan does not include, keeping the real row's refusals", () => {
     const real = realRow(HAIKU).row!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, tools: [] }));
-    const trial = curatedRequestShape(P1, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
+    const trial = curatedRequestShape(TRIAL, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
     expect(trial).toEqual(
       expect.arrayContaining([
         ...(real.refusedToolTypes ?? []),
@@ -312,7 +338,7 @@ describe("the plan's tools", () => {
       ]),
     );
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, tools: ["web_search"] }));
-    const paid = curatedRequestShape(P1, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
+    const paid = curatedRequestShape(TRIAL, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
     expect(paid).not.toContain("web_search_20250305");
     expect(paid).toContain("code_execution_20250825");
   });
@@ -323,15 +349,15 @@ describe("a model change mid-way", () => {
     const listener = vi.fn();
     setPlayerOnePlanModelListener(listener);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    const ref = { provider: P1, id: PLAYER_ONE_AI_MODEL_ID };
+    const ref = { provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID };
     expect(playerOnePlanWireModelId(ref)).toBe("claude-haiku-5-5");
-    expect(curatedRowsForProvider(P1)[0]?.api).toBe("anthropic-messages");
+    expect(curatedRowsForProvider(TRIAL)[0]?.api).toBe("anthropic-messages");
 
     const gemini = realRow(GEMINI);
     applyPlayerOnePlanModel(inUse({ ref: GEMINI, contextWindow: 200_000 }));
-    expect(curatedRowsForProvider(P1).map((row) => row.id)).toEqual([PLAYER_ONE_AI_MODEL_ID]);
+    expect(curatedRowsForProvider(TRIAL).map((row) => row.id)).toEqual([PLAYER_ONE_AI_MODEL_ID]);
     expect(playerOnePlanWireModelId(ref)).toBe(gemini.wireModelId);
-    expect(curatedRowsForProvider(P1)[0]).toMatchObject({ api: gemini.row!.api, contextWindow: 200_000 });
+    expect(curatedRowsForProvider(TRIAL)[0]).toMatchObject({ api: gemini.row!.api, contextWindow: 200_000 });
     // Each change once reloads what reads the catalogue; the same model written again is no change.
     expect(listener).toHaveBeenCalledTimes(2);
     applyPlayerOnePlanModel(inUse({ ref: GEMINI, contextWindow: 200_000 }));
@@ -364,7 +390,7 @@ function planRow(api: Api, baseUrl: string): Model<Api> {
     id: PLAYER_ONE_AI_MODEL_ID,
     name: "Player One AI",
     api,
-    provider: P1,
+    provider: TRIAL,
     baseUrl,
     reasoning: false,
     input: ["text"],
@@ -407,7 +433,7 @@ describe("the wire, on the one seam every provider stream passes", () => {
     "on %s carries the real model's id, while the message Arc records keeps player-one-ai",
     async (api, baseUrl, ref) => {
       applyPlayerOnePlanModel(inUse({ ref, wire: api as PlayerOnePlanModelFacts["wire"] }));
-      const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+      const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
       expect(wireId).not.toBe(PLAYER_ONE_AI_MODEL_ID);
       registerBuiltInApiProviders();
       const seen = captureRequests();
@@ -441,7 +467,7 @@ describe("the wire, on the one seam every provider stream passes", () => {
     // pi-ai switches thinking off for a Gemini 3 Flash id with thinkingLevel MINIMAL, and for any id it does not
     // know with thinkingBudget 0, which Gemini 3 Flash refuses: only the real id gets the real model's request.
     applyPlayerOnePlanModel(inUse({ ref: "google/gemini-3.8-flash" }));
-    expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("gemini-3.8-flash");
+    expect(playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe("gemini-3.8-flash");
     registerBuiltInApiProviders();
     const seen = captureRequests();
     const row = { ...planRow("google-generative-ai", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`), reasoning: true };
@@ -459,13 +485,15 @@ describe("the wire, on the one seam every provider stream passes", () => {
 
   it("sends any other model as it is, and the plan row as it is without a plan model", () => {
     const send = vi.fn((dispatched: { provider: string; id: string }) => dispatched.id);
-    expect(streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(PLAYER_ONE_AI_MODEL_ID);
+    expect(streamAsPlayerOnePlanModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(
+      PLAYER_ONE_AI_MODEL_ID,
+    );
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(streamAsPlayerOnePlanModel({ provider: P1, id: "claude-haiku-5-5" }, send)).toBe("claude-haiku-5-5");
+    expect(streamAsPlayerOnePlanModel({ provider: PROVIDER, id: "claude-haiku-5-5" }, send)).toBe("claude-haiku-5-5");
     expect(streamAsPlayerOnePlanModel({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(
       PLAYER_ONE_AI_MODEL_ID,
     );
-    expect(streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe("claude-haiku-5-5");
+    expect(streamAsPlayerOnePlanModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe("claude-haiku-5-5");
   });
 });
 
@@ -492,8 +520,8 @@ describe("what comes back from the wire on the plan row", () => {
 
   it("stamps every message with player-one-ai and takes the real model's names out of its error text", async () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
-    const stream = streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, () =>
+    const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const stream = streamAsPlayerOnePlanModel({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID }, () =>
       fakeStream(
         [
           { partial: { model: `${wireId}-20261001` } },
@@ -525,8 +553,8 @@ describe("what comes back from the wire on the plan row", () => {
 
   it("takes the real model's names out of an error the stream throws, or its send", async () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
-    const row = { provider: P1, id: PLAYER_ONE_AI_MODEL_ID };
+    const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const row = { provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID };
     const failing = streamAsPlayerOnePlanModel(row, () => fakeStream([], new Error(`${wireId} was refused`)));
     await expect(failing.result()).rejects.toThrow(`${DISPLAY} was refused`);
     expect(() =>
@@ -542,7 +570,7 @@ describe("what comes back from the wire on the plan row", () => {
 
   it("leaves another model's errors, a customer's router's included, as they are", async () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const wireId = playerOnePlanWireModelId({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })!;
     const stream = streamAsPlayerOnePlanModel({ provider: "cliproxy", id: wireId }, () =>
       fakeStream([], { model: wireId, errorMessage: `${wireId} is overloaded` }),
     );
@@ -551,16 +579,19 @@ describe("what comes back from the wire on the plan row", () => {
 });
 
 // Trust review of #782, P3-1, and the lead's money fix: the plan row sends the in-use plan's real model id and is priced
-// at $0, so only that plan's account serves Player One Provider while it is offered.
+// at $0, so only that plan's account serves Player One Trial while it is offered.
 describe("the accounts that serve the plan row", () => {
-  const ORDER = [`${P1}:plan-pro`, `${P1}:default`, `${P1}:plan-trial`];
+  const ORDER = [`${TRIAL}:plan-pro`, `${TRIAL}:plan-trial`];
+  const PROVIDER_ORDER = [`${PROVIDER}:plan-pro`, `${PROVIDER}:default`];
 
   it("is the in-use plan's account alone; any other provider's order stays as it is", () => {
-    expect(planRowAccounts(P1, ORDER)).toEqual(ORDER);
+    expect(planRowAccounts(TRIAL, ORDER)).toEqual(ORDER);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(planRowAccounts(P1, ORDER)).toEqual([`${P1}:plan-trial`]);
+    expect(planRowAccounts(TRIAL, ORDER)).toEqual([`${TRIAL}:plan-trial`]);
     expect(planRowAccounts("cliproxy", ["cliproxy:default"])).toEqual(["cliproxy:default"]);
+    // T-1207 two extensions: Player One Provider's own rows stay offered, served by all of its accounts.
+    expect(planRowAccounts(PROVIDER, PROVIDER_ORDER)).toEqual(PROVIDER_ORDER);
     applyPlayerOnePlanModel(undefined);
-    expect(planRowAccounts(P1, ORDER)).toEqual(ORDER);
+    expect(planRowAccounts(TRIAL, ORDER)).toEqual(ORDER);
   });
 });
