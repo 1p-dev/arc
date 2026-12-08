@@ -178,7 +178,9 @@ export function resolveGatewayApplyApprovingTurn(
 export function countDeclaredFlowScheduleTriggers(flowMdContent: string): number {
   const parsed = parseFlow(flowMdContent, "FLOW.md");
   if (parsed.triggers.length > 0) {
-    return parsed.triggers.filter((declaration) => isFlowScheduleDeclaration(declaration)).length;
+    return parsed.triggers.filter((declaration) =>
+      isFlowScheduleDeclaration({ ...declaration.raw, type: declaration.type }),
+    ).length;
   }
   const triggerText = parsed.trigger?.trim() ?? "";
   if (!triggerText) {

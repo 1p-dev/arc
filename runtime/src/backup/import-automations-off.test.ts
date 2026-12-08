@@ -60,10 +60,10 @@ import {
   resolveCardApprovingTurn,
   resolveGatewayApplyApprovingTurn,
 } from "./import-origin.js";
-import { importStagingDir, onPartUploaded } from "./import-staging.js";
+import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import type { ManifestEntity } from "./manifest.js";
 import { flowArchiveSegment } from "./pack.js";
-import { createImport } from "./registry.js";
+import { createImport, updateImportStatus } from "./registry.js";
 import { goLive } from "./restore-golive.js";
 import { RestoreHoldCollector } from "./restore-hold.js";
 import {
@@ -146,8 +146,9 @@ const SCHEDULED_FLOW_MD = [
   "Daily report",
   "",
   "## Trigger",
-  "- kind: cron",
-  "  schedule: '0 9 * * *'",
+  "```json",
+  '[{ "type": "cron", "schedule": "0 9 * * *" }]',
+  "```",
   "",
   "## Steps",
   "### 1. Run",
@@ -167,7 +168,10 @@ function stageFlowBundle(params: {
   const flowDir = join(params.stagingDir, "flows", seg);
   const sourceDir = join(flowDir, "source");
   mkdirSync(sourceDir, { recursive: true });
-  writeFileSync(join(sourceDir, "FLOW.md"), params.flowMd ?? SCHEDULED_FLOW_MD);
+  writeFileSync(
+    join(sourceDir, "FLOW.md"),
+    params.flowMd ?? SCHEDULED_FLOW_MD.replace("daily-report", params.flowName),
+  );
   writeFileSync(
     join(flowDir, "flow.json"),
     JSON.stringify({
@@ -302,6 +306,7 @@ describe("imported automations: switched off on merge and stamped from approving
       expect(hold.items).toEqual([{ kind: "scheduledTask", id: "t-full" }]);
 
       createImport("imp-full", "operator");
+      updateImportStatus("imp-full", "applied");
       const { patchRestoreState } = await import("./restore-state.js");
       patchRestoreState("imp-full", {
         hold: { importId: "imp-full", createdAt: new Date().toISOString(), items: hold.items, releasedAt: null },
@@ -856,14 +861,13 @@ describe("imported automations: switched off on merge and stamped from approving
         createWorkspaceRow(wsId, join(tmp, "ws-e2e-cards"));
 
         async function stageAndPreviewArchive(params: {
-          importId: string;
           taskId: string;
           flowName: string;
           jobId: string;
           archiveClaimsOperator: boolean;
         }): Promise<string> {
-          createImport(params.importId, "operator");
-          const dir = importStagingDir(params.importId);
+          const importId = createImportRecord("operator").id;
+          const dir = importStagingDir(importId);
           mkdirSync(dir, { recursive: true });
           const taskJson = JSON.stringify({
             job: {
@@ -927,7 +931,7 @@ describe("imported automations: switched off on merge and stamped from approving
           const jobPath = `jobs/${params.jobId}/bundle.json`;
           const manifest = {
             schemaVersion: 6,
-            exportId: `exp-${params.importId}`,
+            exportId: `exp-${importId}`,
             partNumber: 1,
             partCount: 1,
             platformVersion: VERSION,
@@ -982,7 +986,7 @@ describe("imported automations: switched off on merge and stamped from approving
             foldSourceConnections: [],
             parts: [],
           };
-          const writer = new ZipPartWriter({ outDir: dir, exportId: `exp-${params.importId}` });
+          const writer = new ZipPartWriter({ outDir: dir, exportId: `exp-${importId}` });
           await writer.append(taskPath, Buffer.from(taskJson, "utf-8"));
           await writer.append(flowPath, Buffer.from(flowJson, "utf-8"));
           await writer.append(`flows/${flowSeg}/source/FLOW.md`, Buffer.from(flowMd, "utf-8"));
@@ -990,10 +994,10 @@ describe("imported automations: switched off on merge and stamped from approving
           await writer.append(jobPath, Buffer.from(jobJson, "utf-8"));
           await writer.append("manifest.json", Buffer.from(JSON.stringify(manifest), "utf-8"));
           const [part] = await writer.close();
-          await onPartUploaded(params.importId, part.path, part.filename);
-          startPreview(params.importId);
-          await settledBackgroundWork(params.importId);
-          return params.importId;
+          await onPartUploaded(importId, part.path, part.filename);
+          startPreview(importId);
+          await settledBackgroundWork(importId);
+          return importId;
         }
 
         async function runThroughUiCard(params: {
@@ -1102,15 +1106,14 @@ describe("imported automations: switched off on merge and stamped from approving
           )?.makerOrigin;
 
         // T1 (positive end-to-end): operator dashboard press -> real provenance external_user/operator -> stamps operator.
-        await stageAndPreviewArchive({
-          importId: "imp-t1",
+        const impT1 = await stageAndPreviewArchive({
           taskId: "t-t1",
           flowName: "f-t1",
           jobId: "j-t1",
           archiveClaimsOperator: false,
         });
         await runThroughUiCard({
-          importId: "imp-t1",
+          importId: impT1,
           sessionKey: "agent:main:aa:t1",
           pressId: "press-t1",
           answerRunInput: {
@@ -1128,15 +1131,14 @@ describe("imported automations: switched off on merge and stamped from approving
         expect(readJobOrigin("j-t1")).toBe("operator");
 
         // T2 (cross-turn): contact answers the card, later operator turn calls import_apply -> nothing stamped.
-        await stageAndPreviewArchive({
-          importId: "imp-t2",
+        const impT2 = await stageAndPreviewArchive({
           taskId: "t-t2",
           flowName: "f-t2",
           jobId: "j-t2",
           archiveClaimsOperator: true,
         });
         await runThroughUiCard({
-          importId: "imp-t2",
+          importId: impT2,
           sessionKey: "agent:main:aa:t2",
           pressId: "press-t2",
           answerRunInput: {
@@ -1156,15 +1158,14 @@ describe("imported automations: switched off on merge and stamped from approving
         const releaseOther = holdRunTurnOrigin("run-other-op", OPERATOR_TURN, "agent:main:aa:other");
         try {
           expect(readRunTurnOrigin(undefined)).toEqual({ passedOn: true });
-          await stageAndPreviewArchive({
-            importId: "imp-p3",
+          const impP3 = await stageAndPreviewArchive({
             taskId: "t-p3",
             flowName: "f-p3",
             jobId: "j-p3",
             archiveClaimsOperator: true,
           });
           await runThroughUiCard({
-            importId: "imp-p3",
+            importId: impP3,
             sessionKey: "agent:main:aa:p3",
             pressId: "press-p3",
             answerRunInput: {
@@ -1184,14 +1185,13 @@ describe("imported automations: switched off on merge and stamped from approving
         }
 
         // T3: gateway apply path with apiKeyCaller stamps nothing; owner admin stamps operator.
-        await stageAndPreviewArchive({
-          importId: "imp-t3-key",
+        const impT3Key = await stageAndPreviewArchive({
           taskId: "t-t3-key",
           flowName: "f-t3-key",
           jobId: "j-t3-key",
           archiveClaimsOperator: true,
         });
-        const planKey = planImportV7WithOperations("imp-t3-key", {
+        const planKey = planImportV7WithOperations(impT3Key, {
           defaultCollision: "skip",
           selection: { mode: "all", except: [] },
           missingDeps: "abort",
@@ -1200,37 +1200,36 @@ describe("imported automations: switched off on merge and stamped from approving
           { connect: { scopes: ["operator.admin"] }, internal: { apiKeyCaller: { id: "ek1" } } },
           true,
         );
-        await startApply("imp-t3-key", {
+        await startApply(impT3Key, {
           resolution: { defaultCollision: "skip", selection: { mode: "all", except: [] }, missingDeps: "abort" },
           planDigest: planKey.response.planDigest,
           actor: "admin",
           ...(keyTurn ? { approvingTurn: keyTurn } : {}),
         });
-        await settledBackgroundWork("imp-t3-key");
+        await settledBackgroundWork(impT3Key);
         expect(cron.getJob("t-t3-key")?.payload.origin).toBe("cron");
         expect(readFlowMaker("f-t3-key")).toBeNull();
         expect(readJobOrigin("j-t3-key")).toBeUndefined();
 
-        await stageAndPreviewArchive({
-          importId: "imp-t3-owner",
+        const impT3Owner = await stageAndPreviewArchive({
           taskId: "t-t3-owner",
           flowName: "f-t3-owner",
           jobId: "j-t3-owner",
           archiveClaimsOperator: false,
         });
-        const planOwner = planImportV7WithOperations("imp-t3-owner", {
+        const planOwner = planImportV7WithOperations(impT3Owner, {
           defaultCollision: "skip",
           selection: { mode: "all", except: [] },
           missingDeps: "abort",
         });
         const ownerTurn = resolveGatewayApplyApprovingTurn({ connect: { scopes: ["operator.admin"] } }, true);
-        await startApply("imp-t3-owner", {
+        await startApply(impT3Owner, {
           resolution: { defaultCollision: "skip", selection: { mode: "all", except: [] }, missingDeps: "abort" },
           planDigest: planOwner.response.planDigest,
           actor: "admin",
           ...(ownerTurn ? { approvingTurn: ownerTurn } : {}),
         });
-        await settledBackgroundWork("imp-t3-owner");
+        await settledBackgroundWork(impT3Owner);
         expect(cron.getJob("t-t3-owner")?.payload.origin).toBe("operator");
         expect(readFlowMaker("f-t3-owner")).toBe("operator");
         expect(readJobOrigin("j-t3-owner")).toBe("operator");
@@ -1244,8 +1243,7 @@ describe("imported automations: switched off on merge and stamped from approving
       const wsDir = join(tmp, "ws-plan-1");
       createWorkspaceRow(wsId, wsDir);
 
-      const impId = "imp-plan-counts";
-      createImport(impId, "operator");
+      const impId = createImportRecord("operator").id;
       const dir = importStagingDir(impId);
       mkdirSync(dir, { recursive: true });
 
