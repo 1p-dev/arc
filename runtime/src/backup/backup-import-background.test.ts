@@ -14,11 +14,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePlayerOneConfigHome } from "../canon/paths.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
+import { createProject } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { VERSION } from "../version.js";
 import {
@@ -115,6 +117,13 @@ interface ArchiveOptions {
   instanceId?: string;
   /** The archive's projects, by source id and name. */
   projects?: Array<{ sourceId: string; name: string }>;
+  /** Project memberships linking entities to projects in the archive. */
+  memberships?: Array<{
+    sourceProjectId: string;
+    entityType: string;
+    sourceEntityId: string;
+    access?: "use" | "manage";
+  }>;
   tamperLogo?: boolean;
   /** The scheduled task's dependencies in the manifest. */
   taskDeps?: string[];
@@ -264,7 +273,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       isDefault: false,
       defaultWorkspaceSourceId: null,
     })),
-    memberships: [],
+    memberships: (options.memberships ?? []).map((membership) => ({ access: "manage", ...membership })),
     foldSourceConnections: [],
     globalLinks: [],
     entities,
@@ -335,6 +344,7 @@ beforeEach(() => {
   mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
   mkdirSync(resolvePlayerOneConfigHome(), { recursive: true });
   setOrchestrationDbPathForTests(join(tmp, "data", "orchestration.db"));
+  setPlayerOneDbPathForTests(join(tmp, "data", "1p.db"));
   jobs = new Map();
   configureScheduledTaskAdapter({
     list: async () => [...jobs.values()],
@@ -351,6 +361,8 @@ afterEach(() => {
   configureScheduledTaskAdapter(null);
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) {
       delete process.env[key];
@@ -1434,6 +1446,98 @@ describe("an agent organises an import on arrival", () => {
         ),
       ),
     ).toBeUndefined();
+  });
+  it("matches a backup project whose name matches exactly one project here, unless projectIdMap or projectNames overrides it", async () => {
+    const liveWork = createProject({ name: "Work" });
+    const liveOther = createProject({ name: "Other" });
+    const id = await previewed({
+      inUse: true,
+      projects: [{ sourceId: P1, name: " work " }],
+      memberships: [{ sourceProjectId: P1, entityType: "scheduled_task", sourceEntityId: "task-1" }],
+    });
+
+    // Without projectIdMap or projectNames, the single same-name project here is matched automatically.
+    const matched = planWithLiveDependencies(id, {});
+    expect(matched.plan.warnings).toEqual([]);
+    expect(matched.plan.createdProjects).toEqual([]);
+    expect(matched.organisation.projects).toEqual([
+      { from: " work ", to: liveWork.name, isNew: false, matchedByName: true },
+    ]);
+
+    // Explicit projectIdMap always wins (even over a same-name match), and produces its own digest.
+    const explicitSame = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveWork.id } });
+    expect(explicitSame.plan.warnings).toEqual([]);
+    expect(explicitSame.organisation.projects).toEqual([{ from: " work ", to: liveWork.name, isNew: false }]);
+    expect(explicitSame.plan.planDigest).not.toBe(matched.plan.planDigest);
+
+    const explicitTarget = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveOther.id } });
+    expect(explicitTarget.plan.warnings).toEqual([]);
+    expect(explicitTarget.plan.createdProjects).toEqual([]);
+    expect(explicitTarget.organisation.projects).toEqual([{ from: " work ", to: liveOther.name, isNew: false }]);
+
+    // Explicit projectNames creates a new project under the chosen name instead of matching by name.
+    const created = planWithLiveDependencies(id, { projectNames: { [P1]: "Work from host.example.com" } });
+    expect(created.plan.warnings).toEqual([]);
+    expect(created.plan.createdProjects).toEqual([P1]);
+    expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from host.example.com", isNew: true }]);
+
+    // The confirm card lists the same-name mapping in the tool's words, covered by the plan digest.
+    const applyTool = createImportApplyTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      platformVersion: VERSION,
+    });
+    const cardResult = (await applyTool.execute("call-same-name", { importId: id })).details as {
+      status?: string;
+      card?: { summary?: string; data?: { planDigest?: string } };
+    };
+    expect(cardResult.status).toBe("needs_confirmation");
+    expect(cardResult.card?.summary).toContain("Projects: \u201Cwork\u201D \u2192 \u201CWork\u201D (same name).");
+    expect(cardResult.card?.data?.planDigest).toBe(matched.plan.planDigest);
+  });
+
+  it("leaves a backup project unmapped with a warning naming the candidates when two or more projects here share its name", async () => {
+    const first = createProject({ name: "Work" });
+    const secondId = "0f1e2d3c-0000-4000-8000-000000000099";
+    const now = new Date().toISOString();
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, allowed_pools_json, default_pool_id, created_at, updated_at)
+         VALUES (?, ?, NULL, 'default', NULL, NULL, NULL, ?, ?)`,
+      )
+      .run(secondId, "work", now, now);
+
+    const id = await previewed({
+      inUse: true,
+      projects: [{ sourceId: P1, name: "Work" }],
+      memberships: [{ sourceProjectId: P1, entityType: "scheduled_task", sourceEntityId: "task-1" }],
+    });
+
+    const ambiguous = planWithLiveDependencies(id, {});
+    expect(ambiguous.plan.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "unmapped_project",
+          sourceProjectId: P1,
+          sourceName: "Work",
+          blocking: true,
+          candidateProjects: expect.arrayContaining([
+            { id: first.id, name: "Work" },
+            { id: secondId, name: "work" },
+          ]),
+        }),
+      ]),
+    );
+
+    // An explicit choice resolves the ambiguous match either way.
+    const resolvedMap = planWithLiveDependencies(id, { projectIdMap: { [P1]: first.id } });
+    expect(resolvedMap.plan.warnings).toEqual([]);
+    expect(resolvedMap.organisation.projects).toEqual([{ from: "Work", to: "Work", isNew: false }]);
+
+    const resolvedCreate = planWithLiveDependencies(id, { projectNames: { [P1]: "Work (host.example.com)" } });
+    expect(resolvedCreate.plan.warnings).toEqual([]);
+    expect(resolvedCreate.plan.createdProjects).toEqual([P1]);
+    expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (host.example.com)", isNew: true }]);
   });
 });
 

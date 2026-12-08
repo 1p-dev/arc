@@ -28,7 +28,7 @@ export type KindCounts = Record<string, { create: number; overwrite: number }>;
 /** Where the incoming items go and what happens on a clash: the choices the one yes covers. */
 export type ImportOrganisation = {
   /** Each planned project: its name in the backup, and the project here it lands in, or the new one it becomes. */
-  projects: Array<{ from: string; to: string; isNew: boolean }>;
+  projects: Array<{ from: string; to: string; isNew: boolean; matchedByName?: true }>;
   /** The rule for an item already here, and any rule of its own a kind has. */
   clash: { byDefault: "skip" | "overwrite"; byKind: Record<string, "skip" | "overwrite"> };
   /** Memory Spaces and workspaces the plan replaces: the name here, and the backup's when it differs. */
@@ -115,12 +115,20 @@ function ruleWords(rule: "skip" | "overwrite"): string {
 function organisationLines(organisation: ImportOrganisation): string[] {
   const lines: string[] = [];
   if (organisation.projects.length > 0) {
-    const entries = organisation.projects.map((project) =>
+    const formatProject = (project: ImportOrganisation["projects"][number]): string =>
       project.isNew
         ? `${q(project.from)} as a new project ${q(project.to)}`
-        : `${q(project.from)} into ${q(project.to)}`,
-    );
-    lines.push(`Projects: ${capped(entries)}.`);
+        : project.matchedByName
+          ? `${q(project.from)} \u2192 ${q(project.to)} (same name)`
+          : `${q(project.from)} into ${q(project.to)}`;
+    const sameName = organisation.projects.filter((project) => !project.isNew && project.matchedByName);
+    const other = organisation.projects.filter((project) => project.isNew || !project.matchedByName);
+    // Every project matched automatically by name stays visible on the card so the one yes covers it.
+    const entries = [...sameName.map(formatProject), ...other.map(formatProject)];
+    const limit = Math.max(CARD_LIST_LIMIT, sameName.length);
+    const shown = entries.slice(0, limit);
+    const more = entries.length - shown.length;
+    lines.push(`Projects: ${more > 0 ? `${shown.join("; ")}; and ${more} more` : shown.join("; ")}.`);
   }
   const { byDefault, byKind } = organisation.clash;
   const exceptions = Object.keys(byKind)

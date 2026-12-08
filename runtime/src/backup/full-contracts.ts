@@ -1737,6 +1737,34 @@ export interface PullConfirmResponse {
 // The agent tool
 // ---------------------------------------------------------------------------
 
+/**
+ * What a previewed backup holds, by display name and grouped by type, for an
+ * agent to report before planning (names only: never contents, secrets or
+ * paths). Paged like `unrestorable`: pass `bringsCursor` with `importId` for
+ * the next page.
+ */
+export interface BackupStatusImportBrings {
+  /** Backup projects on this page, by name. */
+  projects: string[];
+  /** Agents on this page, by name. */
+  agents: string[];
+  /** Memory Spaces on this page, by name. */
+  memorySpaces: string[];
+  /** Workspaces on this page, by name. */
+  workspaces: string[];
+  /** Opaque cursor for the next page when `importId` is set, or null on the last page. */
+  nextCursor: string | null;
+  /** Total named items across all four groups in this backup. */
+  total: number;
+  /** Total count per group across the whole backup. */
+  totals: {
+    projects: number;
+    agents: number;
+    memorySpaces: number;
+    workspaces: number;
+  };
+}
+
 /** Output of the read-only `backup_status` agent tool. Never carries a passphrase, move code, download token or secret material; every entry has a same-origin deep link. */
 export interface BackupStatusToolOutput {
   /** Recent backups, newest first. */
@@ -1806,6 +1834,10 @@ export interface BackupStatusToolOutput {
     errorCode: ImportStatusErrorCode | null;
     /** Items the backup lists that the restore leaves out, each with why: one page (pass `unrestorableCursor` with the `importId` for the next) and how many in all. */
     unrestorable: Page<PreviewItemProblem>;
+    /** Chats in this previewed backup counted by kind (`cron`, `helper`, `user`), or null before preview. */
+    chatKindCounts: Record<ImportChatKind, number> | null;
+    /** Projects, agents, memory spaces and workspaces in this previewed backup by name, grouped by type and paged (`bringsCursor` with `importId`), or null before preview. */
+    brings: BackupStatusImportBrings | null;
     /** Items still held, and when Go live happened. */
     hold: { held: number; releasedAt: string | null } | null;
     /** Finish setting up checklist. */

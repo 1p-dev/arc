@@ -419,7 +419,12 @@ export function organisationOf(params: {
       const from = projects.get(project.sourceProjectId) ?? project.sourceProjectId;
       return project.create
         ? { from, to: resolution.projectCreateNames?.[project.sourceProjectId] ?? from, isNew: true }
-        : { from, to: getProject(project.targetProjectId)?.name ?? project.targetProjectId, isNew: false };
+        : {
+            from,
+            to: getProject(project.targetProjectId)?.name ?? project.targetProjectId,
+            isNew: false,
+            ...(project.matchedByName ? { matchedByName: true as const } : {}),
+          };
     }),
     clash: { byDefault: resolution.defaultCollision, byKind: params.byKind },
     replaced: planned.operations

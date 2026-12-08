@@ -11,15 +11,18 @@
 
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
+import { chatKindOf } from "../sessions/session-key-utils.js";
 import { listAudit } from "./audit.js";
 import {
   type AuditActionV7,
   type AuditListItem,
+  type BackupStatusImportBrings,
   type BackupStatusToolOutput,
   type ExportListItem,
   type ExportPhase,
   type ExportStatusResponse,
   type FinishChecklistItem,
+  type ImportChatKind,
   type ImportStatusResponse,
   type MoveStatusResponse,
   type Page,
@@ -28,6 +31,7 @@ import {
   type PreviewItemProblem,
   type PullStatusResponse,
 } from "./full-contracts.js";
+import type { EntityDiff } from "./import-types.js";
 import { readImportApplyCounts } from "./job-notice.js";
 import { getMove } from "./move/store.js";
 import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
@@ -61,6 +65,20 @@ const MIN_WAIT_SECONDS = 1;
 const MAX_WAIT_SECONDS = 120;
 /** Items an import cannot restore, listed per call. */
 const UNRESTORABLE_PAGE = 50;
+/** Named holdings (`brings`) returned per call. */
+const BRINGS_PAGE = 50;
+/** Maximum characters kept for one display name in `brings`. */
+const MAX_BRINGS_NAME = 200;
+
+/** Statuses in which no current preview is ready (a re-preview leaves stale `diffJson` until it settles). */
+const PRE_PREVIEW_STATUSES: ReadonlySet<string> = new Set(["uploading", "staged", "previewing"]);
+
+class StatusCursorError extends Error {
+  constructor(readonly param: "unrestorableCursor" | "bringsCursor") {
+    super(`invalid ${param}`);
+    this.name = "StatusCursorError";
+  }
+}
 
 // ---------------------------------------------------------------------------
 // What the tool reads
@@ -114,6 +132,10 @@ export interface BackupStatusImportSource {
   pull: (Pick<PullStatusResponse, "state" | "refusal"> & { parts?: PullStatusResponse["parts"] }) | null;
   /** One page of the items its preview cannot restore. */
   unrestorable: Page<PreviewItemProblem>;
+  /** Chats in the previewed backup counted by kind, or null before preview. */
+  chatKindCounts?: Record<ImportChatKind, number> | null;
+  /** One page of the backup's named holdings grouped by type, or null before preview. */
+  brings?: BackupStatusImportBrings | null;
 }
 
 /** Everything one call reads. */
@@ -136,6 +158,8 @@ export interface BackupStatusQuery {
   auditLimit: number;
   /** With `importId`: where to continue that import's list of items it cannot restore. */
   unrestorableCursor?: string;
+  /** With `importId`: where to continue that import's named holdings list (`brings`). */
+  bringsCursor?: string;
 }
 
 /** Reads the snapshot; swapped in tests. May be async: the prepared-set and move status readers are. */
@@ -175,6 +199,8 @@ export interface BackupStatusReadPaths {
   importStatus(record: ImportRecord): Promise<ImportStatusResponse>;
   /** One page of the items the import's preview cannot restore; throws `InvalidCursorError` for a cursor it never gave. */
   unrestorable(record: ImportRecord, cursor: string | undefined): Promise<Page<PreviewItemProblem>>;
+  /** One page of the backup's named holdings (projects, agents, memory spaces, workspaces); throws `InvalidCursorError` for a bad cursor. */
+  brings(record: ImportRecord, cursor: string | undefined): Promise<BackupStatusImportBrings | null>;
 }
 
 /** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
@@ -213,7 +239,101 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     const items = state.itemProblems ?? state.preview?.itemProblems ?? [];
     return pageItemProblems(items, { cursor, limit: UNRESTORABLE_PAGE });
   },
+  async brings(record, cursor) {
+    const [{ readRestoreState }, { pageBringsItems }] = await Promise.all([
+      import("./restore-state.js"),
+      import("./paging.js"),
+    ]);
+    if (PRE_PREVIEW_STATUSES.has(record.status)) {
+      if (cursor !== undefined) {
+        pageBringsItems([], { cursor, limit: BRINGS_PAGE });
+      }
+      return null;
+    }
+    const state = readRestoreState(record);
+    const diff = parseDiffEntities(record);
+    if (!state.preview && !diff) {
+      if (cursor !== undefined) {
+        pageBringsItems([], { cursor, limit: BRINGS_PAGE });
+      }
+      return null;
+    }
+    const entries: Array<{ group: "projects" | "agents" | "memorySpaces" | "workspaces"; id: string; name: string }> =
+      [];
+    const totals = { projects: 0, agents: 0, memorySpaces: 0, workspaces: 0 };
+    for (const project of state.preview?.projects ?? []) {
+      const name = scrubBringsName(project.name);
+      if (name === null) {
+        continue;
+      }
+      totals.projects += 1;
+      entries.push({ group: "projects", id: project.sourceId, name });
+    }
+    const groupByType: Record<string, "agents" | "memorySpaces" | "workspaces" | undefined> = {
+      agent: "agents",
+      memorySystem: "memorySpaces",
+      workspace: "workspaces",
+    };
+    const grouped: Record<"agents" | "memorySpaces" | "workspaces", Array<{ id: string; name: string }>> = {
+      agents: [],
+      memorySpaces: [],
+      workspaces: [],
+    };
+    for (const entity of diff ?? []) {
+      const group = groupByType[entity.type];
+      if (!group) {
+        continue;
+      }
+      const name = scrubBringsName(entity.name);
+      if (name === null) {
+        continue;
+      }
+      totals[group] += 1;
+      grouped[group].push({ id: entity.id, name });
+    }
+    for (const group of ["agents", "memorySpaces", "workspaces"] as const) {
+      for (const item of grouped[group]) {
+        entries.push({ group, id: item.id, name: item.name });
+      }
+    }
+    const page = pageBringsItems(entries, { cursor, limit: BRINGS_PAGE });
+    const out: BackupStatusImportBrings = {
+      projects: [],
+      agents: [],
+      memorySpaces: [],
+      workspaces: [],
+      nextCursor: page.nextCursor,
+      total: page.total,
+      totals,
+    };
+    for (const entry of page.items) {
+      out[entry.group].push(entry.name);
+    }
+    return out;
+  },
 };
+
+function parseDiffEntities(record: ImportRecord): EntityDiff[] | null {
+  if (!record.diffJson) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(record.diffJson) as unknown;
+    return Array.isArray(parsed) ? (parsed as EntityDiff[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function chatKindCountsFromDiff(diff: readonly EntityDiff[]): Record<ImportChatKind, number> {
+  const counts: Record<ImportChatKind, number> = { cron: 0, helper: 0, user: 0 };
+  for (const entity of diff) {
+    if (entity.type === "chat") {
+      counts[entity.chatKind ?? chatKindOf(entity.id)] += 1;
+    }
+  }
+  return counts;
+}
 
 /** An optional detail: a failure to read it leaves it out rather than hiding every other backup. */
 async function optional<T>(read: () => Promise<T | null>): Promise<T | null> {
@@ -280,13 +400,44 @@ async function importSource(
   record: ImportRecord,
   paths: BackupStatusReadPaths,
   unrestorableCursor: string | undefined,
+  bringsCursor: string | undefined,
 ): Promise<BackupStatusImportSource> {
-  const [status, pull, unrestorable] = await Promise.all([
+  const readUnrestorable = async () => {
+    try {
+      return await paths.unrestorable(record, unrestorableCursor);
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "InvalidCursorError") {
+        throw new StatusCursorError("unrestorableCursor");
+      }
+      throw cause;
+    }
+  };
+  const readBrings = async () => {
+    try {
+      return await paths.brings(record, bringsCursor);
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "InvalidCursorError") {
+        throw new StatusCursorError("bringsCursor");
+      }
+      throw cause;
+    }
+  };
+  const [status, pull, unrestorable, brings] = await Promise.all([
     paths.importStatus(record),
     optional(() => paths.pullStatus(record.id)),
-    paths.unrestorable(record, unrestorableCursor),
+    readUnrestorable(),
+    readBrings(),
   ]);
   const restoreState = readRestoreState(record);
+  let chatKindCounts: Record<ImportChatKind, number> | null = null;
+  if (!PRE_PREVIEW_STATUSES.has(record.status)) {
+    if (status.preview?.chatKindCounts) {
+      chatKindCounts = status.preview.chatKindCounts;
+    } else {
+      const diff = parseDiffEntities(record);
+      chatKindCounts = diff ? chatKindCountsFromDiff(diff) : null;
+    }
+  }
   const bytes =
     restoreState.bytesReceived ??
     sumPartBytes(pull?.parts) ??
@@ -303,6 +454,8 @@ async function importSource(
     applyResult,
     pull: pull ? { state: pull.state, refusal: pull.refusal, ...(pull.parts ? { parts: pull.parts } : {}) } : null,
     unrestorable,
+    chatKindCounts,
+    brings,
   };
 }
 
@@ -341,7 +494,12 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
       Promise.all(exportRecords.map((record) => backupSource(record, paths))),
       Promise.all(
         importRecords.map((record) =>
-          importSource(record, paths, query.importId ? query.unrestorableCursor : undefined),
+          importSource(
+            record,
+            paths,
+            query.importId ? query.unrestorableCursor : undefined,
+            query.importId ? query.bringsCursor : undefined,
+          ),
         ),
       ),
     ]);
@@ -412,6 +570,73 @@ function scrubDetails(details: Record<string, unknown> | null | undefined): Reco
 
 function scrubNullableText(text: string | null | undefined): string | null {
   return typeof text === "string" ? scrubBackupStatusText(text) : null;
+}
+
+function scrubBringsName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const plain = scrubBackupStatusText(value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " "))
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!plain) {
+    return null;
+  }
+  return plain.length > MAX_BRINGS_NAME ? `${plain.slice(0, MAX_BRINGS_NAME - 1).trimEnd()}…` : plain;
+}
+
+function scrubBringsNames(names: readonly unknown[] | undefined): string[] {
+  const out: string[] = [];
+  for (const name of names ?? []) {
+    const clean = scrubBringsName(name);
+    if (clean !== null) {
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function chatKindCountsOut(
+  counts: Partial<Record<ImportChatKind, number>> | null | undefined,
+): Record<ImportChatKind, number> | null {
+  if (!counts || typeof counts !== "object") {
+    return null;
+  }
+  return {
+    cron: typeof counts.cron === "number" && Number.isFinite(counts.cron) ? counts.cron : 0,
+    helper: typeof counts.helper === "number" && Number.isFinite(counts.helper) ? counts.helper : 0,
+    user: typeof counts.user === "number" && Number.isFinite(counts.user) ? counts.user : 0,
+  };
+}
+
+function bringsOut(brings: BackupStatusImportBrings | null | undefined): BackupStatusImportBrings | null {
+  if (!brings || typeof brings !== "object") {
+    return null;
+  }
+  return {
+    projects: scrubBringsNames(brings.projects),
+    agents: scrubBringsNames(brings.agents),
+    memorySpaces: scrubBringsNames(brings.memorySpaces),
+    workspaces: scrubBringsNames(brings.workspaces),
+    nextCursor: typeof brings.nextCursor === "string" ? brings.nextCursor : null,
+    total: typeof brings.total === "number" && Number.isFinite(brings.total) ? brings.total : 0,
+    totals: {
+      projects:
+        typeof brings.totals?.projects === "number" && Number.isFinite(brings.totals.projects)
+          ? brings.totals.projects
+          : 0,
+      agents:
+        typeof brings.totals?.agents === "number" && Number.isFinite(brings.totals.agents) ? brings.totals.agents : 0,
+      memorySpaces:
+        typeof brings.totals?.memorySpaces === "number" && Number.isFinite(brings.totals.memorySpaces)
+          ? brings.totals.memorySpaces
+          : 0,
+      workspaces:
+        typeof brings.totals?.workspaces === "number" && Number.isFinite(brings.totals.workspaces)
+          ? brings.totals.workspaces
+          : 0,
+    },
+  };
 }
 
 /** Only a same-origin page link survives: never a download link, never another origin. */
@@ -507,7 +732,18 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       },
     ),
     imports: snapshot.imports.map(
-      ({ createdAt, status, partsReceived, partCount, bytes: rawBytes, applyResult, pull, unrestorable }) => {
+      ({
+        createdAt,
+        status,
+        partsReceived,
+        partCount,
+        bytes: rawBytes,
+        applyResult,
+        pull,
+        unrestorable,
+        chatKindCounts,
+        brings,
+      }) => {
         const blockers = (status.preview?.blockers ?? []).map(blockerOut);
         const canMerge = mergeStillPossible(status.status, status.preview?.blockers ?? []);
         const received = partsReceived ?? status.parts?.length ?? 0;
@@ -563,6 +799,8 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
             nextCursor: unrestorable.nextCursor,
             total: unrestorable.total,
           },
+          chatKindCounts: chatKindCountsOut(chatKindCounts ?? status.preview?.chatKindCounts ?? null),
+          brings: bringsOut(brings),
           hold: status.hold
             ? {
                 held: status.hold.releasedAt ? 0 : status.hold.items.length,
@@ -620,11 +858,13 @@ function parseWaitParam(
 export const BACKUP_STATUS_TOOL_DESCRIPTION =
   "Read this instance's backups and restores: recent backups (full or selective, state, phase, parts ready, " +
   "bytes, one-line progress, secrets included, a move by code in progress), recent imports (state, phase, parts, " +
-  "bytes, one-line progress, what blocks a restore, a pull's state and why it was refused, what it waits for, the " +
-  "items it cannot restore and why, items paused until Go live, the Finish setting up checklist) and the latest audit " +
-  "entries. Pass importId for one import, and unrestorableCursor with it for the next page of items it cannot restore. " +
-  "Pass wait: { id, waitFor: 'next' | 'done', timeoutSeconds } (at most 120 s) to wait on a running backup or import " +
-  "without polling. Read-only: it never returns a passphrase, move code, download link or secret.";
+  "bytes, one-line progress, what blocks a restore, a pull's state and why it was refused, what it waits for, what " +
+  "the backup holds by name in brings and chat counts by kind in chatKindCounts, the items it cannot restore and " +
+  "why, items paused until Go live, the Finish setting up checklist) and the latest audit entries. Pass importId " +
+  "for one import, unrestorableCursor with it for the next page of items it cannot restore, and bringsCursor with " +
+  "it for the next page of named holdings. Pass wait: { id, waitFor: 'next' | 'done', timeoutSeconds } (at most " +
+  "120 s) to wait on a running backup or import without polling. Read-only: it never returns a passphrase, move " +
+  "code, download link or secret.";
 
 export function createBackupStatusTool(
   options: {
@@ -665,6 +905,11 @@ export function createBackupStatusTool(
           description:
             "With importId: the unrestorable.nextCursor a previous call gave, for the next page of items the import cannot restore.",
         },
+        bringsCursor: {
+          type: "string",
+          description:
+            "With importId: the brings.nextCursor a previous call gave, for the next page of projects, agents, memory spaces and workspaces in the backup.",
+        },
         wait: {
           type: "object",
           additionalProperties: false,
@@ -696,6 +941,8 @@ export function createBackupStatusTool(
         typeof params.unrestorableCursor === "string" && params.unrestorableCursor
           ? params.unrestorableCursor
           : undefined;
+      const bringsCursor =
+        typeof params.bringsCursor === "string" && params.bringsCursor ? params.bringsCursor : undefined;
       const parsedWait = parseWaitParam(params.wait);
       if (!parsedWait.ok) {
         return errorResult({
@@ -753,17 +1000,19 @@ export function createBackupStatusTool(
         limit: boundedInteger(params.limit, DEFAULT_LIMIT, 1, MAX_LIMIT),
         auditLimit: boundedInteger(params.auditLimit, DEFAULT_AUDIT_LIMIT, 0, MAX_AUDIT_LIMIT),
         ...(focusImportId && unrestorableCursor ? { unrestorableCursor } : {}),
+        ...(focusImportId && bringsCursor ? { bringsCursor } : {}),
       };
       let snapshot: BackupStatusSnapshot;
       try {
         snapshot = await read(query);
       } catch (cause) {
-        if (cause instanceof Error && cause.name === "InvalidCursorError") {
+        if (cause instanceof StatusCursorError || (cause instanceof Error && cause.name === "InvalidCursorError")) {
+          const cursorParam = cause instanceof StatusCursorError ? cause.param : "unrestorableCursor";
           return errorResult({
             tool: BACKUP_STATUS_TOOL_NAME,
             kind: "unsupported",
-            message: "That unrestorableCursor was not given for this import, or its preview has been run again.",
-            remedy: "Call backup_status with the importId and no unrestorableCursor to start from the first page.",
+            message: `That ${cursorParam} was not given for this import, or its preview has been run again.`,
+            remedy: `Call backup_status with the importId and no ${cursorParam} to start from the first page.`,
           });
         }
         return errorResult({

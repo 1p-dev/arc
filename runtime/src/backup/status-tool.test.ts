@@ -133,6 +133,17 @@ function poisonedSnapshot(): BackupStatusSnapshot {
           nextCursor: null,
           total: 3,
         },
+        chatKindCounts: { cron: 2, helper: 1, user: 4, ...smuggled } as never,
+        brings: {
+          projects: [`Work ${MOVE_CODE}`],
+          agents: [`Agent /__files__/${SERVE_TOKEN}/a`],
+          memorySpaces: ["Notes"],
+          workspaces: ["Home"],
+          nextCursor: null,
+          total: 4,
+          totals: { projects: 1, agents: 1, memorySpaces: 1, workspaces: 1, ...smuggled },
+          ...smuggled,
+        } as never,
       },
     ],
     audit: [
@@ -193,7 +204,14 @@ describe("backup_status: who may call it", () => {
   it("takes no parameter that could start, move, unlock or release anything", () => {
     const tool = createBackupStatusTool();
     const properties = Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties);
-    expect(properties.toSorted()).toEqual(["auditLimit", "importId", "limit", "unrestorableCursor", "wait"]);
+    expect(properties.toSorted()).toEqual([
+      "auditLimit",
+      "bringsCursor",
+      "importId",
+      "limit",
+      "unrestorableCursor",
+      "wait",
+    ]);
   });
 });
 
@@ -236,7 +254,9 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     expect(Object.keys(output.backups[0].move ?? {}).toSorted()).toEqual(["expiresAt", "state"]);
     expect(Object.keys(output.imports[0]).toSorted()).toEqual([
       "blockers",
+      "brings",
       "bytes",
+      "chatKindCounts",
       "checklist",
       "createdAt",
       "error",
@@ -254,6 +274,22 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "source",
       "status",
       "unrestorable",
+    ]);
+    expect(Object.keys(output.imports[0].chatKindCounts ?? {}).toSorted()).toEqual(["cron", "helper", "user"]);
+    expect(Object.keys(output.imports[0].brings ?? {}).toSorted()).toEqual([
+      "agents",
+      "memorySpaces",
+      "nextCursor",
+      "projects",
+      "total",
+      "totals",
+      "workspaces",
+    ]);
+    expect(Object.keys(output.imports[0].brings?.totals ?? {}).toSorted()).toEqual([
+      "agents",
+      "memorySpaces",
+      "projects",
+      "workspaces",
     ]);
     expect(Object.keys(output.imports[0].unrestorable.items[0]).toSorted()).toEqual(["id", "name", "problem", "type"]);
     expect(Object.keys(output.audit[0]).toSorted()).toEqual([
@@ -513,6 +549,7 @@ describe("backup_status: the lanes' read paths", () => {
       error: null,
     }),
     unrestorable: async () => ({ items: [], nextCursor: null, total: 0 }),
+    brings: async () => null,
   };
 
   it("reads the mode, the parts on offer, warnings, the move and the pull through them", async () => {
@@ -555,6 +592,7 @@ describe("backup_status: the lanes' read paths", () => {
 
   it("is the default the tool reads through", () => {
     expect(Object.keys(BACKUP_STATUS_READ_PATHS).toSorted()).toEqual([
+      "brings",
       "importStatus",
       "moveStatus",
       "preparedSetStatus",
@@ -625,5 +663,265 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     expect(byId.get(locked.id)?.errorCode).toBe("passphrase_required");
     expect(byId.get(plain.id)?.errorCode).toBeNull();
     expect(byId.get(locked.id)?.unrestorable).toEqual({ items: [], nextCursor: null, total: 0 });
+    expect(byId.get(locked.id)?.chatKindCounts).toBeNull();
+    expect(byId.get(locked.id)?.brings).toBeNull();
+  });
+
+  it("reports chatKindCounts and brings grouped by type for a mixed previewed archive, with names only", async () => {
+    createImport("imp-mixed", "operator");
+    const diff = [
+      { type: "agent", id: "main", name: "Main", action: "new" },
+      { type: "agent", id: "research", name: "Researcher", action: "new" },
+      // An empty or format-only display name must never fall back to id/path or skew totals.
+      { type: "agent", id: "secret-path/agent-x", name: "   ", action: "new" },
+      { type: "agent", id: "invisible-agent", name: "\u200B\u202E", action: "new" },
+      { type: "memorySystem", id: "ms-1", name: "Product Notes", action: "new" },
+      { type: "workspace", id: "ws-1", name: "Default Home", action: "new" },
+      { type: "workspace", id: "ws-2", name: "Code Repo", action: "collision" },
+      { type: "chat", id: "agent:main:aa:user-1", name: "Direct chat", action: "new" },
+      { type: "chat", id: "agent:main:cron:nightly:run:r1", name: "Nightly", action: "new" },
+      { type: "chat", id: "agent:main:cron:hourly", name: "Hourly", action: "new" },
+      { type: "chat", id: "agent:main:subagent:h1", name: "Helper 1", action: "new" },
+      { type: "chat", id: "agent:main:subagent:h1:subagent:h2", name: "Helper 2", action: "new" },
+      { type: "scheduledTask", id: "task-1", name: "Morning", action: "new" },
+      { type: "instance", id: "instance", name: "This instance", action: "new" },
+    ];
+    updateImportStatus("imp-mixed", "previewed", { diffJson: JSON.stringify(diff) });
+    patchRestoreState("imp-mixed", {
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "4.0.0",
+          sourceInstanceLabel: null,
+          counts: {},
+          restoredBytes: 100,
+          hasInstanceEntity: true,
+          includesSecrets: false,
+          encrypted: false,
+        },
+        fullRestore: true,
+        fresh: null,
+        blockers: [],
+        counts: { new: 12, collision: 1, missingDep: 0 },
+        projectMappings: [],
+        requiresTargetProject: false,
+        projects: [
+          {
+            sourceId: "00000000-0000-0000-0000-000000000000",
+            name: "Default Project",
+            description: `private note ${PASSPHRASE}`,
+            isDefault: true,
+            defaultWorkspaceSourceId: null,
+          },
+          {
+            sourceId: "10000000-0000-0000-0000-000000000001",
+            name: "Work",
+            description: "/home/secret/path",
+            isDefault: false,
+            defaultWorkspaceSourceId: null,
+          },
+        ],
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        chatKindCounts: { cron: 2, helper: 2, user: 1 },
+      },
+    });
+
+    const raw = resultText((await createBackupStatusTool().execute("call-mixed", { importId: "imp-mixed" })) as never);
+    expectNoCanary(raw);
+    expect(raw).not.toContain("/home/secret/path");
+    expect(raw).not.toContain("secret-path/agent-x");
+    const output = JSON.parse(raw) as BackupStatusToolOutput;
+    expect(output.imports[0].chatKindCounts).toEqual({ cron: 2, helper: 2, user: 1 });
+    expect(output.imports[0].brings).toEqual({
+      projects: ["Default Project", "Work"],
+      agents: ["Main", "Researcher"],
+      memorySpaces: ["Product Notes"],
+      workspaces: ["Default Home", "Code Repo"],
+      nextCursor: null,
+      total: 7,
+      totals: { projects: 2, agents: 2, memorySpaces: 1, workspaces: 2 },
+    });
+
+    // Older previews without preview.chatKindCounts fall back to counting diffJson with chatKindOf.
+    patchRestoreState("imp-mixed", (state) => ({
+      ...state,
+      preview: state.preview ? { ...state.preview, chatKindCounts: undefined } : null,
+    }));
+    const fallback = (await call({ importId: "imp-mixed" })).imports[0];
+    expect(fallback.chatKindCounts).toEqual({ cron: 2, helper: 2, user: 1 });
+
+    // Re-previewing clears preview while stale diffJson remains in SQLite: both fields stay null until previewed again.
+    updateImportStatus("imp-mixed", "previewing");
+    patchRestoreState("imp-mixed", { preview: null });
+    const repreviewing = (await call({ importId: "imp-mixed" })).imports[0];
+    expect(repreviewing.chatKindCounts).toBeNull();
+    expect(repreviewing.brings).toBeNull();
+  });
+
+  it("caps and pages brings across groups with bringsCursor and rejects an unknown bringsCursor cleanly", async () => {
+    createImport("imp-many", "operator");
+    const projects = Array.from({ length: 20 }, (_, i) => ({
+      sourceId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      name: `Project ${i}`,
+      description: null,
+      isDefault: false,
+      defaultWorkspaceSourceId: null,
+    }));
+    const diff = [
+      ...Array.from({ length: 25 }, (_, i) => ({ type: "agent", id: `a${i}`, name: `Agent ${i}`, action: "new" })),
+      ...Array.from({ length: 20 }, (_, i) => ({
+        type: "memorySystem",
+        id: `m${i}`,
+        name: `Space ${i}`,
+        action: "new",
+      })),
+      ...Array.from({ length: 15 }, (_, i) => ({
+        type: "workspace",
+        id: `w${i}`,
+        name: `Workspace ${i}`,
+        action: "new",
+      })),
+    ];
+    updateImportStatus("imp-many", "previewed", { diffJson: JSON.stringify(diff) });
+    patchRestoreState("imp-many", {
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "4.0.0",
+          sourceInstanceLabel: null,
+          counts: {},
+          restoredBytes: 0,
+          hasInstanceEntity: false,
+          includesSecrets: false,
+          encrypted: false,
+        },
+        fullRestore: false,
+        fresh: null,
+        blockers: [],
+        counts: { new: 60, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        requiresTargetProject: false,
+        projects,
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        chatKindCounts: { cron: 0, helper: 0, user: 0 },
+      },
+    });
+
+    const page1 = (await call({ importId: "imp-many" })).imports[0].brings;
+    expect(page1).not.toBeNull();
+    expect(page1?.total).toBe(80);
+    expect(page1?.totals).toEqual({ projects: 20, agents: 25, memorySpaces: 20, workspaces: 15 });
+    expect(page1?.projects).toHaveLength(20);
+    expect(page1?.agents).toHaveLength(25);
+    expect(page1?.memorySpaces).toHaveLength(5);
+    expect(page1?.workspaces).toEqual([]);
+    expect(page1?.nextCursor).toEqual(expect.any(String));
+
+    const page2 = (await call({ importId: "imp-many", bringsCursor: page1!.nextCursor })).imports[0].brings;
+    expect(page2?.total).toBe(80);
+    expect(page2?.totals).toEqual({ projects: 20, agents: 25, memorySpaces: 20, workspaces: 15 });
+    expect(page2?.projects).toEqual([]);
+    expect(page2?.agents).toEqual([]);
+    expect(page2?.memorySpaces).toHaveLength(15);
+    expect(page2?.workspaces).toHaveLength(15);
+    expect(page2?.nextCursor).toBeNull();
+    expect([...page1!.memorySpaces, ...page2!.memorySpaces]).toEqual(
+      Array.from({ length: 20 }, (_, i) => `Space ${i}`),
+    );
+    expect(page2!.workspaces).toEqual(Array.from({ length: 15 }, (_, i) => `Workspace ${i}`));
+
+    const bad = resultText(
+      (await createBackupStatusTool().execute("call-bad-brings", {
+        importId: "imp-many",
+        bringsCursor: "not-a-cursor",
+      })) as never,
+    );
+    expect(bad).toContain('"status": "error"');
+    expect(bad).toContain("bringsCursor");
+    expect(bad).not.toContain("unrestorableCursor");
+
+    // Without importId, bringsCursor is ignored and every import starts at page 1.
+    const recent = (await call({ bringsCursor: page1!.nextCursor })).imports.find(
+      (entry) => entry.importId === "imp-many",
+    );
+    expect(recent?.brings?.projects).toHaveLength(20);
+  });
+
+  it("never exposes a Vault item's secret value while keeping its title as a name in the checklist", async () => {
+    const VAULT_TITLE = "Stripe live key";
+    const VAULT_SECRET = "sk_live_canary_vault_secret_9911"; // secret-scan-ok: a test canary, not a credential
+    const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+    try {
+      const { importExtractDir } = await import("./import-staging.js");
+      createImport("impvault1", "operator");
+      const vaultDir = join(importExtractDir("impvault1"), "instance", "vault");
+      mkdirSync(vaultDir, { recursive: true });
+      writeFileSync(
+        join(vaultDir, "items.jsonl"),
+        `${JSON.stringify({ id: "v1", title: VAULT_TITLE, kind: "api-key", value: VAULT_SECRET })}\n`,
+      );
+      updateImportStatus("impvault1", "previewed", {
+        diffJson: JSON.stringify([{ type: "workspace", id: "ws-1", name: "Billing", action: "new" }]),
+      });
+      patchRestoreState("impvault1", {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: {},
+            restoredBytes: 100,
+            hasInstanceEntity: true,
+            includesSecrets: true, // secret-scan-ok: a flag field, not a credential
+            encrypted: true,
+          },
+          fullRestore: true,
+          fresh: null,
+          blockers: [],
+          counts: { new: 1, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+          chatKindCounts: { cron: 0, helper: 0, user: 0 },
+        },
+        checklist: [
+          {
+            kind: "reenterVaultItem",
+            label: `Re-enter "${VAULT_TITLE}" in the vault`,
+            link: null,
+            done: false,
+            detail: "api-key",
+          },
+        ],
+      });
+
+      const raw = resultText(
+        (await createBackupStatusTool().execute("call-vault", { importId: "impvault1" })) as never,
+      );
+      expect(raw).not.toContain(VAULT_SECRET);
+      expect(raw).not.toContain("items.jsonl");
+      expect(raw).toContain(VAULT_TITLE);
+      const output = JSON.parse(raw) as BackupStatusToolOutput;
+      expect(output.imports[0].brings).toEqual({
+        projects: [],
+        agents: [],
+        memorySpaces: [],
+        workspaces: ["Billing"],
+        nextCursor: null,
+        total: 1,
+        totals: { projects: 0, agents: 0, memorySpaces: 0, workspaces: 1 },
+      });
+    } finally {
+      if (savedStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+      }
+    }
   });
 });

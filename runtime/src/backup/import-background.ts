@@ -504,7 +504,7 @@ export function planImportV7WithOperations(
 ): {
   response: ImportPlanResponse;
   operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
-  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean }>;
+  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean; matchedByName?: true }>;
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
@@ -544,6 +544,7 @@ export function planImportV7WithOperations(
     sourceProjectId: project.sourceProjectId,
     targetProjectId: project.targetProjectId,
     create: project.create,
+    ...(project.matchedByName ? { matchedByName: true as const } : {}),
   }));
   return {
     response,
