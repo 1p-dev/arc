@@ -1,6 +1,6 @@
 import { resolveCommandAuthorization } from "player-one/plugin-sdk/command-auth";
 import { getSessionBindingService } from "../../runtime-api.js";
-import type { PluginRuntime } from "../../runtime-api.js";
+import type { PlayerOneConfig, PluginRuntime } from "../../runtime-api.js";
 import type { CoreConfig } from "../../types.js";
 import { resolveMatrixAccountConfig } from "../accounts.js";
 import { extractMatrixReactionAnnotation } from "../reaction-common.js";
@@ -105,7 +105,7 @@ export async function handleInboundMatrixReaction(params: {
             From: `matrix:${senderId}`,
             SenderId: senderId,
           },
-          cfg: params.cfg,
+          cfg: params.cfg as PlayerOneConfig,
           commandAuthorized: true,
         });
         isOwner = auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";

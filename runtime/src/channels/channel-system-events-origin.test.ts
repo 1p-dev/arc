@@ -17,6 +17,7 @@ import type { SlackMonitorContext } from "../../extensions/slack/src/monitor/con
 import { registerSlackChannelEvents } from "../../extensions/slack/src/monitor/events/channels.js";
 import { registerSlackInteractionEvents } from "../../extensions/slack/src/monitor/events/interactions.js";
 import { registerSlackMemberEvents } from "../../extensions/slack/src/monitor/events/members.js";
+import { registerSlackMessageEvents } from "../../extensions/slack/src/monitor/events/messages.js";
 import { registerSlackPinEvents } from "../../extensions/slack/src/monitor/events/pins.js";
 import { registerSlackReactionEvents } from "../../extensions/slack/src/monitor/events/reactions.js";
 import type { TelegramBotDeps } from "../../extensions/telegram/src/bot-deps.js";
@@ -249,6 +250,47 @@ describe("channel extension system-event origin stamping (T-1208)", () => {
       expect(spy).toHaveBeenCalledTimes(1);
       expect(result.details).toEqual({ status: "ok" });
     });
+
+    it("stamps group (untrusted) even when the owner's id reacts inside a Telegram group", async () => {
+      const cfg: PlayerOneConfig = {
+        session: { dmScope: "main" },
+        commands: { ownerAllowFrom: [`telegram:${FRANK_TELEGRAM_ID}`] },
+        channels: { telegram: { dmPolicy: "open", groupPolicy: "open", reactionNotifications: "all" } },
+      };
+      const onReaction = setupTelegramReactionHandler(cfg);
+
+      await onReaction({
+        update: { update_id: 903 },
+        messageReaction: {
+          chat: { id: -100555, type: "supergroup", title: "Team Group" },
+          message_id: 44,
+          user: { id: Number(FRANK_TELEGRAM_ID), first_name: "Frank", username: "frank" },
+          date: 1736380802,
+          old_reaction: [],
+          new_reaction: [{ type: "emoji", emoji: "👍" }],
+        },
+      });
+
+      const sessionKey = resolveAgentRoute({
+        cfg,
+        channel: "telegram",
+        accountId: "default",
+        peer: { kind: "group", id: "-100555" },
+      }).sessionKey;
+
+      const pending = peekSystemEventEntries(sessionKey);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.origin).toBe("group");
+
+      const drained = await drainSystemEventsEntry({
+        cfg,
+        sessionKey,
+        isMainSession: false,
+        isNewSession: false,
+      });
+      const text = assertAllLinesUntrusted(drained?.text);
+      expect(text).toContain("Telegram reaction added: 👍 by Frank");
+    });
   });
 
   describe("Discord", () => {
@@ -420,12 +462,13 @@ describe("channel extension system-event origin stamping (T-1208)", () => {
       return { ctx, eventHandlers, actionHandlers, viewHandlers };
     }
 
-    it("stamps outside Slack modal free text, block actions, reactions, pins, members, and channel events as untrusted", async () => {
+    it("stamps outside Slack modal free text, block actions, reactions, pins, members, message subtypes, and channel events as untrusted", async () => {
       const { ctx, eventHandlers, actionHandlers, viewHandlers } = createSlackContext();
       registerSlackInteractionEvents({ ctx });
       registerSlackReactionEvents({ ctx });
       registerSlackPinEvents({ ctx });
       registerSlackMemberEvents({ ctx });
+      registerSlackMessageEvents({ ctx, handleSlackMessage: vi.fn(async () => {}) });
       registerSlackChannelEvents({ ctx });
 
       // 1. Modal view_submission with multi-line free-text injection.
@@ -491,15 +534,25 @@ describe("channel extension system-event origin stamping (T-1208)", () => {
         event: { type: "member_joined_channel", user: "U_OUTSIDE", channel: "D123", channel_type: "im" },
         body: {},
       });
+      await eventHandlers["message"]({
+        event: {
+          type: "message",
+          subtype: "message_changed",
+          channel: "D123",
+          event_ts: "111.225",
+          message: { user: "U_OUTSIDE", ts: "111.222", text: "edited" },
+        },
+        body: {},
+      });
       await eventHandlers["channel_created"]({
         event: { type: "channel_created", channel: { id: "C999", name: "evil-channel" } },
         body: {},
       });
 
       const pending = peekSystemEventEntries(MAIN_SESSION_KEY);
-      expect(pending).toHaveLength(6);
-      expect(pending.slice(0, 5).every((entry) => entry.origin === "contact")).toBe(true);
-      expect(pending[5]?.origin).toBe("group");
+      expect(pending).toHaveLength(7);
+      expect(pending.slice(0, 6).every((entry) => entry.origin === "contact")).toBe(true);
+      expect(pending[6]?.origin).toBe("group");
 
       const drained = await drainSystemEventsEntry({
         cfg: slackCfg,
@@ -512,6 +565,7 @@ describe("channel extension system-event origin stamping (T-1208)", () => {
       expect(text).toContain("Slack reaction added");
       expect(text).toContain("pinned a message");
       expect(text).toContain("joined");
+      expect(text).toContain("Slack message edited");
       expect(text).toContain("Slack channel created");
     });
   });
