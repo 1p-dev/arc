@@ -60,7 +60,10 @@ function assertLivePoolMatches(
   const livePool = readPool(poolId);
   if (!livePool) {
     const label = expectedName ? `${expectedName} (${poolId})` : poolId;
-    throw new PermissionRequestStaleError(`Nothing was changed: account pool ${label} no longer exists.`, "pool-missing");
+    throw new PermissionRequestStaleError(
+      `Nothing was changed: account pool ${label} no longer exists.`,
+      "pool-missing",
+    );
   }
   if (expectedName && livePool.name.trim() !== expectedName.trim()) {
     throw new PermissionRequestStaleError(

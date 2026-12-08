@@ -221,10 +221,7 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
         rpc,
         askAccess,
         readPool: (id) => (id === "client-x" ? CLIENT_X : undefined),
-        readProjectByIdOrName: (ref) =>
-          ref === "proj-local-one"
-            ? { id: "proj-local-one", name: "Example Org" }
-            : null,
+        readProjectByIdOrName: (ref) => (ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null),
       },
     );
 
@@ -287,10 +284,7 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
         },
         rpc,
         readPool: (id) => (id === "client-x" ? CLIENT_X : undefined),
-        readProjectByIdOrName: (ref) =>
-          ref === "proj-local-one"
-            ? { id: "proj-local-one", name: "Example Org" }
-            : null,
+        readProjectByIdOrName: (ref) => (ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null),
       },
     );
 
@@ -394,8 +388,22 @@ describe("project account pool end-to-end (assign_pool -> approve -> project_get
     setSessionProjectId(freshChatKey, project.id);
     const rpcMock = vi.fn(async () => ({
       pools: [
-        { id: "default", name: "Default Pool", isDefault: true, accountOrder: [], strategy: { kind: "inherit" }, accountCount: 0 },
-        { id: "g1", name: "G1", isDefault: false, accountOrder: ["anthropic:g1"], strategy: { kind: "inherit" }, accountCount: 1 },
+        {
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          accountOrder: [],
+          strategy: { kind: "inherit" },
+          accountCount: 0,
+        },
+        {
+          id: "g1",
+          name: "G1",
+          isDefault: false,
+          accountOrder: ["anthropic:g1"],
+          strategy: { kind: "inherit" },
+          accountCount: 1,
+        },
       ],
       defaultPoolId: "default",
     }));

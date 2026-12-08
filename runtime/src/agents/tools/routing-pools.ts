@@ -175,8 +175,7 @@ export async function runRoutingPoolAction(
       defaultPoolId?: string;
     }>("pools.list", {});
 
-    const inspectingDifferentProject =
-      Boolean(requestedProjectRef) && inspectedProject?.id !== sessionProject?.id;
+    const inspectingDifferentProject = Boolean(requestedProjectRef) && inspectedProject?.id !== sessionProject?.id;
     const activeDeps: ActivePoolResolutionDeps | undefined =
       deps.readPool || deps.readSessionProject || deps.readProjectByIdOrName
         ? {
@@ -340,14 +339,10 @@ export async function runRoutingPoolAction(
     }
 
     if (nextDefaultPoolId === undefined && nextAllowedPools === undefined) {
-      return err(
-        "invalid_params",
-        "assign_pool with scope='project' needs poolId (default pool) and/or allowedPools.",
-      );
+      return err("invalid_params", "assign_pool with scope='project' needs poolId (default pool) and/or allowedPools.");
     }
 
-    const primaryPool =
-      defaultPoolSummary ??
+    const primaryPool = defaultPoolSummary ??
       firstAllowedPoolSummary ??
       resolvePoolSummary(DEFAULT_ACCOUNT_POOL_ID, readPool) ?? {
         id: DEFAULT_ACCOUNT_POOL_ID,
