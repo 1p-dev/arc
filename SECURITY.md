@@ -1,6 +1,6 @@
 # Security policy
 
-This document describes the trust model Player One is built on, names the boundaries the project treats as load-bearing, says which reports are security reports, and lists what an operator has to do for any of it to hold. It describes design intent. It is not a warranty, a certification or a promise of any outcome: Player One is supplied under the MIT licence, as is, and the person who runs an installation is responsible for it.
+This document describes the trust model Player One is built on, names the boundaries the project treats as load-bearing, says which reports are security reports, and lists what an operator has to do for any of it to hold. It describes design intent. It is not a warranty, a certification or a promise of any outcome: Player One is supplied under the Apache License 2.0, as is, and the person who runs an installation is responsible for it.
 
 ## 1. Reporting a vulnerability
 
