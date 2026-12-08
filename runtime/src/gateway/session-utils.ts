@@ -1024,6 +1024,12 @@ export function buildGatewaySessionRow(params: {
     // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider. The
     // account that served the last turn comes first, with the override beside it when a fallback or a limit moved it.
     providerAccount: resolveSessionAccount(entry),
+    // The chat's own pool, only when it has one: the row then says what was stored, never what is in force.
+    ...(entry?.poolId ? { poolId: entry.poolId } : {}),
+    ...(entry?.poolId && entry.poolAssignedBy ? { poolAssignedBy: entry.poolAssignedBy } : {}),
+    ...(entry?.poolId && entry.poolCoversChildren !== undefined
+      ? { poolCoversChildren: entry.poolCoversChildren }
+      : {}),
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
   };
