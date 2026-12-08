@@ -40,8 +40,8 @@ import {
   hostStartExport,
   waitForAgentExportDelivery,
 } from "../backup/agent-tools/export-run.js";
-import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
 import type { ManifestSummaryV7 } from "../backup/full-contracts.js";
+import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
 import { beginPreparedSet, finishPreparedSet, preparedSetDir, registerFinalizedPart } from "../backup/prepared-set.js";
 import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
@@ -50,12 +50,12 @@ import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-aut
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import type { RuntimeEnv } from "../runtime.js";
-import { VERSION } from "../version.js";
 import * as vaultGenerate from "../vault/generate.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import * as vaultRuntime from "../vault/runtime.js";
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
+import { VERSION } from "../version.js";
 import { backupExportCommand, backupExportStatusCommand, backupMoveCodeCommand } from "./backup-export.js";
 
 const PASSPHRASE_SENTINEL = "CLI_CANARY_PASSPHRASE_7766554433"; // secret-scan-ok: deterministic test canary
