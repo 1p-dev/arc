@@ -1131,9 +1131,32 @@ describe("an agent's import of a full backup", () => {
     expect(getImport(id)?.status).toBe("previewed");
   });
 
+  it("refuses an except key that is not an item in the backup, naming it, so nothing is left out silently", async () => {
+    const id = await previewed({ inUse: true });
+    for (const key of ["scheduledTask", "scheduledTask:*", "scheduledTask:nope", " scheduledTask:task-1"]) {
+      let refusal: unknown;
+      try {
+        planFor(id, { except: [key] });
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, key).toBeInstanceOf(AgentImportRefusal);
+      expect((refusal as AgentImportRefusal).code).toBe("invalid_choice");
+      expect((refusal as Error).message).toContain(JSON.stringify(key));
+      expect(remedyFor(refusal)).toMatch(/except key/);
+    }
+    // An item's exact key leaves it out, and changes the plan.
+    const all = planFor(id);
+    const without = planFor(id, { except: ["scheduledTask:task-1"] });
+    expect(without.plan.planDigest).not.toBe(all.plan.planDigest);
+    expect(without.resolution.selection).toEqual({ mode: "all", except: ["scheduledTask:task-1", INSTANCE_ENTITY_KEY] });
+    expect(getImport(id)?.status).toBe("previewed");
+  });
+
   it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
     const codes = [
       "instance_not_applied",
+      "invalid_choice",
       "not_previewed",
       "not_found",
       "busy",

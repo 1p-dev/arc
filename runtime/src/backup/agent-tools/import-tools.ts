@@ -76,6 +76,8 @@ export function remedyFor(cause: unknown): string {
         ? "not_previewed"
         : "";
   switch (code) {
+    case "invalid_choice":
+      return "Fix the choice the message names (an except key or a map) and call import_plan again.";
     case "instance_not_applied":
       return "Call import_plan again without naming the instance part in select or the id maps; everything else in the backup merges.";
     case "not_previewed": {
@@ -114,7 +116,7 @@ const RESOLUTION_PROPERTIES = {
     description: "What to do with an item already here. Defaults to skip. A chat is never overwritten.",
   },
   select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
-  except: { type: "array", items: { type: "string" }, description: "Everything but these items, as <type>:<id>." },
+  except: { type: "array", items: { type: "string" }, description: "Everything but these items, each as the exact <type>:<id> the plan lists. A key that is not an item in the backup is refused." },
   projectIdMap: {
     type: "object",
     additionalProperties: { type: "string" },
