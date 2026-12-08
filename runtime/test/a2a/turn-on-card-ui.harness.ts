@@ -21,6 +21,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { resolveTools } from "../../src/agents/tools/policy/agent-groups.js";
 import { resolvePlayerOneCanonicalAuthDir } from "../../src/canon/paths.js";
 import {
   HARNESS_RESPONSES_MODEL,
@@ -200,6 +201,14 @@ async function main(): Promise<void> {
       PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl,
       ...harness.env,
     }),
+    // Register `main` explicitly with the real `main` tool group (which owns
+    // `providers` via `TOOLS_PROVISIONING`) so `sessions.create({ agentId: "main" })`
+    // succeeds without relying on default-id fallback.
+    config: {
+      agents: {
+        list: [{ id: "main", default: true, name: "Main", tools: resolveTools("main") }],
+      },
+    },
   });
 
   if (stopping) {
@@ -208,7 +217,7 @@ async function main(): Promise<void> {
   }
 
   try {
-    await waitForProvisionedAgent(instance);
+    await waitForProvisionedAgent(instance, { agentId: "main" });
     await waitForResponsiveInstance(instance);
     await giveLocalProvider(instance);
     await routeDefaultToHarness(instance);
