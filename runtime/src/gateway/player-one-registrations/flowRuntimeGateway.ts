@@ -3,6 +3,7 @@ import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
 import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
+import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../platform-caller.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -1208,11 +1209,12 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
 function parseUrgency(value: unknown): Urgency {
   return normalizeNotificationLevel(typeof value === "string" ? value : undefined);
 }
-type FlowGatewayClient = AppMarkedClient & {
-  internal?: {
-    apiKeyCaller?: { scopes?: readonly string[] } | null;
+type FlowGatewayClient = AppMarkedClient &
+  PlatformCallerMarkedClient & {
+    internal?: {
+      apiKeyCaller?: { scopes?: readonly string[] } | null;
+    };
   };
-};
 
 function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
   const caller = client?.internal?.apiKeyCaller;
@@ -1243,8 +1245,9 @@ export function gatewayRuntimeParams(
   if (appTurnIsOutside(client)) {
     return { ...rest, __startedByApp: true };
   }
-  // A non-owner API key (without `mcp.owner`) starting a flow run cannot borrow an operator-built flow's owner flag.
-  if (isNonOwnerApiKeyClient(client)) {
+  // A non-owner API key (without `mcp.owner`) or software platform caller starting a flow run cannot borrow an
+  // operator-built flow's owner flag.
+  if (isNonOwnerApiKeyClient(client) || isPlatformCallerClient(client)) {
     return { ...rest, __starterOrigin: "api" };
   }
   return rest;

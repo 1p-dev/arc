@@ -708,4 +708,63 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
     expect(wrongSecretSink.getStatus()).toBe(401);
     expect(checkerCheck).not.toHaveBeenCalled();
   });
+
+  it("never hands a device-shaped platform JWT (device_id or client_id: sidekick) to the software checker on WS or HTTP", async () => {
+    const checkerCheck = vi.fn(async () => ({
+      outcome: "allow" as const,
+      actor: "product:fold",
+      expiresAtMs: Date.now() + 300_000,
+    }));
+    registerPlatformCallerCheckerFor("player-one-cloud", { check: checkerCheck });
+
+    const encodePart = (obj: Record<string, unknown>) =>
+      Buffer.from(JSON.stringify(obj)).toString("base64url");
+    const deviceIdJwt = `${encodePart({ alg: "RS256" })}.${encodePart({ // secret-scan-ok: inert fixture
+      sub: "user:person-1",
+      device_id: "plat-dev-1",
+      client_id: "sidekick",
+    })}.c2lnbmF0dXJl`; // secret-scan-ok: inert fixture
+    const sidekickOnlyJwt = `${encodePart({ alg: "RS256" })}.${encodePart({ // secret-scan-ok: inert fixture
+      sub: "user:person-1",
+      client_id: "sidekick",
+    })}.c2lnbmF0dXJl`; // secret-scan-ok: inert fixture
+
+    // 1. WS connect with device block where device verifier says invalid -> refused on device path, checker never called.
+    const wsInvalid = await resolvePlatformTokenConnect({
+      auth: { platformToken: deviceIdJwt },
+      deviceId: "arc-dev-1",
+      role: "operator",
+      scopes: [READ_SCOPE],
+      verifier: { verifyPlatformToken: async () => ({ ok: false, reason: "invalid" }) },
+      platformCallerChecker: { check: checkerCheck },
+      isPlatformDeviceRevoked: async () => false,
+      platformDeviceRecord: async () => null,
+    });
+    expect(wsInvalid).toEqual({ kind: "refused", reason: "invalid", detail: undefined });
+
+    // 2. WS connect without a device block presenting a device-shaped JWT -> refused no-device, checker never called.
+    const wsNoDevice = await resolvePlatformTokenConnect({
+      auth: { platformToken: sidekickOnlyJwt }, // secret-scan-ok: inert fixture
+      deviceId: undefined,
+      role: "operator",
+      scopes: [READ_SCOPE],
+      verifier: { verifyPlatformToken: async () => ({ ok: false, reason: "invalid" }) },
+      platformCallerChecker: { check: checkerCheck },
+      isPlatformDeviceRevoked: async () => false,
+      platformDeviceRecord: async () => null,
+    });
+    expect(wsNoDevice).toEqual({ kind: "refused", reason: "no-device" });
+
+    // 3. HTTP bearer presenting a device-shaped JWT -> fails normal shared-secret auth (401), checker never called.
+    const httpRes = await authorizeHttpGatewayConnect({
+      auth: GATEWAY_AUTH,
+      connectAuth: { token: deviceIdJwt },
+      req: makeReq({ method: "GET", url: "/v1/models", token: deviceIdJwt }),
+      platformCallerScope: READ_SCOPE,
+      platformCallerRoute: "GET /v1/models",
+    });
+    expect(httpRes.ok).toBe(false);
+    expect(httpRes.reason).toBe("token_mismatch");
+    expect(checkerCheck).not.toHaveBeenCalled();
+  });
 });

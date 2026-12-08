@@ -23,6 +23,8 @@ import type {
   PlatformCallerRefusalCode,
   PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
+import { type HttpApiSourceChannel, sanitizeHttpApiAppName } from "../sessions/remote-author.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { READ_SCOPE, WRITE_SCOPE, resolveRequiredOperatorScopeForMethod, type OperatorScope } from "./method-scopes.js";
 import { platformTokenDeadlineMs } from "./platform-token.js";
@@ -40,6 +42,8 @@ export const CHECK_FAILED_MESSAGE = "The access check could not be made.";
 export const PLATFORM_TOKEN_INVALID_REASON = "platform-token-invalid" as const;
 export const PLATFORM_TOKEN_INVALID_MESSAGE = "This platform token isn't valid for this installation.";
 export const DEFAULT_UNAVAILABLE_RETRY_AFTER_MS = 5_000;
+/** Source channel stamped on WS turns and queued rows initiated by a software platform caller. */
+export const PLATFORM_CALLER_SOURCE_CHANNEL = "platform-caller" as const;
 
 /** Maximum character length accepted for an actor subject returned by a checker. */
 const MAX_ACTOR_CHARS = 256;
@@ -412,5 +416,128 @@ export function openPlatformCallerConnection(params: {
         timer = undefined;
       }
     },
+  };
+}
+
+/**
+ * Unverified JWT payload pre-filter for device-shaped platform tokens (Sidekick person tokens carry
+ * `device_id` and `client_id: "sidekick"`). Never used for trust — only to keep person device tokens
+ * off the software-caller checker path so an invalid/expired device token fails on the device path.
+ */
+export function isDeviceShapedPlatformJwt(token: string): boolean {
+  if (!COMPACT_JWT_RE.test(token)) {
+    return false;
+  }
+  const payloadSegment = token.split(".")[1];
+  if (!payloadSegment) {
+    return false;
+  }
+  try {
+    const decoded = Buffer.from(payloadSegment, "base64url").toString("utf8");
+    const payload = JSON.parse(decoded) as Record<string, unknown>;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return false;
+    }
+    const deviceId = payload.device_id;
+    if (typeof deviceId === "string" && deviceId.trim().length > 0) {
+      return true;
+    }
+    return payload.client_id === "sidekick";
+  } catch {
+    return false;
+  }
+}
+
+export type PlatformCallerMarkedClient =
+  | {
+      internal?: {
+        platformCaller?: PlatformCallerConnection;
+      };
+    }
+  | null
+  | undefined;
+
+/** True when this WebSocket connection was authenticated through the software platform-caller seam. */
+export function isPlatformCallerClient(client: PlatformCallerMarkedClient): boolean {
+  return client?.internal?.platformCaller !== undefined;
+}
+
+/**
+ * Provenance stamped by the runtime on every WS turn and queued input row started by a software
+ * platform caller. Always carries `origin: "api"`, so Frank's one owner flag (`#1081`,
+ * `TurnOrigin.origin === "operator"`) is never set for software on any path.
+ */
+export function platformCallerInputProvenance(): {
+  readonly kind: "external_user";
+  readonly sourceChannel: typeof PLATFORM_CALLER_SOURCE_CHANNEL;
+  readonly origin: "api";
+} {
+  return {
+    kind: "external_user",
+    sourceChannel: PLATFORM_CALLER_SOURCE_CHANNEL,
+    origin: "api",
+  } as const;
+}
+
+/**
+ * Provenance stamped on `/v1/chat/completions` and `/v1/responses` turns authenticated as a software
+ * platform caller. Always stamps `origin: "api"` (never bypassed by `hasActiveVoiceCall`) and names
+ * the verified actor as display-only app attribution.
+ */
+export function resolvePlatformCallerHttpInputProvenance(params: {
+  surface: HttpApiSourceChannel;
+  actor: string;
+}): InputProvenance {
+  const appName = sanitizeHttpApiAppName(params.actor);
+  return {
+    kind: "external_user",
+    sourceChannel: params.surface,
+    origin: "api",
+    ...(appName ? { app: { name: appName } } : {}),
+  };
+}
+
+/** Whether a turn's provenance allows its text to be parsed as a slash command or inline directive. */
+export function platformCallerProvenanceMayCommand(provenance: unknown): boolean {
+  const value = provenance as { kind?: unknown; sourceChannel?: unknown } | null | undefined;
+  return !(value?.kind === "external_user" && value.sourceChannel === PLATFORM_CALLER_SOURCE_CHANNEL);
+}
+
+export type PlatformCallerSenderFields = {
+  /** Spread into `resolveSessionOwnerAuthority` / `connectionCarriesOwnerAuthority`. */
+  ownerConnection: { fromSoftware?: true };
+  /** Spread last into `MsgContext` (`chat.send` -> `auto-reply/command-auth.ts` and `agent-runner.ts`). */
+  messageContext: { CommandAuthorized?: false; SessionOwnerAuthority?: undefined; SenderIsSoftware?: true };
+  /** Spread into a durable queued turn (`chat.appendMessage` with `startTurn: true`). */
+  queuedInput: { inputProvenance?: ReturnType<typeof platformCallerInputProvenance> };
+  /** Provenance stamped on a turn the software caller starts now (`agent`, `chat.send`). */
+  turnProvenance: InputProvenance | undefined;
+  /** Software text is never parsed as a slash command or inline directive. */
+  textMayCommand: boolean;
+};
+
+/**
+ * Non-owner sender fields for a software platform caller (empty / permissive for all other clients).
+ * Mirrors `appSenderFields` (`apps/permissions/sender.ts`) so every WS door enforces one rule:
+ * software is never the owner, never inherits a session's owner stamp, never runs slash commands,
+ * never steers into a running operator turn, and always stamps its turn `origin: "api"`.
+ */
+export function platformCallerSenderFields(client: PlatformCallerMarkedClient): PlatformCallerSenderFields {
+  if (!isPlatformCallerClient(client)) {
+    return {
+      ownerConnection: {},
+      messageContext: {},
+      queuedInput: {},
+      turnProvenance: undefined,
+      textMayCommand: true,
+    };
+  }
+  const provenance = platformCallerInputProvenance();
+  return {
+    ownerConnection: { fromSoftware: true },
+    messageContext: { CommandAuthorized: false, SessionOwnerAuthority: undefined, SenderIsSoftware: true },
+    queuedInput: { inputProvenance: provenance },
+    turnProvenance: { ...provenance },
+    textMayCommand: false,
   };
 }

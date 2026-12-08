@@ -25,6 +25,7 @@ import {
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
+import { platformCallerProvenanceMayCommand, platformCallerSenderFields } from "../platform-caller.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -547,11 +548,13 @@ export const agentHandlers: GatewayRequestHandlers = {
     // owner-authority resolver reads (`agents/session-owner-authority.ts`).
     // Scopes are granted by the gateway at connect and `trustedRunAuthority` is
     // a server-side internal permission, so neither is wire-settable.
+    const platformSender = platformCallerSenderFields(client);
     const ownerAuthorityConnection: SessionOwnerAuthorityConnection = {
       scopes: client?.connect?.scopes,
       trustedRunAuthority: inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner",
-      // An Arc app's turn is never the owner's, whatever the session's stamp says (`apps/permissions/`).
+      // An Arc app's or software caller's turn is never the owner's, whatever the session's stamp says.
       ...appSenderFields(client).ownerConnection,
+      ...platformSender.ownerConnection,
     };
     // What the CALLER declared, read here rather than beside its other uses
     // below, because the FIRST owner-authority resolve is above them and a
@@ -562,12 +565,14 @@ export const agentHandlers: GatewayRequestHandlers = {
     // anybody but the operator. One rule for every `remote_peer` turn (an A2A
     // peer, a public link's visitor, a file transfer's notice, a coding
     // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
-    // An Arc app's text is never a command either, sent now or queued earlier (`apps/permissions/`), as
+    // An Arc app's or software caller's text is never a command either, sent now or queued earlier, as
     // `chat.send` already refuses it one.
     const textMayCommand =
       inputProvenanceAllowsCommands(declaredInputProvenance) &&
       appSenderFields(client).textMayCommand &&
-      appProvenanceMayCommand(declaredInputProvenance);
+      appProvenanceMayCommand(declaredInputProvenance) &&
+      platformSender.textMayCommand &&
+      platformCallerProvenanceMayCommand(declaredInputProvenance);
     // A CODING HARNESS'S TURN (private-repo/1p/plans/easy-mcp/PLAN.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the
     // durable queue, whose channel is the harness's. The door, not the
@@ -821,10 +826,10 @@ export const agentHandlers: GatewayRequestHandlers = {
     // stamp. The default is a classification of the transport and decides
     // nothing about tool policy.
     const declaredExternalUser = declaredInputProvenance?.kind === "external_user";
-    // AN ARC APP'S TURN IS OUTSIDE, BY ITS CONNECTION: the runtime stamps the app's provenance and outside origin from
-    // `client.internal.app`, a server-side mark (`apps/permissions/sender.ts`). The gate already refused any provenance
-    // the app stated (`apps/permissions/param-rules.ts`).
+    // AN ARC APP'S OR SOFTWARE CALLER'S TURN IS OUTSIDE, BY ITS CONNECTION: the runtime stamps the provenance
+    // and outside `origin: "api"` from server-side connection marks (`apps/permissions/sender.ts`, `platform-caller.ts`).
     const inputProvenance =
+      platformSender.turnProvenance ??
       appSenderFields(client).turnProvenance ??
       declaredInputProvenance ??
       ((chatUiClient || operatorWriteClient) && !internalSystemEntryTurn
@@ -887,6 +892,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         connectionCarriesOwnerAuthority({
           scopes: client?.connect?.scopes,
           ...appSenderFields(client).ownerConnection,
+          ...platformSender.ownerConnection,
         });
       const harnessChat = await openHarnessAgentChat({
         cfg,

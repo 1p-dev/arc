@@ -77,6 +77,7 @@ import {
 } from "./local-runtime-capability.js";
 import { WRITE_SCOPE } from "./method-scopes.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
+import { resolvePlatformCallerHttpInputProvenance } from "./platform-caller.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 
 type OpenAiHttpOptions = {
@@ -471,6 +472,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   user: string | undefined;
   clientTag: string;
   localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+  platformCaller?: Readonly<{ actor: string }>;
 }): {
   model: string;
   proxyMode: boolean;
@@ -536,11 +538,19 @@ export function resolveOpenAiRequestExecutionContext(params: {
     useMessageChannelHeader: true,
   });
   const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
-  const inputProvenance = resolveSharedTokenHttpInputProvenance({
-    sessionKey,
-    surface: OPENAI_HTTP_SOURCE_CHANNEL,
-    appName: resolveHttpApiAppName({ req: params.req, user: params.user }),
-  });
+  // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
+  // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
+  const isPlatformCaller = params.platformCaller !== undefined;
+  const inputProvenance = isPlatformCaller
+    ? resolvePlatformCallerHttpInputProvenance({
+        surface: OPENAI_HTTP_SOURCE_CHANNEL,
+        actor: params.platformCaller.actor,
+      })
+    : resolveSharedTokenHttpInputProvenance({
+        sessionKey,
+        surface: OPENAI_HTTP_SOURCE_CHANNEL,
+        appName: resolveHttpApiAppName({ req: params.req, user: params.user }),
+      });
   return {
     model,
     proxyMode,
@@ -548,7 +558,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
     sessionKey,
     messageChannel: context.messageChannel,
     routingSurface: resolveRoutingSurface(params.req, params.clientTag),
-    senderIsOwner: true,
+    senderIsOwner: !isPlatformCaller,
     allowModelOverride: true,
     provider: qualifiedOverride ? qualifiedProvider : undefined,
     modelOverride: qualifiedOverride ? qualifiedModel : undefined,
@@ -1036,6 +1046,7 @@ export async function handleOpenAiHttpRequest(
         user,
         clientTag,
         localRuntimeCapability: handled.localRuntimeCapability,
+        platformCaller: handled.platformCaller,
       });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the

@@ -36,6 +36,7 @@ import { CommandLane } from "../process/lanes.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
 import type { OutboundSendDeps } from "./outbound/deliver.js";
@@ -366,6 +367,8 @@ type SentryPromptResolution = {
   trustedRunAuthority?: "owner";
   /** For a turn scheduled jobs' events start: its provenance, with their origin (`scheduledEventProvenance`). */
   scheduledProvenance?: InputProvenance;
+  /** Most outside non-operator origin carried by a pending non-cron wake event (e.g. a software caller's `wake`). */
+  wakeOutsideOrigin?: MessageOrigin;
 };
 
 function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): string {
@@ -416,8 +419,17 @@ function resolveSentryRunPrompt(params: {
   // origins of the turns that set them (none when one has none).
   const scheduledProvenance =
     !hasExecCompletion && hasCronEvents ? scheduledEventProvenance(cronEventEntries) : undefined;
+  let wakeOutsideOrigin: MessageOrigin | undefined;
+  if (!hasExecCompletion && !hasCronEvents) {
+    for (const event of pendingEventEntries) {
+      if (event.origin !== undefined && event.origin !== "operator") {
+        wakeOutsideOrigin =
+          wakeOutsideOrigin === undefined ? event.origin : moreOutsideOrigin(wakeOutsideOrigin, event.origin);
+      }
+    }
+  }
 
-  return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance };
+  return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance, wakeOutsideOrigin };
 }
 
 export async function runSentryOnce(opts: {
@@ -528,15 +540,14 @@ export async function runSentryOnce(opts: {
 
   const canRelayToUser = Boolean(delivery.channel !== "none" && delivery.to && visibility.showAlerts);
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance } = resolveSentryRunPrompt(
-    {
+  const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance, wakeOutsideOrigin } =
+    resolveSentryRunPrompt({
       cfg,
       sentry,
       preflight,
       canRelayToUser,
       workspaceDir,
-    },
-  );
+    });
   const ctx = {
     Body: appendCronStyleCurrentTimeLine(
       prompt,
@@ -563,6 +574,7 @@ export async function runSentryOnce(opts: {
         kind: "internal_system",
         sourceChannel: hasExecCompletion ? "exec-event" : "heartbeat",
         sourceTool: hasExecCompletion ? "sentry.exec_event" : "sentry.heartbeat",
+        ...(wakeOutsideOrigin ? { origin: wakeOutsideOrigin } : {}),
       } satisfies InputProvenance),
     SessionKey: runSessionKey,
   };

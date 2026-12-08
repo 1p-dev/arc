@@ -24,6 +24,7 @@
 import type { PlatformCallerChecker } from "../../../plugins/host-apps-bridge.js";
 import {
   ACCESS_UNAVAILABLE_CODE,
+  isDeviceShapedPlatformJwt,
   MANAGE_IS_A_PERSONS_CODE,
   platformCallerManageWsError,
   platformCallerOutcomeToWsError,
@@ -200,9 +201,11 @@ async function decide(params: Parameters<typeof resolvePlatformTokenConnect>[0])
       }
       return { kind: "authenticated", claims: verdict.claims };
     }
-    if (verdict.reason !== "invalid") {
+    if (verdict.reason !== "invalid" || isDeviceShapedPlatformJwt(auth.platformToken)) {
       return { kind: "refused", reason: verdict.reason, detail: verdict.detail };
     }
+  } else if (isDeviceShapedPlatformJwt(auth.platformToken)) {
+    return { kind: "refused", reason: deviceId ? "not-hosted" : "no-device" };
   }
   return await checkSoftwareConnect(softwareChecker, auth.platformToken, params.role, params.rateLimit);
 }

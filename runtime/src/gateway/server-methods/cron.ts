@@ -18,6 +18,7 @@ import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/
 import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
 import { readCronDeliveryChat } from "../cron-chat-delivery.js";
+import { isPlatformCallerClient } from "../platform-caller.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -182,7 +183,7 @@ function mergeJobPatchForPreflight(job: CronJob, patch: CronJobPatch): CronJob |
 }
 
 export const cronHandlers: GatewayRequestHandlers = {
-  wake: ({ params, respond, context }) => {
+  wake: ({ params, respond, context, client }) => {
     if (!validateWakeParams(params)) {
       respond(
         false,
@@ -198,7 +199,11 @@ export const cronHandlers: GatewayRequestHandlers = {
       mode: "now" | "next-sentry";
       text: string;
     };
-    const result = context.cron.wake({ mode: p.mode, text: p.text });
+    const result = context.cron.wake({
+      mode: p.mode,
+      text: p.text,
+      ...(isPlatformCallerClient(client) ? { origin: "api" as const } : {}),
+    });
     respond(true, result, undefined);
   },
   "cron.list": async ({ params, respond, context }) => {

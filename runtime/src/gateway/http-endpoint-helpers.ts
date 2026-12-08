@@ -4,6 +4,7 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import {
   authorizeGatewayBearerRequestOrReply,
+  authorizeGatewayBearerRequestResultOrReply,
   authorizeGatewayRouteBearerRequestOrReply,
 } from "./http-auth-helpers.js";
 import { readJsonBodyOrError, sendMethodNotAllowed } from "./http-common.js";
@@ -32,7 +33,12 @@ export async function handleGatewayPostJsonEndpoint(
   },
 ): Promise<
   | false
-  | { body: unknown; localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata; phoneLineKey?: ApiKeyRecord }
+  | {
+      body: unknown;
+      localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+      phoneLineKey?: ApiKeyRecord;
+      platformCaller?: Readonly<{ actor: string }>;
+    }
   | undefined
 > {
   const url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
@@ -47,6 +53,7 @@ export async function handleGatewayPostJsonEndpoint(
 
   let localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined;
   let phoneLineKey: ApiKeyRecord | undefined;
+  let platformCaller: Readonly<{ actor: string }> | undefined;
   if (opts.localRuntimeOperation) {
     const authorization = await authorizeGatewayRouteBearerRequestOrReply({
       req,
@@ -68,6 +75,26 @@ export async function handleGatewayPostJsonEndpoint(
       localRuntimeCapability = authorization.capability;
     } else if (authorization.kind === "phone-line-key") {
       phoneLineKey = authorization.key;
+    } else if (authorization.kind === "platform-caller") {
+      platformCaller = Object.freeze({ actor: authorization.actor });
+    }
+  } else if (opts.platformCallerScope !== undefined) {
+    const authorization = await authorizeGatewayBearerRequestResultOrReply({
+      req,
+      res,
+      auth: opts.auth,
+      trustedProxies: opts.trustedProxies,
+      allowRealIpFallback: opts.allowRealIpFallback,
+      rateLimiter: opts.rateLimiter,
+      allowAuthModeNone: opts.allowAuthModeNone,
+      platformCallerScope: opts.platformCallerScope,
+      ...(opts.platformCallerRoute !== undefined ? { platformCallerRoute: opts.platformCallerRoute } : {}),
+    });
+    if (!authorization) {
+      return undefined;
+    }
+    if (authorization.kind === "platform-caller") {
+      platformCaller = Object.freeze({ actor: authorization.actor });
     }
   } else {
     const authorized = await authorizeGatewayBearerRequestOrReply({
@@ -78,8 +105,6 @@ export async function handleGatewayPostJsonEndpoint(
       allowRealIpFallback: opts.allowRealIpFallback,
       rateLimiter: opts.rateLimiter,
       allowAuthModeNone: opts.allowAuthModeNone,
-      ...(opts.platformCallerScope !== undefined ? { platformCallerScope: opts.platformCallerScope } : {}),
-      ...(opts.platformCallerRoute !== undefined ? { platformCallerRoute: opts.platformCallerRoute } : {}),
     });
     if (!authorized) {
       return undefined;
@@ -95,5 +120,6 @@ export async function handleGatewayPostJsonEndpoint(
     body,
     ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
     ...(phoneLineKey ? { phoneLineKey } : {}),
+    ...(platformCaller ? { platformCaller } : {}),
   };
 }

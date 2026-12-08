@@ -11,6 +11,7 @@ import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-auth
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import { isHeldRunOfSession, readHeldRunTurnUseContext } from "../../agents/turn-origin.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import { loadConfig } from "../../config/config.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
 import {
@@ -45,7 +46,11 @@ function isOwnerConnection(client: NonNullable<GatewayRequestHandlerOptions["cli
     return false;
   }
   const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
+  return connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+    ...platformCallerSenderFields(client).ownerConnection,
+  });
 }
 
 /**

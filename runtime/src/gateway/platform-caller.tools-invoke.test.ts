@@ -1,12 +1,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  OUTSIDE_TURN_ERROR_CODE,
+  OUTSIDE_TURN_REFUSAL_MESSAGE,
+} from "../agents/tools/policy/outside-turn-gate.js";
 import type { PlatformCallerCheckInput } from "../plugins/host-apps-bridge.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { clearPlatformCallerCheckerForTest, registerPlatformCallerCheckerFor } from "./platform-caller.js";
 
-const mockInvokeAgentDoorTool = vi.hoisted(() => vi.fn());
 const mockOpenAgentToolDoor = vi.hoisted(() => vi.fn());
+const providersExecuteSpy = vi.hoisted(() => vi.fn(async () => ({ status: "ok", tool: "providers" })));
 
 vi.mock("../config/config.js", () => ({
   loadConfig: () => ({}),
@@ -20,10 +24,8 @@ vi.mock("./agent-tool-door.js", () => ({
   openAgentToolDoor: (...args: unknown[]) => mockOpenAgentToolDoor(...args),
 }));
 
-vi.mock("./agent-tool-door-invoke.js", () => ({
-  invokeAgentDoorTool: (...args: unknown[]) => mockInvokeAgentDoorTool(...args),
-}));
-
+// Keep `agent-tool-door-invoke.js`, `runBeforeToolCallHook`, and `outside-turn-gate.ts` REAL
+// so `/tools/invoke` runs through #1081's actual dispatch gate.
 const { handleToolsInvokeHttpRequest } = await import("./tools-invoke-http.js");
 
 const EXCHANGED_JWT =
@@ -87,9 +89,14 @@ beforeEach(() => {
   mockOpenAgentToolDoor.mockReturnValue({
     ok: true,
     agentId: "main",
-    tools: [{ name: "session_status" }],
+    tools: [
+      {
+        name: "providers",
+        parameters: { type: "object", properties: {} },
+        execute: providersExecuteSpy,
+      },
+    ],
   });
-  mockInvokeAgentDoorTool.mockResolvedValue({ ok: true, result: { status: "ok" } });
 });
 
 afterEach(() => {
@@ -97,7 +104,7 @@ afterEach(() => {
 });
 
 describe("POST /tools/invoke with a software platform caller", () => {
-  it("checks the write tier and invokes the tool with ownerAuthorized NOT set (false/absent), while gateway token sets ownerAuthorized true", async () => {
+  it("refuses an owner/non-allowlisted tool through #1081's real dispatch gate with 403 outside_turn, while the gateway token passes", async () => {
     const seen: PlatformCallerCheckInput[] = [];
     registerPlatformCallerCheckerFor("player-one-cloud", {
       check: async (input) => {
@@ -108,27 +115,30 @@ describe("POST /tools/invoke with a software platform caller", () => {
 
     const swSink = makeRes();
     const swHandled = await handleToolsInvokeHttpRequest(
-      makeJsonPostReq(EXCHANGED_JWT, { tool: "session_status", args: {} }),
+      makeJsonPostReq(EXCHANGED_JWT, { tool: "providers", args: {} }),
       swSink.res,
       { auth: GATEWAY_AUTH },
     );
     expect(swHandled).toBe(true);
-    expect(swSink.getStatus()).toBe(200);
     expect(seen).toEqual([{ token: EXCHANGED_JWT, transport: "http", route: "POST /tools/invoke", tier: "write" }]);
-    expect(mockInvokeAgentDoorTool).toHaveBeenCalledTimes(1);
-    const swCall = mockInvokeAgentDoorTool.mock.calls[0]?.[0] as { ownerAuthorized?: boolean };
-    expect(Boolean(swCall.ownerAuthorized)).toBe(false);
+    expect(swSink.getStatus()).toBe(403);
+    expect(swSink.getJson()).toEqual({
+      ok: false,
+      error: {
+        type: OUTSIDE_TURN_ERROR_CODE,
+        message: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      },
+    });
+    expect(providersExecuteSpy).not.toHaveBeenCalled();
 
-    mockInvokeAgentDoorTool.mockClear();
     const gwSink = makeRes();
     const gwHandled = await handleToolsInvokeHttpRequest(
-      makeJsonPostReq(GATEWAY_TOKEN, { tool: "session_status", args: {} }),
+      makeJsonPostReq(GATEWAY_TOKEN, { tool: "providers", args: {} }),
       gwSink.res,
       { auth: GATEWAY_AUTH },
     );
     expect(gwHandled).toBe(true);
     expect(gwSink.getStatus()).toBe(200);
-    const gwCall = mockInvokeAgentDoorTool.mock.calls[0]?.[0] as { ownerAuthorized?: boolean };
-    expect(gwCall.ownerAuthorized).toBe(true);
+    expect(providersExecuteSpy).toHaveBeenCalledTimes(1);
   });
 });

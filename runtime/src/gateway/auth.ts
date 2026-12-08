@@ -32,6 +32,7 @@ import {
   ACCESS_UNAVAILABLE_CODE,
   MANAGE_IS_A_PERSONS_CODE,
   getPlatformCallerChecker,
+  isDeviceShapedPlatformJwt,
   looksLikePlatformJwt,
   platformCallerManageHttpError,
   platformCallerOutcomeToHttpError,
@@ -632,6 +633,7 @@ export async function authorizeHttpGatewayConnect(
     presented &&
     !presented.startsWith(API_KEY_TOKEN_PREFIX) &&
     looksLikePlatformJwt(presented) &&
+    !isDeviceShapedPlatformJwt(presented) &&
     !matchesGatewaySharedSecret(auth, presented)
   ) {
     const clientIp =
