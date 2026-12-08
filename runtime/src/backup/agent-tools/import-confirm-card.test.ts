@@ -454,6 +454,41 @@ describe("importConfirmCard switched-off automations line on merge", () => {
     });
     expect(fullByInstance.summary).not.toContain("switched off");
   });
+
+  it("counts imported scheduled tasks whose delivery channel this Arc lacks on a merge", () => {
+    const one = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 1, overwrite: 0 } },
+      missingDeliveryChannelTasks: 1,
+    });
+    expect(one.summary).toContain("1 imported scheduled task delivers to a channel this Arc doesn't have.");
+
+    const many = importConfirmCard({
+      ...base,
+      includesSecrets: true,
+      kinds: { scheduledTask: { create: 3, overwrite: 0 } },
+      missingDeliveryChannelTasks: 3,
+    });
+    expect(many.summary).toContain("3 imported scheduled tasks deliver to a channel this Arc doesn't have.");
+    expect(
+      many.summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too."),
+    ).toBe(true);
+
+    const none = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 0,
+    });
+    expect(none.summary).not.toContain("channel this Arc doesn't have");
+
+    const fullRestore = importConfirmCard({
+      ...base,
+      fullRestore: true,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 2,
+    });
+    expect(fullRestore.summary).not.toContain("channel this Arc doesn't have");
+  });
 });
 
 describe("importConfirmCard full restore wording and cross-mode refusal", () => {

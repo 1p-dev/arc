@@ -780,6 +780,7 @@ async function finishPreparedManualRun(
         deliveryAttempted: coreResult.deliveryAttempted,
         deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
         deliveryError: coreResult.deliveryError,
+        missingDeliveryChannel: coreResult.missingDeliveryChannel,
         startedAt,
         endedAt,
       },

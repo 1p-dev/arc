@@ -2,6 +2,7 @@ import { resolveWhatsAppAccount } from "../../../extensions/whatsapp/api.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentMainSessionKey, resolveStorePath, SessionStore } from "../../config/sessions.js";
+import { resolveOutboundChannelPlugin } from "../../infra/outbound/channel-resolution.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { maybeResolveIdLikeTarget } from "../../infra/outbound/target-resolver.js";
 import type { OutboundChannel } from "../../infra/outbound/targets.js";
@@ -10,6 +11,12 @@ import { readChannelAllowFromStoreSync } from "../../pairing/pairing-store.js";
 import { normalizeWhatsAppTarget } from "../../plugin-sdk/whatsapp-shared.js";
 import { buildChannelAccountBindings } from "../../routing/bindings.js";
 import { normalizeAccountId, normalizeAgentId } from "../../routing/session-key.js";
+import {
+  INTERNAL_MESSAGE_CHANNEL,
+  isDeliverableMessageChannel,
+  normalizeMessageChannel,
+} from "../../utils/message-channel.js";
+import { formatMissingDeliveryChannelError, sanitizeDeliveryChannelId } from "./missing-delivery-channel.js";
 
 export type DeliveryTargetResolution =
   | {
@@ -27,6 +34,8 @@ export type DeliveryTargetResolution =
       accountId?: string;
       threadId?: string | number;
       mode: "explicit" | "implicit";
+      /** True when the delivery channel isn't loaded or set up on this Arc. */
+      channelNotSetUp?: boolean;
       error: Error;
     };
 
@@ -59,6 +68,34 @@ export async function resolveDeliveryTarget(
   const requestedChannel = typeof jobPayload.channel === "string" ? jobPayload.channel : "last";
   const explicitTo = typeof jobPayload.to === "string" ? jobPayload.to : undefined;
   const allowMismatchedLastTo = requestedChannel === "last";
+
+  // When a job explicitly names a channel that isn't registered on this Arc
+  // (e.g., an extension channel from another Arc's backup), report it directly
+  // instead of dropping it to undefined and falling back to another channel.
+  const rawRequestedChannel = typeof jobPayload.channel === "string" ? jobPayload.channel.trim() : "";
+  if (rawRequestedChannel && rawRequestedChannel.toLowerCase() !== "last") {
+    const normalizedExplicit = normalizeMessageChannel(rawRequestedChannel);
+    if (
+      normalizedExplicit !== INTERNAL_MESSAGE_CHANNEL &&
+      (!normalizedExplicit || !isDeliverableMessageChannel(normalizedExplicit))
+    ) {
+      const missingChannel = sanitizeDeliveryChannelId(normalizedExplicit ?? rawRequestedChannel);
+      const explicitAccount =
+        typeof jobPayload.accountId === "string" && jobPayload.accountId.trim()
+          ? jobPayload.accountId.trim()
+          : undefined;
+      return {
+        ok: false,
+        channel: missingChannel as Exclude<OutboundChannel, "none"> | undefined,
+        to: undefined,
+        accountId: explicitAccount,
+        threadId: undefined,
+        mode: "explicit",
+        channelNotSetUp: true,
+        error: new Error(formatMissingDeliveryChannelError(missingChannel)),
+      };
+    }
+  }
 
   const sessionCfg = cfg.session;
   const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
@@ -157,6 +194,19 @@ export async function resolveDeliveryTarget(
       mode,
       error:
         channelResolutionError ?? new Error("Channel is required when delivery.channel=last has no previous channel."),
+    };
+  }
+
+  if (channel !== INTERNAL_MESSAGE_CHANNEL && !resolveOutboundChannelPlugin({ channel, cfg })) {
+    return {
+      ok: false,
+      channel,
+      to: undefined,
+      accountId,
+      threadId,
+      mode,
+      channelNotSetUp: true,
+      error: new Error(formatMissingDeliveryChannelError(channel)),
     };
   }
 

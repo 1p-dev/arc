@@ -130,6 +130,8 @@ export type ImportPlan = {
   flowScheduleCount?: number;
   /** Active jobs across planned jobs (covered by planDigest, switched off on merge). */
   activeJobCount?: number;
+  /** Explicit external delivery channels across planned scheduled tasks, counted by channel (covered by planDigest). */
+  scheduledTaskDeliveryChannels?: Record<string, number>;
   warnings: ImportWarning[];
 };
 

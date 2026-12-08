@@ -492,6 +492,8 @@ export function applyJobResult(
     deliveryOutcome: CronRunDeliveryOutcome;
     /** Why the delivery was not made, when the step that decided it said. */
     deliveryError?: string;
+    /** Safe delivery channel id when delivery failed because the channel isn't set up on this Arc. */
+    missingDeliveryChannel?: string;
     startedAt: number;
     endedAt: number;
   },
@@ -710,6 +712,7 @@ export function applyJobResult(
       errorKind: result.errorKind,
       reason: job.state.lastErrorReason,
       deliveryOutcome: result.deliveryOutcome,
+      missingDeliveryChannel: result.missingDeliveryChannel,
       timeoutMs: result.timeoutMs,
       runAtMs: result.startedAt,
       incident: priorOwnerIncident,
@@ -743,6 +746,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     deliveryAttempted: result.deliveryAttempted,
     deliveryOutcome: result.deliveryOutcome ?? "not-requested",
     deliveryError: result.deliveryError,
+    missingDeliveryChannel: result.missingDeliveryChannel,
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -1355,6 +1359,7 @@ async function runStartupCatchupCandidate(
       deliveryAttempted: result.deliveryAttempted,
       deliveryOutcome: result.deliveryOutcome,
       deliveryError: result.deliveryError,
+      missingDeliveryChannel: result.missingDeliveryChannel,
       delivered: result.delivered,
       interrupted: result.interrupted,
       sessionId: result.sessionId,
@@ -1700,6 +1705,8 @@ export async function executeJobCore(
     delivered: res.delivered,
     deliveryAttempted: res.deliveryAttempted,
     deliveryOutcome: res.deliveryOutcome,
+    deliveryError: res.deliveryError,
+    missingDeliveryChannel: res.missingDeliveryChannel,
     sessionId: res.sessionId,
     sessionKey: res.sessionKey,
     model: res.model,
@@ -1745,6 +1752,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     deliveryAttempted: coreResult.deliveryAttempted,
     deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
     deliveryError: coreResult.deliveryError,
+    missingDeliveryChannel: coreResult.missingDeliveryChannel,
     startedAt,
     endedAt,
   });

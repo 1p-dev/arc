@@ -135,6 +135,18 @@ export async function listConfiguredMessageChannels(cfg: PlayerOneConfig): Promi
   return channels;
 }
 
+export async function isMessageChannelConfigured(cfg: PlayerOneConfig, channel: string): Promise<boolean> {
+  const normalized = normalizeMessageChannel(channel);
+  if (!normalized || !isDeliverableMessageChannel(normalized)) {
+    return false;
+  }
+  const plugin = resolveOutboundChannelPlugin({ channel: normalized, cfg });
+  if (!plugin) {
+    return false;
+  }
+  return await isPluginConfigured(plugin, cfg);
+}
+
 export async function resolveMessageChannelSelection(params: {
   cfg: PlayerOneConfig;
   channel?: string | null;
