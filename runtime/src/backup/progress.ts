@@ -206,6 +206,10 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
     if (input.pullRefusal) {
       return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(MOVE_REFUSAL_WORDS[input.pullRefusal])}`;
     }
+    const detail = input.error?.trim() ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
+    if (detail) {
+      return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
+    }
     const realBlockers = input.blockers.filter((blocker) => blocker.detail?.instanceOnly !== true);
     const blocker = importBlockerWords({
       blockers: realBlockers,
@@ -216,8 +220,7 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
     if (blocker) {
       return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(blocker)}`;
     }
-    const detail = input.error ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
-    return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
+    return `${phaseLabel} — ${parts}, ${bytes}`;
   }
   let phaseLabel: string;
   if (input.status === "previewed") {
@@ -226,6 +229,11 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
     phaseLabel = `pulling (${input.pullState})`;
   } else {
     phaseLabel = input.phase;
+  }
+  const showError = input.status === "staged" || input.status === "uploading" || input.status === "previewed";
+  const detail = showError && input.error?.trim() ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
+  if (detail) {
+    return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
   }
   const blocker = importBlockerWords({
     blockers: input.blockers,
@@ -236,7 +244,5 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
   if (blocker) {
     return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(blocker)}`;
   }
-  const showError = input.status === "staged" || input.status === "uploading";
-  const detail = showError && input.error ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
-  return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
+  return `${phaseLabel} — ${parts}, ${bytes}`;
 }

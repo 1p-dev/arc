@@ -523,6 +523,7 @@ export function planImportV7WithOperations(
   response: ImportPlanResponse;
   operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
   projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean; matchedByName?: true }>;
+  excludedDependencyConflicts: Array<{ excludedKey: string; requiredBy: string[] }>;
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
@@ -568,6 +569,7 @@ export function planImportV7WithOperations(
     response,
     operations,
     projects,
+    excludedDependencyConflicts: plan?.excludedDependencyConflicts ?? [],
     fullRestore,
     flowScheduleCount: plan?.flowScheduleCount ?? 0,
     activeJobCount: plan?.activeJobCount ?? 0,
@@ -923,6 +925,8 @@ export async function startApply(
   };
   runInBackground(importId, async () => {
     let result: ApplyImportResult;
+    let partsReadForApply = false;
+    let succeeded = false;
     try {
       result = await applyImport(
         importId,
@@ -932,29 +936,49 @@ export async function startApply(
           recordHold,
           ...(request.actor ? { actor: request.actor } : {}),
           ...(request.approvingTurn ? { approvingTurn: request.approvingTurn } : {}),
+          onArchiveOpened: () => {
+            partsReadForApply = true;
+          },
           onProgress: (entitiesDone) => {
             patchRestoreState(importId, { progress: { entitiesDone, entitiesTotal: total } });
           },
         },
       );
+      succeeded = true;
     } catch (error) {
-      // applyImport already recorded failed or needs_attention and rolled back.
+      const message = error instanceof Error ? error.message : String(error);
+      const current = getImport(importId);
+      const finalStatus = current?.status === "needs_attention" ? "needs_attention" : "failed";
+      // Throws before `applyImport` marks `applying`/`failed` leave the row at
+      // `previewed` with `error: null`. Persist the real error so the row,
+      // `backup_status` and the end notice all report the true cause.
+      let recordedError = current?.error?.trim() ? current.error : message;
+      if (current && current.status !== "failed" && current.status !== "needs_attention") {
+        updateImportStatus(importId, "failed", { error: message });
+        writeAudit(request.actor ?? rec.createdBy, "import.failed", importId, { error: message });
+        recordedError = message;
+      } else if (current && !current.error?.trim()) {
+        updateImportStatus(importId, finalStatus, { error: message });
+        recordedError = message;
+      }
       if (staging.staged) {
         keepLiveHoldOnly(importId, hold?.items ?? [], staging.staged, now);
       }
       patchRestoreState(importId, { phase: "done" });
-      const finalStatus = getImport(importId)?.status === "needs_attention" ? "needs_attention" : "failed";
       emitImportEvent({ kind: "settled", importId, status: finalStatus, phase: "done" });
       void notifyBackupJobEnded({
         kind: "import",
         id: importId,
         outcome: finalStatus === "needs_attention" ? "needs_attention" : "failed",
+        error: recordedError,
       });
       throw error;
     } finally {
-      // Every part has been read, or the apply failed for good: the import
-      // needs its passphrase no longer.
-      forgetImportUnlock(importId);
+      // Forget the passphrase once apply succeeded or actually opened archive
+      // parts; a failure before reading parts keeps the unlock intact.
+      if (succeeded || partsReadForApply) {
+        forgetImportUnlock(importId);
+      }
     }
     const applyResult = { applied: result.applied, skipped: result.skipped };
     const staged = result.instanceRestore;

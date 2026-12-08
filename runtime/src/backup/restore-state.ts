@@ -176,7 +176,8 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
   const state = readRestoreState(rec);
   const pull = isPullImport(rec.id);
   const sourceHost = pull ? pullSourceHost(rec.id) : null;
-  const locked = await needsPassphrase(rec);
+  const hasError = typeof rec.error === "string" && rec.error.trim().length > 0;
+  const locked = !hasError && (await needsPassphrase(rec));
   return {
     importId: rec.id,
     status: rec.status,

@@ -555,6 +555,8 @@ export interface ApplyImportOptions {
   hold?: RestoreHoldCollector;
   /** Called after each entity with the number handled so far. */
   onProgress?: (entitiesDone: number) => void;
+  /** Called once staged archive parts are actually opened for apply (never on pre-apply validation throws). */
+  onArchiveOpened?: () => void;
   /** Who applied (the password's owner), for the audit; the import's creator otherwise. */
   actor?: string;
   /**
@@ -612,12 +614,27 @@ export async function applyImport(
   }
   validateProjectAvatarAssets(master, extractDir);
 
-  // Honour the missing-dependency policy using the diff computed at preview.
+  const v2Master = isMasterManifestV2(master) ? master : null;
+  const plan = v2Master
+    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir))
+    : null;
+  const plannedApplyKeys = plan
+    ? new Set(
+        plan.entities
+          .filter((entity) => entity.operation !== "skip" && entity.operation !== "keep")
+          .map((entity) => entity.sourceKey),
+      )
+    : null;
+
+  // Honour the missing-dependency policy using the diff computed at preview,
+  // scoped to what the plan actually applies so items left out by `select`,
+  // `except` or `exceptChatKinds` never abort the apply.
   const unresolvedMissingDepKeys = new Set(
     diff
       .filter(
         (item) =>
           item.action === "missing_dep" &&
+          (!plannedApplyKeys || plannedApplyKeys.has(`${item.type}:${item.id}`)) &&
           (item.missing ?? []).some((dependency) => {
             const targetId = resolution.entityIdMap?.[dependency];
             const parsed = parseDepId(dependency);
@@ -632,11 +649,12 @@ export async function applyImport(
     }
     // "skip": entities whose deps are missing are excluded from the loop below.
   }
-
-  const v2Master = isMasterManifestV2(master) ? master : null;
-  const plan = v2Master
-    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir))
-    : null;
+  if (plan?.excludedDependencyConflicts && plan.excludedDependencyConflicts.length > 0) {
+    const conflicts = plan.excludedDependencyConflicts
+      .map(({ excludedKey, requiredBy }) => `${excludedKey} (needed by ${requiredBy.join(", ")})`)
+      .join("; ");
+    throw new Error(`excluded items are needed by kept items: ${conflicts}`);
+  }
   const blockingWarnings = plan?.warnings.filter((warning) => warning.blocking) ?? [];
   if (blockingWarnings.length > 0) {
     throw new Error(`import plan has blockers: ${blockingWarnings.map((warning) => warning.code).join(", ")}`);
@@ -800,9 +818,11 @@ export async function applyImport(
       work.push({ entity, key, planned });
     }
     const applying: ReadonlySet<string> = new Set(work.map((item) => item.key));
+    const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId);
+    options.onArchiveOpened?.();
     reader = new InPlaceReader(
       importId,
-      await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId),
+      archive,
       extractDir,
       work.map((item) => item.entity),
     );

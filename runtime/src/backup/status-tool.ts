@@ -826,7 +826,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           status.preview?.summary?.restoredBytes ??
           null;
         const error = scrubNullableText(status.error);
-        const errorCode = status.errorCode ?? null;
+        const errorCode = error && error.trim().length > 0 ? null : (status.errorCode ?? null);
         return {
           importId: status.importId,
           createdAt,
