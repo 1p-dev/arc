@@ -143,13 +143,13 @@ describe("an instance token is refused", () => {
       () =>
         sign({
           iss: ISSUER,
-          aud: INSTANCE_CLIENT_ID,
+          aud: AUDIENCE,
           sub: "organization:org-rose",
           organization_id: "org-rose",
           principal_type: "organization",
           act: { sub: "product:fold", principal_type: "product" },
-          iat: Math.floor(NOW / 1000),
-          exp: Math.floor(NOW / 1000) + 300,
+          iat: NOW_S - 10,
+          exp: NOW_S + 290,
         }),
       "invalid",
     ],

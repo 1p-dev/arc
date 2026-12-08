@@ -199,7 +199,7 @@ export async function runPlatformCallerCheck(
     if (typeof raw.code !== "string" || !KNOWN_REFUSAL_CODES.has(raw.code)) {
       return checkFailedOutcome("unknown-refusal-code", target);
     }
-    const code = raw.code as PlatformCallerRefusalCode;
+    const code = raw.code;
     const message =
       typeof raw.message === "string" && raw.message.trim().length > 0
         ? raw.message.trim()

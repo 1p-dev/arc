@@ -5,7 +5,7 @@ import type {
   PlatformCallerCheckResult,
   PlatformCallerChecker,
 } from "../plugins/host-apps-bridge.js";
-import { AuthRateLimiter } from "./auth-rate-limit.js";
+import { createAuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { connectionUser } from "./connection-user.js";
 import { authorizeGatewayBearerRequestOrReply } from "./http-auth-helpers.js";
@@ -398,7 +398,7 @@ describe("WebSocket per-frame re-check, Manage refusal, expiry, and attribution/
       await handleGatewayRequest({
         req: { type: "req", id: `req-${method}`, method, params: {} },
         client,
-        isWebchatConnect: false,
+        isWebchatConnect: () => false,
         extraHandlers,
         context,
         respond: (ok, payload, error) => {
@@ -644,7 +644,7 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
 
     // 6. Valid software requests never burn shared-secret rate-limit slots.
     answer = { outcome: "allow", actor: "product:fold", expiresAtMs: Date.now() + 300_000 };
-    const limiter = new AuthRateLimiter({ maxAttempts: 3, windowMs: 60_000, lockoutMs: 60_000 });
+    const limiter = createAuthRateLimiter({ maxAttempts: 3, windowMs: 60_000, lockoutMs: 60_000 });
     for (let i = 0; i < 6; i += 1) {
       const authResult = await authorizeHttpGatewayConnect({
         auth: GATEWAY_AUTH,
