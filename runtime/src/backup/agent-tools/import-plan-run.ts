@@ -59,6 +59,7 @@ import {
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
 import { isPullImport, pullSourceHost } from "../move/readers.js";
+import { orphanAgentCountsByKind } from "../orphan-agent.js";
 import { getImport } from "../registry.js";
 import { readRestoreState } from "../restore-state.js";
 import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
@@ -82,6 +83,8 @@ export type AgentPlan = {
   kinds: KindCounts;
   /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `plan.excludedChatKinds`). */
   leftOutByKind: Record<string, number>;
+  /** Planned (`create`/`overwrite`) items whose owning agent no longer exists (`orphan_agent`), counted by entity kind. */
+  orphanAgentByKind: Record<string, number>;
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
@@ -682,7 +685,8 @@ export async function planWithLiveDependencies(
   let planned = planImportV7WithOperations(importId, resolution, planOpts);
   const autoMapped: Record<string, string> = {};
   for (const warning of planned.response.warnings) {
-    const key = warning.code === "missing_dependency" ? warning.dependencyKey : undefined;
+    const key =
+      warning.code === "missing_dependency" || warning.code === "orphan_agent" ? warning.dependencyKey : undefined;
     const agentId = key && !(key in (input.entityIdMap ?? {})) ? liveAgent(key) : null;
     if (key && agentId) {
       autoMapped[key] = agentId;
@@ -711,6 +715,12 @@ export async function planWithLiveDependencies(
   // master manifest, not the summary beside it, which an archive could word differently.
   const includesSecrets = readMasterManifest(importStagingDir(importId))?.flags.includeSecrets === true; // secret-scan-ok: a flag name, not a credential
   const leftOutByKind = leftOutCountsByKind(diff, planned.operations, planned.response.excludedChatKinds);
+  const appliedKeys = new Set(
+    planned.operations
+      .filter((entity) => entity.operation === "create" || entity.operation === "overwrite")
+      .map((entity) => entity.sourceKey),
+  );
+  const orphanAgentByKind = orphanAgentCountsByKind(planned.response.warnings, appliedKeys) as Record<string, number>;
   const skippedCollidingChats = planned.fullRestore
     ? planned.operations
         .filter((entity) => entity.sourceKey.startsWith("chat:") && entity.operation === "keep")
@@ -725,6 +735,7 @@ export async function planWithLiveDependencies(
     resolution,
     kinds: countsByKind(planned.operations),
     leftOutByKind,
+    orphanAgentByKind,
     fullRestore: planned.fullRestore,
     flowScheduleCount: planned.flowScheduleCount,
     activeJobCount: planned.activeJobCount,

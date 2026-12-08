@@ -1145,6 +1145,8 @@ export interface ImportPreviewSummary {
   replacesBuiltIns?: ReplacedBuiltIns | null;
   /** How many previewed chats belong to each kind (`cron`, `helper`, `user`); absent from previews made before it was recorded. */
   chatKindCounts?: Record<ImportChatKind, number>;
+  /** Previewed items whose agent no longer exists (soft `orphan_agent` dependency), counted by kind; absent when none. */
+  orphanAgentCounts?: Partial<Record<EntityTypeV7, number>>;
 }
 
 /**

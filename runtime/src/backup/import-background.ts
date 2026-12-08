@@ -366,9 +366,13 @@ export async function buildPreviewSummary(
     encrypted = await stagedPartsEncrypted(importId);
   }
   const chatKindCounts: Record<ImportChatKind, number> = { cron: 0, helper: 0, user: 0 };
+  const orphanAgentCounts: Partial<Record<EntityTypeV7, number>> = {};
   for (const entity of diff.entities) {
     if (entity.type === "chat") {
       chatKindCounts[entity.chatKind ?? chatKindOf(entity.id)] += 1;
+    }
+    if ((entity.orphanAgents?.length ?? 0) > 0) {
+      orphanAgentCounts[entity.type] = (orphanAgentCounts[entity.type] ?? 0) + 1;
     }
   }
   return {
@@ -392,6 +396,7 @@ export async function buildPreviewSummary(
     itemProblemCount: diff.itemProblems.length,
     replacesBuiltIns,
     chatKindCounts,
+    ...(Object.keys(orphanAgentCounts).length > 0 ? { orphanAgentCounts } : {}),
   };
 }
 

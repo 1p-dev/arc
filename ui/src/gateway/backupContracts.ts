@@ -160,6 +160,7 @@ export interface ImportResolution {
 export type ImportWarning = {
   code:
     | "missing_dependency"
+    | "orphan_agent"
     | "unmapped_project"
     | "skipped_dependency"
     | "duplicate_target"
@@ -679,6 +680,7 @@ export interface ImportPreviewSummary {
   /** This instance's built-in items a full restore replaces with the backup's; null for a merge. */
   replacesBuiltIns?: ReplacedBuiltIns | null;
   chatKindCounts?: Record<ImportChatKind, number>;
+  orphanAgentCounts?: Partial<Record<EntityTypeV7, number>>;
 }
 
 /** This instance's built-in items a full restore replaces, by group and by their names here. Never Engram's. */

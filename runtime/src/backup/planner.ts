@@ -3,7 +3,7 @@ import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE, type ImportChatKind } from "./full-contracts.js";
 import { connectedMemoryIdsToRestore, plannedConnectedMemoryPlaces } from "./import-connected-memories.js";
-import { isManifestGlobalLinkEntityType, validateManifestProjectIds } from "./manifest.js";
+import { isManifestGlobalLinkEntityType, parseDepId, validateManifestProjectIds } from "./manifest.js";
 import type {
   EntityType,
   ManifestEntity,
@@ -14,6 +14,7 @@ import type {
   MasterManifestV2,
   ProjectEntityType,
 } from "./manifest.js";
+import { isValidOrphanAgentId } from "./orphan-agent.js";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;
@@ -85,6 +86,7 @@ export type PlannedProjectDefaultWorkspace = {
 export type ImportWarning = {
   code:
     | "missing_dependency"
+    | "orphan_agent"
     | "unmapped_project"
     | "skipped_dependency"
     | "duplicate_target"
@@ -242,6 +244,10 @@ export function buildImportPlan(input: {
   matchedByNameProjectIds?: ReadonlySet<string>;
   /** Source projects left unmapped because two or more projects here share their name. */
   ambiguousProjects?: ReadonlyMap<string, { sourceName: string; candidates: Array<{ id: string; name: string }> }>;
+  /** Keys that were present in the archive manifest but dropped as unrestorable/corrupt: never treated as soft orphan agents. */
+  unrestorableKeys?: ReadonlySet<string>;
+  /** Agent ids known anywhere on the target Arc (roster, harness, profile, session layer): never treated as soft orphans. */
+  knownTargetAgentIds?: ReadonlySet<string>;
 }): ImportPlan {
   validateManifestProjectIds(input.manifest);
   for (const [sourceProjectId, targetProjectId] of Object.entries(input.projectIdMap)) {
@@ -376,11 +382,17 @@ export function buildImportPlan(input: {
     const entity = entityByKey.get(key);
     if (!entity) {
       if (!input.liveDependencyIdByKey?.[key]) {
+        const parsed = parseDepId(key);
+        const isOrphanAgent =
+          parsed?.type === "agent" &&
+          isValidOrphanAgentId(parsed.id) &&
+          !input.unrestorableKeys?.has(key) &&
+          !input.knownTargetAgentIds?.has(parsed.id);
         warnings.push({
-          code: "missing_dependency",
+          code: isOrphanAgent ? "orphan_agent" : "missing_dependency",
           entityKey: requiredBy,
           dependencyKey: key,
-          blocking: true,
+          blocking: !isOrphanAgent,
         });
       }
       return;

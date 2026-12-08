@@ -76,6 +76,8 @@ import {
   type ManifestEntity,
   type MasterManifest,
 } from "./manifest.js";
+import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
+import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { flowArchiveSegment } from "./pack.js";
 import { proposeProjectMappings, type ImportPlan, type PlannedMembership } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
@@ -148,7 +150,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   const bootDefaultTargets = bootDefaultWorkspaceTargets(master, extractDir);
   // An item that cannot be restored is not in the archive as far as its
   // dependants are concerned: they need it from this instance or a mapping.
+  const archivedKeys = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
   const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`).filter((key) => !unrestorable.has(key)));
+  const knownTargetAgentIds = knownTargetAgentIdsForManifest(master.entities);
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
     if (unrestorable.has(`${entity.type}:${entity.id}`)) {
@@ -184,8 +188,11 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     }
     const action = applier.exists(previewTargetId) ? "collision" : "new";
     // Missing deps: any dep not present in the export itself that also
-    // does not exist live.
+    // does not exist live. A valid non-reserved agent absent from both the
+    // archive manifest and this target Arc is recorded as a soft orphan agent
+    // so the item still restores as-is instead of being blocked or dropped.
     const missing: string[] = [];
+    const orphanAgents: string[] = [];
     for (const dep of entity.deps) {
       if (presentIds.has(dep)) {
         continue;
@@ -198,7 +205,11 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         continue;
       }
       if (!getApplier(parsed.type).exists(parsed.id)) {
-        missing.push(dep);
+        if (isSoftOrphanAgentDep(dep, { archivedKeys, knownTargetAgentIds })) {
+          orphanAgents.push(dep);
+        } else {
+          missing.push(dep);
+        }
       }
     }
     const flowSchedules = entity.type === "flow" ? (flowScheduleCounts.get(entity.id) ?? 0) : 0;
@@ -209,6 +220,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       name: entity.name,
       action: missing.length > 0 ? "missing_dep" : action,
       ...(missing.length > 0 ? { missing } : {}),
+      ...(orphanAgents.length > 0 ? { orphanAgents } : {}),
       ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
       ...(flowSchedules > 0 ? { flowScheduleCount: flowSchedules } : {}),
       ...(activeJob ? { activeJob: true } : {}),
@@ -628,7 +640,14 @@ export async function applyImport(
 
   // Honour the missing-dependency policy using the diff computed at preview,
   // scoped to what the plan actually applies so items left out by `select`,
-  // `except` or `exceptChatKinds` never abort the apply.
+  // `except` or `exceptChatKinds` never abort the apply. Soft orphaned-agent
+  // deps are excluded here too (defense in depth for previews made before
+  // `orphanAgents` was separated from `missing`).
+  const archivedKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const knownTargetAgentIds = knownTargetAgentIdsForManifest(
+    master.entities,
+    diff.flatMap((item) => item.missing ?? []),
+  );
   const unresolvedMissingDepKeys = new Set(
     diff
       .filter(
@@ -636,6 +655,15 @@ export async function applyImport(
           item.action === "missing_dep" &&
           (!plannedApplyKeys || plannedApplyKeys.has(`${item.type}:${item.id}`)) &&
           (item.missing ?? []).some((dependency) => {
+            if (
+              isSoftOrphanAgentDep(dependency, {
+                archivedKeys,
+                knownTargetAgentIds,
+                liveDependencyIdByKey: resolution.entityIdMap,
+              })
+            ) {
+              return false;
+            }
             const targetId = resolution.entityIdMap?.[dependency];
             const parsed = parseDepId(dependency);
             return !targetId || !parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId);
