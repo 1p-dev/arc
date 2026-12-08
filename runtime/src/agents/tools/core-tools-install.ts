@@ -899,6 +899,7 @@ export function installCoreAgentTools(): void {
     ...importContext(ctx),
     senderIsOwner: ctx.senderIsOwner,
     operatorDeviceTurn: ctx.operatorDeviceTurn,
+    workspaceCaller: workspaceCallerContext(ctx),
   });
   api.registerTool((ctx) => createBackupExportTool(exportContext(ctx)));
   api.registerTool((ctx) => createBackupExportDiscardTool(exportContext(ctx)));

@@ -15,6 +15,7 @@ import { errorResult, jsonResult } from "../../agents/tools/common.js";
 import type { OperatorDeviceTurn } from "../../agents/tools/policy/operator-devices.js";
 import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { VaultToolContext } from "../../vault/access.js";
+import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import type { Selection } from "../manifest.js";
 import type { SelectionExclusions } from "../scope.js";
 import type { ChosenExportScopeInput, ExportDeliveryTarget } from "./export-run.js";
@@ -31,6 +32,7 @@ export type ExportToolContext = {
   operatorDeviceTurn?: OperatorDeviceTurn;
   platformVersion: string;
   vault?: VaultToolContext;
+  workspaceCaller?: WorkspaceCallerContext;
   /** Test seam for the turn gate. */
   turnGateDeps?: ExportTurnGateDeps;
 };
@@ -83,7 +85,10 @@ function exportRemedy(code: string): string {
     case "in_progress":
       return "Wait for the running backup to finish with backup_status, or discard it with backup_export_discard.";
     case "workspace_not_found":
-      return "List accessible workspaces with workspace_list, then call backup_export with a valid workspaceId and relative folder.";
+    case "workspace_inaccessible":
+      return "List accessible workspaces with workspace_list, then call backup_export with a writable workspaceId and relative folder.";
+    case "encrypted_required":
+      return 'Start a fresh backup_export with for: "file" so the exported parts are encrypted with a Vault unlock code.';
     case "unsafe_path":
     case "protected_path":
       return "Choose a plain relative folder inside an ordinary workspace (no '..', symlinks or runtime folders) and call backup_export again.";
@@ -130,7 +135,7 @@ export function createBackupExportTool(ctx: ExportToolContext): AnyAgentTool {
     label: "Export a backup",
     ownerOnly: true,
     description:
-      'Starts a whole-set backup export on this Arc for a move ("move") or to write parts into a workspace folder ("file"), or mints a fresh move code / writes files for an already-ready exportId. When includeSecrets is true, the tool mints the unlock code (and for a move, the 1-hour move code once parts are ready) directly into the operator\'s Vault and returns only Vault references, never values or download links. ' +
+      'Starts a whole-set backup export on this Arc for a move ("move") or to write encrypted parts into a workspace folder ("file"), or mints a fresh move code / writes encrypted files for an already-ready exportId. When includeSecrets is true or for is "file", the tool mints the unlock code (and for a move, the 1-hour move code once parts are ready) directly into the operator\'s Vault and returns only Vault references, never values or download links. ' +
       SKILL_HINT,
     parameters: {
       type: "object",
@@ -236,11 +241,18 @@ export function createBackupExportTool(ctx: ExportToolContext): AnyAgentTool {
         sessionKey: ctx.sessionKey,
         platformVersion: ctx.platformVersion,
         vault: ctx.vault,
+        workspaceCaller: ctx.workspaceCaller ?? { agentId: ctx.agentId, sessionKey: ctx.sessionKey },
       });
       if (!outcome.ok) {
         return errorResult({
           tool: "backup_export",
-          kind: outcome.code === "protected_path" || outcome.code === "unsafe_path" ? "policy" : "unsupported",
+          kind:
+            outcome.code === "protected_path" ||
+            outcome.code === "unsafe_path" ||
+            outcome.code === "workspace_inaccessible" ||
+            outcome.code === "encrypted_required"
+              ? "policy"
+              : "unsupported",
           message: outcome.message,
           remedy: exportRemedy(outcome.code),
           details: { code: outcome.code },

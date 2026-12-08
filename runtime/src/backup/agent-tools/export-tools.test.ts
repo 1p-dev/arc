@@ -14,7 +14,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symli
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../player-one-db/orchestration-store.js";
 import * as vaultGenerate from "../../vault/generate.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
@@ -82,7 +86,11 @@ function ownerTurnCtx(overrides: Partial<ExportToolContext> = {}): ExportToolCon
   };
 }
 
-async function seedReadyExport(exportId: string, includeSecrets: boolean): Promise<ExportRecord> {
+async function seedReadyExport(
+  exportId: string,
+  includeSecrets: boolean,
+  encrypted: boolean = includeSecrets,
+): Promise<ExportRecord> {
   const rec = createExport({
     id: exportId,
     createdBy: "agent:main",
@@ -94,13 +102,13 @@ async function seedReadyExport(exportId: string, includeSecrets: boolean): Promi
   beginPreparedSet({
     exportId,
     mode: "wholeSet",
-    encrypted: includeSecrets,
+    encrypted,
     ttlMs: 24 * 60 * 60 * 1000,
     summary: null,
   });
   const dir = preparedSetDir(exportId);
   mkdirSync(dir, { recursive: true });
-  const filename = `export-${exportId}-part-001.zip${includeSecrets ? ".age" : ""}`;
+  const filename = `export-${exportId}-part-001.zip${encrypted ? ".age" : ""}`;
   const partPath = path.join(dir, filename);
   writeFileSync(partPath, Buffer.from("encrypted-part-payload-bytes"));
   await registerFinalizedPart(exportId, {
@@ -567,5 +575,147 @@ describe("step 4 agent backup export", () => {
 
     const missing = await discardAgentExport({ id: "does-not-exist", actor: "agent:main" }, deps);
     expect(missing).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  it("allows a real operator turn with no injected turnGateDeps and refuses remote or missing origin", async () => {
+    const ready = await seedReadyExport("exprealturn1234567890a", false);
+    const realOperatorCtx: ExportToolContext = {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      senderIsOwner: true,
+      operatorDeviceTurn: {
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        origin: { origin: "operator", passedOn: false },
+      },
+      platformVersion: "test-sha",
+    };
+
+    // Real exportTurnRefusal with NO turnGateDeps injected passes on a real operator turn...
+    expect(exportTurnRefusal(realOperatorCtx)).toBeNull();
+    // ...and refuses remote origin and missing origin with no injected deps.
+    expect(
+      exportTurnRefusal({
+        ...realOperatorCtx,
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:main",
+          agentId: "main",
+          origin: { origin: "remote", passedOn: false },
+        },
+      }),
+    ).not.toBeNull();
+    expect(
+      exportTurnRefusal({
+        ...realOperatorCtx,
+        operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main" },
+      }),
+    ).not.toBeNull();
+
+    // Calling the real tool with NO turnGateDeps executes through the real gate.
+    const discardTool = createBackupExportDiscardTool(realOperatorCtx);
+    const res = await discardTool.execute("tc-real-ok", { id: ready.id });
+    expect(res.details).toMatchObject({ exportId: ready.id, status: "discarded" });
+    expect(getExport(ready.id)).toBeNull();
+  });
+
+  it("for:file without secrets still mints a Vault unlock code and writes encrypted .age parts; refuses unencrypted exportId and inaccessible workspaces", async () => {
+    vi.spyOn(vaultGenerate, "generateVaultSecretValue").mockReturnValue(PASSPHRASE_SENTINEL);
+    const startBackupFn = vi.fn(async (params) => {
+      // Even when includeSecrets is false, agent for:"file" ALWAYS encrypts with a minted Vault passphrase.
+      expect(params.flags.includeSecrets).toBe(false);
+      expect(params.passphrase).toBe(PASSPHRASE_SENTINEL);
+      expect(params.allowRollingWindow).toBe(false);
+      const ready = await seedReadyExport("expfilenosec1234567890", false, true);
+      queueMicrotask(() => params.onComplete?.(ready));
+      return { exportId: ready.id, mode: null };
+    });
+
+    const fileWriterDeps = {
+      resolveWorkspaceRoot: async (id: string) => (id === "ws-1" ? workspaceRoot : null),
+      assertNotProtected: async () => undefined,
+    };
+
+    const outcome = await startAgentExport(
+      {
+        scope: "full",
+        includeSecrets: false,
+        for: "file",
+        workspaceId: "ws-1",
+        folder: "exports/no-secrets",
+        actor: "agent:main",
+        sessionKey: "agent:main:main",
+        vault: { agentId: "main", sessionKey: "agent:main:main", projectId: "proj-1" },
+      },
+      {
+        vault: {
+          getVault: async () => vaultService,
+          resolveInstanceName: async () => "host.example.com",
+          resolveSessionProjectId: () => "proj-1",
+          now: () => Date.UTC(2026, 11, 8, 10, 0, 0),
+        },
+        fileWriter: fileWriterDeps,
+        startBackupFn,
+      },
+    );
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) {
+      return;
+    }
+    expect(outcome.includesSecrets).toBe(false);
+    expect(outcome.encrypted).toBe(true);
+    expect(outcome.unlockCode?.vaultRef).toMatch(/^vault:\{.+\}$/u);
+    expect(outcome.unlockCode?.title).toBe("host.example.com backup unlock code (2026-12-08)");
+    expect(JSON.stringify(outcome)).not.toContain(PASSPHRASE_SENTINEL);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitForAgentExportDelivery(outcome.exportId);
+
+    const rec = getExport(outcome.exportId);
+    expect(rec?.agentDelivery?.state).toBe("ready");
+    const writtenFiles = rec?.agentDelivery?.writtenFiles ?? [];
+    expect(writtenFiles.some((f) => f.endsWith(".zip.age"))).toBe(true);
+    expect(writtenFiles.some((f) => f.endsWith(".zip"))).toBe(false);
+
+    // exportId of an unencrypted ready export with for:"file" is refused with encrypted_required.
+    const plain = await seedReadyExport("expplain1234567890abcd", false, false);
+    const refusedPlain = await startAgentExport(
+      {
+        exportId: plain.id,
+        includeSecrets: false,
+        for: "file",
+        workspaceId: "ws-1",
+        folder: "exports/plain-attempt",
+        actor: "agent:main",
+        sessionKey: "agent:main:main",
+      },
+      { fileWriter: fileWriterDeps },
+    );
+    expect(refusedPlain).toMatchObject({ ok: false, code: "encrypted_required" });
+    expect(existsSync(path.join(workspaceRoot, "exports/plain-attempt"))).toBe(false);
+
+    // Real workspace write-access check (no resolveWorkspaceRoot override): refuses another agent's workspace.
+    const otherWsDir = path.join(root, "other-agent-ws");
+    mkdirSync(otherWsDir, { recursive: true });
+    const nowIso = new Date().toISOString();
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO workspaces
+           (id, slug, name, description, localPath, isDefault, isManual, agentId, kind, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, 0, 0, ?, 'agent', ?, ?)`,
+      )
+      .run("ws-other-agent", "other-agent", "Other Agent", "", otherWsDir, "other-agent", nowIso, nowIso);
+
+    const refusedInaccessible = await startAgentExport({
+      scope: "full",
+      includeSecrets: false,
+      for: "file",
+      workspaceId: "ws-other-agent",
+      folder: "exports/denied",
+      actor: "agent:main",
+      sessionKey: "agent:main:main",
+      workspaceCaller: { agentId: "main", sessionKey: "agent:main:main", sandboxed: false },
+    });
+    expect(refusedInaccessible).toMatchObject({ ok: false, code: "workspace_inaccessible" });
+    expect(existsSync(path.join(otherWsDir, "exports/denied"))).toBe(false);
   });
 });

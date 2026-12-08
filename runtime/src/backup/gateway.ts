@@ -569,5 +569,5 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   registerBackupPagingMethods(api);
 
   // The move between instances: backup.move.* on the old instance, backup.pull.* on the new.
-  registerBackupMoveGatewayMethods(api);
+  registerBackupMoveGatewayMethods(api, { actorOf });
 }

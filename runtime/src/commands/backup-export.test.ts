@@ -23,6 +23,7 @@ import {
   validateAndPinHostOutDir,
   writeExportToHostOutDir,
 } from "../backup/agent-tools/export-file-writer.js";
+import * as exportRun from "../backup/agent-tools/export-run.js";
 import {
   hostIssueMoveCodeToVault,
   hostStartExport,
@@ -480,5 +481,40 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     expect(allOutput).not.toContain("leaked-tok");
     expect(allOutput).toContain("host.example.com backup unlock code (2026-12-08)");
     expect(allOutput).toContain("host.example.com move code (2026-12-08)");
+  });
+
+  it("backup.move.issueToVault derives the audit actor via actorOf(client, connection), preferring principal id over declared client id", async () => {
+    const handlers = new Map<string, Parameters<GatewayApi["registerGatewayMethod"]>[1]>();
+    registerBackupGatewayMethods(
+      {
+        registerGatewayMethod: (name, handler) => {
+          handlers.set(name, handler);
+        },
+      },
+      { platformVersion: "test-sha" },
+    );
+    const spy = vi.spyOn(exportRun, "hostIssueMoveCodeToVault").mockResolvedValue({
+      ok: true,
+      exportId: "expactor1",
+      moveCode: {
+        vaultRef: "vault:{m-actor}",
+        title: "host.example.com move code (2026-12-08)",
+        expiresAt: "2026-12-08T11:30:00.000Z",
+      },
+    });
+    let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } | undefined;
+    await handlers.get("backup.move.issueToVault")!({
+      params: { exportId: "expactor1" },
+      connection: { principal: { id: "user-operator-1" } },
+      client: {
+        connect: { scopes: ["operator.admin"], client: { id: "spoofed-cli-id" } },
+        internal: { localHostOperator: true },
+      } as Parameters<Parameters<GatewayApi["registerGatewayMethod"]>[1]>[0]["client"],
+      respond: (ok, payload, error) => {
+        result = { ok, payload, error };
+      },
+    });
+    expect(result?.ok).toBe(true);
+    expect(spy).toHaveBeenCalledWith({ actor: "user-operator-1", exportId: "expactor1" });
   });
 });

@@ -24,7 +24,11 @@ import { open as openFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { reserveStorage } from "../../infra/storage-admission.js";
-import { workspaceGet } from "../../workspaces/manager.js";
+import {
+  requireWorkspaceFileAccess,
+  workspaceAccessRefusal,
+  type WorkspaceCallerContext,
+} from "../../workspaces/access.js";
 import { pinContainedDirectorySync, type PinnedDirectory } from "../../workspaces/pinned-fs.js";
 import { safeRelativePath } from "../conversations/conversation-source.js";
 import { openPreparedPart, openPreparedSetManifest, preparedSetDir, preparedSetStatus } from "../prepared-set.js";
@@ -43,6 +47,7 @@ export const EXPORT_OUT_DIR_MODE = 0o700;
 
 export type ExportFileWriteErrorCode =
   | "workspace_not_found"
+  | "workspace_inaccessible"
   | "unsafe_path"
   | "protected_path"
   | "unsafe_permissions"
@@ -62,13 +67,44 @@ export class ExportFileWriteError extends Error {
 }
 
 export type ExportFileWriterDeps = {
-  resolveWorkspaceRoot?: (workspaceId: string) => Promise<string | null>;
+  resolveWorkspaceRoot?: (
+    workspaceId: string,
+    folder: string,
+    caller?: WorkspaceCallerContext,
+  ) => Promise<string | null>;
   assertNotProtected?: (absPath: string) => Promise<void>;
 };
 
-async function defaultResolveWorkspaceRoot(workspaceId: string): Promise<string | null> {
-  const workspace = await workspaceGet(workspaceId).catch(() => null);
-  return workspace?.localPath ?? null;
+/**
+ * Resolves the workspace root using the same write-access boundary as
+ * `workspace_write_file` (`requireWorkspaceFileAccess(..., "manage")`), so an
+ * agent can never write backup parts into another project's workspace, a
+ * read-only workspace, or a memory root it cannot write to.
+ */
+async function defaultResolveWorkspaceRoot(
+  workspaceId: string,
+  folder: string,
+  caller?: WorkspaceCallerContext,
+): Promise<string | null> {
+  try {
+    const accessible = await requireWorkspaceFileAccess(workspaceId, undefined, folder || ".", caller ?? {}, "manage");
+    return accessible.workspace.localPath;
+  } catch (error) {
+    const refusal = workspaceAccessRefusal(error);
+    if (refusal) {
+      throw new ExportFileWriteError("workspace_inaccessible", refusal.message);
+    }
+    if (error instanceof Error && error.message === "invalid_workspace_path") {
+      throw new ExportFileWriteError(
+        "unsafe_path",
+        "folder must be a relative path inside the workspace (no '..', leading '/' or link escapes).",
+      );
+    }
+    throw new ExportFileWriteError(
+      "workspace_inaccessible",
+      error instanceof Error ? error.message : "That workspace is not writable by this agent.",
+    );
+  }
 }
 
 async function checkNotProtected(
@@ -177,16 +213,12 @@ function walkAndPinWorkspaceFolder(
  * an export, so traversal, symlinks and protected paths fail fast before packing begins.
  */
 export async function validateWorkspaceExportFolder(
-  params: { workspaceId: string; folder: string },
+  params: { workspaceId: string; folder: string; workspaceCaller?: WorkspaceCallerContext },
   deps: ExportFileWriterDeps = {},
 ): Promise<{ root: string; relativeFolder: string }> {
   const workspaceId = params.workspaceId.trim();
   if (!workspaceId) {
     throw new ExportFileWriteError("workspace_not_found", "workspaceId is required for a file export.");
-  }
-  const root = await (deps.resolveWorkspaceRoot ?? defaultResolveWorkspaceRoot)(workspaceId);
-  if (!root) {
-    throw new ExportFileWriteError("workspace_not_found", `No workspace ${workspaceId} with files on this instance.`);
   }
   const rawFolder = params.folder.trim();
   const normalized = rawFolder === "" || rawFolder === "/" ? "" : safeRelativePath(rawFolder);
@@ -195,6 +227,14 @@ export async function validateWorkspaceExportFolder(
       "unsafe_path",
       "folder must be a relative path inside the workspace (no '..', leading '/' or link escapes).",
     );
+  }
+  const root = await (deps.resolveWorkspaceRoot ?? defaultResolveWorkspaceRoot)(
+    workspaceId,
+    normalized,
+    params.workspaceCaller,
+  );
+  if (!root) {
+    throw new ExportFileWriteError("workspace_not_found", `No workspace ${workspaceId} with files on this instance.`);
   }
   const assertNotProtected =
     deps.assertNotProtected ??
@@ -448,11 +488,11 @@ async function copyPreparedSetIntoPin(exportId: string, pin: PinnedDirectory): P
  * into a validated, descriptor-pinned workspace folder. Returns workspace-relative paths.
  */
 export async function writeExportToWorkspaceFolder(
-  params: { exportId: string; workspaceId: string; folder: string },
+  params: { exportId: string; workspaceId: string; folder: string; workspaceCaller?: WorkspaceCallerContext },
   deps: ExportFileWriterDeps = {},
 ): Promise<{ workspaceId: string; folder: string; files: string[] }> {
   const validated = await validateWorkspaceExportFolder(
-    { workspaceId: params.workspaceId, folder: params.folder },
+    { workspaceId: params.workspaceId, folder: params.folder, workspaceCaller: params.workspaceCaller },
     deps,
   );
   const segments = validated.relativeFolder ? validated.relativeFolder.split("/").filter(Boolean) : [];

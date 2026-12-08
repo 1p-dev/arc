@@ -11,21 +11,22 @@
  *   prepared-set TTL expires (refusing `wont_fit` if disk space is insufficient).
  * - `for: "file"` writes parts directly from `preparedSetDir(exportId)` on disk via
  *   `export-file-writer.ts`; serve links are never generated or returned.
- * - Host-CLI `for: "file"` exports ALWAYS encrypt with a freshly minted operator
- *   Vault passphrase even when `includeSecrets` is false, so no local process can
- *   produce plaintext instance dumps without browser reauth.
+ * - Agent `for: "file"` exports and ALL host-CLI exports (`--for file` and `--for move`)
+ *   ALWAYS encrypt with a freshly minted operator Vault passphrase even when `includeSecrets`
+ *   is false, so no prompt-injected turn or local process can produce plaintext dumps.
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { VaultToolContext } from "../../vault/access.js";
+import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { writeAudit } from "../audit.js";
 import { BackupStartError, cancelBackupStart, FULL_BACKUP_FLAGS, startBackup } from "../full-backup.js";
 import type { ExportFlags, ExportScope, Selection } from "../manifest.js";
 import { backupMove } from "../move/consumer.js";
 import { MoveSourceError } from "../move/errors.js";
 import type { MoveSource } from "../move/source.js";
-import { discardPreparedSet } from "../prepared-set.js";
+import { discardPreparedSet, preparedSetEncrypted } from "../prepared-set.js";
 import {
   deleteExport,
   getExport,
@@ -80,6 +81,7 @@ export type AgentExportInput = {
   sessionKey?: string;
   platformVersion?: string;
   vault?: VaultToolContext;
+  workspaceCaller?: WorkspaceCallerContext;
 };
 
 export type AgentExportVaultRefInfo = {
@@ -217,6 +219,7 @@ async function deliverExistingReadyExport(
     prevDelivery?.unlockCodeRef && prevDelivery?.unlockCodeTitle
       ? { vaultRef: prevDelivery.unlockCodeRef, title: prevDelivery.unlockCodeTitle }
       : undefined;
+  const isEncrypted = preparedSetEncrypted(existing.id);
 
   if (params.for === "move") {
     const projectId = resolveExportProjectId(params.vault, params.sessionKey, deps.vault);
@@ -251,7 +254,7 @@ async function deliverExistingReadyExport(
         for: "move",
         mode: "wholeSet",
         includesSecrets: existing.flags.includeSecrets, // secret-scan-ok: a flag name, not a credential
-        encrypted: existing.flags.includeSecrets || Boolean(unlockInfo),
+        encrypted: isEncrypted,
         ...(unlockInfo ? { unlockCode: unlockInfo } : {}),
         moveCode: { vaultRef: stored.vaultRef, title: stored.title, expiresAt: stored.expiresAt },
         delivery: "ready",
@@ -265,12 +268,25 @@ async function deliverExistingReadyExport(
     }
   }
 
+  // Agent file delivery only writes encrypted parts so an unencrypted export
+  // (for example one started on the page without secrets) cannot be copied into
+  // a workspace in plaintext.
+  if (!isEncrypted) {
+    return {
+      ok: false,
+      code: "encrypted_required",
+      message:
+        'Agent file exports only write encrypted backups, and this export is unencrypted. Start a fresh backup_export with for: "file" instead.',
+    };
+  }
+
   try {
     const written = await writeExportToWorkspaceFolder(
       {
         exportId: existing.id,
         workspaceId: params.workspaceId ?? "",
         folder: params.folder ?? "",
+        workspaceCaller: params.workspaceCaller,
       },
       deps.fileWriter,
     );
@@ -290,7 +306,7 @@ async function deliverExistingReadyExport(
       for: "file",
       mode: "wholeSet",
       includesSecrets: existing.flags.includeSecrets, // secret-scan-ok: a flag name, not a credential
-      encrypted: existing.flags.includeSecrets || Boolean(unlockInfo),
+      encrypted: true,
       ...(unlockInfo ? { unlockCode: unlockInfo } : {}),
       workspaceId: written.workspaceId,
       folder: written.folder,
@@ -354,7 +370,11 @@ export async function startAgentExport(
   } else {
     try {
       validatedWorkspace = await validateWorkspaceExportFolder(
-        { workspaceId: params.workspaceId ?? "", folder: params.folder ?? "" },
+        {
+          workspaceId: params.workspaceId ?? "",
+          folder: params.folder ?? "",
+          workspaceCaller: params.workspaceCaller,
+        },
         deps.fileWriter,
       );
     } catch (error) {
@@ -370,8 +390,12 @@ export async function startAgentExport(
   const projectId = resolveExportProjectId(params.vault, params.sessionKey, deps.vault);
   const instanceName = await (deps.vault?.resolveInstanceName ?? resolveExportInstanceName)();
 
+  // Always encrypt when secrets are included OR when writing parts into a workspace
+  // folder (`for: "file"`), so no agent export ever writes plaintext chats/memory into
+  // a workspace.
+  const encryptWithVault = params.includeSecrets || params.for === "file";
   let minted: Awaited<ReturnType<typeof mintExportUnlockCode>> | null = null;
-  if (params.includeSecrets) {
+  if (encryptWithVault) {
     try {
       minted = await mintExportUnlockCode(
         { actor: params.actor, projectId, sessionKey: params.sessionKey, instanceName },
@@ -381,7 +405,7 @@ export async function startAgentExport(
       return {
         ok: false,
         code: safeErrorCode(error, "vault_unavailable"),
-        message: safeErrorMessage(error, "This Arc's Vault is not available, so a secrets export cannot run."),
+        message: safeErrorMessage(error, "This Arc's Vault is not available, so an encrypted backup export cannot run."),
       };
     }
   }
@@ -434,6 +458,7 @@ export async function startAgentExport(
             instanceName,
             workspaceId: params.workspaceId?.trim(),
             folder: validatedWorkspace?.relativeFolder,
+            workspaceCaller: params.workspaceCaller,
             baseDelivery,
             deps,
           });
@@ -465,7 +490,7 @@ export async function startAgentExport(
     for: params.for,
     mode: "wholeSet",
     includesSecrets: params.includeSecrets, // secret-scan-ok: a flag name, not a credential
-    encrypted: params.includeSecrets,
+    encrypted: encryptWithVault,
     ...(minted ? { unlockCode: { vaultRef: minted.vaultRef, title: minted.title } } : {}),
     ...(validatedWorkspace
       ? { workspaceId: params.workspaceId!.trim(), folder: validatedWorkspace.relativeFolder }
@@ -483,6 +508,7 @@ async function handleExportFinished(params: {
   instanceName: string;
   workspaceId?: string;
   folder?: string;
+  workspaceCaller?: WorkspaceCallerContext;
   hostOutDir?: string;
   baseDelivery: ExportAgentDelivery;
   deps: AgentExportRunDeps;
@@ -556,7 +582,12 @@ async function handleExportFinished(params: {
       });
     } else {
       const written = await writeExportToWorkspaceFolder(
-        { exportId: record.id, workspaceId: params.workspaceId ?? "", folder: params.folder ?? "" },
+        {
+          exportId: record.id,
+          workspaceId: params.workspaceId ?? "",
+          folder: params.folder ?? "",
+          workspaceCaller: params.workspaceCaller,
+        },
         params.deps.fileWriter,
       );
       if (!getExport(record.id)) {

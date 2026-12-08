@@ -138,7 +138,7 @@ function rowToExport(row: ExportRow): ExportRecord {
     error: row.error,
     errorCode: row.status === "failed" ? ((row.errorCode as ExportFailureCode | null | undefined) ?? "failed") : null,
     ...(row.addedJson ? { added: JSON.parse(row.addedJson) as ExportAddition[] } : {}),
-    ...(row.startedBySessionKey !== undefined ? { startedBySessionKey: row.startedBySessionKey } : {}),
+    startedBySessionKey: row.startedBySessionKey ?? null,
     ...(row.agentDeliveryJson ? { agentDelivery: JSON.parse(row.agentDeliveryJson) as ExportAgentDelivery } : {}),
   };
 }
