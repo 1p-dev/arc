@@ -18,6 +18,7 @@ import {
   type AuditActionV7,
   type AuditListItem,
   type BackupStatusImportBrings,
+  type BackupStatusImportChat,
   type BackupStatusToolOutput,
   type ExportListItem,
   type ExportPhase,
@@ -35,6 +36,7 @@ import {
 import type { EntityDiff } from "./import-types.js";
 import { readImportApplyCounts } from "./job-notice.js";
 import { getMove } from "./move/store.js";
+import { isImportChatKind, type BringsChatEntry } from "./paging.js";
 import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
 import { readerAuditDetails } from "./reader-view.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
@@ -83,10 +85,21 @@ const MAX_BRINGS_NAME = 200;
 const PRE_PREVIEW_STATUSES: ReadonlySet<string> = new Set(["uploading", "staged", "previewing"]);
 
 class StatusCursorError extends Error {
-  constructor(readonly param: "unrestorableCursor" | "bringsCursor") {
+  constructor(readonly param: "unrestorableCursor" | "bringsCursor" | "chatsCursor") {
     super(`invalid ${param}`);
     this.name = "StatusCursorError";
   }
+}
+
+/** Optional chat paging and filter controls for `brings.chats`. */
+export interface BackupStatusBringsChatsOptions {
+  cursor?: string;
+  kind?: ImportChatKind;
+  project?: string;
+}
+
+function projectNameKey(name: string): string {
+  return name.normalize("NFKC").trim().toLowerCase();
 }
 
 // ---------------------------------------------------------------------------
@@ -171,6 +184,12 @@ export interface BackupStatusQuery {
   unrestorableCursor?: string;
   /** With `importId`: where to continue that import's named holdings list (`brings`). */
   bringsCursor?: string;
+  /** With `importId`: where to continue that import's chat holdings list (`brings.chats`). */
+  chatsCursor?: string;
+  /** Optional filter for `brings.chats`: only list chats of this kind. */
+  chatKind?: ImportChatKind;
+  /** Optional filter for `brings.chats`: only list chats belonging to this project (by source id or name). */
+  chatProject?: string;
   /** Calling agent chat session key (trusted tool context, never tool params) for live read-only fresh recomputation. */
   sessionKey?: string;
   /** Test seam for live freshness reads when recomputing cached `not_fresh` preview blockers. */
@@ -214,8 +233,12 @@ export interface BackupStatusReadPaths {
   importStatus(record: ImportRecord): Promise<ImportStatusResponse>;
   /** One page of the items the import's preview cannot restore; throws `InvalidCursorError` for a cursor it never gave. */
   unrestorable(record: ImportRecord, cursor: string | undefined): Promise<Page<PreviewItemProblem>>;
-  /** One page of the backup's named holdings (projects, agents, memory spaces, workspaces); throws `InvalidCursorError` for a bad cursor. */
-  brings(record: ImportRecord, cursor: string | undefined): Promise<BackupStatusImportBrings | null>;
+  /** One page of the backup's named holdings (projects, agents, memory spaces, workspaces and chats); throws `InvalidCursorError` or `StatusCursorError` for a bad cursor. */
+  brings(
+    record: ImportRecord,
+    cursor: string | undefined,
+    chats?: BackupStatusBringsChatsOptions,
+  ): Promise<BackupStatusImportBrings | null>;
 }
 
 /** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
@@ -254,14 +277,27 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     const items = state.itemProblems ?? state.preview?.itemProblems ?? [];
     return pageItemProblems(items, { cursor, limit: UNRESTORABLE_PAGE });
   },
-  async brings(record, cursor) {
-    const [{ readRestoreState }, { pageBringsItems }] = await Promise.all([
+  async brings(record, cursor, chatOptions) {
+    const [{ readRestoreState }, { pageBringsChats, pageBringsItems }] = await Promise.all([
       import("./restore-state.js"),
       import("./paging.js"),
     ]);
+    const pageNamed = <T>(run: () => T, param: "bringsCursor" | "chatsCursor"): T => {
+      try {
+        return run();
+      } catch (cause) {
+        if (cause instanceof Error && cause.name === "InvalidCursorError") {
+          throw new StatusCursorError(param);
+        }
+        throw cause;
+      }
+    };
     if (PRE_PREVIEW_STATUSES.has(record.status)) {
       if (cursor !== undefined) {
-        pageBringsItems([], { cursor, limit: BRINGS_PAGE });
+        pageNamed(() => pageBringsItems([], { cursor, limit: BRINGS_PAGE }), "bringsCursor");
+      }
+      if (chatOptions?.cursor !== undefined) {
+        pageNamed(() => pageBringsChats([], { cursor: chatOptions.cursor, limit: BRINGS_PAGE }), "chatsCursor");
       }
       return null;
     }
@@ -269,15 +305,20 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     const diff = parseDiffEntities(record);
     if (!state.preview && !diff) {
       if (cursor !== undefined) {
-        pageBringsItems([], { cursor, limit: BRINGS_PAGE });
+        pageNamed(() => pageBringsItems([], { cursor, limit: BRINGS_PAGE }), "bringsCursor");
+      }
+      if (chatOptions?.cursor !== undefined) {
+        pageNamed(() => pageBringsChats([], { cursor: chatOptions.cursor, limit: BRINGS_PAGE }), "chatsCursor");
       }
       return null;
     }
     const entries: Array<{ group: "projects" | "agents" | "memorySpaces" | "workspaces"; id: string; name: string }> =
       [];
     const totals = { projects: 0, agents: 0, memorySpaces: 0, workspaces: 0 };
+    const projectNameById = new Map<string, string | null>();
     for (const project of state.preview?.projects ?? []) {
       const name = scrubBringsName(project.name);
+      projectNameById.set(project.sourceId, name);
       if (name === null) {
         continue;
       }
@@ -294,7 +335,37 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       memorySpaces: [],
       workspaces: [],
     };
+    const rawChatProject = chatOptions?.project?.trim() || undefined;
+    const chatProjectKey = rawChatProject ? projectNameKey(rawChatProject) : null;
+    const chatEntries: BringsChatEntry[] = [];
     for (const entity of diff ?? []) {
+      if (entity.type === "chat") {
+        const kind = entity.chatKind ?? chatKindOf(entity.id);
+        if (chatOptions?.kind && kind !== chatOptions.kind) {
+          continue;
+        }
+        const rawProjectId =
+          typeof entity.projectId === "string" && entity.projectId.trim() ? entity.projectId.trim() : null;
+        const projectName = rawProjectId ? (projectNameById.get(rawProjectId) ?? null) : null;
+        if (rawChatProject && chatProjectKey) {
+          const idMatches = rawProjectId !== null && rawProjectId === rawChatProject;
+          const nameMatches = projectName !== null && projectNameKey(projectName) === chatProjectKey;
+          if (!idMatches && !nameMatches) {
+            continue;
+          }
+        }
+        // Fail closed: only an explicit title read from `chat.json` is shown;
+        // never fall back to `entity.name`, which may carry `firstText`.
+        const title = typeof entity.chatTitle === "string" ? scrubBringsName(entity.chatTitle) : null;
+        chatEntries.push({
+          key: scrubBackupStatusText(`chat:${entity.id}`),
+          title,
+          kind,
+          projectId: rawProjectId ? scrubBackupStatusText(rawProjectId) : null,
+          projectName,
+        });
+        continue;
+      }
       const group = groupByType[entity.type];
       if (!group) {
         continue;
@@ -311,12 +382,22 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
         entries.push({ group, id: item.id, name: item.name });
       }
     }
-    const page = pageBringsItems(entries, { cursor, limit: BRINGS_PAGE });
+    const page = pageNamed(() => pageBringsItems(entries, { cursor, limit: BRINGS_PAGE }), "bringsCursor");
+    const chatsPage = pageNamed(
+      () =>
+        pageBringsChats(chatEntries, {
+          cursor: chatOptions?.cursor,
+          limit: BRINGS_PAGE,
+          cursorScope: [record.id, chatOptions?.kind ?? null, chatProjectKey],
+        }),
+      "chatsCursor",
+    );
     const out: BackupStatusImportBrings = {
       projects: [],
       agents: [],
       memorySpaces: [],
       workspaces: [],
+      chats: chatsPage,
       nextCursor: page.nextCursor,
       total: page.total,
       totals,
@@ -417,6 +498,7 @@ async function importSource(
   paths: BackupStatusReadPaths,
   unrestorableCursor: string | undefined,
   bringsCursor: string | undefined,
+  chatsOptions: BackupStatusBringsChatsOptions | undefined,
   sessionKey: string | undefined,
   freshSources: Partial<FreshCheckSources> | undefined,
 ): Promise<BackupStatusImportSource> {
@@ -432,8 +514,11 @@ async function importSource(
   };
   const readBrings = async () => {
     try {
-      return await paths.brings(record, bringsCursor);
+      return await paths.brings(record, bringsCursor, chatsOptions);
     } catch (cause) {
+      if (cause instanceof StatusCursorError) {
+        throw cause;
+      }
       if (cause instanceof Error && cause.name === "InvalidCursorError") {
         throw new StatusCursorError("bringsCursor");
       }
@@ -540,6 +625,14 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
       }
       return false;
     };
+    const chatOptions: BackupStatusBringsChatsOptions | undefined =
+      (query.importId && query.chatsCursor) || query.chatKind || query.chatProject
+        ? {
+            ...(query.importId && query.chatsCursor ? { cursor: query.chatsCursor } : {}),
+            ...(query.chatKind ? { kind: query.chatKind } : {}),
+            ...(query.chatProject ? { project: query.chatProject } : {}),
+          }
+        : undefined;
     const [backups, imports] = await Promise.all([
       Promise.all(exportRecords.map((record) => backupSource(record, paths))),
       Promise.all(
@@ -549,6 +642,7 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
             paths,
             query.importId ? query.unrestorableCursor : undefined,
             query.importId ? query.bringsCursor : undefined,
+            chatOptions,
             query.sessionKey,
             query.freshSources,
           ),
@@ -661,15 +755,40 @@ function chatKindCountsOut(
   };
 }
 
+function bringsChatOut(item: BackupStatusImportChat | null | undefined): BackupStatusImportChat | null {
+  if (!item || typeof item !== "object" || typeof item.key !== "string" || !item.key.trim()) {
+    return null;
+  }
+  const key = scrubBackupStatusText(item.key.trim());
+  const kind = isImportChatKind(item.kind) ? item.kind : chatKindOf(key.replace(/^chat:/, ""));
+  const projectId =
+    typeof item.projectId === "string" && item.projectId.trim() ? scrubBackupStatusText(item.projectId.trim()) : null;
+  return {
+    key,
+    title: scrubBringsName(item.title),
+    kind,
+    projectId,
+    projectName: scrubBringsName(item.projectName),
+  };
+}
+
 function bringsOut(brings: BackupStatusImportBrings | null | undefined): BackupStatusImportBrings | null {
   if (!brings || typeof brings !== "object") {
     return null;
   }
+  const rawChats = brings.chats && typeof brings.chats === "object" ? brings.chats : null;
   return {
     projects: scrubBringsNames(brings.projects),
     agents: scrubBringsNames(brings.agents),
     memorySpaces: scrubBringsNames(brings.memorySpaces),
     workspaces: scrubBringsNames(brings.workspaces),
+    chats: {
+      items: Array.isArray(rawChats?.items)
+        ? rawChats.items.map(bringsChatOut).filter((item): item is BackupStatusImportChat => item !== null)
+        : [],
+      nextCursor: typeof rawChats?.nextCursor === "string" ? rawChats.nextCursor : null,
+      total: typeof rawChats?.total === "number" && Number.isFinite(rawChats.total) ? rawChats.total : 0,
+    },
     nextCursor: typeof brings.nextCursor === "string" ? brings.nextCursor : null,
     total: typeof brings.total === "number" && Number.isFinite(brings.total) ? brings.total : 0,
     totals: {
@@ -933,12 +1052,14 @@ export const BACKUP_STATUS_TOOL_DESCRIPTION =
   "Read this instance's backups and restores: recent backups (full or selective, state, phase, parts ready, " +
   "bytes, one-line progress, secrets included, a move by code in progress), recent imports (state, phase, parts, " +
   "bytes, one-line progress, what blocks a restore, a pull's state and why it was refused, what it waits for, what " +
-  "the backup holds by name in brings and chat counts by kind in chatKindCounts, the items it cannot restore and " +
+  "the backup holds by name in brings — including paged chat titles with their exact chat:<sessionKey> keys for " +
+  "import_plan except in brings.chats — and chat counts by kind in chatKindCounts, the items it cannot restore and " +
   "why, items paused until Go live, the Finish setting up checklist) and the latest audit entries. Pass importId " +
-  "for one import, unrestorableCursor with it for the next page of items it cannot restore, and bringsCursor with " +
-  "it for the next page of named holdings. Pass wait: { id, waitFor: 'next' | 'done', timeoutSeconds } (at most " +
-  "120 s) to wait on a running backup or import without polling. Read-only: it never returns a passphrase, move " +
-  "code, download link or secret.";
+  "for one import, unrestorableCursor with it for the next page of items it cannot restore, bringsCursor with it " +
+  "for the next page of named holdings, and chatsCursor (optionally with chatKind or chatProject) for the next " +
+  "page of chat titles and keys. Pass wait: { id, waitFor: 'next' | 'done', timeoutSeconds } (at most 120 s) to " +
+  "wait on a running backup or import without polling. Read-only: it never returns a passphrase, move code, " +
+  "download link, transcript line or secret.";
 
 export function createBackupStatusTool(
   options: {
@@ -990,6 +1111,21 @@ export function createBackupStatusTool(
           description:
             "With importId: the brings.nextCursor a previous call gave, for the next page of projects, agents, memory spaces and workspaces in the backup.",
         },
+        chatsCursor: {
+          type: "string",
+          description:
+            "With importId: the brings.chats.nextCursor a previous call gave, for the next page of chat titles and keys in the backup.",
+        },
+        chatKind: {
+          type: "string",
+          enum: ["user", "cron", "helper"],
+          description: "Optional filter for brings.chats: only list chats of this kind (user, cron or helper).",
+        },
+        chatProject: {
+          type: "string",
+          description:
+            "Optional filter for brings.chats: only list chats in this backup project (by source project id or project name from brings.projects).",
+        },
         wait: {
           type: "object",
           additionalProperties: false,
@@ -1023,6 +1159,31 @@ export function createBackupStatusTool(
           : undefined;
       const bringsCursor =
         typeof params.bringsCursor === "string" && params.bringsCursor ? params.bringsCursor : undefined;
+      const chatsCursor = typeof params.chatsCursor === "string" && params.chatsCursor ? params.chatsCursor : undefined;
+      let chatKind: ImportChatKind | undefined;
+      if (params.chatKind !== undefined && params.chatKind !== null && params.chatKind !== "") {
+        if (!isImportChatKind(params.chatKind)) {
+          return errorResult({
+            tool: BACKUP_STATUS_TOOL_NAME,
+            kind: "unsupported",
+            message: 'chatKind must be "user", "cron" or "helper".',
+            remedy: 'Pass chatKind as "user", "cron" or "helper", or omit it to list all chat kinds.',
+          });
+        }
+        chatKind = params.chatKind;
+      }
+      let chatProject: string | undefined;
+      if (params.chatProject !== undefined && params.chatProject !== null) {
+        if (typeof params.chatProject !== "string") {
+          return errorResult({
+            tool: BACKUP_STATUS_TOOL_NAME,
+            kind: "unsupported",
+            message: "chatProject must be a project name or source project id string.",
+            remedy: "Pass chatProject as a project name from brings.projects or a source project id, or omit it.",
+          });
+        }
+        chatProject = params.chatProject.trim() || undefined;
+      }
       const parsedWait = parseWaitParam(params.wait);
       if (!parsedWait.ok) {
         return errorResult({
@@ -1081,6 +1242,9 @@ export function createBackupStatusTool(
         auditLimit: boundedInteger(params.auditLimit, DEFAULT_AUDIT_LIMIT, 0, MAX_AUDIT_LIMIT),
         ...(focusImportId && unrestorableCursor ? { unrestorableCursor } : {}),
         ...(focusImportId && bringsCursor ? { bringsCursor } : {}),
+        ...(focusImportId && chatsCursor ? { chatsCursor } : {}),
+        ...(chatKind ? { chatKind } : {}),
+        ...(chatProject ? { chatProject } : {}),
         ...(sessionKey ? { sessionKey } : {}),
         ...(options.freshSources ? { freshSources: options.freshSources } : {}),
       };

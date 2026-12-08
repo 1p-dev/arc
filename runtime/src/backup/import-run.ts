@@ -167,12 +167,15 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         }
       : {};
     if (!hasApplier(entity.type)) {
+      const chatMeta = entity.type === "chat" ? previewChatMeta(entity, extractDir) : null;
       diff.push({
         type: entity.type,
         id: entity.id,
         name: entity.name,
         action: "new",
         ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
+        ...(chatMeta && chatMeta.chatTitle !== undefined ? { chatTitle: chatMeta.chatTitle } : {}),
+        ...(chatMeta?.projectId ? { projectId: chatMeta.projectId } : {}),
         ...provenance,
       });
       continue;
@@ -214,6 +217,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     }
     const flowSchedules = entity.type === "flow" ? (flowScheduleCounts.get(entity.id) ?? 0) : 0;
     const activeJob = entity.type === "job" && previewJobIsActive(entity, extractDir);
+    const chatMeta = entity.type === "chat" ? previewChatMeta(entity, extractDir) : null;
     diff.push({
       type: entity.type,
       id: entity.id,
@@ -222,6 +226,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       ...(missing.length > 0 ? { missing } : {}),
       ...(orphanAgents.length > 0 ? { orphanAgents } : {}),
       ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
+      ...(chatMeta && chatMeta.chatTitle !== undefined ? { chatTitle: chatMeta.chatTitle } : {}),
+      ...(chatMeta?.projectId ? { projectId: chatMeta.projectId } : {}),
       ...(flowSchedules > 0 ? { flowScheduleCount: flowSchedules } : {}),
       ...(activeJob ? { activeJob: true } : {}),
       ...provenance,
@@ -269,6 +275,41 @@ function previewJobIsActive(entity: ManifestEntity, extractDir: string): boolean
     return isImportedActiveJobBundle(raw);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Read only a previewed chat's explicit title and source project id from its
+ * already-extracted `chat.json` primary bundle. Never reads `catalogue`,
+ * `firstText`, `runtime`, `attachments` or `transcript.jsonl`.
+ */
+function previewChatMeta(
+  entity: ManifestEntity,
+  extractDir: string,
+): { chatTitle?: string | null; projectId?: string } {
+  if (typeof entity.path !== "string" || !extractableEntityPath(entity.path, extractDir)) {
+    return {};
+  }
+  try {
+    const raw = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return {};
+    }
+    const record = raw as Record<string, unknown>;
+    const chatTitle =
+      typeof record.title === "string" && record.title.trim().length > 0
+        ? record.title
+        : record.title === null || typeof record.title === "string"
+          ? null
+          : undefined;
+    const projectId =
+      typeof record.projectId === "string" && record.projectId.trim().length > 0 ? record.projectId.trim() : undefined;
+    return {
+      ...(chatTitle !== undefined ? { chatTitle } : {}),
+      ...(projectId ? { projectId } : {}),
+    };
+  } catch {
+    return {};
   }
 }
 

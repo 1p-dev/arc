@@ -52,6 +52,7 @@ import {
   type InstanceBundle,
   type PendingRestoreJournal,
 } from "./full-contracts.js";
+import type { BackupStatusToolOutput } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import {
   INSTANCE_ENTITY_KEY,
@@ -76,6 +77,7 @@ import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-r
 import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
 import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
+import { createBackupStatusTool } from "./status-tool.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
 // The imports whose passphrase was forgotten, through to the real registry.
@@ -135,8 +137,17 @@ interface ArchiveOptions {
   config?: Record<string, unknown>;
   /** Extra carried files: archive path and content, listed in the bundle by `entry`. */
   extraFiles?: Array<{ entry: InstanceBundle["files"][number]; content: string }>;
-  /** Extra chat entities for kind-filter tests (`chatKind`, `exceptKinds`, child chats). */
-  chats?: Array<{ sessionKey: string; name: string; deps?: string[] }>;
+  /** Extra chat entities for kind-filter and holdings tests (`chatKind`, `exceptKinds`, child chats, titles, projects). */
+  chats?: Array<{
+    sessionKey: string;
+    name: string;
+    /** Explicit `chat.json` title (defaults to `name`; pass `null` for an untitled chat). */
+    title?: string | null;
+    projectId?: string;
+    firstText?: string;
+    transcriptLine?: string;
+    deps?: string[];
+  }>;
   /** Entities prepended before the main entities (e.g. a hand-made `instance:x` listed first). */
   prependEntities?: Array<{ entity: Record<string, unknown>; files?: Array<[string, string]> }>;
   /** Optional v7 summary attached to the manifest. */
@@ -174,15 +185,18 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
   for (const chat of options.chats ?? []) {
     const segment = flowArchiveSegment(chat.sessionKey);
     const transcriptPath = `chats/${segment}/transcript.jsonl`;
-    const transcript = `${JSON.stringify({ version: 1, timestamp: "2026-09-30T09:00:00.000Z" })}\n`;
+    const transcript =
+      `${JSON.stringify({ version: 1, timestamp: "2026-09-30T09:00:00.000Z" })}\n` +
+      (chat.transcriptLine ? `${JSON.stringify({ role: "user", text: chat.transcriptLine })}\n` : "");
     const chatPath = `chats/${segment}/chat.json`;
     const chatJson = JSON.stringify({
       bundleVersion: 2,
       sessionKey: chat.sessionKey,
       sessionId: `sess-${segment}`,
       agentId: "main",
-      projectId: DEFAULT_PROJECT_ID,
-      title: chat.name,
+      projectId: chat.projectId ?? DEFAULT_PROJECT_ID,
+      title: chat.title !== undefined ? chat.title : chat.name,
+      ...(chat.firstText ? { catalogue: { firstText: chat.firstText } } : {}),
       transcript: { path: transcriptPath },
     });
     files.push([transcriptPath, transcript], [chatPath, chatJson]);
@@ -1778,6 +1792,105 @@ describe("leaving out chats by kind", () => {
     expect(withoutCron.total).toBe(6);
     expect(withoutCron.items.some((item) => item.chatKind === "cron")).toBe(false);
     expect(withoutCron.items.some((item) => item.type === "scheduledTask")).toBe(true);
+  });
+
+  it("extracts chat titles and projects for backup_status brings.chats without leaking content, transcripts or Vault titles, and keys work in except", async () => {
+    const workProjectId = "20000000-0000-4000-8000-000000000002";
+    const titledKey = "agent:main:aa:budget-q4";
+    const untitledKey = "agent:main:aa:untitled-secret";
+    const cronWorkKey = "agent:main:cron:work-digest:run:r1";
+    const id = await previewed({
+      withInstance: true,
+      projects: [
+        { sourceId: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME },
+        { sourceId: workProjectId, name: "Work" },
+      ],
+      chats: [
+        {
+          sessionKey: titledKey,
+          name: "Budget Q4",
+          title: "Budget Q4",
+          projectId: workProjectId,
+          firstText: "CANARY_FIRST_TEXT_TITLED",
+          transcriptLine: "CANARY_TRANSCRIPT_TITLED",
+        },
+        {
+          sessionKey: untitledKey,
+          name: "CANARY_FIRST_TEXT_UNTITLED",
+          title: null,
+          projectId: DEFAULT_PROJECT_ID,
+          firstText: "CANARY_FIRST_TEXT_UNTITLED",
+          transcriptLine: "CANARY_TRANSCRIPT_UNTITLED",
+        },
+        {
+          sessionKey: cronWorkKey,
+          name: "Nightly work digest",
+          title: "Nightly work digest",
+          projectId: workProjectId,
+        },
+      ],
+    });
+
+    const tool = createBackupStatusTool();
+    const allRes = (await tool.execute("call-all", { importId: id })) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    const allRaw = allRes.content.map((part) => part.text ?? "").join("\n");
+    for (const canary of [
+      "CANARY_FIRST_TEXT_TITLED",
+      "CANARY_TRANSCRIPT_TITLED",
+      "CANARY_FIRST_TEXT_UNTITLED",
+      "CANARY_TRANSCRIPT_UNTITLED",
+    ]) {
+      expect(allRaw, canary).not.toContain(canary);
+    }
+    const allOut = JSON.parse(allRaw) as BackupStatusToolOutput;
+    expect(allOut.imports[0].brings?.chats).toEqual({
+      items: [
+        {
+          key: `chat:${titledKey}`,
+          title: "Budget Q4",
+          kind: "user",
+          projectId: workProjectId,
+          projectName: "Work",
+        },
+        {
+          key: `chat:${untitledKey}`,
+          title: null,
+          kind: "user",
+          projectId: DEFAULT_PROJECT_ID,
+          projectName: DEFAULT_PROJECT_NAME,
+        },
+        {
+          key: `chat:${cronWorkKey}`,
+          title: "Nightly work digest",
+          kind: "cron",
+          projectId: workProjectId,
+          projectName: "Work",
+        },
+      ],
+      nextCursor: null,
+      total: 3,
+    });
+    // The archive's Vault item ("Stripe key" in omitted.vaultItems) never appears as a chat title.
+    expect(allOut.imports[0].brings?.chats.items.some((chat) => chat.title === "Stripe key")).toBe(false);
+
+    // Filter by kind + project name, then pass the returned key straight into import_plan except.
+    const filteredRes = (await tool.execute("call-filter", {
+      importId: id,
+      chatKind: "user",
+      chatProject: "Work",
+    })) as { content: Array<{ type: string; text?: string }> };
+    const filteredOut = JSON.parse(
+      filteredRes.content.map((part) => part.text ?? "").join("\n"),
+    ) as BackupStatusToolOutput;
+    expect(filteredOut.imports[0].brings?.chats.items).toHaveLength(1);
+    const budgetChat = filteredOut.imports[0].brings!.chats.items[0];
+    expect(budgetChat.title).toBe("Budget Q4");
+
+    const planned = await planWithLiveDependencies(id, { except: ["instance:instance", budgetChat.key] });
+    expect(planned.plan.warnings).toEqual([]);
+    expect(planned.leftOutByKind.chat).toBe(1);
   });
 
   it("drops left-out cron chats together with their child chats and reports counts by kind", async () => {
