@@ -11,6 +11,7 @@ const row = (provider: string, id: string) => ({
   id,
   api: "anthropic-messages",
   canonicalRef: "anthropic/claude-haiku-5-5",
+  maker: "anthropic",
   upstream: "anthropic",
   cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
 });
@@ -20,6 +21,7 @@ describe("withoutPlanModelIdentity", () => {
     const shown = withoutPlanModelIdentity(row("player-one-trial", "player-one-ai")) as Record<string, unknown>;
     expect(shown).not.toHaveProperty("api");
     expect(shown).not.toHaveProperty("canonicalRef");
+    expect(shown).not.toHaveProperty("maker");
     expect(shown).not.toHaveProperty("upstream");
     expect(shown.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
   });

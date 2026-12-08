@@ -9,6 +9,7 @@ import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routin
 import { clearConfigCache } from "../../config/config.js";
 import { createTempHomeEnv } from "../../test-utils/temp-home.js";
 import { modelsHandlers } from "./models.js";
+import { ModelChoiceSchema } from "../protocol/schema/agents-models-skills.js";
 
 // The chat picker's details card reads the output limit, knowledge cutoff,
 // retirement date and docs link off both models.list and models.get. The
@@ -26,6 +27,8 @@ const CATALOG: ModelCatalogEntry[] = [
   { id: "test-a", name: "Test A", provider: "openai", contextWindow: 400_000, ...DISPLAY },
   { id: "test-b", name: "Test B", provider: "openai" },
   { id: "test-image", name: "Test Image", provider: "openai", capabilities: { chat: "unsupported", image: "native" } },
+  { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: "cliproxy", maker: "anthropic" } as ModelCatalogEntry,
+  { id: "player-one-ai", name: "Player One AI", provider: "player-one-trial", maker: "test-maker" } as ModelCatalogEntry,
 ];
 
 async function call(method: "models.list" | "models.get", params: Record<string, unknown>) {
@@ -101,5 +104,30 @@ describe("models.list and models.get display fields", () => {
     };
     expect(listed).toBeTypeOf("string");
     expect(model?.billing).toBe(listed);
+  });
+
+  it("threads display-only maker through models.list, models.get, and ModelChoiceSchema while stripping it on trial rows", async () => {
+    expect(ModelChoiceSchema.properties).toHaveProperty("maker");
+
+    const { models } = (await call("models.list", {})) as {
+      models: Array<ModelCatalogEntry & { maker?: string }>;
+    };
+    const routerRow = models.find((m) => m.provider === "cliproxy" && m.id === "claude-opus-4-8");
+    expect(routerRow?.maker).toBe("anthropic");
+
+    const trialRow = models.find((m) => m.provider === "player-one-trial" && m.id === "player-one-ai");
+    expect(trialRow).toBeDefined();
+    expect(trialRow).not.toHaveProperty("maker");
+
+    const { model: routerGet } = (await call("models.get", { provider: "cliproxy", id: "claude-opus-4-8" })) as {
+      model: (ModelCatalogEntry & { maker?: string }) | null;
+    };
+    expect(routerGet?.maker).toBe("anthropic");
+
+    const { model: trialGet } = (await call("models.get", { provider: "player-one-trial", id: "player-one-ai" })) as {
+      model: (ModelCatalogEntry & { maker?: string }) | null;
+    };
+    expect(trialGet).not.toBeNull();
+    expect(trialGet).not.toHaveProperty("maker");
   });
 });

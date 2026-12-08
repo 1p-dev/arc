@@ -233,6 +233,77 @@ describe("groupModelsByFamily & buildPickerFamilies maker grouping (T-1207 step 
     expect(groups.at(-1)?.models.map((m) => m.id)).toEqual(["custom-unmapped-model", "player-one-ai"]);
   });
 
+  it("groups unmapped router rows by display-only maker alongside catalogued rows, keeping unknown ownedBy ungrouped", () => {
+    const keyALive: ModelChoice[] = [
+      makeModel("player-one-provider", "claude-opus-5-5", "Claude Opus 5.5", {
+        canonicalRef: "anthropic/claude-opus-5-5",
+      }),
+      makeModel("player-one-provider", "claude-opus-4-8", "claude-opus-4-8", {
+        maker: "anthropic",
+        capabilities: undefined,
+      }),
+      makeModel("player-one-provider", "gpt-6.2-sol", "GPT-6.2 Sol", {
+        canonicalRef: "openai/gpt-6.2-sol",
+      }),
+      makeModel("player-one-provider", "codex-auto-review", "codex-auto-review", {
+        maker: "openai",
+        capabilities: undefined,
+      }),
+      makeModel("player-one-provider", "mystery-custom", "mystery-custom", {
+        capabilities: undefined,
+      }),
+      // Malformed maker with slash must be ignored rather than creating a broken group id.
+      makeModel("player-one-provider", "malformed-maker", "malformed-maker", {
+        maker: "anthropic/claude-opus-5-5",
+        capabilities: undefined,
+      }),
+      // Key-only CLIProxyAPI shares the exact same display-only maker path.
+      makeModel("cliproxy", "claude-3-7-sonnet-20250219", "claude-3-7-sonnet-20250219", {
+        maker: "anthropic",
+        capabilities: undefined,
+      }),
+      // Direct/single-service families stay unsplit even if a row carries maker.
+      makeModel("google-antigravity", "claude-opus-9-high", "claude-opus-9-high", {
+        maker: "anthropic",
+        capabilities: undefined,
+      }),
+    ];
+
+    const groups = groupModelsByFamily(keyALive);
+    expect(groups.map((g) => ({ id: g.family.id, label: g.family.label, via: g.family.router?.label, ids: g.models.map((m) => m.id) }))).toEqual([
+      {
+        id: "google-antigravity",
+        label: "Google Antigravity",
+        via: undefined,
+        ids: ["claude-opus-9-high"],
+      },
+      {
+        id: "cliproxy/anthropic",
+        label: "Claude",
+        via: "CLIProxyAPI",
+        ids: ["claude-3-7-sonnet-20250219"],
+      },
+      {
+        id: "player-one-provider/anthropic",
+        label: "Claude",
+        via: "Player One Provider",
+        ids: ["claude-opus-5-5", "claude-opus-4-8"],
+      },
+      {
+        id: "player-one-provider/openai",
+        label: "OpenAI",
+        via: "Player One Provider",
+        ids: ["gpt-6.2-sol", "codex-auto-review"],
+      },
+      {
+        id: "player-one-provider",
+        label: "Player One",
+        via: undefined,
+        ids: ["mystery-custom", "malformed-maker"],
+      },
+    ]);
+  });
+
   it("uses the operator custom account name on the via line when set, and matches it in search rank", () => {
     const families = buildPickerFamilies({
       models: KEY_ONLY_CLIPROXY_ROWS,
@@ -353,5 +424,76 @@ describe("full-screen picker (ModelPickerModal) with maker-grouped router rows",
     ]);
     const p1Buttons = [...document.querySelectorAll("button[aria-pressed]")].map((b) => b.getAttribute("aria-label"));
     expect(p1Buttons).toEqual(["Use Claude Opus 5.5", "Use Claude Sonnet 5.5"]);
+  });
+
+  it("folds unmapped maker-grouped rows behind More models in both pickers and leaves no ungrouped Player One group", async () => {
+    const keyAModels: ModelChoice[] = [
+      makeModel("player-one-provider", "claude-opus-5-5", "Claude Opus 5.5", {
+        canonicalRef: "anthropic/claude-opus-5-5",
+      }),
+      makeModel("player-one-provider", "claude-opus-4-8", "claude-opus-4-8", {
+        maker: "anthropic",
+        capabilities: undefined,
+        releasedAt: undefined,
+      }),
+      makeModel("player-one-provider", "claude-3-7-sonnet-20250219", "claude-3-7-sonnet-20250219", {
+        maker: "anthropic",
+        capabilities: undefined,
+        releasedAt: undefined,
+      }),
+      makeModel("player-one-provider", "gpt-6.2-sol", "GPT-6.2 Sol", {
+        canonicalRef: "openai/gpt-6.2-sol",
+      }),
+      makeModel("player-one-provider", "codex-auto-review", "codex-auto-review", {
+        maker: "openai",
+        capabilities: undefined,
+        releasedAt: undefined,
+      }),
+    ];
+    mocks.models = keyAModels;
+    mocks.providers = [
+      { id: "player-one-provider:default", provider: "player-one-provider", source: "profile", type: "api_key", accountKind: "api" },
+    ];
+    mocks.providerOrder = ["player-one-provider"];
+
+    // Full-screen picker: only Claude and OpenAI via Player One Provider, each folding unmapped rows behind More models.
+    const modal = render(
+      <ModelPickerModal
+        models={keyAModels}
+        connectedProviders={mocks.providers}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect([...document.querySelectorAll("[data-model-group]")].map((el) => el.getAttribute("data-model-group"))).toEqual([
+      "player-one-provider/anthropic",
+      "player-one-provider/openai",
+    ]);
+    const claudeSection = document.querySelector<HTMLElement>('[data-model-group="player-one-provider/anthropic"]')!;
+    const moreBtn = within(claudeSection).getByRole("button", { name: "More models (2)" });
+    expect(moreBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(moreBtn);
+    expect(within(claudeSection).getByRole("button", { name: /claude-opus-4-8/i })).toBeInTheDocument();
+    modal.unmount();
+
+    // Chat picker: same two maker groups, closed More models (2) fold under Claude via Player One Provider.
+    render(
+      <MemoryRouter>
+        <ModelEffortPicker />
+      </MemoryRouter>,
+    );
+    await act(async () => {
+      fireEvent.click(document.querySelector<HTMLButtonElement>("[data-composer-model-trigger]")!);
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Choose a model" });
+    expect([...dialog.querySelectorAll<HTMLElement>("[data-provider]")].map((el) => el.getAttribute("data-provider"))).toEqual([
+      "player-one-provider/anthropic",
+      "player-one-provider/openai",
+    ]);
+    fireEvent.click(dialog.querySelector<HTMLElement>('[data-provider="player-one-provider/anthropic"]')!);
+    const chatMore = within(dialog).getByRole("button", { name: /More models.*2/i });
+    expect(chatMore).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(chatMore);
+    expect(dialog.querySelector('[data-model-row="player-one-provider/claude-opus-4-8"]')).not.toBeNull();
   });
 });
