@@ -7,7 +7,7 @@
 // Outside origins recorded in the backup are kept (never widened).
 
 import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authority.js";
-import { appSenderFields } from "../apps/permissions/sender.js";
+import { appSenderFields } from "../apps/permissions/index.js";
 import { flowBuildMakerOriginOfTurn } from "../flowdown/builds/maker-origin.js";
 import { parseFlow } from "../flowdown/lib/parser.js";
 import { inferTriggerType } from "../flowdown/lib/triggerInference.js";
