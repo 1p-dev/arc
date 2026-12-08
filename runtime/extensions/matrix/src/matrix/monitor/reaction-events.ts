@@ -1,3 +1,4 @@
+import { resolveCommandAuthorization } from "player-one/plugin-sdk/command-auth";
 import { getSessionBindingService } from "../../runtime-api.js";
 import type { PluginRuntime } from "../../runtime-api.js";
 import type { CoreConfig } from "../../types.js";
@@ -86,10 +87,49 @@ export async function handleInboundMatrixReaction(params: {
   if (runtimeBindingId) {
     getSessionBindingService().touch(runtimeBindingId, params.event.origin_server_ts);
   }
+  let reactionOrigin: "operator" | "contact" | "direct" | "group";
+  if (!params.isDirectMessage) {
+    reactionOrigin = "group";
+  } else {
+    let isOwner = false;
+    const senderId = params.senderId.trim();
+    if (senderId) {
+      try {
+        const auth = resolveCommandAuthorization({
+          ctx: {
+            Provider: "matrix",
+            Surface: "matrix",
+            OriginatingChannel: "matrix",
+            AccountId: params.accountId,
+            ChatType: "direct",
+            From: `matrix:${senderId}`,
+            SenderId: senderId,
+          },
+          cfg: params.cfg,
+          commandAuthorized: true,
+        });
+        isOwner = auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";
+      } catch {
+        isOwner = false;
+      }
+    }
+    if (isOwner) {
+      reactionOrigin = "operator";
+    } else {
+      const tokens = new Set(route.sessionKey.trim().toLowerCase().split(":").filter(Boolean));
+      reactionOrigin =
+        tokens.has("group") || tokens.has("channel")
+          ? "group"
+          : tokens.has("direct") || tokens.has("dm")
+            ? "direct"
+            : "contact";
+    }
+  }
   const text = `Matrix reaction added: ${reaction.key} by ${params.senderLabel} on msg ${reaction.eventId}`;
   params.core.system.enqueueSystemEvent(text, {
     sessionKey: route.sessionKey,
     contextKey: `matrix:reaction:add:${params.roomId}:${reaction.eventId}:${params.senderId}:${reaction.key}`,
+    origin: reactionOrigin,
   });
   params.logVerboseMessage(
     `matrix: reaction event enqueued room=${params.roomId} target=${reaction.eventId} sender=${params.senderId}`,
