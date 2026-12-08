@@ -89,17 +89,19 @@ async function call(method: string, params?: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  for (const m of [...Object.values(files), ...Object.values(transcripts), index.sessionIndexUsageWindows, forge.searchForgeTemplates]) m.mockReset();
+  for (const m of [
+    ...Object.values(files),
+    ...Object.values(transcripts),
+    index.sessionIndexUsageWindows,
+    forge.searchForgeTemplates,
+  ])
+    m.mockReset();
   // Clear the MAP, not the globalThis key. The module does
   //   const tokenUsageCache = (_gv.__g1_tokenUsageCache as Map) ?? new Map();
   // at import, so it holds its own reference: deleting the property leaves the
   // module using the same populated Map and cases leak into each other. Two
   // cases below failed for exactly that reason before this line was right.
-  (
-    (globalThis as Record<string, unknown>).__g1_tokenUsageCache as
-      | Map<string, unknown>
-      | undefined
-  )?.clear();
+  ((globalThis as Record<string, unknown>).__g1_tokenUsageCache as Map<string, unknown> | undefined)?.clear();
   delete (globalThis as Record<string, unknown>).__cpuProfileSession;
   delete (globalThis as Record<string, unknown>).__cpuProfileStartedAt;
   install();
