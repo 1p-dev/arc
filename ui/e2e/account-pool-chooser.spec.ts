@@ -394,6 +394,12 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await expect(chip).toBeVisible({ timeout: 60_000 });
       await expect(chip.locator("[data-composer-pool-label]")).toHaveText("Default");
 
+      // A blank chat opens with nothing in its way; if something is, say what, so the run says why.
+      const blocker = page.getByRole("dialog").first();
+      if (await blocker.isVisible().catch(() => false)) {
+        console.log("BLOCKING-DIALOG", (await blocker.innerText()).slice(0, 600).replace(/\s+/g, " "));
+        await capture(page, "blank-chat-blocking-dialog");
+      }
       await chip.click();
       const list = page.getByRole("listbox", { name: "Account pool for this chat" });
       await list.locator(`[data-pool-option="${envInfo.g1PoolId}"]`).click();
