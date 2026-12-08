@@ -67,11 +67,24 @@ export function bootDefaultWorkspaceTargets(
 ): Record<string, string> {
   const projectDefaults = new Set((master.projects ?? []).map((project) => project.defaultWorkspaceSourceId));
   const rows = getOrchestrationDb()
-    .prepare("SELECT id, slug, agentId, kind FROM workspaces ORDER BY createdAt ASC, id ASC")
-    .all() as Array<{ id: string; slug: string | null; agentId: string | null; kind: string | null }>;
+    .prepare("SELECT id, slug, agentId, kind, description, isManual FROM workspaces ORDER BY createdAt ASC, id ASC")
+    .all() as Array<{
+    id: string;
+    slug: string | null;
+    agentId: string | null;
+    kind: string | null;
+    description: string | null;
+    isManual: number | null;
+  }>;
   const targetByKey = new Map<string, string>();
   for (const row of rows) {
-    const key = bootDefaultKey("workspace", row.id, row);
+    const key = bootDefaultKey("workspace", row.id, {
+      slug: row.slug,
+      agentId: row.agentId,
+      kind: row.kind,
+      description: row.description,
+      isManual: Boolean(row.isManual),
+    });
     // The earliest row is the one boot keeps when it finds two (`ensureAgentWorkspaces`).
     if (key && !targetByKey.has(key)) {
       targetByKey.set(key, row.id);
@@ -92,6 +105,8 @@ export function bootDefaultWorkspaceTargets(
       slug: textOrNull(metadata.slug),
       agentId: textOrNull(metadata.agentId),
       kind: textOrNull(metadata.kind),
+      description: textOrNull(metadata.description),
+      isManual: Boolean(metadata.isManual),
     });
     const target = key ? targetByKey.get(key) : undefined;
     if (target) {

@@ -29,7 +29,11 @@ import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-d
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
-import { deliverPendingBackupEndNotices, installBackupJobNoticeDeliver } from "../backup/job-notice.js";
+import {
+  deliverPendingBackupEndNotices,
+  installBackupJobNoticeAppend,
+  installBackupJobNoticeDeliver,
+} from "../backup/job-notice.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import {
@@ -2732,6 +2736,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // through this door (`backup/job-notice.ts`); installed after the queue is
     // bound so early boot never races an unbound delivery runtime.
     installBackupJobNoticeDeliver((params) => deliverSystemSessionInput(params));
+    installBackupJobNoticeAppend((params) => appendSystemEntryInSessionLane(params));
     if (!minimalTestGateway) {
       bootJobs.start("backup:end-notices", async () => {
         await deliverPendingBackupEndNotices();

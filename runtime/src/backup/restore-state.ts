@@ -48,6 +48,8 @@ export interface ImportRestoreState {
   unlockedAt?: string;
   /** Exact Vault item id that unlocked this import through `unlockForAgent` (never set by params or the page). */
   unlockVaultItemId?: string | null;
+  /** Exact Vault item id that supplied the move code in `runAgentPull` (never set by params, typed codes, failed pulls, or the page). */
+  moveCodeVaultItemId?: string | null;
   /** Set only by an agent's verified full-restore apply; cleared one-shot when post-restart Go live runs. */
   autoGoLive?: { actor: string } | null;
   /** Total staged part bytes recorded as parts arrive, so status reads never stat disk. */

@@ -35,6 +35,8 @@ import { discardImport } from "../import-discard.js";
 import { backupMove } from "../move/consumer.js";
 import { getPull } from "../move/store.js";
 import { MovePullError, type MovePuller } from "../move/target.js";
+import { getImport } from "../registry.js";
+import { patchRestoreState } from "../restore-state.js";
 import { VAULT_COMMAND_REF, type AgentUnlockInput } from "./import-unlock-input.js";
 import { unlockForAgent, vaultCallerFor, type AgentUnlockOutcome } from "./import-unlock-run.js";
 
@@ -213,6 +215,7 @@ export async function runAgentPull(
 ): Promise<AgentPullResult> {
   let moveCode: string;
   let codeSource: "vault" | "typed";
+  let moveCodeVaultItemId: string | null = null;
   if ("codeRef" in params.codeInput) {
     const itemId = VAULT_COMMAND_REF.exec(params.codeInput.codeRef)?.[1];
     if (!itemId) {
@@ -241,6 +244,7 @@ export async function runAgentPull(
       material?.fill(0);
     }
     codeSource = "vault";
+    moveCodeVaultItemId = itemId;
   } else {
     moveCode = params.codeInput.code;
     codeSource = "typed";
@@ -279,6 +283,11 @@ export async function runAgentPull(
   }
 
   const { importId } = started;
+  // Record the exact move-code Vault item id server-side only after startForActor
+  // created the import row, and only when the move code actually came from Vault.
+  if (moveCodeVaultItemId && getImport(importId)) {
+    patchRestoreState(importId, { moveCodeVaultItemId });
+  }
   const cleanup = async (): Promise<void> => {
     await discard({
       importId,

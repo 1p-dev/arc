@@ -49,12 +49,15 @@ import { type FreshCheckSources } from "./fresh-check.js";
 import { INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
 import { planImportV7WithOperations, settledBackgroundWork, startApply, startPreview } from "./import-background.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
+import { unlockImport } from "./import-unlock.js";
 import {
   deliverPendingBackupEndNotices,
+  installBackupJobNoticeAppend,
   installBackupJobNoticeDeliver,
   resetBackupJobNoticeCacheForTests,
 } from "./job-notice.js";
 import { flowArchiveSegment } from "./pack.js";
+import { BackupPassphrase, createAgeEncryptStream } from "./part-encryption.js";
 import { getImport } from "./registry.js";
 import { bundleCensusProblems } from "./restore-census.js";
 import {
@@ -188,6 +191,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
 
   afterEach(() => {
     installBackupJobNoticeDeliver(undefined);
+    installBackupJobNoticeAppend(undefined);
     resetBackupJobNoticeCacheForTests();
     uiCards?.dispose();
     cron?.stop();
@@ -240,6 +244,9 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       chats?: Array<{ sessionKey: string; title: string }>;
       withAutomations?: boolean;
       editBundle?: (bundle: InstanceBundle) => void;
+      extraFiles?: Array<[string, string]>;
+      includesSecrets?: boolean;
+      passphrase?: string;
       freshSources?: Partial<FreshCheckSources>;
     } = {},
   ): Promise<string> {
@@ -398,7 +405,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       bundleVersion: 1,
       sourceRuntimeVersion: VERSION,
       sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
-      includesSecrets: false,
+      includesSecrets: options.includesSecrets === true, // secret-scan-ok: boolean flag
       configKeys: Object.keys(configObject),
       files: [
         {
@@ -438,6 +445,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       [INSTANCE_ARCHIVE_PATHS.config, configJson],
       ["instance/files/state/branding/logo.txt", logo],
       ["instance/rows/orchestration.db/agent_tags.jsonl", tagRows],
+      ...(options.extraFiles ?? []),
     );
     entities.push({
       type: "instance",
@@ -459,7 +467,11 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       createdAt: new Date().toISOString(),
       createdBy: {},
       selection: {},
-      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+      flags: {
+        includeDependencies: true,
+        includeWorkspaceFiles: false,
+        includeSecrets: options.includesSecrets === true, // secret-scan-ok: boolean flag
+      },
       scope: { kind: "allProjects" },
       projects: [
         {
@@ -476,13 +488,27 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       foldSourceConnections: [],
       parts: [],
     };
-    const writer = new ZipPartWriter({ outDir: dir, exportId: `exp${importId}` });
+    const writer = new ZipPartWriter({
+      outDir: dir,
+      exportId: `exp${importId}`,
+      ...(options.passphrase
+        ? {
+            encryption: {
+              createEncryptStream: () =>
+                createAgeEncryptStream(BackupPassphrase.from(options.passphrase!), { logN: 10 }),
+            },
+          }
+        : {}),
+    });
     for (const [path, body] of files) {
       await writer.append(path, Buffer.from(body, "utf-8"));
     }
     await writer.append("manifest.json", Buffer.from(JSON.stringify(manifest), "utf-8"));
     const [part] = await writer.close();
     await onPartUploaded(importId, part.path, part.filename);
+    if (options.passphrase) {
+      await unlockImport({ importId, passphrase: options.passphrase, actor: "agent:main" });
+    }
 
     startPreview(importId, {
       runtimeVersion: VERSION,
@@ -1192,7 +1218,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
         bundleVersion: 1,
         sourceRuntimeVersion: VERSION,
         sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
-        includesSecrets: false,
+        includesSecrets: false, // secret-scan-ok: boolean flag
         configKeys: [],
         files: [],
         databases: [],
@@ -1443,5 +1469,298 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       expect(partialNotice.input.text).toContain("backup_status");
       expect(partialNotice.input.text).not.toMatch(/\/admin\/backups|Backups page/i);
     }
+  });
+
+  it("import_plan returns live not_fresh reason and findings when falling back to merge on a non-fresh Arc", async () => {
+    const askingKey = "agent:main:webchat:plan-not-fresh";
+    await seedAskingChat(askingKey, "Move chat");
+    const now = new Date().toISOString();
+    importChats([
+      {
+        sessionKey: "agent:general:ops-gateb-proof",
+        sessionId: "sess-ops-probe",
+        agentId: "general",
+        title: "Ops probe",
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    const freshSources = emptyFreshSources();
+    const importId = await stageFullArchive({ withAutomations: false, freshSources });
+
+    const planTool = createImportPlanTool({ sessionKey: askingKey }, { freshSources });
+    const res = await planTool.execute("plan-nf", { importId });
+    const body = JSON.parse((res.content[0] as { text: string }).text) as {
+      fullRestore: boolean;
+      fullRestoreBlockedReason?: string;
+      notFreshFindings?: Array<{ area: { kind: string; entityType?: string }; count: number; examples: string[] }>;
+      notFreshSummary?: string;
+      next: string;
+    };
+    expect(body.fullRestore).toBe(false);
+    expect(body.fullRestoreBlockedReason).toBe("not_fresh");
+    expect(body.notFreshFindings).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Ops probe"] },
+    ]);
+    expect(body.notFreshSummary).toContain("Ops probe");
+    expect(body.next).toContain("not_fresh");
+    expect(body.next).toContain("Ops probe");
+  });
+
+  it("decides full-restore provider-key card wording from actual restored credentials (not includesSecrets alone)", async () => {
+    const askingKey = "agent:main:webchat:provider-keys-card";
+    await seedAskingChat(askingKey, "Move chat");
+    const authArchivePath = "instance/files/home/agents/default/agent/auth-profiles.json";
+    const vaultArchivePath = INSTANCE_ARCHIVE_PATHS.vault;
+
+    const stageWithAuth = async (params: {
+      profiles: Record<string, unknown>;
+      backupVaultIds?: string[];
+      targetVaultIds?: string[];
+    }) => {
+      const authJson = JSON.stringify({ version: 1, profiles: params.profiles });
+      const vaultJsonl = (params.backupVaultIds ?? [])
+        .map((id) => JSON.stringify({ item: { id, title: `Key ${id}` } }))
+        .join("\n");
+      const freshSources = emptyFreshSources({
+        vaultItems: async () =>
+          (params.targetVaultIds ?? []).map((id) => ({
+            id,
+            title: `Target key ${id}`,
+            metadata: { title: `Target key ${id}`, kind: "secret-text" as const, tags: [], aliases: [] },
+          })),
+        providerVaultItemIds: async () => new Set(params.targetVaultIds ?? []),
+      });
+      const hasSecrets = Boolean(vaultJsonl);
+      const importId = await stageFullArchive({
+        withAutomations: false,
+        freshSources,
+        includesSecrets: hasSecrets,
+        ...(hasSecrets ? { passphrase: "test-provider-key-passphrase-1" } : {}),
+        editBundle: (bundle) => {
+          bundle.files.push({
+            censusKey: "path:home:agents/default/agent/auth-profiles.json",
+            root: "home",
+            path: "agents/default/agent/auth-profiles.json",
+            archivePath: authArchivePath,
+            bytes: authJson.length,
+            sha256: sha(authJson),
+            mode: null,
+            secret: false,
+          });
+          if (vaultJsonl) {
+            bundle.vault = {
+              archivePath: vaultArchivePath,
+              itemCount: params.backupVaultIds?.length ?? 0,
+              sha256: sha(vaultJsonl),
+            };
+          }
+        },
+        extraFiles: [
+          [authArchivePath, authJson],
+          ...(vaultJsonl ? [[vaultArchivePath, vaultJsonl] as [string, string]] : []),
+        ],
+      });
+      return { importId, freshSources };
+    };
+
+    const askCard = async (importId: string, freshSources: Partial<FreshCheckSources>) => {
+      const applyTool = createImportApplyTool(
+        { sessionKey: askingKey, agentId: "main", runId: "run-pk", platformVersion: VERSION },
+        { freshSources },
+      );
+      const res = await applyTool.execute("ask-pk", { importId });
+      return JSON.parse((res.content[0] as { text: string }).text) as {
+        card: { summary: string; data: Record<string, unknown> };
+      };
+    };
+
+    // 1. Vault-ref credential backed by a Vault item IN the backup -> usable keys!
+    const inBackup = await stageWithAuth({
+      profiles: {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-in-backup" },
+        },
+      },
+      backupVaultIds: ["v-in-backup"],
+    });
+    const inBackupCard = await askCard(inBackup.importId, inBackup.freshSources);
+    expect(inBackupCard.card.summary).toContain("I'll report here when it's back.");
+    expect(inBackupCard.card.summary).not.toContain("no AI provider keys");
+
+    // 2. Vault-ref credential backed by a Vault item ALREADY on the target -> usable keys!
+    const onTarget = await stageWithAuth({
+      profiles: {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-on-target" },
+        },
+      },
+      targetVaultIds: ["v-on-target"],
+    });
+    const onTargetCard = await askCard(onTarget.importId, onTarget.freshSources);
+    expect(onTargetCard.card.summary).toContain("I'll report here when it's back.");
+    expect(onTargetCard.card.summary).not.toContain("no AI provider keys");
+
+    // 3. Vault-ref credential pointing at an ID in NEITHER backup NOR target -> no usable keys!
+    const danglingRef = await stageWithAuth({
+      profiles: {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-missing-everywhere" },
+        },
+      },
+      backupVaultIds: ["v-different-item"],
+    });
+    const danglingCard = await askCard(danglingRef.importId, danglingRef.freshSources);
+    expect(danglingCard.card.data.hasProviderKeys).toBe(false);
+    expect(danglingCard.card.summary).toContain(
+      "This backup has no AI provider keys: after the restart, connect a provider before your agents can answer.",
+    );
+    expect(danglingCard.card.summary).toContain(
+      "The Arc restarts and goes live on its own. The outcome shows on the Backups page and in this chat once a provider is connected.",
+    );
+    expect(danglingCard.card.summary).not.toContain("I'll report here when it's back");
+  });
+
+  it("writes the post-restart auto Go live end notice directly to the chat transcript when no AI provider is connected", async () => {
+    const askingKey = "agent:main:webchat:no-provider-notice";
+    await seedAskingChat(askingKey, "Move chat");
+    const freshSources = emptyFreshSources();
+    const importId = await stageFullArchive({ withAutomations: false, freshSources });
+    const fullResolution = {
+      defaultCollision: "skip" as const,
+      selection: { mode: "all" as const, except: [] },
+      missingDeps: "abort" as const,
+    };
+    const plan = planImportV7WithOperations(importId, fullResolution, { skipCachedNotFresh: true });
+    await startApply(
+      importId,
+      {
+        resolution: fullResolution,
+        planDigest: plan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      {
+        requestRestart: vi.fn(async () => "restarting" as const),
+        checks: {
+          runtimeVersion: VERSION,
+          freshSources,
+          ownTraces: { chatSessionKey: askingKey, allowSetupTraces: true },
+        },
+      },
+    );
+    await settledBackgroundWork(importId);
+
+    const roots = resolveRestoreRoots();
+    const outcome = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcome?.ok).toBe(true);
+    const rec = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await rec?.rebuilds;
+
+    const deliveredTurns: DeliverSessionInputParams[] = [];
+    const appendedEntries: Array<{ sessionKey: string; type: string; text: string; idempotencyKey: string }> = [];
+    installBackupJobNoticeDeliver(async (params) => {
+      deliveredTurns.push(params);
+      return { status: "queued" };
+    });
+    installBackupJobNoticeAppend(async (params) => {
+      appendedEntries.push(params);
+      return { ok: true, messageId: "msg-transcript-1" };
+    });
+
+    const ran = await runPendingAutoGoLive(
+      {},
+      {
+        hasUsableProviders: async () => false,
+        goLiveFn: async () => ({ enabled: [], failed: [], restarting: false }),
+      },
+    );
+    expect(ran).toHaveLength(1);
+    // Must NOT queue a doomed agent turn when no provider is connected; lands durably in the transcript instead.
+    expect(deliveredTurns).toHaveLength(0);
+    expect(appendedEntries).toHaveLength(1);
+    expect(appendedEntries[0]).toMatchObject({
+      sessionKey: askingKey,
+      type: "backup-job",
+      idempotencyKey: `backup-job:import:${importId}`,
+    });
+    expect(appendedEntries[0].text).toContain("Go live succeeded");
+    expect(appendedEntries[0].text).toContain("Connect an AI provider");
+
+    // Partial Go live failure with no provider also writes durably to the transcript (never queues a doomed turn).
+    const partialId = await stageFullArchive({ withAutomations: false, freshSources });
+    const partialPlan = planImportV7WithOperations(partialId, fullResolution, { skipCachedNotFresh: true });
+    await startApply(
+      partialId,
+      {
+        resolution: fullResolution,
+        planDigest: partialPlan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      {
+        requestRestart: vi.fn(async () => "restarting" as const),
+        checks: {
+          runtimeVersion: VERSION,
+          freshSources,
+          ownTraces: { chatSessionKey: askingKey, allowSetupTraces: true },
+        },
+      },
+    );
+    await settledBackgroundWork(partialId);
+    const outcomePartial = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcomePartial?.ok).toBe(true);
+    const recPartial = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await recPartial?.rebuilds;
+
+    const ranPartial = await runPendingAutoGoLive(
+      {},
+      {
+        hasUsableProviders: async () => false,
+        goLiveFn: async () => ({
+          enabled: [],
+          failed: ["channel telegram: bot token rejected"],
+          restarting: false,
+        }),
+      },
+    );
+    expect(ranPartial).toHaveLength(1);
+    expect(deliveredTurns).toHaveLength(0);
+    expect(appendedEntries).toHaveLength(2);
+    expect(appendedEntries[1]).toMatchObject({
+      sessionKey: askingKey,
+      type: "backup-job",
+      idempotencyKey: `backup-job:import:${partialId}`,
+    });
+    expect(appendedEntries[1].text).toContain("Go live only partly succeeded");
+    expect(appendedEntries[1].text).toContain("Connect an AI provider");
   });
 });

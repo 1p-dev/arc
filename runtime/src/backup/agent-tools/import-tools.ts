@@ -679,14 +679,28 @@ export function createImportPlanTool(
       const params = (rawParams ?? {}) as Record<string, unknown>;
       const runtime = await loadRuntime();
       try {
-        const planned = await runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params), {
+        const input = resolutionInput(params);
+        const planned = await runtime.planWithLiveDependencies(text(params, "importId"), input, {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
           ...(testDeps?.freshSources ? { freshSources: testDeps.freshSources } : {}),
         });
         const leftOut = formatLeftOutChatKinds(planned.plan.excludedChatKinds);
+        const explicitMerge = input.except?.includes("instance:instance") === true;
+        const notFresh =
+          !planned.fullRestore && !explicitMerge && planned.fresh !== null && !planned.fresh.fresh
+            ? planned.fresh
+            : null;
+        const notFreshSummary = notFresh ? describeFreshFindings(notFresh.findings) : undefined;
         return jsonResult({
           ...planned.plan,
           fullRestore: planned.fullRestore,
+          ...(notFresh
+            ? {
+                fullRestoreBlockedReason: "not_fresh" as const,
+                notFreshFindings: notFresh.findings,
+                notFreshSummary,
+              }
+            : {}),
           byKind: planned.kinds,
           ...(leftOut ? { leftOutSummary: `Leaves out ${leftOut}.` } : {}),
           ...(planned.skippedCollidingChats.length > 0 ? { skippedCollidingChats: planned.skippedCollidingChats } : {}),
@@ -695,7 +709,9 @@ export function createImportPlanTool(
           organisation: planned.organisation,
           next: planned.fullRestore
             ? "This is a full restore into a fresh Arc: call import_apply with no choices to show the confirm card."
-            : "Agree where things go with the operator, then call import_apply with the same choices; its card shows them.",
+            : notFresh
+              ? `This Arc is not fresh (not_fresh: ${notFreshSummary}), so this plan merges instead of a full restore. Report these live findings to the operator, agree where things go, then call import_apply with the same choices; its card shows them.`
+              : "Agree where things go with the operator, then call import_apply with the same choices; its card shows them.",
         });
       } catch (cause) {
         return errorResult({
@@ -772,6 +788,8 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         sourceKind: planned.source.kind,
         replacesBuiltIns: planned.replacesBuiltIns,
         hasUnlockVaultItem: planned.hasUnlockVaultItem,
+        hasMoveCodeVaultItem: planned.hasMoveCodeVaultItem,
+        hasProviderKeys: planned.hasProviderKeys,
         skippedCollidingChats: planned.skippedCollidingChats,
         switchedOff: {
           flowSchedules: planned.flowScheduleCount,
