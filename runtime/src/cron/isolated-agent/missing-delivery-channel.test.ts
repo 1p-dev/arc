@@ -328,7 +328,7 @@ describe("scheduled task delivery to a channel not set up here", () => {
         missingChannel: "telegram",
         failureCount: 1,
       });
-      expect(formatCronOwnerNoticeText(notices[0]!)).toContain("delivery channel telegram isn't set up here");
+      expect(formatCronOwnerNoticeText(notices[0])).toContain("delivery channel telegram isn't set up here");
     } finally {
       cron.stop();
       await fs.rm(dir, { recursive: true, force: true });

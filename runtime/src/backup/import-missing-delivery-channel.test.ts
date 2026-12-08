@@ -29,7 +29,11 @@ import { scheduledTaskDeliveryChannelFromBundle } from "./import-run.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import type { ManifestEntity } from "./manifest.js";
 import { flowArchiveSegment } from "./pack.js";
-import { configureScheduledTaskAdapter, installBackupAdapters } from "./scheduled-task-adapter.js";
+import {
+  configureScheduledTaskAdapter,
+  installBackupAdapters,
+  type PortableScheduledTask,
+} from "./scheduled-task-adapter.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
 const OPERATOR_TURN: TurnOrigin = { origin: "operator", passedOn: false };
@@ -77,11 +81,11 @@ describe("imported scheduled task missing delivery channel", () => {
     await cron.start();
     installBackupAdapters({
       scheduledTasks: {
-        list: (opts) => cron.list(opts),
-        getJob: (id) => cron.getJob(id),
-        restorePortable: (job, opts) => cron.restorePortable(job as never, opts),
+        list: (opts) => cron.list(opts) as unknown as Promise<PortableScheduledTask[]>,
+        getJob: (id) => cron.getJob(id) as unknown as PortableScheduledTask | undefined,
+        restorePortable: (job, opts) =>
+          cron.restorePortable(job as unknown as CronJob, opts) as unknown as Promise<PortableScheduledTask>,
         remove: (id) => cron.remove(id),
-        setEnabled: (id, enabled) => cron.update(id, { enabled }),
       },
     });
   });
@@ -164,10 +168,11 @@ describe("imported scheduled task missing delivery channel", () => {
     await scheduledTaskApplier.apply(makeEntity("scheduledTask", "disk-watchdog"), {
       stagingDir,
       resolution: "overwrite",
+      includeSecrets: false, // secret-scan-ok: a flag name, not a credential
       approvingTurn: OPERATOR_TURN,
     });
 
-    const imported = cron.getJob("disk-watchdog") as CronJob | undefined;
+    const imported = cron.getJob("disk-watchdog");
     expect(imported).toBeDefined();
     expect(imported?.enabled).toBe(false);
     expect(imported?.delivery).toEqual({ mode: "announce", channel: "telegram", to: "19098680" });
@@ -187,7 +192,7 @@ describe("imported scheduled task missing delivery channel", () => {
       { id: "task-chat", name: "Chat task", delivery: { mode: "chat", sessionKey: "agent:main:main" } },
     ];
 
-    const writer = new ZipPartWriter(join(dir, "part-"), 64 * 1024 * 1024);
+    const writer = new ZipPartWriter({ outDir: dir, exportId: "exp-missing-chan" });
     const entities: ManifestEntity[] = [];
     for (const task of tasks) {
       const json = JSON.stringify({
@@ -240,12 +245,12 @@ describe("imported scheduled task missing delivery channel", () => {
       entities,
       memberships: [],
       globalLinks: [],
+      foldSourceConnections: [],
+      parts: [],
     };
-    const partManifest = { exportId: "exp-missing-chan", partNumber: 1, partCount: 1 };
-    await writer.append("part.json", Buffer.from(JSON.stringify(partManifest), "utf-8"));
     await writer.append("manifest.json", Buffer.from(JSON.stringify(manifest), "utf-8"));
-    const parts = await writer.finish();
-    onPartUploaded(impId, 1, 1, "exp-missing-chan", parts[0].bytes);
+    const [part] = await writer.close();
+    await onPartUploaded(impId, part.path, part.filename);
 
     startPreview(impId);
     await settledBackgroundWork(impId);
