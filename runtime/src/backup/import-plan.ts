@@ -318,7 +318,7 @@ export function buildPlanForApply(
       return [key, { operation: "create" as const, targetId }];
     }),
   );
-  return buildImportPlan({
+  const plan = buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
     ...(resolution.exceptChatKinds ? { exceptChatKinds: resolution.exceptChatKinds } : {}),
@@ -330,6 +330,31 @@ export function buildPlanForApply(
     liveProjectIds: new Set(liveProjects.map((project) => project.id)),
     instanceSpaceNames: instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
   });
+  // Derive merge switch-off counts from the previewed diff for every flow and
+  // job this plan brings, so `planDigestOf(plan, resolution)` covers them.
+  const diffByKey = new Map(diff.map((item) => [`${item.type}:${item.id}`, item]));
+  let flowScheduleCount = 0;
+  let activeJobCount = 0;
+  for (const entity of plan.entities) {
+    if (entity.operation !== "create" && entity.operation !== "overwrite") {
+      continue;
+    }
+    const item = diffByKey.get(entity.sourceKey);
+    if (!item) {
+      continue;
+    }
+    if (entity.type === "flow" && typeof item.flowScheduleCount === "number" && item.flowScheduleCount > 0) {
+      flowScheduleCount += item.flowScheduleCount;
+    }
+    if (entity.type === "job" && item.activeJob === true) {
+      activeJobCount += 1;
+    }
+  }
+  return {
+    ...plan,
+    ...(flowScheduleCount > 0 ? { flowScheduleCount } : {}),
+    ...(activeJobCount > 0 ? { activeJobCount } : {}),
+  };
 }
 
 /**
