@@ -26,6 +26,9 @@ export const GATEWAY_CLIENT_IDS = {
   // An Arc app's own connection (`apps/app-credential.ts`). The runtime writes it over whatever client the connect
   // frame named, so the id is a server-side fact on that connection, never a claim.
   APP: "player-one-app",
+  // A software caller authenticated through the platform-caller seam (`gateway/platform-caller.ts`). The runtime
+  // writes it over whatever client the connect frame named, so it matches no operator UI, CLI, backend or node id.
+  SOFTWARE: "player-one-software",
 } as const;
 
 export type GatewayClientId = (typeof GATEWAY_CLIENT_IDS)[keyof typeof GATEWAY_CLIENT_IDS];
@@ -43,6 +46,7 @@ export const GATEWAY_CLIENT_MODES = {
   PROBE: "probe",
   TEST: "test",
   APP: "app",
+  SOFTWARE: "software",
 } as const;
 
 export type GatewayClientMode = (typeof GATEWAY_CLIENT_MODES)[keyof typeof GATEWAY_CLIENT_MODES];

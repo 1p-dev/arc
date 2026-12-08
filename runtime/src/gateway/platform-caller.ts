@@ -123,6 +123,42 @@ export function looksLikePlatformJwt(token: string | undefined): token is string
 }
 
 /**
+ * Gateway methods refused to software callers by name BEFORE the registered checker is called.
+ *
+ * - Push registrations & incoming calls (`push.*`): act on the calling connection's paired phone
+ *   or send device pushes; software has no paired device.
+ * - Paired-node execution (`node.invoke`, `node.pending.enqueue`): drive the operator's paired
+ *   computers; software "Use" does not run commands on paired machines.
+ * - Belt-and-braces device/node/approval methods (also unreachable via operator role / approvals scope):
+ *   `node.invoke.result`, `node.event`, `node.pending.drain`, `node.pending.pull`, `node.pending.ack`,
+ *   `node.unpair.self`, and `exec.approval.*`.
+ */
+export const PLATFORM_CALLER_REFUSED_METHODS: ReadonlySet<string> = new Set([
+  "push.register",
+  "push.unregister",
+  "push.selfTest",
+  "push.test",
+  "push.declineCall",
+  "node.invoke",
+  "node.pending.enqueue",
+  "node.invoke.result",
+  "node.event",
+  "node.pending.drain",
+  "node.pending.pull",
+  "node.pending.ack",
+  "node.unpair.self",
+  "exec.approval.list",
+  "exec.approval.request",
+  "exec.approval.waitDecision",
+  "exec.approval.resolve",
+]);
+
+/** True when a WS method is refused to software callers by name before calling the checker. */
+export function isPlatformCallerRefusedMethod(method: string): boolean {
+  return PLATFORM_CALLER_REFUSED_METHODS.has(method) || method.startsWith("exec.approval.");
+}
+
+/**
  * Map a `method-scopes.ts` scope to the platform caller tier, or `null` when software is refused.
  * Never falls back to `write` for unclassified methods or routes.
  */
@@ -134,6 +170,17 @@ export function resolvePlatformCallerTier(scope: OperatorScope | undefined): Pla
     return "write";
   }
   return null;
+}
+
+/**
+ * Resolve the platform caller tier for one WS method, or `null` when refused before the checker
+ * (device-bound / node / approval methods refused by name, Manage scopes, or unclassified methods).
+ */
+export function resolvePlatformCallerMethodTier(method: string): PlatformCallerTier | null {
+  if (isPlatformCallerRefusedMethod(method)) {
+    return null;
+  }
+  return resolvePlatformCallerTier(resolveRequiredOperatorScopeForMethod(method));
 }
 
 export type NormalizedPlatformCallerOutcome =
@@ -383,8 +430,9 @@ export function openPlatformCallerConnection(params: {
     actor: params.actor,
     expiresAtMs: () => expiresAtMs,
     async checkMethod(method: string): Promise<{ ok: true } | { ok: false; error: ErrorShape }> {
-      // Rule 1: refuse Manage (admin, approvals, pairing) and unclassified methods BEFORE calling the checker.
-      const tier = resolvePlatformCallerTier(resolveRequiredOperatorScopeForMethod(method));
+      // Rule 1: refuse device-bound methods by name, Manage (admin, approvals, pairing), and unclassified
+      // methods BEFORE calling the checker.
+      const tier = resolvePlatformCallerMethodTier(method);
       if (!tier) {
         return { ok: false, error: platformCallerManageWsError() };
       }

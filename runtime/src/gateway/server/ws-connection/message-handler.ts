@@ -132,6 +132,7 @@ import {
 } from "./handshake-auth-helpers.js";
 import { resolveHelloOnboardingSnapshot, scheduleHelloAccountProfileBackfill } from "./hello-onboarding.js";
 import {
+  buildSoftwareConnectParams,
   platformCallerAuthState,
   platformTokenAuthState,
   platformTokenRefusalResponse,
@@ -423,7 +424,7 @@ export function attachGatewayWsMessageHandler(params: {
         }
 
         const frame = parsed;
-        const connectParams = frame.params as ConnectParams;
+        let connectParams = frame.params as ConnectParams;
         // The machine phrase reaches the agent's prompt, so it is cleaned once,
         // here, and every later reader (the pairing record, the node registry,
         // the standing Sidekick line) takes what this left. A phrase that survives
@@ -549,8 +550,8 @@ export function attachGatewayWsMessageHandler(params: {
         connectParams.role = role;
         connectParams.scopes = scopes;
 
-        const isControlUi = isControlUiClientId(connectParams.client.id);
-        const isWebchat = isWebchatConnect(connectParams);
+        let isControlUi = isControlUiClientId(connectParams.client.id);
+        let isWebchat = isWebchatConnect(connectParams);
         if (enforceOriginCheckForAnyClient || isControlUi || isWebchat || appSession) {
           const hostHeaderOriginFallbackEnabled = resolveControlUiHostHeaderOriginFallback(
             configSnapshot.gateway?.controlUi,
@@ -603,7 +604,7 @@ export function attachGatewayWsMessageHandler(params: {
           controlUiConfig: configSnapshot.gateway?.controlUi,
           deviceRaw,
         });
-        const device = controlUiAuthPolicy.device;
+        let device = controlUiAuthPolicy.device;
 
         // A device signed in to the platform (`platform-token-connect.ts`), or software presenting an exchanged token
         // checked by the operator-registered platform caller checker (`platform-caller.ts`): its platform token is the
@@ -678,6 +679,19 @@ export function attachGatewayWsMessageHandler(params: {
                 checker: registeredPlatformCallerChecker,
               }
             : undefined;
+        if (softwareConnect) {
+          // Allow-list only: rebuild `connectParams` from a fresh object so no untrusted frame field
+          // (`device`, client id/mode, `caps`, `commands`, `permissions`, `pathEnv`, `instanceId`, etc.)
+          // survives onto `client.connect` or any later handshake step (`ensureDeviceToken`, presence, pairing).
+          device = undefined;
+          connectParams = buildSoftwareConnectParams({
+            frame: connectParams,
+            actor: softwareConnect.actor,
+          });
+          scopes = [...(connectParams.scopes ?? [])];
+          isControlUi = false;
+          isWebchat = false;
+        }
 
         const connectAuthState: ConnectAuthState = appSession
           ? {
@@ -961,7 +975,7 @@ export function attachGatewayWsMessageHandler(params: {
           return;
         }
         // The token is a bearer credential for five minutes; the connection keeps what it named, never the token.
-        if (localRuntimeCapability || platformSignIn || softwareConnect) {
+        if (localRuntimeCapability || platformSignIn) {
           connectParams.auth = undefined;
         }
 
