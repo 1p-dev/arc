@@ -23,6 +23,7 @@ import { ensureAgentMcpServersSchema } from "./agent-mcp-servers-schema.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
+import { ensureSkillNoteWritersSchema } from "./skill-note-writers-schema.js";
 import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
 import { ensureMemoryCopiesSchema } from "./memory-copies-schema.js";
 import { ensureMemorySpacesSchema } from "./memory-spaces-schema.js";
@@ -277,7 +278,15 @@ const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX
  * compaction report attribution, never a literal.
  */
 const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION;
+/**
+ * Skill note writers (T-1207, the fresh check of a full restore): the
+ * `skill_note_writers` table, owned by `ensureSkillNoteWritersSchema` in
+ * `skill-note-writers-schema.ts`. A new table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * the session input sender watermarks, never a literal.
+ */
+const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2838,6 +2847,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureSeatKeysSchema(db);
   ensureMemoryAccountsSchema(db);
   ensureMemoryCopiesSchema(db);
+  ensureSkillNoteWritersSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureCompactionReportColumns(db);

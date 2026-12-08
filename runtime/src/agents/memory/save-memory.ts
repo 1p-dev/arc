@@ -71,6 +71,7 @@ import {
   userSkillNotesDir,
   type SkillNoteSources,
 } from "../skills/notes.js";
+import { notesFileSha, notesFilePathIn, recordSkillNoteWrite } from "./skill-note-writers.js";
 import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
 import { clearFailures } from "./turn-failures.js";
 
@@ -745,6 +746,9 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
       : scope === "agent"
         ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
         : sharedSkillNotesDir(skillName);
+  // Only the shared home is a candidate of the fresh check (a `skill` entity), so only its writes are stamped
+  // with the writing session (T-1207). Agent and project scopes live in a workspace or a project bundle.
+  const stampsShared = scope === "shared";
   const scopeLabel = overlayProjectId
     ? "this project's notes for the shared skill"
     : scope === "project"
@@ -822,6 +826,14 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
       );
       return await limitError(editResult, "skill_notes_edit");
     }
+    if (stampsShared) {
+      recordSkillNoteWrite({
+        skill: skillName,
+        sessionKey,
+        write: { mode: "replace" },
+        postSha: editResult.cleared ? null : await notesFileSha(notesFilePathIn(destDir)),
+      });
+    }
     const editPath = skillNotesResultPath(editResult);
     console.log(
       `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} notes_replaced cleared=${editResult.cleared}`,
@@ -841,6 +853,7 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
   }
 
   const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
+  const preSha = stampsShared ? await notesFileSha(notesFilePathIn(destDir)) : null;
   const result = overlayProjectId
     ? await appendProjectSkillOverlayNote({
         projectId: overlayProjectId,
@@ -864,6 +877,14 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
         })();
   if (sessionKey) {
     clearFailures(sessionKey);
+  }
+  if (stampsShared && result.written) {
+    recordSkillNoteWrite({
+      skill: skillName,
+      sessionKey,
+      write: { mode: "append", preSha },
+      postSha: await notesFileSha(notesFilePathIn(destDir)),
+    });
   }
   const resultPath = skillNotesResultPath(result);
   if (!result.written) {
