@@ -138,7 +138,8 @@ async function fakePreparedSet(
     rolling?: boolean;
     oversizePart?: number;
     encrypted?: boolean;
-    summary?: Partial<ManifestSummaryV7>;
+    summary?: Partial<ManifestSummaryV7> | null;
+    phase?: ExportStatusResponse["phase"];
   } = {},
 ) {
   const encrypted = options.encrypted === true;
@@ -201,7 +202,7 @@ async function fakePreparedSet(
             exportId,
             status: done ? "ready" : "building",
             mode: options.rolling ? "rollingWindow" : "wholeSet",
-            phase: done ? "done" : "waitingForDownload",
+            phase: options.phase ?? (done ? "done" : "waitingForDownload"),
             progress: { entitiesDone: 1, entitiesTotal: 1 },
             parts: parts.map((part) => ({ ...part })),
             manifestUrl: null,
@@ -212,7 +213,8 @@ async function fakePreparedSet(
             warningCount: 0,
             error: null,
           },
-    preparedSetSummary: (exportId) => (exportId === EXPORT_ID ? { ...SUMMARY, ...options.summary } : null),
+    preparedSetSummary: (exportId) =>
+      exportId === EXPORT_ID ? (options.summary === null ? null : { ...SUMMARY, ...options.summary }) : null,
     openPreparedPart: (_exportId, n) => open(formatPartFileName(EXPORT_ID, n, encrypted)),
     openPreparedSetManifest: () => open(formatPreparedSetManifestFileName(EXPORT_ID, encrypted)),
     subscribePreparedSet: (listener) => {
@@ -511,6 +513,55 @@ describe("issuing a code", () => {
     });
     expect((refused as Error).message).toMatch(/Part 2 .*Download the backup instead/);
   });
+
+  it("refuses a prepared export packed on another build, or with no recorded build", async () => {
+    for (const summary of [
+      { sourceRuntimeVersion: "4.0.53" },
+      { sourceRuntimeVersion: "4.0.54-a2a.b42ba742a" },
+      { sourceRuntimeVersion: "999.0.0" },
+      null,
+    ]) {
+      const { preparedSet } = await fakePreparedSet([Buffer.from("one")], { summary });
+      const old = await startSide("old", { preparedSet }, { now: Date.now() });
+      for (const attempt of [
+        () => old.move.source.issue({ exportId: EXPORT_ID, reauth }, null),
+        () => old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "operator" }),
+      ]) {
+        const refused = await attempt()
+          .then(() => null)
+          .catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(MoveSourceError);
+        expect(refused).toMatchObject({
+          code: "built_on_other_version",
+          message: "This backup was made before the update; make a new one.",
+        });
+      }
+      expect(getMove(EXPORT_ID)).toBeNull();
+      expect(old.audit).toEqual([]);
+    }
+  });
+
+  it("allows a fresh move whose export is still preparing without a summary yet, but refuses an explicit exportId in that state", async () => {
+    const { preparedSet } = await fakePreparedSet([], { summary: null, phase: "preparing" });
+    const old = await startSide("old", { preparedSet }, { now: Date.now() });
+
+    // An explicit exportId with no summary is refused: it may predate an update.
+    await expect(old.move.source.issue({ exportId: EXPORT_ID, reauth }, null)).rejects.toMatchObject({
+      code: "built_on_other_version",
+      message: "This backup was made before the update; make a new one.",
+    });
+    await expect(old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "operator" })).rejects.toMatchObject({
+      code: "built_on_other_version",
+      message: "This backup was made before the update; make a new one.",
+    });
+    expect(getMove(EXPORT_ID)).toBeNull();
+
+    // Issuing without an exportId starts preparing a brand-new export on this build before sizing writes its summary.
+    const issued = await old.move.source.issue({ includeSecrets: false, reauth }, null);
+    expect(issued.exportId).toBe(EXPORT_ID);
+    expect(issued.code.startsWith(MOVE_CODE_PREFIX)).toBe(true);
+    expect(getMove(EXPORT_ID)).not.toBeNull();
+  });
 });
 
 describe("pulling", () => {
@@ -749,19 +800,20 @@ describe("pulling", () => {
 
   it("will not confirm while the version, space or fresh check fails, and shows them as the import's blockers", async () => {
     const clock = { now: Date.now() };
-    const prepared = await fakePreparedSet([Buffer.from("one")], { summary: { sourceRuntimeVersion: "999.0.0" } });
+    // A newer old instance running 999.0.0 advertises its own build in the listing.
+    const old = await fakeOldInstance((origin) =>
+      listingFrom(origin, { summary: { ...SUMMARY, sourceRuntimeVersion: "999.0.0" } }),
+    );
     const target = await fakeStaging({ bytes: 10 });
     const findings = [
       { area: { kind: "entity" as const, entityType: "chat" as const }, count: 12, examples: ["Plans"] },
     ];
-    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
     const next = await startSide(
       "new",
       { staging: target.staging, freshCheck: async () => ({ fresh: false as const, checkedAt: "now", findings }) },
       clock,
     );
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
-    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    const { importId } = await next.move.puller.start({ code: old.code, reauth }, null);
 
     const preview = await next.move.puller.preview(importId);
     expect(preview).toMatchObject({ summary: { sourceRuntimeVersion: "999.0.0" }, fullRestore: true });
@@ -784,19 +836,19 @@ describe("pulling", () => {
       "not_fresh",
     ]);
     expect(next.move.puller.status(importId)?.state).toBe("awaitingConfirmation");
-    expect(prepared.confirmed).toEqual([]);
+    expect(target.staged).toEqual([]);
+    expect(next.shared.component.list({ active: true, summary: true })).toEqual([]);
   });
 
   it("does not call an older Dev build of the same base newer, whatever its hash", async () => {
     const clock = { now: Date.now() };
-    const prepared = await fakePreparedSet([Buffer.from("one")], {
-      summary: { sourceRuntimeVersion: "4.0.54-a2a.b42ba742a" },
-    });
+    // An old instance running another Dev build of the same base advertises that build in the listing.
+    const old = await fakeOldInstance((origin) =>
+      listingFrom(origin, { summary: { ...SUMMARY, sourceRuntimeVersion: "4.0.54-a2a.b42ba742a" } }),
+    );
     const target = await fakeStaging({ bytes: 10_000_000 });
-    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
     const next = await startSide("new", { staging: target.staging }, clock);
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
-    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    const { importId } = await next.move.puller.start({ code: old.code, reauth }, null);
     const preview = await next.move.puller.preview(importId);
     expect(preview?.blockers.map((blocker) => blocker.code)).not.toContain("too_new");
   });
