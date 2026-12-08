@@ -100,4 +100,90 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       }),
     ).rejects.toBeInstanceOf(PermissionRequestStaleError);
   });
+
+  it("validates, describes, and applies targetKind='project' with stale checks", async () => {
+    const projectRaw = {
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "project",
+      targetId: "proj-local-one",
+      coversChildren: true,
+      projectId: "proj-local-one",
+      projectName: "Example Org",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+      allowedPoolNames: { g1: "G1" },
+    };
+
+    const norm = normalizePermissionRequestChange(projectRaw);
+    expect(norm.ok).toBe(true);
+    if (!norm.ok || norm.change.kind !== "pool-assign") {
+      throw new Error("expected valid project pool-assign");
+    }
+    expect(norm.change).toEqual(projectRaw);
+
+    const asked = describePermissionChangeAsked(norm.change);
+    expect(asked).toContain("Example Org");
+    expect(asked).toContain("G1");
+    expect(asked).toContain("paid by G1 (g1)");
+
+    const approved = describePermissionRequestOutcome(
+      { requester: "Main", target: "Main", self: true },
+      norm.change,
+      "approved",
+    );
+    expect(approved).toContain("Example Org");
+    expect(approved).toContain("G1");
+
+    // Reject project pool-assign with neither defaultPoolId nor allowedPools.
+    expect(
+      normalizePermissionRequestChange({
+        ...projectRaw,
+        defaultPoolId: undefined,
+        allowedPools: undefined,
+      }).ok,
+    ).toBe(false);
+
+    const g1Pool: AccountPool = {
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    };
+    const assignProjectPools = vi.fn(() => ({ ok: true as const }));
+    await applyPoolAssignRequest(norm.change, {
+      readPool: (id) => (id === "g1" ? g1Pool : undefined),
+      getProject: (id) => (id === "proj-local-one" ? { id, name: "Example Org" } : null),
+      assignProjectPools,
+    });
+    expect(assignProjectPools).toHaveBeenCalledWith({
+      projectId: "proj-local-one",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+    });
+
+    // Missing project -> stale error, nothing written.
+    assignProjectPools.mockClear();
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: (id) => (id === "g1" ? g1Pool : undefined),
+        getProject: () => null,
+        assignProjectPools,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+    expect(assignProjectPools).not.toHaveBeenCalled();
+
+    // Renamed allowed pool -> stale error, nothing written.
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: (id) => (id === "g1" ? { ...g1Pool, name: "Other Co" } : undefined),
+        getProject: (id) => (id === "proj-local-one" ? { id, name: "Example Org" } : null),
+        assignProjectPools,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+    expect(assignProjectPools).not.toHaveBeenCalled();
+  });
 });
