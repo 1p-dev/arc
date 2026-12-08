@@ -445,6 +445,7 @@ export async function applyPlanned(params: {
   planDigest: string;
   includesSecrets: boolean;
   actor: string;
+  sessionKey?: string;
   approvingTurn?: TurnOrigin;
 }): Promise<void> {
   // The page's apply door refuses anything but a previewed import; so does this one.
@@ -462,6 +463,7 @@ export async function applyPlanned(params: {
     resolution: params.resolution,
     planDigest: params.planDigest,
     actor: params.actor,
+    ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
     ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
   });
 }

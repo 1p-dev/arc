@@ -272,6 +272,7 @@ export function createImportConversationsTool(ctx: ImportToolContext): AnyAgentT
         folder: text(params, "folder"),
         actor: actorOf(ctx),
         platformVersion: ctx.platformVersion,
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
       });
       if (!result.ok) {
         return errorResult({
@@ -328,6 +329,7 @@ export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
         workspaceId: text(params, "workspaceId"),
         paths: texts(params, "paths") ?? [],
         actor: actorOf(ctx),
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
         ...(unlock
           ? {
               unlock: (importId: string) =>
@@ -556,6 +558,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           planDigest: plan.planDigest,
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           actor: actorOf(ctx),
+          sessionKey: ctx.sessionKey,
           ...(approvingTurn ? { approvingTurn } : {}),
         });
       } catch (cause) {

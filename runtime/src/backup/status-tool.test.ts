@@ -193,7 +193,7 @@ describe("backup_status: who may call it", () => {
   it("takes no parameter that could start, move, unlock or release anything", () => {
     const tool = createBackupStatusTool();
     const properties = Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties);
-    expect(properties.toSorted()).toEqual(["auditLimit", "importId", "limit", "unrestorableCursor"]);
+    expect(properties.toSorted()).toEqual(["auditLimit", "importId", "limit", "unrestorableCursor", "wait"]);
   });
 });
 
@@ -219,6 +219,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
 
     expect(Object.keys(output).toSorted()).toEqual(["audit", "backups", "imports"]);
     expect(Object.keys(output.backups[0]).toSorted()).toEqual([
+      "bytes",
       "createdAt",
       "exportId",
       "includesSecrets",
@@ -227,12 +228,15 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "mode",
       "move",
       "parts",
+      "phase",
+      "progress",
       "status",
       "warningCount",
     ]);
     expect(Object.keys(output.backups[0].move ?? {}).toSorted()).toEqual(["expiresAt", "state"]);
     expect(Object.keys(output.imports[0]).toSorted()).toEqual([
       "blockers",
+      "bytes",
       "checklist",
       "createdAt",
       "error",
@@ -242,7 +246,9 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "importId",
       "link",
       "mergeStillPossible",
+      "parts",
       "phase",
+      "progress",
       "pullRefusal",
       "pullState",
       "source",
@@ -410,8 +416,11 @@ describe("backup_status: reading the backup records", () => {
         kind: "full",
         createdAt: expect.any(String),
         status: "ready",
+        phase: "done",
         mode: "wholeSet",
         parts: { ready: 1, total: 1 },
+        bytes: 10,
+        progress: "done — parts 1 of 1, 10 B",
         warningCount: 1,
         includesSecrets: true,
         move: null,

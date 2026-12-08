@@ -44,6 +44,10 @@ export interface ExportRecord {
   errorCode: ExportFailureCode | null;
   /** What it carries beyond the selection, recorded once packed (`setExportAdditions`). */
   added?: ExportAddition[];
+  /** Chat session that started an agent-driven export; null when started on the page or CLI. */
+  startedBySessionKey?: string | null;
+  /** Epoch ms when the end-of-job system notice was sent (or permanently suppressed). */
+  endNoticeSentAt?: number | null;
 }
 
 export interface ExportPartRecord {
@@ -72,6 +76,10 @@ export interface ImportRecord {
   error: string | null;
   /** A restore's own state (phase, preview summary, plan digest, hold, checklist), read through `restore-state.ts`. */
   restoreJson: string | null;
+  /** Chat session that started an agent-driven import; null when started on the page. */
+  startedBySessionKey?: string | null;
+  /** Epoch ms when the end-of-job system notice was sent (or permanently suppressed). */
+  endNoticeSentAt?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,6 +103,8 @@ interface ExportRow {
   error: string | null;
   errorCode?: string | null;
   addedJson?: string | null;
+  startedBySessionKey?: string | null;
+  endNoticeSentAt?: number | null;
 }
 
 function rowToExport(row: ExportRow): ExportRecord {
@@ -117,6 +127,8 @@ function rowToExport(row: ExportRow): ExportRecord {
     error: row.error,
     errorCode: row.status === "failed" ? ((row.errorCode as ExportFailureCode | null | undefined) ?? "failed") : null,
     ...(row.addedJson ? { added: JSON.parse(row.addedJson) as ExportAddition[] } : {}),
+    startedBySessionKey: row.startedBySessionKey ?? null,
+    endNoticeSentAt: row.endNoticeSentAt ?? null,
   };
 }
 
@@ -125,16 +137,17 @@ function rowToExport(row: ExportRow): ExportRecord {
 // ---------------------------------------------------------------------------
 
 export function createExport(
-  rec: Pick<ExportRecord, "id" | "createdBy" | "selection" | "exclude" | "scope" | "flags">,
+  rec: Pick<ExportRecord, "id" | "createdBy" | "selection" | "exclude" | "scope" | "flags" | "startedBySessionKey">,
 ): ExportRecord {
   const db = getDb();
   const now = Date.now();
   const exclude = rec.exclude && Object.keys(rec.exclude).length > 0 ? rec.exclude : undefined;
+  const startedBySessionKey = rec.startedBySessionKey?.trim() ? rec.startedBySessionKey.trim() : null;
   db.prepare(
     `INSERT INTO backup_exports
        (id, createdAt, createdBy, selectionJson, excludeJson, scopeJson, includeSecrets,
-        includeWorkspaceFiles, includeDependencies, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'building')`,
+        includeWorkspaceFiles, includeDependencies, status, startedBySessionKey)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'building', ?)`,
   ).run(
     ...sqlParams(
       rec.id,
@@ -146,6 +159,7 @@ export function createExport(
       rec.flags.includeSecrets ? 1 : 0,
       rec.flags.includeWorkspaceFiles ? 1 : 0,
       rec.flags.includeDependencies ? 1 : 0,
+      startedBySessionKey,
     ),
   );
   return {
@@ -162,6 +176,8 @@ export function createExport(
     ttlExpiresAt: null,
     error: null,
     errorCode: null,
+    startedBySessionKey,
+    endNoticeSentAt: null,
   };
 }
 
@@ -484,13 +500,18 @@ export function listExportParts(exportId: string): ExportPartRecord[] {
 // Imports
 // ---------------------------------------------------------------------------
 
-export function createImport(id: string, createdBy: string): ImportRecord {
+export function createImport(
+  id: string,
+  createdBy: string,
+  options: { startedBySessionKey?: string | null } = {},
+): ImportRecord {
   const db = getDb();
   const now = Date.now();
+  const startedBySessionKey = options.startedBySessionKey?.trim() ? options.startedBySessionKey.trim() : null;
   db.prepare(
-    `INSERT INTO backup_imports (id, createdAt, createdBy, status, partsReceived)
-     VALUES (?, ?, ?, 'uploading', 0)`,
-  ).run(...sqlParams(id, now, createdBy));
+    `INSERT INTO backup_imports (id, createdAt, createdBy, status, partsReceived, startedBySessionKey)
+     VALUES (?, ?, ?, 'uploading', 0, ?)`,
+  ).run(...sqlParams(id, now, createdBy, startedBySessionKey));
   return {
     id,
     createdAt: now,
@@ -504,13 +525,22 @@ export function createImport(id: string, createdBy: string): ImportRecord {
     resolutionJson: null,
     error: null,
     restoreJson: null,
+    startedBySessionKey,
+    endNoticeSentAt: null,
   };
 }
 
 export function getImport(id: string): ImportRecord | null {
   const db = getDb();
   const row = db.prepare(`SELECT * FROM backup_imports WHERE id = ?`).get(...sqlParams(id)) as ImportRecord | undefined;
-  return row ? { ...row, restoreJson: row.restoreJson ?? null } : null;
+  return row
+    ? {
+        ...row,
+        restoreJson: row.restoreJson ?? null,
+        startedBySessionKey: row.startedBySessionKey ?? null,
+        endNoticeSentAt: row.endNoticeSentAt ?? null,
+      }
+    : null;
 }
 
 /**
@@ -545,7 +575,12 @@ export function listImportsByStatus(statuses: readonly ImportStatusV7[]): Import
       `SELECT * FROM backup_imports WHERE status IN (${statuses.map(() => "?").join(", ")}) ORDER BY createdAt ASC`,
     )
     .all(...sqlParams(...statuses)) as unknown as ImportRecord[];
-  return rows.map((row) => ({ ...row, restoreJson: row.restoreJson ?? null }));
+  return rows.map((row) => ({
+    ...row,
+    restoreJson: row.restoreJson ?? null,
+    startedBySessionKey: row.startedBySessionKey ?? null,
+    endNoticeSentAt: row.endNoticeSentAt ?? null,
+  }));
 }
 
 export function updateImportStatus(
@@ -601,4 +636,77 @@ export function listImports(limit = 50, offset = 0): ImportRecord[] {
     )
     .all(...sqlParams(limit, offset)) as unknown as Array<{ id: string }>;
   return rows.map((row) => getImport(row.id)).filter((record): record is ImportRecord => record !== null);
+}
+
+// ---------------------------------------------------------------------------
+// End-of-job chat notices
+// ---------------------------------------------------------------------------
+
+/** Records the starting chat on an import that does not already have one; never overwrites an existing starting chat. */
+export function setImportStartedBySessionKeyIfUnset(id: string, sessionKey: string): void {
+  const trimmed = sessionKey.trim();
+  if (!trimmed) {
+    return;
+  }
+  getDb()
+    .prepare(`UPDATE backup_imports SET startedBySessionKey = ? WHERE id = ? AND startedBySessionKey IS NULL`)
+    .run(...sqlParams(trimmed, id));
+}
+
+/**
+ * Atomically claims the one end-of-job notice for an agent-started export or
+ * import. Returns true only on the first claim, so concurrent paths or a boot
+ * recovery pass can never deliver a second notice.
+ */
+export function claimBackupEndNotice(kind: "export" | "import", id: string, at: number = Date.now()): boolean {
+  const table = kind === "export" ? "backup_exports" : "backup_imports";
+  const result = getDb()
+    .prepare(
+      `UPDATE ${table}
+          SET endNoticeSentAt = ?
+        WHERE id = ? AND startedBySessionKey IS NOT NULL AND endNoticeSentAt IS NULL`,
+    )
+    .run(...sqlParams(at, id));
+  return Number(result.changes) === 1;
+}
+
+/** Releases a claimed end-of-job notice after a transient delivery failure so boot recovery can retry. */
+export function unclaimBackupEndNotice(kind: "export" | "import", id: string): void {
+  const table = kind === "export" ? "backup_exports" : "backup_imports";
+  getDb()
+    .prepare(`UPDATE ${table} SET endNoticeSentAt = NULL WHERE id = ?`)
+    .run(...sqlParams(id));
+}
+
+/** Terminal agent-started exports whose end-of-job notice has not been sent yet, oldest first. */
+export function listExportsPendingEndNotice(): ExportRecord[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM backup_exports
+        WHERE startedBySessionKey IS NOT NULL
+          AND endNoticeSentAt IS NULL
+          AND status IN ('ready', 'failed', 'expired')
+        ORDER BY createdAt ASC`,
+    )
+    .all() as unknown as ExportRow[];
+  return rows.map(rowToExport);
+}
+
+/** Terminal agent-started imports whose end-of-job notice has not been sent yet, oldest first. */
+export function listImportsPendingEndNotice(): ImportRecord[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM backup_imports
+        WHERE startedBySessionKey IS NOT NULL
+          AND endNoticeSentAt IS NULL
+          AND status IN ('applied', 'failed', 'needs_attention', 'cancelled')
+        ORDER BY createdAt ASC`,
+    )
+    .all() as unknown as ImportRecord[];
+  return rows.map((row) => ({
+    ...row,
+    restoreJson: row.restoreJson ?? null,
+    startedBySessionKey: row.startedBySessionKey ?? null,
+    endNoticeSentAt: row.endNoticeSentAt ?? null,
+  }));
 }
