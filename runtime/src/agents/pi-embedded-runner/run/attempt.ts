@@ -3726,6 +3726,33 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
         requiredTurnPersistenceIdempotencyKey = guidanceIdempotencyKey;
       }
+      // A trailing user-role leaf means the previous run died before it
+      // produced a reply. Close the turn with an assistant notice instead of
+      // dropping the message from the chain -- see run/interrupted-turn.ts.
+      // A run that only compacts (or its hidden pre-compaction check) writes
+      // nothing of a user turn's: a `/compact` typed in the chat is a
+      // trailing user row it must leave alone.
+      //
+      // Run BEFORE the history pipeline (`sanitizeSessionHistory` ->
+      // `validateAnthropicTurns` -> `limitHistoryTurns` ->
+      // `sanitizeToolUseResultPairing` -> `assembleAttemptContextEngine`) so
+      // reloading from `sessionManager.buildSessionContext()` never overwrites
+      // repaired tool_use/tool_result pairing or merged user turns with raw
+      // transcript rows (T-1208).
+      if (
+        shouldCloseInterruptedTurnForAttempt(params) &&
+        closeInterruptedTurnIfNeeded(sessionManager, {
+          resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
+        })
+      ) {
+        const sessionContext = sessionManager.buildSessionContext();
+        activeSession.agent.state.messages = sessionContext.messages;
+        log.warn(
+          `Closed interrupted turn with an assistant notice (previous run produced no reply). ` +
+            `runId=${params.runId} sessionId=${params.sessionId}`,
+        );
+      }
+
       // The history as the transcript holds it (post-compaction, typed system
       // metadata intact), kept for the prompt build before the sanitiser below
       // converts typed entries into model text: the Sidekick lines compare
@@ -4454,25 +4481,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           messages: activeSession.messages,
         });
 
-        // A trailing user-role leaf means the previous run died before it
-        // produced a reply. Close the turn with an assistant notice instead of
-        // dropping the message from the chain -- see run/interrupted-turn.ts.
-        // A run that only compacts (or its hidden pre-compaction check) writes
-        // nothing of a user turn's: a `/compact` typed in the chat is a
-        // trailing user row it must leave alone.
-        if (
-          shouldCloseInterruptedTurnForAttempt(params) &&
-          closeInterruptedTurnIfNeeded(sessionManager, {
-            resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
-          })
-        ) {
-          const sessionContext = sessionManager.buildSessionContext();
-          activeSession.agent.state.messages = sessionContext.messages;
-          log.warn(
-            `Closed interrupted turn with an assistant notice (previous run produced no reply). ` +
-              `runId=${params.runId} sessionId=${params.sessionId}`,
-          );
-        }
         const transcriptLeafId = (sessionManager.getLeafEntry() as { id?: string } | null | undefined)?.id ?? null;
 
         try {
