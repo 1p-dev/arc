@@ -286,3 +286,48 @@ describe("no pools yet", () => {
     expect(isPoolListFenced("g1")).toBe(true);
   });
 });
+
+describe("stale-id pruning (D-1207 done-gate gap B)", () => {
+  beforeEach(() => {
+    pool(DEFAULT_ACCOUNT_POOL_ID, ["anthropic:a", "t1207-test:config", "openai:b"]);
+    pool("g1", ["anthropic:g1", "deleted:ghost"]);
+    reconcilePoolMembership({
+      candidates: candidates("anthropic:a", "t1207-test:config", "openai:b", "anthropic:g1", "deleted:ghost"),
+      now: NOW,
+    });
+  });
+
+  it("prunes dead account ids from Default and named pools even when all live accounts are already pooled", () => {
+    const result = reconcilePoolMembership({
+      candidates: candidates("anthropic:a", "openai:b", "anthropic:g1"),
+      now: NOW + 1,
+    });
+    expect(result.seeded).toBe(false);
+    expect(result.placed).toEqual([]);
+    expect(result.pruned).toEqual([
+      { id: "t1207-test:config", poolId: DEFAULT_ACCOUNT_POOL_ID },
+      { id: "deleted:ghost", poolId: "g1" },
+    ]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:b"]);
+    expect(order("g1")).toEqual(["anthropic:g1"]);
+
+    // Subsequent run is a clean no-op with no stale ids left.
+    expect(
+      reconcilePoolMembership({
+        candidates: candidates("anthropic:a", "openai:b", "anthropic:g1"),
+        now: NOW + 2,
+      }),
+    ).toEqual({ seeded: false, placed: [] });
+  });
+
+  it("does not prune stored ids when pruneStale is false (e.g. unreadable auth store)", () => {
+    const result = reconcilePoolMembership({
+      candidates: [],
+      pruneStale: false,
+      now: NOW + 1,
+    });
+    expect(result).toEqual({ seeded: false, placed: [] });
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "t1207-test:config", "openai:b"]);
+    expect(order("g1")).toEqual(["anthropic:g1", "deleted:ghost"]);
+  });
+});
