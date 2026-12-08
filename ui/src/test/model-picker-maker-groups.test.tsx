@@ -473,7 +473,7 @@ describe("full-screen picker (ModelPickerModal) with maker-grouped router rows",
     const moreBtn = within(claudeSection).getByRole("button", { name: "More models (2)" });
     expect(moreBtn).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(moreBtn);
-    expect(within(claudeSection).getByRole("button", { name: /claude-opus-4-8/i })).toBeInTheDocument();
+    expect(within(claudeSection).getByRole("button", { name: "Use Claude Opus 4.8" })).toBeInTheDocument();
     modal.unmount();
 
     // Chat picker: same two maker groups, closed More models (2) fold under Claude via Player One Provider.

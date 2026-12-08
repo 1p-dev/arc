@@ -255,7 +255,7 @@ describe("effort-out-of-model-names: Option A folding & strict (provider, upstre
   });
 
   it("preserves display-only maker when folding unmapped effort-suffixed siblings", () => {
-    const rows = [
+    const rows: Array<FoldableModelRow & { maker?: string }> = [
       {
         provider: "player-one-provider",
         id: "claude-opus-4-8",
