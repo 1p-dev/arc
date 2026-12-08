@@ -114,9 +114,7 @@ describe("POST /tools/invoke with a software platform caller", () => {
     );
     expect(swHandled).toBe(true);
     expect(swSink.getStatus()).toBe(200);
-    expect(seen).toEqual([
-      { token: EXCHANGED_JWT, transport: "http", route: "POST /tools/invoke", tier: "write" },
-    ]);
+    expect(seen).toEqual([{ token: EXCHANGED_JWT, transport: "http", route: "POST /tools/invoke", tier: "write" }]);
     expect(mockInvokeAgentDoorTool).toHaveBeenCalledTimes(1);
     const swCall = mockInvokeAgentDoorTool.mock.calls[0]?.[0] as { ownerAuthorized?: boolean };
     expect(Boolean(swCall.ownerAuthorized)).toBe(false);

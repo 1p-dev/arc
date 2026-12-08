@@ -24,12 +24,7 @@ import type {
   PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  READ_SCOPE,
-  WRITE_SCOPE,
-  resolveRequiredOperatorScopeForMethod,
-  type OperatorScope,
-} from "./method-scopes.js";
+import { READ_SCOPE, WRITE_SCOPE, resolveRequiredOperatorScopeForMethod, type OperatorScope } from "./method-scopes.js";
 import { platformTokenDeadlineMs } from "./platform-token.js";
 import { ConnectErrorDetailCodes } from "./protocol/connect-error-details.js";
 import { ErrorCodes, errorShape, type ErrorShape } from "./protocol/index.js";

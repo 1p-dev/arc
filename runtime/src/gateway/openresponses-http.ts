@@ -44,8 +44,8 @@ import { resolveHttpApiAppName, resolveSharedTokenHttpInputProvenance } from "./
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
-import { WRITE_SCOPE } from "./method-scopes.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 import {
   CreateResponseBodySchema,
   type CreateResponseBody,

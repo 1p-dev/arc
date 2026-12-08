@@ -1600,7 +1600,11 @@ export function attachGatewayWsMessageHandler(params: {
           canvasCapability,
           canvasCapabilityExpiresAtMs,
           internal:
-            localRuntimeCapability || allowGatewayRuntimeSessionMutation || appSession || platformToken || platformCaller
+            localRuntimeCapability ||
+            allowGatewayRuntimeSessionMutation ||
+            appSession ||
+            platformToken ||
+            platformCaller
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
                   ...(appSession ? { app: appConnectionMark(appSession) } : {}),

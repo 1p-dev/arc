@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../agents/servable-models.js", () => ({
+  listServableModels: async () => [],
+}));
+
 import type {
   PlatformCallerCheckInput,
   PlatformCallerCheckResult,
@@ -9,13 +14,7 @@ import { createAuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { connectionUser } from "./connection-user.js";
 import { authorizeGatewayBearerRequestOrReply } from "./http-auth-helpers.js";
-import {
-  ADMIN_SCOPE,
-  APPROVALS_SCOPE,
-  PAIRING_SCOPE,
-  READ_SCOPE,
-  WRITE_SCOPE,
-} from "./method-scopes.js";
+import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { isOperatorChatConnection } from "./operator-chat-connection.js";
 import {
@@ -613,7 +612,11 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
     expect(unavailSink.getJson()).toMatchObject({ error: { code: "access-unavailable" } });
 
     // 4. Invalid token -> 401 invalid_token.
-    answer = { outcome: "refuse", code: "invalid_token", message: "This platform token isn't valid for this installation." };
+    answer = {
+      outcome: "refuse",
+      code: "invalid_token",
+      message: "This platform token isn't valid for this installation.",
+    };
     const invalidSink = makeRes();
     expect(
       await authorizeGatewayBearerRequestOrReply({
