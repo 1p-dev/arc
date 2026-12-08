@@ -397,7 +397,15 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await expect(chip).toBeVisible({ timeout: 60_000 });
       await expect(chip.locator("[data-composer-pool-label]")).toHaveText("Default");
 
-      // A blank chat opens with nothing in its way; if something is, say what, so the run says why.
+      // The home page can open its one-time news over a blank chat's composer (the beta announcement, the model
+      // catalogue's news). Each is read once per operator, and is not what this spec is about: press Got it.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const gotIt = page.getByRole("dialog").getByRole("button", { name: "Got it" });
+        if (!(await gotIt.first().isVisible().catch(() => false))) break;
+        await gotIt.first().click();
+        await page.waitForTimeout(500);
+      }
+      // If anything else is in the way, say what, so the run says why.
       const blocker = page.getByRole("dialog").first();
       if (await blocker.isVisible().catch(() => false)) {
         console.log("BLOCKING-DIALOG", (await blocker.innerText()).slice(0, 600).replace(/\s+/g, " "));
