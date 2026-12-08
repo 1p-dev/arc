@@ -1154,6 +1154,14 @@ describe("an agent's import of a full backup", () => {
       except: ["scheduledTask:task-1", INSTANCE_ENTITY_KEY],
     });
     expect(getImport(id)?.status).toBe("previewed");
+    // An import with no preview is not told its keys are wrong.
+    let unknown: unknown;
+    try {
+      planFor("no-such-import", { except: ["scheduledTask"] });
+    } catch (error) {
+      unknown = error;
+    }
+    expect((unknown as { code?: string }).code).toBe("not_found");
   });
 
   it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
