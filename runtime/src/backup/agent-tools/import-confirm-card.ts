@@ -68,6 +68,8 @@ export type ImportConfirmFacts = {
   skippedCollidingChats?: ReadonlyArray<{ sessionKey: string; name: string }>;
   /** Additional automations switched off on a merge (flow schedules and active jobs). */
   switchedOff?: { flowSchedules?: number; activeJobs?: number };
+  /** Imported scheduled tasks on a merge whose delivery channel isn't set up on this Arc. */
+  missingDeliveryChannelTasks?: number;
   includesSecrets: boolean;
   organisation?: ImportOrganisation;
 };
@@ -355,6 +357,25 @@ function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
 }
 
 /**
+ * One sentence on a merge when imported scheduled tasks deliver to a channel
+ * this Arc doesn't have set up. Absent on a full restore or when none do.
+ */
+function missingDeliveryChannelMergeLine(facts: ImportConfirmFacts): string | null {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  if (isFullRestore) {
+    return null;
+  }
+  const count = facts.missingDeliveryChannelTasks ?? 0;
+  if (count <= 0) {
+    return null;
+  }
+  return count === 1
+    ? "1 imported scheduled task delivers to a channel this Arc doesn't have."
+    : `${count} imported scheduled tasks deliver to a channel this Arc doesn't have.`;
+}
+
+/**
  * A proven pull host (`new URL(origin).host`, e.g. `www.example.com:8443`),
  * safe for card markdown without stripping a `www.` hostname prefix.
  */
@@ -422,6 +443,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
   const leftOut = formatLeftOutItems(facts.leftOutChatKinds, facts.leftOutByKind);
   const orphanLine = formatOrphanAgentItemsLine(facts.orphanAgentByKind);
   const switchedOffLine = switchedOffMergeLine(facts);
+  const missingDeliveryLine = missingDeliveryChannelMergeLine(facts);
   const lines = [
     ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
     ...(isMergeOfFullBackup ? ["Merge: this Arc keeps its own settings."] : []),
@@ -432,6 +454,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     ...(orphanLine ? [orphanLine] : []),
     ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),
     ...(switchedOffLine ? [switchedOffLine] : []),
+    ...(missingDeliveryLine ? [missingDeliveryLine] : []),
     // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]
