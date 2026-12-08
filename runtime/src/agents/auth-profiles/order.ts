@@ -6,6 +6,7 @@ import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdFo
 import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
 import { accountListsModel } from "../providers/router-account-lists.js";
 import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import { isPoolFenceSeen, isRoutingStoreAvailable, warnRoutingDbDegraded } from "../routing/pool-fence-seen.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -228,9 +229,11 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   /** Refused because "only when you pick it" is never a fallback (T-1207): what to say. */
   onlyWhenPicked?: OnlyWhenPickedRefusal;
   poolFenced?: true;
+  /** True when `routing.db` was unavailable on a fenced install and Default resolved to an empty-list fence. */
+  storeUnavailableFenced?: true;
 } {
   const fenced = resolveFullAuthProfileOrderWithFence(params);
-  const { poolFenced } = fenced;
+  const { poolFenced, storeUnavailableFenced } = fenced;
   // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
   // included (Use in Arc, T-1206).
   const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
@@ -243,7 +246,11 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   const isKey = (id: string) => params.store?.profiles?.[id]?.type === "api_key";
   const order = params.apiKeyOnly ? full.filter(isKey) : full;
   if (!params.routableFor || order.length === 0) {
-    return { order, ...(poolFenced ? { poolFenced: true as const } : {}) };
+    return {
+      order,
+      ...(poolFenced ? { poolFenced: true as const } : {}),
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+    };
   }
   const partition = partitionRoutableProfiles({
     store: params.store,
@@ -256,6 +263,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
       params.allowedProfiles !== undefined ||
       params.listed !== undefined ||
       poolFenced ||
+      storeUnavailableFenced ||
       isHardPoolFenceId(params.poolId) ||
       // A pool's list is the whole set, Default's too (D-1207): nothing outside it fills in.
       poolListApplies(params)
@@ -269,6 +277,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
     ...(partition.refused ? { refused: true as const } : {}),
     ...(partition.onlyWhenPicked ? { onlyWhenPicked: partition.onlyWhenPicked } : {}),
     ...(poolFenced ? { poolFenced: true as const } : {}),
+    ...(storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
   };
 }
 
@@ -320,6 +329,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
 function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   order: string[];
   poolFenced: boolean;
+  storeUnavailableFenced?: boolean;
 } {
   const { cfg, store, provider, preferredProfile } = params;
   if (!store || typeof store !== "object") {
@@ -343,7 +353,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   }
   const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
-  const poolInfo: { order: string[]; hardFence: boolean } | undefined = (() => {
+  const poolInfo: { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean } | undefined = (() => {
     if (params.listed) {
       return undefined;
     }
@@ -351,11 +361,26 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     try {
       pool = readAccountPool(requestedPoolId);
     } catch {
-      // Fail closed on a throwing/unreadable pool-row read: never fall open onto Default Pool or outside accounts.
-      return { order: [], hardFence: true };
+      if (isNonDefaultPool) {
+        return { order: [], hardFence: true };
+      }
+      if (isPoolFenceSeen()) {
+        return { order: [], hardFence: false, storeUnavailableFenced: true };
+      }
+      warnRoutingDbDegraded();
+      return undefined;
     }
     if (!pool) {
-      return isNonDefaultPool ? { order: [], hardFence: true } : undefined;
+      if (isNonDefaultPool) {
+        return { order: [], hardFence: true };
+      }
+      if (!isRoutingStoreAvailable()) {
+        if (isPoolFenceSeen()) {
+          return { order: [], hardFence: false, storeUnavailableFenced: true };
+        }
+        warnRoutingDbDegraded();
+      }
+      return undefined;
     }
     // Only apply per-pool capability switches when the caller explicitly names the kind:
     // no-kind callers (usage reads, discovery, labels) must not be blanked when chat is off in Default Pool.
@@ -372,6 +397,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     return { order: inPool, hardFence: isNonDefaultPool };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
+  const storeUnavailableFenced = poolInfo?.storeUnavailableFenced === true;
   const poolOrderForProvider = poolInfo?.order;
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
@@ -381,14 +407,16 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       ? allowedSet !== undefined
         ? poolInfo.order.filter((id) => allowedSet.has(id))
         : poolInfo.order
-      : allowedList !== undefined
-        ? dedupeProfileIds([
-            ...(poolOrderForProvider ?? storedOrder ?? configuredOrder ?? []).filter((id) => allowedSet!.has(id)),
-            ...allowedList,
-          ])
-        : poolOrderForProvider !== undefined
-          ? poolOrderForProvider
-          : (storedOrder ?? configuredOrder);
+      : storeUnavailableFenced
+        ? poolInfo.order
+        : allowedList !== undefined
+          ? dedupeProfileIds([
+              ...(poolOrderForProvider ?? storedOrder ?? configuredOrder ?? []).filter((id) => allowedSet!.has(id)),
+              ...allowedList,
+            ])
+          : poolOrderForProvider !== undefined
+            ? poolOrderForProvider
+            : (storedOrder ?? configuredOrder);
   const explicitProfiles = cfg?.auth?.profiles
     ? Object.entries(cfg.auth.profiles)
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
@@ -413,7 +441,11 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
         ? dedupeProfileIds([...(explicitOrder ?? explicitProfiles), ...managedInfrastructureFallbacks])
         : listProfilesForProvider(store, provider);
   if (baseOrder.length === 0) {
-    return { order: [], poolFenced: hardPoolFence };
+    return {
+      order: [],
+      poolFenced: hardPoolFence,
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    };
   }
 
   const isValidProfile = (profileId: string): boolean =>
@@ -504,9 +536,14 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       return {
         order: [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)],
         poolFenced: hardPoolFence,
+        ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
       };
     }
-    return { order: ordered, poolFenced: hardPoolFence };
+    return {
+      order: ordered,
+      poolFenced: hardPoolFence,
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    };
   }
 
   // Otherwise, use round-robin: sort by lastUsed (oldest first)
@@ -525,10 +562,15 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     return {
       order: [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)],
       poolFenced: hardPoolFence,
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
     };
   }
 
-  return { order: sorted, poolFenced: hardPoolFence };
+  return {
+    order: sorted,
+    poolFenced: hardPoolFence,
+    ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+  };
 }
 
 function orderProfilesByMode(order: string[], store: AuthProfileStore, modelId?: string): string[] {

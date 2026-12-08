@@ -23,7 +23,14 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
-import { clearAccountAddTargetForPool, writeAccountAddTarget } from "../../agents/routing/pool-membership.js";
+import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
+import { acknowledgeOperatorPoolsWrite, isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
+import {
+  clearAccountAddTargetForPool,
+  markPoolsRecoveredAfterLoss,
+  prunePoolRecoveryHeldOut,
+  writeAccountAddTarget,
+} from "../../agents/routing/pool-membership.js";
 import {
   type AccountPool,
   type AccountPoolStrategy,
@@ -167,10 +174,41 @@ function synthesizeDefaultPool(store: AuthProfileStore | null): AccountPool {
   };
 }
 
+function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
+  const ids = new Set<string>(Object.keys(store?.profiles ?? {}));
+  try {
+    for (const candidate of listPoolMemberCandidates({ store: store ?? undefined })) {
+      ids.add(candidate.id);
+    }
+  } catch {
+    // Fall back to auth-store profile IDs if onboard status cannot be read.
+  }
+  return [...ids];
+}
+
+function finishOperatorPoolsWrite(store?: AuthProfileStore | null): void {
+  if (isRoutingStorePoolsLost()) {
+    const resolvedStore = store !== undefined ? store : safeReadAuthStore();
+    markPoolsRecoveredAfterLoss(collectExistingAccountIds(resolvedStore));
+  } else {
+    prunePoolRecoveryHeldOut();
+  }
+  acknowledgeOperatorPoolsWrite();
+}
+
 function ensureDefaultPoolSeeded(store: AuthProfileStore | null): AccountPool {
   const existing = readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
   if (existing) {
     return existing;
+  }
+  if (isRoutingStorePoolsLost()) {
+    return writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
   }
   const seeded = seedDefaultAccountPoolFromLegacy({
     accountOrderByProvider: store?.order,
@@ -222,7 +260,8 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
     const now = Date.now();
     const stored = listAccountPools();
     const hasDefault = stored.some((pool) => pool.id === DEFAULT_ACCOUNT_POOL_ID);
-    const pools = hasDefault ? stored : [synthesizeDefaultPool(store), ...stored];
+    const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
+    const pools = hasDefault ? stored : [defaultFallback, ...stored];
     const rows: PoolListRow[] = pools.map((pool) => ({
       ...pool,
       accountCount: pool.accountOrder.length,
@@ -279,6 +318,7 @@ const createPool: GatewayRequestHandler = ({ params, respond }) => {
       ...(disabledKinds ? { disabledKinds } : {}),
       strategy,
     });
+    finishOperatorPoolsWrite(store);
     log.info(`evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind}`);
     respond(true, { pool }, undefined);
   } catch (err) {
@@ -363,6 +403,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond }) => {
       ...(disabledKinds ? { disabledKinds } : {}),
       strategy,
     });
+    finishOperatorPoolsWrite(store);
     log.info(`evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind}`);
     respond(true, { pool }, undefined);
   } catch (err) {
@@ -405,6 +446,7 @@ const deletePool: GatewayRequestHandler = ({ params, respond }) => {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${id}" does not exist.`));
       return;
     }
+    finishOperatorPoolsWrite();
     // Remove dangling pool references from projects (bounded by project count).
     try {
       for (const project of listProjects()) {
@@ -510,6 +552,7 @@ const assignProjectPool: GatewayRequestHandler = ({ params, respond }) => {
       ...(allowedPools !== undefined ? { allowedPools } : {}),
       ...(defaultPoolId !== undefined ? { defaultPoolId } : {}),
     });
+    finishOperatorPoolsWrite();
     log.info(
       `evt=pool-assigned-project project=${projectId} defaultPool=${defaultPoolId ?? "-"} allowed=${Array.isArray(allowedPools) ? allowedPools.join(",") : "-"}`,
     );
@@ -529,6 +572,7 @@ const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
   try {
     if (params.poolId === null || params.poolId === "") {
       clearAgentPool(agentId);
+      finishOperatorPoolsWrite();
       log.info(`evt=pool-assigned-agent agent=${agentId} pool=cleared`);
       respond(true, { ok: true }, undefined);
       return;
@@ -549,6 +593,7 @@ const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
       return;
     }
     writeAgentPool(agentId, poolId);
+    finishOperatorPoolsWrite();
     log.info(`evt=pool-assigned-agent agent=${agentId} pool=${poolId}`);
     respond(true, { ok: true }, undefined);
   } catch (err) {
