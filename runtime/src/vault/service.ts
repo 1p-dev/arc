@@ -1679,6 +1679,7 @@ export class VaultService {
     this.#requireOperator(context, "credential_validation_link", itemId);
     const current = await this.#managedItemOrDeny(itemId, context, "credential_validation_link");
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    this.#requireMetadataTransition(context, "credential_validation_link", current, metadata);
     if (current.currentVersion !== expectedVersion) {
       throw new Error("Vault item changed during provider credential validation");
     }
@@ -2165,9 +2166,10 @@ export class VaultService {
 
   /**
    * Reveals a minted backup unlock code or live move code exclusively to a
-   * re-authenticated operator on the Vault item page (`backup.export.revealCode`).
-   * Refuses every non-operator caller, every non-backup Vault item, inactive
-   * items, and expired move codes. Never reachable from agent tools or `oc_vault_manage`.
+   * signed-in administrator's browser session (`verifySignedInAdminBrowser`,
+   * called by `backup.export.revealCode`). Refuses every non-operator caller,
+   * every non-backup Vault item, inactive items, and expired move codes.
+   * Never reachable from agent tools or `oc_vault_manage`.
    */
   async readBackupCodeForOperator(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
     this.#requireOperator(context, "backup_code_reveal", itemId);

@@ -539,6 +539,13 @@ describe("a harness recipient in the Vault service", () => {
           material: Buffer.from("replaced-secret"),
         }),
       ).rejects.toMatchObject({ reason: "provenance_source_fixed" });
+      await expect(
+        service.updateItemMetadataIfVersion(operatorContext(), ordinary.id, ordinary.currentVersion, {
+          ...ordinary.metadata,
+          tags: ["backup-unlock-code", "backup-move-code"],
+          provenance: { sourceType },
+        }),
+      ).rejects.toMatchObject({ reason: "provenance_source_fixed" });
 
       // Crafted backup archive import carrying backup-export / backup-move provenance has it stripped so it cannot be revealed.
       const imported = await service.importItemFromBackup(operatorContext(), {
