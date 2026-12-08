@@ -1,7 +1,12 @@
 // Planning and applying an import for an agent, through the page's own planner
 // and background apply.
 //
-// Two things differ from the page:
+// Three things differ from the page:
+//   - an agent's import always merges: this instance's own settings (the
+//     `instance` part) are left out of every resolution and refused when asked
+//     for, so a full backup merges into an instance in use. A later step may
+//     let an agent restore a fresh instance whole: `agentAppliesInstance` is
+//     the one place that decides it;
 //   - an `agent` dependency the archive does not carry but this instance has
 //     under the same id (the owning agent of every imported chat, `main` above
 //     all) is mapped to the live one, the mapping the merge review asks the
@@ -12,19 +17,35 @@
 //     hand-made archive meets the refusal, and it would otherwise write
 //     credentials of its author's choosing into live rows.
 
+import { getMemorySystem } from "../../knowledge/memory-systems.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import { getProject, listProjects } from "../../projects/store.js";
 import { getApplier } from "../apply.js";
-import type { EntityTypeV7, ImportPlanResponse, ImportResolutionV7 } from "../full-contracts.js";
-import { planImportV7WithOperations, startApply } from "../import-background.js";
+import {
+  INSTANCE_ENTITY_TYPE,
+  type EntityTypeV7,
+  type ImportChatKind,
+  type ImportPlanResponse,
+  type ImportResolutionV7,
+} from "../full-contracts.js";
+import { planImportV7WithOperations, requirePreviewed, startApply } from "../import-background.js";
 import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
+import type { EntityDiff } from "../import-types.js";
+import { isMasterManifestV2 } from "../manifest.js";
 import { getImport } from "../registry.js";
-import { countsByKind, type KindCounts } from "./import-confirm-card.js";
+import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
   collisions?: "skip" | "overwrite";
   select?: string[];
   except?: string[];
+  exceptKinds?: ImportChatKind[];
   projectIdMap?: Record<string, string>;
   entityIdMap?: Record<string, string>;
+  /** A source project to the name of the new project it becomes here. */
+  projectNames?: Record<string, string>;
+  /** A kind of item to its own rule for one already here. */
+  collisionsByType?: Record<string, string>;
 };
 
 export type AgentPlan = {
@@ -34,15 +55,204 @@ export type AgentPlan = {
   includesSecrets: boolean;
   /** The dependencies mapped to live agents for the caller. */
   autoMapped: Record<string, string>;
+  /** Where the items go and the clash rules, as the confirm card names them. */
+  organisation: ImportOrganisation;
 };
 
-export function resolutionFrom(input: AgentResolutionInput): ImportResolutionV7 {
+/** Why an agent's import was refused before any plan: the `instance` part asked for, or a choice that cannot be made. */
+export class AgentImportRefusal extends Error {
+  readonly code: "instance_not_applied" | "invalid_choice";
+  constructor(message: string, code: "instance_not_applied" | "invalid_choice" = "instance_not_applied") {
+    super(message);
+    this.name = "AgentImportRefusal";
+    this.code = code;
+  }
+}
+
+/** How two project names are compared: as the card shows them, case aside. */
+function nameKey(name: string): string {
+  return name.normalize("NFKC").trim().toLowerCase();
+}
+
+/** The longest name a new project may be given, in characters. */
+export const MAX_NEW_PROJECT_NAME = 80;
+
+function diffOfImport(importId: string): EntityDiff[] {
+  const diffJson = getImport(importId)?.diffJson;
+  return diffJson ? (JSON.parse(diffJson) as EntityDiff[]) : [];
+}
+
+/** The backup's projects, by source id, with their names. */
+function archiveProjects(importId: string): Map<string, string> {
+  const master = readMasterManifest(importStagingDir(importId));
+  const projects = master && isMasterManifestV2(master) ? master.projects : [];
+  return new Map(projects.map((project) => [project.sourceId, project.name]));
+}
+
+function refuse(message: string): never {
+  throw new AgentImportRefusal(message, "invalid_choice");
+}
+
+/**
+ * The new projects' names, checked: each names a project the backup holds that
+ * is not put into one here, is printable and short, shows as something on the
+ * card, and clashes with no project here and no other new name.
+ */
+function checkedProjectNames(
+  names: Record<string, string>,
+  projects: ReadonlyMap<string, string>,
+  projectIdMap: Record<string, string>,
+): Record<string, string> {
+  const live = new Set(listProjects().map((project) => nameKey(project.name)));
+  const taken = new Set<string>();
+  const checked: Record<string, string> = {};
+  for (const [sourceProjectId, raw] of Object.entries(names)) {
+    if (!projects.has(sourceProjectId)) {
+      refuse(`projectNames names ${quoted(sourceProjectId) || "a project"}, which the backup does not hold.`);
+    }
+    if (sourceProjectId in projectIdMap) {
+      refuse(
+        `projectNames and projectIdMap both name ${quoted(sourceProjectId)}: it goes into a project here or becomes a new one, not both.`,
+      );
+    }
+    const name = typeof raw === "string" ? raw.trim() : "";
+    if (
+      !name ||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+      codePointsOf(name).length > MAX_NEW_PROJECT_NAME ||
+      !quoted(name)
+    ) {
+      refuse(
+        `The new name for ${quoted(sourceProjectId)} must be 1 to ${MAX_NEW_PROJECT_NAME} printable characters on one line, with letters or numbers.`,
+      );
+    }
+    const key = nameKey(name);
+    if (live.has(key)) {
+      refuse(
+        `A project named ${quoted(name)} is already here: choose another name, or put it into that project with projectIdMap.`,
+      );
+    }
+    if (taken.has(key)) {
+      refuse(`Two new projects would both be named ${quoted(name)}.`);
+    }
+    taken.add(key);
+    checked[sourceProjectId] = name;
+  }
+  return checked;
+}
+
+/**
+ * Each kind's own clash rule, checked against the kinds the backup holds and
+ * expanded to one exception per item of that kind. A chat is never replaced
+ * (D-fa2eef18), and the instance part has no rule.
+ */
+function checkedCollisionsByType(
+  rules: Record<string, string>,
+  diff: readonly EntityDiff[],
+): { byKind: Record<string, "skip" | "overwrite">; exceptions: Record<string, "skip" | "overwrite"> } {
+  const kinds = new Map(diff.map((entity) => [entity.type.toLowerCase(), entity.type as string]));
+  const byKind: Record<string, "skip" | "overwrite"> = {};
+  for (const [rawKind, rule] of Object.entries(rules)) {
+    const asked = rawKind.trim().toLowerCase();
+    if (asked === INSTANCE_ENTITY_TYPE) {
+      throw new AgentImportRefusal(INSTANCE_REFUSAL);
+    }
+    if (rule !== "skip" && rule !== "overwrite") {
+      refuse(`The rule for ${quoted(rawKind)} must be skip or overwrite.`);
+    }
+    if (asked === "chat" && rule === "overwrite") {
+      refuse("A chat already here is never replaced: leave chats at skip.");
+    }
+    const kind = kinds.get(asked);
+    if (!kind) {
+      refuse(`The backup holds no items of the kind ${quoted(rawKind)}.`);
+    }
+    byKind[kind] = rule;
+  }
+  const exceptions: Record<string, "skip" | "overwrite"> = {};
+  for (const entity of diff) {
+    // Every chat is kept, whatever the default rule: the applier refuses to
+    // replace one, which would fail the whole apply after the operator's yes.
+    const rule = entity.type === "chat" ? "skip" : byKind[entity.type];
+    if (rule) {
+      exceptions[`${entity.type}:${entity.id}`] = rule;
+    }
+  }
+  return { byKind, exceptions };
+}
+
+export const INSTANCE_REFUSAL =
+  "An agent's import merges: this instance's own settings (the instance part) are never applied. Plan again without naming the instance part, and everything else in the backup merges.";
+
+/**
+ * Whether an agent may apply the `instance` part of this import, a full
+ * restore. Never for now: an agent's import always merges. The wider agent
+ * backup plan may allow it for a fresh instance here, and nowhere else.
+ */
+export function agentAppliesInstance(_importId: string): boolean {
+  return false;
+}
+
+/** True for a `<type>:<id>` key of the `instance` type, however it is spaced or cased. */
+function isInstanceKey(key: string): boolean {
+  const type = key.split(":", 1)[0] ?? "";
+  return type.trim().toLowerCase() === INSTANCE_ENTITY_TYPE;
+}
+
+/** Every item the archive holds, as `<type>:<id>`, from the previewed diff. */
+function archiveKeysOf(importId: string): string[] {
+  return diffOfImport(importId).map((entity) => `${entity.type}:${entity.id}`);
+}
+
+/**
+ * Each `except` key must name an item the archive holds, exactly as
+ * `<type>:<id>`. The planner ignores any other key, so a kind on its own or a
+ * pattern would leave the plan unchanged while the caller believes it was
+ * left out: refused, naming the key.
+ */
+export function checkExceptKeys(except: readonly string[] | undefined, archiveKeys: ReadonlySet<string>): void {
+  for (const key of except ?? []) {
+    if (!archiveKeys.has(key)) {
+      const shown = JSON.stringify(String(key).slice(0, 80));
+      throw new AgentImportRefusal(
+        `except names ${shown}, which is not an item in this backup: each except key is one item's exact <type>:<id>, as the plan lists it. A kind or a pattern leaves nothing out.`,
+        "invalid_choice",
+      );
+    }
+  }
+}
+
+/**
+ * The page's resolution for an agent's choices. Unless the instance part may
+ * be applied, every `instance` entity the archive holds is left out, and a
+ * choice naming one (a selection, or either side of a mapping) is refused.
+ */
+export function resolutionFrom(
+  input: AgentResolutionInput,
+  merge: { instanceKeys: readonly string[] } | null = { instanceKeys: [] },
+): ImportResolutionV7 {
+  const named = [
+    ...(input.select ?? []),
+    ...Object.entries(input.entityIdMap ?? {}).flat(),
+    ...Object.entries(input.projectIdMap ?? {}).flat(),
+  ];
+  if (merge && named.some(isInstanceKey)) {
+    throw new AgentImportRefusal(INSTANCE_REFUSAL);
+  }
+  const instanceKeys = merge?.instanceKeys ?? [];
+  const except = [...new Set([...(input.except ?? []), ...instanceKeys])];
+  const exceptChatKinds =
+    input.exceptKinds === undefined
+      ? undefined
+      : Array.isArray(input.exceptKinds)
+        ? input.exceptKinds.length > 0
+          ? [...new Set(input.exceptKinds)]
+          : undefined
+        : input.exceptKinds;
   return {
     defaultCollision: input.collisions ?? "skip",
-    selection:
-      input.select && input.select.length > 0
-        ? { mode: "some", ids: input.select }
-        : { mode: "all", except: input.except ?? [] },
+    selection: input.select && input.select.length > 0 ? { mode: "some", ids: input.select } : { mode: "all", except },
+    ...(exceptChatKinds ? { exceptChatKinds } : {}),
     missingDeps: "abort",
     ...(input.projectIdMap ? { projectIdMap: input.projectIdMap } : {}),
     ...(input.entityIdMap ? { entityIdMap: input.entityIdMap } : {}),
@@ -77,7 +287,22 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  * plan was built from: apply needs it again, with the digest.
  */
 export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
-  let resolution = resolutionFrom(input);
+  // An unknown import, or one not yet previewed, says so: the choices are read
+  // against its preview, which it does not have yet.
+  requirePreviewed(importId);
+  const archiveKeys = archiveKeysOf(importId);
+  checkExceptKeys(input.except, new Set(archiveKeys));
+  const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };
+  const diff = diffOfImport(importId);
+  const projects = archiveProjects(importId);
+  const projectNames = checkedProjectNames(input.projectNames ?? {}, projects, input.projectIdMap ?? {});
+  const clash = checkedCollisionsByType(input.collisionsByType ?? {}, diff);
+  const merge = (choices: AgentResolutionInput): ImportResolutionV7 => ({
+    ...resolutionFrom(choices, mergeOnly),
+    ...(Object.keys(projectNames).length > 0 ? { projectCreateNames: projectNames } : {}),
+    ...(Object.keys(clash.exceptions).length > 0 ? { collisionExceptions: clash.exceptions } : {}),
+  });
+  let resolution = merge(input);
   let planned = planImportV7WithOperations(importId, resolution);
   const autoMapped: Record<string, string> = {};
   for (const warning of planned.response.warnings) {
@@ -88,9 +313,22 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     }
   }
   if (Object.keys(autoMapped).length > 0) {
-    resolution = resolutionFrom({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
+    resolution = merge({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
     planned = planImportV7WithOperations(importId, resolution);
   }
+  // Whatever the choices, a plan that would still apply an `instance` entity
+  // is refused before any card. A guard: the selection (resolveV7Resolution)
+  // and the planner's dependency rule already leave every one out, so only a
+  // change there could reach it.
+  if (
+    mergeOnly &&
+    planned.operations.some(
+      (entity) => isInstanceKey(entity.sourceKey) && entity.operation !== "skip" && entity.operation !== "keep",
+    )
+  ) {
+    throw new AgentImportRefusal(INSTANCE_REFUSAL);
+  }
+  checkNewProjectNames(planned.projects, resolution, projects);
   // The flag apply hands the appliers, read where apply reads it: the staged
   // master manifest, not the summary beside it, which an archive could word differently.
   const includesSecrets = readMasterManifest(importStagingDir(importId))?.flags.includeSecrets === true; // secret-scan-ok: a flag name, not a credential
@@ -100,6 +338,97 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     kinds: countsByKind(planned.operations),
     includesSecrets,
     autoMapped,
+    organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
+  };
+}
+
+/**
+ * Every project the plan creates, chosen name or the backup's own, against
+ * the projects here and each other: two new projects of one name, or a new
+ * one named like a project here, would fail the apply after the yes.
+ */
+export function checkNewProjectNames(
+  planned: ReadonlyArray<{ sourceProjectId: string; create: boolean }>,
+  resolution: ImportResolutionV7,
+  projects: ReadonlyMap<string, string>,
+): void {
+  // A name for a project the plan puts into one here would be dropped unseen:
+  // the backup's Default Project matches this one by its built-in id.
+  for (const [sourceProjectId, name] of Object.entries(resolution.projectCreateNames ?? {})) {
+    if (planned.some((item) => item.sourceProjectId === sourceProjectId && !item.create)) {
+      const backupName = projects.get(sourceProjectId) ?? sourceProjectId;
+      refuse(
+        `projectNames names “${quoted(name)}” for “${quoted(backupName)}”, but the plan puts that project into a project already here, so no new project would be made. Put it into another project here with projectIdMap, or leave out its projectNames entry.`,
+      );
+    }
+  }
+  const live = new Set(listProjects().map((project) => nameKey(project.name)));
+  const seen = new Set<string>();
+  for (const project of planned.filter((item) => item.create)) {
+    const name = resolution.projectCreateNames?.[project.sourceProjectId] ?? projects.get(project.sourceProjectId);
+    if (!name) {
+      continue;
+    }
+    const key = nameKey(name);
+    if (live.has(key) || seen.has(key)) {
+      refuse(
+        `More than one project would be named ${quoted(name)}: give the new one another name with projectNames, or put it into the project here with projectIdMap.`,
+      );
+    }
+    seen.add(key);
+  }
+}
+
+/** The name the operator knows a Memory Space or workspace here by, or null. */
+function liveNameOf(kind: string, targetId: string): string | null {
+  if (kind === "memorySystem") {
+    const space = getMemorySystem(targetId);
+    return space ? (space.title ?? space.slug) : null;
+  }
+  const row = getOrchestrationDb()
+    .prepare("SELECT name FROM workspaces WHERE id = ?")
+    .get(...sqlParams(targetId)) as { name: string } | undefined;
+  return row?.name ?? null;
+}
+
+const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "workspace"]);
+
+/** Where the plan puts things and what it does on a clash, read from the plan itself. */
+export function organisationOf(params: {
+  planned: ReturnType<typeof planImportV7WithOperations>;
+  resolution: ImportResolutionV7;
+  diff: readonly EntityDiff[];
+  projects: ReadonlyMap<string, string>;
+  byKind: Record<string, "skip" | "overwrite">;
+}): ImportOrganisation {
+  const { planned, resolution, diff, projects } = params;
+  const chatKindsLeftOut = Object.values(planned.response.excludedChatKinds ?? {}).some((count) => (count ?? 0) > 0);
+  const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
+  const plannedKinds = new Set(
+    planned.operations.map((entity) => entity.sourceKey.slice(0, entity.sourceKey.indexOf(":"))),
+  );
+  return {
+    projects: planned.projects.map((project) => {
+      const from = projects.get(project.sourceProjectId) ?? project.sourceProjectId;
+      return project.create
+        ? { from, to: resolution.projectCreateNames?.[project.sourceProjectId] ?? from, isNew: true }
+        : { from, to: getProject(project.targetProjectId)?.name ?? project.targetProjectId, isNew: false };
+    }),
+    clash: { byDefault: resolution.defaultCollision, byKind: params.byKind },
+    replaced: planned.operations
+      .filter((entity) => entity.operation === "overwrite")
+      .map((entity) => ({ ...entity, kind: entity.sourceKey.slice(0, entity.sourceKey.indexOf(":")) }))
+      .filter((entity) => NAMED_WHEN_REPLACED.has(entity.kind))
+      .map((entity) => {
+        // The one lost is the one here, by its own name; the backup's name beside it when they differ.
+        const incoming = nameOf.get(entity.sourceKey) ?? entity.sourceKey;
+        const live = liveNameOf(entity.kind, entity.targetId) ?? incoming;
+        return { kind: entity.kind, name: live, ...(nameKey(live) !== nameKey(incoming) ? { incoming } : {}) };
+      }),
+    // Chats the kind filter left out have their own card line; not named twice.
+    kindsLeftOut: [...new Set(diff.map((entity) => entity.type as string))].filter(
+      (kind) => !plannedKinds.has(kind) && !(kind === "chat" && chatKindsLeftOut),
+    ),
   };
 }
 

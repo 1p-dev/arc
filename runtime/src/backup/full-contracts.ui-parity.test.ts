@@ -216,6 +216,7 @@ describe("the UI's mirror of the backup RPC shapes", () => {
       "ImportPreviewSummary",
       "PreviewBlocker",
       "PreviewBlockerCode",
+      "ImportChatKind",
       "ImportItem",
       "ImportItemsRequest",
       "ImportItemsResponse",

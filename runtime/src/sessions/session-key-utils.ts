@@ -212,6 +212,31 @@ export function isFlowdownSessionKey(sessionKey: string | undefined | null): boo
   return Boolean((parsed?.rest ?? "").toLowerCase().startsWith("flowdown:"));
 }
 
+/**
+ * Coarse three-way chat kind derived from a session key alone (for backup
+ * review and filtering, where archive entries carry no live lineage row).
+ *
+ *   cron    a scheduled job's chat or run (`...:cron:...`, `cron:...`)
+ *   helper  a subagent (`...:subagent:...`, nested or top-level) or other
+ *           spawned chat (`acp:...`, `flowdown:...`)
+ *   user    every other chat
+ */
+export type SessionChatKind = "cron" | "helper" | "user";
+
+export function chatKindOf(sessionKey: string | undefined | null): SessionChatKind {
+  const raw = normalizeSessionKey(sessionKey);
+  if (!raw) {
+    return "user";
+  }
+  if (isCronSessionKey(raw) || raw.startsWith("cron:")) {
+    return "cron";
+  }
+  if (isSubagentSessionKey(raw) || getSubagentDepth(raw) > 0 || isAcpSessionKey(raw) || isFlowdownSessionKey(raw)) {
+    return "helper";
+  }
+  return "user";
+}
+
 const THREAD_SESSION_MARKERS = [":thread:", ":topic:"];
 
 export function resolveThreadParentSessionKey(sessionKey: string | undefined | null): string | null {

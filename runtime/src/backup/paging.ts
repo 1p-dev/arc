@@ -15,11 +15,13 @@
 // Pure and light on purpose: the handlers register synchronously at boot, so
 // nothing here may reach the zip writer, the appliers or the packers.
 
+import { chatKindOf } from "../sessions/session-key-utils.js";
 import type { CollisionResolution } from "./apply-types.js";
 import type {
   ExportListKind,
   ExportScopeV7,
   ExportSection,
+  ImportChatKind,
   ImportItem,
   ImportItemsRequest,
   ImportResolutionV7,
@@ -311,6 +313,23 @@ export function exportSectionOf(selection: SelectionV7, scope?: ExportScopeV7): 
 
 const COLLISION_RESOLUTIONS = { overwrite: true, skip: true } as const satisfies Record<CollisionResolution, true>;
 
+const IMPORT_CHAT_KINDS = { cron: true, helper: true, user: true } as const satisfies Record<ImportChatKind, true>;
+
+export function isImportChatKind(value: unknown): value is ImportChatKind {
+  return typeof value === "string" && Object.hasOwn(IMPORT_CHAT_KINDS, value);
+}
+
+function readExceptChatKinds(value: unknown): ImportChatKind[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.some((item) => !isImportChatKind(item))) {
+    throw new Error('backup: exceptChatKinds must be a list of "cron", "helper" or "user"');
+  }
+  const unique = [...new Set(value)];
+  return unique.length > 0 ? unique : undefined;
+}
+
 function isCollisionResolution(value: unknown): value is CollisionResolution {
   return typeof value === "string" && Object.hasOwn(COLLISION_RESOLUTIONS, value);
 }
@@ -343,7 +362,7 @@ function readSelectionMode(value: unknown): SelectionMode {
  * explicit key list; everything else is carried over unchanged.
  */
 export function expandImportResolution(v7: ImportResolutionV7, entities: readonly EntityDiff[]): ImportResolution {
-  const { defaultCollision, collisionExceptions, selection, ...rest } = v7;
+  const { defaultCollision, collisionExceptions, selection, exceptChatKinds: rawExceptChatKinds, ...rest } = v7;
   if (!isCollisionResolution(defaultCollision)) {
     throw new Error('backup: defaultCollision must be "overwrite" or "skip"');
   }
@@ -352,6 +371,7 @@ export function expandImportResolution(v7: ImportResolutionV7, entities: readonl
   if (invalid) {
     throw new Error(`backup: collision exception for '${invalid[0]}' must be "overwrite" or "skip"`);
   }
+  const exceptChatKinds = readExceptChatKinds(rawExceptChatKinds);
   const keys = [...new Set(entities.map((entity) => `${entity.type}:${entity.id}`))];
   // Built through a Map and `Object.fromEntries`, which define own properties:
   // a key such as `__proto__` from the request stays a key.
@@ -367,7 +387,12 @@ export function expandImportResolution(v7: ImportResolutionV7, entities: readonl
   } else {
     selectedEntityKeys = [...new Set(mode.ids)];
   }
-  return { ...rest, perEntity: Object.fromEntries(perEntity), selectedEntityKeys };
+  return {
+    ...rest,
+    perEntity: Object.fromEntries(perEntity),
+    selectedEntityKeys,
+    ...(exceptChatKinds ? { exceptChatKinds } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -400,9 +425,12 @@ export function pageImportItems(
   }
   const filter = request.filter ?? {};
   const needle = normaliseQuery(filter.query);
+  const excludedKinds =
+    filter.excludeChatKinds && filter.excludeChatKinds.length > 0 ? new Set(filter.excludeChatKinds) : null;
   const matches = (entity: EntityDiff): boolean =>
     (!filter.action || entity.action === filter.action) &&
     (!filter.type || entity.type === filter.type) &&
+    (!excludedKinds || entity.type !== "chat" || !excludedKinds.has(entity.chatKind ?? chatKindOf(entity.id))) &&
     (!needle || nameSortKey(entity.name).includes(needle) || entity.id.toLowerCase().includes(needle));
 
   const items: ImportItem[] = [];
@@ -474,5 +502,6 @@ function toImportItem(entity: EntityDiff): ImportItem {
     missing: entity.missing ?? [],
     addedBy: entity.addedBy ?? null,
     dependencyReason: entity.dependencyReason ?? null,
+    ...(entity.type === "chat" ? { chatKind: entity.chatKind ?? chatKindOf(entity.id) } : {}),
   };
 }

@@ -241,6 +241,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "hold",
       "importId",
       "link",
+      "mergeStillPossible",
       "phase",
       "pullRefusal",
       "pullState",
@@ -311,6 +312,26 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       held: 0,
       releasedAt: "2026-09-30T13:00:00.000Z",
     });
+  });
+
+  it("says a merge still works when every blocker stops only the instance part", () => {
+    const snapshot = poisonedSnapshot();
+    const status = snapshot.imports[0].status;
+    if (!status.preview) {
+      throw new Error("the fixture carries a preview");
+    }
+    const notFresh = { code: "not_fresh" as const, detail: { instanceOnly: true, findings: [] } };
+    const withBlockers = (state: typeof status.status, blockers: NonNullable<typeof status.preview>["blockers"]) => {
+      snapshot.imports[0].status = { ...status, status: state, preview: { ...status.preview!, blockers } };
+      return buildBackupStatusOutput(snapshot).imports[0].mergeStillPossible;
+    };
+    expect(withBlockers("previewed", [notFresh])).toBe(true);
+    // A blocker of the whole backup, a missing passphrase say, stops a merge too.
+    expect(withBlockers("previewed", [notFresh, { code: "passphrase_required", detail: null }])).toBe(false);
+    // Nothing blocks: there is nothing to say.
+    expect(withBlockers("previewed", [])).toBe(false);
+    // Only a previewed import can be planned.
+    expect(withBlockers("cancelled", [notFresh])).toBe(false);
   });
 
   it("bounds a detail blob it cannot show whole", () => {

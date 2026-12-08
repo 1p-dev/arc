@@ -3,7 +3,7 @@
 // What a preview reports and what an apply is told to do.
 
 import type { CollisionResolution } from "./apply.js";
-import type { PreviewItemProblem } from "./full-contracts.js";
+import type { ImportChatKind, PreviewItemProblem } from "./full-contracts.js";
 import type { EntityType, ManifestProject } from "./manifest.js";
 import type { ImportPlan, ProjectMappingProposal } from "./planner.js";
 
@@ -15,6 +15,7 @@ export interface EntityDiff {
   missing?: string[]; // for missing_dep
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
+  chatKind?: ImportChatKind;
 }
 
 export interface ImportDiff {
@@ -38,6 +39,8 @@ export interface ImportResolution {
   missingDeps: "abort" | "skip";
   /** Optional logical subset. Dependencies are closure-added by the planner. */
   selectedEntityKeys?: string[];
+  /** Chat kinds to leave out (`cron`, `helper`, `user`); a left-out chat's child chats go with it. */
+  exceptChatKinds?: ImportChatKind[];
   /** Confirmed source-project to target-project mappings. */
   projectIdMap?: Record<string, string>;
   projectCreateNames?: Record<string, string>;

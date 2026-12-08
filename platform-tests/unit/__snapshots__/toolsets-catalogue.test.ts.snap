@@ -135,6 +135,8 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "import_archive",
       "import_plan",
       "import_apply",
+      "import_cancel",
+      "import_unlock",
       "backup_status",
     ],
   },
