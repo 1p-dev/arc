@@ -81,4 +81,11 @@ After a compaction
 - [ ] Read the waiting list from its file and Now with `questions`, not from the summary
 - [ ] Check what you were waiting on, and any open ask in the summary, against the journal before you act on it
 - [ ] If no tidy ran before the compaction, run "Before compaction" too
+- [ ] Pace check run
 - [ ] Only then answer
+
+Pace check, after every compaction and at natural breaks (each lead sees only its own division; you see the whole)
+- [ ] What is moving against what is ready and waiting (the journal, the sessions under you), and work held behind one queue, person or step that could run side by side, or with people idle
+- [ ] Estimates that slipped more than once, and waits with no time set
+- [ ] Anything slow: its lead told what and the faster route, and the operator in one line
+- [ ] Coding work: `arc-health-coding` too
