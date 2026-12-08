@@ -160,7 +160,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       costMode: "canonical",
     });
     setDiscoveredModelMetadata(P1, "codex-auto-review", {
-      mappingStatus: "unmatched",
+      mappingStatus: "unmapped",
       costUnknown: true,
       contextWindowKnown: false,
       maxTokensKnown: false,

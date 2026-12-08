@@ -32,7 +32,10 @@ function accountServedModelSuppression(provider: string, modelId: string) {
  * suppressed. Before any currently-eligible account has listed, returns undefined so the curated catalogue fallback
  * hook decides.
  */
-function perKeyRouterModelSuppression(provider: string, modelId: string): { suppress: true } | "allow" | undefined {
+function perKeyRouterModelSuppression(
+  provider: string,
+  modelId: string,
+): { suppress: true; errorMessage?: string } | "allow" | undefined {
   if (!providerHasActivePerKeyModelList(provider)) {
     return undefined;
   }
