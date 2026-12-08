@@ -63,10 +63,19 @@ async function writeBackupPart(params: {
     ? pipeline(archive, await createAgeEncryptStream(BackupPassphrase.from(params.passphrase), { logN: 10 }), out)
     : pipeline(archive, out);
 
-  archive.append(JSON.stringify({ v: 1, exportId: params.exportId, partNumber: params.partNumber }), {
-    name: "part.json",
-    store: true,
-  });
+  archive.append(
+    JSON.stringify({
+      v: 1,
+      schemaVersion: BACKUP_SCHEMA_VERSION_V7,
+      exportId: params.exportId,
+      partNumber: params.partNumber,
+      createdAt: new Date().toISOString(),
+    }),
+    {
+      name: "part.json",
+      store: true,
+    },
+  );
 
   const entities: Array<Record<string, unknown>> = [];
   if (params.taskId) {
@@ -94,14 +103,18 @@ async function writeBackupPart(params: {
       schemaVersion: BACKUP_SCHEMA_VERSION_V7,
       exportId: params.exportId,
       createdAt: new Date().toISOString(),
-      createdBy: "agent:main",
+      createdBy: {},
       platformVersion: VERSION,
       scope: { kind: "allProjects" },
       selection: { scheduledTasks: "all" },
       flags: { includeSecrets: false, includeWorkspaceFiles: true, includeDependencies: true }, // secret-scan-ok: boolean flag
+      partNumber: 1,
       partCount,
       parts: [],
       projects: [],
+      memberships: [],
+      foldSourceConnections: [],
+      globalLinks: [],
       entities,
       summary: {
         sourceRuntimeVersion: VERSION,

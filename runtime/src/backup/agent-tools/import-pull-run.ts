@@ -158,9 +158,9 @@ export function pullRemedy(code: string): string {
     case "part_too_large":
       return "A part is larger than move transfer allows: export the backup with for: 'file' on the old Arc and stage it with import_archive.";
     case "too_new":
-      return "Update this Arc to at least the old Arc's version, then pull again with a fresh move code.";
+      return "Update this Arc to at least the old Arc's version, then call import_pull again with a fresh move code.";
     case "wont_fit":
-      return "Free disk space on this Arc or export a smaller selection on the old Arc, then pull again.";
+      return "Free disk space on this Arc or export a smaller selection on the old Arc, then call import_pull again.";
     case "not_fresh":
       return "This archive holds only instance settings with nothing to merge into an Arc in use; restore it on a fresh Arc instead.";
     case "passphrase_required":

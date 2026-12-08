@@ -144,10 +144,16 @@ async function buildArchivePartBuffer(options: {
       ? pipeline(archive, await createAgeEncryptStream(BackupPassphrase.from(options.passphrase), { logN: 10 }), out)
       : pipeline(archive, out);
 
-    archive.append(JSON.stringify({ v: 1, exportId: options.exportId, partNumber: 1 }), {
-      name: "part.json",
-      store: true,
-    });
+    archive.append(
+      JSON.stringify({
+        v: 1,
+        schemaVersion: BACKUP_SCHEMA_VERSION_V7,
+        exportId: options.exportId,
+        partNumber: 1,
+        createdAt: new Date().toISOString(),
+      }),
+      { name: "part.json", store: true },
+    );
 
     const entities: Array<Record<string, unknown>> = [];
     if (!options.instanceOnly) {
@@ -169,14 +175,22 @@ async function buildArchivePartBuffer(options: {
       });
     }
 
+    const configJson = JSON.stringify({ ui: { theme: "dark" } });
     const instanceBundle = JSON.stringify({
       bundleVersion: 1,
+      sourceRuntimeVersion: VERSION,
+      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
       includesSecrets: false, // secret-scan-ok: boolean flag
+      configKeys: ["ui"],
       files: [],
-      rowDumps: [],
-      held: [],
-      configKeys: {},
+      databases: [],
+      rows: [],
+      vault: null,
+      omitted: { vaultItems: [], secretStores: [] },
+      unclassified: [],
+      sourceA2aOrigin: null,
     });
+    archive.append(configJson, { name: INSTANCE_ARCHIVE_PATHS.config });
     archive.append(instanceBundle, { name: INSTANCE_ARCHIVE_PATHS.primary });
     entities.push({
       type: INSTANCE_ENTITY_TYPE,
@@ -193,14 +207,18 @@ async function buildArchivePartBuffer(options: {
       schemaVersion: BACKUP_SCHEMA_VERSION_V7,
       exportId: options.exportId,
       createdAt: new Date().toISOString(),
-      createdBy: "agent:main",
+      createdBy: {},
       platformVersion: VERSION,
       scope: { kind: "instance" },
       selection: { agents: "all" },
       flags: { includeSecrets: false, includeWorkspaceFiles: true, includeDependencies: true }, // secret-scan-ok: boolean flag
+      partNumber: 1,
       partCount: 1,
       parts: [],
       projects: [],
+      memberships: [],
+      foldSourceConnections: [],
+      globalLinks: [],
       entities,
       summary: options.instanceOnly ? INSTANCE_ONLY_SUMMARY : MERGEABLE_SUMMARY,
     };
@@ -594,7 +612,7 @@ describe("step 5 agent import_pull", () => {
       operatorDeviceTurn: {
         sessionKey: "agent:main:main",
         agentId: "main",
-        origin: { origin: "operator", passedOn: true },
+        origin: { passedOn: true },
       },
     });
     expect(realPassedOn?.code).toBe("operator_only");
@@ -893,7 +911,7 @@ describe("step 5 agent import_pull", () => {
       importId,
       unlock: { code: WRONG_UNLOCK },
     });
-    expect(JSON.stringify(wrong1)).toContain("wrong_passphrase");
+    expect(JSON.stringify(wrong1)).toContain("does not open this backup");
     expect(JSON.stringify(wrong1)).not.toContain(WRONG_UNLOCK);
     expect(confirmed).toEqual([]);
     expect(next.move.puller.status(importId)?.state).toBe("awaitingConfirmation");
