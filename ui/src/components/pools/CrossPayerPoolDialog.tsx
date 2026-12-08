@@ -70,7 +70,6 @@ export function CrossPayerPoolDialog({
             <PoolPayerFacts
               poolName={request.poolName}
               payerSummary={request.payerSummary}
-              projectName={request.projectName}
               projectAllows={request.projectAllows}
               appliesTo={request.appliesTo}
             />

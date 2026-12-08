@@ -384,34 +384,43 @@ test.describe("unified account pool chooser (T-1208)", () => {
         await seedBrowserSession(context, project.id);
         await context.addInitScript((scheme) => window.localStorage.setItem("aa-theme", scheme), look.scheme);
         const page = await context.newPage();
+        // A popover, a sheet and a dialog fade or slide in: a picture is taken once they have settled.
+        const settled = async (name: string) => {
+          await page.waitForTimeout(700);
+          await capture(page, `${look.name}-${name}`);
+        };
+        const list = page.getByRole("listbox", { name: "Account pool for this chat" });
 
         // The chip's popover over the composer, with the pool in force marked.
         await page.goto(chatPath, { waitUntil: "domcontentloaded" });
         const chip = page.locator("[data-composer-pool-trigger]");
         await expect(chip).toBeVisible({ timeout: 60_000 });
         await chip.click();
-        await expect(page.getByRole("listbox", { name: "Account pool for this chat" })).toBeVisible();
-        await capture(page, `${look.name}-popover-default`);
+        await expect(list).toBeVisible();
+        await settled("popover-default");
         await page.keyboard.press("Escape");
+        // On a phone the sheet closes through the history: wait for it, or the next navigation cuts it short.
+        await expect(list).toBeHidden();
+        await page.waitForTimeout(500);
 
         // Chat settings > Account pool, then the cross-payer question for G1.
         await page.goto(`${chatPath}?settings=account-pool`, { waitUntil: "domcontentloaded" });
         const poolPage = page.locator("[data-this-chat-account-pool]");
         await expect(poolPage).toBeVisible({ timeout: 30_000 });
-        await capture(page, `${look.name}-settings-default`);
+        await settled("settings-default");
         await poolPage.locator(`[data-pool-option="${envInfo.g1PoolId}"]`).click();
         await expect(page.getByRole("alertdialog")).toBeVisible();
-        await capture(page, `${look.name}-cross-payer`);
+        await settled("cross-payer");
         await page.getByRole("button", { name: /^Use G1$/ }).click();
         await expect(poolPage.locator("[data-pool-summary-name]")).toHaveText("G1", { timeout: 15_000 });
-        await capture(page, `${look.name}-settings-g1`);
+        await settled("settings-g1");
 
         // The chip with G1 in force, and its popover.
         await page.goto(chatPath, { waitUntil: "domcontentloaded" });
         await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 30_000 });
         await chip.click();
-        await expect(page.getByRole("listbox", { name: "Account pool for this chat" })).toBeVisible();
-        await capture(page, `${look.name}-popover-g1`);
+        await expect(list).toBeVisible();
+        await settled("popover-g1");
       } finally {
         await context.close();
       }

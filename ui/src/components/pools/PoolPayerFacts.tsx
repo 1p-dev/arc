@@ -10,8 +10,6 @@ export type PoolPayerFactsProps = {
   poolName: string;
   /** Who pays, in the runtime's words (`describePoolPayer`). */
   payerSummary: string | null;
-  /** The project the pick is outside of, by name. */
-  projectName?: string | null;
   /** The pools the project allows without asking, by name; left out when not known. */
   projectAllows?: readonly string[];
   /** What the change covers ("This chat and helpers it starts"). */
@@ -33,7 +31,6 @@ function Fact({ term, children, testId }: { term: string; children: string; test
 export function PoolPayerFacts({
   poolName,
   payerSummary,
-  projectName,
   projectAllows,
   appliesTo,
   className,
@@ -49,7 +46,8 @@ export function PoolPayerFacts({
         </Fact>
       ) : null}
       {projectAllows && projectAllows.length > 0 ? (
-        <Fact term={projectName ? `${projectName} allows` : "Project allows"} testId="allows">
+        // "Project allows", not the project's name: the question's title already names it, and a long name wraps the column.
+        <Fact term="Project allows" testId="allows">
           {projectAllows.join(", ")}
         </Fact>
       ) : null}

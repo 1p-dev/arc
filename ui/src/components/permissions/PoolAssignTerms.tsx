@@ -13,7 +13,6 @@ export function PoolAssignTerms({ change }: { change: PoolAssignChange }) {
       <PoolPayerFacts
         poolName={change.poolName}
         payerSummary={change.payerSummary}
-        projectName={change.projectName}
         projectAllows={poolAssignAllowedNames(change)}
         appliesTo={poolAssignAppliesTo(change)}
         className="px-3 py-1.5"
