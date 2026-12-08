@@ -1,5 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
+import type { HookContext } from "../pi-tools.before-tool-call.js";
 import type { ToolResultMaskScope } from "../tool-result-mask/apply.js";
 
 // We always pass tools via `customTools` so our policy filtering, sandbox integration,
@@ -11,6 +12,8 @@ export function splitSdkTools(options: {
   sandboxEnabled: boolean;
   /** The chat whose tool results are masked (`toToolDefinitions`); none, none masked. */
   maskScope?: ToolResultMaskScope;
+  /** Run hook context forwarded to unwrapped tools (e.g. bundled MCP and LSP tools). */
+  hookContext?: HookContext;
 }): {
   builtInTools: AnyAgentTool[];
   customTools: ReturnType<typeof toToolDefinitions>;
@@ -18,6 +21,9 @@ export function splitSdkTools(options: {
   const { tools } = options;
   return {
     builtInTools: [],
-    customTools: toToolDefinitions(tools, { maskScope: options.maskScope }),
+    customTools: toToolDefinitions(tools, {
+      maskScope: options.maskScope,
+      hookContext: options.hookContext,
+    }),
   };
 }

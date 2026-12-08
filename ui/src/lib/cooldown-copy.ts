@@ -6,7 +6,7 @@ import { providerDisplayName } from "@/lib/provider-display";
  * "rate-limit-burst") are never shown as they come.
  */
 
-const PLAYER_ONE_PLAN_PROFILE_PREFIX = "player-one-provider:plan-";
+const PLAYER_ONE_PLAN_PROFILE_PREFIXES = ["player-one-provider:plan-", "player-one-trial:plan-"] as const;
 
 /** A reason code in plain words, lower case: "weekly usage limit reached". */
 export function describeCooldownReason(reason: string): string {
@@ -102,7 +102,8 @@ export interface CooldownToastInput {
  */
 export function cooldownToastCopy(cooldown: CooldownToastInput, now: number): { title: string; description: string } {
   const isPlanAccount =
-    cooldown.provider === "player-one-provider" && cooldown.profileId.startsWith(PLAYER_ONE_PLAN_PROFILE_PREFIX);
+    (cooldown.provider === "player-one-provider" || cooldown.provider === "player-one-trial") &&
+    PLAYER_ONE_PLAN_PROFILE_PREFIXES.some((prefix) => cooldown.profileId.startsWith(prefix));
   if (isPlanAccount) {
     const trimmed = cooldown.label.trim();
     const planName = trimmed && trimmed !== "default" && !trimmed.startsWith("plan-") ? trimmed : "Player One AI";

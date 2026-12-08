@@ -36,6 +36,7 @@ type Row = {
   type?: string;
   accountPlan?: boolean;
   catalogueAccount?: unknown;
+  uses?: { arc?: { allowed?: boolean } };
 };
 
 // The provider's catalogue account block, as the gateway attaches it to every
@@ -123,6 +124,34 @@ describe("collapsing onboard.status rows", () => {
       expect(isSubscriptionServed(providerRow(map, "fixture-switch"))).toBe(true);
     }
     expect(isSubscriptionServed(metered)).toBe(false);
+  });
+
+  // T-1207: an account switched off in Arc must not displace an active account
+  // for the same provider's group header, even when the off account is OAuth.
+  it("prefers accounts usable in Arc over higher-ranked accounts switched off in Arc", () => {
+    const offOauth: Row = {
+      provider: "xai",
+      source: "profile",
+      type: "oauth",
+      uses: { arc: { allowed: false } },
+    };
+    const activeKey: Row = {
+      provider: "xai",
+      source: "profile",
+      type: "api_key",
+      uses: { arc: { allowed: true } },
+    };
+    expect(collapseProviderRows([offOauth, activeKey]).get("xai")?.type).toBe("api_key");
+    expect(collapseProviderRows([activeKey, offOauth]).get("xai")?.type).toBe("api_key");
+
+    // When every row for the provider is off in Arc, fall back to credentialRank.
+    const offKey: Row = {
+      provider: "xai",
+      source: "profile",
+      type: "api_key",
+      uses: { arc: { allowed: false } },
+    };
+    expect(collapseProviderRows([offKey, offOauth]).get("xai")?.type).toBe("oauth");
   });
 
   it("survives an absent provider list", () => {

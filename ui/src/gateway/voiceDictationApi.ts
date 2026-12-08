@@ -27,6 +27,15 @@ export type DictationServerEvent =
   | { dictationId: string; kind: "interim"; text: string }
   | { dictationId: string; kind: "final"; text: string }
   | { dictationId: string; kind: "error"; code: string; message: string; fatal: boolean }
+  /** The take moved to another live transcriber (the first one's account failed); `message` says why. */
+  | {
+      dictationId: string;
+      kind: "provider_changed";
+      provider: string;
+      providerName: string;
+      model: string;
+      message: string;
+    }
   | {
       dictationId: string;
       kind: "closed";

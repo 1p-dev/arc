@@ -12,6 +12,7 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { dropQueuedSessionInputsForJob } from "../../agents/session-input/store.js";
 import {
   emitJobDeleted,
@@ -26,6 +27,11 @@ import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration
 import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
 import { jobCallbackIdempotencyKey } from "../orchestrator/completion-turn.js";
 import { JobDeletedError } from "./job-deleted.js";
+import {
+  countJobsForOwnerUpgrade,
+  type JobOwnerUpgradeOptions,
+  type JobOwnerUpgradeSummary,
+} from "./job-origin-migration.js";
 import { normaliseJobTeam, rowToJob, sql } from "./rows.js";
 
 // ---------------------------------------------------------------------------
@@ -884,6 +890,39 @@ export async function deleteRun(jobId: string, runId: string): Promise<{ deleted
     db.exec("ROLLBACK");
     throw err;
   }
+}
+
+/**
+ * One-time upgrade backfill for pre-origin orchestration jobs
+ * (`2026-12-07-automation-owner-origin`): sets ONLY `jobs.origin = 'operator'`
+ * on rows with `origin IS NULL` and no `operatorDeviceDenial` whose
+ * `createdBySession` is an inside session of a local agent. Touches no other
+ * columns (including `updatedAt`).
+ */
+export function applyJobsOwnerUpgrade(
+  db: DatabaseSync = getOrchestrationDb(),
+  options: JobOwnerUpgradeOptions = {},
+): JobOwnerUpgradeSummary {
+  const before = countJobsForOwnerUpgrade(db, options);
+  if (before.promotedIds.length === 0) {
+    return before;
+  }
+  const stmt = db.prepare(
+    `UPDATE jobs
+        SET origin = 'operator'
+      WHERE id = ?
+        AND (origin IS NULL OR TRIM(origin) = '')
+        AND (operatorDeviceDenial IS NULL OR TRIM(operatorDeviceDenial) = '')`,
+  );
+  let changed = 0;
+  for (const id of before.promotedIds) {
+    const result = stmt.run(id) as { changes?: number };
+    changed += Number(result.changes ?? 0);
+  }
+  if (changed > 0) {
+    noteJobsTableMutated();
+  }
+  return before;
 }
 
 /** Shared with {@link file://./job-views.ts}, which pages in SQL and then

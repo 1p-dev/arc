@@ -15,6 +15,7 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { cn } from "@/lib/utils";
+import { isPlayerOneTrialProvider, PLAYER_ONE_TRIAL_DISPLAY_NAME } from "@/components/add-account/playerOnePlans";
 import {
   addressFact,
   buildAccountFacts,
@@ -126,6 +127,24 @@ function accountWindowFacts(
   return {
     ...built,
     groups: [...built.groups, { title: "Connection", description: "Where Arc sends its requests.", facts: [addressFact(address)] }],
+  };
+}
+
+/** The window's line for Player One Trial's billing, in place of a key's "An API key serves it…" (T-1207). */
+const MANAGED_BILLING_MEANING = "Player One bills its use, under your Player One plan.";
+
+/** Player One Trial's facts: what the account reports, then that Player One manages the connection (T-1207). */
+function withManagedConnection(facts: AccountFacts): AccountFacts {
+  return {
+    ...facts,
+    groups: [
+      ...facts.groups,
+      {
+        title: "Connection",
+        description: "Player One manages this connection. There is nothing to set up or sign in to.",
+        facts: [{ label: "Managed by", value: "Player One" }],
+      },
+    ],
   };
 }
 
@@ -270,8 +289,14 @@ export function ProviderDetailModal({
   const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
   const isVia = Boolean(resolvedViaLabel);
   const extensionNotInstalled = actions?.extensionNotInstalled === true;
-  const effectiveCredential = isVia ? undefined : credential;
-  const effectiveAddress = isVia ? undefined : address;
+  // Player One Trial is managed centrally (T-1207): the window shows no key, address, plan switch or API chip,
+  // titled "Player One AI", only that Player One manages it. Player One Provider keeps its normal window.
+  const managedByPlayerOne = isPlayerOneTrialProvider(providerId);
+  const effectiveTitle = managedByPlayerOne ? PLAYER_ONE_TRIAL_DISPLAY_NAME : title;
+  const effectiveDefaultName = managedByPlayerOne ? PLAYER_ONE_TRIAL_DISPLAY_NAME : defaultName;
+  const effectiveAccountKind = managedByPlayerOne && accountKind === "api" ? undefined : accountKind;
+  const effectiveCredential = isVia || managedByPlayerOne ? undefined : credential;
+  const effectiveAddress = isVia || managedByPlayerOne ? undefined : address;
   const effectiveOwnerBilling = isVia ? undefined : ownerBilling;
   const effectiveUsedFor = usedFor
     ? extensionNotInstalled
@@ -302,7 +327,9 @@ export function ProviderDetailModal({
   const effectiveOnSetOwnerBilling = extensionNotInstalled ? undefined : onSetOwnerBilling;
   const effectiveOnSetModelOwnerBilling = extensionNotInstalled ? undefined : onSetModelOwnerBilling;
   const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
-  const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel);
+  const facts = managedByPlayerOne
+    ? withManagedConnection(accountWindowFacts(account, undefined, undefined, resolvedViaLabel))
+    : accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel);
   const effectiveUses = uses ?? effectiveUsedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
@@ -312,9 +339,15 @@ export function ProviderDetailModal({
     return href ? [{ key, label, href }] : [];
   });
   const planAnswer =
-    accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
+    !managedByPlayerOne && accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined
+      ? onPlan
+      : undefined;
   const hasBilling =
-    lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
+    managedByPlayerOne ||
+    lines.length > 0 ||
+    Boolean(catalogueAccount?.billingNote) ||
+    planAnswer !== undefined ||
+    facts.billing.length > 0;
   const hasInteractiveUsedFor = Boolean(
     effectiveUsedFor && (effectiveUsedFor.answer.rows.length > 0 || Boolean(effectiveUsedFor.machineContent)),
   );
@@ -340,18 +373,18 @@ export function ProviderDetailModal({
     : titleIsEmail
       ? undefined
       : effectiveCredential?.keyPreview || undefined;
-  const displayName = stripInternalViaIds(resolvedCustomName ?? defaultName) ?? title;
+  const displayName = stripInternalViaIds(resolvedCustomName ?? effectiveDefaultName) ?? effectiveTitle;
   const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
   const subtitle = [
-    titleIsName || titleIsEmail ? title : undefined,
+    titleIsName || titleIsEmail ? effectiveTitle : undefined,
     identity,
     resolvedViaLabel ? `Through ${resolvedViaLabel}` : undefined,
   ].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
     const usagePlan =
-      usage?.plan && usage.plan.trim().toLowerCase() !== title.toLowerCase()
+      usage?.plan && usage.plan.trim().toLowerCase() !== effectiveTitle.toLowerCase()
         ? usage.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || usage.plan
         : undefined;
     const resolvedPlanTier = planTier ?? usagePlan;
@@ -372,7 +405,8 @@ export function ProviderDetailModal({
     const billingNode = (
       <BillingSection
         lines={lines}
-        note={catalogueAccount?.billingNote}
+        note={managedByPlayerOne ? MANAGED_BILLING_MEANING : catalogueAccount?.billingNote}
+        {...(managedByPlayerOne ? { meaning: MANAGED_BILLING_MEANING } : {})}
         onPlan={planAnswer}
         facts={facts.billing}
       />
@@ -394,7 +428,7 @@ export function ProviderDetailModal({
       hasAbout || synced ? (
         <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
           <ProviderAbout
-            providerName={title}
+            providerName={effectiveTitle}
             termsNote={catalogueAccount?.termsNote}
             statusUrl={statusUrl}
             links={pageLinks}
@@ -418,14 +452,14 @@ export function ProviderDetailModal({
         <div className="group/header flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
           <ProviderLogo
             providerId={accountServiceLogoId({ provider: providerId })}
-            name={title}
+            name={effectiveTitle}
             className="mt-0.5 h-11 w-11 rounded-xl"
           />
           <div className="min-w-0 flex-1">
             <ConnectionTitle
               name={displayName}
               customName={resolvedCustomName}
-              defaultName={stripInternalViaIds(defaultName) ?? title}
+              defaultName={stripInternalViaIds(effectiveDefaultName) ?? effectiveTitle}
               onRename={onRename}
               editing={editingName}
               onEditingChange={setEditingName}
@@ -437,10 +471,10 @@ export function ProviderDetailModal({
                   <span className="min-w-0 truncate">{part}</span>
                 </span>
               ))}
-              <AccountKindLabel kind={accountKind} />
+              <AccountKindLabel kind={effectiveAccountKind} />
               <PlanTag plan={badge} />
               {statusBadge}
-              {subtitle.length === 0 && !accountKind && !badge && !statusBadge ? (
+              {subtitle.length === 0 && !effectiveAccountKind && !badge && !statusBadge ? (
                 <span>{effectiveCredential?.authType ?? "Provider details"}</span>
               ) : null}
             </DialogDescription>
@@ -510,6 +544,7 @@ export function ProviderDetailModal({
                         unattended={accountUses?.unattended}
                         others={accountUses?.others}
                         othersCanBill={lines.some((line) => billingCanCost(line.phrase))}
+                        othersKinds={(effectiveUses ?? []).map((row) => row.kind)}
                         busyKind={settingAccountUseKind}
                         disabled={extensionNotInstalled}
                         onSetUse={

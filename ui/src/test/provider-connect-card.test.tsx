@@ -441,7 +441,7 @@ describe("what each card says it is for", () => {
       const list = screen.getByRole("button", { name }).querySelector("[data-provider-capabilities]");
       return list ? [...list.querySelectorAll("[data-capability]")].map((chip) => chip.textContent).join(", ") : null;
     };
-    await waitFor(() => expect(groupsOf(/Fixture Notes/)).toBe("Chat, Embeddings"));
+    await waitFor(() => expect(groupsOf(/Fixture Notes/)).toBe("Chat, Memory search"));
     // The ChatGPT card is the sign-in: what a sign-in serves, never what a key would.
     expect(groupsOf(/ChatGPT Subscription/)).toBe("Chat, Images");
     expect(screen.getByRole("button", { name: /ChatGPT Subscription/ }).querySelector("[data-billing]")).toHaveAttribute(

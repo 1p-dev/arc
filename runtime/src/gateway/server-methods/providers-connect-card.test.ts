@@ -271,13 +271,12 @@ describe("what a connectable row adds for the connect card", () => {
     expect(KNOWN_PROVIDERS[plan].card?.keyHelp?.url).toBe("https://plan.fixture.invalid/keys");
   });
 
-  it("exposes connect cards for cliproxy (hidden from Add an account, with baseUrlField) and player-one-provider", () => {
+  it("exposes connect cards for cliproxy (offered in Add an account, with baseUrlField) and player-one-provider", () => {
     const cliproxy = connectCardFields("cliproxy");
     expect(cliproxy.card).toMatchObject({
       auth: "api_key",
       keyPlaceholder: expect.any(String),
       logo: "cliproxy.png",
-      hiddenFromAdd: true,
       baseUrlField: {
         label: expect.any(String),
         placeholder: expect.any(String),
@@ -288,6 +287,7 @@ describe("what a connectable row adds for the connect card", () => {
       cliproxy.card.baseUrlField.placeholder = "changed";
     }
     expect(connectCardFields("cliproxy").card?.baseUrlField?.placeholder).not.toBe("changed");
+    expect(cliproxy.card?.hiddenFromAdd).toBeUndefined();
 
     const p1 = connectCardFields("player-one-provider");
     expect(p1.card).toMatchObject({

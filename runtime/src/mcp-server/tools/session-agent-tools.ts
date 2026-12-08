@@ -12,6 +12,7 @@ import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../../agents/tools/
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
+import { sessionTurnUseContext } from "../../gateway/harness-pool/key-turn-context.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -222,6 +223,9 @@ function buildSessionAgentToolsInner(
   const singleToolName = wantedNames?.length === 1 ? wantedNames[0] : undefined;
   const turn = actor.turn();
   const chain = deps.chainOf(sessionKey);
+  // The turn the harness session holds, from its own session (never the request): a key its tools ask for is judged by
+  // it when no run is held here (T-1207). The operator's session is inside; a contact's or an unknown one is outside.
+  const useContext = sessionTurnUseContext(sessionKey);
   // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
   const limits = harnessToolDoorLimits(reserved);
   const openFor = (doorTurn: { runId?: string; origin: TurnOrigin }) =>
@@ -242,6 +246,7 @@ function buildSessionAgentToolsInner(
         sandboxed: deps.sandboxed(cfg, sessionKey),
         senderIsOwner: limits.senderIsOwner,
         ...(chain ? { teamChatChain: chain } : {}),
+        useContext,
       },
     });
   const wantsMessaging = wantedNames ? wantedNames.some((name) => MESSAGING_TOOL_NAMES.has(name)) : true;
@@ -304,6 +309,7 @@ function buildSessionAgentToolsInner(
             args: await scrubHarnessArgsFor(sessionKey, args, PROSE_ARGUMENTS, deps.secretValues),
             toolCallId: `mcp-${randomUUID()}`,
             ...(turn.runId ? { runId: turn.runId } : {}),
+            useContext,
             refusalsBySentence: true,
           });
           if (!outcome.ok) {

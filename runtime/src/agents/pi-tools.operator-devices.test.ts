@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "./tools/policy/outside-turn-gate.js";
 import "./test-helpers/fast-coding-tools.js";
 
 /**
@@ -44,8 +45,14 @@ const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await 
 
 const HOSTED = "agent:main:a2a:0123456789abcdef";
 const OWN_CHAT = "agent:main:main";
-const REFUSED_COMPUTER = /^Refused: the operator's paired computer is out of reach here/;
-const REFUSED_BROWSER = /^Refused: the operator's own browser is out of reach here/;
+
+/** Assert a real outsider turn is stopped at the dispatch gate with the reason-only sentence and code `outside_turn`. */
+async function expectOutsideTurnGateRefusal(run: Promise<unknown>): Promise<void> {
+  await expect(run).rejects.toMatchObject({
+    message: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    code: OUTSIDE_TURN_ERROR_CODE,
+  });
+}
 
 type Turn = NonNullable<Parameters<typeof createPlayerOneCodingTools>[0]> & { provenance?: InputProvenance };
 
@@ -106,15 +113,13 @@ beforeEach(() => {
 describe("route: exec host=node", () => {
   it("is refused in a chat hosted for another instance, before any computer is looked up", async () => {
     const exec = toolNamed({ sessionKey: HOSTED, messageProvider: "webchat", senderIsOwner: false }, "exec");
-    await expect(exec.execute("hosted-node", { command: "echo hi", host: "node" })).rejects.toThrow(REFUSED_COMPUTER);
+    await expectOutsideTurnGateRefusal(exec.execute("hosted-node", { command: "echo hi", host: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
   });
 
   it("is refused on the owner's own private turn in that chat as well", async () => {
     const exec = toolNamed({ sessionKey: HOSTED, messageProvider: "webchat", senderIsOwner: true }, "exec");
-    await expect(exec.execute("hosted-owner-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /started by somebody outside this instance/,
-    );
+    await expectOutsideTurnGateRefusal(exec.execute("hosted-owner-node", { command: "echo hi", host: "node" }));
   });
 
   it("is refused for a helper started from a hosted chat", async () => {
@@ -122,7 +127,7 @@ describe("route: exec host=node", () => {
       { sessionKey: "agent:main:subagent:helper-1", spawnedBy: HOSTED, messageProvider: "webchat" },
       "exec",
     );
-    await expect(exec.execute("helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(REFUSED_COMPUTER);
+    await expectOutsideTurnGateRefusal(exec.execute("helper-node", { command: "echo hi", host: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
   });
 
@@ -131,9 +136,7 @@ describe("route: exec host=node", () => {
       { sessionKey: "agent:main:whatsapp:group:123", messageProvider: "whatsapp", senderIsOwner: false },
       "exec",
     );
-    await expect(exec.execute("stranger-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /somebody on a channel who is not the operator/,
-    );
+    await expectOutsideTurnGateRefusal(exec.execute("stranger-node", { command: "echo hi", host: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
   });
 
@@ -188,12 +191,10 @@ describe("route: nodes tool", () => {
 
     expect(toolNames(teammateTurn)).toEqual(toolNames(operatorTurn));
     const deniedNodes = toolNamed(teammateTurn, "nodes", "oc_nodes");
-    await expect(deniedNodes.execute("teammate-nodes-status", { action: "status" })).rejects.toThrow(
-      /passed on from a turn/,
-    );
-    await expect(
+    await expectOutsideTurnGateRefusal(deniedNodes.execute("teammate-nodes-status", { action: "status" }));
+    await expectOutsideTurnGateRefusal(
       deniedNodes.execute("teammate-nodes-run", { action: "run", node: "pc", command: ["ls"] }),
-    ).rejects.toThrow(/passed on from a turn/);
+    );
     expect(listNodes).not.toHaveBeenCalled();
 
     const allowedNodes = toolNamed(operatorTurn, "nodes", "oc_nodes");
@@ -211,12 +212,8 @@ describe("route: browser tool on a person's own browser", () => {
       "browser",
       "oc_browser",
     );
-    await expect(browser.execute("hosted-browser", { action: "tabs", node: "Brave on Windows" })).rejects.toThrow(
-      REFUSED_BROWSER,
-    );
-    await expect(browser.execute("hosted-browser-2", { action: "tabs", target: "node" })).rejects.toThrow(
-      REFUSED_BROWSER,
-    );
+    await expectOutsideTurnGateRefusal(browser.execute("hosted-browser", { action: "tabs", node: "Brave on Windows" }));
+    await expectOutsideTurnGateRefusal(browser.execute("hosted-browser-2", { action: "tabs", target: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
   });
 
@@ -238,10 +235,8 @@ describe("route: a phone caller who is not the operator", () => {
   it("is refused on a line bound to the operator's own chat, though the call arrives as webchat", async () => {
     const turn: Turn = { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: false, telephonyTurn: true };
     const exec = toolNamed(turn, "exec");
-    // A phone call never reaches the computer (item 26); the refusal says so.
-    await expect(exec.execute("caller-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /a phone call never reaches the operator's computers/,
-    );
+    // A phone stranger is stopped at the outside-turn dispatch gate with the reason-only sentence.
+    await expectOutsideTurnGateRefusal(exec.execute("caller-node", { command: "echo hi", host: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
     const names = toolNames(turn);
     expect(names).not.toContain("oc_nodes");
@@ -280,9 +275,7 @@ describe("route: a helper started by a channel stranger's turn", () => {
       provenance: { kind: "inter_session", sourceTool: "sessions_spawn", origin: "contact" },
     };
     const exec = toolNamed(turn, "exec");
-    await expect(exec.execute("stranger-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /passed on from a turn/,
-    );
+    await expectOutsideTurnGateRefusal(exec.execute("stranger-helper-node", { command: "echo hi", host: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
     expect(toolNames(turn)).not.toContain("oc_nodes");
   });
@@ -296,8 +289,8 @@ describe("route: a helper started by a channel stranger's turn", () => {
       provenance: { kind: "inter_session", sourceTool: "subagents", origin: "operator" },
     };
     const exec = toolNamed(turn, "exec");
-    await expect(exec.execute("stranger-helper-later-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /passed on from a turn/,
+    await expectOutsideTurnGateRefusal(
+      exec.execute("stranger-helper-later-node", { command: "echo hi", host: "node" }),
     );
     expect(listNodes).not.toHaveBeenCalled();
   });
@@ -323,9 +316,7 @@ describe("route: a helper started by a channel stranger's turn", () => {
       { sessionKey: HELPER, spawnedBy: OWN_CHAT, messageProvider: "webchat", provenance: { kind: "inter_session" } },
       "exec",
     );
-    await expect(exec.execute("unstamped-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /passed on from a turn/,
-    );
+    await expectOutsideTurnGateRefusal(exec.execute("unstamped-helper-node", { command: "echo hi", host: "node" }));
     expect(listNodes).not.toHaveBeenCalled();
   });
 });
@@ -342,20 +333,16 @@ describe("route: a hosted chat relaying through a local agent by team chat", () 
 
   it("refuses exec host=node, the nodes tool and the person's browser in the relayed turn", async () => {
     const exec = toolNamed(relayed, "exec");
-    await expect(exec.execute("relay-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /passed on from a turn/,
-    );
+    await expectOutsideTurnGateRefusal(exec.execute("relay-node", { command: "echo hi", host: "node" }));
     // Keeping the nodes tool in the local chat's tool list preserves prompt-cache stability across turns;
     // every call on the relayed turn is still refused before touching any device.
     const nodes = toolNamed(relayed, "nodes", "oc_nodes");
-    await expect(nodes.execute("relay-nodes-status", { action: "status" })).rejects.toThrow(/passed on from a turn/);
-    await expect(nodes.execute("relay-nodes-run", { action: "run", node: "pc", command: ["ls"] })).rejects.toThrow(
-      /passed on from a turn/,
+    await expectOutsideTurnGateRefusal(nodes.execute("relay-nodes-status", { action: "status" }));
+    await expectOutsideTurnGateRefusal(
+      nodes.execute("relay-nodes-run", { action: "run", node: "pc", command: ["ls"] }),
     );
     const browser = toolNamed(relayed, "browser", "oc_browser");
-    await expect(browser.execute("relay-browser", { action: "tabs", node: "Brave on Windows" })).rejects.toThrow(
-      REFUSED_BROWSER,
-    );
+    await expectOutsideTurnGateRefusal(browser.execute("relay-browser", { action: "tabs", node: "Brave on Windows" }));
     expect(listNodes).not.toHaveBeenCalled();
   });
 
@@ -385,9 +372,7 @@ describe("route: a job a denied turn created, run later by the coordinator's own
         provenance: { kind: "inter_session", sourceTool: "sessions_spawn", origin: "operator" },
       };
       const exec = toolNamed(turn, "exec");
-      await expect(exec.execute(`job-node-${sessionKey}`, { command: "echo hi", host: "node" })).rejects.toThrow(
-        /passed on from a turn/,
-      );
+      await expectOutsideTurnGateRefusal(exec.execute(`job-node-${sessionKey}`, { command: "echo hi", host: "node" }));
       expect(toolNames(turn)).not.toContain("oc_nodes");
     }
     expect(listNodes).not.toHaveBeenCalled();

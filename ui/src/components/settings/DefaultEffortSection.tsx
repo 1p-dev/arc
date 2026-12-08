@@ -13,7 +13,7 @@ import {
   displayModelName,
   groupModelsByFamily,
   providerRow,
-  resolveProviderFamily,
+  resolveModelFamily,
 } from "@/components/modelProviders";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -115,12 +115,13 @@ export function EffortModelPicker({
     const needle = search.trim().toLowerCase();
     const filtered = needle
       ? models.filter((model) => {
-          const family = resolveProviderFamily(model.provider);
+          const family = resolveModelFamily(model);
           return [
             displayModelName(model),
             model.name,
             model.provider,
             family.label,
+            family.router?.label ?? "",
             model.ref,
             model.tagline ?? "",
           ]
@@ -194,6 +195,7 @@ export function EffortModelPicker({
                   <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
                 )}
                 {family.label}
+                {family.router ? ` · via ${family.router.label}` : ""}
                 <AccountKindLabel
                   kind={sharedAccountKind(
                     [...new Set(familyModels.map((model) => model.provider))].map((provider) => accountKindOf?.(provider)),

@@ -1074,7 +1074,8 @@ describe("Use in Arc & outsider turn wiring (T-1206)", () => {
       undefined,
       expect.objectContaining({
         code: "UNAVAILABLE",
-        message: expect.stringContaining("is not used for other people's work. Turn it on in its account window."),
+        // An outsider's turn is told the reason only (T-1207 Done Gate).
+        message: "This isn't used for other people's chats.",
         details: expect.objectContaining({
           reason: "not_for_others",
           provider: "xai",
@@ -1191,6 +1192,265 @@ describe("Use in Arc & outsider turn wiring (T-1206)", () => {
         },
       ),
     ).rejects.toBeInstanceOf(DictationAccountUseError);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+});
+
+// T-1207 Done Gate: dictation refused for the turn words its refusal for that turn. An outsider is told the reason
+// only, with no account name or "turn it on"; the operator's own check keeps the account's name.
+describe("dictation refusal words for the turn", () => {
+  const SETTING_AT = "2026-12-07T08:00:00.000Z";
+  const store: AccountUseStore = {
+    profiles: {
+      "xai:personal": { type: "api_key", provider: "xai", key: "test-key-1" }, // secret-scan-ok: unit-test dummy
+    },
+    othersUse: { "xai:personal": { allowed: false, by: "operator", at: SETTING_AT } },
+    unattendedUse: { "xai:personal": { allowed: false, by: "operator", at: SETTING_AT } },
+  };
+  const NAMES = /xai|personal|turn it on|account window|key/i;
+
+  it.each([
+    ["a pinned account", { provider: "xai", profileId: "xai:personal" }],
+    ["the provider's accounts", { provider: "xai" }],
+  ])("tells an outside turn the reason only, for %s", (_label, target) => {
+    const refusal = checkDictationAccountUse(target, { store, turnContext: { outside: true, unattended: false } });
+    expect(refusal).toMatchObject({ reason: "not_for_others" });
+    expect(refusal?.message).toBe("This isn't used for other people's chats.");
+    expect(refusal?.message).not.toMatch(NAMES);
+  });
+
+  it("tells an unattended run of the operator's the account to turn on", () => {
+    const refusal = checkDictationAccountUse(
+      { provider: "xai", profileId: "xai:personal" },
+      { store, turnContext: { outside: false, unattended: true } },
+    );
+    expect(refusal).toMatchObject({ reason: "not_for_unattended" });
+    expect(refusal?.message).toMatch(/turn it on/i);
+  });
+});
+
+describe("account failure fall-through (T-1207)", () => {
+  type FakeLive = LiveSttSession & { params: LiveSttConnectParams; sent: Buffer[]; closed: boolean };
+
+  function fakeLive(p: LiveSttConnectParams): FakeLive {
+    const live: FakeLive = {
+      params: p,
+      sent: [],
+      closed: false,
+      connect: async () => {},
+      sendPcm16: (pcm) => {
+        live.sent.push(pcm);
+      },
+      commit: () => {},
+      close: () => {
+        live.closed = true;
+      },
+    };
+    return live;
+  }
+
+  function routingFor(rows: Array<{ provider: string; model: string }>): DictationManagerDeps["routing"] {
+    return {
+      connectedProviders: () => rows.map((row) => row.provider),
+      resolveListeningCandidates: () => rows.map((row) => ({ ...row, allowed: false })),
+      resolveCallConnections: async (params) => ({
+        stt: {
+          provider: params.sttProvider ?? "",
+          apiKey: `k-${params.sttProvider}`, // secret-scan-ok: unit-test dummy
+          profileId: `${params.sttProvider}:default`,
+        },
+      }),
+      resolveTranscriptionChain: () => [],
+    };
+  }
+
+  function creditFailedFrame(): Buffer {
+    return Buffer.from(
+      JSON.stringify({
+        type: "conversation.item.input_audio_transcription.failed",
+        item_id: "item_1",
+        error: { code: "credit_balance_exhausted", message: "Your credit balance is too low (key sk-...abcd)." },
+      }),
+    );
+  }
+
+  it("moves an OpenAI take that is out of credit to the next live candidate and replays its audio", async () => {
+    const sockOai = new FakeSocket();
+    const others: FakeLive[] = [];
+    const events: DictationEventPayload[] = [];
+    const pending = startDictationSession(
+      { connId: "conn-t1207-move", cfg: {}, emit: (e) => events.push(e) },
+      {
+        resolveLanguage: () => "en",
+        createLiveSession: (p) => {
+          if (p.provider === "openai") {
+            return new OpenAiLiveSttSession(p, () => sockOai as unknown as WebSocket);
+          }
+          const live = fakeLive(p);
+          others.push(live);
+          return live;
+        },
+        routing: routingFor([
+          { provider: "openai", model: "gpt-transcribe" },
+          { provider: "elevenlabs", model: "scribe_v2_realtime" },
+        ]),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockOai.emit("open");
+    const started = await pending;
+    expect(started.provider).toBe("openai");
+
+    const first = Buffer.alloc(3200, 1);
+    const second = Buffer.alloc(3200, 2);
+    await pushDictationAudio({ connId: "conn-t1207-move", dictationId: started.dictationId, audio: first });
+    await pushDictationAudio({ connId: "conn-t1207-move", dictationId: started.dictationId, audio: second });
+
+    sockOai.emit("message", creditFailedFrame());
+    await vi.waitFor(() => expect(events.some((e) => e.kind === "provider_changed")).toBe(true));
+
+    expect(sockOai.closed).toBe(true);
+    expect(others).toHaveLength(1);
+    const eleven = others[0];
+    expect(eleven.params.provider).toBe("elevenlabs");
+    expect(eleven.params.apiKey).toBe("k-elevenlabs");
+    expect(eleven.sent).toEqual([first, second]);
+    const changed = events.find((e) => e.kind === "provider_changed");
+    expect(changed).toMatchObject({
+      dictationId: started.dictationId,
+      provider: "elevenlabs",
+      providerName: "ElevenLabs",
+      model: "scribe_v2_realtime",
+    });
+    expect(changed?.kind === "provider_changed" ? changed.message : "").toContain("OpenAI is out of credit");
+    // The provider's own message (which can echo a masked key) never reaches the browser.
+    expect(JSON.stringify(events)).not.toContain("sk-");
+    expect(events.some((e) => e.kind === "error")).toBe(false);
+
+    // A late frame from the dropped OpenAI socket is ignored; the new transcriber's finals flow.
+    sockOai.emit(
+      "message",
+      Buffer.from(JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "stale" })),
+    );
+    eleven.params.callbacks.onFinal("heard by eleven");
+    expect(events.filter((e) => e.kind === "interim")).toEqual([]);
+    expect(events.filter((e) => e.kind === "final")).toEqual([
+      { dictationId: started.dictationId, kind: "final", text: "heard by eleven" },
+    ]);
+
+    const third = Buffer.alloc(3200, 3);
+    await pushDictationAudio({ connId: "conn-t1207-move", dictationId: started.dictationId, audio: third });
+    expect(eleven.sent).toEqual([first, second, third]);
+
+    await stopDictationSession(
+      { connId: "conn-t1207-move", dictationId: started.dictationId },
+      { stopFlushTimeoutMs: 5 },
+    );
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("never moves to a candidate the account-use gate refused for the take", async () => {
+    const opened: FakeLive[] = [];
+    const events: DictationEventPayload[] = [];
+    const started = await startDictationSession(
+      { connId: "conn-t1207-refused", cfg: {}, emit: (e) => events.push(e) },
+      {
+        resolveLanguage: () => "en",
+        createLiveSession: (p) => {
+          const live = fakeLive(p);
+          opened.push(live);
+          return live;
+        },
+        routing: {
+          ...routingFor([
+            { provider: "openai", model: "gpt-transcribe" },
+            { provider: "xai", model: "grok-voice-transcribe-2.0" },
+            { provider: "elevenlabs", model: "scribe_v2_realtime" },
+          ]),
+          accountUseRefusal: (target) => (target.provider === "xai" ? "xAI is switched off in Arc." : undefined),
+        },
+      },
+    );
+    expect(started.provider).toBe("openai");
+    opened[0].params.callbacks.onError({ code: "credit_balance_exhausted", message: "broke", fatal: false });
+    await vi.waitFor(() => expect(events.some((e) => e.kind === "provider_changed")).toBe(true));
+
+    expect(opened.map((live) => live.params.provider)).toEqual(["openai", "elevenlabs"]);
+    expect(events.find((e) => e.kind === "provider_changed")).toMatchObject({ provider: "elevenlabs" });
+    cancelDictationSession({ connId: "conn-t1207-refused", dictationId: started.dictationId });
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("ends the take with a plain fatal error when no other live provider is left", async () => {
+    const sockOai = new FakeSocket();
+    const events: DictationEventPayload[] = [];
+    const pending = startDictationSession(
+      { connId: "conn-t1207-none", cfg: {}, emit: (e) => events.push(e) },
+      {
+        resolveLanguage: () => "en",
+        createLiveSession: (p) => new OpenAiLiveSttSession(p, () => sockOai as unknown as WebSocket),
+        routing: routingFor([{ provider: "openai", model: "gpt-transcribe" }]),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    sockOai.emit("open");
+    const started = await pending;
+
+    sockOai.emit("message", creditFailedFrame());
+    await vi.waitFor(() => expect(activeDictationSessionCount()).toBe(0));
+
+    const errors = events.filter((e) => e.kind === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ dictationId: started.dictationId, code: "no_live_provider", fatal: true });
+    expect(errors[0].kind === "error" ? errors[0].message : "").toBe(
+      "OpenAI is out of credit or quota, and no other live voice provider is available for dictation.",
+    );
+    expect(events.find((e) => e.kind === "closed")).toMatchObject({ reason: "upstream_closed" });
+    expect(sockOai.closed).toBe(true);
+  });
+
+  it("skips a next candidate that cannot connect and keeps replay to its byte bound", async () => {
+    const opened: FakeLive[] = [];
+    const events: DictationEventPayload[] = [];
+    const started = await startDictationSession(
+      { connId: "conn-t1207-bound", cfg: {}, sampleRate: 8_000, emit: (e) => events.push(e) },
+      {
+        resolveLanguage: () => "en",
+        createLiveSession: (p) => {
+          const live = fakeLive(p);
+          if (p.provider === "xai" && opened.length > 0) {
+            live.connect = async () => {
+              throw new Error("401");
+            };
+          }
+          opened.push(live);
+          return live;
+        },
+        routing: routingFor([
+          { provider: "elevenlabs", model: "scribe_v2_realtime" },
+          { provider: "xai", model: "grok-voice-transcribe-2.0" },
+          { provider: "openai", model: "gpt-transcribe" },
+        ]),
+      },
+    );
+    // 8 kHz PCM16 for 30 s is 480,000 bytes: five 128 KiB frames keep only the last three.
+    const frames = [1, 2, 3, 4, 5].map((n) => Buffer.alloc(128 * 1024, n));
+    for (const audio of frames) {
+      await pushDictationAudio({ connId: "conn-t1207-bound", dictationId: started.dictationId, audio });
+    }
+    opened[0].params.callbacks.onError({ code: "quota_exceeded", message: "quota", fatal: true });
+    await vi.waitFor(() => expect(events.some((e) => e.kind === "provider_changed")).toBe(true));
+
+    expect(opened.map((live) => live.params.provider)).toEqual(["elevenlabs", "xai", "openai"]);
+    expect(opened[1].closed).toBe(true);
+    expect(opened[2].sent).toEqual(frames.slice(2));
+    expect(events.find((e) => e.kind === "provider_changed")).toMatchObject({ provider: "openai" });
+    // A non-account error from the new transcriber still goes to the browser as before.
+    opened[2].params.callbacks.onError({ code: "openai_stt_error", message: "glitch", fatal: false });
+    expect(events.filter((e) => e.kind === "error")).toEqual([
+      { dictationId: started.dictationId, kind: "error", code: "openai_stt_error", message: "glitch", fatal: false },
+    ]);
+    cancelDictationSession({ connId: "conn-t1207-bound", dictationId: started.dictationId });
     expect(activeDictationSessionCount()).toBe(0);
   });
 });

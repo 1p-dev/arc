@@ -60,11 +60,18 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.
 import { readProviders } from "../providers/store.js";
 import { getVirtualAccountAdapter, type VirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  UNREADABLE_POOL_DISPLAY_NAME,
+  warnRoutingDbDegraded,
+} from "../routing/pool-fence-seen.js";
+import {
   type AccountPool,
   buildDefaultPoolAccountOrder,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
 } from "../routing/pools-store.js";
 import { readModelSwitches, readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
 
@@ -162,12 +169,16 @@ function safeReadLegacyProviderOrder(deps?: EvaluateAvailabilityDeps): readonly 
   }
 }
 
-function safeReadPool(poolId: string, deps?: EvaluateAvailabilityDeps): AccountPool | undefined {
+function safeReadPool(
+  poolId: string,
+  deps?: EvaluateAvailabilityDeps,
+): { status: "found"; pool: AccountPool } | { status: "missing" } | { status: "threw" } {
   const reader = deps?.readPool ?? readAccountPool;
   try {
-    return reader(poolId);
+    const pool = reader(poolId);
+    return pool ? { status: "found", pool } : { status: "missing" };
   } catch {
-    return undefined;
+    return { status: "threw" };
   }
 }
 
@@ -206,14 +217,29 @@ function resolveActivePool(params: {
   providerProfileIds: readonly string[];
   deps?: EvaluateAvailabilityDeps;
 }): ResolvedPoolView {
-  const existing = safeReadPool(params.requestedPoolId, params.deps);
-  if (existing) {
-    return existing;
+  const readResult = safeReadPool(params.requestedPoolId, params.deps);
+  if (readResult.status === "found") {
+    return readResult.pool;
   }
   // Only synthesize the legacy Default Pool fallback when evaluating the built-in Default Pool
-  // on an unseeded store. Any missing or unreadable non-default pool MUST fail closed so an
-  // explicit poolId can never leak across cross-payer pool boundaries.
+  // on an unseeded store, or on an unfenced install when routing.db is unavailable.
+  // On a fenced install, an unavailable/throwing routing.db resolves to an empty Default list
+  // so stored accounts fail closed. Any missing or unreadable non-default pool MUST fail closed.
   if (params.requestedPoolId === DEFAULT_ACCOUNT_POOL_ID) {
+    const storeUnavailable =
+      readResult.status === "threw" ||
+      ((!params.deps?.readPool || params.deps.readPool === readAccountPool) && !isRoutingStoreAvailable());
+    if (storeUnavailable) {
+      if (isPoolFenceSeen()) {
+        return {
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          name: DEFAULT_ACCOUNT_POOL_NAME,
+          isDefault: true,
+          accountOrder: [],
+        };
+      }
+      warnRoutingDbDegraded();
+    }
     const accountOrder = buildDefaultPoolAccountOrder({
       providerOrder: safeReadLegacyProviderOrder(params.deps),
       accountOrderByProvider: params.store?.order,
@@ -229,7 +255,7 @@ function resolveActivePool(params: {
   }
   return {
     id: params.requestedPoolId,
-    name: params.requestedPoolId,
+    name: params.requestedPoolId === UNREADABLE_ACCOUNT_POOL_ID ? UNREADABLE_POOL_DISPLAY_NAME : params.requestedPoolId,
     isDefault: false,
     accountOrder: [],
   };
@@ -257,25 +283,9 @@ function orderCandidateProfiles(params: {
     return ordered;
   }
 
-  if (params.pool.isDefault) {
-    // Built-in Default Pool automatically includes every connected account; append any
-    // newly connected profiles not yet persisted in `accountOrder` in seeded order.
-    const fallbackOrder = buildDefaultPoolAccountOrder({
-      providerOrder: safeReadLegacyProviderOrder(params.deps),
-      accountOrderByProvider: params.store?.order,
-      allProfileIds: remaining,
-      resolveProvider: (id) => params.store?.profiles?.[id]?.provider,
-    });
-    for (const id of fallbackOrder) {
-      if (!seen.has(id)) {
-        seen.add(id);
-        ordered.push({ profileId: id, inPool: true });
-      }
-    }
-  } else {
-    for (const id of remaining) {
-      ordered.push({ profileId: id, inPool: false });
-    }
+  // Every pool, Default included, holds only the accounts in its own list (D-1207); the rest are outside it.
+  for (const id of remaining) {
+    ordered.push({ profileId: id, inPool: false });
   }
   return ordered;
 }
@@ -502,7 +512,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
       ? [
           {
             profileId: query.profileId,
-            inPool: pool.isDefault || pool.accountOrder.includes(query.profileId),
+            inPool: pool.accountOrder.includes(query.profileId),
           },
         ]
       : []

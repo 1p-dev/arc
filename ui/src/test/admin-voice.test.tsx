@@ -334,10 +334,13 @@ describe("Admin > Voice Models > Transcription", () => {
     expect(within(lowerList()).getByText("Fixture Transcribe B")).toBeTruthy();
   });
 
-  it("puts Listening on calls under Transcription: what a chained call listens with", async () => {
+  it("puts Listening on calls under Transcription: what a chained call and live dictation listen with", async () => {
     renderAt("/admin/voice/transcription");
-    const section = await waitFor(() => screen.getByRole("region", { name: "Listening on calls" }));
+    const section = await waitFor(() =>
+      screen.getByRole("region", { name: "Listening on calls and live dictation" }),
+    );
     expect(within(section).getByText(/What a chained call listens with/)).toBeTruthy();
+    expect(within(section).getByText(/what live dictation in the chat box listens with/)).toBeTruthy();
   });
 
   it("says a transcriber installed on the machine and phone lines do not follow the list", async () => {

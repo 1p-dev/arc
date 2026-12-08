@@ -5,7 +5,7 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
-import { isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { sessionAccountSource } from "./place-session-account.js";
@@ -57,11 +57,12 @@ export async function clearSessionAuthProfileOverride(params: {
  * first.
  */
 function isOverrideInActivePool(profileId: string, activePoolId: string | undefined): boolean {
-  if (!isHardPoolFenceId(activePoolId) || !activePoolId) {
+  // Every pool's own list, Default's included once it exists (D-1207 review P2-5).
+  if (!isPoolListFenced(activePoolId)) {
     return true;
   }
   try {
-    const pool = readAccountPool(activePoolId);
+    const pool = readAccountPool(activePoolId || DEFAULT_ACCOUNT_POOL_ID);
     return Boolean(pool?.accountOrder.includes(profileId));
   } catch {
     return false;
@@ -87,7 +88,7 @@ export async function resolveSessionAuthProfileOverride(params: {
 }): Promise<string | undefined> {
   const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
   const activePoolId = params.poolId?.trim() || undefined;
-  const hasHardPoolFence = isHardPoolFenceId(activePoolId);
+  const hasHardPoolFence = isPoolListFenced(activePoolId);
   if (!sessionEntry || !sessionStore || !sessionKey) {
     if (hasHardPoolFence && sessionEntry?.authProfileOverride) {
       const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });

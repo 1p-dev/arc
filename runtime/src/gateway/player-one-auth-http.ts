@@ -6,6 +6,7 @@ import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-us
 import {
   DEVICE_CODE_DEVICE_NAME_MAX_LENGTH,
   DEVICE_CODE_EXTENSION_REDIRECT_HOST,
+  DEVICE_CODE_APP_REDIRECTS,
   DEVICE_CODE_PLATFORMS,
   isAppRedirect,
   isPhonePlatform,
@@ -1259,13 +1260,15 @@ async function handleAuthRoute(params: {
     // (`/connect-device`). A companion reads it before it offers that path, so
     // a phone app on an instance from before phones were taken offers a
     // password alone and not a button the instance would refuse.
+    // `deviceCode.appRedirects` is every address a phone app may collect its
+    // code at, so an app asks for the verified https link only where it is taken.
     //
     // `platformToken` says a phone signed in to the platform can connect here with an instance token
     // (`platform-token.ts`). This gateway takes one while `gateway.auth.platformDeviceSignIn` lets it (by default
     // whenever the platform signs people in), but a phone can only get one from a platform that mints it, so it is true
     // only while the issuer's discovery lists the token-exchange grant, and false while discovery is unavailable. A phone reads it before it sends a token, because a gateway from before
     // them refuses the unknown field as invalid connect params, and on false it keeps to pairing.
-    const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS] };
+    const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS], appRedirects: [...DEVICE_CODE_APP_REDIRECTS] };
     const signIn = oidc
       ? {
           methods: ["platform"],

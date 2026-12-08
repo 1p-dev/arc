@@ -9,6 +9,7 @@
 import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { isHeldRunOfSession, readHeldRunTurnUseContext } from "../../agents/turn-origin.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { loadConfig } from "../../config/config.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
@@ -25,6 +26,8 @@ import {
   DICTATION_MAX_LIVE_FRAME_BYTES,
   VOICE_DICTATION_EVENT,
 } from "../../voice/dictation/types.js";
+import { resolveHarnessCaller } from "../harness-pool/caller.js";
+import { proxyRequestTurnUseContext, sessionTurnUseContext } from "../harness-pool/key-turn-context.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -34,6 +37,43 @@ function readTrimmedString(value: unknown): string | undefined {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** The connection itself carries owner authority, and is no harness key's (`connectionCarriesOwnerAuthority`). */
+function isOwnerConnection(client: NonNullable<GatewayRequestHandlerOptions["client"]>): boolean {
+  if (client.internal?.apiKeyCaller) {
+    return false;
+  }
+  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
+  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
+}
+
+/**
+ * The turn an in-process call answers (T-1207, Roll 91/92). A tool in a run calls back over the loopback, a connection
+ * of its own, so the run's scope never reaches the handler; the tool names its calling session (`callerSessionKey`)
+ * and live run (`callerRunId`, from its runner context, never the model's arguments). Only a connection that carries
+ * owner authority may name them: when `callerRunId` is a run this process currently holds for `callerSessionKey`
+ * (`isHeldRunOfSession`), that run's held turn (`readHeldRunTurnUseContext`) decides, so operator dashboard/main/webchat
+ * chats whose rows carry no stored origin still read as their live run; otherwise it falls back to
+ * `sessionTurnUseContext(callerSessionKey)`. Any other connection, or no session named, is judged as itself.
+ */
+export function resolveCallerTurnUseContext(params: {
+  client: GatewayRequestHandlerOptions["client"];
+  callerSessionKey?: unknown;
+  callerRunId?: unknown;
+  agentId?: string;
+}): TurnUseContext {
+  const callerSessionKey = readTrimmedString(params.callerSessionKey);
+  if (callerSessionKey && params.client && isOwnerConnection(params.client)) {
+    const callerRunId = readTrimmedString(params.callerRunId);
+    if (callerRunId && isHeldRunOfSession(callerRunId, callerSessionKey)) {
+      // Fail closed if the held run carries no useContext (e.g. a 3-arg holdRunTurnOrigin caller): never widen back
+      // to the session row's stored origin.
+      return readHeldRunTurnUseContext(callerRunId) ?? UNKNOWN_TURN_USE_CONTEXT;
+    }
+    return sessionTurnUseContext(callerSessionKey);
+  }
+  return resolveDictationTurnUseContext({ client: params.client, agentId: params.agentId });
 }
 
 /**
@@ -52,15 +92,16 @@ export function resolveDictationTurnUseContext(params: {
   agentId?: string;
 }): TurnUseContext {
   const { client, sessionKey, agentId } = params;
-  if (!client || client.internal?.apiKeyCaller) {
+  if (!client) {
     return UNKNOWN_TURN_USE_CONTEXT;
   }
-  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  const isOwnerConnection = connectionCarriesOwnerAuthority({
-    scopes,
-    ...appSenderFields(client).ownerConnection,
-  });
-  if (!isOwnerConnection) {
+  // A harness calling through `/mcp` with its key (T-1207): its turn is read as the endpoint reads it, from its seat
+  // key's own session (held turn, else the row's origin), else the key's own fact (`mcp.owner`), else outside.
+  const apiKeyCaller = client.internal?.apiKeyCaller;
+  if (apiKeyCaller) {
+    return proxyRequestTurnUseContext(apiKeyCaller.keyId, resolveHarnessCaller(apiKeyCaller.keyId));
+  }
+  if (!isOwnerConnection(client)) {
     return UNKNOWN_TURN_USE_CONTEXT;
   }
   const trimmedKey = sessionKey?.trim();

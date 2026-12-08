@@ -168,6 +168,7 @@ function normalizePluginManifest(raw) {
     ...(normalizeObject(raw.providerUsage) ? { providerUsage: raw.providerUsage } : {}),
     ...(normalizeObject(raw.providerSignIn) ? { providerSignIn: raw.providerSignIn } : {}),
     ...(normalizeObject(raw.providerAgentUse) ? { providerAgentUse: raw.providerAgentUse } : {}),
+    ...(normalizeObject(raw.providerAccounts) ? { providerAccounts: raw.providerAccounts } : {}),
     ...(normalizeObject(raw.providerRouter) ? { providerRouter: raw.providerRouter } : {}),
     ...(Array.isArray(raw.providerAuthChoices) ? { providerAuthChoices: raw.providerAuthChoices } : {}),
     ...(normalizedConnectCards?.length ? { connectCards: normalizedConnectCards } : {}),

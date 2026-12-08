@@ -32,6 +32,7 @@ import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "../agents/routing/pools-store.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
+import { isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
 import { loadConfig } from "../config/config.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
@@ -393,7 +394,9 @@ function isOperatorCustomizedDefaultPool(pool: {
   }
   try {
     const order: unknown = JSON.parse(pool.account_order_json);
-    if (!Array.isArray(order) || order.length > 0) {
+    // The one-time pool seed (D-1207) puts a new hosted tenant's Player One plan account in Default's list: the
+    // platform's own account is no routing the operator set, so only another id makes the list theirs.
+    if (!Array.isArray(order) || order.some((id) => typeof id !== "string" || !isPlayerOnePlanAccount(id))) {
       return true;
     }
     if (pool.disabled_kinds_json) {

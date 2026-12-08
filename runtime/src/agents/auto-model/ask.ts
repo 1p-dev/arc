@@ -208,13 +208,16 @@ export async function askAutoBeforeTurn(params: {
           entry.thinkingLevel = outcome.thinking;
           autoThinking = outcome.thinking;
         }
+        // Why the top of a long ladder was not taken (effort.ts, D-1207).
+        const heldBack = outcome.effort?.heldBack;
+        const heldNote = heldBack ? `; ${heldBack.top} held back, p ${heldBack.p.toFixed(2)}` : "";
         const effortNote =
           ownLevel !== undefined
             ? `, keeping the chat's own ${ownLevel}`
             : outcome.effort
               ? outcome.effort.change === "kept"
-                ? ` at routing's ${outcome.effort.baseline}`
-                : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline})`
+                ? ` at routing's ${outcome.effort.baseline}${heldNote ? ` (${heldNote.slice(2)})` : ""}`
+                : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline}${heldNote})`
               : outcome.thinking
                 ? ` at ${outcome.thinking}`
                 : "";

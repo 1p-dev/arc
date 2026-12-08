@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,9 +19,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { COMPLETIONS_OWNER_WARNING, MCP_OWNER_LABEL } from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
 import { MCP_PAGE_PATH } from "@/lib/harnessConnect";
 import { NEW_KEY_CHOICE, useHarnessKeyChoice, type HarnessKeyRecord } from "@/lib/harnessKeys";
+import { hasCompletionsOwner, type ApiKeyRecord } from "./key-format";
 
 /**
  * The API keys page's dialogs. The page owns the calls and what they change;
@@ -48,11 +51,13 @@ function CreateKeyForm({
   onCreate,
 }: {
   onCancel: () => void;
-  onCreate: (name: string, expiresAt: number | null) => Promise<void>;
+  onCreate: (name: string, expiresAt: number | null, owner: boolean) => Promise<void>;
 }) {
+  const ownerId = useId();
   const [keyName, setKeyName] = useState("");
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
   const [customExpiry, setCustomExpiry] = useState("");
+  const [owner, setOwner] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const create = async () => {
@@ -70,7 +75,7 @@ function CreateKeyForm({
     }
     setCreating(true);
     try {
-      await onCreate(name, expiresAt);
+      await onCreate(name, expiresAt, owner);
     } finally {
       setCreating(false);
     }
@@ -123,6 +128,26 @@ function CreateKeyForm({
           </div>
           <p className="text-xs text-muted-foreground">It can call the LLM endpoints and list their models. Nothing else.</p>
         </div>
+
+        <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={ownerId} className="font-medium">
+              {MCP_OWNER_LABEL}
+            </label>
+            <Switch
+              id={ownerId}
+              checked={owner}
+              onCheckedChange={setOwner}
+              aria-describedby={`${ownerId}-warning`}
+            />
+          </div>
+          <p
+            id={`${ownerId}-warning`}
+            className={`text-xs ${owner ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground"}`}
+          >
+            {COMPLETIONS_OWNER_WARNING}
+          </p>
+        </div>
       </div>
 
       <DialogFooter>
@@ -146,7 +171,7 @@ export function CreateKeyDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Makes the key; the page closes this dialog and shows the key once it has one. */
-  onCreate: (name: string, expiresAt: number | null) => Promise<void>;
+  onCreate: (name: string, expiresAt: number | null, owner: boolean) => Promise<void>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -200,6 +225,66 @@ export function CreatedKeyDialog({ createdKey, onClose }: { createdKey: { name: 
 
         <DialogFooter>
           <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Settings for a live plain LLM-endpoint key: the operator's opt-in owner switch. */
+export function KeySettingsDialog({
+  target,
+  saving,
+  onClose,
+  onSetOwner,
+}: {
+  target: ApiKeyRecord | null;
+  saving: boolean;
+  onClose: () => void;
+  onSetOwner: (id: string, owner: boolean) => Promise<void>;
+}) {
+  const ownerId = useId();
+  const owner = target ? hasCompletionsOwner(target) : false;
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-md" data-assist-surface="Admin › API keys › Settings">
+        <DialogHeader>
+          <DialogTitle>Key settings{target ? `: ${target.name}` : ""}</DialogTitle>
+          <DialogDescription>Control whether calls made with this key count as yours.</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={ownerId} className="font-medium">
+              {MCP_OWNER_LABEL}
+            </label>
+            <Switch
+              id={ownerId}
+              checked={owner}
+              disabled={saving || target === null}
+              aria-describedby={`${ownerId}-warning`}
+              onCheckedChange={(checked) => {
+                if (target) void onSetOwner(target.id, checked);
+              }}
+            />
+          </div>
+          <p
+            id={`${ownerId}-warning`}
+            className={`text-xs ${owner ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground"}`}
+          >
+            {COMPLETIONS_OWNER_WARNING}
+          </p>
+        </div>
+
+        <DialogFooter>
+          <Button onClick={onClose} disabled={saving}>
+            Done
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

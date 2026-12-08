@@ -69,6 +69,101 @@ export const FELL_BACK_MODELS = [
 ];
 
 /**
+ * `?p1provider=1`: stubbed picker data shaped like a plan's `/v1/models` (Anthropic, OpenAI, Google;
+ * no Grok), beside a direct Anthropic plan, an unpinned key-only CLIProxyAPI connection, and a synced Google
+ * Antigravity virtual account (T-1207 step 5). Used for before/after gallery shots on a runner, never on mai.
+ */
+export const P1_PROVIDER_MODELS = [
+  row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", {
+    tagline: "Direct Anthropic plan flagship",
+    recommended: true,
+    releasedAt: "2026-11-15",
+    billing: "in_your_plan",
+  }),
+  row("anthropic", "claude-sonnet-5-5", "Claude Sonnet 5.5", {
+    tagline: "Direct Anthropic plan everyday work",
+    releasedAt: "2026-10-10",
+    billing: "in_your_plan",
+  }),
+  row("player-one-provider", "claude-opus-5-5", "Claude Opus 5.5", {
+    canonicalRef: "anthropic/claude-opus-5-5",
+    tagline: "Claude Opus 5.5 through Player One Provider",
+    releasedAt: "2026-11-15",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "claude-sonnet-5-5", "Claude Sonnet 5.5", {
+    canonicalRef: "anthropic/claude-sonnet-5-5",
+    tagline: "Claude Sonnet 5.5 through Player One Provider",
+    releasedAt: "2026-10-10",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "claude-haiku-5-5", "Claude Haiku 5.5", {
+    canonicalRef: "anthropic/claude-haiku-5-5",
+    tagline: "Claude Haiku 5.5 through Player One Provider",
+    releasedAt: "2026-09-20",
+    effort: EFFORT_SWITCH,
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gpt-6.2-sol", "GPT-6.2 Sol", {
+    canonicalRef: "openai/gpt-6.2-sol",
+    tagline: "GPT-6.2 Sol through Player One Provider",
+    releasedAt: "2026-11-10",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gpt-6.2-astra", "GPT-6.2 Astra", {
+    canonicalRef: "openai/gpt-6.2-astra",
+    tagline: "GPT-6.2 Astra through Player One Provider",
+    effort: EFFORT_ASTRA,
+    releasedAt: "2026-11-17",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gemini-4-neon", "Gemini 4 Neon", {
+    canonicalRef: "google/gemini-4-neon",
+    tagline: "Gemini 4 Neon through Player One Provider",
+    releasedAt: "2026-11-05",
+    billing: "pay_per_use",
+  }),
+  row("player-one-provider", "gemini-4-hydrogen", "Gemini 4 Hydrogen", {
+    canonicalRef: "google/gemini-4-hydrogen",
+    tagline: "Gemini 4 Hydrogen through Player One Provider",
+    releasedAt: "2026-10-25",
+    billing: "pay_per_use",
+  }),
+  row("cliproxy", "claude-opus-5-5", "Claude Opus 5.5", {
+    canonicalRef: "anthropic/claude-opus-5-5",
+    tagline: "Claude Opus 5.5 through CLIProxyAPI",
+    releasedAt: "2026-11-15",
+    billing: "pay_per_use",
+  }),
+  row("google-antigravity", "claude-opus-5-5", "Claude Opus 5.5", {
+    canonicalRef: "anthropic/claude-opus-5-5",
+    tagline: "Served via Google Antigravity virtual account",
+    releasedAt: "2026-11-15",
+    billing: "in_your_plan",
+  }),
+  row("google-antigravity", "gemini-4-neon", "Gemini 4 Neon", {
+    canonicalRef: "google/gemini-4-neon",
+    tagline: "Served via Google Antigravity virtual account",
+    releasedAt: "2026-11-05",
+    billing: "in_your_plan",
+  }),
+];
+
+const P1_PROVIDER_ACCOUNTS = [
+  { id: "anthropic:default", provider: "anthropic", source: "profile", type: "oauth", accountKind: "subscription" },
+  { id: "player-one-provider:default", provider: "player-one-provider", source: "profile", type: "api_key", accountKind: "api" },
+  { id: "cliproxy:default", provider: "cliproxy", source: "profile", type: "api_key", accountKind: "api" },
+  {
+    id: "google-antigravity:via:cliproxy:a4",
+    provider: "google-antigravity",
+    source: "profile",
+    type: "oauth",
+    accountKind: "subscription",
+    via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a4", ref: "a4", label: "CLIProxyAPI" },
+  },
+];
+
+/**
  * `?honest=1`: Unified Routing Phase 2 showcase — honest verdict badges
  * (In your plan, Included, Free, Pay per use, Plan can cost extra, Only when
  * picked, Cooling until ...), Google Antigravity separate from Claude/Gemini,
@@ -189,6 +284,118 @@ export const HONEST_MODELS = [
   }),
 ];
 
+export const T1207_MODELS = [
+  row("xai", "grok-4.7", "Grok 4.7", {
+    tagline: "xAI flagship model",
+    releasedAt: "2026-11-20",
+    billing: "pay_per_use",
+    servingRefusal: {
+      code: "only_when_picked",
+      placedLabel: "xAI (me@)",
+      keptOutLabel: "xAI (API key)",
+      message: "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    },
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "only_when_picked_account",
+      explanation: "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    },
+  }),
+  row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", {
+    tagline: "Most capable Claude for long-running agentic work",
+    recommended: true,
+    releasedAt: "2026-11-15",
+    billing: "in_your_plan",
+    servedBy: {
+      profileId: "anthropic:default",
+      label: "Claude (Max)",
+      billing: "in_your_plan",
+    },
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "ready",
+      explanation: "Claude Opus 5.5 is ready for chat.",
+    },
+  }),
+  row("anthropic", "claude-legacy-off", "Claude 3.7 Legacy", {
+    tagline: "Older generation",
+    releasedAt: "2026-03-01",
+    off: true,
+    billing: "in_your_plan",
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "disabled_model_for_kind",
+      explanation: "Claude 3.7 Legacy is switched off for chat.",
+    },
+  }),
+  row("openrouter", "deepseek-v3", "DeepSeek V3", {
+    tagline: "Served through OpenRouter pay-per-use API key",
+    releasedAt: "2026-11-01",
+    billing: "pay_per_use",
+    servedBy: {
+      profileId: "openrouter:api",
+      label: "OpenRouter (Work key)",
+      billing: "pay_per_use",
+    },
+    verdict: {
+      automatic: false,
+      pickable: true,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "only_when_picked_account",
+      explanation: "DeepSeek V3 is set to only when picked for chat on this account.",
+    },
+  }),
+  row("openai", "gpt-6.2-astra", "GPT-6.2 Astra", {
+    tagline: "OpenAI frontier tier on your API key",
+    effort: EFFORT_ASTRA,
+    releasedAt: "2026-11-17",
+    billing: "pay_per_use",
+    servedBy: {
+      profileId: "openai:api",
+      label: "OpenAI (API key)",
+      billing: "pay_per_use",
+    },
+    verdict: {
+      automatic: true,
+      pickable: true,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "ready",
+      explanation: "GPT-6.2 Astra is ready for chat.",
+    },
+  }),
+];
+
+export const T1207_EMPTY_MODELS = [
+  row("xai", "grok-4.7", "Grok 4.7", {
+    off: true,
+    verdict: {
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: false,
+      billingPhrase: "in_your_plan",
+      reason: "not_used_in_arc",
+      explanation: "xAI (me@) is not used in Arc. Turn it on in its account window.",
+    },
+  }),
+];
+
 /**
  * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
  * routing.test as the runtime sends it. The pinned states are restored by the page (gallery-model-picker.tsx).
@@ -214,13 +421,27 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const autoPick = query.get("autopick") === "1";
   const noAuto = query.get("noauto") === "1";
   const honest = query.get("honest") === "1";
+  const t1207 = query.get("t1207") ?? "";
+  const p1Provider = query.get("p1provider") === "1";
   const refusePatch = query.get("refuse") === "1";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
-  const [provider, model] = (honest ? "anthropic/claude-opus-5-5" : routed).split("/");
+  const [provider, model] = (honest || t1207 === "1" || p1Provider ? "anthropic/claude-opus-5-5" : routed).split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
     const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
-    const activeModels = honest ? HONEST_MODELS : [...MODELS, ...fellBack];
+    const activeModels =
+      t1207 === "empty"
+        ? T1207_EMPTY_MODELS
+        : t1207 === "1"
+          ? T1207_MODELS
+          : p1Provider
+            ? P1_PROVIDER_MODELS
+            : honest
+              ? HONEST_MODELS
+              : [...MODELS, ...fellBack];
+    if (method === "onboard.status" && p1Provider) {
+      return reply(method, { providers: P1_PROVIDER_ACCOUNTS });
+    }
     if (method === "models.list") {
       return reply(
         method,

@@ -1,3 +1,4 @@
+import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { applyRetarget, planRetarget } from "../../agents/providers/retarget/retarget.js";
 import { liveRetargetStores } from "../../agents/providers/retarget/stores.js";
@@ -36,6 +37,13 @@ export const providersRetargetHandlers: GatewayRequestHandlers = {
       return;
     }
     const { from, to, fingerprint } = params;
+    // Nothing is moved onto a provider whose accounts only its own service makes (Player One Trial): its references
+    // follow its plan, never a hand-made move.
+    const managedTarget = managedAccountsConnectionProblem({ id: to });
+    if (managedTarget) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, managedTarget));
+      return;
+    }
     try {
       const stores = liveRetargetStores();
       if (!fingerprint) {

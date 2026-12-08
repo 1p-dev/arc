@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  DEVICE_CODE_APP_LINK_REDIRECT,
   DEVICE_CODE_DEVICE_NAME_MAX_LENGTH,
   DEVICE_CODE_MAX_ATTEMPTS,
   DEVICE_CODE_MINTS,
@@ -13,6 +14,7 @@ import {
   deriveCodeChallenge,
   deviceCodeGrantFor,
   deviceCodeStatus,
+  isAppRedirect,
   issueDeviceCode,
   redeemDeviceCode,
   type DeviceCodeRecord,
@@ -287,6 +289,41 @@ describe("what a code's exchange may mint", () => {
     const redeemed = await redeemDeviceCode({ baseDir, now, code: issued.code, codeVerifier: VERIFIER });
     expect(redeemed.ok && redeemed.record.platform).toBe("ios");
     expect(redeemed.ok && redeemed.record.grant).toEqual(COMPANION);
+  });
+
+  it("takes the app's verified https link as its address too, whole, from a phone alone", async () => {
+    const own = "https://instance.example";
+    const LINK = "https://1p.dev/sidekick-app/connect";
+    expect(DEVICE_CODE_APP_LINK_REDIRECT).toBe(LINK);
+    expect(isAppRedirect(LINK)).toBe(true);
+    // The scheme stays, for the apps already installed.
+    expect(isAppRedirect("dev.1p.sidekick:/connect")).toBe(true);
+    const grant = (platform: Parameters<typeof deviceCodeGrantFor>[0]["platform"], redirectUri: string) =>
+      deviceCodeGrantFor({ redirectUri, platform, ownOrigin: own });
+    expect(grant("ios", LINK)).toEqual(COMPANION);
+    expect(grant("android", LINK)).toEqual(COMPANION);
+    expect(grant("macos", LINK)).toEqual(NODE_ONLY);
+    expect(grant("browser", LINK)).toEqual(NODE_ONLY);
+    for (const lookalike of [
+      `${LINK}/`,
+      `${LINK}?code=stolen`,
+      `${LINK}#x`,
+      "https://1p.dev/sidekick-app/sign-in",
+      "https://1P.dev/sidekick-app/connect",
+      "http://1p.dev/sidekick-app/connect",
+      "https://1p.dev:443/sidekick-app/connect",
+      "https://www.1p.dev/sidekick-app/connect",
+      "https://1p.dev.evil.example/sidekick-app/connect",
+      "https://evil.example/sidekick-app/connect",
+    ]) {
+      expect(isAppRedirect(lookalike), lookalike).toBe(false);
+      expect(grant("android", lookalike), lookalike).toEqual(NODE_ONLY);
+    }
+
+    // A QR code made for it waits for approval as the scheme's does.
+    const issued = await issue({ platform: "android", redirectUri: LINK, approveAfterClaim: true });
+    expect(issued.approval).toBe("after-claim");
+    expect(issued.grant).toEqual(COMPANION);
   });
 
   it("gives a code issued before grants existed the grant it would be issued today, and keeps a stored one", async () => {

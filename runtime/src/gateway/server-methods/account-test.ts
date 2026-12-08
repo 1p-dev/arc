@@ -20,6 +20,7 @@ import {
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
+import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
 import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
 import type { CuratedModel } from "../../catalog/catalogue-format.js";
 import {
@@ -210,7 +211,10 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       // account the provider access seam would hand a call now, else the provider's first stored account (a sign-in,
       // one switched off), so a test is always pinned to one account whose secrets it strikes out. Only a provider
       // with no stored account at all (a local endpoint that runs with no key) is tested unpinned.
-      const serving = account ? undefined : providerAccessStatus({ provider, cfg, agentDir });
+      // Test is the operator's, for no turn (T-1207).
+      const serving = account
+        ? undefined
+        : providerAccessStatus({ provider, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN });
       const tested = account ?? (serving?.ok ? serving.profileId : listProfilesForProvider(store, provider).at(0));
       const credential = tested ? store.profiles[tested] : undefined;
       const catalog = await context.loadGatewayModelCatalog();
@@ -280,7 +284,6 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                     : undefined;
                   const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
                   const known = getKnownProvider(id);
-                  const anchorBaseUrl = known?.fixedOrigin ? known.baseUrl : resolvedBaseUrl;
                   if (known?.fixedOrigin) {
                     const allowed = new Set(
                       officialProviderEndpoints(known.id)
@@ -293,7 +296,7 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                     }
                   }
                   const wireBaseUrls = filterSameOriginWireBaseUrls(
-                    anchorBaseUrl,
+                    resolvedBaseUrl,
                     resolveProviderWireBaseUrls({
                       provider: id,
                       baseUrl: resolvedBaseUrl,

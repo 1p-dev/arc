@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { noticeOriginFor } from "../../agents/turn-origin.js";
+import { jobCallbackTurnOrigin, noticeOriginFor } from "../../agents/turn-origin.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
 import { terminationStateFromStops, type TerminationState } from "../model/termination-state.js";
 import {
@@ -231,7 +231,11 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
         buildActivity(jobId, taskId, "cancelled", "orchestrator", reason.slice(0, 120), callerSessionKey),
       );
     } catch (err) {
-      stateWarnings.push({ step: "activity", target: taskId, error: (err as Error)?.message ?? String(err) });
+      stateWarnings.push({
+        step: "activity",
+        target: taskId,
+        error: (err as Error)?.message ?? String(err),
+      });
     }
   }
 
@@ -257,6 +261,7 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
     // instead of asking, and lands during the turn rather than after it.
     if (cancellationDeliver) {
       try {
+        const stopOrigin = jobCallbackTurnOrigin(jobId, worker.workerSessionKey);
         const receipt = await cancellationDeliver({
           sessionKey: worker.workerSessionKey,
           idempotencyKey: `job-cancel-stop:${jobId}:${worker.workerSessionKey}:${job.orchestrator?.notifyGeneration ?? 0}`,
@@ -266,6 +271,7 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
             type: "job-cancelled-stop",
             text: stopText,
             severity: "info",
+            ...(stopOrigin ? { origin: stopOrigin } : {}),
             data: { jobId, jobTitle: job.title, reason, role: "worker" },
           },
         });
@@ -312,7 +318,10 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
       });
       stopMessages.push({ workerSessionKey: worker.workerSessionKey, runId: result.runId });
     } catch (err) {
-      stopMessages.push({ workerSessionKey: worker.workerSessionKey, error: (err as Error)?.message ?? String(err) });
+      stopMessages.push({
+        workerSessionKey: worker.workerSessionKey,
+        error: (err as Error)?.message ?? String(err),
+      });
     }
   }
 
@@ -344,6 +353,7 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
   if (cancellationDeliver) {
     for (const sessionKey of coordinatorSessionKeys) {
       try {
+        const stopOrigin = jobCallbackTurnOrigin(jobId, sessionKey);
         const receipt = await cancellationDeliver({
           sessionKey,
           // Scoped to the lifecycle so a cancel after a reactivation is a
@@ -360,6 +370,7 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
               "If the operator wants it picked back up they will resume it, which revives this run and its tasks.",
             ].join("\n"),
             severity: "info",
+            ...(stopOrigin ? { origin: stopOrigin } : {}),
             data: { jobId, jobTitle: job.title, reason, role: "coordinator" },
           },
         });

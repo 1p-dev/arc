@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { readSessionOrigin } from "../../sessions/session-origin.js";
 import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
@@ -244,5 +246,54 @@ describe("opening a chat with a harness agent", () => {
     const using = deps();
     expect(await open({}, using)).toEqual({ kind: "none" });
     expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  // T-1208: dashboard-opened harness sessions record `messageOrigin: "operator"` on their row
+  // (only on `open-chat`'s `byPerson` open path, never on refused/ready/failed calls).
+  it("stamps messageOrigin='operator' on the session row when opened by a person", async () => {
+    const storePath = resolveStorePath(cfg.session?.store, { agentId: "robin" });
+    const using: OpenHarnessChatDeps = {
+      initialize: vi.fn(async ({ sessionKey, agent }) => {
+        await SessionStore.mutate(storePath, sessionKey, () => ({
+          sessionId: "sess-robin-1",
+          updatedAt: 1_760_000_000_000,
+          acp: {
+            backend: "arc-harness",
+            agent,
+            runtimeSessionName: sessionKey,
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: 1_760_000_000_000,
+          },
+        }));
+      }),
+    };
+
+    expect(await open({ byPerson: true }, using)).toEqual({ kind: "opened" });
+    expect(SessionStore.get(storePath, KEY)?.messageOrigin).toBe("operator");
+    expect(readSessionOrigin(KEY)).toBe("operator");
+  });
+
+  it("never stamps messageOrigin when byPerson is false, when already open, or when initialize fails", async () => {
+    const stampOperatorOrigin = vi.fn(async () => {});
+    const refusedDeps = { ...deps(), stampOperatorOrigin };
+    expect(await open({ byPerson: false }, refusedDeps)).toMatchObject({ kind: "refused" });
+    expect(stampOperatorOrigin).not.toHaveBeenCalled();
+
+    const readyEntry = {
+      sessionId: "sess-existing",
+      updatedAt: 1,
+      messageOrigin: "contact",
+      acp: { agent: "claude" },
+    } as SessionEntry;
+    expect(await open({ readEntry: () => readyEntry }, refusedDeps)).toEqual({ kind: "ready" });
+    expect(stampOperatorOrigin).not.toHaveBeenCalled();
+
+    const failDeps = {
+      initialize: vi.fn(async () => Promise.reject(new Error("boom"))),
+      stampOperatorOrigin,
+    };
+    expect(await open({}, failDeps)).toMatchObject({ kind: "refused" });
+    expect(stampOperatorOrigin).not.toHaveBeenCalled();
   });
 });
