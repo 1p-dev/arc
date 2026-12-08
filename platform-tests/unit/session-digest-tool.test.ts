@@ -31,9 +31,13 @@ vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) 
   readTranscript: files.readTranscript,
 }));
 
-import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../runtime/src/test-helpers/state-dir-env.js";
 import { createSessionDigestTool } from "../../runtime/src/agents/tools/sessions/session-digest.js";
 import { STRANGER_USER_SPEAKER_KINDS, userSpeakerKind } from "../../runtime/src/sessions/message-speaker.js";
+import {
+  restoreStateDirEnv,
+  setStateDirEnv,
+  snapshotStateDirEnv,
+} from "../../runtime/src/test-helpers/state-dir-env.js";
 
 const FENCE = /<<<EXTERNAL_UNTRUSTED_CONTENT id="([0-9a-f]+)">>>[\s\S]*?<<<END_EXTERNAL_UNTRUSTED_CONTENT id="\1">>>/g;
 import {
