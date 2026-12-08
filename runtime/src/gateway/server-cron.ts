@@ -275,12 +275,12 @@ export function buildGatewayCronService(params: {
         agentId,
         requestedSessionKey: opts?.sessionKey,
       });
-      const outsideOrigin = opts?.origin !== undefined && opts.origin !== "operator";
+      const isOperatorOrigin = opts?.origin === "operator";
       enqueueSystemEvent(text, {
         sessionKey,
         contextKey: opts?.contextKey,
-        // Cron jobs execute on the owner's behalf; outside wakes (e.g. a software platform caller) never carry owner authority.
-        ...(outsideOrigin ? {} : { runAuthority: "owner" as const }),
+        // Only positively operator-originated cron events carry owner authority; an unstamped event fails closed.
+        ...(isOperatorOrigin ? { runAuthority: "owner" as const } : {}),
         // The origin of the turn that set the job: the heartbeat it wakes carries it, and the jobs it descends from.
         ...(opts?.origin ? { origin: opts.origin } : {}),
         ...scheduledJobsStamp(opts),

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { parseAbsoluteTimeMs } from "../parse.js";
 import {
   coerceFiniteScheduleNumber,
@@ -447,10 +448,12 @@ export function recordScheduleComputeError(params: { state: CronServiceState; jo
 
     // Notify the user so the auto-disable is not silent (#28861).
     const notifyText = `⚠️ Cron job "${job.name}" has been auto-disabled after ${errorCount} consecutive schedule errors. Last error: ${errText}`;
+    const effectiveOrigin = effectiveCronJobOrigin(job, state.deps.loadConfig?.());
     state.deps.enqueueSystemEvent(notifyText, {
       agentId: job.agentId,
       sessionKey: job.sessionKey,
       contextKey: `cron:${job.id}:auto-disabled`,
+      origin: effectiveOrigin ?? "cron",
     });
     state.deps.requestSentryNow({
       reason: `cron:${job.id}:auto-disabled`,
