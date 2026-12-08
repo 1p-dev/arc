@@ -118,7 +118,11 @@ export function importExtractDir(importId: string): string {
  * passes what its listing says (`source`): the export id and whether the parts
  * are encrypted are then fixed before the first part arrives.
  */
-export function createImportRecord(actor: string, source?: { exportId: string; encrypted: boolean }): ImportRecord {
+export function createImportRecord(
+  actor: string,
+  source?: { exportId: string; encrypted: boolean },
+  options: { startedBySessionKey?: string | null } = {},
+): ImportRecord {
   const id = randomUUID().replace(/-/g, "").slice(0, 22);
   const dir = importStagingDir(id);
   if (source) {
@@ -127,7 +131,7 @@ export function createImportRecord(actor: string, source?: { exportId: string; e
     index.encrypted = source.encrypted;
     writeIndexSync(dir, index);
   }
-  const rec = createImport(id, actor);
+  const rec = createImport(id, actor, options);
   writeAudit(actor, "import.upload", id, {});
   return rec;
 }

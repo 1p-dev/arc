@@ -91,6 +91,8 @@ export interface ImportRecord {
   error: string | null;
   /** A restore's own state (phase, preview summary, plan digest, hold, checklist), read through `restore-state.ts`. */
   restoreJson: string | null;
+  /** Chat session that started an agent-driven import; null when started on the page. */
+  startedBySessionKey?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -517,13 +519,18 @@ export function listExportParts(exportId: string): ExportPartRecord[] {
 // Imports
 // ---------------------------------------------------------------------------
 
-export function createImport(id: string, createdBy: string): ImportRecord {
+export function createImport(
+  id: string,
+  createdBy: string,
+  options: { startedBySessionKey?: string | null } = {},
+): ImportRecord {
   const db = getDb();
   const now = Date.now();
+  const startedBySessionKey = options.startedBySessionKey?.trim() || null;
   db.prepare(
-    `INSERT INTO backup_imports (id, createdAt, createdBy, status, partsReceived)
-     VALUES (?, ?, ?, 'uploading', 0)`,
-  ).run(...sqlParams(id, now, createdBy));
+    `INSERT INTO backup_imports (id, createdAt, createdBy, status, partsReceived, startedBySessionKey)
+     VALUES (?, ?, ?, 'uploading', 0, ?)`,
+  ).run(...sqlParams(id, now, createdBy, startedBySessionKey));
   return {
     id,
     createdAt: now,
@@ -537,13 +544,16 @@ export function createImport(id: string, createdBy: string): ImportRecord {
     resolutionJson: null,
     error: null,
     restoreJson: null,
+    startedBySessionKey,
   };
 }
 
 export function getImport(id: string): ImportRecord | null {
   const db = getDb();
   const row = db.prepare(`SELECT * FROM backup_imports WHERE id = ?`).get(...sqlParams(id)) as ImportRecord | undefined;
-  return row ? { ...row, restoreJson: row.restoreJson ?? null } : null;
+  return row
+    ? { ...row, restoreJson: row.restoreJson ?? null, startedBySessionKey: row.startedBySessionKey ?? null }
+    : null;
 }
 
 /**
@@ -578,7 +588,11 @@ export function listImportsByStatus(statuses: readonly ImportStatusV7[]): Import
       `SELECT * FROM backup_imports WHERE status IN (${statuses.map(() => "?").join(", ")}) ORDER BY createdAt ASC`,
     )
     .all(...sqlParams(...statuses)) as unknown as ImportRecord[];
-  return rows.map((row) => ({ ...row, restoreJson: row.restoreJson ?? null }));
+  return rows.map((row) => ({
+    ...row,
+    restoreJson: row.restoreJson ?? null,
+    startedBySessionKey: row.startedBySessionKey ?? null,
+  }));
 }
 
 export function updateImportStatus(

@@ -146,9 +146,10 @@ import {
   createImportApplyTool,
   createImportArchiveTool,
   createImportCancelTool,
-  createImportUnlockTool,
   createImportConversationsTool,
   createImportPlanTool,
+  createImportPullTool,
+  createImportUnlockTool,
 } from "../../backup/agent-tools/import-tools.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
@@ -877,10 +878,12 @@ export function installCoreAgentTools(): void {
   const importContext = (ctx: PlayerOnePluginToolContext) => ({
     sessionKey: ctx.sessionKey,
     agentId: ctx.agentId,
+    senderIsOwner: ctx.senderIsOwner,
+    operatorDeviceTurn: ctx.operatorDeviceTurn,
     platformVersion: getPlayerOneBuildInfo().commit,
-    // An unlock code given as a Vault item is resolved as this agent, from the
-    // same tool context `oc_vault` is built from, never from the call. No
-    // operator or harness field: an agent's own `use` grant decides.
+    // Codes given as Vault items are resolved as this agent, from the same
+    // tool context `oc_vault` is built from, never from the call. No operator
+    // or harness field: an agent's own `use` grant decides.
     vault: {
       agentId: ctx.agentId,
       sessionKey: ctx.sessionKey,
@@ -888,9 +891,11 @@ export function installCoreAgentTools(): void {
       senderIsOwner: ctx.senderIsOwner,
       config: ctx.config,
     },
+    workspaceCaller: workspaceCallerContext(ctx),
   });
   api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
   api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportPullTool(importContext(ctx)));
   api.registerTool(() => createImportPlanTool());
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
