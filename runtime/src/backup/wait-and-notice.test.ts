@@ -30,6 +30,7 @@ import {
   notifyBackupJobEnded,
   resetBackupJobNoticeCacheForTests,
 } from "./job-notice.js";
+import { putPull, updatePull } from "./move/store.js";
 import {
   announcePreparedSetComplete,
   beginPreparedSet,
@@ -51,7 +52,7 @@ import {
 } from "./registry.js";
 import { reconcileRestoreAfterBoot } from "./restore-reconcile.js";
 import { patchRestoreState } from "./restore-state.js";
-import { createBackupStatusTool } from "./status-tool.js";
+import { createBackupStatusTool, buildBackupStatusOutput } from "./status-tool.js";
 import { runBackupTtlCleanerOnceForTests } from "./ttl-cleaner.js";
 
 const CHAT_A = "agent:main:webchat:chat-a";
@@ -544,6 +545,152 @@ describe("end-of-job system notices (once per job, starting chat only, survives 
       error: "disk full",
     });
     expect(failedLine).toBe("failed — parts 3 of 3, 470.9 MB; disk full");
+  });
+
+  it("keeps real blockers in plain words on refused, failed, and still-staged/previewed imports", async () => {
+    // 1. Refused pull -> both end notice and backup_status name the refusal in plain words.
+    createImport("impRefused1", "agent:main", { startedBySessionKey: CHAT_A });
+    const now = Date.now();
+    putPull({
+      importId: "impRefused1",
+      createdAt: now,
+      createdBy: "agent:main",
+      origin: "https://old.example.test",
+      sourcePeerId: "peer-old",
+      exportId: "exp-old",
+      keyId: "key-1",
+      signingKey: Buffer.alloc(32),
+      claim: null,
+      state: "claiming",
+    });
+    updatePull("impRefused1", { state: "refused", refusal: "expired", refusalDetail: null }, now + 1);
+    updateImportStatus("impRefused1", "failed", { error: "pull refused: expired" });
+
+    expect(await notifyBackupJobEnded({ kind: "import", id: "impRefused1", outcome: "failed" })).toBe(true);
+    expect(delivered).toHaveLength(1);
+    if (delivered[0]?.input.kind === "system") {
+      expect(delivered[0].input.text).toContain(
+        "blocked: That code has expired. Ask for a new code on the old instance.",
+      );
+    }
+    const tool = createBackupStatusTool();
+    const refusedStatus = parseToolResult((await tool.execute("call-refused", { importId: "impRefused1" })) as never);
+    expect(refusedStatus.imports[0]?.progress).toContain(
+      "failed — parts 0 of ?, 0 B; blocked: That code has expired. Ask for a new code on the old instance.",
+    );
+
+    // 2. Failed import with a real (non-instanceOnly) schema too_new blocker -> named in both notice and backup_status.
+    createImport("impSchemaNew1", "agent:main", { startedBySessionKey: CHAT_A });
+    updateImportStatus("impSchemaNew1", "failed", { partCount: 2, partsReceived: 2 });
+    patchRestoreState("impSchemaNew1", {
+      phase: "done",
+      bytesReceived: 8_000_000,
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "9.0.0",
+          sourceInstanceLabel: null,
+          counts: {},
+          restoredBytes: 8_000_000,
+          hasInstanceEntity: false,
+          includesSecrets: false, // secret-scan-ok: a flag, not a credential
+          encrypted: false,
+        },
+        fullRestore: false,
+        fresh: null,
+        blockers: [{ code: "too_new", detail: { schemaVersion: 99, newestSupported: 7 } }],
+        counts: { new: 0, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        itemProblems: [],
+        itemProblemCount: 0,
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        replacesBuiltIns: null,
+        requiresTargetProject: false,
+        projects: [],
+      },
+    });
+    expect(await notifyBackupJobEnded({ kind: "import", id: "impSchemaNew1", outcome: "failed" })).toBe(true);
+    expect(delivered).toHaveLength(2);
+    if (delivered[1]?.input.kind === "system") {
+      expect(delivered[1].input.text).toContain(
+        "failed — parts 2 of 2, 8.0 MB; blocked: This backup is from a newer version of Player One. Update this instance first.",
+      );
+    }
+    const schemaStatus = parseToolResult(
+      (await tool.execute("call-schema-new", { importId: "impSchemaNew1" })) as never,
+    );
+    expect(schemaStatus.imports[0]?.progress).toBe(
+      "failed — parts 2 of 2, 8.0 MB; blocked: This backup is from a newer version of Player One. Update this instance first.",
+    );
+
+    // 3. Still-previewed full-restore import with real blockers (`not_fresh` + `wont_fit`) -> names blocker in words.
+    createImport("impPreviewBlk1", "agent:main", { startedBySessionKey: CHAT_A });
+    updateImportStatus("impPreviewBlk1", "previewed", { partCount: 3, partsReceived: 3 });
+    patchRestoreState("impPreviewBlk1", {
+      phase: "previewing",
+      bytesReceived: 470_900_000,
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "4.0.49",
+          sourceInstanceLabel: null,
+          counts: {},
+          restoredBytes: 470_900_000,
+          hasInstanceEntity: true,
+          includesSecrets: false, // secret-scan-ok: a flag, not a credential
+          encrypted: false,
+        },
+        fullRestore: true,
+        fresh: null,
+        blockers: [{ code: "not_fresh", detail: { instanceOnly: true, findings: ["projects"] } }],
+        counts: { new: 10, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        itemProblems: [],
+        itemProblemCount: 0,
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        replacesBuiltIns: null,
+        requiresTargetProject: false,
+        projects: [],
+      },
+    });
+    const previewStatus = parseToolResult(
+      (await tool.execute("call-preview-blk", { importId: "impPreviewBlk1" })) as never,
+    );
+    expect(previewStatus.imports[0]?.progress).toBe(
+      "previewed — parts 3 of 3, 470.9 MB; blocked: A full restore needs a new, empty instance (merge still works).",
+    );
+
+    // 4. Still-staged encrypted import (`passphrase_required`) -> names blocker in words.
+    const lockedOut = buildBackupStatusOutput({
+      backups: [],
+      imports: [
+        {
+          createdAt: new Date(now).toISOString(),
+          status: {
+            importId: "impLocked1",
+            status: "staged",
+            phase: "checking",
+            source: "upload",
+            preview: null,
+            hold: null,
+            checklist: [],
+            error: null,
+            errorCode: "passphrase_required",
+          },
+          partsReceived: 3,
+          partCount: 3,
+          bytes: 470_900_000,
+          pull: null,
+          unrestorable: { items: [], nextCursor: null, total: 0 },
+        },
+      ],
+      audit: [],
+    });
+    expect(lockedOut.imports[0]?.progress).toBe(
+      "checking — parts 3 of 3, 470.9 MB; blocked: This backup is encrypted. Enter its passphrase.",
+    );
   });
 
   it("scrubs move codes and download tokens out of failed notices", async () => {

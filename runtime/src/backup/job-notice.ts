@@ -17,13 +17,10 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listAudit } from "./audit.js";
+import type { MoveRefusal } from "./full-contracts.js";
+import { getPull } from "./move/store.js";
 import { preparedSetProgressSnapshot } from "./prepared-set.js";
-import {
-  formatExportProgressLine,
-  formatImportProgressLine,
-  isImportEnded,
-  scrubBackupStatusText,
-} from "./progress.js";
+import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
 import {
   claimBackupEndNotice,
   getExport,
@@ -199,7 +196,21 @@ function exportProgressFromDb(rec: ExportRecord): string {
 
 function importProgressFromDb(rec: ImportRecord, applyCounts: { applied: number; skipped: number } | null): string {
   const state = readRestoreState(rec);
-  const blockers = isImportEnded(rec.status) ? [] : (state.preview?.blockers ?? []);
+  const rawBlockers = state.preview?.blockers ?? [];
+  const blockers =
+    rec.status === "applied" || rec.status === "cancelled"
+      ? []
+      : rec.status === "failed" || rec.status === "needs_attention"
+        ? rawBlockers.filter((blocker) => blocker.detail?.instanceOnly !== true)
+        : rawBlockers;
+  let pullRefusal: MoveRefusal | null = null;
+  if (rec.status !== "applied" && rec.status !== "cancelled") {
+    try {
+      pullRefusal = getPull(rec.id)?.refusal ?? null;
+    } catch {
+      pullRefusal = null;
+    }
+  }
   const mergeStillPossible =
     rec.status === "previewed" &&
     blockers.length > 0 &&
@@ -215,7 +226,7 @@ function importProgressFromDb(rec: ImportRecord, applyCounts: { applied: number;
     blockers,
     errorCode: null,
     pullState: null,
-    pullRefusal: null,
+    pullRefusal,
     mergeStillPossible,
     error: rec.status === "applied" ? null : rec.error,
     appliedCount: applyCounts?.applied ?? null,

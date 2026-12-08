@@ -206,6 +206,16 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
     if (input.pullRefusal) {
       return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(MOVE_REFUSAL_WORDS[input.pullRefusal])}`;
     }
+    const realBlockers = input.blockers.filter((blocker) => blocker.detail?.instanceOnly !== true);
+    const blocker = importBlockerWords({
+      blockers: realBlockers,
+      errorCode: input.errorCode,
+      pullRefusal: null,
+      mergeStillPossible: false,
+    });
+    if (blocker) {
+      return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(blocker)}`;
+    }
     const detail = input.error ? `; ${scrubBackupStatusText(input.error).trim()}` : "";
     return `${phaseLabel} — ${parts}, ${bytes}${detail}`;
   }
