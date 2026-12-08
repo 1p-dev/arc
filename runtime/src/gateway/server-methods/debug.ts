@@ -1,4 +1,3 @@
-import * as fs from "fs/promises";
 import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../../chat-catalog/session-index.js";
 import {
   recordFinishedCapture,
