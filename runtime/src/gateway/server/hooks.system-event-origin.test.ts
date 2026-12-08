@@ -339,7 +339,24 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
         expect(peekSystemEventEntries(MAIN_SESSION_KEY)).toHaveLength(3);
       });
       expect(requestSentryNowMock).toHaveBeenCalledTimes(1);
-      expect(peekSystemEventEntries(MAIN_SESSION_KEY).every((entry) => entry.origin === "hook")).toBe(true);
+
+      // Rejecting /hooks/agent wakeMode=now within the same window also downgrades to next-sentry and queues (error).
+      runCronIsolatedAgentTurnMock.mockRejectedValueOnce(new Error("Hook failure"));
+      const errorAgentReq = makeHookPostRequest("/hooks/agent", {
+        name: "ErrorHook",
+        message: "Failing payload",
+        wakeMode: "now",
+      });
+      const errorAgentRes = createResponse();
+      expect(await handler(errorAgentReq, errorAgentRes.res)).toBe(true);
+      expect(errorAgentRes.res.statusCode).toBe(200);
+      await vi.waitFor(() => {
+        expect(peekSystemEventEntries(MAIN_SESSION_KEY)).toHaveLength(4);
+      });
+      const pendingInWindow = peekSystemEventEntries(MAIN_SESSION_KEY);
+      expect(pendingInWindow.every((entry) => entry.origin === "hook")).toBe(true);
+      expect(pendingInWindow.some((entry) => entry.text.includes("Hook ErrorHook (error):"))).toBe(true);
+      expect(requestSentryNowMock).toHaveBeenCalledTimes(1);
 
       // Once the 5-minute window passes, the next mode=now hook wake triggers requestSentryNow again.
       vi.setSystemTime(new Date(start.getTime() + OUTSIDE_WAKE_NOW_WINDOW_MS));
@@ -348,7 +365,7 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
       expect(await handler(thirdReq, third.res)).toBe(true);
       expect(third.res.statusCode).toBe(200);
       expect(requestSentryNowMock).toHaveBeenCalledTimes(2);
-      expect(peekSystemEventEntries(MAIN_SESSION_KEY)).toHaveLength(4);
+      expect(peekSystemEventEntries(MAIN_SESSION_KEY)).toHaveLength(5);
     } finally {
       vi.useRealTimers();
     }
