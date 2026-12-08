@@ -59,12 +59,8 @@ If you have landed pull requests here and want to do more, email hello@1p.dev wi
 
 ## Licence
 
-By contributing you agree that your contribution is licensed under the MIT licence in [LICENSE](LICENSE), like the rest of the project. There is no separate contributor agreement to sign.
-
-### Patents
-
-You also grant everyone who receives Player One a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable patent licence to make, have made, use, offer to sell, sell, import and otherwise transfer your contribution, on the same terms as section 3 of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0#patent). It covers every patent claim you can license that your contribution infringes, alone or combined with Player One as it stood when you submitted it. If anyone starts patent litigation, including a cross-claim or counterclaim, alleging that Player One or a contribution to it infringes a patent, every patent licence granted to them under this section ends on the date that litigation is filed.
+By contributing you agree that your contribution is licensed under the Apache License 2.0 in [LICENSE](LICENSE), like the rest of the project, as section 5 of that licence provides. That includes its patent licence (section 3): you grant everyone who receives Player One a licence to any patent claims of yours that your contribution infringes, and anyone who brings patent litigation over Player One loses the patent licences granted to them. There is no separate contributor agreement to sign.
 
 ### Sign-off
 
-Sign off every commit in a pull request with `git commit -s`, which adds a `Signed-off-by:` line with your name and email. It certifies that you wrote the change or have the right to submit it, and that you agree to the licence and patent grant above for it.
+Sign off every commit in a pull request with `git commit -s`, which adds a `Signed-off-by:` line with your name and email. It certifies that you wrote the change or have the right to submit it, and that you license it under the Apache License 2.0 as described above.

@@ -54,7 +54,7 @@ export function createGatewayHooksRequestHandler(params: {
 
   const dispatchWakeHook = (value: { text: string; mode: "now" | "next-sentry" }) => {
     const sessionKey = resolveMainSessionKeyFromConfig();
-    enqueueSystemEvent(value.text, { sessionKey });
+    enqueueSystemEvent(value.text, { sessionKey, origin: "hook" });
     if (value.mode === "now") {
       requestSentryNow({ reason: "hook:wake" });
     }
@@ -162,6 +162,7 @@ export function createGatewayHooksRequestHandler(params: {
         if (!result.delivered) {
           enqueueSystemEvent(`${prefix}: ${summary}`.trim(), {
             sessionKey: mainSessionKey,
+            origin: "hook",
           });
           if (value.wakeMode === "now") {
             requestSentryNow({ reason: `hook:${jobId}` });
@@ -171,6 +172,7 @@ export function createGatewayHooksRequestHandler(params: {
         logHooks.warn(`hook agent failed: ${String(err)}`);
         enqueueSystemEvent(`Hook ${value.name} (error): ${String(err)}`, {
           sessionKey: mainSessionKey,
+          origin: "hook",
         });
         if (value.wakeMode === "now") {
           requestSentryNow({ reason: `hook:${jobId}:error` });

@@ -289,8 +289,9 @@ function AddAccountSteps({
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
   const connectStartRef = useRef(onConnectStart);
   connectStartRef.current = onConnectStart;
-  // Mounted only while open (see above), so a connect step here is a live one.
-  const connectingTo = step.step === "connect" && !step.profileId ? step.providerId : undefined;
+  // Mounted only while open (see above), so a connect step here is a live one. Memory cards do not create AI pool accounts.
+  const connectingTo =
+    step.step === "connect" && !step.profileId && !step.providerId.startsWith("memory:") ? step.providerId : undefined;
   useEffect(() => {
     if (connectingTo) connectStartRef.current?.(connectingTo);
   }, [connectingTo]);

@@ -104,7 +104,7 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     expect(document.body.textContent).not.toContain("does nothing in contacts'");
   });
 
-  it("orders Use in Arc, four capabilities, Trains on your data, and Usage top-to-bottom when Use in Arc is on", () => {
+  it("orders Use in Arc, four capabilities, and Trains on your data top-to-bottom in the left column when Use in Arc is on", () => {
     const uses: AccountUsesView = {
       arc: { allowed: true, default: "on" },
       agents: { allowed: true, default: "on" },
@@ -213,14 +213,16 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     expect(screen.queryByText("Unattended work")).toBeNull();
     expect(screen.queryByText("Other people's use")).toBeNull();
 
-    // Test button is disabled with clear copy; usage card says not read.
+    // Test button is disabled with clear copy; usage card sits at the top of the right column above Billing.
     const testBtn = document.querySelector("[data-test-disabled-not-in-arc]") as HTMLButtonElement;
     expect(testBtn).toBeTruthy();
     expect(testBtn.disabled).toBe(true);
     expect(testBtn.textContent).toContain("Turn on Use in Arc to test");
-    expect(document.querySelector("[data-usage-not-used-in-arc]")?.textContent).toContain(
+    const rightCol = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(rightCol.querySelector("[data-usage-not-used-in-arc]")?.textContent).toContain(
       "Usage not read: not used in Arc",
     );
+    expect(Array.from(rightCol.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Billing"]);
 
     // Clicking the switch opens the confirm dialog with warning, overlap, links, and Last checked.
     const arcSwitch = document.querySelector("[data-use-in-arc-switch]") as HTMLButtonElement;

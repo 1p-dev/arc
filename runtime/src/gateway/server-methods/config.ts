@@ -1,6 +1,11 @@
 import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
+import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
+import { removeProviderFromModelsJson } from "../../agents/models-config.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { getProvider } from "../../agents/providers/store.js";
 import { changesReservedEngramAgent } from "../../agents/reserved-agent-policy.js";
 import { ARC_AGENT_WRITE_REFUSAL, changedOperatorOnlyArcPaths } from "../../arc-live/pretend-guard.js";
 import {
@@ -8,6 +13,9 @@ import {
   changedChannelExecApprovalsPaths,
   describePermissionChange,
 } from "../../canon/exec-permission-modes.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
+import { isCuratedProvider } from "../../catalog/curated-models.js";
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import {
   createConfigIO,
@@ -82,6 +90,61 @@ async function writeConfigOrRespond(
     }
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE));
     return false;
+  }
+}
+
+/**
+ * When a config write explicitly deletes a `models.providers.<id>` key (e.g. `config.patch`
+ * setting it to `null`), drop that provider's block from agent `models.json` files too unless
+ * it is still backed by `providers.db`, a stored auth profile, a curated catalogue entry, or a
+ * Player One plan marker (T-1208). Without this, `models-config.merge.ts` carries the removed
+ * custom provider block forward in `models.json` and `models.list` keeps returning its rows.
+ */
+async function pruneRemovedConfigProvidersFromModelsJson(
+  before: PlayerOneConfig,
+  after: PlayerOneConfig,
+): Promise<void> {
+  const prevProviders = before.models?.providers;
+  if (!prevProviders || typeof prevProviders !== "object") {
+    return;
+  }
+  const nextKeys = new Set(Object.keys(after.models?.providers ?? {}).map((key) => key.trim().toLowerCase()));
+  const removed = Object.keys(prevProviders).filter((key) => !nextKeys.has(key.trim().toLowerCase()));
+  if (removed.length === 0) {
+    return;
+  }
+  try {
+    const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    if (getAuthStoreLoadError()) {
+      return;
+    }
+    const toDrop: string[] = [];
+    for (const id of removed) {
+      const normalized = normalizeProviderId(id);
+      const normalizedAuth = normalizeProviderIdForAuth(id);
+      if (
+        isCuratedProvider(id) ||
+        isCuratedProvider(normalized) ||
+        isCuratedProvider(normalizedAuth) ||
+        isPlayerOnePlanProvider(normalizedAuth) ||
+        getProvider(id) !== undefined ||
+        (normalized !== id && getProvider(normalized) !== undefined) ||
+        (normalizedAuth !== id && getProvider(normalizedAuth) !== undefined) ||
+        listProfilesForProvider(authStore, id).length > 0
+      ) {
+        continue;
+      }
+      toDrop.push(id, normalized, normalizedAuth);
+    }
+    if (toDrop.length === 0) {
+      return;
+    }
+    await removeProviderFromModelsJson({
+      providerIds: toDrop,
+      stateDir: resolvePlayerOneStateDir(),
+    });
+  } catch {
+    // Best-effort models.json cleanup; never fail an already-persisted config write.
   }
 }
 
@@ -563,6 +626,7 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
       return;
     }
+    await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);
     respond(
       true,
       {
@@ -716,6 +780,7 @@ export const configHandlers: GatewayRequestHandlers = {
       if (!(await writeConfigOrRespond(validated.config, writeOptions, respond))) {
         return;
       }
+      await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
       flushModelProviderCaches();
       const hotHash = await readWrittenConfigHash();
       // Tell connected UIs to refetch model/provider state. A restart used to
@@ -749,6 +814,7 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!(await writeConfigOrRespond(validated.config, writeOptions, respond))) {
       return;
     }
+    await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
 
     const patchHash = await readWrittenConfigHash();
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } = resolveConfigRestartRequest(params);
@@ -860,6 +926,7 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
       return;
     }
+    await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);
 
     const applyHash = await readWrittenConfigHash();
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } = resolveConfigRestartRequest(params);

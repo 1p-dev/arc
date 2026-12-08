@@ -74,4 +74,4 @@ The end-to-end test against a real Player One instance is `runtime/test/a2a/web-
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE).
