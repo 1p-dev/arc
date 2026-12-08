@@ -2,10 +2,13 @@ import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
 import type { SessionState } from "../logging/diagnostic-session-state.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
 import { isPlainObject } from "../utils.js";
 import { normalizeToolName } from "./tool-policy.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { checkOutsideTurnToolCall } from "./tools/policy/outside-turn-gate.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type HookContext = {
@@ -17,9 +20,19 @@ export type HookContext = {
   loopDetection?: ToolLoopDetectionConfig;
   /** Keep native loop protection but bypass general plugin parameter/block hooks. */
   skipPluginHooks?: boolean;
+  /** Enforce the outside-turn dispatch gate even when no runId is held (door calls, skill commands, wrapped tools). */
+  enforceOutsideTurnGate?: boolean;
+  /** Resolved turn origin for direct dispatch paths without a held runId (e.g. skill tool commands). */
+  turnOrigin?: TurnOrigin;
+  /** Explicit owner authorization from the external door (gateway token/password on `/tools/invoke`). */
+  ownerAuthorized?: boolean;
+  /** Turn use context when no runId is held (e.g. session MCP door `sessionTurnUseContext`). */
+  useContext?: TurnUseContext;
+  /** Whether the calling agent is sandboxed/jailed (keeps its own jail unchanged). */
+  sandboxed?: boolean;
 };
 
-type HookOutcome = { blocked: true; reason: string } | { blocked: false; params: unknown };
+type HookOutcome = { blocked: true; reason: string; code?: string } | { blocked: false; params: unknown };
 
 /**
  * A block is the platform answering, not the tool failing: the loop detector
@@ -32,8 +45,8 @@ type HookOutcome = { blocked: true; reason: string } | { blocked: false; params:
  * the next prompt (abnormality 4) -- an instruction to write a durable note
  * about the platform doing its job. The reason reaches the model unchanged.
  */
-export function blockedToolCallError(outcome: { reason: string }): PlatformRefusalError {
-  return new PlatformRefusalError(outcome.reason);
+export function blockedToolCallError(outcome: { reason: string; code?: string }): PlatformRefusalError {
+  return new PlatformRefusalError(outcome.reason, outcome.code ? { code: outcome.code } : undefined);
 }
 
 const log = createSubsystemLogger("agents/tools");
@@ -112,6 +125,33 @@ export async function runBeforeToolCallHook(args: {
 }): Promise<HookOutcome> {
   const toolName = normalizeToolName(args.toolName || "tool");
   const params = args.params;
+
+  const shouldCheckOutsideTurn =
+    args.ctx?.runId !== undefined ||
+    args.ctx?.turnOrigin !== undefined ||
+    args.ctx?.enforceOutsideTurnGate === true ||
+    args.ctx?.useContext !== undefined ||
+    args.ctx?.ownerAuthorized !== undefined;
+  if (shouldCheckOutsideTurn) {
+    const verdict = checkOutsideTurnToolCall({
+      toolName,
+      params,
+      agentId: args.ctx?.agentId,
+      sessionKey: args.ctx?.sessionKey,
+      runId: args.ctx?.runId,
+      turnOrigin: args.ctx?.turnOrigin,
+      ownerAuthorized: args.ctx?.ownerAuthorized,
+      useContext: args.ctx?.useContext,
+      sandboxed: args.ctx?.sandboxed,
+    });
+    if (!verdict.allowed) {
+      return {
+        blocked: true,
+        code: verdict.code,
+        reason: verdict.reason,
+      };
+    }
+  }
 
   if (args.ctx?.sessionKey) {
     const { getDiagnosticSessionState, logToolLoopAction, detectToolCallLoop, recordToolCall } =

@@ -130,7 +130,10 @@ describe("an inbound channel photo, as the transcript stores it", () => {
         {
           type: "inbound-media",
           text: `Files sent with this message:\n- file_133.jpg is at media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg\n\n${INBOUND_MEDIA_SEND_BACK_HINT}`,
-          data: { imagePaths: [photo] },
+          data: {
+            imagePaths: [photo],
+            attachmentPaths: ["media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg"],
+          },
           idempotencyKey: "inbound-media",
         },
       ]);
@@ -189,7 +192,13 @@ describe("an inbound channel photo, as the transcript stores it", () => {
           INBOUND_MEDIA_SEND_BACK_HINT,
         ].join("\n"),
       ]);
-      expect(seen.inboundSystemEntries?.[0]?.data).toEqual({ imagePaths: [first, second] });
+      expect(seen.inboundSystemEntries?.[0]?.data).toEqual({
+        imagePaths: [first, second],
+        attachmentPaths: [
+          "media/inbound/album_1---6f1c2d3e-0000-4000-8000-000000000001.jpg",
+          "media/inbound/album_2---6f1c2d3e-0000-4000-8000-000000000001.jpg",
+        ],
+      });
       const message = extractAttachmentManifestFromText(seen.prompt ?? "");
       expect(message.text).toBe("both");
       expect(message.attachments.map((ref) => ref.fileName)).toEqual(["album_1.jpg", "album_2.jpg"]);

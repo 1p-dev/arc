@@ -555,7 +555,15 @@ export async function runSentryOnce(opts: {
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
     ...(trustedRunAuthority ? { TrustedRunAuthority: trustedRunAuthority } : {}),
     // A turn scheduled jobs' events start carries the origin of the turns that set them.
-    ...(scheduledProvenance ? { InputProvenance: scheduledProvenance } : {}),
+    // Plain sentry heartbeats and exec-event wakes carry internal_system provenance with no origin so
+    // turn-origin resolves them from their session's own origin (Design Gate item 2).
+    InputProvenance:
+      scheduledProvenance ??
+      ({
+        kind: "internal_system",
+        sourceChannel: hasExecCompletion ? "exec-event" : "heartbeat",
+        sourceTool: hasExecCompletion ? "sentry.exec_event" : "sentry.heartbeat",
+      } satisfies InputProvenance),
     SessionKey: runSessionKey,
   };
   if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {

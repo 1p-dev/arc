@@ -1,4 +1,6 @@
+import { jobCallbackTurnOrigin } from "../../agents/turn-origin.js";
 import type { Job } from "../../orchestration/types.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
 
 export type SessionInputDeliver = (params: {
@@ -16,6 +18,7 @@ export type SessionInputDeliver = (params: {
     type: "job-completion" | "job-cancelled" | "job-cancelled-stop";
     text: string;
     severity: "info";
+    origin?: MessageOrigin;
     data: Record<string, unknown>;
   };
 }) => Promise<{
@@ -113,6 +116,7 @@ export function buildJobCompletionTurn(job: Job, summary: string) {
     return null;
   }
   const jobPath = `/jobs/${job.id}`;
+  const origin = jobCallbackTurnOrigin(job.id, operatorSession);
   return {
     sessionKey: operatorSession,
     idempotencyKey: lifecycleKey("job-completion", job),
@@ -120,6 +124,7 @@ export function buildJobCompletionTurn(job: Job, summary: string) {
       kind: "system" as const,
       type: "job-completion" as const,
       severity: "info" as const,
+      ...(origin ? { origin } : {}),
       text:
         `The delegated job "${job.title}" has finished.\n\n` +
         `Job: ${jobPath}\n` +
@@ -196,6 +201,7 @@ export function buildJobCancellationTurn(job: Job, reason: string) {
     return null;
   }
   const jobPath = `/jobs/${job.id}`;
+  const origin = jobCallbackTurnOrigin(job.id, operatorSession);
   return {
     sessionKey: operatorSession,
     idempotencyKey: lifecycleKey("job-cancelled", job),
@@ -203,6 +209,7 @@ export function buildJobCancellationTurn(job: Job, reason: string) {
       kind: "system" as const,
       type: "job-cancelled" as const,
       severity: "info" as const,
+      ...(origin ? { origin } : {}),
       text:
         `The delegated job "${job.title}" was cancelled.\n\n` +
         `Job: ${jobPath}\n` +
