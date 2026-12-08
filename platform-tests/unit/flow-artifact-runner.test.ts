@@ -1,11 +1,18 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { applyTransition, createRun, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
-import { subscribeDomainEvents } from "../../runtime/src/infra/domain-events/bus.js";
-import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, LEGACY_REF_PROVIDERS } from "../../runtime/src/canon/legacy-names.js";
+import {
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  buildAcceptanceAgentFixtureEnvironment,
+} from "../../runtime/src/flowdown/builds/acceptance.js";
+import {
+  removeFlowBuildArtifactDirectory,
+  setFlowBuildArtifactRootForTests,
+  stageFlowBuildArtifact,
+} from "../../runtime/src/flowdown/builds/artifacts.js";
 import {
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
   cleanupFlowdownAcceptanceAppData,
@@ -20,18 +27,14 @@ import {
   startArtifactRun,
 } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { createWait, markMatched, getWait } from "../../runtime/src/flowdown/runtime/run-waits.js";
+import { applyTransition, createRun, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
+import { subscribeDomainEvents } from "../../runtime/src/infra/domain-events/bus.js";
 import {
-  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
-  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
-  buildAcceptanceAgentFixtureEnvironment,
-} from "../../runtime/src/flowdown/builds/acceptance.js";
+  setOrchestrationDbPathForTests as setDbPathForTests,
+  closeOrchestrationDb as closeDb,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
-import {
-  removeFlowBuildArtifactDirectory,
-  setFlowBuildArtifactRootForTests,
-  stageFlowBuildArtifact,
-} from "../../runtime/src/flowdown/builds/artifacts.js";
-import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, LEGACY_REF_PROVIDERS } from "../../runtime/src/canon/legacy-names.js";
 
 const OLD_INPUT_ENV = LEGACY_FLOW_ARTIFACT_ENV_NAMES.PLAYER_ONE_FLOW_INPUT_JSON;
 const OLD_RUN_ID_ENV = LEGACY_FLOW_ARTIFACT_ENV_NAMES.PLAYER_ONE_RUN_ID;
@@ -132,9 +135,7 @@ function makeApi() {
 
 describe("flow artifact runner", () => {
   it("uses a stable principal per workspace and flow", () => {
-    expect(flowRuntimePrincipalId("workspace-a", "daily-report")).toBe(
-      "flow:workspace-a:daily-report",
-    );
+    expect(flowRuntimePrincipalId("workspace-a", "daily-report")).toBe("flow:workspace-a:daily-report");
   });
 
   it("refuses an accepted snapshot whose pinned runtime was removed", async () => {
@@ -144,20 +145,18 @@ describe("flow artifact runner", () => {
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
     nodeFs.writeFileSync(nodePath.join(runtimeDir, "flowdown-runtime.mjs"), "export {};\n");
     setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
-    const staged = await stageFlowBuildArtifact({
-      command: process.execPath,
-      args: ["artifact.js"],
-      cwd: sourceDir,
-    }, sourceDir);
+    const staged = await stageFlowBuildArtifact(
+      {
+        command: process.execPath,
+        args: ["artifact.js"],
+        cwd: sourceDir,
+      },
+      sourceDir,
+    );
     staged.createAcceptanceCopy().discard();
     const artifact = staged.promote();
     staged.retain();
-    const runtimePath = nodePath.join(
-      artifact.cwd!,
-      "node_modules",
-      "flowdown-runtime",
-      "flowdown-runtime.mjs",
-    );
+    const runtimePath = nodePath.join(artifact.cwd!, "node_modules", "flowdown-runtime", "flowdown-runtime.mjs");
     // Unlinking inside a sealed snapshot needs write on the containing
     // directory, not on the file: unseal that directory to stage the tamper.
     nodeFs.chmodSync(nodePath.dirname(runtimePath), 0o755);
@@ -179,11 +178,14 @@ describe("flow artifact runner", () => {
     nodeFs.mkdirSync(sourceDir, { recursive: true });
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
     setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
-    const staged = await stageFlowBuildArtifact({
-      command: process.execPath,
-      args: ["artifact.js"],
-      cwd: sourceDir,
-    }, sourceDir);
+    const staged = await stageFlowBuildArtifact(
+      {
+        command: process.execPath,
+        args: ["artifact.js"],
+        cwd: sourceDir,
+      },
+      sourceDir,
+    );
     staged.createAcceptanceCopy().discard();
     const artifact = staged.promote();
     staged.retain();
@@ -206,13 +208,15 @@ describe("flow artifact runner", () => {
     nodeFs.chmodSync(artifactPath, 0o644);
     nodeFs.writeFileSync(artifactPath, "process.exit(1);\n");
 
-    await expect(resumeArtifactRun({
-      runId: run.id,
-      resumeEvent: {
-        matchedAwait: { kind: "correlation", id: "resume-test" },
-        event: { type: "test.resume" },
-      },
-    })).rejects.toThrow(/bytes changed after acceptance/i);
+    await expect(
+      resumeArtifactRun({
+        runId: run.id,
+        resumeEvent: {
+          matchedAwait: { kind: "correlation", id: "resume-test" },
+          event: { type: "test.resume" },
+        },
+      }),
+    ).rejects.toThrow(/bytes changed after acceptance/i);
     expect(getRun(run.id)?.status).toBe("suspended");
   });
 
@@ -264,9 +268,9 @@ describe("flow artifact runner", () => {
         this.reason = reason;
       }
     }
-    expect(
-      formatFlowVaultSetupFailure("flow:w:r", new VaultAccessDeniedError("policy_denied")),
-    ).toContain("policy_denied");
+    expect(formatFlowVaultSetupFailure("flow:w:r", new VaultAccessDeniedError("policy_denied"))).toContain(
+      "policy_denied",
+    );
   });
 
   it("accepts broker binding metadata and rejects legacy credential files", () => {
@@ -302,7 +306,12 @@ describe("flow artifact runner", () => {
       credentials: [
         {
           name: "calendar",
-          connectionRef: { source: "connection", provider: LEGACY_REF_PROVIDERS[0], adapter: "google-workspace", id: "connected-account-1" },
+          connectionRef: {
+            source: "connection",
+            provider: LEGACY_REF_PROVIDERS[0],
+            adapter: "google-workspace",
+            id: "connected-account-1",
+          },
           capability: "calendar",
           access: "readwrite",
         },
@@ -391,9 +400,7 @@ describe("flow artifact runner", () => {
     configureFlowConnectionRuntime({
       prepareUse: async () => {
         unavailableCalls += 1;
-        throw new Error(
-          "Plugin runtime connections are only available while the gateway is running.",
-        );
+        throw new Error("Plugin runtime connections are only available while the gateway is running.");
       },
     } as any);
 
@@ -452,17 +459,13 @@ describe("flow artifact runner", () => {
       billing: { expiresAt: 1_700_000_000_000 },
     });
     expect(metadata).toEqual({ billing: { expiresAt: 1_700_000_000_000 } });
-    expect(JSON.stringify(metadata)).not.toMatch(
-      /capability|sessionId|bindingId|helperPath|dataSocket/iu,
-    );
+    expect(JSON.stringify(metadata)).not.toMatch(/capability|sessionId|bindingId|helperPath|dataSocket/iu);
 
     const runnerSource = nodeFs.readFileSync(
       new URL("../../runtime/src/flowdown/runtime/artifact-runner.ts", import.meta.url),
       "utf8",
     );
-    expect(runnerSource).not.toMatch(
-      /FLOWDOWN_VAULT_SESSIONS_JSON|capabilityPath|\.vault-sessions/iu,
-    );
+    expect(runnerSource).not.toMatch(/FLOWDOWN_VAULT_SESSIONS_JSON|capabilityPath|\.vault-sessions/iu);
   });
 
   it("does not inherit gateway environment or gateway tokens", async () => {
@@ -579,9 +582,7 @@ describe("flow artifact runner", () => {
         .filter((event) => event.kind === "artifact_stdout")
         .map((event) => String(payloadOf(event).text ?? ""))
         .join("");
-      expect(output).toContain(
-        JSON.stringify({ legacy: "legacy-flow-value", credential: false, gateway: false }),
-      );
+      expect(output).toContain(JSON.stringify({ legacy: "legacy-flow-value", credential: false, gateway: false }));
     } finally {
       if (previous == null) delete process.env[sentinelName];
       else process.env[sentinelName] = previous;
@@ -918,32 +919,30 @@ describe("flow artifact runner", () => {
     await waitFor(() => getRun(first.id)?.status === "completed");
     await waitFor(() => getRun(second.id)?.status === "completed");
 
-    const firstStarted = listEvents({ runId: first.id })
-      .find((event) => event.kind === "artifact_started");
-    const secondStarted = listEvents({ runId: second.id })
-      .find((event) => event.kind === "artifact_started");
+    const firstStarted = listEvents({ runId: first.id }).find((event) => event.kind === "artifact_started");
+    const secondStarted = listEvents({ runId: second.id }).find((event) => event.kind === "artifact_started");
     const firstDir = String(payloadOf(firstStarted).appDataDir);
     const secondDir = String(payloadOf(secondStarted).appDataDir);
-    expect(firstDir).toBe(nodePath.join(
-      process.env.FLOWDOWN_APP_DATA_ROOT!,
-      "ws_test",
-      "acceptance-state-test",
-      ".acceptance",
-      "attempt-one",
-    ));
-    expect(secondDir).toBe(nodePath.join(
-      process.env.FLOWDOWN_APP_DATA_ROOT!,
-      "ws_test",
-      "acceptance-state-test",
-      ".acceptance",
-      "attempt-two",
-    ));
+    expect(firstDir).toBe(
+      nodePath.join(
+        process.env.FLOWDOWN_APP_DATA_ROOT!,
+        "ws_test",
+        "acceptance-state-test",
+        ".acceptance",
+        "attempt-one",
+      ),
+    );
+    expect(secondDir).toBe(
+      nodePath.join(
+        process.env.FLOWDOWN_APP_DATA_ROOT!,
+        "ws_test",
+        "acceptance-state-test",
+        ".acceptance",
+        "attempt-two",
+      ),
+    );
     expect(firstDir).not.toBe(secondDir);
-    expect(firstDir).not.toBe(nodePath.join(
-      process.env.FLOWDOWN_APP_DATA_ROOT!,
-      "ws_test",
-      "acceptance-state-test",
-    ));
+    expect(firstDir).not.toBe(nodePath.join(process.env.FLOWDOWN_APP_DATA_ROOT!, "ws_test", "acceptance-state-test"));
 
     cleanupFlowdownAcceptanceAppData({
       workspaceId: "ws_test",
@@ -1028,10 +1027,7 @@ describe("flow artifact runner", () => {
 
     const originalCliPath = process.env.FLOWDOWN_CLI_PATH;
     const cliPath = nodePath.join(tmpDir, "flowdown-direct.mjs");
-    nodeFs.writeFileSync(
-      cliPath,
-      ["#!/usr/bin/env node", "console.log(JSON.stringify({ ok: true }));"].join("\n"),
-    );
+    nodeFs.writeFileSync(cliPath, ["#!/usr/bin/env node", "console.log(JSON.stringify({ ok: true }));"].join("\n"));
     nodeFs.chmodSync(cliPath, 0o644);
 
     const scriptPath = nodePath.join(tmpDir, "direct-cli-flow.cjs");
@@ -1092,10 +1088,7 @@ describe("flow artifact runner", () => {
   // TODO: same v4 compilation-notes.md requirement as the build test above.
   it.skip("requests healing analysis when an artifact exits with an error", async () => {
     const scriptPath = nodePath.join(tmpDir, "failed-flow.js");
-    nodeFs.writeFileSync(
-      scriptPath,
-      ["console.error('intentional failure');", "process.exit(7);"].join("\n"),
-    );
+    nodeFs.writeFileSync(scriptPath, ["console.error('intentional failure');", "process.exit(7);"].join("\n"));
 
     const api = makeApi();
     const started = await api.call("flow.runs.start", {
@@ -1357,7 +1350,10 @@ describe("named agents a build declares (#919)", () => {
     expect(markMatched(wait.waitId, "evt_1")?.status).toBe("matched");
     await resumeArtifactRun({
       runId,
-      resumeEvent: { matchedAwait: { kind: "correlation", id: "call_1" }, event: { id: "evt_1", type: "agent.call.completed" } },
+      resumeEvent: {
+        matchedAwait: { kind: "correlation", id: "call_1" },
+        event: { id: "evt_1", type: "agent.call.completed" },
+      },
     });
     await waitFor(() => getRun(runId)?.status === "completed", 30_000, "the resumed run to complete");
 
