@@ -9,7 +9,8 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
  * One existing chat's account pool facts and the write that changes them, for a page that has the chat's session key
  * and nothing else (Chat settings: its pages share no state, so this asks the runtime itself). It reads what the
  * composer's chip reads (`routing.test` with the chat's key: the pool in force and why, the chat's own pool, its
- * project's policy) and asks again when a route, a pool or the config changes, so the two always agree.
+ * project's policy) and asks again when the model-choice revision moves (a routing table change, which every pool write
+ * announces, or a config change), so the two always agree.
  */
 export function useSessionPools(sessionKey: string | null): {
   context: PoolContext;
@@ -49,11 +50,9 @@ export function useSessionPools(sessionKey: string | null): {
     if (!sessionKey || !connected) return;
     void reload();
     const unsubRevision = subscribeModelCatalogRevision(() => void reload());
-    const unsubRouting = gw.on("routing.changed", () => void reload());
     return () => {
       generation.current += 1;
       unsubRevision();
-      unsubRouting();
     };
   }, [connected, gw, reload, sessionKey]);
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
 import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
+import { routingEventInvalidatesModelCatalog } from "./modelCatalogRevision";
 
 /**
  * Unified Account Pools gateway client (`pools.*`).
@@ -429,7 +430,10 @@ export function useAccountPools(): UseAccountPoolsState {
     if (!connected) return;
     void reload();
     const unsubConfig = gw.on("config.changed", () => void reload());
-    const unsubRouting = gw.on("routing.changed", () => void reload());
+    // A pool write (an agent's or a project's pool, a pool made or edited) is announced as a routing table change.
+    const unsubRouting = gw.on("routing.event", (event) => {
+      if (routingEventInvalidatesModelCatalog(event)) void reload();
+    });
     return () => {
       unsubConfig();
       unsubRouting();
