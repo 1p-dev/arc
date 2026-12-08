@@ -47,9 +47,9 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 
 async function runAccountTestRpc(params: { provider: string; account: string }) {
   let payload: unknown;
-  await accountTestHandlers["providers.account.test"]({
+  await accountTestHandlers["providers.testAccount"]({
     params,
-    respond: (_ok, res) => {
+    respond: (_ok: boolean, res: unknown) => {
       payload = res;
     },
     context: {
@@ -57,7 +57,7 @@ async function runAccountTestRpc(params: { provider: string; account: string }) 
         { provider: "player-one-provider", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
       ],
     },
-  } as unknown as Parameters<(typeof accountTestHandlers)["providers.account.test"]>[0]);
+  } as unknown as Parameters<(typeof accountTestHandlers)["providers.testAccount"]>[0]);
   return payload as { result?: { ok?: boolean; routerCapabilities?: unknown } };
 }
 

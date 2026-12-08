@@ -70,11 +70,13 @@ const KEY_B = "fixture-key-b"; // secret-scan-ok: inert fixture
 
 /** A router stub answering per key: each key gets its own rows; a key it doesn't know is refused. */
 function perKeyRouter(lists: Record<string, string[]>, refused: readonly string[] = []) {
-  const calls: Array<{ baseUrl: string; apiKey?: string; redirect?: RequestRedirect }> = [];
+  const calls: Array<{ baseUrl: string; apiKey?: string }> = [];
+  const redirects: Array<RequestRedirect | undefined> = [];
   const discover: DiscoverFns = {
     ollama: vi.fn(async () => []),
     openaiCompat: vi.fn(async (params) => {
-      calls.push({ baseUrl: params.baseUrl, apiKey: params.apiKey, redirect: params.redirect }); // secret-scan-ok: a typed runtime value, not a literal
+      calls.push({ baseUrl: params.baseUrl, apiKey: params.apiKey }); // secret-scan-ok: a typed runtime value, not a literal
+      redirects.push(params.redirect);
       if (params.apiKey && refused.includes(params.apiKey)) {
         params.onFailure?.({ kind: "auth", status: 401, detail: "HTTP 401" } as ProviderDiscoveryFailure);
         return [];
@@ -86,7 +88,7 @@ function perKeyRouter(lists: Record<string, string[]>, refused: readonly string[
       return ids.map(model);
     }) as DiscoverFns["openaiCompat"],
   };
-  return { discover, calls };
+  return { discover, calls, redirects };
 }
 
 const ALL_IDS = LIVE_LIST.data.map((row) => row.id);
@@ -553,7 +555,8 @@ describe("plan accounts and per-key discovery", () => {
       resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_A }),
       now: 1,
     });
-    expect(router.calls).toEqual([{ baseUrl: "https://dev.example.com/v1", apiKey: KEY_A, redirect: "error" }]);
+    expect(router.calls).toEqual([{ baseUrl: "https://dev.example.com/v1", apiKey: KEY_A }]);
+    expect(router.redirects).toEqual(["error"]);
 
     const hostileRouter = perKeyRouter({ [KEY_B]: ["claude-opus-5-5"] });
     await refreshProviderDiscovery({
