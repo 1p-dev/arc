@@ -112,6 +112,18 @@ const AVAILABLE = [
   { id: "perplexity", label: "Perplexity", card: card("Answers with sources from the live web", "Create a Perplexity API key"), newAccount: { key: serve(["chat", "web-search"]) } },
   { id: "mistral", label: "Mistral AI", card: card("Mistral's chat, OCR and embedding models", "Create a Mistral API key"), newAccount: { key: serve(["chat", "image-description", "pdf-reading", "embedding"]) } },
   { id: "voyage", label: "Voyage AI", card: card("Embedding models that turn text into vectors for searching by meaning", "Create a Voyage API key"), newAccount: { key: serve(["embedding"]) } },
+  {
+    id: "cliproxy",
+    label: "CLIProxyAPI",
+    card: {
+      auth: "api_key",
+      description: "Connect your own CLIProxyAPI router with its address and client key",
+      keyPlaceholder: "CLIProxyAPI client key",
+      logo: "cliproxy.png",
+      baseUrlField: { label: "Router address", placeholder: "https://router.example.com", hint: "Your CLIProxyAPI router URL (with or without /v1)." },
+    },
+    newAccount: { key: serve(["chat", "image-generation"]) },
+  },
   { id: "custom", label: "Custom", newAccount: { key: serve(["chat", "image-generation"]) } },
 ];
 

@@ -166,7 +166,14 @@ function runWorkerTurn(worker: Session, runId: string, abortSignal?: AbortSignal
     prompt: "Do the task.",
     // A worker's task comes from its coordinator, never from a person: an
     // undeclared prompt would read as the operator driving the worker.
-    inputProvenance: { kind: "inter_session", sourceSessionKey: COORDINATOR, sourceTool: "task_spawn_worker" },
+    // Production `task_spawn_worker` carries the spawning operator turn's origin
+    // via `turnProvenanceStamp` (`task-spawn-worker.ts`).
+    inputProvenance: {
+      kind: "inter_session",
+      sourceSessionKey: COORDINATOR,
+      sourceTool: "task_spawn_worker",
+      origin: "operator",
+    },
     timeoutMs: scaleTestTimeout(180_000),
     runId,
     abortSignal,

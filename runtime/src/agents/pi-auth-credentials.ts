@@ -4,6 +4,7 @@ import type { AuthProfileCredential, AuthProfileStore } from "./auth-profiles.js
 import { accountUseRefusal } from "./auth-profiles/account-use-refusal.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { listProfilesForProvider } from "./auth-profiles/provider-profiles.js";
+import { partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -118,7 +119,15 @@ export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: nu
       continue;
     }
     seen.add(provider);
-    for (const profileId of resolveAuthProfileOrder({ store, provider: credential.provider, now })) {
+    // A provider's only-when-picked accounts are never the fallback of the one placed for chat (T-1207).
+    const order = resolveAuthProfileOrder({ store, provider: credential.provider, now });
+    for (const profileId of partitionRoutableProfiles({
+      store,
+      provider: credential.provider,
+      kind: "chat",
+      order,
+      now,
+    }).routable) {
       const candidate = store.profiles[profileId];
       if (!candidate || piCredentialLeftOut(store, profileId, now)) {
         continue;

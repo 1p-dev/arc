@@ -447,7 +447,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "1p.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "1p.db+orchestration.db", route: "sync" },
 
-  // ---- 1p.db (37) ----
+  // ---- 1p.db (38) ----
+  "agents/routing/pool-fence-seen.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "last-known pool-fence marker (`player_one_meta` key `routing.poolFenceSeen`, T-1207/T-1204): writes one row only when the install's fenced state or reason changes, called from pools-store, reconcile, project-store writers, and gateway startup (never on the hot turn path).",
+  },
   "agents/session-input/store.ts": { store: "1p.db", route: "sync" },
   "chat-catalog/store.ts": { store: "1p.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "1p.db", route: "sync" },
@@ -750,6 +755,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/orchestration-store.ts": { store: "orchestration.db", route: "slot" },
   "flowdown/builds/commit.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/dispatch-permit-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/builds/maker-origin.ts": {
+    store: "orchestration.db",
+    route: "sync",
+    note: "one-time boot migration (`applyFlowBuildsOwnerUpgrade`, T-1207) backfilling `flow_builds.makerOrigin = 'operator'` on pre-#208 NULL rows inside the migration runner before traffic starts; runs once on boot and never on the live event loop.",
+  },
   "flowdown/builds/readiness-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/semantic-lint-registry.ts": { store: "orchestration.db", route: "sync" },
@@ -813,11 +823,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- providers.db (1) ----
   "agents/providers/store.ts": { store: "providers.db", route: "sync" },
 
-  // ---- routing.db (3) ----
+  // ---- routing.db (4) ----
   "agents/routing/migration-redirects.ts": {
     store: "routing.db",
     route: "sync",
     note: "bounded migration redirect tables (`migrated_profiles`, `migrated_model_refs`): migration- and operator-paced writes in one `BEGIN IMMEDIATE` via `routing/store.ts`'s shared connection; hot-path lookups read an in-memory revision cache with zero SQLite statements.",
+  },
+  "agents/routing/pool-membership.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "account pool membership (D-1207): the one-time seed and its marker, the Add dialog's target (`routing_settings`) and placing a new account in one pool (`account_pools`, the reconcile in one `BEGIN IMMEDIATE`), via `routing/store.ts`'s shared connection. Paced by account changes (startup, then a 250 ms coalesced run after an account write) and a gateway method; hot-path callers never reach it.",
   },
   "agents/routing/pools-store.ts": {
     store: "routing.db",

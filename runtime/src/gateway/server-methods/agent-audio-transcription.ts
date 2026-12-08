@@ -19,6 +19,7 @@
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
@@ -27,6 +28,7 @@ import {
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { transcriptionChain } from "../../voice/resolver/transcription.js";
 
 // Accept ChatAttachment-shaped input (content: unknown) and runtime-check
@@ -122,7 +124,8 @@ function asNormalized(att: ChatAttachmentLike): NormalizedAttachment | null {
   return null;
 }
 
-export async function transcribeAudioAttachments(params: {
+/** What `transcribeAudioAttachments` is asked: the message, its clips, and the turn they are transcribed for. */
+export type TranscribeAudioAttachmentsParams = {
   message: string;
   attachments: ChatAttachmentLike[];
   cfg: PlayerOneConfig;
@@ -135,7 +138,21 @@ export async function transcribeAudioAttachments(params: {
   workspaceRoot?: string;
   log?: { info?: (msg: string) => void; warn?: (msg: string) => void };
   transcribeFile?: AudioFileTranscriber;
-}): Promise<TranscribeResult> {
+  /**
+   * The turn the recording is transcribed for (T-1207): read at the door by the dictation rule
+   * (`resolveDictationTurnUseContext`), so a transcriber account off for other people's use never hears an outsider's
+   * recording, and the operator's own still does. Absent: judged an unknown turn (outside) at the key doors.
+   */
+  turnContext?: TurnUseContext;
+};
+
+export async function transcribeAudioAttachments(params: TranscribeAudioAttachmentsParams): Promise<TranscribeResult> {
+  return params.turnContext
+    ? await runInTurnUseScope(params.turnContext, () => transcribeAllAudio(params))
+    : await transcribeAllAudio(params);
+}
+
+async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Promise<TranscribeResult> {
   const audioAttachments: NormalizedAttachment[] = [];
   const nonAudioAttachments: ChatAttachmentLike[] = [];
 

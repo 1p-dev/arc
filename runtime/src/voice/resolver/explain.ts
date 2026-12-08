@@ -1,5 +1,6 @@
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
+import { effectiveTurnUseContext, type TurnContextInput } from "../../agents/turn-use-scope.js";
 import { FAST_VOICE_PROVIDER } from "../../canon/voice-speech-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { RecordingTranscriberDeps } from "../../media-understanding/recording-transcriber.js";
@@ -13,6 +14,7 @@ import { voiceBotSupports } from "../tunnel-slot.js";
 import { stepOf, type VoiceAnswer, type VoiceFunction, type VoiceLevel } from "./answer.js";
 import { audioSayVoiceModel, resolveAudioSay } from "./audio-say.js";
 import { resolveNewChatCall } from "./call.js";
+import { passedByForReader } from "./passed-by.js";
 import { replyVoiceOn, resolveSpeaking, spokenReplySettings, type SpeechOrder, withReplyVoice } from "./speech.js";
 import { resolveTranscribing } from "./transcription.js";
 
@@ -63,14 +65,20 @@ export type ExplainDeps = {
   transcriberDeps?: RecordingTranscriberDeps;
   /** Why a reply bound to a provider cannot speak on this instance (tts.ts `cannotSpeakWords`). */
   cannotSpeak?: (provider: string) => string | undefined;
+  /**
+   * The turn the answer is read for (T-1207): a page passes its connection's, a tool in a run reads its run's. An
+   * account the turn may not use is not connected for it.
+   */
+  turnContext?: TurnContextInput;
 };
 
 export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): AgentVoiceExplanation {
   const cfg = deps.cfg ?? loadConfig();
   const agentVoice = deps.agentVoice !== undefined ? deps.agentVoice : getAgentVoiceConfig(agentId);
-  const connected = deps.connected ?? connectedVoiceProviders();
-  const status = deps.status ?? ((provider: string) => voiceConnectionStatus(provider));
-  const speechOrder = deps.speechOrder ?? ((blockOf) => readSpeechOrder(cfg, blockOf ? { blockOf } : {}));
+  const turn = deps.turnContext ? { turnContext: deps.turnContext } : {};
+  const connected = deps.connected ?? connectedVoiceProviders(turn);
+  const status = deps.status ?? ((provider: string) => voiceConnectionStatus(provider, turn));
+  const speechOrder = deps.speechOrder ?? ((blockOf) => readSpeechOrder(cfg, blockOf ? { blockOf, ...turn } : turn));
   const turnedOff = (provider: string) => isTurnedOffForKind("spoken-replies", provider);
   const turnedOffMessage = (provider: string) => turnedOffRefusal("spoken-replies", provider);
   const ownProvider = () => normalizeSpeechProviderId(agentVoice?.ttsProvider);
@@ -158,6 +166,13 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const listening = stepOf(call, "listening");
   const speaking = stepOf(call, "speaking");
   const conversing = stepOf(call, "conversing");
+  const audioSay = clip();
+  const narration = clip("narration");
+  // Whoever reads the explanation (T-1207 Done Gate): a page passes its connection's turn, the voice tool reads its
+  // run's. An outsider is told why a row was passed by without the account window or "turn it on".
+  passedByForReader([spoken, audioSay, narration, phone, transcription, call], {
+    outside: effectiveTurnUseContext(deps.turnContext).outside,
+  });
   const realtime: AgentVoiceExplanation["call"]["realtime"] = conversing?.voice
     ? {
         provider: conversing.candidates?.[0]?.provider || FAST_VOICE_PROVIDER,
@@ -170,8 +185,8 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
     ownVoice: hasOwnSpeakingVoice(agentVoice),
     answers: {
       "spoken-reply": spoken,
-      "audio-say": clip(),
-      narration: clip("narration"),
+      "audio-say": audioSay,
+      narration,
       "phone-speech": phone,
       transcription,
       call,

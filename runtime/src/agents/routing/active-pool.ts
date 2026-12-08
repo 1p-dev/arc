@@ -30,6 +30,12 @@ import {
 } from "../../projects/pool-read.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  UNREADABLE_POOL_DISPLAY_NAME,
+  warnRoutingDbDegraded,
+} from "./pool-fence-seen.js";
+import {
   type AccountPool,
   type AgentPoolReadResult,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -43,6 +49,7 @@ import {
 } from "./pools-store.js";
 
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
+export { UNREADABLE_POOL_DISPLAY_NAME };
 
 export type ActivePoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
@@ -52,6 +59,12 @@ export type ResolvedActivePool = {
   source: ActivePoolSource;
   /** False when a non-default pool ID was requested/configured but missing in `account_pools`. */
   exists: boolean;
+  /**
+   * True when `routing.db` (or `1p.db`) could not be read on a fenced install
+   * and resolution fell back to an empty-list Default Pool fence so stored
+   * accounts fail closed while keyless/env sources remain available.
+   */
+  storeUnavailableFenced?: true;
 };
 
 export type ActivePoolResolutionDeps = {
@@ -61,16 +74,28 @@ export type ActivePoolResolutionDeps = {
   readAgentPoolStrict?: (agentId: string) => AgentPoolReadResult;
   readProjectDefaultPool?: (projectId: string) => string | undefined;
   readProjectDefaultPoolStrict?: (projectId: string) => ProjectPoolReadResult;
+  isPoolFenceSeen?: () => boolean;
+  isRoutingStoreAvailable?: () => boolean;
 };
 
 function defaultReadProjectDefaultPool(projectId: string): string | undefined {
   return readProjectDefaultPoolId(projectId);
 }
 
+export function emptyDefaultFailClosedPool(): AccountPool {
+  return {
+    id: DEFAULT_ACCOUNT_POOL_ID,
+    name: DEFAULT_ACCOUNT_POOL_NAME,
+    isDefault: true,
+    accountOrder: [],
+    strategy: { kind: "inherit" },
+  };
+}
+
 export function emptyFailClosedPool(id: string): AccountPool {
   return {
     id,
-    name: id,
+    name: id === UNREADABLE_ACTIVE_POOL_ID ? UNREADABLE_POOL_DISPLAY_NAME : id,
     isDefault: false,
     accountOrder: [],
     strategy: { kind: "inherit" },
@@ -100,12 +125,37 @@ export function resolveActivePoolForContext(
   const readDefault = deps?.readDefaultPool ?? readDefaultAccountPool;
   const readAgent = deps?.readAgentPool ?? readAgentPool;
   const readProjectDefault = deps?.readProjectDefaultPool ?? defaultReadProjectDefaultPool;
+  const checkPoolFenceSeen = deps?.isPoolFenceSeen ?? isPoolFenceSeen;
+  const isStoreUnavailable = (usingRealReader: boolean): boolean =>
+    deps?.isRoutingStoreAvailable ? !deps.isRoutingStoreAvailable() : usingRealReader && !isRoutingStoreAvailable();
+
+  const resolveUnavailableDefault = (source: ActivePoolSource): ResolvedActivePool => {
+    if (checkPoolFenceSeen()) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: emptyDefaultFailClosedPool(),
+        source,
+        exists: true,
+        storeUnavailableFenced: true,
+      };
+    }
+    warnRoutingDbDegraded();
+    return {
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      pool: undefined,
+      source,
+      exists: true,
+    };
+  };
 
   const lookupPool = (poolId: string, source: ActivePoolSource): ResolvedActivePool => {
     let found: AccountPool | undefined;
     try {
       found = readPool(poolId);
     } catch {
+      if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
+        return resolveUnavailableDefault(source);
+      }
       return {
         poolId: UNREADABLE_ACTIVE_POOL_ID,
         pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
@@ -117,6 +167,9 @@ export function resolveActivePoolForContext(
       return { poolId: found.id, pool: found, source, exists: true };
     }
     if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
+      if (isStoreUnavailable(readPool === readAccountPool)) {
+        return resolveUnavailableDefault(source);
+      }
       return { poolId: DEFAULT_ACCOUNT_POOL_ID, pool: undefined, source, exists: true };
     }
     return { poolId, pool: emptyFailClosedPool(poolId), source, exists: false };
@@ -140,28 +193,27 @@ export function resolveActivePoolForContext(
   const agentId = params.agentId?.trim();
   if (agentId) {
     let agentPoolId: string | undefined;
+    let agentUnavailable = false;
     if (deps?.readAgentPoolStrict || !deps?.readAgentPool) {
       const strict = (deps?.readAgentPoolStrict ?? readAgentPoolStrict)(agentId);
       if (strict.status === "unavailable") {
-        return {
-          poolId: UNREADABLE_ACTIVE_POOL_ID,
-          pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-          source: "agent",
-          exists: false,
-        };
+        agentUnavailable = true;
+      } else {
+        agentPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
       }
-      agentPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
     } else {
       try {
         agentPoolId = normalizePoolRef(readAgent(agentId));
       } catch {
-        return {
-          poolId: UNREADABLE_ACTIVE_POOL_ID,
-          pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-          source: "agent",
-          exists: false,
-        };
+        agentUnavailable = true;
       }
+    }
+    if (agentUnavailable) {
+      if (checkPoolFenceSeen()) {
+        return resolveUnavailableDefault("default");
+      }
+      // Unfenced install (only ever had Default, T-1204): continue to project/Default so
+      // chats carrying an agent degrade cleanly instead of pausing.
     }
     if (agentPoolId) {
       return lookupPool(agentPoolId, "agent");
@@ -174,28 +226,30 @@ export function resolveActivePoolForContext(
   // Default Project has a configured `defaultPoolId`.
   const projectId = params.projectId?.trim() || DEFAULT_PROJECT_ID;
   let projectPoolId: string | undefined;
+  let projectUnavailable = false;
   if (deps?.readProjectDefaultPoolStrict || !deps?.readProjectDefaultPool) {
     const strict = (deps?.readProjectDefaultPoolStrict ?? readProjectDefaultPoolIdStrict)(projectId);
     if (strict.status === "unavailable") {
-      return {
-        poolId: UNREADABLE_ACTIVE_POOL_ID,
-        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-        source: "project",
-        exists: false,
-      };
+      projectUnavailable = true;
+    } else {
+      projectPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
     }
-    projectPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
   } else {
     try {
       projectPoolId = normalizePoolRef(readProjectDefault(projectId));
     } catch {
-      return {
-        poolId: UNREADABLE_ACTIVE_POOL_ID,
-        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-        source: "project",
-        exists: false,
-      };
+      projectUnavailable = true;
     }
+  }
+  if (projectUnavailable) {
+    // An unreadable 1p.db always reads as fenced (7 Dec 20:21 ruling).
+    return {
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      pool: emptyDefaultFailClosedPool(),
+      source: "default",
+      exists: true,
+      storeUnavailableFenced: true,
+    };
   }
   if (projectPoolId) {
     return lookupPool(projectPoolId, "project");
@@ -206,12 +260,10 @@ export function resolveActivePoolForContext(
   try {
     defaultPool = readDefault();
   } catch {
-    return {
-      poolId: UNREADABLE_ACTIVE_POOL_ID,
-      pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-      source: "default",
-      exists: false,
-    };
+    return resolveUnavailableDefault("default");
+  }
+  if (!defaultPool && isStoreUnavailable(readDefault === readDefaultAccountPool)) {
+    return resolveUnavailableDefault("default");
   }
   return {
     poolId: DEFAULT_ACCOUNT_POOL_ID,

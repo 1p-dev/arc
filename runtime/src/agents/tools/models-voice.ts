@@ -115,10 +115,16 @@ const LEVEL_WORDS =
   "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it), and on a realtime call its Realtime with (voice set_voice realtimeProvider; clear_voice setting realtime-with); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
 
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
-export async function executeVoiceRoute(agentId: string) {
+export async function executeVoiceRoute(agentId: string, callerSessionKey?: string) {
   return withLoopbackGateway(async (client) => {
     const [voice, purposes] = await Promise.all([
-      client.request<{ route?: AgentVoiceExplanation }>("voice.config.get", { agentId, route: true }),
+      // The loopback is a connection of its own, so the run's turn does not reach the handler: it names the calling
+      // session, which the handler judges as that session's turn (`resolveCallerTurnUseContext`, T-1207 Roll 91).
+      client.request<{ route?: AgentVoiceExplanation }>("voice.config.get", {
+        agentId,
+        route: true,
+        ...(callerSessionKey ? { callerSessionKey } : {}),
+      }),
       client.request<ModelPurposesPayload>("models.purposes", {}),
     ]);
     const route = voice?.route;

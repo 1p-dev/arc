@@ -100,10 +100,14 @@ export const TOOL_REFUSAL_ERROR_FIELD = "platformRefusal" as const;
  */
 export class PlatformRefusalError extends Error {
   readonly [TOOL_REFUSAL_ERROR_FIELD] = true;
+  readonly code?: string;
 
-  constructor(message: string, options?: ErrorOptions) {
+  constructor(message: string, options?: ErrorOptions & { code?: string }) {
     super(message, options);
     this.name = "PlatformRefusalError";
+    if (options?.code) {
+      this.code = options.code;
+    }
   }
 }
 
@@ -113,6 +117,15 @@ export function isThrownPlatformRefusal(err: unknown): boolean {
     return false;
   }
   return (err as Record<string, unknown>)[TOOL_REFUSAL_ERROR_FIELD] === true;
+}
+
+/** Optional machine-readable refusal code carried on a thrown `PlatformRefusalError`. */
+export function readThrownPlatformRefusalCode(err: unknown): string | undefined {
+  if (!isThrownPlatformRefusal(err)) {
+    return undefined;
+  }
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" && code.trim() ? code : undefined;
 }
 
 /**
@@ -540,6 +553,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_authorised",
   "not_direct_callable",
   "not_pending",
+  // `hosting` on an app an operator extension owns (`host-site.ts`, `ensureOperatorHostApp`): that extension's alone.
+  "operator_owned",
   "placeholder_id",
   "plan_required",
   "provider_capacity",
@@ -576,6 +591,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_thinking_level",
   "invalid_time_range",
   "invalid_todos",
+  // A provider whose accounts only its own service makes (Player One Trial): nothing to connect by hand.
+  "managed_provider",
   "missing_command",
   "missing_items",
   "missing_provider_id",

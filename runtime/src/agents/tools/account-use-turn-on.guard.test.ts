@@ -42,6 +42,8 @@ const MAP_WRITERS: Record<string, string> = {
   "src/agents/auth-profiles/migrate-virtual-accounts.ts":
     "store plumbing: carries an account's own values to its new id",
   "src/agents/auth-profiles/store.ts": "store plumbing: load, merge and save carry the maps as they are",
+  "src/agents/providers/player-one-trial-move.ts":
+    "store plumbing: the trial move renames an account and carries its own values to the new id, never new ones",
 };
 
 function sourceFiles(): string[] {

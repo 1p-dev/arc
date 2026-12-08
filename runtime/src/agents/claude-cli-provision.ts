@@ -10,7 +10,7 @@ import type { CliProjectionFileContext } from "../plugins/types.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveOAuthCredential } from "../vault/oauth-credentials.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
-import { partitionRoutableProfiles } from "./auth-profiles/routability.js";
+import { onlyWhenPickedMessage, partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import { loadAuthProfileStoreForRuntime } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { clearCliCredentialCaches, type ClaudeCliProvisionResult, type CliProvisionResult } from "./cli-credentials.js";
@@ -209,12 +209,18 @@ export function hasCanonicalCliCredentialFile(
   }
 }
 
-function resolveActiveCliProfile(params: {
+/**
+ * The sign-in a CLI harness's login is projected from, or the refusal that keeps it from one: a sign-in that is only
+ * when picked for chat is never the fallback of another account of the provider placed for chat, whether the harness
+ * could carry that account or not (T-1207, the Plan Owner 13:07). The operator picks the sign-in for the harness, or
+ * places it.
+ */
+export function chooseActiveCliProfile(params: {
   harness: CliHarness;
   provider: string;
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
-}): string | undefined {
+}): { profileId?: string; refusal?: string } {
   const { provider } = params;
   // An account a usage-limit failover moved the login to outranks the last
   // good one while it is usable, so the login does not switch back mid-run
@@ -231,7 +237,11 @@ function resolveActiveCliProfile(params: {
   // serve chat by itself comes first (canon/account-routability.ts). The
   // operator chose the harness, so with every sign-in kept out the order
   // stands whole and the harness still runs.
-  return partitionRoutableProfiles({ store: params.store, provider, kind: "chat", order: signIns }).routable[0];
+  const partition = partitionRoutableProfiles({ store: params.store, provider, kind: "chat", order: signIns });
+  if (partition.onlyWhenPicked) {
+    return { refusal: onlyWhenPickedMessage(params.store, partition.onlyWhenPicked) };
+  }
+  return partition.routable[0] ? { profileId: partition.routable[0] } : {};
 }
 
 /**
@@ -323,11 +333,21 @@ export async function provisionCliFromCanonical(
   }
   const { provider, projection } = resolved;
   const store = options?.store ?? loadAuthProfileStoreForRuntime(options?.agentDir);
-  const resolveDefault = () => resolveActiveCliProfile({ harness, provider, cfg: options?.cfg, store });
+  let refusal: string | undefined;
+  const resolveDefault = () => {
+    const choice = chooseActiveCliProfile({ harness, provider, cfg: options?.cfg, store });
+    refusal = choice.refusal;
+    return choice.profileId;
+  };
   const profileId = projection.selectProfile
     ? projection.selectProfile({ provider, harness, store, resolveDefault })
     : resolveDefault();
   if (!profileId) {
+    if (refusal) {
+      // Refused by the operator's own settings, said in plain words; the login already projected is left as it is.
+      log.warn(`not provisioning ${harness} cli credentials: ${refusal}`);
+      return { provisioned: false, reason: "only_when_picked", message: refusal };
+    }
     return { provisioned: false, reason: "no_oauth_profile" };
   }
   // Core enforces credential type and provider ownership regardless of what a hook's

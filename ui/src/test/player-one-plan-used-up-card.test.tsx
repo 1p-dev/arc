@@ -76,12 +76,12 @@ describe("the Player One AI used-up card", () => {
   it("renders the paid-plan upgrade wording and Upgrade your plan button when buyUrl is present", () => {
     renderCard({
       ...usedUp("https://1p.dev/plans/upgrade"),
-      title: "Your Player One AI allowance is used up",
+      title: "Your Player One plan allowance is used up",
       message: "Connect your own AI to carry on now, or upgrade your plan.",
       links: [{ label: "Upgrade your plan", href: "https://1p.dev/plans/upgrade" }],
     });
 
-    expect(screen.getByText("Your Player One AI allowance is used up")).toBeInTheDocument();
+    expect(screen.getByText("Your Player One plan allowance is used up")).toBeInTheDocument();
     expect(screen.getByText("Connect your own AI to carry on now, or upgrade your plan.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Connect your own AI" })).toHaveAttribute("href", "/admin/accounts");
     const upgrade = screen.getByRole("link", { name: "Upgrade your plan" });
@@ -93,12 +93,12 @@ describe("the Player One AI used-up card", () => {
   it("renders the paid-plan wording with Buy a plan when no buyUrl is present", () => {
     renderCard({
       ...usedUp("/admin/accounts"),
-      title: "Your Player One AI allowance is used up",
+      title: "Your Player One plan allowance is used up",
       message: "Connect your own AI to carry on now, or buy a plan.",
       links: [{ label: "Buy a plan", href: "/admin/accounts" }],
     });
 
-    expect(screen.getByText("Your Player One AI allowance is used up")).toBeInTheDocument();
+    expect(screen.getByText("Your Player One plan allowance is used up")).toBeInTheDocument();
     expect(screen.getByText("Connect your own AI to carry on now, or buy a plan.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Buy a plan" })).toHaveAttribute("href", "/admin/accounts");
   });

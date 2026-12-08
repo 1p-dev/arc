@@ -59,6 +59,10 @@ type StoreState = {
   db: DatabaseSync;
   generation: number;
   revision: number;
+  /** Resolved path on disk (or `:memory:`). */
+  file: string;
+  /** True when `open()` created a fresh empty on-disk file with no pool rows (`account_pools` / `agent_pools`). */
+  createdEmpty: boolean;
   /** Prepared once per connection -- point queries run per message for weeks. */
   statements: Map<string, ReturnType<DatabaseSync["prepare"]>>;
 };
@@ -66,6 +70,8 @@ type StoreState = {
 export type RoutingStoreHandle = {
   db: DatabaseSync;
   generation: number;
+  readonly file?: string;
+  readonly createdEmpty?: boolean;
   revision: () => number;
   stmt: (sql: string) => ReturnType<DatabaseSync["prepare"]>;
   bump: () => void;
@@ -373,6 +379,7 @@ function open(): StoreState | null {
     const sqlite = requireNodeSqlite();
     const file = routingDbPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    const existedBeforeOpen = file !== ":memory:" && fs.existsSync(file) && fs.statSync(file).size > 0;
     const db = new sqlite.DatabaseSync(file);
     // Wait for a lock rather than failing on it (#563). Every statement in
     // migrate() is a write, so any other connection holding one -- an
@@ -397,8 +404,12 @@ function open(): StoreState | null {
     }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
+    const hasPoolState =
+      Boolean(db.prepare("SELECT 1 FROM account_pools LIMIT 1").get()) ||
+      Boolean(db.prepare("SELECT 1 FROM agent_pools LIMIT 1").get());
+    const createdEmpty = file !== ":memory:" && !existedBeforeOpen && !hasPoolState;
     storeGeneration += 1;
-    state = { db, generation: storeGeneration, revision: 1, statements: new Map() };
+    state = { db, generation: storeGeneration, revision: 1, file, createdEmpty, statements: new Map() };
     return state;
   } catch (err) {
     // Fail-open: routing degrades to the platform default chain; the runtime
@@ -442,6 +453,8 @@ export function openRoutingStoreHandle(): RoutingStoreHandle | null {
   return {
     db: s.db,
     generation: s.generation,
+    file: s.file,
+    createdEmpty: s.createdEmpty,
     revision: () => s.revision,
     stmt: (sql: string) => stmt(s, sql),
     bump: () => bump(s),

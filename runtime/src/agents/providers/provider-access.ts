@@ -1,17 +1,25 @@
 import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
+import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
+import { accountUseRefusal, accountUseRefusalMessage } from "../auth-profiles/account-use-refusal.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
-import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
+import {
+  onlyWhenPickedMessage,
+  onlyWhenPickedRefusal,
+  readAccountPlace,
+  storedProfileCanBill,
+} from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
 import { getProvider, type ProviderRecord } from "./store.js";
@@ -58,8 +66,32 @@ export const PROVIDER_ACCESS_REASONS = [
   "unavailable",
   "needs-api-key",
   "kept-out",
+  "not-for-others",
+  "not-for-unattended",
+  "only-when-picked",
 ] as const;
 export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
+
+/**
+ * The reason a provider gives when every account that could serve is refused for this turn by its own switch (T-1207):
+ * one reason, never the two joined. `not_used_in_arc` stays `switched-off`, as before.
+ */
+export function providerAccessReasonOfRefusal(
+  refusal: Exclude<AccountUseRefusal, "not_used_in_arc">,
+): Extract<ProviderAccessReason, "not-for-others" | "not-for-unattended"> {
+  return refusal === "not_for_others" ? "not-for-others" : "not-for-unattended";
+}
+
+/** The account switch a turn refusal names, or undefined for any other reason. */
+export function accountUseRefusalOfReason(
+  reason: ProviderAccessReason,
+): Exclude<AccountUseRefusal, "not_used_in_arc"> | undefined {
+  return reason === "not-for-others"
+    ? "not_for_others"
+    : reason === "not-for-unattended"
+      ? "not_for_unattended"
+      : undefined;
+}
 
 /** The reasons a call that names no automatic kind is answered with: `kept-out` is only an automatic call's. */
 export type ProviderConnectionReason = Exclude<ProviderAccessReason, "kept-out">;
@@ -82,7 +114,21 @@ export type ProviderAccess =
       wireModelId?: string;
       fetch?: typeof fetch;
     }
-  | { ok: false; provider: string; reason: ProviderAccessReason };
+  | ProviderAccessRefused;
+
+/**
+ * Why a provider gives a part no key. A turn refusal (`not-for-others`, `not-for-unattended`) also carries the refused
+ * account (`profileId`), its switch's refusal (`refusal`) and the sentence naming that account and where to turn it
+ * back on (`message`, worded by `accountUseRefusalMessage`), which a caller shows as it is.
+ */
+export type ProviderAccessRefused = {
+  ok: false;
+  provider: string;
+  reason: ProviderAccessReason;
+  profileId?: string;
+  refusal?: Exclude<AccountUseRefusal, "not_used_in_arc">;
+  message?: string;
+};
 
 /**
  * Whether a provider's stored accounts can serve a call, and which one would.
@@ -93,7 +139,16 @@ export type ProviderAccess =
  */
 export type ProviderAccount =
   | { usable: true; profileId?: string }
-  | { usable: false; reason: "accounts-off" | "accounts-unavailable" | "accounts-kept-out" };
+  | { usable: false; reason: "accounts-off" | "accounts-unavailable" | "accounts-kept-out" }
+  | {
+      usable: false;
+      reason: "accounts-off-for-turn";
+      /** The first account the turn refused, and its switch's refusal: what the answer names. */
+      profileId: string;
+      refusal: Exclude<AccountUseRefusal, "not_used_in_arc">;
+    }
+  /** "Only when you pick it" is never a fallback (T-1207): `message` says why, by the accounts' labels. */
+  | { usable: false; reason: "accounts-only-when-picked"; message: string };
 
 /** What a call asks the seam for, beside the provider: the kind it serves and whether it chose by itself. */
 export type ProviderAccessUse = {
@@ -111,6 +166,12 @@ export type ProviderAccessUse = {
   allowed?: boolean;
   /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
   modelId?: string;
+  /**
+   * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from the turn is passed over.
+   * Joined with the run's own scope when there is one, never wider; with neither, the turn is judged unknown (outside).
+   * A caller outside any turn passes `OUTSIDE_ANY_TURN` and is named in `side-call-turn-context.guard.test.ts`.
+   */
+  turnContext?: TurnContextInput;
 };
 
 /**
@@ -143,6 +204,8 @@ export type ProviderAccessDeps = {
     profileId: string;
     cfg?: PlayerOneConfig;
     agentDir?: string;
+    /** The turn the seam judged the account for: chat's key lookup judges the named account by the same turn. */
+    turnContext?: TurnContextInput;
   }) => Promise<string | undefined>;
   now: () => number;
 };
@@ -161,8 +224,17 @@ export const productionProviderAccessDeps: ProviderAccessDeps = {
       return undefined;
     }
   },
-  resolveKey: async ({ provider, profileId, cfg, agentDir }) =>
-    (await resolveApiKeyForProvider({ provider, profileId, cfg, agentDir, apiKeyOnly: true })).apiKey,
+  resolveKey: async ({ provider, profileId, cfg, agentDir, turnContext }) =>
+    (
+      await resolveApiKeyForProvider({
+        provider,
+        profileId,
+        cfg,
+        agentDir,
+        apiKeyOnly: true,
+        ...(turnContext ? { turnContext } : {}),
+      })
+    ).apiKey,
   now: () => Date.now(),
 };
 
@@ -175,8 +247,18 @@ export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAcc
   return {
     ...productionProviderAccessDeps,
     authStore: () => store,
-    resolveKey: async ({ provider, profileId, cfg, agentDir }) =>
-      (await resolveApiKeyForProvider({ provider, profileId, cfg, agentDir, store, apiKeyOnly: true })).apiKey,
+    resolveKey: async ({ provider, profileId, cfg, agentDir, turnContext }) =>
+      (
+        await resolveApiKeyForProvider({
+          provider,
+          profileId,
+          cfg,
+          agentDir,
+          store,
+          apiKeyOnly: true,
+          ...(turnContext ? { turnContext } : {}),
+        })
+      ).apiKey,
   };
 }
 
@@ -214,10 +296,34 @@ export function providerEndpoint(
 function accountFromStore(
   store: AuthProfileStore,
   provider: string,
-  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number } & ProviderAccessUse,
+  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number; turn: TurnUseContext } & Omit<
+    ProviderAccessUse,
+    "turnContext"
+  >,
 ): ProviderAccount {
-  // An account off in Arc is never chosen, named on purpose or not, for any kind (Use in Arc, T-1206).
-  const offInArc = listProfilesForProvider(store, provider).filter((profileId) => accountUseRefusal(store, profileId));
+  // An account its switches refuse this turn is never chosen, named on purpose or not, for any kind: off in Arc
+  // (T-1206), or off for unattended work or other people's use when the turn is one (T-1207).
+  const refusals = new Map<string, AccountUseRefusal>();
+  for (const profileId of listProfilesForProvider(store, provider)) {
+    const refusal = accountUseRefusal(store, profileId, params.turn);
+    if (refusal) {
+      refusals.set(profileId, refusal);
+    }
+  }
+  const offInArc = [...refusals.keys()];
+  // Every account the call could take is refused: the reason names one, a turn's switch before Use in Arc (the one
+  // the operator can turn on for this kind of turn), never the keyless answer.
+  const refusedAnswer = (candidates: readonly string[]): ProviderAccount => {
+    const forTurn = candidates.find((profileId) => {
+      const refusal = refusals.get(profileId);
+      return refusal !== undefined && refusal !== "not_used_in_arc";
+    });
+    if (forTurn) {
+      const refusal = refusals.get(forTurn) as Exclude<AccountUseRefusal, "not_used_in_arc">;
+      return { usable: false, reason: "accounts-off-for-turn", profileId: forTurn, refusal };
+    }
+    return { usable: false, reason: "accounts-off" };
+  };
   const select = (exclude: ReadonlySet<string> | undefined) =>
     selectAuthProfile({
       store,
@@ -244,13 +350,33 @@ function accountFromStore(
     if (params.automatic && liftable === 0) {
       return { usable: false, reason: "accounts-kept-out" };
     }
+    // The one decider (T-1207): a provider or model named on purpose, or allowed, is not the pick of a kept-out
+    // account. While another account of the provider is placed for the kind, usable or not, none is lifted.
+    const onlyWhenPicked = params.kind
+      ? onlyWhenPickedRefusal({
+          store,
+          provider,
+          kind: params.kind,
+          ...(params.modelId ? { modelId: params.modelId } : {}),
+          // Only accounts this turn may use at all: one its switches refuse is named by the turn's own answer below.
+          keptOut: [...keptOut].filter((profileId) => !refusals.has(profileId)),
+        })
+      : undefined;
+    if (onlyWhenPicked) {
+      return {
+        usable: false,
+        reason: "accounts-only-when-picked",
+        message: onlyWhenPickedMessage(store, onlyWhenPicked, params.turn),
+      };
+    }
     // Chosen on purpose: an account kept out of the kind serves it when no other can.
     selection = select(billing.length > 0 ? new Set([...(params.exclude ?? []), ...billing]) : params.exclude);
   }
   if (selection.order.length === 0) {
-    // Every account the call could take is off in Arc: refused as switched off, never the keyless answer.
-    if (offInArc.some((profileId) => !params.exclude?.has(profileId))) {
-      return { usable: false, reason: "accounts-off" };
+    // Every account the call could take is refused for this turn: never the keyless answer.
+    const refused = offInArc.filter((profileId) => !params.exclude?.has(profileId));
+    if (refused.length > 0) {
+      return refusedAnswer(refused);
     }
     return { usable: true };
   }
@@ -258,11 +384,12 @@ function accountFromStore(
     return { usable: true, profileId: selection.profileId };
   }
   const everyOff = selection.order.every(
-    (profileId) =>
-      isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now) ||
-      accountUseRefusal(store, profileId) !== undefined,
+    (profileId) => isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now) || refusals.has(profileId),
   );
-  return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
+  if (!everyOff) {
+    return { usable: false, reason: "accounts-unavailable" };
+  }
+  return refusedAnswer(selection.order);
 }
 
 /** The provider's accounts, outside `exclude`, whose place for `kind` keeps them out of automatic use (canon rule). */
@@ -283,9 +410,7 @@ function keptOutOfKind(
 }
 
 /** Which account would serve, or why none can: the access decision without reading a key. */
-export type ProviderAccessStatus =
-  | { ok: true; provider: string; profileId: string }
-  | { ok: false; provider: string; reason: ProviderAccessReason };
+export type ProviderAccessStatus = { ok: true; provider: string; profileId: string } | ProviderAccessRefused;
 
 /**
  * Whether `provider`'s connection can serve a part other than chat, and which
@@ -321,6 +446,15 @@ function isApiKeyCredentialForAccess(
 export function providerAccessStatus(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
+): ProviderAccessStatus {
+  return accessStatusForTurn(params, effectiveTurnUseContext(params.turnContext), deps);
+}
+
+/** `providerAccessStatus` for a turn already judged (`effectiveTurnUseContext`), so the key is read for the same one. */
+function accessStatusForTurn(
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
+  turn: TurnUseContext,
+  deps: ProviderAccessDeps,
 ): ProviderAccessStatus {
   const provider = params.provider.trim().toLowerCase();
   const refuse = (reason: ProviderAccessReason): ProviderAccessStatus => ({ ok: false, provider, reason });
@@ -384,8 +518,29 @@ export function providerAccessStatus(
     automatic: params.automatic,
     allowed: params.allowed,
     ...(params.modelId ? { modelId: params.modelId } : {}),
+    turn,
   });
   if (!account.usable) {
+    if (account.reason === "accounts-off-for-turn") {
+      // The account is named here, in the log, for the operator: the message is worded for whoever reads it.
+      log.debug(
+        `evt=provider_access_refused_for_turn provider=${provider} profile=${account.profileId} refusal=${account.refusal}`,
+      );
+      return {
+        ok: false,
+        provider,
+        reason: providerAccessReasonOfRefusal(account.refusal),
+        profileId: account.profileId,
+        refusal: account.refusal,
+        // Worded for the turn this call answers (its explicit context joined with the run's scope): an outsider is
+        // told the reason only, never the account, its key or where to turn it on.
+        message: accountUseRefusalMessage(store, account.profileId, account.refusal, turn),
+      };
+    }
+    if (account.reason === "accounts-only-when-picked") {
+      log.debug(`evt=provider_access_only_when_picked provider=${provider} kind=${params.kind}`);
+      return { ok: false, provider, reason: "only-when-picked", message: account.message };
+    }
     if (account.reason === "accounts-kept-out") {
       log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);
       return refuse("kept-out");
@@ -411,14 +566,21 @@ export async function resolveProviderAccess(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<ProviderAccess> {
-  const status = providerAccessStatus(params, deps);
+  const turn = effectiveTurnUseContext(params.turnContext);
+  const status = accessStatusForTurn(params, turn, deps);
   if (!status.ok) {
     return status;
   }
   const { provider, profileId } = status;
   let apiKey: string | undefined;
   try {
-    apiKey = await deps.resolveKey({ provider, profileId, cfg: params.cfg, agentDir: params.agentDir });
+    apiKey = await deps.resolveKey({
+      provider,
+      profileId,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      turnContext: turn,
+    });
   } catch (err) {
     log.warn(
       `evt=provider_access_key_unresolved provider=${provider} profile=${profileId} error=${formatErrorMessage(err)}`,
@@ -506,7 +668,14 @@ export async function resolveAccountConnection(
   }
   let apiKey: string | undefined;
   try {
-    apiKey = await deps.resolveKey({ provider, profileId, cfg: params.cfg, agentDir: params.agentDir });
+    // Test of one named account is the operator's, outside any turn (joined with a run's turn when one asks it).
+    apiKey = await deps.resolveKey({
+      provider,
+      profileId,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      turnContext: OUTSIDE_ANY_TURN,
+    });
   } catch (err) {
     log.warn(
       `evt=provider_access_key_unresolved provider=${provider} profile=${profileId} error=${formatErrorMessage(err)}`,

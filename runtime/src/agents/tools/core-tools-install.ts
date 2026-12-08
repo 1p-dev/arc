@@ -329,7 +329,11 @@ export function installCoreAgentTools(): void {
   // loadable by every active agent through the `arc` toolset, never force-loaded; the holder is
   // this run's session, and only a turn with the operator's authority may break a lock.
   api.registerTool((ctx) =>
-    createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
+    createLockTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
   );
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice
   // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
@@ -377,7 +381,13 @@ export function installCoreAgentTools(): void {
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.
-  api.registerTool((ctx: any) => createOperatorNotesTool({ agentId: ctx?.agentId, sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createOperatorNotesTool({
+      agentId: ctx?.agentId,
+      sessionKey: ctx?.sessionKey,
+      ...(typeof ctx?.runId === "string" ? { runId: ctx.runId } : {}),
+    }),
+  );
   // How the operator's chats draw messages between agents, on their card:
   // every agent's, sandboxed ones included, and owner-only, so only a turn the
   // operator is driving sees it.
@@ -469,7 +479,11 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) =>
-    createNotificationModesTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, runId: ctx.runId }),
+    createNotificationModesTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      runId: ctx.runId,
+    }),
   );
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
@@ -587,7 +601,9 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) => createVoiceSetupTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) =>
-    createAudioSayTool(workspaceCallerContext(ctx), { runId: typeof ctx?.runId === "string" ? ctx.runId : undefined }),
+    createAudioSayTool(workspaceCallerContext(ctx), {
+      runId: typeof ctx?.runId === "string" ? ctx.runId : undefined,
+    }),
   );
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
@@ -667,7 +683,11 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx) =>
-    createTeamAdminTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+    createTeamAdminTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+    }),
   );
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
@@ -764,7 +784,9 @@ export function installCoreAgentTools(): void {
   // The back-off from the tool-result mask: a masked result in full, for this
   // chat only, logged and noted in the chat (agents/tool-result-mask/).
   api.registerTool((ctx: { sessionKey?: unknown }) =>
-    createToolResultUnmaskTool({ sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined }),
+    createToolResultUnmaskTool({
+      sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+    }),
   );
   // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
   // alias target. Direct agent discovery/loading is intentionally not granted.
@@ -791,7 +813,9 @@ export function installCoreAgentTools(): void {
   // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
   // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
   api.registerTool((ctx: any) =>
-    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, { sandbox: true }),
+    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, {
+      sandbox: true,
+    }),
   );
   api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 

@@ -50,6 +50,23 @@ export const ModelChoiceVerdictSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+export const ModelChoiceServedBySchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    label: NonEmptyString,
+    billing: BillingPhraseSchema,
+  },
+  { additionalProperties: false },
+);
+export const ModelChoiceServingRefusalSchema = Type.Object(
+  {
+    code: Type.Literal("only_when_picked"),
+    message: NonEmptyString,
+    placedLabel: Type.Optional(NonEmptyString),
+    keptOutLabel: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 /** One grade: a whole number from 0 to 10. */
 const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
@@ -176,6 +193,10 @@ export const ModelChoiceSchema = Type.Object(
     verdict: Type.Optional(ModelChoiceVerdictSchema),
     /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
     off: Type.Optional(Type.Boolean()),
+    /** Which account will answer this model in this chat, from the #1049 order and partition (T-1207). */
+    servedBy: Type.Optional(ModelChoiceServedBySchema),
+    /** Refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+    servingRefusal: Type.Optional(ModelChoiceServingRefusalSchema),
     /** Option A effort-to-id dispatch map when effort-suffixed variants fold into one row. */
     effortVariants: Type.Optional(Type.Record(NonEmptyString, NonEmptyString)),
     /** Underlying sibling model ids folded into this display row (includes `id`). */
@@ -675,7 +696,7 @@ export const AccountUsedForRowSchema = Type.Object(
     decidedBy: Type.Optional(DecidingLevelSchema),
     /**
      * Why a use is off: the last step holds it, it can bill and waits for the operator's OK (no recorded yes), a plan
-     * covers the kind, or it was placed off.
+     * covers the kind, it was placed off, or the account is switched off in Arc (used for nothing).
      */
     why: Type.Optional(
       Type.Union([
@@ -683,6 +704,7 @@ export const AccountUsedForRowSchema = Type.Object(
         Type.Literal("needs_ok"),
         Type.Literal("plan_covers"),
         Type.Literal("placed_off"),
+        Type.Literal("not_used_in_arc"),
       ]),
     ),
     /** The operator's yes to this use, when one is recorded (canon `AccountYes`). */

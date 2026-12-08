@@ -40,6 +40,7 @@ import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { holdRunTurnOrigin } from "../../agents/turn-origin.js";
 import {
   deriveLastCallOutputTokens,
   deriveSessionTotalTokens,
@@ -79,7 +80,7 @@ import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
-import { scheduledRunOrigin } from "../creator-owner.js";
+import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { scheduledJobsOfRun } from "../scheduled-lineage.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
@@ -292,7 +293,10 @@ export async function runCronIsolatedAgentTurn(params: {
   // another instance; running its schedule locally would be a different agent
   // doing the work under its name.
   if (isImportedAgentId(agentId)) {
-    return { status: "error", error: `cron isolated run cannot run imported agent "${agentId}" locally` };
+    return {
+      status: "error",
+      error: `cron isolated run cannot run imported agent "${agentId}" locally`,
+    };
   }
   const agentCfg = buildCronAgentDefaultsConfig({
     defaults: params.cfg.agents?.defaults,
@@ -755,6 +759,10 @@ export async function runCronIsolatedAgentTurn(params: {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
+      const effectiveMessageOrigin =
+        params.messageOrigin === "hook"
+          ? "hook"
+          : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
       const fallbackResult = await runWithModelFallback({
         cfg: cfgWithAgentDefaults,
         provider,
@@ -767,8 +775,7 @@ export async function runCronIsolatedAgentTurn(params: {
         // (a webhook's, a contact's job). The run reads it again from its whole origin, never wider than this.
         turnContext: turnUseContext(
           {
-            origin:
-              params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
+            origin: effectiveMessageOrigin,
             passedOn: false,
           },
           { trigger: "cron" },
@@ -812,33 +819,45 @@ export async function runCronIsolatedAgentTurn(params: {
                 data: { phase: "start", startedAt: Date.now() },
               });
             }
-            const result = await runCliAgent({
-              sessionId: cronSession.sessionEntry.sessionId,
-              sessionKey: agentSessionKey,
-              agentId,
-              background: true,
-              trigger: "cron",
-              sessionFile,
-              workspaceDir,
-              config: cfgWithAgentDefaults,
-              prompt: promptText,
-              provider: providerOverride,
-              model: modelOverride,
-              thinkLevel: thinkLevelFor(providerOverride, modelOverride),
-              timeoutMs,
-              abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
+            const releaseCliTurnOrigin = holdRunTurnOrigin(
               runId,
-              cliSessionId,
-              bootstrapPromptWarningSignaturesSeen,
-              bootstrapPromptWarningSignature,
-            });
+              {
+                origin: effectiveMessageOrigin,
+                passedOn: false,
+                ...(params.messageOrigin === "hook" ? {} : scheduledJobsOfRun(params.job)),
+              },
+              agentSessionKey,
+            );
+            let result: Awaited<ReturnType<typeof runCliAgent>>;
+            try {
+              result = await runCliAgent({
+                sessionId: cronSession.sessionEntry.sessionId,
+                sessionKey: agentSessionKey,
+                agentId,
+                background: true,
+                trigger: "cron",
+                sessionFile,
+                workspaceDir,
+                config: cfgWithAgentDefaults,
+                prompt: promptText,
+                provider: providerOverride,
+                model: modelOverride,
+                thinkLevel: thinkLevelFor(providerOverride, modelOverride),
+                timeoutMs,
+                abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
+                runId,
+                cliSessionId,
+                bootstrapPromptWarningSignaturesSeen,
+                bootstrapPromptWarningSignature,
+              });
+            } finally {
+              releaseCliTurnOrigin();
+            }
             bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
               result.meta?.systemPromptReport,
             );
             return result;
           }
-          const effectiveMessageOrigin =
-            params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron";
           const isolatedInputProvenance: InputProvenance =
             params.inputProvenance ??
             (params.messageOrigin === "hook"
@@ -1288,5 +1307,9 @@ export async function runCronIsolatedAgentTurn(params: {
   summary = deliveryResult.summary;
   outputText = deliveryResult.outputText;
 
-  return resolveRunOutcome({ delivered, deliveryAttempted, deliveryOutcome: deliveryResult.deliveryOutcome });
+  return resolveRunOutcome({
+    delivered,
+    deliveryAttempted,
+    deliveryOutcome: deliveryResult.deliveryOutcome,
+  });
 }

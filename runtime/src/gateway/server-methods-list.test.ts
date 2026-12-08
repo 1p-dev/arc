@@ -376,6 +376,8 @@ const ADVERTISED = [
   "pools.create",
   "pools.delete",
   "pools.list",
+  "pools.removeAccount",
+  "pools.setAddTarget",
   "pools.update",
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   "shares.create",

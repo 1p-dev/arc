@@ -409,6 +409,8 @@ export function formatAvailabilityExplanation(params: {
   extensionHint?: string;
   /** The account a use switch names; "This account" when unknown. */
   accountName?: string;
+  /** The turn asking is an outsider's (`AvailabilityContext.outside`): a use switch's refusal gives the reason only. */
+  outside?: boolean;
 }): string {
   const kindLabel = ROUTING_KIND_LABELS[params.kind];
   switch (params.reason) {
@@ -453,7 +455,7 @@ export function formatAvailabilityExplanation(params: {
     case "not_used_in_arc":
     case "not_for_unattended":
     case "not_for_others":
-      return accountUseRefusalSentence(params.reason, params.accountName);
+      return accountUseRefusalSentence(params.reason, params.accountName, { outside: params.outside === true });
   }
 }
 
@@ -613,6 +615,7 @@ export function decideAvailabilityVerdict(input: AvailabilityEvaluationInput): A
       billingPhrase: primary.billingPhrase,
       ...(primary.extensionHint ? { extensionHint: primary.extensionHint } : {}),
       ...(primary.accountName ? { accountName: primary.accountName } : {}),
+      ...(input.query.context?.outside === true ? { outside: true } : {}),
     }),
     ...(retryAt !== undefined ? { retryAt } : {}),
     readyProfiles,

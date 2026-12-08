@@ -180,6 +180,12 @@ export type RunEmbeddedPiAgentParams = {
    * are found for a vision model, as it was when it rode the prompt.
    */
   inboundSystemEntries?: InboundSystemEntry[];
+  /**
+   * Exact door-verified attachment paths for the current turn (e.g. web uploads
+   * validated by `chat.send`) that an outside turn may open with `read`. Never
+   * populated from untrusted message text.
+   */
+  inboundAttachmentPaths?: readonly string[];
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */
   clientTools?: ClientToolDefinition[];

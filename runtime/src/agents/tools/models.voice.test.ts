@@ -169,7 +169,11 @@ describe("models reorder", () => {
 describe("models voice", () => {
   it("answers what an agent's voice uses for voice notes, replies and calls, and the level that decided each", async () => {
     const result = await run({ action: "voice", agent: "main" });
-    expect(state.requests).toContainEqual({ method: "voice.config.get", params: { agentId: "main", route: true } });
+    // The loopback names the calling session, from the runner's context: the handler judges the read by its turn.
+    expect(state.requests).toContainEqual({
+      method: "voice.config.get",
+      params: { agentId: "main", route: true, callerSessionKey: "agent:main:main" },
+    });
     expect(result).toMatchObject({
       status: "ok",
       agentId: "main",
@@ -183,6 +187,9 @@ describe("models voice", () => {
 
   it("reads the caller's own voice when no agent is named, and any agent may ask", async () => {
     await run({ action: "voice" }, "agent:nova:main");
-    expect(state.requests).toContainEqual({ method: "voice.config.get", params: { agentId: "nova", route: true } });
+    expect(state.requests).toContainEqual({
+      method: "voice.config.get",
+      params: { agentId: "nova", route: true, callerSessionKey: "agent:nova:main" },
+    });
   });
 });

@@ -36,28 +36,47 @@ const model = {
   maxTokens: 1000,
 } as unknown as Model<"openai-completions">;
 
+/** The operator's own turn: the refusal names the account and its switch (an unknown turn is told the reason only). */
+const OPERATOR = { outside: false, unattended: false };
+
 describe("a named account off in Arc gets no key", () => {
   it("is refused where a call names it, not deeper: the profile's own hand-out still serves router reads", async () => {
     await expect(resolveApiKeyForProfile({ store: store(), profileId: "openai:off" })).resolves.toMatchObject({
       apiKey: "test-off",
     });
     await expect(
-      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store() }),
+      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store(), turnContext: OPERATOR }),
     ).rejects.toThrow(/is not used in Arc\. Turn it on in its account window\./u);
+    // A call that names no turn, inside no run, is an unknown turn: refused the same, told the reason only (T-1207).
+    await expect(
+      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store() }),
+    ).rejects.toThrow(/^This isn't available\.$/u);
   });
 
   it("through resolveApiKeyForProvider, with or without a kind", async () => {
     await expect(
-      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store() }),
+      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store(), turnContext: OPERATOR }),
     ).rejects.toThrow(/not used in Arc/u);
     await expect(
-      resolveApiKeyForProvider({ provider: "openai", profileId: "openai:off", store: store(), routableFor: "chat" }),
+      resolveApiKeyForProvider({
+        provider: "openai",
+        profileId: "openai:off",
+        store: store(),
+        routableFor: "chat",
+        turnContext: OPERATOR,
+      }),
     ).rejects.toThrow(/not used in Arc/u);
   });
 
   it("through getApiKeyForModel naming it", async () => {
     await expect(
-      getApiKeyForModel({ model, profileId: "openai:off", store: store(), allowProviderPlugins: false }),
+      getApiKeyForModel({
+        model,
+        profileId: "openai:off",
+        store: store(),
+        allowProviderPlugins: false,
+        turnContext: OPERATOR,
+      }),
     ).rejects.toThrow(/not used in Arc/u);
     await expect(
       getApiKeyForModel({ model, profileId: "openai:on", store: store(), allowProviderPlugins: false }),

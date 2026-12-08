@@ -1,0 +1,8 @@
+{
+  "subpath": "router-model-map",
+  "modules": 32,
+  "note": [
+    "The router-to-maker mapping shared by router provider extensions (T-1207 step 4): agents/providers/router-model-map/* plus the curated catalogue modules it reads (catalog/curated-models.ts and what it imports), the router-provider types, cliproxy-wire's wire-path helpers and config/paths for the operator override file. Reaches no channel extension or plugin runtime.",
+    "Its consumers are the cliproxy and player-one-provider extensions; it goes when both ship outside the repo with their own copy of the mapping."
+  ]
+}

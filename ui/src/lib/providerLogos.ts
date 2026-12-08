@@ -91,6 +91,7 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   // Player One Provider (including the 1p-provider / 1p-provider-openai
   // account ids) and Player One Voice: Player One's own approved mark.
   "player-one-provider": PLAYER_ONE,
+  "player-one-trial": PLAYER_ONE,
   "1p-provider": PLAYER_ONE,
   "1p-provider-openai": PLAYER_ONE,
   "player-one-voice": PLAYER_ONE,

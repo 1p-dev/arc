@@ -581,6 +581,18 @@ export async function routerMintedClientKeyExists(
   return Boolean(await service.findImportedItem(context, routerMintedVaultSourceId(provider, normalizeLabel(label))));
 }
 
+/** The ref of the client key the gateway made for this router account, without reading its value; undefined if none. */
+export async function findRouterMintedClientKeyRef(
+  provider: string,
+  label: string,
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<VaultRef | undefined> {
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext();
+  const item = await service.findImportedItem(context, routerMintedVaultSourceId(provider, normalizeLabel(label)));
+  return item ? { source: "vault", provider: "player-one", id: item.id } : undefined;
+}
+
 /**
  * Store a router client key the gateway made itself (`providers` action=connect_router, T-ed83194ae649) as a new item
  * bound to one provider and one endpoint (`router-minted`, `boundEndpoint`). It is granted to the provider integration
