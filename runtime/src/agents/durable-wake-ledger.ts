@@ -34,6 +34,7 @@ import path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
 import { waitForBootWindowToClear } from "../infra/boot-window.js";
 import { logInfo, logWarn } from "../logger.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
@@ -78,6 +79,8 @@ export type DurableWakeRecord = {
 export type DurableWakeInput = {
   type: SystemEntryType;
   text: string;
+  /** Origin of the turn that started the work this wake reports on (`sessions/message-origin.ts`). */
+  origin?: MessageOrigin;
   severity?: SystemSeverity;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -418,6 +421,7 @@ function defaultSend(handler?: DurableWakeHandler): DurableWakeSend {
           kind: "system",
           type: wake.type,
           text: wake.text,
+          ...(wake.origin ? { origin: wake.origin } : {}),
           severity: wake.severity ?? "info",
           ...(wake.rollupKey ? { rollupKey: wake.rollupKey } : {}),
           ...(wake.modelContextLimit !== undefined ? { modelContextLimit: wake.modelContextLimit } : {}),

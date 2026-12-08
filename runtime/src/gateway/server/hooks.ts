@@ -9,6 +9,7 @@ import { resolveDeliveryTarget } from "../../cron/isolated-agent/delivery-target
 import type { CronJob } from "../../cron/types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
+import { resolveOutsideWakeMode } from "../../infra/outside-wake-limit.js";
 import { requestSentryNow } from "../../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -55,7 +56,11 @@ export function createGatewayHooksRequestHandler(params: {
   const dispatchWakeHook = (value: { text: string; mode: "now" | "next-sentry" }) => {
     const sessionKey = resolveMainSessionKeyFromConfig();
     enqueueSystemEvent(value.text, { sessionKey, origin: "hook" });
-    if (value.mode === "now") {
+    const effectiveMode = resolveOutsideWakeMode({
+      callerKey: "hook",
+      requestedMode: value.mode,
+    });
+    if (effectiveMode === "now") {
       requestSentryNow({ reason: "hook:wake" });
     }
   };
@@ -164,7 +169,11 @@ export function createGatewayHooksRequestHandler(params: {
             sessionKey: mainSessionKey,
             origin: "hook",
           });
-          if (value.wakeMode === "now") {
+          const effectiveMode = resolveOutsideWakeMode({
+            callerKey: "hook",
+            requestedMode: value.wakeMode,
+          });
+          if (effectiveMode === "now") {
             requestSentryNow({ reason: `hook:${jobId}` });
           }
         }
@@ -174,7 +183,11 @@ export function createGatewayHooksRequestHandler(params: {
           sessionKey: mainSessionKey,
           origin: "hook",
         });
-        if (value.wakeMode === "now") {
+        const effectiveMode = resolveOutsideWakeMode({
+          callerKey: "hook",
+          requestedMode: value.wakeMode,
+        });
+        if (effectiveMode === "now") {
           requestSentryNow({ reason: `hook:${jobId}:error` });
         }
       }

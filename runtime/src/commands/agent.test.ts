@@ -76,7 +76,12 @@ import {
 } from "../infra/agent-events.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
-import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
+import {
+  enqueueSystemEvent,
+  peekSystemEventEntries,
+  peekSystemEvents,
+  resetSystemEventsForTest,
+} from "../infra/system-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
@@ -485,6 +490,50 @@ describe("agentCommand", () => {
       // Drained once: the next turn carries none.
       await agentCommand({ message: "and again", sessionKey }, runtime);
       expect(getLastEmbeddedCall()?.inboundSystemEntries).toBeUndefined();
+    });
+  });
+
+  it("isolates inside and outside queued system events by turn origin in agentCommand", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:queued-origin-isolation";
+      writeSessionStoreSeed(store, { [sessionKey]: { sessionId: "queued-origin-session", updatedAt: Date.now() } });
+      mockConfig(home, store);
+      resetSystemEventsForTest();
+
+      enqueueSystemEvent("Operator setting notice", { sessionKey, origin: "operator" });
+      enqueueSystemEvent("Software wake payload", { sessionKey, origin: "api" });
+
+      await agentCommand(
+        {
+          message: "operator turn",
+          sessionKey,
+          inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+        },
+        runtime,
+      );
+
+      const opEntry = getLastEmbeddedCall()?.inboundSystemEntries?.find((entry) => entry.type === "system-events");
+      expect(opEntry?.text).toContain("System: ");
+      expect(opEntry?.text).toContain("Operator setting notice");
+      expect(opEntry?.text).not.toContain("Software wake payload");
+      expect(peekSystemEventEntries(sessionKey, { originClass: "outside" })).toHaveLength(1);
+
+      enqueueSystemEvent("Operator follow-up notice", { sessionKey, origin: "operator" });
+      await agentCommand(
+        {
+          message: "software turn",
+          sessionKey,
+          inputProvenance: { kind: "external_user", sourceChannel: "platform-caller", origin: "api" },
+        },
+        runtime,
+      );
+
+      const swEntry = getLastEmbeddedCall()?.inboundSystemEntries?.find((entry) => entry.type === "system-events");
+      expect(swEntry?.text).toContain("System (untrusted): ");
+      expect(swEntry?.text).toContain("Software wake payload");
+      expect(swEntry?.text).not.toContain("Operator follow-up notice");
+      expect(peekSystemEventEntries(sessionKey, { originClass: "inside" })).toHaveLength(1);
     });
   });
 

@@ -14,6 +14,7 @@ import { normalizeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
+import { resolveOutsideWakeMode } from "../../infra/outside-wake-limit.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
@@ -199,10 +200,18 @@ export const cronHandlers: GatewayRequestHandlers = {
       mode: "now" | "next-sentry";
       text: string;
     };
+    const isSoftwareCaller = isPlatformCallerClient(client);
+    const softwareActor = client?.internal?.platformCaller?.actor;
+    const effectiveMode = isSoftwareCaller
+      ? resolveOutsideWakeMode({
+          callerKey: softwareActor ? `software:${softwareActor}` : "",
+          requestedMode: p.mode,
+        })
+      : p.mode;
     const result = context.cron.wake({
-      mode: p.mode,
+      mode: effectiveMode,
       text: p.text,
-      ...(isPlatformCallerClient(client) ? { origin: "api" as const } : {}),
+      ...(isSoftwareCaller ? { origin: "api" as const } : {}),
     });
     respond(true, result, undefined);
   },
