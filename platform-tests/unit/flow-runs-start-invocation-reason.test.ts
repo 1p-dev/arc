@@ -40,6 +40,9 @@ afterEach(() => {
   try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
 });
 
+/** The operator's own connection (their CLI or page): the owner, who may start a run from their own artifact. */
+const OWNER_CLIENT = { connect: { client: { id: "cli" }, scopes: ["operator.admin"] } };
+
 function makeApi() {
   const handlers = new Map<string, any>();
   const api = {
@@ -47,11 +50,11 @@ function makeApi() {
     runtime: { subagent: { run: async () => ({ runId: "agent_run" }), waitForRun: async () => ({ status: "ok" }), getSessionMessages: async () => ({ messages: [] }) } },
   };
   registerFlowRuntimeGateway(api as any);
-  return async (method: string, params: Record<string, unknown>) => {
+  return async (method: string, params: Record<string, unknown>, client: Record<string, unknown> = OWNER_CLIENT) => {
     const handler = handlers.get(method);
     if (!handler) throw new Error(`missing handler: ${method}`);
     let response: { ok: boolean; payload?: any } | null = null;
-    await handler({ params, respond(ok: boolean, payload?: unknown) { response = { ok, payload }; } });
+    await handler({ params, client, respond(ok: boolean, payload?: unknown) { response = { ok, payload }; } });
     if (!response) throw new Error("handler did not respond");
     return response as { ok: boolean; payload?: any };
   };
@@ -246,5 +249,75 @@ describe("one rule for both starters (#582)", () => {
     const r = resolveStartInvocation({ build: { entryPointInputSchema: null }, input: { a: 1 } });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("not_direct_callable");
+  });
+});
+
+describe("a caller's own artifact is for the owner only (T-1208)", () => {
+  const WRITE_ONLY = ["operator.write"];
+  const ownApp = { source: "arc", name: "arc-live", scopeProjectId: "p", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true }; // secret-scan-ok -- a test mark
+  const outsideApp = { source: "arc", name: "downloaded", scopeProjectId: "p", credential: `appcred_${"1".repeat(32)}` }; // secret-scan-ok -- a test mark
+  const clients: Record<string, Record<string, unknown>> = {
+    "a WRITE-scope device that is no owner's app": { connect: { client: { id: "arc-app" }, scopes: WRITE_ONLY }, internal: { app: outsideApp } },
+    "a non-owner API key": { connect: { client: { id: "gateway-client" }, scopes: WRITE_ONLY }, internal: { apiKeyCaller: { scopes: ["mcp.chat"] } } },
+    "a software platform caller": { connect: { client: { id: "other" }, scopes: WRITE_ONLY }, internal: { platformCaller: {} } },
+    "an agent's loopback tool client": { connect: { client: { id: "gateway-client", displayName: "agent-tool" }, scopes: WRITE_ONLY } },
+    "a call with no client": null as any,
+  };
+
+  for (const [who, client] of Object.entries(clients)) {
+    it(`refuses an artifact from ${who} and starts no run`, async () => {
+      const dir = writeReasonArtifact();
+      const call = makeApi();
+      const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "adhoc", artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir } }, client);
+      expect(res.ok).toBe(false);
+      expect(String(res.payload?.message)).toMatch(/^artifact_requires_owner:/);
+    });
+  }
+
+  it("cannot be talked past by the caller stamping the allowance itself", async () => {
+    const dir = writeReasonArtifact();
+    const call = makeApi();
+    const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "adhoc", __artifactAllowed: true, artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir } }, clients["a non-owner API key"]);
+    expect(res.ok).toBe(false);
+    expect(String(res.payload?.message)).toMatch(/^artifact_requires_owner:/);
+  });
+
+  it("keeps the artifact for the operator's own connection", async () => {
+    const dir = writeReasonArtifact();
+    const call = makeApi();
+    const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "adhoc", artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir } });
+    expect(res.ok).toBe(true);
+    await waitFor(() => getRun(res.payload.run.id)?.status === "completed");
+  });
+
+  it("keeps the artifact for this installation's own app on the operator's turn", async () => {
+    const dir = writeReasonArtifact();
+    const call = makeApi();
+    const client = { connect: { client: { id: "arc-app" }, scopes: WRITE_ONLY }, internal: { app: ownApp } };
+    const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "adhoc", artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir } }, client);
+    expect(res.ok).toBe(true);
+    await waitFor(() => getRun(res.payload.run.id)?.status === "completed");
+  });
+
+  it("still runs a sealed build for a caller that may not bring an artifact", async () => {
+    const dir = writeReasonArtifact();
+    const call = makeApi();
+    const build = createFlowBuild({ workspaceId: "ws", flowName: "entry", flowPath: "flows/x/FLOW.md", artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir } , status: "built" } as any);
+    for (const client of [clients["a non-owner API key"], clients["a WRITE-scope device that is no owner's app"]]) {
+      const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "entry", buildId: build.id, input: {} }, client);
+      expect(res.ok).toBe(true);
+      await waitFor(() => getRun(res.payload.run.id)?.status === "completed");
+    }
+    const latest = await call("flow.runs.start", { workspaceId: "ws", flowName: "entry", input: {} }, clients["a non-owner API key"]);
+    expect(latest.ok).toBe(true);
+  });
+
+  it("refuses a failed build named by id", async () => {
+    const dir = writeReasonArtifact();
+    const call = makeApi();
+    const build = createFlowBuild({ workspaceId: "ws", flowName: "bad", flowPath: "flows/x/FLOW.md", status: "failed", artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir } } as any);
+    const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "bad", buildId: build.id, input: {} });
+    expect(res.ok).toBe(false);
+    expect(String(res.payload?.message)).toMatch(/not an accepted build/);
   });
 });

@@ -97,7 +97,7 @@ Toolsets are the units an agent loads with `tools_load`, defined in `runtime/src
 
 | Method | What it does | Key parameters |
 |---|---|---|
-| `flow.runs.start` | Start a run from the latest accepted build, a named build, or an explicit artefact spec. It derives the invocation reason by the same rule the `flow_runs_start` tool uses and refuses loudly rather than starting a run that would silently do nothing. Returns `{run, build}`. | `workspaceId`, `flowName`, `input`, `artifact`, `buildId`, `projectId`, `agentId`, `flowPath`, `parentRunId`, `callerStep`, `invocationReason`, `triggeredBy` |
+| `flow.runs.start` | Start a run from the latest accepted build or a named accepted build. An explicit artefact spec is the owner's own connection only (`artifact_requires_owner` for any other caller: an outside app, a non-owner key, software). It derives the invocation reason by the same rule the `flow_runs_start` tool uses and refuses loudly rather than starting a run that would silently do nothing. Returns `{run, build}`. | `workspaceId`, `flowName`, `input`, `artifact`, `buildId`, `projectId`, `agentId`, `flowPath`, `parentRunId`, `callerStep`, `invocationReason`, `triggeredBy` |
 | `flow.runs.stop` | Terminate a run. | `runId`, `reason` (default `stopped_by_request`) |
 | `flow.runs.get` | One run record. | `runId` |
 | `flow.runs.list` | Run rows, filterable and project-scoped. | `workspaceId`, `flowName`, `status`, `projectId`, `limit`, `offset` |
