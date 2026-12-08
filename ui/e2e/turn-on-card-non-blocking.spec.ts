@@ -354,14 +354,18 @@ test.describe("turn-on cards do not block the agent (#1079, T-1207)", () => {
         by: `${descriptor.sessionKey}: approved by the operator on the card`,
       });
 
-      // Open the real Accounts page and inspect the Account Detail window for Fake Alpha.
-      await page.goto(`/admin/accounts?account=${encodeURIComponent(yesAccount.profileId)}`, {
-        waitUntil: "domcontentloaded",
-      });
+      // Open the real Accounts page and click Fake Alpha's row so the Account Detail
+      // window opens at the top with the "Use in Arc" section in view.
+      await page.goto("/admin/accounts", { waitUntil: "domcontentloaded" });
+      const alphaRow = page.locator(`[data-routing-row="${yesAccount.profileId}"]`);
+      await expect(alphaRow, "Fake Alpha row did not appear on /admin/accounts").toBeVisible({ timeout: 30_000 });
+      await alphaRow.getByText(yesAccount.displayName).first().click();
+
       const useInArcCard = page.locator(`[data-use-in-arc="${yesAccount.profileId}"]`);
       await expect(useInArcCard, "Account Detail window did not open for Fake Alpha").toBeVisible({
         timeout: 30_000,
       });
+      await useInArcCard.scrollIntoViewIfNeeded();
       await expect(useInArcCard.locator("[data-use-in-arc-switch]")).toHaveAttribute("aria-checked", "true");
       await expect(useInArcCard.locator("[data-use-in-arc-status]")).toContainText("Arc may use this account.");
 
