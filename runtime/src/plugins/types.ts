@@ -1806,6 +1806,8 @@ export type ProviderConnectCardMeta = {
   termsUrl?: string;
   /** Never listed in Add an account (a provider whose accounts only its own service makes, such as Player One Trial). */
   hiddenFromAdd?: true;
+  /** The customer's data terms for this provider are the platform's own, accepted at sign-up, so the third-party data-terms box isn't shown. */
+  coveredByPlatformTerms?: true;
 };
 
 export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
