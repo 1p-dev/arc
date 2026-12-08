@@ -676,6 +676,8 @@ export interface ModelChoice {
   billing?: unknown;
   /** From models.list: a router row's canonical `<provider>/<modelId>` in the catalogue, when it maps to one. */
   canonicalRef?: string;
+  /** From models.list: display-only canonical maker provider id for an unmapped router row (from `/v1/models` `owned_by`). */
+  maker?: string;
   /** From models.list: the service behind a router that serves this row, when
    * it is not the maker (Antigravity serving Claude). Shown as a "via" tag
    * through `@/lib/modelUpstream`. */

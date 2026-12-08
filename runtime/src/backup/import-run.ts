@@ -8,8 +8,8 @@
 // cover -- not something to do inside a split. The DISCRETE version readers
 // are in import-legacy-shapes.ts.
 
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join, posix } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
@@ -27,6 +27,7 @@ import {
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
 } from "../projects/store.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
@@ -36,7 +37,7 @@ import {
 } from "./apply-instance.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
+import { INSTANCE_ENTITY_TYPE, isSafeRelativePath } from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
 import { withAdmittedConnectedMemories } from "./import-connected-memories.js";
 import { mapImportedKnowledgeSettings, reportDroppedKnowledgeSettings } from "./import-knowledge-settings.js";
@@ -44,6 +45,7 @@ import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
+import { countDeclaredFlowScheduleTriggers, isImportedActiveJobBundle } from "./import-origin.js";
 import { bootDefaultWorkspaceTargets, buildPlanForApply, restorableManifest } from "./import-plan.js";
 import { mapImportedProjectParents, reportDroppedParents } from "./import-project-parents.js";
 import {
@@ -74,6 +76,7 @@ import {
   type ManifestEntity,
   type MasterManifest,
 } from "./manifest.js";
+import { flowArchiveSegment } from "./pack.js";
 import { proposeProjectMappings, type ImportPlan, type PlannedMembership } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import type { RestoreHoldCollector } from "./restore-hold.js";
@@ -111,7 +114,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   //    until the apply reads it.
   // 2. Read the master manifest. Prefer the sidecar file if present
   //    (carries correct part checksums); otherwise read the in-zip copy.
-  const master = await readStagedForPreview(importId, rec.exportId, stagingDir, extractDir);
+  const { master, flowScheduleCounts } = await readStagedForPreview(importId, rec.exportId, stagingDir, extractDir);
   const partsPresent = countStagedParts(stagingDir);
   if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
     throw new Error(
@@ -198,6 +201,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         missing.push(dep);
       }
     }
+    const flowSchedules = entity.type === "flow" ? (flowScheduleCounts.get(entity.id) ?? 0) : 0;
+    const activeJob = entity.type === "job" && previewJobIsActive(entity, extractDir);
     diff.push({
       type: entity.type,
       id: entity.id,
@@ -205,6 +210,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       action: missing.length > 0 ? "missing_dep" : action,
       ...(missing.length > 0 ? { missing } : {}),
       ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
+      ...(flowSchedules > 0 ? { flowScheduleCount: flowSchedules } : {}),
+      ...(activeJob ? { activeJob: true } : {}),
       ...provenance,
     });
   }
@@ -240,13 +247,78 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   };
 }
 
+/** Inspect a previewed job's already-extracted primary bundle to see if it is active. */
+function previewJobIsActive(entity: ManifestEntity, extractDir: string): boolean {
+  if (typeof entity.path !== "string" || !extractableEntityPath(entity.path, extractDir)) {
+    return false;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as unknown;
+    return isImportedActiveJobBundle(raw);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Count declared schedule triggers for each flow entity directly from its
+ * staged `FLOW.md` inside the open archive (same source `listFlows` /
+ * `apply-flows` uses on apply; never reads `build.json`).
+ */
+async function readFlowScheduleCountsFromArchive(
+  archive: StagedArchive,
+  master: MasterManifest,
+  extractDir: string,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  for (const entity of master.entities) {
+    if (entity.type !== "flow") {
+      continue;
+    }
+    const seg = flowArchiveSegment(entity.id);
+    let relFlowFile = "FLOW.md";
+    if (typeof entity.path === "string" && extractableEntityPath(entity.path, extractDir)) {
+      try {
+        const meta = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as {
+          flowPathRel?: unknown;
+          flowDirRel?: unknown;
+        };
+        const flowPathRel = typeof meta.flowPathRel === "string" ? meta.flowPathRel.split("\\").join("/") : "";
+        const flowDirRel = typeof meta.flowDirRel === "string" ? meta.flowDirRel.split("\\").join("/") : "";
+        if (flowPathRel && flowDirRel) {
+          const candidate = posix.relative(flowDirRel, flowPathRel);
+          if (candidate && isSafeRelativePath(candidate)) {
+            relFlowFile = candidate;
+          }
+        }
+      } catch {
+        // fall back to FLOW.md
+      }
+    }
+    const archivePath = `flows/${seg}/source/${relFlowFile}`;
+    if (!archive.has(archivePath)) {
+      continue;
+    }
+    try {
+      const content = (await archive.readBuffer(archivePath, MAX_MANIFEST_BYTES)).toString("utf-8");
+      const count = countDeclaredFlowScheduleTriggers(content);
+      if (count > 0) {
+        counts.set(entity.id, count);
+      }
+    } catch {
+      // unreadable FLOW.md stays 0
+    }
+  }
+  return counts;
+}
+
 /** Open the parts, keep the manifest beside them, extract the primary files, and return the master manifest. */
 async function readStagedForPreview(
   importId: string,
   exportId: string | null,
   stagingDir: string,
   extractDir: string,
-): Promise<MasterManifest> {
+): Promise<{ master: MasterManifest; flowScheduleCounts: Map<string, number> }> {
   const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), exportId);
   try {
     if (archive.has("manifest.json")) {
@@ -257,7 +329,8 @@ async function readStagedForPreview(
       throw new Error("master manifest not found in staged parts");
     }
     await extractPrimaryFiles(archive, master, extractDir);
-    return master;
+    const flowScheduleCounts = await readFlowScheduleCountsFromArchive(archive, master, extractDir);
+    return { master, flowScheduleCounts };
   } finally {
     archive.close();
   }
@@ -489,6 +562,8 @@ export interface ApplyImportOptions {
    * before the hold marker is written, so a marker never outlives its record.
    */
   recordHold?: (prepared: PreparedInstanceRestore) => void;
+  /** The turn that approved this import (`import-origin.ts`). Absent fails closed. */
+  approvingTurn?: TurnOrigin;
 }
 
 export async function applyImport(
@@ -751,6 +826,7 @@ export async function applyImport(
         ...(applier.readsArchive ? { archive: reader.archive } : {}),
         importId,
         ...(options.hold ? { hold: options.hold } : {}),
+        ...(options.approvingTurn ? { approvingTurn: options.approvingTurn } : {}),
       });
       await reader.after(entity);
       if (wrote) {

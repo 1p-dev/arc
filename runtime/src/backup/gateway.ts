@@ -43,7 +43,15 @@ export interface GatewayApi {
       respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => void;
       connection?: { principal?: { id?: string } };
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
-      client?: (ReauthClient & { connect?: { scopes?: unknown } | null }) | null;
+      client?:
+        | (ReauthClient & {
+            connect?: { scopes?: unknown } | null;
+            internal?: {
+              apiKeyCaller?: unknown;
+              app?: { id?: string; name?: string; actsAsOwner?: boolean } | null;
+            } | null;
+          })
+        | null;
       context?: {
         /** Starts one channel's accounts, as the boot does; Go live starts what the restore's hold kept down. */
         startChannel?: (channel: string) => Promise<void>;
@@ -406,7 +414,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.apply", async ({ params, respond, client }) => {
-    const { startApply, RestoreRequestError } = await loadBackupRuntime();
+    const { startApply, RestoreRequestError, resolveGatewayApplyApprovingTurn } = await loadBackupRuntime();
     const request = (params ?? {}) as Partial<ImportApplyRequest>;
     const id = textFromUnknown(request.importId ?? "");
     try {
@@ -429,10 +437,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
         return;
       }
+      const approvingTurn = resolveGatewayApplyApprovingTurn(client, reauth.ok);
       await startApply(id, {
         resolution: request.resolution,
         planDigest: request.planDigest,
         actor: reauth.userId,
+        ...(approvingTurn ? { approvingTurn } : {}),
       });
       respond(true, { started: true } satisfies ImportApplyResponse);
     } catch (err) {

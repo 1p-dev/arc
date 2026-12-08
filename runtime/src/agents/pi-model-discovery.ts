@@ -43,6 +43,7 @@ import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import { providerListsModelsPerKey } from "./providers/router-discovery.js";
+import { resolveRouterOwnedByMaker } from "./providers/router-model-map/mapping.js";
 import {
   filterSameOriginWireBaseUrls,
   getOwnWireBaseUrl,
@@ -483,6 +484,9 @@ export function sanitizeEnrichedRouterModels(params: {
     const canonicalRow = verifiedCanonical?.row;
     const canonicalRef = verifiedCanonical?.canonicalRef;
     const mappingStatus = canonicalRef ? model.mappingStatus : "unmapped";
+    // Display-only maker for unmapped router rows derives strictly from raw `/v1/models` `owned_by`
+    // (never trusting arbitrary hook-supplied values); mapped rows carry `canonicalRef` instead.
+    const maker = !canonicalRef ? resolveRouterOwnedByMaker(rawModel.ownedBy) : undefined;
 
     const rawContext = isPositiveFinite(rawModel.contextWindow) ? rawModel.contextWindow : undefined;
     const canonicalContext =
@@ -573,6 +577,7 @@ export function sanitizeEnrichedRouterModels(params: {
       ...(model.compat ? { compat: model.compat } : {}),
       ...(safeHeaders ? { headers: safeHeaders } : {}),
       ...(canonicalRef ? { canonicalRef } : {}),
+      ...(maker ? { maker } : {}),
       ...(mappingStatus ? { mappingStatus } : {}),
       contextWindowKnown,
       maxTokensKnown: maxOutputKnown, // secret-scan-ok: model output token limit known flag
@@ -672,6 +677,7 @@ function registerEachDiscoveredProvider(
         for (const model of enriched) {
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+            ...(model.maker ? { maker: model.maker } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
             ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),
             ...(model.maxTokensKnown !== undefined ? { maxTokensKnown: model.maxTokensKnown } : {}),

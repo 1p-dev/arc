@@ -16,6 +16,10 @@ export interface EntityDiff {
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
   chatKind?: ImportChatKind;
+  /** Declared schedule triggers in a flow's `FLOW.md` (`parseFlow`), counted at preview. */
+  flowScheduleCount?: number;
+  /** True when a job's bundle has `status === "active"` (switched off on a merge). */
+  activeJob?: boolean;
 }
 
 export interface ImportDiff {

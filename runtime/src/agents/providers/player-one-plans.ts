@@ -60,6 +60,7 @@ import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from "../../vault/types.js";
 import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
+import { inheritAccountPools, removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
 import {
@@ -599,13 +600,29 @@ async function syncPlanAccount(
       throw new Error(`Unable to write the Player One AI plan account for plan ${plan.id}`);
     }
   }
-  // A tier change moves the plan to the other provider: its account under the old one goes (the key stays, granted
-  // to the new one only).
+  // A tier change moves the plan to the other provider: inherit its pools (undoing any racing reconcile placement in
+  // Default Pool, T-1208 P3-2) before dropping the old profile id (the key stays, granted to the new one only).
   const other = planProfileIdsOf(plan.id).filter((id) => id !== profileId);
+  if (other.length > 0) {
+    try {
+      for (const oldId of other) {
+        inheritAccountPools(oldId, profileId);
+      }
+    } catch {
+      // Best-effort pool carry-over; routing.db may be unavailable in unit tests.
+    }
+  }
   if (other.length > 0 && !(await d.removeAuthProfilesWithLock(other))) {
     const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
     if (other.some((id) => store.profiles[id])) {
       throw new Error(`Unable to move the Player One plan account for plan ${plan.id} to its tier's provider`);
+    }
+  }
+  if (other.length > 0) {
+    try {
+      removeProfilesFromAccountPools(other);
+    } catch {
+      // Best-effort pool cleanup; routing.db may be unavailable in unit tests.
     }
   }
   return { created, rotated };

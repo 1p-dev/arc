@@ -118,6 +118,8 @@ export type ModelCatalogEntry = {
   costUnknown?: boolean;
   /** Canonical `<provider>/<modelId>` in the signed catalogue when mapped through a router or `inheritsFrom`. */
   canonicalRef?: string;
+  /** Display-only canonical maker provider id for an unmapped router row (from `/v1/models` `owned_by`). */
+  maker?: string;
   /** How a router-discovered model was matched to the signed catalogue. */
   mappingStatus?: RouterModelMappingStatus;
   /** Billing posture reported directly by a router (never invented). */
@@ -600,11 +602,12 @@ export async function loadModelCatalog(params?: {
         // canonical metadata.
         const curated = livePerKeyRouter ? configuredMetaByKey.get(entryLookupKey) : metaByKey.get(entryLookupKey);
         const discoveredMeta = getDiscoveredModelMetadata(provider, id);
-        const canonicalRef =
-          isCuratedProvider(normalizeProviderId(provider) || provider) && !livePerKeyRouter
-            ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
-            : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
-              normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
+        const curatedStaticProvider = isCuratedProvider(normalizeProviderId(provider) || provider) && !livePerKeyRouter;
+        const canonicalRef = curatedStaticProvider
+          ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
+          : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
+            normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
+        const maker = !curatedStaticProvider && !canonicalRef ? discoveredMeta?.maker : undefined;
         const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
         const canonicalMeta = canonicalParts
           ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
@@ -686,6 +689,7 @@ export async function loadModelCatalog(params?: {
           cost,
           ...(isCostUnknown ? { costUnknown: true } : {}),
           ...(canonicalRef ? { canonicalRef } : {}),
+          ...(maker ? { maker } : {}),
           ...(discoveredMeta?.mappingStatus ? { mappingStatus: discoveredMeta.mappingStatus } : {}),
           ...(discoveredMeta?.billing ? { billing: discoveredMeta.billing } : {}),
           ...(discoveredMeta?.upstream ? { upstream: discoveredMeta.upstream } : {}),

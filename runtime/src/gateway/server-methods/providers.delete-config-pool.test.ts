@@ -83,13 +83,47 @@ describe("providers.delete strips keyless :config ids from account pools (D-1207
       strategy: { kind: "inherit" },
     });
 
-    const respond = vi.fn();
+    const unconfirmed = vi.fn();
     await providersHandlers["providers.delete"]({
       params: { id: "ollama" },
-      respond: respond as never,
+      respond: unconfirmed as never,
       context: {} as never,
       client: null,
       req: { type: "req", id: "1", method: "providers.delete" },
+      isWebchatConnect: () => false,
+    });
+    expect(unconfirmed.mock.calls[0]?.[0]).toBe(false);
+    expect(unconfirmed.mock.calls[0]?.[2]).toMatchObject({
+      code: "pool_disconnect_confirm",
+      details: {
+        pools: [
+          { id: DEFAULT_ACCOUNT_POOL_ID, name: "Default Pool" },
+          { id: "g1", name: "G1" },
+        ],
+      },
+    });
+    expect(getProvider("ollama")).toBeDefined();
+
+    const stale = vi.fn();
+    await providersHandlers["providers.delete"]({
+      params: { id: "ollama", confirmPoolIds: [DEFAULT_ACCOUNT_POOL_ID] },
+      respond: stale as never,
+      context: {} as never,
+      client: null,
+      req: { type: "req", id: "2", method: "providers.delete" },
+      isWebchatConnect: () => false,
+    });
+    expect(stale.mock.calls[0]?.[0]).toBe(false);
+    expect(stale.mock.calls[0]?.[2]).toMatchObject({ code: "pool_disconnect_confirm" });
+    expect(getProvider("ollama")).toBeDefined();
+
+    const respond = vi.fn();
+    await providersHandlers["providers.delete"]({
+      params: { id: "ollama", confirmPoolIds: [DEFAULT_ACCOUNT_POOL_ID, "g1"] },
+      respond: respond as never,
+      context: {} as never,
+      client: null,
+      req: { type: "req", id: "3", method: "providers.delete" },
       isWebchatConnect: () => false,
     });
 

@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AccountActionBar } from "@/components/provider-detail/AccountActionBar";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
 import { PoolSettingsModal } from "@/components/settings/pools/PoolSettingsModal";
+import { providerDefs } from "@/components/setup/provider-defs";
 import { orderAccountsForPool } from "@/lib/accountPoolDisplay";
 import { disconnectStopNote, disconnectThenApply, type RemoveResponse } from "@/lib/poolMembershipDisconnect";
 import { CUSTOM_CHOICE_ID, storedProviderOfChoice } from "@/components/add-account/catalogue";
@@ -149,12 +151,98 @@ describe("disconnecting in turn before a pool change", () => {
   });
 });
 
-describe("the pool noted for a new account (review R2-1)", () => {
-  it("is scoped to the card's provider, and unscoped for a custom endpoint, whose provider the form names", () => {
+describe("the pool noted for a new account (review R2-1, T-1208)", () => {
+  const DIVERGING_CARDS: ReadonlyArray<readonly [cardId: string, storedProvider: string]> = [
+    ["claude-code", "anthropic"],
+    ["anthropic-api", "anthropic"],
+    ["anthropic-oauth", "anthropic"],
+    ["anthropic-api-key", "anthropic"],
+    ["codex", "openai-codex"],
+    ["openai-api", "openai"],
+    ["openai-api-key", "openai"],
+    ["google-api", "google"],
+    ["google-api-key", "google"],
+    ["xai-api", "xai"],
+    ["xai-oauth", "xai"],
+    ["xai-api-key", "xai"],
+    ["github-copilot-token", "github-copilot"],
+  ];
+
+  for (const [cardId, storedProvider] of DIVERGING_CARDS) {
+    it(`maps card "${cardId}" to stored provider "${storedProvider}"`, () => {
+      expect(storedProviderOfChoice(cardId)).toBe(storedProvider);
+    });
+  }
+
+  it("resolves dynamic extension connectCards via active providerDefs", () => {
+    const defs = providerDefs([
+      {
+        id: "acme",
+        label: "Acme AI",
+        authKinds: ["oauth"],
+        connectCards: [{ cardId: "acme-oauth", provider: "acme", title: "Acme Sign-in", auth: "oauth" }],
+      },
+    ]);
+    expect(storedProviderOfChoice("acme-oauth", defs)).toBe("acme");
+  });
+
+  it("keeps non-diverging cards as-is and leaves custom and memory cards unscoped", () => {
     expect(storedProviderOfChoice("anthropic")).toBe("anthropic");
+    expect(storedProviderOfChoice("google-gemini-cli")).toBe("google-gemini-cli");
     expect(storedProviderOfChoice("google-antigravity")).toBe("google-antigravity");
+    expect(storedProviderOfChoice("kimi")).toBe("kimi");
+    expect(storedProviderOfChoice("volcengine-plan")).toBe("volcengine-plan");
     // The custom endpoint is the Done Gate's test account: added with G1 open, it must land in G1.
     expect(storedProviderOfChoice(CUSTOM_CHOICE_ID)).toBeUndefined();
+    expect(storedProviderOfChoice("memory:fold-community")).toBeUndefined();
+  });
+});
+
+describe("details window Remove from pool and Disconnect controls (T-1208)", () => {
+  it("shows Remove from <pool> and Disconnect when opened inside a pool, and Disconnect only outside a pool", () => {
+    const onRemoveFromPool = vi.fn();
+    const onDisconnectClick = vi.fn();
+    const { rerender } = render(
+      <AccountActionBar
+        actions={{
+          profileId: "anthropic:a",
+          providerName: "Claude",
+          accountName: "Claude Work",
+          poolName: "Default Pool",
+          onRemoveFromPool,
+          onDisconnectClick,
+        }}
+      />,
+    );
+    const removeFromBtn = screen.getByRole("button", { name: "Remove from Default Pool" });
+    const disconnectBtn = screen.getByRole("button", { name: "Disconnect" });
+    expect(removeFromBtn.getAttribute("data-account-remove-from-pool")).toBe("anthropic:a");
+    expect(disconnectBtn.getAttribute("data-account-disconnect")).toBe("anthropic:a");
+    fireEvent.click(removeFromBtn);
+    fireEvent.click(disconnectBtn);
+    expect(onRemoveFromPool).toHaveBeenCalledTimes(1);
+    expect(onDisconnectClick).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AccountActionBar
+        actions={{
+          profileId: "anthropic:a",
+          providerName: "Claude",
+          accountName: "Claude Work",
+          onDisconnectClick,
+        }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^Remove from / })).toBeNull();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+  });
+
+  it("Disconnect confirmation dialog names every pool the account leaves and passes their ids", () => {
+    const h = renderAsk({ kind: "disconnect", account: claude, pools: [defaultPool, g1] });
+    expect(screen.getByText("Disconnect Claude Work?")).toBeTruthy();
+    expect(screen.getByText("This disconnects it from Default Pool, G1.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(h.onDisconnect).toHaveBeenCalledWith(["default", "g1"]);
   });
 });
 
