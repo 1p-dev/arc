@@ -48,6 +48,7 @@ import {
   readPlayerOnePlanMarker,
   withPlayerOnePlanLock,
 } from "./player-one-plans.js";
+import { normalizePlayerOneApprovedRootUrl } from "./player-one-proxy-hosts.js";
 import { getProvider, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("player-one-trial-move");
@@ -104,11 +105,13 @@ const defaultDeps: PlayerOneTrialMoveDeps = {
       return;
     }
     const known = getKnownProvider(PLAYER_ONE_TRIAL_PROVIDER_ID);
+    const inheritedBaseUrl = normalizePlayerOneApprovedRootUrl(getProvider(PLAYER_ONE_PROVIDER_ID)?.baseUrl);
+    const targetBaseUrl = inheritedBaseUrl ?? known?.baseUrl;
     upsertProvider(
       {
         id: PLAYER_ONE_TRIAL_PROVIDER_ID,
         type: known?.type ?? PLAYER_ONE_TRIAL_PROVIDER_ID,
-        ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
+        ...(targetBaseUrl ? { baseUrl: targetBaseUrl } : {}),
         ...(known?.api ? { api: known.api } : {}),
         enabled: true,
         discovery: false,

@@ -26,7 +26,7 @@ import {
   retainDiscoveredModelMetadataFor,
 } from "./discovered-model-metadata.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
-import { isCuratedKnownProvider } from "./known-providers.js";
+import { getKnownProvider, isCuratedKnownProvider, officialProviderEndpoints } from "./known-providers.js";
 import {
   forgetAccountModelLists,
   recordAccountModelList,
@@ -40,6 +40,7 @@ import {
   providerReadsRouterManagement,
 } from "./router-discovery.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
+import { fixedOriginUrlKey } from "./sign-in-destination.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 import { clearAdapterSnapshotsForTests, getVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
@@ -676,11 +677,26 @@ async function discoverForProvider(
   const discoveryBaseUrl = providerDeclaresRouterDiscovery(rec)
     ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl)
     : rec.baseUrl;
+  const known = getKnownProvider(rec.id);
+  const fixedOrigin = known?.fixedOrigin === true;
+  if (fixedOrigin) {
+    const allowed = new Set(
+      officialProviderEndpoints(known.id)
+        .map((url) => fixedOriginUrlKey(url))
+        .filter((entry): entry is string => entry !== undefined),
+    );
+    const candidateKey = fixedOriginUrlKey(discoveryBaseUrl.trim());
+    if (!candidateKey || !allowed.has(candidateKey)) {
+      onFailure({ kind: "error", detail: "unapproved fixed-origin discovery endpoint" });
+      return { models: [], credentialSent: false };
+    }
+  }
   let rawModels: DiscoveredRouterModelRaw[] | undefined;
   const models = await discover.openaiCompat({
     baseUrl: discoveryBaseUrl,
     label: rec.id,
     apiKey,
+    ...(fixedOrigin ? { redirect: "error" as const } : {}),
     onFailure,
     onRawModels: (parsed) => {
       rawModels = parsed;

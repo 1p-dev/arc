@@ -42,6 +42,7 @@ import {
   isUserAddressProvider,
   type KnownProviderCard,
   knownProvidersWithoutPlugin,
+  officialProviderEndpoints as knownOfficialProviderEndpoints,
 } from "../../agents/providers/known-providers.js";
 import {
   heldPlayerOnePlanProfileIds,
@@ -514,14 +515,9 @@ function storedKeyMayGoTo(resolved: {
   return allowed.includes(trimSlash(targetBaseUrl));
 }
 
-/** The endpoints a provider's known entry offers: its default, its per-API bases and its card regions. */
+/** The endpoints a provider's known entry offers: its default, its per-API bases, approved origins and card regions. */
 function officialProviderEndpoints(providerId: string): string[] {
-  const known = getKnownProvider(providerId);
-  return [
-    known?.baseUrl,
-    ...Object.values(known?.baseUrlByApi ?? {}),
-    ...(known?.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
-  ]
+  return knownOfficialProviderEndpoints(providerId)
     .filter((url): url is string => typeof url === "string" && url.length > 0)
     .map(trimSlash);
 }
