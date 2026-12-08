@@ -160,6 +160,8 @@ Pulling a full backup into an Arc already in use works as a merge (`import_plan`
 
 If a full restore is refused as not fresh, tell the operator exactly what is in the way (for example an older backup code in the Vault, or a chat made here) and ask whether to clear it and restore, or merge instead. Never switch to a merge without asking.
 
+On a new Arc, a note or skill saved before the full restore makes it not fresh: save after the restore.
+
 On a fresh Arc, skip the questions about where things go: the full restore takes no choices.
 
 Run a full restore yourself, in this chat; don't hand it to another agent, or the new Arc no longer counts as fresh.
