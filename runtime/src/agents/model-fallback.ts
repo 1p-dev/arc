@@ -100,7 +100,8 @@ import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
-import { isHardPoolFenceId } from "./routing/pools-store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import { isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -1770,9 +1771,11 @@ export async function runWithModelFallback<T>(params: {
           : undefined;
         const error = turnRefusal
           ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, params.turnContext)
-          : hasHardPoolFence || poolFenced
-            ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
-            : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+          : params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+            ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+            : hasHardPoolFence || poolFenced
+              ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
+              : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
         const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
           provider: candidate.provider,

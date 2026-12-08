@@ -14,6 +14,12 @@
  */
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  warnRoutingDbDegraded,
+} from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPool,
   buildDefaultPoolAccountOrder,
@@ -72,6 +78,12 @@ function nonMachineProfileIds(store: AuthProfileStore | undefined): string[] {
 }
 
 function fallbackDefaultPool(store: AuthProfileStore | undefined): AccountPool {
+  if (!isRoutingStoreAvailable()) {
+    if (isPoolFenceSeen()) {
+      return emptyDefaultFailClosedPool();
+    }
+    warnRoutingDbDegraded();
+  }
   let providerOrder: string[] = [];
   try {
     providerOrder = readRoutingTable().providerOrder ?? [];

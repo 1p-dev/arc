@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { seededHarnessAgentIdsHere } from "../agents/agent-harness/seeded-here.js";
+import { observePoolFence } from "../agents/routing/pool-fence-seen.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
@@ -686,6 +687,7 @@ export function createProject(input: {
     db.exec("ROLLBACK");
     throw error;
   }
+  observePoolFence();
   emitProjectsChanged({ action: "create", projectId: id, ...(parentId !== null ? { parentId } : {}) });
   return getProject(id)!;
 }
@@ -835,6 +837,7 @@ export function updateProject(
     db.exec("ROLLBACK");
     throw error;
   }
+  observePoolFence();
   emitProjectsChanged({ action: "update", projectId });
   if (move.changed && parentId !== undefined) {
     announceProjectParentSet(projectId, parentId, move.previousParentId);
@@ -1021,6 +1024,7 @@ export function deleteProject(projectIdValue: string): ProjectDeleteResult {
     db.exec("ROLLBACK");
     throw error;
   }
+  observePoolFence();
   emitProjectsChanged({ action: "delete", projectId });
   return { id: projectId, name, parentId, sessionsMoved, movedToDefault };
 }
@@ -2238,6 +2242,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     db.exec("ROLLBACK");
     throw error;
   }
+  observePoolFence();
   emitProjectsChanged({ action: "import_graph" });
   return { droppedMemberships, droppedParents, droppedKnowledgeSettings };
 }

@@ -22,6 +22,7 @@ import {
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
+import { observePoolFence } from "../agents/routing/pool-fence-seen.js";
 import { flushRouterCaches, initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { cleanStaleLockFilesAcrossDirs } from "../agents/session-write-lock.js";
@@ -195,6 +196,7 @@ export async function startGatewaySidecars(params: {
   // Account pools (D-1207): the one-time seed on first run, then any account found in no pool joins the add target or
   // Default, now and after every account write. Never throws.
   reconcileAccountPoolMembership();
+  observePoolFence();
   startAccountPoolMembershipWatcher();
 
   // Voice: the prime runner over the gateway subagent runtime, and the

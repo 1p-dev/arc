@@ -17,6 +17,7 @@
  */
 
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { observePoolFence } from "./pool-fence-seen.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
@@ -212,6 +213,7 @@ export function reconcilePoolMembership(params: {
     }
     const hasDefault = Boolean(handle.stmt(`SELECT 1 FROM account_pools WHERE id = ?`).get(DEFAULT_ACCOUNT_POOL_ID));
     if (hasDefault && [...candidates.keys()].every((id) => pooled.has(id))) {
+      observePoolFence(now);
       return { seeded: false, placed: [] };
     }
   }
@@ -322,5 +324,6 @@ export function reconcilePoolMembership(params: {
   if (changed) {
     handle.bump();
   }
+  observePoolFence(now);
   return { seeded, placed };
 }

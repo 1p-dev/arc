@@ -53,7 +53,8 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selecti
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
-import { isHardPoolFenceId } from "./routing/pools-store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import { isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_PROVIDER_ID,
@@ -595,9 +596,11 @@ export async function resolveApiKeyForProvider(params: {
 
   if (params.allowedProfiles !== undefined || hasHardPoolFence || poolFenced) {
     throw new FailoverError(
-      hasHardPoolFence || poolFenced
-        ? `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`
-        : `No eligible allowed auth profile found for provider "${provider}".`,
+      params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+        ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+        : hasHardPoolFence || poolFenced
+          ? `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`
+          : `No eligible allowed auth profile found for provider "${provider}".`,
       {
         reason: "auth",
         provider,

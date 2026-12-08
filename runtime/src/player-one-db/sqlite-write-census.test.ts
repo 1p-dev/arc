@@ -447,7 +447,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "1p.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "1p.db+orchestration.db", route: "sync" },
 
-  // ---- 1p.db (37) ----
+  // ---- 1p.db (38) ----
+  "agents/routing/pool-fence-seen.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "last-known pool-fence marker (`player_one_meta` key `routing.poolFenceSeen`, T-1207/T-1204): writes one row only when the install's fenced state or reason changes, called from pools-store, reconcile, project-store writers, and gateway startup (never on the hot turn path).",
+  },
   "agents/session-input/store.ts": { store: "1p.db", route: "sync" },
   "chat-catalog/store.ts": { store: "1p.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "1p.db", route: "sync" },
