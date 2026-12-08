@@ -175,6 +175,9 @@ async function seedBrowserSession(context: BrowserContext, selectedProjectId: st
       }
       window.localStorage.setItem("aa:selectedProjectId", projectId);
       window.localStorage.setItem("aa:projectScope", projectId);
+      // The home page's one-time announcement is a modal over a blank chat's composer; it is the beta's news, not
+      // what these specs are about, so this browser has already dismissed it.
+      window.localStorage.setItem("player-one:home-announcement:v1-beta-community:dismissed", "1");
     },
     [envInfo.wsUrl, token, selectedProjectId] as const,
   );
