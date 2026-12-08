@@ -813,11 +813,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- providers.db (1) ----
   "agents/providers/store.ts": { store: "providers.db", route: "sync" },
 
-  // ---- routing.db (3) ----
+  // ---- routing.db (4) ----
   "agents/routing/migration-redirects.ts": {
     store: "routing.db",
     route: "sync",
     note: "bounded migration redirect tables (`migrated_profiles`, `migrated_model_refs`): migration- and operator-paced writes in one `BEGIN IMMEDIATE` via `routing/store.ts`'s shared connection; hot-path lookups read an in-memory revision cache with zero SQLite statements.",
+  },
+  "agents/routing/pool-membership.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "account pool membership (D-1207): the one-time seed and its marker, the Add dialog's target (`routing_settings`) and placing a new account in one pool (`account_pools`, the reconcile in one `BEGIN IMMEDIATE`), via `routing/store.ts`'s shared connection. Paced by account changes (startup, then a 250 ms coalesced run after an account write) and a gateway method; hot-path callers never reach it.",
   },
   "agents/routing/pools-store.ts": {
     store: "routing.db",

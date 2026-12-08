@@ -7,10 +7,21 @@ import { useRoutingApi } from "@/gateway/routing";
 import {
   createAccountPool,
   deleteAccountPool,
+  PoolOrphansError,
+  removeAccountFromPool,
+  setAccountAddTarget,
   updateAccountPool,
   useAccountPools,
   type AccountPool,
+  type PoolOrphan,
 } from "@/gateway/accountPools";
+import { disconnectStopNote, disconnectThenApply } from "@/lib/poolMembershipDisconnect";
+import { storedProviderOfChoice } from "@/components/add-account/catalogue";
+import {
+  PoolMembershipDialog,
+  type PoolMembershipAccount,
+  type PoolMembershipAsk,
+} from "@/components/settings/pools/PoolMembershipDialog";
 import { useRoutingProfiles } from "@/gateway/routingProfiles";
 import {
   invalidateProviderUsage,
@@ -581,6 +592,12 @@ export function ProvidersSection({
   const [accountFilter, setAccountFilter] = useState<string>("all");
   const [poolModal, setPoolModal] = useState<{ mode: "create" | "edit"; pool?: AccountPool } | null>(null);
   const [savingPool, setSavingPool] = useState(false);
+  // D-1207: the one ask when an account leaves a pool (Remove, or a pool edit or delete that would leave accounts in
+  // no pool), what happened when it stopped part way, and the pool save waiting on its disconnects.
+  const [membershipAsk, setMembershipAsk] = useState<PoolMembershipAsk | null>(null);
+  const [membershipBusy, setMembershipBusy] = useState(false);
+  const [membershipNote, setMembershipNote] = useState<string | null>(null);
+  const pendingPoolSaveRef = useRef<PoolSettingsPayload | null>(null);
 
   // Active pool falls back to defaultPoolId if a deleted or unknown id was selected.
   const activePool = useMemo(
@@ -831,8 +848,9 @@ export function ProvidersSection({
   // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
   // accounts freely interleaved, with zero forced provider/router group locks.
   const orderedProviders = useMemo(
-    () => orderAccountsForPool(accountEntries, activePool, providerOrder, accountOrder),
-    [accountEntries, activePool, providerOrder, accountOrder],
+    // A runtime without `pools.*` has no pools: every account shows, as before pools existed.
+    () => orderAccountsForPool(accountEntries, activePool, providerOrder, accountOrder, { onlyListed: poolsSupported }),
+    [accountEntries, activePool, poolsSupported, providerOrder, accountOrder],
   );
 
   // Filtered view for display only — underlying flat priority order stays intact.
@@ -856,6 +874,45 @@ export function ProvidersSection({
       return undefined;
     },
     [providerById],
+  );
+
+  const membershipAccount = useCallback(
+    (id: string, routerCopy?: boolean): PoolMembershipAccount => {
+      const row = providerById.get(id);
+      const routerName = row ? routerNameFor(row) : undefined;
+      return {
+        id,
+        name: row ? accountName(row) : id,
+        ...(routerCopy || row?.via ? { routerCopy: true } : {}),
+        ...(routerName ? { routerName } : {}),
+      };
+    },
+    [providerById, routerNameFor],
+  );
+
+  /** "Remove from <pool>" on a row: the one ask, naming the other pools the account is in. */
+  const openRemoveAsk = useCallback(
+    (profileId: string) => {
+      if (!activePool) return;
+      setMembershipNote(null);
+      setMembershipAsk({
+        kind: "remove",
+        account: membershipAccount(profileId),
+        pool: { id: activePool.id, name: activePool.name },
+        otherPools: pools
+          .filter((pool) => pool.id !== activePool.id && pool.accountOrder.includes(profileId))
+          .map((pool) => ({ id: pool.id, name: pool.name })),
+      });
+    },
+    [activePool, pools, membershipAccount],
+  );
+
+  const askAboutOrphans = useCallback(
+    (kind: "edit" | "delete", pool: { id: string; name: string }, orphans: readonly PoolOrphan[]) => {
+      setMembershipNote(null);
+      setMembershipAsk({ kind, pool, accounts: orphans.map((o) => membershipAccount(o.id, o.routerCopy)) });
+    },
+    [membershipAccount],
   );
 
   // Uniform billing phrase for every account row, derived strictly from the runtime's
@@ -931,6 +988,9 @@ export function ProvidersSection({
       ...(row.accountKind ? { accountKind: row.accountKind } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       ...(surfaceClassName ? { surfaceClassName } : {}),
+      ...(poolsSupported && activePool
+        ? { menuItems: [{ label: `Remove from ${activePool.name}`, onSelect: () => openRemoveAsk(row.id) }] }
+        : {}),
     };
   });
 
@@ -1052,12 +1112,17 @@ export function ProvidersSection({
           toast.success(`Saved ${updated.name}.`);
         }
       } catch (err) {
+        if (err instanceof PoolOrphansError && poolModal.pool) {
+          pendingPoolSaveRef.current = payload;
+          askAboutOrphans("edit", { id: poolModal.pool.id, name: payload.name || poolModal.pool.name }, err.accounts);
+          return;
+        }
         toast.error(err instanceof Error ? err.message : "Could not save pool.");
       } finally {
         setSavingPool(false);
       }
     },
-    [poolModal, gw, setPools],
+    [poolModal, gw, setPools, askAboutOrphans],
   );
 
   const handleDeletePool = useCallback(
@@ -1074,12 +1139,16 @@ export function ProvidersSection({
         setPoolModal(null);
         toast.success(`Deleted ${target?.name ?? "pool"}.`);
       } catch (err) {
+        if (err instanceof PoolOrphansError && target) {
+          askAboutOrphans("delete", { id: target.id, name: target.name }, err.accounts);
+          return;
+        }
         toast.error(err instanceof Error ? err.message : "Could not delete pool.");
       } finally {
         setSavingPool(false);
       }
     },
-    [pools, gw, setPools, activePoolId, defaultPoolId],
+    [pools, gw, setPools, activePoolId, defaultPoolId, askAboutOrphans],
   );
 
   // One switch of an account's Used for panel. The panel shows the switch where
@@ -1333,6 +1402,159 @@ export function ProvidersSection({
       }
     })();
   }, [gw, providers, loadProviders]);
+
+  const closeMembership = useCallback(() => {
+    setMembershipAsk(null);
+    setMembershipNote(null);
+    pendingPoolSaveRef.current = null;
+  }, []);
+
+  const afterPoolDeleted = useCallback(
+    (poolId: string, name: string) => {
+      setPools((prev) => prev.filter((p) => p.id !== poolId));
+      if (activePoolId === poolId) {
+        setActivePoolId(defaultPoolId);
+        setAccountFilter("all");
+      }
+      setPoolModal(null);
+      toast.success(`Deleted ${name}.`);
+    },
+    [setPools, activePoolId, defaultPoolId],
+  );
+
+  const handleMembershipRemove = useCallback(
+    async (alsoFromPoolIds: string[]) => {
+      if (membershipAsk?.kind !== "remove") return;
+      const ask = membershipAsk;
+      setMembershipBusy(true);
+      try {
+        await removeAccountFromPool(gw, { profileId: ask.account.id, poolId: ask.pool.id, alsoFromPoolIds });
+        closeMembership();
+        toast.success(`Removed ${ask.account.name} from ${ask.pool.name}.`);
+      } catch (err) {
+        setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
+      } finally {
+        setMembershipBusy(false);
+        void reloadPools();
+      }
+    },
+    [membershipAsk, gw, closeMembership, reloadPools],
+  );
+
+  const handleMembershipDisconnect = useCallback(async (alsoFromPoolIds: string[] = []) => {
+    const ask = membershipAsk;
+    if (!ask) return;
+    const ids = ask.kind === "remove" ? [ask.account.id] : ask.accounts.map((a) => a.id);
+    setMembershipBusy(true);
+    if (ask.kind === "remove") {
+      // The server decides whether this is the last pool (review P3-8): another tab may have added the account to a
+      // pool this page doesn't show yet. Only its refusal naming this account leads on to the disconnect.
+      try {
+        await removeAccountFromPool(gw, { profileId: ask.account.id, poolId: ask.pool.id, alsoFromPoolIds });
+        closeMembership();
+        toast.success(`Removed ${ask.account.name} from ${ask.pool.name}; it stays in another pool.`);
+        setMembershipBusy(false);
+        void reloadPools();
+        return;
+      } catch (err) {
+        if (!(err instanceof PoolOrphansError && err.accounts.some((a) => a.id === ask.account.id))) {
+          setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
+          setMembershipBusy(false);
+          void reloadPools();
+          return;
+        }
+      }
+    }
+    // The change that waits on the disconnects; it may refuse again if more accounts became pool-less meanwhile.
+    let refusedAgain: PoolOrphansError | undefined;
+    const apply = async () => {
+      if (ask.kind === "edit") {
+        const payload = pendingPoolSaveRef.current;
+        if (!payload) return;
+        try {
+          const updated = await updateAccountPool(gw, { id: ask.pool.id, ...payload });
+          setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          setPoolModal(null);
+          toast.success(`Saved ${updated.name}.`);
+        } catch (err) {
+          if (err instanceof PoolOrphansError) refusedAgain = err;
+          else throw err;
+        }
+      } else if (ask.kind === "delete") {
+        try {
+          await deleteAccountPool(gw, ask.pool.id);
+          afterPoolDeleted(ask.pool.id, ask.pool.name);
+        } catch (err) {
+          if (err instanceof PoolOrphansError) refusedAgain = err;
+          else throw err;
+        }
+      } else {
+        toast.success(`Disconnected ${ask.account.name}.`);
+      }
+    };
+    try {
+      const result = await disconnectThenApply({
+        ids,
+        nameOf: (id) => membershipAccount(id).name,
+        remove: (id) => gw.request("onboard.auth.remove", { profileId: id }),
+        asksOwnQuestion: (res) =>
+          Boolean(referencesLeftOf(res) || playerOnePlanRemoveAskOf(res) || connectionDisconnectCountOf(res) !== undefined),
+        handledElsewhere: (id) => id.endsWith(":config"),
+        handOver: (id) => removeAccount(id),
+        apply,
+      });
+      if (!result.applied) {
+        await reloadPools();
+        const note = disconnectStopNote(result, ask.kind === "remove" ? undefined : ask.pool.name);
+        if (result.stopped?.asks) {
+          // Its own ask is on screen now: this dialog steps aside and the page says what happened.
+          closeMembership();
+          toast.info(note);
+        } else {
+          setMembershipNote(note);
+        }
+        return;
+      }
+      if (refusedAgain && ask.kind !== "remove") {
+        askAboutOrphans(ask.kind, ask.pool, refusedAgain.accounts);
+        return;
+      }
+      closeMembership();
+    } catch (err) {
+      setMembershipNote(err instanceof Error ? err.message : "Could not finish that.");
+    } finally {
+      setMembershipBusy(false);
+      void reloadPools();
+      void loadProviders();
+    }
+  }, [
+    membershipAsk,
+    gw,
+    setPools,
+    afterPoolDeleted,
+    membershipAccount,
+    removeAccount,
+    reloadPools,
+    closeMembership,
+    askAboutOrphans,
+    loadProviders,
+  ]);
+
+  const handleMembershipMoveToDefault = useCallback(async () => {
+    if (membershipAsk?.kind !== "delete") return;
+    const ask = membershipAsk;
+    setMembershipBusy(true);
+    try {
+      await deleteAccountPool(gw, ask.pool.id, { moveOrphansToDefault: true });
+      closeMembership();
+      afterPoolDeleted(ask.pool.id, ask.pool.name);
+    } catch (err) {
+      setMembershipNote(err instanceof Error ? err.message : "Could not delete pool.");
+    } finally {
+      setMembershipBusy(false);
+      void reloadPools();
+    }
+  }, [membershipAsk, gw, closeMembership, afterPoolDeleted, reloadPools]);
 
   const handleRemoveClick = useCallback((profileId: string) => {
     if (confirmRemove === profileId) {
@@ -2566,7 +2788,7 @@ export function ProvidersSection({
             </>
           )}
         </div>
-      ) : activePool && !activePool.isDefault && orderedProviders.length === 0 ? (
+      ) : poolsSupported && activePool && orderedProviders.length === 0 ? (
         <div
           className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
           data-empty-custom-pool={activePool.id}
@@ -2628,6 +2850,18 @@ export function ProvidersSection({
         onDelete={handleDeletePool}
       />
 
+      <PoolMembershipDialog
+        ask={membershipAsk}
+        busy={membershipBusy}
+        note={membershipNote}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeMembership();
+        }}
+        onRemove={(alsoFrom) => void handleMembershipRemove(alsoFrom)}
+        onDisconnect={(alsoFrom) => void handleMembershipDisconnect(alsoFrom)}
+        onMoveToDefault={() => void handleMembershipMoveToDefault()}
+      />
+
       {/* Embedded (the first-run and update gates) has no page header to carry
           the top-right "Add an account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
@@ -2654,6 +2888,14 @@ export function ProvidersSection({
         onConnected={handleConnected}
         onAdded={announceAdded}
         nameOf={nameOfAccount}
+        // D-1207: the new account joins the pool open here, even if its sign-in finishes after the dialog closes.
+        onConnectStart={(providerId) => {
+          if (!poolsSupported || !activePool) return;
+          const pool = activePool;
+          void setAccountAddTarget(gw, pool.id, storedProviderOfChoice(providerId)).then((error) => {
+            if (error) toast.error(`The new account may land in Default Pool, not ${pool.name}: ${error}`);
+          });
+        }}
       />
 
       {/* Migrate asks the data terms question before a key goes into use. */}
