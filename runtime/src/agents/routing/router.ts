@@ -1880,20 +1880,20 @@ function resolveEffectivePoolWithMeta(
       },
     );
   } catch {
+    const poolSource: ResolvedActivePool["source"] = explicitPoolId ? "session_explicit" : "default";
     if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
       return {
         poolId: UNREADABLE_ACTIVE_POOL_ID,
         pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
-        source: "session_explicit",
+        source: poolSource,
         exists: false,
       };
     }
-    const source = explicitPoolId === DEFAULT_ACCOUNT_POOL_ID ? "session_explicit" : "default";
     if (isPoolFenceSeen()) {
       return {
         poolId: DEFAULT_ACCOUNT_POOL_ID,
         pool: emptyDefaultFailClosedPool(),
-        source,
+        source: poolSource,
         exists: true,
         storeUnavailableFenced: true,
       };
@@ -1902,7 +1902,7 @@ function resolveEffectivePoolWithMeta(
     return {
       poolId: DEFAULT_ACCOUNT_POOL_ID,
       pool: undefined,
-      source,
+      source: poolSource,
       exists: true,
     };
   }
