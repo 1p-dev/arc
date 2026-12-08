@@ -19,8 +19,11 @@ import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { isOperatorChatConnection } from "./operator-chat-connection.js";
 import {
   clearPlatformCallerCheckerForTest,
+  isPlatformCallerRefusedMethod,
   openPlatformCallerConnection,
+  PLATFORM_CALLER_REFUSED_METHODS,
   registerPlatformCallerCheckerFor,
+  resolvePlatformCallerMethodTier,
   resolvePlatformCallerTier,
 } from "./platform-caller.js";
 import { PLATFORM_TOKEN_CLOCK_SKEW_SECONDS, type PlatformTokenClaims } from "./platform-token.js";
@@ -767,5 +770,39 @@ describe("HTTP bearer seam: classified tiers, 503 Retry-After, no-tier and plugi
     expect(httpRes.ok).toBe(false);
     expect(httpRes.reason).toBe("token_mismatch");
     expect(checkerCheck).not.toHaveBeenCalled();
+  });
+
+  it("refuses device-bound push.*, node.invoke/enqueue, node-role, and exec.approval.* methods by name before the checker while keeping ui.cards.* and surface.presence", async () => {
+    const checkerCheck = vi.fn(async () => ({
+      outcome: "allow" as const,
+      actor: "product:fold",
+      expiresAtMs: Date.now() + 300_000,
+    }));
+    const conn = openPlatformCallerConnection({
+      actor: "product:fold",
+      expiresAtMs: Date.now() + 300_000,
+      token: EXCHANGED_JWT,
+      checker: { check: checkerCheck },
+      onExpired: vi.fn(),
+    });
+    try {
+      const refusedMethods = [...PLATFORM_CALLER_REFUSED_METHODS, "exec.approval.customFutureMethod"];
+      for (const method of refusedMethods) {
+        expect(isPlatformCallerRefusedMethod(method), method).toBe(true);
+        expect(resolvePlatformCallerMethodTier(method), method).toBeNull();
+        const res = await conn.checkMethod(method);
+        expect(res.ok, method).toBe(false);
+        if (!res.ok) {
+          expect(res.error.details, method).toMatchObject({ code: "manage-is-a-persons" });
+        }
+      }
+      expect(checkerCheck).not.toHaveBeenCalled();
+
+      expect(resolvePlatformCallerMethodTier("ui.cards.get")).toBe("read");
+      expect(resolvePlatformCallerMethodTier("ui.cards.list")).toBe("read");
+      expect(resolvePlatformCallerMethodTier("surface.presence")).toBe("write");
+    } finally {
+      conn.end();
+    }
   });
 });

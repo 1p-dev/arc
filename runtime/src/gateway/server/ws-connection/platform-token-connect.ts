@@ -22,6 +22,7 @@
  */
 
 import type { PlatformCallerChecker } from "../../../plugins/host-apps-bridge.js";
+import { READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
 import {
   ACCESS_UNAVAILABLE_CODE,
   isDeviceShapedPlatformJwt,
@@ -32,6 +33,7 @@ import {
 } from "../../platform-caller.js";
 import type { PlatformTokenClaims, PlatformTokenRefusal, PlatformTokenVerifier } from "../../platform-token.js";
 import { PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES } from "../../player-one-auth-service.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../../protocol/client-info.js";
 import { ConnectErrorDetailCodes, type ConnectErrorDetailCode } from "../../protocol/connect-error-details.js";
 import { ErrorCodes, type ConnectParams, type ErrorShape } from "../../protocol/index.js";
 import type { GatewayRole } from "../../role-policy.js";
@@ -235,6 +237,33 @@ export function platformCallerAuthState(actor: string): ConnectAuthState {
     authMethod: "platform-caller",
     sharedAuthOk: false,
     sharedAuthProvided: false,
+  };
+}
+
+/**
+ * Build a fresh `ConnectParams` for an authenticated software caller from an explicit allow-list.
+ *
+ * Kept from the frame: `minProtocol`, `maxProtocol`, and `client.version` (diagnostic text only).
+ * Written by the runtime: software-only `client.id` (`player-one-software`) and `client.mode` (`software`),
+ * `client.platform: "software"`, `client.displayName` from the verified checker actor, `role: "operator"`,
+ * and `scopes: [READ_SCOPE, WRITE_SCOPE]`.
+ * Dropped: `device`, `auth`, `caps`, `commands`, `permissions`, `pathEnv`, `locale`, `userAgent`, and every
+ * other `client` field (`deviceFamily`, `modelIdentifier`, `hardware`, `machineId`, `instanceId`, plus any
+ * extra unknown properties admitted by the open `client` schema).
+ */
+export function buildSoftwareConnectParams(params: { frame: ConnectParams; actor: string }): ConnectParams {
+  return {
+    minProtocol: params.frame.minProtocol,
+    maxProtocol: params.frame.maxProtocol,
+    client: {
+      id: GATEWAY_CLIENT_IDS.SOFTWARE,
+      mode: GATEWAY_CLIENT_MODES.SOFTWARE,
+      displayName: params.actor,
+      version: params.frame.client.version,
+      platform: "software",
+    },
+    role: "operator",
+    scopes: [READ_SCOPE, WRITE_SCOPE],
   };
 }
 
