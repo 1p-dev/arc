@@ -32,6 +32,7 @@ import {
 import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import {
   commitPreparedInstanceRestore,
   peekPreparedInstanceRestore,
@@ -301,7 +302,7 @@ export function scheduledTaskDeliveryChannelFromBundle(raw: unknown): string | u
     return undefined;
   }
   const channel = plan.channel?.trim().toLowerCase();
-  if (!channel || channel === "last") {
+  if (!channel || channel === "last" || channel === INTERNAL_MESSAGE_CHANNEL) {
     return undefined;
   }
   return channel;

@@ -394,4 +394,103 @@ describe("scheduled task delivery to a channel not set up here", () => {
       deliveryError: "delivery channel telegram isn't set up here",
     });
   });
+
+  it("reports a loaded-but-unconfigured channel plainly under bestEffort when deliverOutboundPayloads reports via onError", async () => {
+    mocks.resolveOutboundChannelPlugin.mockReturnValue({ id: "telegram" });
+    mocks.isMessageChannelConfigured.mockResolvedValue(false);
+    mocks.deliverOutboundPayloads.mockImplementationOnce(
+      async (params: { onError?: (err: unknown, payload: unknown) => void }) => {
+        params.onError?.(new Error('Telegram bot token missing for account "default".'), { text: "Disk 42% used." });
+        return [];
+      },
+    );
+
+    const state = await dispatchCronDelivery({
+      cfg: { channels: {} } as PlayerOneConfig,
+      cfgWithAgentDefaults: { channels: {} } as PlayerOneConfig,
+      deps: {} as never,
+      job: makeJob({ delivery: { mode: "announce", channel: "telegram", to: "19098680", bestEffort: true } }),
+      agentId: "main",
+      agentSessionKey: "agent:main:cron:disk-watchdog",
+      runSessionId: "run-best-effort-unconfigured",
+      runStartedAt: Date.now(),
+      runEndedAt: Date.now() + 500,
+      timeoutMs: 60_000,
+      resolvedDelivery: { ok: true, channel: "telegram", to: "19098680", mode: "explicit" },
+      deliveryRequested: true,
+      skipHeartbeatDelivery: false,
+      deliveryBestEffort: true,
+      deliveryPayloadHasStructuredContent: true,
+      deliveryPayloads: [{ text: "Disk 42% used." }],
+      synthesizedText: "Disk 42% used.",
+      summary: "Disk 42% used.",
+      outputText: "Disk 42% used.",
+      isAborted: () => false,
+      abortReason: () => "aborted",
+      withRunSession: (res) => ({
+        ...res,
+        sessionId: "run-best-effort-unconfigured",
+        sessionKey: "agent:main:cron:disk-watchdog",
+      }),
+    });
+
+    expect(state.deliveryOutcome).toBe("best-effort-missed");
+    expect(state.result).toMatchObject({
+      status: "ok",
+      delivered: false,
+      deliveryAttempted: true,
+      deliveryOutcome: "best-effort-missed",
+      deliveryError: "delivery channel telegram isn't set up here",
+      missingDeliveryChannel: "telegram",
+    });
+  });
+
+  it("reports loaded-but-unconfigured WhatsApp immediately without transient retry loops", async () => {
+    mocks.resolveOutboundChannelPlugin.mockReturnValue({ id: "whatsapp" });
+    mocks.isMessageChannelConfigured.mockResolvedValue(false);
+    mocks.deliverOutboundPayloads.mockRejectedValue(
+      new Error("No active WhatsApp Web listener (account: default). Start the gateway, then link WhatsApp."),
+    );
+
+    const state = await dispatchCronDelivery({
+      cfg: { channels: {} } as PlayerOneConfig,
+      cfgWithAgentDefaults: { channels: {} } as PlayerOneConfig,
+      deps: {} as never,
+      job: makeJob({ delivery: { mode: "announce", channel: "whatsapp", to: "+15550000001" } }),
+      agentId: "main",
+      agentSessionKey: "agent:main:cron:disk-watchdog",
+      runSessionId: "run-wa-unconfigured",
+      runStartedAt: Date.now(),
+      runEndedAt: Date.now() + 500,
+      timeoutMs: 60_000,
+      resolvedDelivery: { ok: true, channel: "whatsapp", to: "+15550000001", mode: "explicit" },
+      deliveryRequested: true,
+      skipHeartbeatDelivery: false,
+      deliveryBestEffort: false,
+      // Use the text finalisation path so retryTransient: true is exercised.
+      deliveryPayloadHasStructuredContent: false,
+      deliveryPayloads: [{ text: "Disk 42% used." }],
+      synthesizedText: "Disk 42% used.",
+      summary: "Disk 42% used.",
+      outputText: "Disk 42% used.",
+      isAborted: () => false,
+      abortReason: () => "aborted",
+      withRunSession: (res) => ({
+        ...res,
+        sessionId: "run-wa-unconfigured",
+        sessionKey: "agent:main:cron:disk-watchdog",
+      }),
+    });
+
+    expect(mocks.deliverOutboundPayloads).toHaveBeenCalledTimes(1);
+    expect(state.deliveryOutcome).toBe("missed");
+    expect(state.result).toMatchObject({
+      status: "ok",
+      delivered: false,
+      deliveryAttempted: true,
+      deliveryOutcome: "missed",
+      deliveryError: "delivery channel whatsapp isn't set up here",
+      missingDeliveryChannel: "whatsapp",
+    });
+  });
 });

@@ -24,7 +24,8 @@ import { importConfirmCard } from "./agent-tools/import-confirm-card.js";
 import { planWithLiveDependencies } from "./agent-tools/import-plan-run.js";
 import { createImportApplyTool, createImportPlanTool } from "./agent-tools/import-tools.js";
 import { scheduledTaskApplier } from "./apply-knowledge.js";
-import { settledBackgroundWork, startPreview } from "./import-background.js";
+import { planDigestOf, planImportV7WithOperations, settledBackgroundWork, startPreview } from "./import-background.js";
+import { planImport } from "./import-plan.js";
 import { scheduledTaskDeliveryChannelFromBundle } from "./import-run.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import type { ManifestEntity } from "./manifest.js";
@@ -150,6 +151,14 @@ describe("imported scheduled task missing delivery channel", () => {
         },
       }),
     ).toBeUndefined();
+    expect(
+      scheduledTaskDeliveryChannelFromBundle({
+        job: {
+          payload: { kind: "agentTurn", message: "check" },
+          delivery: { mode: "announce", channel: "webchat" },
+        },
+      }),
+    ).toBeUndefined();
   });
 
   it("keeps a merged task switched off, preserves its missing-channel delivery as is, and keeps operator origin", async () => {
@@ -256,6 +265,30 @@ describe("imported scheduled task missing delivery channel", () => {
     await settledBackgroundWork(impId);
 
     // Only Slack is set up on this Arc: Telegram and Mattermost are missing (2 tasks).
+    const plannedOps = planImportV7WithOperations(impId, {
+      defaultCollision: "skip",
+      selection: { mode: "all" },
+      missingDeps: "abort",
+    });
+    expect(plannedOps.scheduledTaskDeliveryChannels).toEqual({
+      mattermost: 1,
+      slack: 1,
+      telegram: 1,
+    });
+    // Verify planDigestOf hashes scheduledTaskDeliveryChannels in isolation.
+    const basePlan = planImport(impId, { perEntity: {}, missingDeps: "abort" });
+    expect(basePlan?.scheduledTaskDeliveryChannels).toEqual({
+      mattermost: 1,
+      slack: 1,
+      telegram: 1,
+    });
+    expect(planDigestOf(basePlan, { perEntity: {}, missingDeps: "abort" })).not.toBe(
+      planDigestOf(basePlan ? { ...basePlan, scheduledTaskDeliveryChannels: { slack: 1 } } : null, {
+        perEntity: {},
+        missingDeps: "abort",
+      }),
+    );
+
     const plannedAll = await planWithLiveDependencies(impId, {}, { configuredChannels: () => ["slack"] });
     expect(plannedAll.missingDeliveryChannelTasks).toBe(2);
 

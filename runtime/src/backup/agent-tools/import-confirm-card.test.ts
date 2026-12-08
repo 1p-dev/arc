@@ -489,6 +489,60 @@ describe("importConfirmCard switched-off automations line on merge", () => {
     });
     expect(fullRestore.summary).not.toContain("channel this Arc doesn't have");
   });
+
+  it("refuses confirmation when a stored card omits or has a stale missing-delivery-channel count", () => {
+    const liveExpected = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 2,
+    });
+    const staleNone = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 0,
+    });
+    const staleOne = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 1,
+    });
+    const cardFrom = (c: typeof liveExpected) =>
+      stored({
+        title: c.title,
+        summary: c.summary,
+        data: c.data,
+        spec: { components: asShown(c.components) },
+        finalActions: c.finalActions,
+      });
+
+    expect(
+      checkImportConfirmation({
+        card: cardFrom(liveExpected),
+        sessionKey: SESSION,
+        expected: liveExpected,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      checkImportConfirmation({
+        card: cardFrom(staleNone),
+        sessionKey: SESSION,
+        expected: liveExpected,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
+    expect(
+      checkImportConfirmation({
+        card: cardFrom(staleOne),
+        sessionKey: SESSION,
+        expected: liveExpected,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
+  });
 });
 
 describe("importConfirmCard full restore wording and cross-mode refusal", () => {
