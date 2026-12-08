@@ -228,5 +228,18 @@ test.describe("Service for voice notes and dictation", () => {
       { timeout: 60_000 },
     );
     await capture(page, "after-reload");
+
+    // A service the operator turned off for voice notes is not offered, and the page says why. The picker never turns
+    // a row back on: turning one on can add spend, so that stays the operator's click on the list.
+    const openaiRow = page.locator('[data-kind-lists="transcription"] [data-routing-row="openai/gpt-transcribe"]');
+    await openaiRow.getByRole("button", { name: /^Options:/ }).click();
+    await page.getByRole("group", { name: /^Options:/ }).getByRole("button", { name: /^Turn off for/ }).click();
+    const picker2 = page.locator("[data-voice-service]");
+    await expect(picker2.getByRole("radio", { name: "OpenAI" })).toHaveCount(0, { timeout: 30_000 });
+    const notOffered = picker2.getByRole("list", { name: "Services not offered" });
+    await expect(notOffered).toContainText("OpenAI is not offered. It is turned off for voice notes.");
+    await expect(picker2.getByRole("radio", { name: "ElevenLabs" })).toHaveAttribute("aria-checked", "true");
+    expect(await keys(page, "transcription")).toEqual(["elevenlabs/scribe_v2"]);
+    await capture(page, "openai-turned-off");
   });
 });
