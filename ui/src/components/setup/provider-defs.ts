@@ -471,7 +471,7 @@ function defFromConnectCardMeta(
       ? { endpoints: card.endpoints, defaultBaseUrl: defaultEndpoint(card.endpoints, row.baseUrl) }
       : {}),
     ...(card?.baseUrlField ? { baseUrlField: card.baseUrlField } : {}),
-    ...(card?.hiddenFromAdd ? { hiddenFromAdd: true } : {}),
+    ...(meta.hiddenFromAdd || card?.hiddenFromAdd ? { hiddenFromAdd: true } : {}),
     generic: true,
   };
 }

@@ -38,6 +38,7 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import type { AccountDetailActions } from "@/components/provider-detail/AccountActionBar";
 import { AccountStatusBadge } from "@/components/provider-detail/account-status-badge";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
+import { isPlayerOneTrialProvider } from "@/components/add-account/playerOnePlans";
 import {
   providerDefs,
   quickAddProvidersFromAvailable,
@@ -2573,6 +2574,7 @@ export function ProvidersSection({
       onTurnBackOn: operatorDisabled ? () => void handleReEnableAccount(p) : undefined,
       suspendedByProvider,
       signedOut: !extensionNotInstalled && !suspendedByProvider && Boolean(signedOutAccounts[p.id]),
+      managedByPlayerOne: isPlayerOneTrialProvider(p.provider),
       onSignInAgain:
         !extensionNotInstalled && !suspendedByProvider && signedOutAccounts[p.id]
           ? () => openModal(setupIdForProvider(p, activeProviderDefs), p.id)

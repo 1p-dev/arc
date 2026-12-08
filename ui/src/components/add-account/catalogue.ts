@@ -9,7 +9,7 @@ import type { BillingPhrase } from "@/lib/billingPhrase";
 import { groupsServing, type ProviderGroupId } from "@/lib/provider-groups";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import type { ConnectableProvider } from "@/lib/providerConnectCards";
-import { PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
+import { isPlayerOnePlanProvider } from "./playerOnePlans";
 
 /**
  * The providers the Add an account dialog offers, one card each: the
@@ -94,8 +94,8 @@ export function providerChoices(
     const serves = preview?.serves ?? [];
     // A self-hosted router (baseUrlField) may be free, plan-covered, or pay-per-use, like a custom endpoint.
     // A card the catalogue has no row for says how it bills itself (Google Antigravity: in the plan).
-    // Player One Provider comes with the plan (A-1201-11): its "Included" says how it bills, with no second chip.
-    const included = def.id === PLAYER_ONE_PROVIDER_ID;
+    // Player One plans come with the plan (A-1201-11, T-1207): "Included" says how they bill, with no second chip.
+    const included = isPlayerOnePlanProvider(def.id);
     const phrase = def.baseUrlField || included ? undefined : (preview?.phrase ?? def.phrase);
     return {
       id: def.id,

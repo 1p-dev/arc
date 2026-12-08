@@ -65,6 +65,7 @@ import {
   routerPanelLaunchPath,
   syncRouterPanel,
 } from "@/gateway/routerPanelApi";
+import { isPlayerOneTrialProvider } from "@/components/add-account/playerOnePlans";
 import type { AccountDetailActions, AccountDetailRefreshState, AccountDetailTestState } from "./AccountActionBar";
 import { AccountStatusBadge } from "./account-status-badge";
 
@@ -786,7 +787,11 @@ export function ConnectedProviderDetailModal({
         onTurnBackOn: operatorDisabled ? () => void handleTurnBackOn() : undefined,
         suspendedByProvider,
         signedOut,
-        onSignInAgain: signedOut ? () => setAddOpening({ step: "connect", providerId, profileId }) : undefined,
+        managedByPlayerOne: isPlayerOneTrialProvider(row?.provider ?? providerId),
+        // For Player One Trial this opens the plans card; there is no key form (T-1207).
+        onSignInAgain: signedOut
+          ? () => setAddOpening({ step: "connect", providerId: row?.provider ?? providerId, profileId })
+          : undefined,
         cooldownDescription: cooldown?.profileId ? accountCooldownDescription(cooldown, effectiveNow) : undefined,
         clearingCooldown,
         onClearCooldown: cooldown?.profileId ? () => void handleClearCooldown(false) : undefined,
