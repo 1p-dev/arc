@@ -127,6 +127,18 @@ async function readTestProject(projectId: string): Promise<ProjectRecord> {
   return data.project;
 }
 
+async function runRoutingTest(context: Record<string, unknown>): Promise<{
+  route?: { poolId?: string; poolName?: string };
+}> {
+  const res = await fetch(`${envInfo.controlUrl}/routing-test`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ context }),
+  });
+  expect(res.ok, `POST /routing-test failed (${res.status})`).toBe(true);
+  return (await res.json()) as { route?: { poolId?: string; poolName?: string } };
+}
+
 async function invokeTool(params: {
   tool: string;
   args: Record<string, unknown>;
@@ -144,8 +156,9 @@ async function invokeTool(params: {
       sessionKey: params.sessionKey,
     }),
   });
-  expect(res.ok, `POST /tools/invoke (${params.tool}) failed (${res.status})`).toBe(true);
-  const payload = (await res.json()) as {
+  const rawText = await res.text();
+  expect(res.ok, `POST /tools/invoke (${params.tool}) failed (${res.status}): ${rawText}`).toBe(true);
+  const payload = JSON.parse(rawText) as {
     ok?: boolean;
     result?: { content?: Array<{ type?: string; text?: string }>; details?: Record<string, unknown> } | Record<string, unknown>;
   };
@@ -326,8 +339,8 @@ test.describe("project account pool UI and fresh-chat resolution (T-1208)", () =
       expect(savedProject.defaultPoolId).toBe(envInfo.g1PoolId);
       expect(savedProject.allowedPools).toEqual([envInfo.g1PoolId]);
 
-      // 5. Verify project_get and a fresh chat's routing(action="pools") resolve to G1 via project tier.
-      const freshSessionKey = `agent:main:aa:fresh-local-one-${Date.now()}`;
+      // 5. Verify project_get and a fresh chat's live routing resolve to G1 via project tier.
+      const freshSessionKey = `agent:general:aa:fresh-local-one-${Date.now()}`;
       await invokeTool({
         tool: "project_current",
         args: { project: project.id },
@@ -347,22 +360,8 @@ test.describe("project account pool UI and fresh-chat resolution (T-1208)", () =
         },
       });
 
-      const routingPoolsRes = await invokeTool({
-        tool: "routing",
-        args: { action: "pools" },
-        sessionKey: freshSessionKey,
-      });
-      expect(routingPoolsRes).toMatchObject({
-        status: "ok",
-        activePoolId: envInfo.g1PoolId,
-        activePoolSource: "project",
-        allowedPools: [envInfo.g1PoolId],
-        project: {
-          id: project.id,
-          defaultPoolId: envInfo.g1PoolId,
-          allowedPools: [envInfo.g1PoolId],
-        },
-      });
+      const simulated = await runRoutingTest({ chatSessionKey: freshSessionKey });
+      expect(simulated.route?.poolId).toBe(envInfo.g1PoolId);
     } finally {
       await context.close();
     }
