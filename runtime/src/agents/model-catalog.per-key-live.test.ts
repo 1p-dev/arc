@@ -7,6 +7,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import { PLAYER_ONE_PLAN_PROFILE_MARKER } from "../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { saveAuthProfileStore } from "./auth-profiles/store.js";
@@ -36,6 +39,13 @@ vi.mock("./agent-paths.js", () => ({
 vi.mock("../plugins/provider-runtime.runtime.js", () => ({
   augmentModelCatalogWithProviderPlugins: async () => [],
 }));
+
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([playerOneModelsPlugin]);
 
 const P1 = "player-one-provider";
 const TRIAL = "player-one-trial";
@@ -131,13 +141,13 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     await recordAccountModelList(P1, `${P1}:default`, {
       models: [
         rawModel("claude-haiku-5-5"),
-        rawModel("claude-sonnet-4-6"),
+        rawModel("claude-opus-4-6"),
         rawModel("gpt-6.1-terra"),
         rawModel("codex-auto-review"),
       ],
       rawModels: [
         { id: "claude-haiku-5-5", ownedBy: "anthropic" },
-        { id: "claude-sonnet-4-6", ownedBy: "anthropic" },
+        { id: "claude-opus-4-6", ownedBy: "anthropic" },
         { id: "gpt-6.1-terra", ownedBy: "openai" },
         { id: "codex-auto-review", ownedBy: "openai" },
       ],
@@ -149,8 +159,8 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       mappingStatus: "catalogue-match",
       costMode: "canonical",
     });
-    setDiscoveredModelMetadata(P1, "claude-sonnet-4-6", {
-      canonicalRef: "anthropic/claude-sonnet-4-6",
+    setDiscoveredModelMetadata(P1, "claude-opus-4-6", {
+      canonicalRef: "anthropic/claude-opus-4-6",
       mappingStatus: "catalogue-match",
       costMode: "canonical",
     });
@@ -168,7 +178,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
 
     mockRegistryModels([
       { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: P1, api: "anthropic-messages", reasoning: true },
-      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: P1, api: "anthropic-messages", reasoning: true },
+      { id: "claude-opus-4-6", name: "Claude Opus 4.6", provider: P1, api: "anthropic-messages", reasoning: true },
       { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", provider: P1, api: "openai-responses", reasoning: true },
       { id: "codex-auto-review", name: "codex-auto-review", provider: P1, api: "openai-responses", reasoning: false },
     ]);
@@ -189,7 +199,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
 
     expect([...byId.keys()].toSorted()).toEqual([
       "claude-haiku-5-5",
-      "claude-sonnet-4-6",
+      "claude-opus-4-6",
       "codex-auto-review",
       "gpt-6.1-terra",
     ]);
@@ -201,7 +211,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     expect(haiku.capabilities).toBeDefined();
 
     // Live-only mapped rows (absent from player-one-provider.jsonc) survive suppression and carry canonicalRef.
-    expect(byId.get("claude-sonnet-4-6")?.canonicalRef).toBe("anthropic/claude-sonnet-4-6");
+    expect(byId.get("claude-opus-4-6")?.canonicalRef).toBe("anthropic/claude-opus-4-6");
     expect(byId.get("gpt-6.1-terra")?.canonicalRef).toBe("openai/gpt-6.1-terra");
 
     // Unmapped live row survives with unknown cost (never $0) and no canonicalRef.
@@ -223,21 +233,25 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
         type: "api_key",
         provider: TRIAL,
         key: "test-trial-key", // secret-scan-ok: test fixture
+        metadata: {
+          vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER,
+          playerOnePlanId: "free-trial",
+        },
       },
     });
 
     await recordAccountModelList(P1, `${P1}:default`, {
-      models: [rawModel("claude-haiku-5-5"), rawModel("claude-sonnet-4-6")],
+      models: [rawModel("claude-haiku-5-5"), rawModel("claude-opus-4-6")],
       rawModels: [
         { id: "claude-haiku-5-5", ownedBy: "anthropic" },
-        { id: "claude-sonnet-4-6", ownedBy: "anthropic" },
+        { id: "claude-opus-4-6", ownedBy: "anthropic" },
       ],
       fetchedAt: Date.now(),
     });
 
     expect(billingPhraseServingKind("anthropic", "chat", "claude-haiku-5-5")).toBe("in_your_plan");
     expect(billingPhraseServingKind(P1, "chat", "claude-haiku-5-5")).toBe("pay_per_use");
-    expect(billingPhraseServingKind(P1, "chat", "claude-sonnet-4-6")).toBe("pay_per_use");
+    expect(billingPhraseServingKind(P1, "chat", "claude-opus-4-6")).toBe("pay_per_use");
     expect(billingPhraseServingKind(TRIAL, "chat", "player-one-ai")).toBe("included");
 
     // A Player One Provider account marked on a plan bills as in_your_plan rather than pay_per_use.
@@ -249,7 +263,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
         metadata: { accountPlan: true },
       },
     });
-    expect(billingPhraseServingKind(P1, "chat", "claude-sonnet-4-6")).toBe("in_your_plan");
+    expect(billingPhraseServingKind(P1, "chat", "claude-opus-4-6")).toBe("in_your_plan");
   });
 
   it("scopes suppression to currently-eligible accounts, handles empty lists, and preserves pre-fetch fallback", async () => {
@@ -258,12 +272,12 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       [`${P1}:key-b`]: { type: "api_key", provider: P1, key: "test-key-b" }, // secret-scan-ok: test fixture
     });
     expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-haiku-5-5" })).toBe(false);
-    expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-sonnet-4-6" })).toBe(true);
+    expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-opus-4-6" })).toBe(true);
 
     // Stale removed key-a list exists alongside eligible key-b (not fetched yet): falls back to curated rather than
     // leaking key-a's live-only models or suppressing everything.
     await recordAccountModelList("Player-One-Provider", `${P1}:key-a`, {
-      models: [rawModel("gpt-6.1-terra"), rawModel("claude-sonnet-4-6")],
+      models: [rawModel("gpt-6.1-terra"), rawModel("claude-opus-4-6")],
       fetchedAt: Date.now(),
     });
     expect(hasProviderAccountModelLists("PLAYER-ONE-PROVIDER")).toBe(true);
@@ -273,16 +287,16 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
 
     // Once key-b lists Claude-only models, key-b's models pass and stale key-a's OpenAI models stay suppressed.
     await recordAccountModelList(P1, `${P1}:key-b`, {
-      models: [rawModel("claude-sonnet-4-6")],
+      models: [rawModel("claude-opus-4-6")],
       fetchedAt: Date.now(),
     });
-    expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-sonnet-4-6" })).toBe(false);
+    expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-opus-4-6" })).toBe(false);
     expect(shouldSuppressBuiltInModel({ provider: P1, id: "gpt-6.1-terra" })).toBe(true);
     expect(shouldSuppressBuiltInModel({ provider: P1, id: "grok-4.7" })).toBe(true);
 
     // Disconnected provider (no eligible accounts) suppresses everything even with stale lists on disk.
     writeAuthProfiles({});
-    expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-sonnet-4-6" })).toBe(true);
+    expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-opus-4-6" })).toBe(true);
     expect(shouldSuppressBuiltInModel({ provider: P1, id: "claude-haiku-5-5" })).toBe(true);
 
     // Empty live list on an eligible account suppresses everything (never falls back to curated catalogue).
@@ -297,7 +311,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
 
   it("admits live-only models in allowlists and refuses to re-inject unserved fallback models", async () => {
     await recordAccountModelList(P1, `${P1}:default`, {
-      models: [rawModel("claude-sonnet-4-6"), rawModel("claude-haiku-5-5")],
+      models: [rawModel("claude-opus-4-6"), rawModel("claude-haiku-5-5")],
       fetchedAt: Date.now(),
     });
 
@@ -305,12 +319,12 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       agents: {
         defaults: {
           models: {
-            [`${P1}/claude-sonnet-4-6`]: {},
+            [`${P1}/claude-opus-4-6`]: {},
             [`${P1}/grok-4.7`]: {},
           },
           model: {
             primary: `${P1}/claude-haiku-5-5`,
-            fallbacks: [`${P1}/grok-4.7`, `${P1}/claude-sonnet-4-6`],
+            fallbacks: [`${P1}/grok-4.7`, `${P1}/claude-opus-4-6`],
           },
         },
       },
@@ -321,9 +335,9 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       catalog: [{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: P1 }],
     });
 
-    expect(allowedKeys.has(`${P1}/claude-sonnet-4-6`)).toBe(true);
+    expect(allowedKeys.has(`${P1}/claude-opus-4-6`)).toBe(true);
     expect(allowedKeys.has(`${P1}/grok-4.7`)).toBe(false);
     expect(allowedCatalog.some((entry) => entry.provider === P1 && entry.id === "grok-4.7")).toBe(false);
-    expect(allowedCatalog.some((entry) => entry.provider === P1 && entry.id === "claude-sonnet-4-6")).toBe(true);
+    expect(allowedCatalog.some((entry) => entry.provider === P1 && entry.id === "claude-opus-4-6")).toBe(true);
   });
 });
