@@ -275,4 +275,60 @@ describe("startSentryRunner", () => {
 
     runner.stop();
   });
+
+  it("does not starve the operator's 30m interval heartbeat under 2 hours of 5-minute outside wakes", async () => {
+    useFakeHeartbeatTime();
+    const reasons: string[] = [];
+    const runSpy = vi.fn().mockImplementation(async (opts: { reason?: string }) => {
+      reasons.push(opts.reason ?? "");
+      if (opts.reason === "outside-events" || opts.reason?.startsWith("hook:")) {
+        return { status: "ran", durationMs: 1, outsideEventsOnly: true } as const;
+      }
+      return { status: "ran", durationMs: 1 } as const;
+    });
+
+    const runner = startDefaultRunner(runSpy);
+
+    // Fire an outside wake every 5 minutes for 2 hours (alternating software outside-events and webhook).
+    for (let step = 1; step <= 24; step += 1) {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      requestSentryNow({
+        reason: step % 2 === 0 ? "hook:wake" : "outside-events",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        coalesceMs: 0,
+      });
+      await vi.advanceTimersByTimeAsync(1);
+    }
+
+    const intervalRuns = reasons.filter((reason) => reason === "interval");
+    expect(intervalRuns.length).toBeGreaterThanOrEqual(3);
+
+    runner.stop();
+  });
+
+  it("does not advance the interval schedule when a non-interval wake runs outsideEventsOnly", async () => {
+    useFakeHeartbeatTime();
+    const reasons: string[] = [];
+    const runSpy = vi.fn().mockImplementation(async (opts: { reason?: string }) => {
+      reasons.push(opts.reason ?? "");
+      if (opts.reason === "wake") {
+        return { status: "ran", durationMs: 1, outsideEventsOnly: true } as const;
+      }
+      return { status: "ran", durationMs: 1 } as const;
+    });
+
+    const runner = startDefaultRunner(runSpy);
+
+    // Trigger an outside-only wake at t=25m; the t=30m interval heartbeat must still fire on time.
+    await vi.advanceTimersByTimeAsync(25 * 60_000);
+    requestSentryNow({ reason: "wake", agentId: "main", sessionKey: "agent:main:main", coalesceMs: 0 });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reasons).toEqual(["wake"]);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
+    expect(reasons).toEqual(["wake", "interval"]);
+
+    runner.stop();
+  });
 });

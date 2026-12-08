@@ -13,12 +13,14 @@ import {
 } from "./api-keys-store.js";
 import {
   AUTH_RATE_LIMIT_SCOPE_API_KEY,
+  AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN,
   AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
   type AuthRateLimiter,
   type RateLimitCheckResult,
 } from "./auth-rate-limit.js";
 import { resolveGatewayCredentialsFromValues } from "./credentials.js";
 import { isLocalRuntimeGatewayCapabilityToken } from "./local-runtime-capability.js";
+import type { OperatorScope } from "./method-scopes.js";
 import {
   isLocalishHost,
   isLoopbackAddress,
@@ -26,6 +28,18 @@ import {
   isTrustedProxyAddress,
   resolveClientIp,
 } from "./net.js";
+import {
+  ACCESS_UNAVAILABLE_CODE,
+  MANAGE_IS_A_PERSONS_CODE,
+  getPlatformCallerChecker,
+  isDeviceShapedPlatformJwt,
+  looksLikePlatformJwt,
+  platformCallerManageHttpError,
+  platformCallerOutcomeToHttpError,
+  resolvePlatformCallerTier,
+  runPlatformCallerCheck,
+  type PlatformCallerHttpError,
+} from "./platform-caller.js";
 
 export type ResolvedGatewayAuthMode = "none" | "token" | "password" | "trusted-proxy";
 export type ResolvedGatewayAuthModeSource = "override" | "config" | "password" | "token" | "default";
@@ -53,7 +67,9 @@ export type GatewayAuthResult = {
     // An Arc app's own connection (`apps/app-credential.ts`), decided by the connect handler, never by the resolver.
     | "app-credential"
     // A device signed in to the Player One platform, on an instance token (`platform-token.ts`); the connect handler's too.
-    | "platform-token";
+    | "platform-token"
+    // Software presenting an exchanged platform token approved by the registered checker (`platform-caller.ts`).
+    | "platform-caller";
   apiKeyId?: string;
   /** Operator-facing key name, carried so callers can attribute usage without a second lookup. */
   apiKeyName?: string;
@@ -71,6 +87,8 @@ export type GatewayAuthResult = {
   rateLimited?: boolean;
   /** Milliseconds the client should wait before retrying (when rate-limited). */
   retryAfterMs?: number;
+  /** Structured HTTP refusal or 503 for a software caller rejected by the platform caller seam. */
+  platformCallerError?: PlatformCallerHttpError;
 };
 
 type ConnectAuth = {
@@ -492,6 +510,29 @@ export async function authorizeGatewayConnect(params: AuthorizeGatewayConnectPar
  * accepts it (`allowGatewayAuth`); a key-only route has none to pass, and a
  * request that would need it without one is refused.
  */
+function matchesGatewaySharedSecret(auth: ResolvedGatewayAuth | undefined, presented: string): boolean {
+  if (!auth) {
+    return false;
+  }
+  if (auth.mode === "token" && auth.token) {
+    return safeEqualSecret(presented, auth.token);
+  }
+  if (auth.mode === "password" && auth.password) {
+    return safeEqualSecret(presented, auth.password);
+  }
+  return false;
+}
+
+function normalizeHttpCallerRoute(req?: IncomingMessage): string {
+  const method = (req?.method ?? "GET").toUpperCase();
+  try {
+    const pathname = new URL(req?.url ?? "/", "http://localhost").pathname;
+    return `${method} ${pathname}`;
+  } catch {
+    return `${method} /`;
+  }
+}
+
 export async function authorizeHttpGatewayConnect(
   params: Omit<AuthorizeGatewayConnectParams, "authSurface" | "auth"> & {
     auth?: ResolvedGatewayAuth;
@@ -502,9 +543,28 @@ export async function authorizeHttpGatewayConnect(
      * Set in code, never from a request.
      */
     acceptApiKey?: (apiKeyId: string) => boolean;
+    /**
+     * Explicit operator scope from `method-scopes.ts` for software platform callers on this HTTP route.
+     * Routes that omit this (or pass admin/approvals/pairing) are refused `403 manage-is-a-persons` for software
+     * before the registered checker is called; never defaults to write.
+     */
+    platformCallerScope?: OperatorScope;
+    /** Normalized HTTP route identifier passed to the platform caller checker (e.g. `"GET /v1/models"`). */
+    platformCallerRoute?: string;
+    /** Set false on internal probes (e.g. `/ready`) that must not invoke or emit platform caller errors. */
+    allowPlatformCaller?: boolean;
   },
 ): Promise<GatewayAuthResult> {
-  const { requiredApiKeyScope, allowGatewayAuth = true, auth, acceptApiKey, ...gatewayParams } = params;
+  const {
+    requiredApiKeyScope,
+    allowGatewayAuth = true,
+    auth,
+    acceptApiKey,
+    platformCallerScope,
+    platformCallerRoute,
+    allowPlatformCaller = true,
+    ...gatewayParams
+  } = params;
   if (requiredApiKeyScope) {
     const acceptedScopes: readonly ApiKeyScope[] =
       typeof requiredApiKeyScope === "string" ? [requiredApiKeyScope] : requiredApiKeyScope;
@@ -563,6 +623,67 @@ export async function authorizeHttpGatewayConnect(
   }
   if (!auth) {
     return { ok: false, reason: "unauthorized" };
+  }
+  // Software presenting an exchanged platform JWT (`gateway/platform-caller.ts`): only active when the hosting
+  // operator extension registered a checker, and never intercepts the gateway's own shared secret or `ek_` keys.
+  const presented = gatewayParams.connectAuth?.token;
+  const registeredChecker = allowPlatformCaller ? getPlatformCallerChecker() : undefined;
+  if (
+    registeredChecker &&
+    presented &&
+    !presented.startsWith(API_KEY_TOKEN_PREFIX) &&
+    looksLikePlatformJwt(presented) &&
+    !isDeviceShapedPlatformJwt(presented) &&
+    !matchesGatewaySharedSecret(auth, presented)
+  ) {
+    const clientIp =
+      gatewayParams.clientIp ??
+      resolveRequestClientIp(
+        gatewayParams.req,
+        gatewayParams.trustedProxies,
+        gatewayParams.allowRealIpFallback === true,
+      );
+    const rateLimit = gatewayParams.rateLimiter?.check(clientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN);
+    if (rateLimit && !rateLimit.allowed) {
+      return {
+        ok: false,
+        reason: "rate_limited",
+        rateLimited: true,
+        retryAfterMs: rateLimit.retryAfterMs,
+      };
+    }
+    // Rule 1: refuse Manage scopes and routes with no declared tier BEFORE the checker is ever called.
+    const tier = resolvePlatformCallerTier(platformCallerScope);
+    if (!tier) {
+      return {
+        ok: false,
+        reason: MANAGE_IS_A_PERSONS_CODE,
+        platformCallerError: platformCallerManageHttpError(),
+      };
+    }
+    const route = platformCallerRoute ?? normalizeHttpCallerRoute(gatewayParams.req);
+    const outcome = await runPlatformCallerCheck(registeredChecker.checker, {
+      token: presented,
+      transport: "http",
+      route,
+      tier,
+    });
+    if (outcome.outcome === "allow") {
+      gatewayParams.rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN);
+      return {
+        ok: true,
+        method: "platform-caller",
+        user: outcome.actor,
+      };
+    }
+    if (outcome.outcome === "refuse" && outcome.code === "invalid_token") {
+      gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN);
+    }
+    return {
+      ok: false,
+      reason: outcome.outcome === "unavailable" ? ACCESS_UNAVAILABLE_CODE : outcome.code,
+      platformCallerError: platformCallerOutcomeToHttpError(outcome),
+    };
   }
   return authorizeGatewayConnect({
     ...gatewayParams,

@@ -1,11 +1,25 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../extensions/anthropic/index.js";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withTempHome as withTempHomeHarness } from "../config/home-env.test-harness.js";
 import { getReplyFromConfig } from "./reply.js";
 import { seedReplyRouting } from "./reply.test-harness.js";
+
+// The cases connect their providers (the router keeps only connected providers' rows, #1000), and a
+// connected provider's hooks are read from its plugin: through the loader that is a cold jiti transpile
+// per extension (40-120 s). Hand the loader's provider snapshot the same plugins imported through vitest.
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicSubscriptionPlugin, anthropicPlugin, ollamaPlugin]);
 
 type RunEmbeddedPiAgent = typeof import("../agents/pi-embedded.js").runEmbeddedPiAgent;
 type RunEmbeddedPiAgentParams = Parameters<RunEmbeddedPiAgent>[0];

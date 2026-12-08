@@ -13,6 +13,7 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../con
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
+import { resolveSystemEventOriginClass } from "../../infra/system-event-origin.js";
 import { extractMediaUserText } from "../../media-understanding/format.js";
 import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
@@ -334,12 +335,14 @@ export async function runPreparedReply(
   // sender's words. The queue/steer path uses effectiveBaseBody (unstripped,
   // no session hints); the immediate-run path uses prefixedBodyBase
   // (post-hints, post-think-hint-strip) so the run sees the cleaned-up body.
+  const turnOriginClass = resolveSystemEventOriginClass(messageOriginFacts(ctx, sessionCtx).inputProvenance?.origin);
   const systemEventsEntry = await drainSystemEventsEntry({
     cfg,
     sessionKey,
     isMainSession,
     isNewSession,
     runAuthority: ctx.TrustedRunAuthority,
+    originClass: turnOriginClass,
   });
   prefixedBodyBase = appendUntrustedContext(prefixedBodyBase, sessionCtx.UntrustedContext);
   const threadStarterBody = ctx.ThreadStarterBody?.trim();

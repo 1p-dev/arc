@@ -43,7 +43,7 @@ let registerLogTransport: LoggerModule["registerLogTransport"];
 let resetLogger: LoggerModule["resetLogger"];
 let setLoggerOverride: LoggerModule["setLoggerOverride"];
 
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let unregisterLogTransport: (() => void) | undefined;
 
 async function loadModelFallbackProbeModules() {
@@ -58,7 +58,7 @@ async function loadModelFallbackProbeModules() {
   // defaults to an empty :memory: store -- the chain then collapses to the
   // built-in default model and every chain assertion fails.
   const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
-  makeCfg = fixtureModule.makeModelFallbackCfg;
+  makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
   mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
   mockedGetSoonestCooldownExpiry = vi.mocked(authProfilesModule.getSoonestCooldownExpiry);
   mockedIsProfileInCooldown = vi.mocked(authProfilesModule.isProfileInCooldown);

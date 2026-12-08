@@ -6,10 +6,15 @@ import anthropicPlugin from "../../extensions/anthropic/index.js";
 import ollamaPlugin from "../../extensions/ollama/index.js";
 import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
-import { closeProvidersStore, setProvidersDbPathForTests } from "../agents/providers/store.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import * as routerModule from "../agents/routing/router.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
-import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
+import {
+  closeRoutingStore,
+  setModelSwitch,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../agents/routing/store.js";
 import { resolveStoredSubagentCapabilities } from "../agents/subagent-capabilities.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
@@ -300,6 +305,20 @@ function normalise(result: Awaited<ReturnType<typeof legacyList>>) {
   };
 }
 
+/**
+ * The router keeps only connected providers' rows (#1000), and a fixture provider never routes on its own: connect
+ * player-one-dev-fake with a providers.db row and switch each named model on for chat, after the table is written.
+ */
+function connectFakeModels(models: string[]): void {
+  upsertProvider(
+    { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+    "operator",
+  );
+  for (const ref of models) {
+    setModelSwitch("chat", ref, "always");
+  }
+  flushRouterCaches();
+}
 describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
   const cases: Array<{ name: string; opts: SessionsListParams }> = [
     { name: "unfiltered first page", opts: { limit: 20 } },
@@ -578,7 +597,7 @@ describe("walking every page costs no more per row than the whole-map read did",
         ],
         default: { models: [`player-one-dev-fake/${expectedModelByAgent.main}`] },
       });
-      flushRouterCaches();
+      connectFakeModels(Object.values(expectedModelByAgent).map((model) => `player-one-dev-fake/${model}`));
 
       const page = await listSessionsPageCooperatively({ cfg, opts: { limit: 60 } });
       expect(page.sessions).toHaveLength(60);
@@ -619,7 +638,7 @@ describe("walking every page costs no more per row than the whole-map read did",
       setRoutingDbPathForTests(path.join(routingTmp, "routing.db"));
       setProvidersDbPathForTests(path.join(routingTmp, "providers.db"));
       writeRoutingTable({ default: { models: ["player-one-dev-fake/echo-32k"] } });
-      flushRouterCaches();
+      connectFakeModels(["player-one-dev-fake/echo-32k"]);
 
       const first = await listSessionsPageCooperatively({ cfg, opts: { limit: 5 } });
       expect(first.sessions).toHaveLength(5);
@@ -629,7 +648,7 @@ describe("walking every page costs no more per row than the whole-map read did",
       }
 
       writeRoutingTable({ default: { models: ["player-one-dev-fake/echo-64k"] } });
-      flushRouterCaches();
+      connectFakeModels(["player-one-dev-fake/echo-64k"]);
 
       const second = await listSessionsPageCooperatively({ cfg, opts: { limit: 5 } });
       expect(second.sessions).toHaveLength(5);

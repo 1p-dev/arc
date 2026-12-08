@@ -44,7 +44,8 @@ export async function writeSessionStoreEntries(
 }
 
 /** The model the cron fixtures run on: a connected provider's recommended row, read by role. */
-export const CRON_TEST_MODEL_REF = realCatalogue.recommended("anthropic").ref;
+const CRON_TEST_MODEL = realCatalogue.recommended("anthropic");
+export const CRON_TEST_MODEL_REF = CRON_TEST_MODEL.ref;
 
 export function makeCfg(home: string, storePath: string, overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
   const base: PlayerOneConfig = {
@@ -52,6 +53,14 @@ export function makeCfg(home: string, storePath: string, overrides: Partial<Play
       defaults: {
         model: CRON_TEST_MODEL_REF,
         workspace: path.join(home, "player-one"),
+      },
+    },
+    // The router keeps only connected providers' rows (#1000): a declared
+    // profile connects the test model's provider, as an instance that runs it
+    // has. A case that passes its own `auth` replaces this.
+    auth: {
+      profiles: {
+        [`${CRON_TEST_MODEL.provider}:default`]: { provider: CRON_TEST_MODEL.provider, mode: "api_key" },
       },
     },
     session: { store: storePath, mainKey: "main" },

@@ -11,6 +11,7 @@ import { isSlackReplyActionId } from "../../blocks-render.js";
 import { authorizeSlackSystemEventSender } from "../auth.js";
 import type { SlackMonitorContext } from "../context.js";
 import { escapeSlackMrkdwn } from "../mrkdwn.js";
+import { resolveSlackSystemEventOrigin } from "./system-event-context.js";
 
 type InteractionMessageBlock = {
   type?: string;
@@ -595,6 +596,13 @@ function enqueueSlackBlockActionEvent(params: {
   enqueueSystemEvent(params.formatSystemEvent(eventPayload), {
     sessionKey,
     contextKey: contextParts.join(":"),
+    origin: resolveSlackSystemEventOrigin({
+      cfg: params.ctx.cfg,
+      accountId: params.ctx.accountId,
+      channelType: params.auth.channelType,
+      senderId: params.parsed.userId,
+      sessionKey,
+    }),
   });
 }
 

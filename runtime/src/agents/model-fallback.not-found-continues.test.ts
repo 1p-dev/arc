@@ -185,6 +185,14 @@ describe("a chain entry the account does not have is unavailable, and the walk s
     const chain = [`${PRIMARY.provider}/${PRIMARY.model}`, CODEX_KEY];
     const cfg = makeCfg({
       agents: { defaults: { model: { primary: chain[0], fallbacks: [chain[1]] } } },
+      // Both providers connected (an auth profile each): the router keeps only
+      // connected providers' rows, so the restore is about quarantine alone.
+      auth: {
+        profiles: {
+          "anthropic:default": { provider: PRIMARY.provider, mode: "api_key" },
+          "openai-codex:default": { provider: CODEX.provider, mode: "oauth" },
+        },
+      },
     } as Partial<PlayerOneConfig>);
 
     await walk({

@@ -14,10 +14,12 @@ import { normalizeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
+import { resolveOutsideWakeMode } from "../../infra/outside-wake-limit.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
 import { readCronDeliveryChat } from "../cron-chat-delivery.js";
+import { isPlatformCallerClient } from "../platform-caller.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -182,7 +184,7 @@ function mergeJobPatchForPreflight(job: CronJob, patch: CronJobPatch): CronJob |
 }
 
 export const cronHandlers: GatewayRequestHandlers = {
-  wake: ({ params, respond, context }) => {
+  wake: ({ params, respond, context, client }) => {
     if (!validateWakeParams(params)) {
       respond(
         false,
@@ -198,7 +200,19 @@ export const cronHandlers: GatewayRequestHandlers = {
       mode: "now" | "next-sentry";
       text: string;
     };
-    const result = context.cron.wake({ mode: p.mode, text: p.text });
+    const isSoftwareCaller = isPlatformCallerClient(client);
+    const softwareActor = client?.internal?.platformCaller?.actor;
+    const effectiveMode = isSoftwareCaller
+      ? resolveOutsideWakeMode({
+          callerKey: softwareActor ? `software:${softwareActor}` : "",
+          requestedMode: p.mode,
+        })
+      : p.mode;
+    const result = context.cron.wake({
+      mode: effectiveMode,
+      text: p.text,
+      ...(isSoftwareCaller ? { origin: "api" as const } : {}),
+    });
     respond(true, result, undefined);
   },
   "cron.list": async ({ params, respond, context }) => {

@@ -2,6 +2,7 @@ import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
 import { parseSlackModalPrivateMetadata } from "../../modal-metadata.js";
 import { authorizeSlackSystemEventSender } from "../auth.js";
 import type { SlackMonitorContext } from "../context.js";
+import { resolveSlackSystemEventOrigin } from "./system-event-context.js";
 
 export type ModalInputSummary = {
   blockId: string;
@@ -229,6 +230,13 @@ export async function emitSlackModalLifecycleEvent(params: {
   enqueueSystemEvent(params.formatSystemEvent(eventPayload), {
     sessionKey: sessionRouting.sessionKey,
     contextKey: [params.contextPrefix, callbackId, viewId, userId].filter(Boolean).join(":"),
+    origin: resolveSlackSystemEventOrigin({
+      cfg: params.ctx.cfg,
+      accountId: params.ctx.accountId,
+      channelType: auth.channelType ?? sessionRouting.channelType,
+      senderId: userId,
+      sessionKey: sessionRouting.sessionKey,
+    }),
   });
 }
 
