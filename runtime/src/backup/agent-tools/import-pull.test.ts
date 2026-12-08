@@ -990,7 +990,11 @@ describe("step 5 agent import_pull", () => {
         importId: limitImportId,
       });
       expect(JSON.stringify(cancelRes)).toContain('"status":"cancelled"');
-      await until("discarded end-of-job notice delivered", () => notices.length === 1);
+      await until(
+        "discarded end-of-job notice delivered",
+        () => notices.length === 1,
+        () => undefined,
+      );
       expect(notices[0].sessionKey).toBe("agent:main:main");
       expect(notices[0].text).toContain(limitImportId);
       expect(notices[0].text).toContain("discarded");

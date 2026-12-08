@@ -220,7 +220,6 @@ export async function stageConversations(params: {
   actor: string;
   sessionKey?: string;
   platformVersion: string;
-  sessionKey?: string;
 }): Promise<{ ok: true; pack: Omit<ConversationPackResult, "parts">; staged: StagedImport | null } | ToolFailure> {
   const located = await workspaceRoot(params.workspaceId);
   if (!located.ok) {
