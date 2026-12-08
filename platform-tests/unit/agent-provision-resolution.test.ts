@@ -134,7 +134,10 @@ describe("resolveAgentTools: which group an agent is resolved onto", () => {
   it("gives the shipped general worker backup_status with import-export while keeping oc_cron main-only", () => {
     const general = BUILTIN_PROFILES.find((p) => p.agentId === "general");
     expect(general?.role).toBe("worker");
-    const resolved = resolveAgentTools(general!.agentId, general!.role, false);
+    if (!general || general.role !== "worker") {
+      throw new Error("expected builtin general profile with role worker");
+    }
+    const resolved = resolveAgentTools(general.agentId, general.role, false);
     const generalTools = [...(resolved.allow ?? []), ...(resolved.alsoAllow ?? [])];
     expect(generalTools).toContain("backup_status");
     expect(generalTools).toEqual(expect.arrayContaining([...TOOLS_IMPORT_EXPORT]));
