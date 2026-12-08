@@ -1190,6 +1190,40 @@ export function resolveProviderAgentUseFromManifests(params: {
   return undefined;
 }
 
+/**
+ * True when a manifest says only the provider's own service writes its accounts (`providerAccounts.<id>.managed`,
+ * such as Player One Trial's, written only by the plan check). Read across every manifest the registry holds, enabled
+ * or not, so switching the plugin off never opens the hand-made route. Every hand-made account or connection write
+ * asks this and refuses: `providers.connect`, `providers.set`, the providers tool, key links, onboarding's custom
+ * endpoint and `models auth`. Keyed on the manifest, never on a provider id.
+ */
+export function isManagedAccountsProvider(params: {
+  provider: string | undefined | null;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): boolean {
+  const normalizedProvider = normalizeProviderId(params.provider ?? "");
+  if (!normalizedProvider) {
+    return false;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return registry.plugins.some((plugin) =>
+    Object.entries(plugin.providerAccounts ?? {}).some(
+      ([providerId, facts]) => facts.managed === true && normalizeProviderId(providerId) === normalizedProvider,
+    ),
+  );
+}
+
+/** The refusal every hand-made write of a managed provider's account answers with. */
+export function managedAccountsRefusalMessage(label: string): string {
+  return `${label} is managed for you: its accounts come only from its own service, so there is nothing to connect, add or sign in to.`;
+}
+
 let resolvingMachineSignInProviders = false;
 setRoutableProviderGuard((provider) => {
   const normalized = normalizeProviderId(provider);

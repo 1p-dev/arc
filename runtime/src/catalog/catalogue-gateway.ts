@@ -18,7 +18,7 @@
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
 import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import { PLAYER_ONE_TRIAL_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { loadConfig } from "../config/config.js";
 import { runNewModelsCheck } from "../gateway/new-models-notice.js";
 import { currentCatalogue } from "./catalogue-holder.js";
@@ -54,14 +54,14 @@ export function startGatewayModelCatalogueRefresh(log: RefreshLog): void {
 }
 
 /**
- * Reloads everything that reads the catalogue after a Player One AI plan's model changed: the plan row stands in for
- * Player One Provider's rows (agents/providers/player-one-plan-models.ts), so it is a change of that provider's rows,
- * at the same revision.
+ * Reloads everything that reads the catalogue after a Player One AI plan's model changed: the plan row is Player One
+ * Trial's one row (agents/providers/player-one-plan-models.ts), so it is a change of that provider's rows, at the same
+ * revision.
  */
 export function reloadAfterPlayerOnePlanModelChange(log: RefreshLog): void {
   const revision = currentCatalogue().revision;
   reloadAfterModelCatalogueChange(
-    { revision, previousRevision: revision, providers: [PLAYER_ONE_PLAN_PROVIDER_ID] },
+    { revision, previousRevision: revision, providers: [PLAYER_ONE_TRIAL_PROVIDER_ID] },
     log,
   );
 }

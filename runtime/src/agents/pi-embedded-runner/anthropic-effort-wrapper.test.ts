@@ -2,7 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../../test/helpers/models.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import {
   curatedEffortSpec,
   curatedRequestShape,
@@ -295,7 +295,7 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
   // (no user effort control), and Arc must still apply that fixed effort, thinkingOff, block_binding,
   // refusedParams, refusedToolTypes and forcedToolChoice on the outgoing Anthropic Messages wire.
   describe("Player One AI masked plan row (fixed effort on adaptive models)", () => {
-    const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
+    const P1 = PLAYER_ONE_TRIAL_PROVIDER_ID;
 
     function patchWithHeaders(params: { thinkingLevel?: string; payload: Record<string, unknown> }) {
       let headers: Record<string, string | null> | undefined;

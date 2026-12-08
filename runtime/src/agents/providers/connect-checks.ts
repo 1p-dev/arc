@@ -2,7 +2,11 @@ import {
   resolveProviderRuntimePlugin as resolveProviderRuntimePluginRuntime,
   validateProviderConnectionWriteWithPlugin,
 } from "../../plugins/provider-runtime.js";
-import { resolveConnectChecksPluginScope } from "../../plugins/providers.js";
+import {
+  isManagedAccountsProvider,
+  managedAccountsRefusalMessage,
+  resolveConnectChecksPluginScope,
+} from "../../plugins/providers.js";
 import type { ProviderPlugin } from "../../plugins/types.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
@@ -131,8 +135,39 @@ function extensionConnectionProblem(write: ProviderConnectionWrite): string | un
   return undefined;
 }
 
+/**
+ * A write naming a provider whose accounts only its own service makes (its manifest's `providerAccounts.managed`, such
+ * as Player One Trial's), by id or by type: refused whoever asks, since its own service writes through its own store
+ * calls and never through a connection write.
+ */
+export function managedAccountsConnectionProblem(write: { id: string; type?: string }): string | undefined {
+  for (const candidate of [write.id, write.type]) {
+    if (candidate && isManagedAccountsProvider({ provider: candidate })) {
+      const label = getKnownProvider(normalizeProviderId(candidate))?.displayName ?? candidate.trim();
+      return managedAccountsRefusalMessage(label);
+    }
+  }
+  return undefined;
+}
+
 /** What the provider itself refuses about a write, said for the operator, or undefined when it takes it. */
 export function providerConnectionProblem(write: ProviderConnectionWrite): string | undefined {
+  return managedAccountsConnectionProblem(write) ?? providerEditProblem(write);
+}
+
+/**
+ * What the provider refuses about an edit of a row that is already a managed provider's (its own service made it):
+ * the operator's toggles stay open, behind the same fixed-origin and extension checks as any write, while nothing
+ * moves it to another type. Asked only by `providers.set`, after it read the existing row itself.
+ */
+export function managedRowEditProblem(write: ProviderConnectionWrite): string | undefined {
+  if (write.type !== undefined && !isManagedAccountsProvider({ provider: write.type })) {
+    return managedAccountsConnectionProblem({ id: write.id }) ?? "A managed provider's row keeps its type.";
+  }
+  return providerEditProblem(write);
+}
+
+function providerEditProblem(write: ProviderConnectionWrite): string | undefined {
   return extensionConnectionProblem(write) ?? fixedOriginConnectionProblem(write);
 }
 

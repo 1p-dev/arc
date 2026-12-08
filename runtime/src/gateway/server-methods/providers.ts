@@ -22,6 +22,8 @@ import { normalizeProviderId } from "../../agents/model-selection.js";
 import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
 import {
   credentialCheckFailure,
+  managedAccountsConnectionProblem,
+  managedRowEditProblem,
   providerConnectionProblem,
   providerCredentialCheck,
 } from "../../agents/providers/connect-checks.js";
@@ -72,7 +74,9 @@ import {
   isValidPlayerOnePlanId,
   mergePreservingPlanCheckMeta,
   PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+  playerOnePlanProviderOfProfile,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
   withoutPlanModelsMeta,
@@ -795,7 +799,14 @@ export async function removeProviderAfterGates(
   // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
   // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
   // is read right before the row goes, so a check that ended during the awaits above is kept.
-  const planMarker = isPlanProvider ? readPlayerOnePlanMarker(existingProvider) : undefined;
+  // The marker lives on Player One Provider's row whichever plan provider goes, so it is read from there.
+  const planMarker = isPlanProvider
+    ? readPlayerOnePlanMarker(
+        normalizeProviderId(id) === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID
+          ? existingProvider
+          : getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID),
+      )
+    : undefined;
   deleteProvider(id);
   if (isPlanProvider) {
     keepPlayerOnePlanMarker(planMarker, planProfiles);
@@ -897,7 +908,15 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
       return;
     }
-    const connectionProblem = providerConnectionProblem(parsed.value);
+    // A row its own service already made (a managed provider's, such as Player One Trial's) takes the operator's edits
+    // behind the usual checks; creating one, or turning another row into one, is refused (review P3 of #1032).
+    const existingRow = getProvider(parsed.value.id);
+    const editsManagedRow =
+      existingRow !== undefined &&
+      managedAccountsConnectionProblem({ id: existingRow.id, type: existingRow.type }) !== undefined;
+    const connectionProblem = editsManagedRow
+      ? managedRowEditProblem(parsed.value)
+      : providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
@@ -1027,8 +1046,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
-    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
-    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
+    // Either plan provider (the trial, or Player One Provider for paid plans): the confirm lists its own plan accounts.
+    const isPlanProvider = isPlayerOnePlanProvider(normalizeProviderId(id));
+    const planProfiles = isPlanProvider
+      ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles).filter(
+          (profileId) => playerOnePlanProviderOfProfile(profileId) === normalizeProviderId(id),
+        )
+      : [];
     const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
@@ -1391,6 +1415,22 @@ export const providersHandlers: GatewayRequestHandlers = {
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
   "providers.connect": async ({ params, respond, client }) => {
+    // A provider whose accounts only its own service makes (Player One Trial) is refused before anything else is read,
+    // whatever credential form the call carries.
+    const named = (params as { provider?: unknown }).provider;
+    const managed =
+      named && typeof named === "object"
+        ? managedAccountsConnectionProblem({
+            id: typeof (named as { id?: unknown }).id === "string" ? (named as { id: string }).id : "",
+            ...(typeof (named as { type?: unknown }).type === "string"
+              ? { type: (named as { type: string }).type }
+              : {}),
+          })
+        : undefined;
+    if (managed) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, managed));
+      return;
+    }
     const credentialInput = parseConnectParams(params);
     if (!credentialInput.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));

@@ -16,7 +16,7 @@ import {
   isOwnerBillingMode,
   ownerBillingSetByWords,
 } from "../../canon/owner-billing.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -35,6 +35,7 @@ import {
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
+import { managedAccountsConnectionProblem } from "../providers/connect-checks.js";
 import { getKnownProvider, isUserAddressProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { liveRetargetStores } from "../providers/retarget/stores.js";
 import { readAccountUsage } from "./account-usage-load.js";
@@ -650,7 +651,7 @@ export function createProvidersTool(ctx?: {
             // install has and brings their accounts in line (`providers.plans.check`). No address is needed, and one
             // given changes nothing: its models come from the catalogue, and a live `/models` list there would show a
             // plan's real model ids (trust review of #774, P1-1).
-            if (normalizeConnection(params).id === PLAYER_ONE_PLAN_PROVIDER_ID) {
+            if (isPlayerOnePlanProvider(normalizeConnection(params).id)) {
               const result = await withLoopbackGateway(async (client) =>
                 client.request<Record<string, unknown>>("providers.plans.check", {}),
               );
@@ -731,6 +732,14 @@ export function createProvidersTool(ctx?: {
                 "invalid_credential_ref",
                 "connect needs credentialRef: the native ref of an API-key item in the Vault (a secret field's capture, or oc_vault search).",
               );
+            }
+            // A provider whose accounts only its own service makes (Player One Trial's come with a plan) is never
+            // connected by hand: refused before anything is asked, whatever the id or the endpoint's type.
+            const managed =
+              managedAccountsConnectionProblem({ id: textFromUnknown(params.provider ?? "") }) ??
+              managedAccountsConnectionProblem(normalizeConnection(params));
+            if (managed) {
+              return err("managed_provider", managed);
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
             const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";

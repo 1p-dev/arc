@@ -1804,6 +1804,8 @@ export type ProviderConnectCardMeta = {
   deviceVerifyUrl?: string;
   docsUrl?: string;
   termsUrl?: string;
+  /** Never listed in Add an account (a provider whose accounts only its own service makes, such as Player One Trial). */
+  hiddenFromAdd?: true;
 };
 
 export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";

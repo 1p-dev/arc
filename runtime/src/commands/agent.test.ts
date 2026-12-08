@@ -3497,7 +3497,7 @@ describe("agentCommand", () => {
         [key]: {
           sessionId: "session-player-one-ai-pin",
           updatedAt: Date.now(),
-          providerOverride: "player-one-provider",
+          providerOverride: "player-one-trial",
           modelOverride: "player-one-ai",
         },
       });
@@ -3508,7 +3508,7 @@ describe("agentCommand", () => {
       const pinned = pinOf();
       seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
       mockConfig(home, store, {
-        models: { "openai/gpt-4.1-mini": {}, "player-one-provider/player-one-ai": {} },
+        models: { "openai/gpt-4.1-mini": {}, "player-one-trial/player-one-ai": {} },
       });
 
       // No plan holds a model: the catalogue in hand has no Player One AI.
@@ -3518,7 +3518,7 @@ describe("agentCommand", () => {
       await runAgentWithSessionKey(key);
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
-        fromProvider: "player-one-provider",
+        fromProvider: "player-one-trial",
         fromModel: "player-one-ai",
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
@@ -3526,7 +3526,7 @@ describe("agentCommand", () => {
         detail: "Player One AI is no longer on this install, so this chat now uses openai/gpt-4.1-mini",
       });
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition?.why).toContain(
-        "The chat stays pinned to player-one-provider/player-one-ai",
+        "The chat stays pinned to player-one-trial/player-one-ai",
       );
       expect(pinOf()).toBe(pinned);
 
@@ -3539,10 +3539,10 @@ describe("agentCommand", () => {
       try {
         vi.mocked(loadModelCatalog).mockResolvedValueOnce([
           { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
-          { id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" },
+          { id: "player-one-ai", name: "Player One AI", provider: "player-one-trial" },
         ]);
         await runAgentWithSessionKey(key);
-        expectLastRunProviderModel("player-one-provider", "player-one-ai");
+        expectLastRunProviderModel("player-one-trial", "player-one-ai");
         expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
         expect(pinOf()).toBe(pinned);
       } finally {

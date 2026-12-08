@@ -578,6 +578,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_thinking_level",
   "invalid_time_range",
   "invalid_todos",
+  // A provider whose accounts only its own service makes (Player One Trial): nothing to connect by hand.
+  "managed_provider",
   "missing_command",
   "missing_items",
   "missing_provider_id",

@@ -1,4 +1,10 @@
-import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+  PLAYER_ONE_PLAN_META_KEY,
+  playerOnePlanIdOfProfile,
+  playerOnePlanProfilePrefix,
+} from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -299,7 +305,7 @@ export async function resolveStoredProviderApiKey(params: {
     cfg: params.cfg,
     store: params.store,
     provider: params.provider,
-  }).filter((profileId) => !isPlayerOnePlanAccount(profileId));
+  }).filter((profileId) => discoversWithPlanKey(profileId));
   let lastError: unknown;
   for (const profileId of order) {
     try {
@@ -323,21 +329,55 @@ export async function resolveStoredProviderApiKey(params: {
       lastError = error;
     }
   }
-  if (hasVaultCutoverForProvider(withoutPlanAccounts(params.store), params.provider)) {
+  if (hasVaultCutoverForProvider(withoutTrialAccounts(params.store), params.provider)) {
     throw lastError ?? new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`);
   }
   return undefined;
 }
 
-/** The store without its Player One AI plan accounts, which a discovery never uses. */
-function withoutPlanAccounts(store: AuthProfileStore): AuthProfileStore {
+/**
+ * Whether a discovery may ask with this account's key. Any account that is not a plan account may. A plan account may
+ * only when it is Player One Provider's and the plan check's marker records its plan as paid: a trial plan's account,
+ * moved or not yet moved off Player One Provider (the boot window, or a move still deferred), is never asked, since a
+ * live list on its key would name the plan's real model (#774 trust review, P1-1; T-1207 two extensions review, P2).
+ */
+function discoversWithPlanKey(profileId: string): boolean {
+  if (!isPlayerOnePlanAccount(profileId)) {
+    return true;
+  }
+  if (!profileId.startsWith(playerOnePlanProfilePrefix(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))) {
+    return false;
+  }
+  const planId = playerOnePlanIdOfProfile(profileId);
+  return planId !== undefined && paidPlanIds().has(planId);
+}
+
+/** The plans the plan check's marker records as paid (`tier: "paid"`), read from its row. */
+function paidPlanIds(): ReadonlySet<string> {
+  const row = readProviders().find((record) => record.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
+  const marker = row?.meta?.[PLAYER_ONE_PLAN_META_KEY];
+  const plans =
+    marker && typeof marker === "object" && Array.isArray((marker as { plans?: unknown }).plans)
+      ? ((marker as { plans: unknown[] }).plans as Array<{ id?: unknown; tier?: unknown }>)
+      : [];
+  return new Set(
+    plans.filter((plan) => plan?.tier === "paid" && typeof plan.id === "string").map((plan) => plan.id as string),
+  );
+}
+
+/**
+ * The store without its Player One Trial accounts, which a discovery never uses: the trial's one model is the plan's,
+ * and a live list on its key would show the real model's ids. A paid plan's account (Player One Provider's, real names)
+ * lists its models like any key (T-1207 two extensions, step 3).
+ */
+function withoutTrialAccounts(store: AuthProfileStore): AuthProfileStore {
   const ids = Object.keys(store.profiles);
-  if (!ids.some((profileId) => isPlayerOnePlanAccount(profileId))) {
+  if (!ids.some((profileId) => !discoversWithPlanKey(profileId))) {
     return store;
   }
   return {
     ...store,
-    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => !isPlayerOnePlanAccount(id))),
+    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => discoversWithPlanKey(id))),
   };
 }
 
@@ -422,12 +462,12 @@ async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Reco
   }
 }
 
-/** A provider's own accounts in the store, plan accounts left out. */
-function accountsOfProvider(store: AuthProfileStore, provider: string): string[] {
+/** A provider's own accounts in the store, trial plan accounts left out (a paid plan's lists its own models). */
+export function accountsOfProvider(store: AuthProfileStore, provider: string): string[] {
   return Object.entries(store.profiles)
     .filter(
       ([profileId, credential]) =>
-        normalizeProviderId(credential.provider) === provider && !isPlayerOnePlanAccount(profileId),
+        normalizeProviderId(credential.provider) === provider && discoversWithPlanKey(profileId),
     )
     .map(([profileId]) => profileId);
 }

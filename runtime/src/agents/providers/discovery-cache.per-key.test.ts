@@ -17,6 +17,7 @@ vi.mock("./store.js", async (importOriginal) => ({
 
 import {
   type AccountKey,
+  accountsOfProvider,
   type DiscoverFns,
   getDiscoveredModels,
   getDiscoveredRawModels,
@@ -474,5 +475,73 @@ describe("what the manifest says each router is", () => {
     expect(providerReadsRouterManagement({ id: PER_KEY, type: PER_KEY })).toBe(false);
     expect(providerListsModelsPerKey({ id: PER_KEY, type: PER_KEY })).toBe(true);
     expect(providerListsModelsPerKey({ id: "cliproxy", type: "cliproxy" })).toBe(false);
+  });
+});
+
+// T-1207 two extensions, step 3: a paid plan's account is Player One Provider's own and lists its models with its own
+// key like any account; a trial plan's account (Player One Trial's) is never asked, as its one model is the plan's.
+describe("plan accounts and per-key discovery", () => {
+  const planCredential = (provider: string, planId: string) => ({
+    type: "api_key" as const,
+    provider,
+    keyRef: { source: "vault" as const, provider: "player-one", id: `item-${planId}` },
+    metadata: { vaultManaged: "player-one-plan-v1", playerOnePlanId: planId },
+  });
+  const store = {
+    version: 1,
+    profiles: {
+      [`${PER_KEY}:default`]: { type: "api_key" as const, provider: PER_KEY, key: KEY_A }, // secret-scan-ok: fixture
+      [`${PER_KEY}:plan-pro`]: planCredential(PER_KEY, "pro"),
+      "player-one-trial:plan-trial": planCredential("player-one-trial", "trial"),
+    },
+  } as never;
+
+  const marker = (plans: Array<{ id: string; tier?: string }>) => {
+    storeMocks.records = [rec({ id: PER_KEY, meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim", plans } } })];
+  };
+
+  it("asks a paid plan's account beside the operator's key, and never the trial's", () => {
+    marker([
+      { id: "pro", tier: "paid" },
+      { id: "trial", tier: "free-trial" },
+    ]);
+    expect(accountsOfProvider(store, PER_KEY)).toEqual([`${PER_KEY}:default`, `${PER_KEY}:plan-pro`]);
+    expect(accountsOfProvider(store, "player-one-trial")).toEqual([]);
+  });
+
+  it("never asks a trial plan's account still under Player One Provider (not yet moved), nor a plan with no tier", () => {
+    const legacy = {
+      version: 1,
+      profiles: {
+        [`${PER_KEY}:default`]: { type: "api_key" as const, provider: PER_KEY, key: KEY_A }, // secret-scan-ok: fixture
+        [`${PER_KEY}:plan-free-trial`]: planCredential(PER_KEY, "free-trial"),
+        [`${PER_KEY}:plan-bare`]: planCredential(PER_KEY, "bare"),
+        [`${PER_KEY}:plan-pro`]: planCredential(PER_KEY, "pro"),
+      },
+    } as never;
+    marker([{ id: "free-trial", tier: "free-trial" }, { id: "bare" }, { id: "pro", tier: "paid" }]);
+    expect(accountsOfProvider(legacy, PER_KEY)).toEqual([`${PER_KEY}:default`, `${PER_KEY}:plan-pro`]);
+    // With no marker at all, no plan account is asked.
+    storeMocks.records = [];
+    expect(accountsOfProvider(legacy, PER_KEY)).toEqual([`${PER_KEY}:default`]);
+  });
+
+  it("lists a paid plan's models with its own key, and keeps them when that key later doesn't resolve", async () => {
+    const router = perKeyRouter({ [KEY_B]: ["claude-opus-5-5"] });
+    await refreshProviderDiscovery({
+      discover: router.discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_B }),
+      now: 1,
+    });
+    expect(accountListsModel(`${PER_KEY}:plan-pro`, "claude-opus-5-5")).toBe(true);
+    await refreshProviderDiscovery({
+      discover: router.discover,
+      providers: [rec({ id: PER_KEY })],
+      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro` }),
+      now: 2,
+    });
+    expect(router.calls).toHaveLength(1);
+    expect(accountListsModel(`${PER_KEY}:plan-pro`, "claude-opus-5-5")).toBe(true);
   });
 });
