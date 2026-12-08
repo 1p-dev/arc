@@ -572,7 +572,12 @@ export function organisationOf(params: {
       const from = projects.get(project.sourceProjectId) ?? project.sourceProjectId;
       return project.create
         ? { from, to: resolution.projectCreateNames?.[project.sourceProjectId] ?? from, isNew: true }
-        : { from, to: getProject(project.targetProjectId)?.name ?? project.targetProjectId, isNew: false };
+        : {
+            from,
+            to: getProject(project.targetProjectId)?.name ?? project.targetProjectId,
+            isNew: false,
+            ...(project.matchedByName ? { matchedByName: true as const } : {}),
+          };
     }),
     clash: { byDefault: resolution.defaultCollision, byKind: params.byKind },
     replaced: planned.operations
@@ -598,6 +603,7 @@ export async function applyPlanned(params: {
   planDigest: string;
   includesSecrets: boolean;
   actor: string;
+  sessionKey?: string;
   approvingTurn?: TurnOrigin;
   ownTraces?: FreshCheckOwnTraces;
   autoGoLive?: boolean;
@@ -627,6 +633,7 @@ export async function applyPlanned(params: {
       resolution: params.resolution,
       planDigest: params.planDigest,
       actor: params.actor,
+      ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
       ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
       ...(params.autoGoLive ? { autoGoLive: true } : {}),
     },

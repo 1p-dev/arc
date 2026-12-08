@@ -344,6 +344,45 @@ describe("the card names where things go and the clash rules", () => {
     expect(summary).not.toContain("P5");
   });
 
+  it("lists every project matched automatically by name, even beyond the five-entry cap, and changes summary when matchedByName changes", () => {
+    const plain = importConfirmCard({
+      ...base,
+      organisation: { ...organisation, projects: [{ from: "Old work", to: "Work", isNew: false }] },
+    }).summary;
+    const byName = importConfirmCard({
+      ...base,
+      organisation: {
+        ...organisation,
+        projects: [{ from: "Old work", to: "Work", isNew: false, matchedByName: true }],
+      },
+    }).summary;
+    expect(byName).toContain("Projects: \u201COld work\u201D \u2192 \u201CWork\u201D (same name).");
+    expect(byName).not.toBe(plain);
+
+    const mixed = [
+      ...Array.from({ length: 6 }, (_, index) => ({ from: `Other${index}`, to: `Target${index}`, isNew: false })),
+      { from: "MatchedLate", to: "MatchedLate", isNew: false, matchedByName: true as const },
+    ];
+    const mixedSummary = importConfirmCard({ ...base, organisation: { ...organisation, projects: mixed } }).summary;
+    expect(mixedSummary).toContain("\u201CMatchedLate\u201D \u2192 \u201CMatchedLate\u201D (same name)");
+    expect(mixedSummary).toContain("; and 2 more.");
+
+    const sixSameName = Array.from({ length: 6 }, (_, index) => ({
+      from: `Same${index}`,
+      to: `Same${index}`,
+      isNew: false,
+      matchedByName: true as const,
+    }));
+    const sixSummary = importConfirmCard({
+      ...base,
+      organisation: { ...organisation, projects: sixSameName },
+    }).summary;
+    for (let index = 0; index < 6; index++) {
+      expect(sixSummary).toContain(`\u201CSame${index}\u201D \u2192 \u201CSame${index}\u201D (same name)`);
+    }
+    expect(sixSummary).not.toContain("more");
+  });
+
   it("quotes nothing printable as empty", () => {
     expect(quoted("***")).toBe("");
     expect(quoted(" \u200B\n ")).toBe("");

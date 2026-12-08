@@ -290,6 +290,7 @@ export function createImportConversationsTool(ctx: ImportToolContext): AnyAgentT
         folder: text(params, "folder"),
         actor: actorOf(ctx),
         platformVersion: ctx.platformVersion,
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
       });
       if (!result.ok) {
         return errorResult({
@@ -669,6 +670,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
           planDigest: plan.planDigest,
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           actor: actorOf(ctx),
+          sessionKey: ctx.sessionKey,
           ...(approvingTurn ? { approvingTurn } : {}),
           ...(planned.ownTraces ? { ownTraces: planned.ownTraces } : {}),
           ...(planned.fullRestore ? { autoGoLive: true } : {}),

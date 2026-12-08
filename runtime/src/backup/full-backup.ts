@@ -32,6 +32,7 @@ import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
 import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
 import type { ExportEstimateProgress, ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import {
   BackupPassphrase,
@@ -156,6 +157,8 @@ export interface StartBackupParams {
   passphrase?: string;
   /** The build that writes the archive; this process's own by default. */
   platformVersion?: string;
+  /** Chat session that started an agent-driven backup; omitted for page/CLI starts. */
+  startedBySessionKey?: string;
 }
 
 /** A size in decimal units (1 GB is 1,000,000,000 bytes), as the Backups page writes every size. */
@@ -227,6 +230,7 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       actor: params.actor,
       ttlMs: BACKUP_TTL_MS,
       ...(encryption ? { encryption } : {}),
+      ...(params.startedBySessionKey ? { startedBySessionKey: params.startedBySessionKey } : {}),
     });
   } catch (error) {
     passphrase?.dispose();
@@ -303,6 +307,15 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       if (error instanceof BackupStartError) {
         rememberRefusal(claimed.id, error);
         abandonClaim(claimed.id);
+        if (claimed.startedBySessionKey) {
+          void notifyBackupJobEnded({
+            kind: "export",
+            id: claimed.id,
+            outcome: "failed",
+            sessionKey: claimed.startedBySessionKey,
+            error: error.message,
+          });
+        }
         return;
       }
       // A deleted export has no row left to fail; failClaim leaves it gone.
@@ -330,11 +343,13 @@ export async function startFullBackup(params: {
   actor: string;
   includeSecrets: boolean;
   passphrase?: string;
+  startedBySessionKey?: string;
 }): Promise<ExportStartResponse> {
   return await startBackup({
     actor: params.actor,
     scope: { kind: "instance" },
     flags: { ...FULL_BACKUP_FLAGS, includeSecrets: params.includeSecrets }, // secret-scan-ok: a field name, not a credential
     ...(params.passphrase !== undefined ? { passphrase: params.passphrase } : {}),
+    ...(params.startedBySessionKey ? { startedBySessionKey: params.startedBySessionKey } : {}),
   });
 }
