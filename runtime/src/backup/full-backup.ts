@@ -275,7 +275,7 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
             (plan) => {
               held.plan = plan;
             },
-            { ...(params.allowRollingWindow === false ? { allowRollingWindow: false } : {}) },
+            params.allowRollingWindow === false ? { allowRollingWindow: false } : undefined,
           ),
           partBytes: DEFAULT_PART_BYTES,
           // Sized now, or by a run already under way: a minute-old answer is

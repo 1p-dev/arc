@@ -16,7 +16,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import * as vaultGenerate from "../../vault/generate.js";
-import { VaultKeyProvider } from "../../vault/key-provider.js";
+import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import { listAudit } from "../audit.js";
@@ -103,7 +103,7 @@ async function seedReadyExport(exportId: string, includeSecrets: boolean): Promi
   const filename = `export-${exportId}-part-001.zip${includeSecrets ? ".age" : ""}`;
   const partPath = path.join(dir, filename);
   writeFileSync(partPath, Buffer.from("encrypted-part-payload-bytes"));
-  registerFinalizedPart(exportId, {
+  await registerFinalizedPart(exportId, {
     partNumber: 1,
     path: partPath,
     filename,
@@ -136,12 +136,13 @@ describe("step 4 agent backup export", () => {
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(path.join(root, "state", "orchestration.db"));
 
-    const keyProvider = new VaultKeyProvider({
-      rootDir: path.join(root, "vault-keys"),
-      keychainBackend: "disabled",
+    const keyProvider = new StaticVaultKeyProvider({
+      activeKeyId: "test-key",
+      keys: { "test-key": Buffer.alloc(32, 7) },
+      protection: "memory",
     });
-    vaultStore = new VaultStore(path.join(root, "vault.db"), keyProvider);
-    vaultService = new VaultService(vaultStore);
+    vaultStore = new VaultStore({ dbPath: path.join(root, "vault.db"), keyProvider });
+    vaultService = new VaultService({ store: vaultStore });
     await vaultService.initialize();
   });
 
@@ -369,11 +370,15 @@ describe("step 4 agent backup export", () => {
       agentId: "main",
       projectId: "proj-1",
       mainAgent: true,
+      consumer: "agent-tool",
+      purpose: "test read denied",
     };
     const harnessVaultCtx = {
       principalType: "harness" as const,
       principalId: "claude",
       projectId: "proj-1",
+      consumer: "harness-tool",
+      purpose: "test read denied",
     };
     for (const itemId of [unlockId, moveId]) {
       expect(vaultStore.listGrants(itemId)).toEqual([]);
@@ -414,13 +419,8 @@ describe("step 4 agent backup export", () => {
     // 2 GiB archive on a filesystem with only 1.1 GiB free fits a 2-part rolling window
     // (when partBytes = 256 MiB => 512 MiB window) but NOT the 2 GiB whole set.
     const fakeStatfs = async () => ({
-      bsize: 4096,
-      bavail: Math.floor((1_100 * 1024 * 1024) / 4096),
-      blocks: Math.floor((4_000 * 1024 * 1024) / 4096),
-      bfree: Math.floor((1_100 * 1024 * 1024) / 4096),
-      ffree: 100_000,
-      files: 200_000,
-      type: 0,
+      totalBytes: 4_000 * 1024 * 1024,
+      freeBytes: 1_100 * 1024 * 1024,
     });
     const rollingAllowed = await planPreparedSet({
       archiveBytes: 2 * 1024 * 1024 * 1024,

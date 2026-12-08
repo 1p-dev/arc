@@ -55,6 +55,7 @@ import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "../../local-runtime-capability.js";
+import { ADMIN_SCOPE } from "../../method-scopes.js";
 import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
@@ -1499,17 +1500,6 @@ export function attachGatewayWsMessageHandler(params: {
           !hasBrowserOriginHeader &&
           connectParams.client.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
           connectParams.client.mode === GATEWAY_CLIENT_MODES.BACKEND;
-        const localHostOperator =
-          isLocalClient &&
-          isLoopbackAddress(remoteAddr) &&
-          !hasProxyHeaders &&
-          !hasBrowserOriginHeader &&
-          isGatewayCliClient(connectParams.client) &&
-          role === "operator" &&
-          scopes.includes(ADMIN_SCOPE) &&
-          !appSession &&
-          !platformToken &&
-          !localRuntimeCapability;
         // The clock this connection's instance token runs on: `auth.renew` moves it, and when it runs out the
         // connection is closed with 4401 for the phone to exchange again and reconnect.
         const platformToken: PlatformTokenConnection | undefined = platformSignIn // secret-scan-ok: a clock, no credential
@@ -1530,6 +1520,17 @@ export function attachGatewayWsMessageHandler(params: {
           socket.once("close", () => platformToken.end());
           platformTokenLog().info({ evt: PLATFORM_TOKEN_CONNECTED_EVT, conn: connId, device: device?.id, role });
         }
+        const localHostOperator =
+          isLocalClient &&
+          isLoopbackAddress(remoteAddr) &&
+          !hasProxyHeaders &&
+          !hasBrowserOriginHeader &&
+          isGatewayCliClient(connectParams.client) &&
+          role === "operator" &&
+          scopes.includes(ADMIN_SCOPE) &&
+          !appSession &&
+          !platformToken &&
+          !localRuntimeCapability;
         const nextClient: GatewayWsClient = {
           socket,
           connect: connectParams,

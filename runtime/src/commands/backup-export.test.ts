@@ -35,7 +35,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import type { RuntimeEnv } from "../runtime.js";
 import * as vaultGenerate from "../vault/generate.js";
-import { VaultKeyProvider } from "../vault/key-provider.js";
+import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
 import { backupExportCommand, backupExportStatusCommand, backupMoveCodeCommand } from "./backup-export.js";
@@ -76,7 +76,7 @@ async function seedReadyEncryptedExport(exportId: string): Promise<void> {
   const filename = `export-${exportId}-part-001.zip.age`;
   const partPath = path.join(dir, filename);
   writeFileSync(partPath, Buffer.from("age-encrypted-bytes-for-host-out"));
-  registerFinalizedPart(exportId, {
+  await registerFinalizedPart(exportId, {
     partNumber: 1,
     path: partPath,
     filename,
@@ -104,12 +104,13 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(path.join(root, "state", "orchestration.db"));
 
-    const keyProvider = new VaultKeyProvider({
-      rootDir: path.join(root, "vault-keys"),
-      keychainBackend: "disabled",
+    const keyProvider = new StaticVaultKeyProvider({
+      activeKeyId: "test-key",
+      keys: { "test-key": Buffer.alloc(32, 7) },
+      protection: "memory",
     });
-    vaultStore = new VaultStore(path.join(root, "vault.db"), keyProvider);
-    vaultService = new VaultService(vaultStore);
+    vaultStore = new VaultStore({ dbPath: path.join(root, "vault.db"), keyProvider });
+    vaultService = new VaultService({ store: vaultStore });
     await vaultService.initialize();
   });
 
@@ -291,7 +292,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       },
     });
     expect(statusResult?.ok).toBe(true);
-    const parts = (statusResult?.payload as { parts: Array<{ filename: string }> }).parts;
+    const parts = (statusResult?.payload as { parts?: Array<{ filename: string }> } | undefined)?.parts ?? [];
     expect(parts.length).toBeGreaterThan(0);
     expect(parts.every((part) => part.filename.endsWith(".zip.age"))).toBe(true);
     expect(JSON.stringify(statusResult?.payload)).not.toContain(PASSPHRASE_SENTINEL);

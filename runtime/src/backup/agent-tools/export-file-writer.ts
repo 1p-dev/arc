@@ -346,7 +346,15 @@ async function copyPreparedSetIntoPin(exportId: string, pin: PinnedDirectory): P
   const infoName = `export-${exportId}-info.txt`;
   const infoPath = path.join(preparedSetDir(exportId), infoName);
   const infoBytes = fsSync.existsSync(infoPath) ? fsSync.statSync(infoPath).size : 0;
-  const manifestBytes = status.manifestBytes ?? 0;
+  let manifestBytes = 0;
+  const manifestProbe = await openPreparedSetManifest(exportId);
+  if (manifestProbe) {
+    try {
+      manifestBytes = (await manifestProbe.handle.stat()).size;
+    } finally {
+      await manifestProbe.handle.close().catch(() => undefined);
+    }
+  }
   const totalBytes = status.parts.reduce((sum, part) => sum + (part.bytes ?? 0), 0) + manifestBytes + infoBytes;
   const admitted = await reserveStorage({
     demands: [{ path: pin.real, peakBytes: totalBytes, label: "backup export files" }],

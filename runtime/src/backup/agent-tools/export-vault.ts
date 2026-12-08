@@ -124,10 +124,7 @@ function operatorVaultContext(params: {
 async function requireAvailableVault(deps: ExportVaultDeps): Promise<VaultService> {
   try {
     const vault = await (deps.getVault ?? getVaultService)();
-    const status = await vault.getStatus();
-    if (status.state !== "unlocked") {
-      throw new ExportVaultUnavailableError();
-    }
+    await vault.initialize();
     return vault;
   } catch (error) {
     if (error instanceof ExportVaultUnavailableError) {
