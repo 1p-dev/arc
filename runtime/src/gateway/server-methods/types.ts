@@ -11,6 +11,7 @@ import type { ExecApprovalManager } from "../exec-approval-manager.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
 import type { MaintenanceTasksControl } from "../maintenance-tasks.js";
 import type { NodeRegistry } from "../node-registry.js";
+import type { PlatformCallerConnection } from "../platform-caller.js";
 import type { PlatformTokenConnection } from "../platform-token-connection.js";
 import type { ConnectParams, ErrorShape, RequestFrame } from "../protocol/index.js";
 import type { GatewayBroadcastFn, GatewayBroadcastToConnIdsFn } from "../server-broadcast.js";
@@ -85,6 +86,11 @@ export type GatewayClient = {
      * the platform device it named, and the clock `auth.renew` moves.
      */
     platformToken?: PlatformTokenConnection;
+    /**
+     * Server-issued only. Software authenticated with an exchanged platform token through the operator-registered
+     * checker (`gateway/platform-caller.ts`): the verified actor, expiry clock, and per-frame checker closure.
+     */
+    platformCaller?: PlatformCallerConnection;
   };
 };
 

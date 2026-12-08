@@ -34,7 +34,7 @@ type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture
 let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
 const NOW = 1_700_000_000_000;
@@ -114,7 +114,7 @@ describe("runWithModelFallback – a sibling model cannot escape an account-wide
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     _probeThrottleInternals = modelFallbackModule._probeThrottleInternals;
-    makeCfg = fixtureModule.makeModelFallbackCfg;
+    makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
     resetFixture = fixtureModule.resetModelFallbackFixture;
 
     realDateNow = Date.now;

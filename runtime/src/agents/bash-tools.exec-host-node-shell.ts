@@ -10,6 +10,7 @@ import {
   sidekickModeRefusalMessage,
 } from "../infra/sidekick-mode.js";
 import { logInfo, logWarn } from "../logger.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { createStreamScrubber, scrubExactValues } from "../vault/exact-scrub.js";
@@ -95,6 +96,7 @@ export type ExecuteNodeShellCommandParams = {
   scopeKey?: string;
   agentId?: string;
   notifyOnExit: boolean;
+  origin?: MessageOrigin;
   warnings: string[];
 };
 
@@ -207,6 +209,7 @@ function createNodeShellSession(params: {
   sessionKey?: string;
   scopeKey?: string;
   notifyOnExit: boolean;
+  origin?: MessageOrigin;
   remoteKill?: ProcessSession["remoteKill"];
 }): ProcessSession {
   const session: ProcessSession = {
@@ -214,6 +217,7 @@ function createNodeShellSession(params: {
     command: params.command,
     scopeKey: params.scopeKey,
     sessionKey: params.sessionKey,
+    ...(params.origin ? { origin: params.origin } : {}),
     notifyOnExit: params.notifyOnExit,
     startedAt: Date.now(),
     cwd: params.cwd,
@@ -750,6 +754,7 @@ function listenToStartedRun(args: {
     sessionKey: params.sessionKey,
     scopeKey: params.scopeKey,
     notifyOnExit: params.notifyOnExit,
+    ...(params.origin ? { origin: params.origin } : {}),
     remoteKill,
   });
 

@@ -23,6 +23,7 @@
 import { loadConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { isMessageOrigin, moreOutsideOrigin, type MessageOrigin } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getProcessStartTime, isPidAlive } from "../shared/pid-alive.js";
 import type { ProcessSession } from "./bash-process-registry.js";
@@ -95,6 +96,7 @@ export type ExecWakePayload = {
   command: string;
   startedAt: number;
   notifyOnExit: boolean;
+  origin?: MessageOrigin;
   scopeKey?: string;
   label?: string;
 };
@@ -117,6 +119,7 @@ function readExecWakePayload(record: DurableWakeRecord): ExecWakePayload | undef
     command: typeof payload.command === "string" ? payload.command : "",
     startedAt: typeof payload.startedAt === "number" ? payload.startedAt : record.createdAt,
     notifyOnExit: payload.notifyOnExit !== false,
+    origin: isMessageOrigin(payload.origin) ? payload.origin : undefined,
     scopeKey: typeof payload.scopeKey === "string" ? payload.scopeKey : undefined,
   };
 }
@@ -150,6 +153,7 @@ export function registerExecExitWake(session: ProcessSession): void {
     command: truncate(session.command ?? "", EXEC_WAKE_COMMAND_CHARS),
     startedAt: session.startedAt,
     notifyOnExit: session.notifyOnExit === true,
+    ...(session.origin ? { origin: session.origin } : {}),
     ...(session.scopeKey ? { scopeKey: session.scopeKey } : {}),
     label: `${session.id.slice(0, 8)} ${truncate(session.command ?? "", EXEC_WAKE_LABEL_CHARS)}`,
   };
@@ -266,6 +270,7 @@ function buildRestartWake(record: DurableWakeRecord, payload: ExecWakePayload, r
       "No output was kept: a background command's output is held in memory and is not persisted across a " +
       "gateway restart.\n" +
       EXEC_COMPLETION_OWN_WORK_NOTE,
+    ...(payload.origin ? { origin: payload.origin } : {}),
     severity: "warn",
     summaryLine: `Exec finished (${shortId}, exit code unknown after a gateway restart)`,
     rollupKey: `exec:${payload.processId}`,
@@ -357,7 +362,7 @@ export function resetExecWakeWatchesForTests(): void {
 
 // ── the per-chat wake budget ────────────────────────────────────────────────
 
-type DeferredExecWake = { execSessionId: string; line: string };
+type DeferredExecWake = { execSessionId: string; line: string; origin?: MessageOrigin };
 type ExecWakeBudget = {
   /** Delivery times inside the current window, oldest first. */
   wakes: number[];
@@ -442,6 +447,12 @@ async function flushDeferredExecWakes(sessionKey: string, deliver: typeof delive
     shown.map((entry) => `- ${entry.line}`).join("\n") +
     (hidden > 0 ? `\n- and ${hidden} more` : "") +
     `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
+  let summaryOrigin: MessageOrigin | undefined;
+  for (const entry of deferred) {
+    if (entry.origin) {
+      summaryOrigin = summaryOrigin === undefined ? entry.origin : moreOutsideOrigin(summaryOrigin, entry.origin);
+    }
+  }
   try {
     await deliver({
       sessionKey,
@@ -451,6 +462,7 @@ async function flushDeferredExecWakes(sessionKey: string, deliver: typeof delive
         kind: "system",
         type: "exec-event",
         text,
+        ...(summaryOrigin ? { origin: summaryOrigin } : {}),
         severity: "info",
         rollupKey: `exec-summary:${deferred[0].execSessionId}`,
         modelContextLimit: 1,
@@ -513,7 +525,15 @@ export function createExecWakeSend(deliver: typeof deliverSystemSessionInput): D
   return async ({ sessionKey, idempotencyKey, wake }) => {
     if (!claimExecWakeSlot(sessionKey)) {
       const execSessionId = idempotencyKey.slice("exec-completion:".length);
-      deferExecWake(sessionKey, { execSessionId, line: wake.summaryLine ?? firstLine(wake.text) }, deliver);
+      deferExecWake(
+        sessionKey,
+        {
+          execSessionId,
+          line: wake.summaryLine ?? firstLine(wake.text),
+          ...(wake.origin ? { origin: wake.origin } : {}),
+        },
+        deliver,
+      );
       return "deferred";
     }
     await deliver({
@@ -524,6 +544,7 @@ export function createExecWakeSend(deliver: typeof deliverSystemSessionInput): D
         kind: "system",
         type: wake.type,
         text: wake.text,
+        ...(wake.origin ? { origin: wake.origin } : {}),
         severity: wake.severity ?? "info",
         ...(wake.rollupKey ? { rollupKey: wake.rollupKey } : {}),
         ...(wake.modelContextLimit === undefined ? {} : { modelContextLimit: wake.modelContextLimit }),

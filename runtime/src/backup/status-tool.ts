@@ -12,9 +12,8 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
-import { agentOwnTraces } from "./agent-tools/import-plan-run.js";
 import { listAudit } from "./audit.js";
-import { checkFresh, type FreshCheckSources } from "./fresh-check.js";
+import type { FreshCheckSources } from "./fresh-check.js";
 import {
   type AuditActionV7,
   type AuditListItem,
@@ -458,6 +457,10 @@ async function importSource(
     rawStatus.status === "previewed" &&
     rawStatus.preview?.blockers?.some((blocker) => blocker.code === "not_fresh")
   ) {
+    const [{ checkFresh }, { agentOwnTraces }] = await Promise.all([
+      import("./fresh-check.js"),
+      import("./agent-tools/import-plan-run.js"),
+    ]);
     const liveFresh = await checkFresh(freshSources, undefined, agentOwnTraces(record.id, sessionKey));
     const nextBlockers = rawStatus.preview.blockers.flatMap((blocker) => {
       if (blocker.code !== "not_fresh") {

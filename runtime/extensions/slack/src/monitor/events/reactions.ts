@@ -44,6 +44,7 @@ export function registerSlackReactionEvents(params: { ctx: SlackMonitorContext; 
       enqueueSystemEvent(text, {
         sessionKey: ingressContext.sessionKey,
         contextKey: `slack:reaction:${action}:${item.channel}:${item.ts}:${event.user}:${emojiLabel}`,
+        origin: ingressContext.origin,
       });
     } catch (err) {
       ctx.runtime.error?.(danger(`slack reaction handler failed: ${String(err)}`));

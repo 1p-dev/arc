@@ -2,6 +2,12 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  loadAuthProfileStore,
+  saveAuthProfileStore,
+} from "../agents/auth-profiles.js";
+import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
@@ -83,8 +89,44 @@ export function seedLegacyModelRouting<T>(cfg: T): T {
   const table = buildMigratedRoutingTable(cfg as PlayerOneConfig);
   // A fixture that names no model routes to the test model, standing in for
   // the connected provider's recommended row the implicit chain would pick.
-  writeRoutingTable(table.default ? table : { ...table, default: { models: [TEST_MODEL_REF] } });
+  const seeded = table.default ? table : { ...table, default: { models: [TEST_MODEL_REF] } };
+  writeRoutingTable(seeded);
+  connectRoutedProviders(seeded);
   return cfg;
+}
+
+/**
+ * The router keeps only connected providers' rows (#1000): store an account,
+ * in this case's own agent dir (PLAYER_ONE_AGENT_DIR, set by `withTempHome`),
+ * for every provider the seeded table names and every provider in the test
+ * catalogue, as an install that chats with them has.
+ */
+function connectRoutedProviders(table: unknown): void {
+  const providers = new Set(DEFAULT_TEST_MODEL_CATALOG.map((entry) => entry.provider));
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") {
+      const slash = value.indexOf("/");
+      if (slash > 0 && /^[a-z0-9][a-z0-9-]*$/.test(value.slice(0, slash))) {
+        providers.add(value.slice(0, slash));
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(table);
+  // Keep any account the case stored itself (a named profile it switches to).
+  const existing = loadAuthProfileStore().profiles;
+  const held = new Set(Object.values(existing).map((profile) => profile.provider));
+  const added = [...providers]
+    .filter((provider) => !held.has(provider))
+    .map((provider) => [`${provider}:default`, { type: "api_key" as const, provider, key: "test-key" }]); // secret-scan-ok
+  if (added.length === 0) {
+    return;
+  }
+  saveAuthProfileStore({ version: AUTH_STORE_VERSION, profiles: { ...existing, ...Object.fromEntries(added) } });
+  clearRuntimeAuthProfileStoreSnapshots();
 }
 
 export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {

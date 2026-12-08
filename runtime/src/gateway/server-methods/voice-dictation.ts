@@ -28,6 +28,7 @@ import {
 } from "../../voice/dictation/types.js";
 import { resolveHarnessCaller } from "../harness-pool/caller.js";
 import { proxyRequestTurnUseContext, sessionTurnUseContext } from "../harness-pool/key-turn-context.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -45,7 +46,11 @@ function isOwnerConnection(client: NonNullable<GatewayRequestHandlerOptions["cli
     return false;
   }
   const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
+  return connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+    ...platformCallerSenderFields(client).ownerConnection,
+  });
 }
 
 /**

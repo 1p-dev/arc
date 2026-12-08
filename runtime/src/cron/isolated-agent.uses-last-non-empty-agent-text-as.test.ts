@@ -82,6 +82,10 @@ const MAIN_MODEL = realCatalogue.recommended("anthropic");
 const DEFAULT_PROVIDER = MAIN_MODEL.provider;
 const DEFAULT_MODEL = MAIN_MODEL.id;
 const PLATFORM_DEFAULT_REF = MAIN_MODEL.ref;
+// The main model's provider, connected through the cfg: the router keeps only connected providers' rows.
+const CONNECTED_AUTH = {
+  profiles: { [`${DEFAULT_PROVIDER}:default`]: { provider: DEFAULT_PROVIDER, mode: "api_key" as const } },
+};
 // Curated override models for the precedence test: a curated OpenAI model and a
 // curated non-default Anthropic tier (distinct from the platform default so
 // "override applied" stays distinguishable from "fell back to the default").
@@ -129,7 +133,7 @@ async function runCronTurn(home: string, options: RunCronTurnOptions = {}) {
 
   const jobPayload = options.jobPayload ?? DEFAULT_AGENT_TURN_PAYLOAD;
   const res = await runCronIsolatedAgentTurn({
-    cfg: makeCfg(home, storePath, options.cfgOverrides),
+    cfg: makeCfg(home, storePath, { auth: CONNECTED_AUTH, ...options.cfgOverrides }),
     deps,
     job: makeJob(jobPayload),
     message: options.message ?? (jobPayload.kind === "agentTurn" ? jobPayload.message : DEFAULT_MESSAGE),
@@ -269,6 +273,7 @@ describe("runCronIsolatedAgentTurn", () => {
       mockEmbeddedOk();
 
       const cfg = makeCfg(home, path.join(home, ".1p", "agents", "{agentId}", "sessions", "sessions.json"), {
+        auth: CONNECTED_AUTH,
         agents: {
           defaults: { workspace: path.join(home, "default-workspace") },
           list: [

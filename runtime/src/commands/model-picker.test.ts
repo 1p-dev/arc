@@ -302,6 +302,8 @@ describe("applyModelFallbacksFromSelection", () => {
 
   it("sets fallbacks from selection when the primary is included", () => {
     const config = {
+      // The routed primary's provider, connected: the router keeps only connected providers' rows.
+      auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
       agents: {
         defaults: {
           model: { primary: resolvedPrimary },
