@@ -43,6 +43,7 @@ import type { OutboundSendDeps } from "./outbound/deliver.js";
 import { deliverOutboundPayloads } from "./outbound/deliver.js";
 import { buildOutboundSessionContext } from "./outbound/session-context.js";
 import { resolveSentryDeliveryTarget, resolveSentrySenderContext } from "./outbound/targets.js";
+import { canRequestOutsideEventsFollowup, recordOutsideEventsFollowupRun } from "./outside-wake-limit.js";
 import { isWithinActiveHours } from "./sentry-active-hours.js";
 import {
   buildExecEventPrompt,
@@ -542,6 +543,24 @@ function shouldReRequestOutsideEvents(
   );
 }
 
+function isOutsideScheduleExemptReason(reason: string | undefined): boolean {
+  const kind = resolveSentryReasonKind(reason);
+  return kind === "outside-events" || kind === "hook";
+}
+
+function shouldAdvanceAgentSchedule(reason: string | undefined, res: SentryRunResult): boolean {
+  if (isOutsideScheduleExemptReason(reason)) {
+    return false;
+  }
+  if (res.status === "skipped") {
+    return res.reason !== "disabled" && res.reason !== "no-outside-events";
+  }
+  if (resolveSentryReasonKind(reason) !== "interval" && res.status === "ran" && res.outsideEventsOnly === true) {
+    return false;
+  }
+  return true;
+}
+
 export async function runSentryOnce(opts: {
   cfg?: PlayerOneConfig;
   agentId?: string;
@@ -749,8 +768,17 @@ export async function runSentryOnce(opts: {
     return true;
   };
 
+  const ranResult = (): SentryRunResult => ({
+    status: "ran",
+    durationMs: Date.now() - startedAt,
+    ...(runOutsideEvents ? { outsideEventsOnly: true } : {}),
+  });
+
   let ranReply = false;
   try {
+    if (runOutsideEvents) {
+      recordOutsideEventsFollowupRun(sessionKey, startedAt);
+    }
     // Capture transcript state before the sentry run so we can prune if SENTRY_OK.
     // For isolated sessions, capture the isolated transcript (not the main session's).
     const transcriptState = await captureTranscriptState({
@@ -799,7 +827,7 @@ export async function runSentryOnce(opts: {
         silent: !okSent,
         indicatorType: visibility.useIndicator ? resolveIndicatorType("ok-empty") : undefined,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     const ackMaxChars = resolveSentryAckMaxChars(cfg, sentry);
@@ -833,7 +861,7 @@ export async function runSentryOnce(opts: {
         silent: !okSent,
         indicatorType: visibility.useIndicator ? resolveIndicatorType("ok-token") : undefined,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     const mediaUrls = resolveSendableOutboundReplyParts(replyPayload).mediaUrls;
@@ -868,7 +896,7 @@ export async function runSentryOnce(opts: {
         channel: delivery.channel !== "none" ? delivery.channel : undefined,
         accountId: delivery.accountId,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     // Reasoning payloads are text-only; any attachments stay on the main reply.
@@ -888,7 +916,7 @@ export async function runSentryOnce(opts: {
         hasMedia: mediaUrls.length > 0,
         accountId: delivery.accountId,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     if (!visibility.showAlerts) {
@@ -907,7 +935,7 @@ export async function runSentryOnce(opts: {
         accountId: delivery.accountId,
         indicatorType: visibility.useIndicator ? resolveIndicatorType("sent") : undefined,
       });
-      return { status: "ran", durationMs: Date.now() - startedAt };
+      return ranResult();
     }
 
     const deliveryAccountId = delivery.accountId;
@@ -977,7 +1005,7 @@ export async function runSentryOnce(opts: {
       accountId: delivery.accountId,
       indicatorType: visibility.useIndicator ? resolveIndicatorType("sent") : undefined,
     });
-    return { status: "ran", durationMs: Date.now() - startedAt };
+    return ranResult();
   } catch (err) {
     const reason = formatErrorMessage(err);
     emitSentryEvent({
@@ -993,7 +1021,11 @@ export async function runSentryOnce(opts: {
   } finally {
     if (ranReply) {
       const remainingOutside = peekSystemEventEntries(sessionKey, { originClass: "outside" });
-      if (shouldReRequestOutsideEvents(runOutsideEvents, preflight.outsideEventEntries, remainingOutside)) {
+      const nowMs = opts.deps?.nowMs?.() ?? Date.now();
+      if (
+        shouldReRequestOutsideEvents(runOutsideEvents, preflight.outsideEventEntries, remainingOutside) &&
+        canRequestOutsideEventsFollowup(sessionKey, nowMs)
+      ) {
         requestSentryNow({ reason: "outside-events", agentId, sessionKey });
       }
     }
@@ -1152,17 +1184,25 @@ export function startSentryRunner(opts: {
           sessionKey: requestedSessionKey,
           deps: { runtime: state.runtime },
         });
-        if (res.status !== "skipped" || res.reason !== "disabled") {
+        if (shouldAdvanceAgentSchedule(reason, res)) {
           advanceAgentSchedule(targetAgent, now);
         }
         scheduleNext();
-        return res.status === "ran" ? { status: "ran", durationMs: Date.now() - startedAt } : res;
+        return res.status === "ran"
+          ? {
+              status: "ran",
+              durationMs: Date.now() - startedAt,
+              ...(res.outsideEventsOnly ? { outsideEventsOnly: true } : {}),
+            }
+          : res;
       } catch (err) {
         const errMsg = formatErrorMessage(err);
         log.error(`sentry runner: targeted runOnce threw unexpectedly: ${errMsg}`, {
           error: errMsg,
         });
-        advanceAgentSchedule(targetAgent, now);
+        if (!isOutsideScheduleExemptReason(reason)) {
+          advanceAgentSchedule(targetAgent, now);
+        }
         scheduleNext();
         return { status: "failed", reason: errMsg };
       }
@@ -1187,7 +1227,9 @@ export function startSentryRunner(opts: {
         // advance the timer and call scheduleNext so sentrys keep firing.
         const errMsg = formatErrorMessage(err);
         log.error(`sentry runner: runOnce threw unexpectedly: ${errMsg}`, { error: errMsg });
-        advanceAgentSchedule(agent, now);
+        if (!isOutsideScheduleExemptReason(reason)) {
+          advanceAgentSchedule(agent, now);
+        }
         continue;
       }
       if (res.status === "skipped" && res.reason === "requests-in-flight") {
@@ -1197,7 +1239,7 @@ export function startSentryRunner(opts: {
         // the wake layer's 1 s retry and wins, bypassing the cooldown.
         return res;
       }
-      if (res.status !== "skipped" || res.reason !== "disabled") {
+      if (shouldAdvanceAgentSchedule(reason, res)) {
         advanceAgentSchedule(agent, now);
       }
       if (res.status === "ran") {

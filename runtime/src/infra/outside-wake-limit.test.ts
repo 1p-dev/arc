@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  canRequestOutsideEventsFollowup,
   OUTSIDE_WAKE_NOW_WINDOW_MS,
+  recordOutsideEventsFollowupRun,
   resetOutsideWakeLimitForTests,
   resolveOutsideWakeMode,
 } from "./outside-wake-limit.js";
@@ -54,5 +56,14 @@ describe("resolveOutsideWakeMode", () => {
     expect(resolveOutsideWakeMode({ callerKey: "   ", requestedMode: "now", nowMs: 1_700_000_000_000 })).toBe(
       "next-sentry",
     );
+  });
+
+  it("caps outside-events follow-up re-requests per session to the same 5-minute window", () => {
+    const t0 = 1_700_000_000_000;
+    expect(canRequestOutsideEventsFollowup("agent:main:main", t0)).toBe(true);
+    recordOutsideEventsFollowupRun("agent:main:main", t0);
+    expect(canRequestOutsideEventsFollowup("agent:main:main", t0 + OUTSIDE_WAKE_NOW_WINDOW_MS - 1)).toBe(false);
+    expect(canRequestOutsideEventsFollowup("agent:other:main", t0 + 1000)).toBe(true);
+    expect(canRequestOutsideEventsFollowup("agent:main:main", t0 + OUTSIDE_WAKE_NOW_WINDOW_MS)).toBe(true);
   });
 });

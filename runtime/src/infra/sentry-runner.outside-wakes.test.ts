@@ -12,6 +12,7 @@ import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveMainSessionKey, resolveStorePath } from "../config/sessions.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { OUTSIDE_WAKE_NOW_WINDOW_MS, resetOutsideWakeLimitForTests } from "./outside-wake-limit.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import { hasPendingSentryWake, resetSentryWakeStateForTests, setSentryWakeHandler } from "./sentry-wake.js";
 import { resolveSystemEventOriginClass } from "./system-event-origin.js";
@@ -108,6 +109,7 @@ afterAll(async () => {
 beforeEach(() => {
   resetSystemEventsForTest();
   resetSentryWakeStateForTests();
+  resetOutsideWakeLimitForTests();
   resetRunTurnOriginsForTest();
 });
 
@@ -115,6 +117,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   resetSystemEventsForTest();
   resetSentryWakeStateForTests();
+  resetOutsideWakeLimitForTests();
   resetRunTurnOriginsForTest();
 });
 
@@ -153,18 +156,28 @@ describe("sentry-runner outside-events isolation", () => {
       return { text: "SENTRY_OK" };
     });
 
+    let nowMs = 1_700_000_000_000;
     const wakeReasons: string[] = [];
     const disposeWake = setSentryWakeHandler(async (opts) => {
       wakeReasons.push(opts.reason ?? "");
-      return await runSentryOnce({ cfg, agentId: opts.agentId, sessionKey: opts.sessionKey, reason: opts.reason });
+      return await runSentryOnce({
+        cfg,
+        agentId: opts.agentId,
+        sessionKey: opts.sessionKey,
+        reason: opts.reason,
+        deps: { nowMs: () => nowMs },
+      });
     });
 
     try {
       for (let beat = 1; beat <= 2; beat += 1) {
+        if (beat > 1) {
+          nowMs += 30 * 60_000;
+        }
         enqueueSystemEvent(`Operator note ${beat}`, { sessionKey, origin: "operator" });
         enqueueSystemEvent(`Software wake ${beat}`, { sessionKey, origin: "api" });
 
-        const insideResult = await runSentryOnce({ cfg, reason: "interval" });
+        const insideResult = await runSentryOnce({ cfg, reason: "interval", deps: { nowMs: () => nowMs } });
         expect(insideResult.status).toBe("ran");
 
         // The inside heartbeat drained only the operator note, kept owner tools, and left the software wake queued.
@@ -405,5 +418,48 @@ describe("sentry-runner outside-events isolation", () => {
       expect(line.startsWith("System (untrusted): ")).toBe(true);
     }
     expect(drainedText).toContain("Untrusted webhook body from external sender");
+  });
+
+  it("caps outside-events follow-up re-requests to one per 5 min so mid-run next-sentry wakes cannot chain back-to-back runs", async () => {
+    const { cfg, sessionKey } = await createConfig({ withSentryChecklist: true });
+    let nowMs = 1_700_000_000_000;
+
+    enqueueSystemEvent("Initial software wake", { sessionKey, origin: "api" });
+
+    let runCount = 0;
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      runCount += 1;
+      await drainSystemEventsEntry({
+        cfg,
+        sessionKey,
+        isMainSession: true,
+        isNewSession: false,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      if (runCount === 1) {
+        // Simulate software enqueueing another next-sentry wake mid-run (2 seconds later).
+        nowMs += 2_000;
+        enqueueSystemEvent("Mid-run next-sentry software wake", { sessionKey, origin: "api" });
+      }
+      return { text: "SENTRY_OK" };
+    });
+
+    const first = await runSentryOnce({ cfg, reason: "outside-events", deps: { nowMs: () => nowMs } });
+    expect(first.status).toBe("ran");
+    if (first.status === "ran") {
+      expect(first.outsideEventsOnly).toBe(true);
+    }
+    // Within the 5-minute window, the mid-run next-sentry wake stays queued and does NOT re-request immediately.
+    expect(hasPendingSentryWake()).toBe(false);
+    expect(peekSystemEventEntries(sessionKey, { originClass: "outside" })).toHaveLength(1);
+
+    // Once the 5-minute window elapses, the next interval heartbeat runs inside first and schedules the outside follow-up.
+    nowMs += OUTSIDE_WAKE_NOW_WINDOW_MS;
+    const second = await runSentryOnce({ cfg, reason: "interval", deps: { nowMs: () => nowMs } });
+    expect(second.status).toBe("ran");
+    if (second.status === "ran") {
+      expect(second.outsideEventsOnly).toBeUndefined();
+    }
+    expect(hasPendingSentryWake()).toBe(true);
   });
 });

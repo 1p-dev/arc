@@ -3,12 +3,18 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
+import {
+  enqueueSystemEvent,
+  peekSystemEventEntries,
+  peekSystemEvents,
+  resetSystemEventsForTest,
+} from "../infra/system-events.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { getReplyFromConfig } from "./reply.js";
 import { seedReplyRouting } from "./reply.test-harness.js";
+import type { MsgContext } from "./templating.js";
 
 // A queued system event (a reaction, a settings change, a channel's notice) is
 // the runtime's, never the sender's. Until 2026-10-02 the drained events were
@@ -21,7 +27,11 @@ type SeenRun = { prompt?: string; inboundSystemEntries?: InboundSystemEntry[] };
 
 const SESSION_KEY = "agent:main:whatsapp:direct:+1001";
 
-async function captureRun(body: string, beforeRun: () => void): Promise<SeenRun> {
+async function captureRun(
+  body: string,
+  beforeRun: () => void,
+  ctxOverrides?: Partial<MsgContext>,
+): Promise<SeenRun> {
   return withTempHomeBase(
     async (home) => {
       runEmbeddedPiAgentMock.mockReset();
@@ -43,7 +53,15 @@ async function captureRun(body: string, beforeRun: () => void): Promise<SeenRun>
       });
       beforeRun();
       const res = await getReplyFromConfig(
-        { Body: body, From: "+1001", To: "+2000", SessionKey: SESSION_KEY, Provider: "whatsapp", ChatType: "direct" },
+        {
+          Body: body,
+          From: "+1001",
+          To: "+2000",
+          SessionKey: SESSION_KEY,
+          Provider: "whatsapp",
+          ChatType: "direct",
+          ...ctxOverrides,
+        },
         {},
         cfg,
       );
@@ -103,5 +121,52 @@ describe("a queued system event, as the transcript stores the next message", () 
     const seen = await captureRun("hello", () => undefined);
     expect(seen.prompt).toContain("hello");
     expect(seen.inboundSystemEntries?.some((entry) => entry.type === "system-events") ?? false).toBe(false);
+  });
+
+  it("isolates inside and outside system events through the real get-reply-run drain", async () => {
+    const insideSeen = await captureRun(
+      "operator turn",
+      () => {
+        enqueueSystemEvent("Operator notice", { sessionKey: SESSION_KEY, origin: "operator" });
+        enqueueSystemEvent("Software wake payload", { sessionKey: SESSION_KEY, origin: "api" });
+      },
+      {
+        InputProvenance: {
+          kind: "external_user",
+          sourceChannel: "webchat",
+          origin: "operator",
+        },
+      },
+    );
+
+    const insideEntry = insideSeen.inboundSystemEntries?.find((candidate) => candidate.type === "system-events");
+    expect(insideEntry?.text).toContain("System: ");
+    expect(insideEntry?.text).toContain("Operator notice");
+    expect(insideEntry?.text).not.toContain("Software wake payload");
+    // Outside wake remained queued untouched.
+    expect(peekSystemEventEntries(SESSION_KEY, { originClass: "outside" })).toHaveLength(1);
+
+    const outsideSeen = await captureRun(
+      "outside events turn",
+      () => {
+        enqueueSystemEvent("Operator notice 2", { sessionKey: SESSION_KEY, origin: "operator" });
+        enqueueSystemEvent("Software wake payload", { sessionKey: SESSION_KEY, origin: "api" });
+      },
+      {
+        InputProvenance: {
+          kind: "internal_system",
+          sourceChannel: "outside-events",
+          sourceTool: "sentry.outside_events",
+          origin: "api",
+        },
+      },
+    );
+
+    const outsideEntry = outsideSeen.inboundSystemEntries?.find((candidate) => candidate.type === "system-events");
+    expect(outsideEntry?.text).toContain("System (untrusted): ");
+    expect(outsideEntry?.text).toContain("Software wake payload");
+    expect(outsideEntry?.text).not.toContain("Operator notice 2");
+    // Operator's inside event remained queued untouched.
+    expect(peekSystemEventEntries(SESSION_KEY, { originClass: "inside" })).toHaveLength(1);
   });
 });
