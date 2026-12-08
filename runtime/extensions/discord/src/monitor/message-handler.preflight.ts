@@ -57,6 +57,7 @@ import {
   resolveDiscordEffectiveRoute,
 } from "./route-resolution.js";
 import { resolveDiscordSenderIdentity, resolveDiscordWebhookId } from "./sender-identity.js";
+import { resolveDiscordSystemEventOrigin } from "./system-event-origin.js";
 import { resolveDiscordSystemEvent } from "./system-events.js";
 import { isRecentlyUnboundThreadWebhookMessage } from "./thread-bindings.js";
 import { resolveDiscordThreadChannel, resolveDiscordThreadParentInfo } from "./threading.js";
@@ -807,6 +808,13 @@ export async function preflightDiscordMessage(
     enqueueSystemEvent(systemText, {
       sessionKey: effectiveRoute.sessionKey,
       contextKey: `discord:system:${messageChannelId}:${message.id}`,
+      origin: resolveDiscordSystemEventOrigin({
+        cfg: freshCfg,
+        accountId: params.accountId,
+        isDirectMessage,
+        senderId: sender.id,
+        sessionKey: effectiveRoute.sessionKey,
+      }),
     });
     return null;
   }

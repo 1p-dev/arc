@@ -14,6 +14,16 @@ import type { PlayerOneAuthUser } from "./player-one-auth-service.js";
 import type { GatewayClient } from "./server-methods/types.js";
 
 export function connectionUser(client: GatewayClient | null | undefined): PlayerOneAuthUser | undefined {
+  const softwareActor = client?.internal?.platformCaller?.actor;
+  if (softwareActor) {
+    return {
+      id: softwareActor,
+      username: softwareActor,
+      role: "software",
+      createdAt: "",
+      isSeedUser: false,
+    };
+  }
   const auth = peekProcessPlayerOneAuthService();
   const subject = client?.internal?.platformToken?.subject;
   if (subject) {

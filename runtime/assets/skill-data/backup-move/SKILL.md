@@ -14,6 +14,8 @@ disable-model-invocation: true
 
 The old instance prepares one backup and hands out a one-time code. The new instance pastes it, shows what is coming, and moves nothing until the operator starts the pull; then it pulls the parts straight from the old one, resuming by itself after a network break or a restart, so the operator's computer carries nothing and the page can be closed. When the parts are in, the restore is the same as a dropped backup: the `backup-restore` skill.
 
+An agent does the whole move itself, without either page: `backup_export` with `for: "move"` on the old Arc and `import_pull` on the new one, as the `import-export` skill says. This skill is the page's side, and what every state and refusal means.
+
 ## On the old instance
 
 Backup tab (`/admin/backups`), **Back up now**, choose **Move to another Arc**, then **Get a move code**, which can be pressed straight away, while the size is still being measured. It asks the operator to confirm it is them (their password, or a fresh sign-in where the installation signs in with Player One), shows "Preparing your backup…" until the code is there, starts preparing the backup with the secrets and passphrase chosen in that area, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.

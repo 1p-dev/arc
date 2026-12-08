@@ -45,6 +45,7 @@ import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 import {
   CreateResponseBodySchema,
   type CreateResponseBody,
@@ -55,6 +56,7 @@ import {
 } from "./open-responses.schema.js";
 import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { buildAgentPrompt } from "./openresponses-prompt.js";
+import { resolvePlatformCallerHttpInputProvenance } from "./platform-caller.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
 
 type OpenResponsesHttpOptions = {
@@ -399,6 +401,8 @@ async function runResponsesAgentCommand(params: {
   modelOverride: string | undefined;
   /** Whose words the turn is, when not the operator's (#772): `http-api-provenance.ts`. */
   inputProvenance: InputProvenance | undefined;
+  /** False for software platform callers (D-1126); true for shared-token operator API callers. */
+  senderIsOwner: boolean;
   deps: ReturnType<typeof createDefaultDeps>;
 }) {
   return agentCommandFromIngress(
@@ -413,8 +417,7 @@ async function runResponsesAgentCommand(params: {
       deliver: false,
       messageChannel: params.messageChannel,
       bestEffortDeliver: false,
-      // HTTP API callers are authenticated operator clients for this runtime context.
-      senderIsOwner: true,
+      senderIsOwner: params.senderIsOwner,
       ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
       allowModelOverride: true,
       // #562: the field was read for an `agent:<id>` prefix and otherwise
@@ -452,6 +455,8 @@ export async function handleOpenResponsesHttpRequest(
     rateLimiter: opts.rateLimiter,
     maxBodyBytes,
     allowAuthModeNone: false,
+    platformCallerScope: WRITE_SCOPE,
+    platformCallerRoute: "POST /v1/responses",
   });
   if (handled === false) {
     return false;
@@ -623,11 +628,20 @@ export async function handleOpenResponsesHttpRequest(
   const previousSessionKey = lookupResponseSession(payload.previous_response_id, responseSessionScope);
   const sessionKey = previousSessionKey ?? resolved.sessionKey;
   const messageChannel = resolved.messageChannel;
-  const inputProvenance = resolveSharedTokenHttpInputProvenance({
-    sessionKey,
-    surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
-    appName: resolveHttpApiAppName({ req, user }),
-  });
+  // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
+  // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
+  const platformCaller = handled.platformCaller;
+  const senderIsOwner = platformCaller === undefined;
+  const inputProvenance = platformCaller
+    ? resolvePlatformCallerHttpInputProvenance({
+        surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
+        actor: platformCaller.actor,
+      })
+    : resolveSharedTokenHttpInputProvenance({
+        sessionKey,
+        surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
+        appName: resolveHttpApiAppName({ req, user }),
+      });
 
   // Build prompt from input
   const prompt = buildAgentPrompt(payload.input);
@@ -679,6 +693,7 @@ export async function handleOpenResponsesHttpRequest(
         provider: requestedOverride?.provider,
         modelOverride: requestedOverride?.model,
         inputProvenance,
+        senderIsOwner,
         deps,
       });
 
@@ -1001,6 +1016,7 @@ export async function handleOpenResponsesHttpRequest(
         provider: requestedOverride?.provider,
         modelOverride: requestedOverride?.model,
         inputProvenance,
+        senderIsOwner,
         deps,
       });
 

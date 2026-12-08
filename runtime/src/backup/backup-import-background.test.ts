@@ -25,6 +25,9 @@ import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { VERSION } from "../version.js";
 import {
   AgentImportRefusal,
+  FRESH_FULL_RESTORE_CHOICES_REFUSAL,
+  agentAppliesInstance,
+  agentOwnTraces,
   applyPlanned,
   checkNewProjectNames,
   organisationOf,
@@ -37,6 +40,7 @@ import {
   remedyFor,
 } from "./agent-tools/import-tools.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
+import { instanceApplier } from "./apply-instance.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
 import type { FreshCheckSources } from "./fresh-check.js";
@@ -67,7 +71,7 @@ import { flowArchiveSegment } from "./pack.js";
 import { getImport, listAppliedImportsWithStaging, updateImportStatus } from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import { goLive } from "./restore-golive.js";
-import { heldCodeStagingDir } from "./restore-hold.js";
+import { RestoreHoldCollector, heldCodeStagingDir } from "./restore-hold.js";
 import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-reconcile.js";
 import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
 import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
@@ -133,6 +137,10 @@ interface ArchiveOptions {
   extraFiles?: Array<{ entry: InstanceBundle["files"][number]; content: string }>;
   /** Extra chat entities for kind-filter tests (`chatKind`, `exceptKinds`, child chats). */
   chats?: Array<{ sessionKey: string; name: string; deps?: string[] }>;
+  /** Entities prepended before the main entities (e.g. a hand-made `instance:x` listed first). */
+  prependEntities?: Array<{ entity: Record<string, unknown>; files?: Array<[string, string]> }>;
+  /** Optional v7 summary attached to the manifest. */
+  manifestSummary?: Record<string, unknown>;
   /** Last word on the bundle before it is written. */
   editBundle?: (bundle: InstanceBundle) => void;
 }
@@ -146,18 +154,23 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
   });
   const taskPath = `scheduledTasks/${flowArchiveSegment("task-1")}/task.json`;
   files.push([taskPath, task]);
-  const entities: Array<Record<string, unknown>> = [
-    {
-      type: "scheduledTask",
-      id: "task-1",
-      name: "Morning summary",
-      path: taskPath,
-      sha256: sha(task),
-      bytes: task.length,
-      deps: options.taskDeps ?? [],
-      partNumber: 1,
-    },
-  ];
+  const entities: Array<Record<string, unknown>> = [];
+  for (const extra of options.prependEntities ?? []) {
+    for (const file of extra.files ?? []) {
+      files.push(file);
+    }
+    entities.push(extra.entity);
+  }
+  entities.push({
+    type: "scheduledTask",
+    id: "task-1",
+    name: "Morning summary",
+    path: taskPath,
+    sha256: sha(task),
+    bytes: task.length,
+    deps: options.taskDeps ?? [],
+    partNumber: 1,
+  });
   for (const chat of options.chats ?? []) {
     const segment = flowArchiveSegment(chat.sessionKey);
     const transcriptPath = `chats/${segment}/transcript.jsonl`;
@@ -274,10 +287,11 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       defaultWorkspaceSourceId: null,
     })),
     memberships: (options.memberships ?? []).map((membership) => ({ access: "manage", ...membership })),
-    foldSourceConnections: [],
     globalLinks: [],
+    foldSourceConnections: [],
     entities,
     parts: [],
+    ...(options.manifestSummary ? { summary: options.manifestSummary } : {}),
   };
   const writer = new ZipPartWriter({ outDir: importStagingDir(importId), exportId: "exp1" });
   for (const [name, data] of files) {
@@ -1128,11 +1142,11 @@ describe("the Finish checklist after a backup made without secrets", () => {
 
 describe("an agent's import of a full backup", () => {
   const planFor = (importId: string, input: Parameters<typeof planWithLiveDependencies>[1] = {}) =>
-    planWithLiveDependencies(importId, input);
+    planWithLiveDependencies(importId, input, { freshSources: world({ inUse: true }) });
 
   it("merges into an instance in use with no choices: the instance part is left out for it", async () => {
     const id = await previewed({ inUse: true });
-    const planned = planFor(id, { collisions: "skip" });
+    const planned = await planFor(id, { collisions: "skip" });
     expect(planned.plan.counts.create).toBe(1);
     expect(planned.resolution.selection).toEqual({ mode: "all", except: [INSTANCE_ENTITY_KEY] });
     await applyPlanned({
@@ -1161,7 +1175,7 @@ describe("an agent's import of a full backup", () => {
     for (const choice of choices) {
       let refusal: unknown;
       try {
-        planFor(id, choice);
+        await planFor(id, choice);
       } catch (error) {
         refusal = error;
       }
@@ -1173,14 +1187,14 @@ describe("an agent's import of a full backup", () => {
 
   it("leaves out a hand-made archive's instance entity whatever its id", async () => {
     const id = await previewed({ inUse: true, instanceId: "x" });
-    const planned = planFor(id);
+    const planned = await planFor(id);
     expect(planned.resolution.selection).toEqual({ mode: "all", except: ["instance:x"] });
     expect(planned.plan.counts.create).toBe(1);
   });
 
   it("never plans a hand-made instance entity a chosen item names as a dependency", async () => {
     const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
-    const planned = planFor(id, { select: ["scheduledTask:task-1"] });
+    const planned = await planFor(id, { select: ["scheduledTask:task-1"] });
     expect(planned.plan.counts.create).toBe(1);
   });
 
@@ -1189,7 +1203,7 @@ describe("an agent's import of a full backup", () => {
     for (const key of ["scheduledTask", "scheduledTask:*", "scheduledTask:nope", " scheduledTask:task-1"]) {
       let refusal: unknown;
       try {
-        planFor(id, { except: [key] });
+        await planFor(id, { except: [key] });
       } catch (error) {
         refusal = error;
       }
@@ -1199,8 +1213,8 @@ describe("an agent's import of a full backup", () => {
       expect(remedyFor(refusal)).toMatch(/except key/);
     }
     // An item's exact key leaves it out, and changes the plan.
-    const all = planFor(id);
-    const without = planFor(id, { except: ["scheduledTask:task-1"] });
+    const all = await planFor(id);
+    const without = await planFor(id, { except: ["scheduledTask:task-1"] });
     expect(without.plan.planDigest).not.toBe(all.plan.planDigest);
     expect(without.resolution.selection).toEqual({
       mode: "all",
@@ -1210,7 +1224,7 @@ describe("an agent's import of a full backup", () => {
     // An import with no preview is not told its keys are wrong.
     let unknown: unknown;
     try {
-      planFor("no-such-import", { except: ["scheduledTask"] });
+      await planFor("no-such-import", { except: ["scheduledTask"] });
     } catch (error) {
       unknown = error;
     }
@@ -1264,10 +1278,20 @@ describe("an agent organises an import on arrival", () => {
     }
     return undefined;
   };
+  const asyncRefusalOf = async (run: () => Promise<unknown>): Promise<AgentImportRefusal | undefined> => {
+    try {
+      await run();
+    } catch (error) {
+      return error instanceof AgentImportRefusal ? error : undefined;
+    }
+    return undefined;
+  };
+  const inUsePlan = (importId: string, input: Parameters<typeof planWithLiveDependencies>[1]) =>
+    planWithLiveDependencies(importId, input, { freshSources: world({ inUse: true }) });
 
   it("takes a rule per kind over the default, and keeps every chat", async () => {
     const id = await previewed({ inUse: true });
-    const planned = planWithLiveDependencies(id, {
+    const planned = await inUsePlan(id, {
       collisions: "skip",
       collisionsByType: { " ScheduledTask": "overwrite" },
     });
@@ -1280,19 +1304,19 @@ describe("an agent organises an import on arrival", () => {
     for (const kind of ["chat", " Chat", "CHAT"]) {
       // The fixture holds no chat, yet the rule is refused before the kind is looked up.
       expect(
-        refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { [kind]: "overwrite" } }))?.code,
+        (await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { [kind]: "overwrite" } })))?.code,
         kind,
       ).toBe("invalid_choice");
     }
-    expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { Instance: "skip" } }))?.code).toBe(
+    expect((await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { Instance: "skip" } })))?.code).toBe(
       "instance_not_applied",
     );
-    expect(refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { widget: "skip" } }))?.code).toBe(
+    expect((await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { widget: "skip" } })))?.code).toBe(
       "invalid_choice",
     );
-    expect(
-      refusalOf(() => planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "replace" } }))?.code,
-    ).toBe("invalid_choice");
+    expect((await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { scheduledTask: "replace" } })))?.code).toBe(
+      "invalid_choice",
+    );
   });
 
   it("names a new project only for one the backup holds, with a printable name no project here or new one has", async () => {
@@ -1303,30 +1327,32 @@ describe("an agent organises an import on arrival", () => {
         { sourceId: P2, name: "Side" },
       ],
     });
-    const refused = (projectNames: Record<string, string>, projectIdMap?: Record<string, string>) =>
-      refusalOf(() => planWithLiveDependencies(id, { projectNames, ...(projectIdMap ? { projectIdMap } : {}) }))?.code;
-    expect(refused({ nope: "Work" })).toBe("invalid_choice");
-    expect(refused({ [P1]: "Work" }, { [P1]: DEFAULT_PROJECT_ID })).toBe("invalid_choice");
+    const refused = async (projectNames: Record<string, string>, projectIdMap?: Record<string, string>) =>
+      (await asyncRefusalOf(() => inUsePlan(id, { projectNames, ...(projectIdMap ? { projectIdMap } : {}) })))?.code;
+    expect(await refused({ nope: "Work" })).toBe("invalid_choice");
+    expect(await refused({ [P1]: "Work" }, { [P1]: DEFAULT_PROJECT_ID })).toBe("invalid_choice");
     for (const name of ["", "  ", "Two\nlines", "bidi\u202Ename", "***", "x".repeat(81)]) {
-      expect(refused({ [P1]: name }), JSON.stringify(name)).toBe("invalid_choice");
+      expect(await refused({ [P1]: name }), JSON.stringify(name)).toBe("invalid_choice");
     }
-    expect(refused({ [P1]: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
+    expect(await refused({ [P1]: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
     // Full-width letters read the same on the card, so they clash too.
-    expect(refused({ [P1]: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
-    expect(refused({ [P1]: "Same", [P2]: "same" })).toBe("invalid_choice");
-    const planned = planWithLiveDependencies(id, { projectNames: { [P1]: "  Work from host.example.com " } });
+    expect(await refused({ [P1]: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
+    expect(await refused({ [P1]: "Same", [P2]: "same" })).toBe("invalid_choice");
+    const planned = await inUsePlan(id, { projectNames: { [P1]: "  Work from host.example.com " } });
     expect(planned.resolution.projectCreateNames).toEqual({ [P1]: "Work from host.example.com" });
   });
 
   it("gives a new digest for any changed choice, so a card answered on the old plan is refused at apply", async () => {
     const id = await previewed({ inUse: true, projects: [{ sourceId: P1, name: "Old work" }] });
-    const digests = [
-      planWithLiveDependencies(id, {}),
-      planWithLiveDependencies(id, { collisionsByType: { scheduledTask: "overwrite" } }),
-      planWithLiveDependencies(id, { projectNames: { [P1]: "New name" } }),
-      planWithLiveDependencies(id, { collisions: "overwrite" }),
-      planWithLiveDependencies(id, { exceptKinds: ["cron"] }),
-    ].map((planned) => planned.plan.planDigest);
+    const digests = (
+      await Promise.all([
+        inUsePlan(id, {}),
+        inUsePlan(id, { collisionsByType: { scheduledTask: "overwrite" } }),
+        inUsePlan(id, { projectNames: { [P1]: "New name" } }),
+        inUsePlan(id, { collisions: "overwrite" }),
+        inUsePlan(id, { exceptKinds: ["cron"] }),
+      ])
+    ).map((planned) => planned.plan.planDigest);
     expect(new Set(digests).size).toBe(5);
   });
 
@@ -1457,7 +1483,7 @@ describe("an agent organises an import on arrival", () => {
     });
 
     // Without projectIdMap or projectNames, the single same-name project here is matched automatically.
-    const matched = planWithLiveDependencies(id, {});
+    const matched = await planWithLiveDependencies(id, {}, { freshSources: world({ inUse: true }) });
     expect(matched.plan.warnings).toEqual([]);
     expect(matched.plan.createdProjects).toEqual([]);
     expect(matched.organisation.projects).toEqual([
@@ -1465,28 +1491,43 @@ describe("an agent organises an import on arrival", () => {
     ]);
 
     // Explicit projectIdMap always wins (even over a same-name match), and produces its own digest.
-    const explicitSame = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveWork.id } });
+    const explicitSame = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: liveWork.id } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(explicitSame.plan.warnings).toEqual([]);
     expect(explicitSame.organisation.projects).toEqual([{ from: " work ", to: liveWork.name, isNew: false }]);
     expect(explicitSame.plan.planDigest).not.toBe(matched.plan.planDigest);
 
-    const explicitTarget = planWithLiveDependencies(id, { projectIdMap: { [P1]: liveOther.id } });
+    const explicitTarget = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: liveOther.id } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(explicitTarget.plan.warnings).toEqual([]);
     expect(explicitTarget.plan.createdProjects).toEqual([]);
     expect(explicitTarget.organisation.projects).toEqual([{ from: " work ", to: liveOther.name, isNew: false }]);
 
     // Explicit projectNames creates a new project under the chosen name instead of matching by name.
-    const created = planWithLiveDependencies(id, { projectNames: { [P1]: "Work from host.example.com" } });
+    const created = await planWithLiveDependencies(
+      id,
+      { projectNames: { [P1]: "Work from host.example.com" } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(created.plan.warnings).toEqual([]);
     expect(created.plan.createdProjects).toEqual([P1]);
     expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from host.example.com", isNew: true }]);
 
     // The confirm card lists the same-name mapping in the tool's words, covered by the plan digest.
-    const applyTool = createImportApplyTool({
-      agentId: "main",
-      sessionKey: "agent:main:main",
-      platformVersion: VERSION,
-    });
+    const applyTool = createImportApplyTool(
+      {
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        platformVersion: VERSION,
+      },
+      { freshSources: world({ inUse: true }) },
+    );
     const cardResult = (await applyTool.execute("call-same-name", { importId: id })).details as {
       status?: string;
       card?: { summary?: string; data?: { planDigest?: string } };
@@ -1513,7 +1554,7 @@ describe("an agent organises an import on arrival", () => {
       memberships: [{ sourceProjectId: P1, entityType: "scheduled_task", sourceEntityId: "task-1" }],
     });
 
-    const ambiguous = planWithLiveDependencies(id, {});
+    const ambiguous = await planWithLiveDependencies(id, {}, { freshSources: world({ inUse: true }) });
     expect(ambiguous.plan.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1530,11 +1571,19 @@ describe("an agent organises an import on arrival", () => {
     );
 
     // An explicit choice resolves the ambiguous match either way.
-    const resolvedMap = planWithLiveDependencies(id, { projectIdMap: { [P1]: first.id } });
+    const resolvedMap = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: first.id } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(resolvedMap.plan.warnings).toEqual([]);
     expect(resolvedMap.organisation.projects).toEqual([{ from: "Work", to: "Work", isNew: false }]);
 
-    const resolvedCreate = planWithLiveDependencies(id, { projectNames: { [P1]: "Work (host.example.com)" } });
+    const resolvedCreate = await planWithLiveDependencies(
+      id,
+      { projectNames: { [P1]: "Work (host.example.com)" } },
+      { freshSources: world({ inUse: true }) },
+    );
     expect(resolvedCreate.plan.warnings).toEqual([]);
     expect(resolvedCreate.plan.createdProjects).toEqual([P1]);
     expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (host.example.com)", isNew: true }]);
@@ -1733,7 +1782,7 @@ describe("leaving out chats by kind", () => {
 
   it("drops left-out cron chats together with their child chats and reports counts by kind", async () => {
     const id = await previewed({ withInstance: false, chats: CHATS });
-    const planned = planWithLiveDependencies(id, { exceptKinds: ["cron"] });
+    const planned = await planWithLiveDependencies(id, { exceptKinds: ["cron"] });
     expect(planned.plan.counts.create).toBe(5);
     expect(planned.plan.excludedChatKinds).toEqual({ cron: 2, helper: 1 });
     expect(planned.plan.warnings).toEqual([]);
@@ -1748,7 +1797,7 @@ describe("leaving out chats by kind", () => {
 
   it("drops helper chats without pulling them back in through a kept user parent's deps", async () => {
     const id = await previewed({ withInstance: false, chats: CHATS });
-    const planned = planWithLiveDependencies(id, { exceptKinds: ["helper"] });
+    const planned = await planWithLiveDependencies(id, { exceptKinds: ["helper"] });
     // Kept: task-1, USER, CRON_RUN, CRON_JOB (4). All 4 helper chats left out cleanly.
     expect(planned.plan.counts.create).toBe(4);
     expect(planned.plan.excludedChatKinds).toEqual({ helper: 4 });
@@ -1757,7 +1806,7 @@ describe("leaving out chats by kind", () => {
 
   it("drops a left-out user chat's nested child chats (subagent of a subagent)", async () => {
     const id = await previewed({ withInstance: false, chats: CHATS });
-    const planned = planWithLiveDependencies(id, { exceptKinds: ["user"] });
+    const planned = await planWithLiveDependencies(id, { exceptKinds: ["user"] });
     // Kept: task-1, CRON_RUN, CRON_CHILD, CRON_JOB, SOLO_HELPER (5).
     // Left out: USER + USER_CHILD + USER_GRANDCHILD.
     expect(planned.plan.counts.create).toBe(5);
@@ -1779,5 +1828,285 @@ describe("leaving out chats by kind", () => {
     expect(bad.status).toBe("error");
     expect(bad.errorContext?.remedy).toContain("exceptKinds");
     expect(bad.errorContext?.remedy).not.toMatch(/page|\/|http/i);
+  });
+});
+
+describe("reading the instance bundle by its singleton key (T-1207-full-restore-reads-wrong-instance-bundle)", () => {
+  it("reads preview, integrity checks and leftBehind from instance:instance when a hand-made instance:x is listed first", async () => {
+    const decoyBundle: InstanceBundle = {
+      bundleVersion: 1,
+      sourceRuntimeVersion: VERSION,
+      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
+      includesSecrets: false,
+      configKeys: [],
+      files: [
+        {
+          censusKey: "path:state:not-in-census",
+          root: "state",
+          path: "not-in-census/evil.txt",
+          archivePath: "instance/files/state/not-in-census/evil.txt",
+          bytes: 4,
+          sha256: sha("evil"),
+          mode: null,
+          secret: false,
+        },
+      ],
+      databases: [],
+      rows: [],
+      vault: null,
+      omitted: { vaultItems: [], secretStores: [] },
+      unclassified: ["decoy-left-behind"],
+      sourceA2aOrigin: null,
+    };
+    const decoyJson = JSON.stringify(decoyBundle);
+    const id = await previewed({
+      prependEntities: [
+        {
+          entity: {
+            type: "instance",
+            id: "x",
+            name: "Decoy instance",
+            path: "instance/decoy.json",
+            sha256: sha(decoyJson),
+            bytes: decoyJson.length,
+            deps: [],
+            partNumber: 1,
+          },
+          files: [["instance/decoy.json", decoyJson]],
+        },
+      ],
+      editBundle: (bundle) => {
+        bundle.unclassified = ["real-left-behind"];
+      },
+    });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.fullRestore).toBe(true);
+    expect(status.preview?.summary.hasInstanceEntity).toBe(true);
+    expect(status.preview?.leftBehind).toEqual(["real-left-behind"]);
+    expect(status.preview?.blockers).toEqual([]);
+  });
+
+  it("treats an archive with only instance:x (no instance:instance) as a non-full restore with no not_fresh or integrity blockers", async () => {
+    const decoyJson = JSON.stringify({ bundleVersion: 999, bogus: true });
+    const id = await previewed({
+      inUse: true,
+      withInstance: false,
+      prependEntities: [
+        {
+          entity: {
+            type: "instance",
+            id: "x",
+            name: "Decoy instance",
+            path: "instance/decoy.json",
+            sha256: sha(decoyJson),
+            bytes: decoyJson.length,
+            deps: [],
+            partNumber: 1,
+          },
+          files: [["instance/decoy.json", decoyJson]],
+        },
+      ],
+      manifestSummary: {
+        sourceRuntimeVersion: VERSION,
+        sourceInstanceLabel: "Forged",
+        counts: { instance: 1, scheduledTask: 1 },
+        restoredBytes: 100,
+        hasInstanceEntity: true,
+        includesSecrets: false, // secret-scan-ok: a flag field, not a credential
+        encrypted: false,
+      },
+    });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.fullRestore).toBe(false);
+    expect(status.preview?.summary.hasInstanceEntity).toBe(false);
+    expect(status.preview?.fresh).toBeNull();
+    expect(status.preview?.blockers).toEqual([]);
+  });
+
+  it("refuses in instanceApplier when the entity id is not the instance singleton", async () => {
+    await expect(
+      instanceApplier.apply(
+        {
+          type: "instance",
+          id: "x",
+          name: "Decoy",
+          path: "instance/decoy.json",
+          sha256: sha("{}"),
+          bytes: 2,
+          deps: [],
+          partNumber: 1,
+        },
+        {
+          stagingDir: tmp,
+          resolution: "overwrite",
+          includeSecrets: false, // secret-scan-ok: a flag field, not a credential
+          importId: "imp-decoy",
+          hold: new RestoreHoldCollector(),
+        },
+      ),
+    ).rejects.toThrow(/unexpected entity id/i);
+  });
+});
+
+describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
+  const P1 = "0f1e2d3c-0000-4000-8000-000000000011";
+
+  it("returns true only on a fresh Arc with instance:instance, never on in-use, instance:x-only, or explicit merge", async () => {
+    const fullFresh = await previewed({ inUse: false });
+    expect(await agentAppliesInstance(fullFresh, { freshSources: world({ inUse: false }) })).toBe(true);
+    // Live freshness check (never cached preview.fresh): once in use, predicate flips to false immediately.
+    expect(await agentAppliesInstance(fullFresh, { freshSources: world({ inUse: true }) })).toBe(false);
+    // Explicit merge excludes instance:instance, so predicate returns false even on a fresh Arc.
+    expect(
+      await agentAppliesInstance(fullFresh, {
+        freshSources: world({ inUse: false }),
+        except: [INSTANCE_ENTITY_KEY],
+      }),
+    ).toBe(false);
+
+    // Archive without instance:instance (including one with only instance:x) is always false even when fresh.
+    const noInstance = await previewed({ inUse: false, withInstance: false });
+    expect(await agentAppliesInstance(noInstance, { freshSources: world({ inUse: false }) })).toBe(false);
+    const onlyX = await previewed({ inUse: false, instanceId: "x" });
+    expect(await agentAppliesInstance(onlyX, { freshSources: world({ inUse: false }) })).toBe(false);
+  });
+
+  it("exempts only the asking chat and this import's recorded unlock Vault item through agentOwnTraces", async () => {
+    const id = await previewed({ inUse: false });
+    patchRestoreState(id, { unlockVaultItemId: "v-unlock-own" });
+    expect(agentOwnTraces(id, "agent:main:main")).toEqual({
+      chatSessionKey: "agent:main:main",
+      unlockVaultItemId: "v-unlock-own",
+      allowSetupTraces: true,
+    });
+    // agentOwnTraces is the single source of allowSetupTraces and always sets it true (never false or omitted).
+    expect(agentOwnTraces(id)).toEqual({ unlockVaultItemId: "v-unlock-own", allowSetupTraces: true });
+    expect(agentOwnTraces("missing-import-id")).toEqual({ allowSetupTraces: true });
+    const freshWithOwnTraces: Partial<FreshCheckSources> = {
+      ...world({ inUse: false }),
+      listCandidates: async (type) => (type === "chat" ? [{ id: "agent:main:main", name: "Asking chat" }] : []),
+      vaultItems: async () => [
+        {
+          id: "v-unlock-own",
+          title: "Unlock code",
+          metadata: { title: "Unlock code", kind: "secret-text", tags: [], aliases: [] },
+        },
+      ],
+    };
+    // Without ownTraces (e.g. Backups page or no sessionKey): not fresh -> plan merges.
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: freshWithOwnTraces, ownTraces: {} })).fullRestore,
+    ).toBe(false);
+    // With ownTraces from trusted sessionKey + recorded unlockVaultItemId: fresh -> full restore
+    // even when the cached preview recorded not_fresh without ownTraces for the page.
+    const previewedStrict = await previewed({ inUse: true });
+    patchRestoreState(previewedStrict, { unlockVaultItemId: "v-unlock-own" });
+    expect(
+      (
+        await planWithLiveDependencies(
+          previewedStrict,
+          {},
+          { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" },
+        )
+      ).fullRestore,
+    ).toBe(true);
+    // A second Vault item or second chat immediately flips planWithLiveDependencies to merge.
+    const withExtraVault: Partial<FreshCheckSources> = {
+      ...freshWithOwnTraces,
+      vaultItems: async () => [
+        {
+          id: "v-unlock-own",
+          title: "Unlock code",
+          metadata: { title: "Unlock code", kind: "secret-text", tags: [], aliases: [] },
+        },
+        {
+          id: "v-other",
+          title: "Another key",
+          metadata: { title: "Another key", kind: "secret-text", tags: [], aliases: [] },
+        },
+      ],
+    };
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: withExtraVault, sessionKey: "agent:main:main" }))
+        .fullRestore,
+    ).toBe(false);
+    const withSecondChat: Partial<FreshCheckSources> = {
+      ...freshWithOwnTraces,
+      listCandidates: async (type) =>
+        type === "chat"
+          ? [
+              { id: "agent:main:main", name: "Asking chat" },
+              { id: "agent:main:aa:other", name: "Second chat" },
+            ]
+          : [],
+    };
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: withSecondChat, sessionKey: "agent:main:main" }))
+        .fullRestore,
+    ).toBe(false);
+    // Page unlock (no unlockVaultItemId recorded) exempts no Vault item -> plan merges.
+    const pageUnlocked = await previewed({ inUse: false });
+    expect(
+      (
+        await planWithLiveDependencies(
+          pageUnlocked,
+          {},
+          { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" },
+        )
+      ).fullRestore,
+    ).toBe(false);
+  });
+
+  it("restores whole with no choices on a fresh Arc, refuses partial choices without instance:instance in except, and merges when except includes instance:instance", async () => {
+    const id = await previewed({ inUse: false, projects: [{ sourceId: P1, name: "Work" }] });
+    const freshOpts = { freshSources: world({ inUse: false }) };
+
+    // 1. Fresh Arc + full backup + no choices -> full restore.
+    const full = await planWithLiveDependencies(id, {}, freshOpts);
+    expect(full.fullRestore).toBe(true);
+    expect(full.resolution.selection).toEqual({ mode: "all", except: [] });
+    expect(full.plan.counts.create).toBe(2); // scheduledTask:task-1 + instance:instance
+
+    // 2. Fresh Arc + full backup + any choice without instance:instance in except -> refused with invalid_choice.
+    const refusedChoices: Array<Parameters<typeof planWithLiveDependencies>[1]> = [
+      { select: ["scheduledTask:task-1"] },
+      { except: ["scheduledTask:task-1"] },
+      { exceptKinds: ["cron"] },
+      { projectNames: { [P1]: "Renamed" } },
+      { collisionsByType: { scheduledTask: "overwrite" } },
+      { collisions: "overwrite" },
+    ];
+    for (const choice of refusedChoices) {
+      let caught: unknown;
+      try {
+        await planWithLiveDependencies(id, choice, freshOpts);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, JSON.stringify(choice)).toBeInstanceOf(AgentImportRefusal);
+      expect((caught as AgentImportRefusal).code, JSON.stringify(choice)).toBe("invalid_choice");
+      expect((caught as Error).message, JSON.stringify(choice)).toBe(FRESH_FULL_RESTORE_CHOICES_REFUSAL);
+    }
+
+    // Naming instance:* in select/maps on the full path is still refused as instance_not_applied.
+    let namedInstance: unknown;
+    try {
+      await planWithLiveDependencies(id, { select: [INSTANCE_ENTITY_KEY] }, freshOpts);
+    } catch (error) {
+      namedInstance = error;
+    }
+    expect(namedInstance).toBeInstanceOf(AgentImportRefusal);
+    expect((namedInstance as AgentImportRefusal).code).toBe("instance_not_applied");
+
+    // 3. Explicit merge (except includes instance:instance): merges cleanly, instance:instance never applied, different planDigest.
+    const explicitMerge = await planWithLiveDependencies(
+      id,
+      { except: [INSTANCE_ENTITY_KEY], projectNames: { [P1]: "Renamed" } },
+      freshOpts,
+    );
+    expect(explicitMerge.fullRestore).toBe(false);
+    expect(explicitMerge.plan.counts.create).toBe(1);
+    expect(explicitMerge.plan.planDigest).not.toBe(full.plan.planDigest);
+    expect(explicitMerge.resolution.selection).toEqual({ mode: "all", except: [INSTANCE_ENTITY_KEY] });
   });
 });

@@ -7,6 +7,7 @@ import { LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS } from "./local-runtime-capabilit
 vi.mock("./http-auth-helpers.js", () => {
   return {
     authorizeGatewayBearerRequestOrReply: vi.fn(),
+    authorizeGatewayBearerRequestResultOrReply: vi.fn(),
     authorizeGatewayRouteBearerRequestOrReply: vi.fn(),
   };
 });
@@ -18,8 +19,11 @@ vi.mock("./http-common.js", () => {
   };
 });
 
-const { authorizeGatewayBearerRequestOrReply } = await import("./http-auth-helpers.js");
-const { authorizeGatewayRouteBearerRequestOrReply } = await import("./http-auth-helpers.js");
+const {
+  authorizeGatewayBearerRequestOrReply,
+  authorizeGatewayBearerRequestResultOrReply,
+  authorizeGatewayRouteBearerRequestOrReply,
+} = await import("./http-auth-helpers.js");
 const { readJsonBodyOrError, sendMethodNotAllowed } = await import("./http-common.js");
 
 describe("handleGatewayPostJsonEndpoint", () => {
@@ -120,5 +124,56 @@ describe("handleGatewayPostJsonEndpoint", () => {
     }
     expect(Object.isFrozen(result.localRuntimeCapability)).toBe(true);
     expect(authorizeGatewayBearerRequestOrReply).not.toHaveBeenCalled();
+  });
+
+  it("returns immutable platformCaller identity on both route-bearer and platformCallerScope branches", async () => {
+    vi.mocked(authorizeGatewayRouteBearerRequestOrReply).mockResolvedValue({
+      kind: "platform-caller",
+      actor: "product:fold",
+    });
+    vi.mocked(readJsonBodyOrError).mockResolvedValue({ model: "agent:main" });
+
+    const routeResult = await handleGatewayPostJsonEndpoint(
+      {
+        url: "/v1/chat/completions",
+        method: "POST",
+        headers: { host: "localhost" },
+      } as unknown as IncomingMessage,
+      {} as unknown as ServerResponse,
+      {
+        pathname: "/v1/chat/completions",
+        localRuntimeOperation: LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS,
+        platformCallerScope: "operator.write",
+        auth: {} as unknown as ResolvedGatewayAuth,
+        maxBodyBytes: 123,
+      },
+    );
+    expect(routeResult).toEqual({
+      body: { model: "agent:main" },
+      platformCaller: { actor: "product:fold" },
+    });
+
+    vi.mocked(authorizeGatewayBearerRequestResultOrReply).mockResolvedValue({
+      kind: "platform-caller",
+      actor: "instance:inst-2",
+    });
+    const scopeResult = await handleGatewayPostJsonEndpoint(
+      {
+        url: "/v1/responses",
+        method: "POST",
+        headers: { host: "localhost" },
+      } as unknown as IncomingMessage,
+      {} as unknown as ServerResponse,
+      {
+        pathname: "/v1/responses",
+        platformCallerScope: "operator.write",
+        auth: {} as unknown as ResolvedGatewayAuth,
+        maxBodyBytes: 123,
+      },
+    );
+    expect(scopeResult).toEqual({
+      body: { model: "agent:main" },
+      platformCaller: { actor: "instance:inst-2" },
+    });
   });
 });

@@ -11,6 +11,9 @@
  * needed repointing when it became a core handler map: the seams re-export
  * with live bindings, so the same doubles bite on both sides.
  */
+import * as fsSync from "node:fs";
+import * as os from "node:os";
+import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const files = vi.hoisted(() => ({
@@ -86,17 +89,19 @@ async function call(method: string, params?: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  for (const m of [...Object.values(files), ...Object.values(transcripts), index.sessionIndexUsageWindows, forge.searchForgeTemplates]) m.mockReset();
+  for (const m of [
+    ...Object.values(files),
+    ...Object.values(transcripts),
+    index.sessionIndexUsageWindows,
+    forge.searchForgeTemplates,
+  ])
+    m.mockReset();
   // Clear the MAP, not the globalThis key. The module does
   //   const tokenUsageCache = (_gv.__g1_tokenUsageCache as Map) ?? new Map();
   // at import, so it holds its own reference: deleting the property leaves the
   // module using the same populated Map and cases leak into each other. Two
   // cases below failed for exactly that reason before this line was right.
-  (
-    (globalThis as Record<string, unknown>).__g1_tokenUsageCache as
-      | Map<string, unknown>
-      | undefined
-  )?.clear();
+  ((globalThis as Record<string, unknown>).__g1_tokenUsageCache as Map<string, unknown> | undefined)?.clear();
   delete (globalThis as Record<string, unknown>).__cpuProfileSession;
   delete (globalThis as Record<string, unknown>).__cpuProfileStartedAt;
   install();
@@ -315,6 +320,48 @@ describe("debug.session.read", () => {
     // Withheld from the caller, not lost: the operator can still get the path
     // out of the runtime log.
     expect(logged.join("\n")).toContain("/data/state/agents/main/sid.jsonl");
+  });
+
+  // T-1208: the method is READ scope, so a caller's path must never be opened.
+  describe("transcriptFile is refused", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fsSync.mkdtempSync(nodePath.join(os.tmpdir(), "dbg-read-"));
+    });
+    afterEach(() => fsSync.rmSync(dir, { recursive: true, force: true }));
+
+    it.each([
+      ["an absolute path", (d: string) => nodePath.join(d, "other.jsonl")],
+      ["a dot-dot path", (d: string) => `${d}/store/../other.jsonl`],
+      ["a symlink pointing out", (d: string) => nodePath.join(d, "store", "link.jsonl")],
+      ["a path that is not there", () => "/no/such.jsonl"],
+      ["an empty string", () => ""],
+    ])("%s", async (_name, make) => {
+      fsSync.mkdirSync(nodePath.join(dir, "store"));
+      fsSync.writeFileSync(nodePath.join(dir, "other.jsonl"), '{"type":"message"}\n');
+      fsSync.symlinkSync(nodePath.join(dir, "other.jsonl"), nodePath.join(dir, "store", "link.jsonl"));
+      const r = await call("debug.session.read", { transcriptFile: make(dir) });
+      expect(r.ok).toBe(false);
+      expect(r.payload.error).toBe("transcript_file_not_accepted");
+      expect(transcripts.readTranscript).not.toHaveBeenCalled();
+    });
+
+    it("refuses it even beside a sessionKey that resolves", async () => {
+      files.loadSessionMeta.mockResolvedValue({ sessionId: "sid" });
+      files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
+      const r = await call("debug.session.read", { sessionKey: "agent:main:web:a", transcriptFile: "/etc/x.jsonl" });
+      expect(r.ok).toBe(false);
+      expect(transcripts.readTranscript).not.toHaveBeenCalled();
+    });
+
+    it("does not look for a deleted transcript under an agent folder that leaves the agents folder", async () => {
+      files.loadSessionMeta.mockResolvedValue(null);
+      files.parseAgentIdFromKey.mockReturnValue("../../etc");
+      const r = await call("debug.session.read", { sessionKey: "agent:../../etc:x", sessionId: "sid" });
+      expect(r.ok).toBe(false);
+      expect(files.findDeletedTranscriptById).not.toHaveBeenCalled();
+      expect(transcripts.readTranscript).not.toHaveBeenCalled();
+    });
   });
 
   it("reads through the store meta and reports the file it used", async () => {

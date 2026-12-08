@@ -165,12 +165,10 @@ describe("debug_session_read", () => {
     expect(files.loadSessionMeta).toHaveBeenCalledWith("agent:main:web:a");
   });
 
-  it("refuses a transcriptFile that is not there, naming it", async () => {
-    const out = parse(
-      await createDebugSessionReadTool("main").execute("t", { transcriptFile: "/no/such.jsonl" }),
-    );
-    expect(out.error).toBe("file_not_found");
-    expect(out.message).toContain("/no/such.jsonl");
+  it("refuses a transcriptFile outside an agent's sessions folder, without saying whether it exists", async () => {
+    const out = parse(await createDebugSessionReadTool("main").execute("t", { transcriptFile: "/no/such.jsonl" }));
+    expect(out.error).toBe("transcript_file_not_accepted");
+    expect(scripts.readTranscript).not.toHaveBeenCalled();
   });
 
   it("falls through to a deleted transcript when the store has no entry", async () => {
@@ -191,9 +189,7 @@ describe("debug_session_read", () => {
   it("reports session_not_found when nothing resolves", async () => {
     files.loadSessionMeta.mockResolvedValue(null);
     files.parseAgentIdFromKey.mockReturnValue(undefined);
-    const out = parse(
-      await createDebugSessionReadTool("main").execute("t", { sessionKey: "agent:main:web:gone" }),
-    );
+    const out = parse(await createDebugSessionReadTool("main").execute("t", { sessionKey: "agent:main:web:gone" }));
     expect(out.error).toBe("session_not_found");
   });
 });

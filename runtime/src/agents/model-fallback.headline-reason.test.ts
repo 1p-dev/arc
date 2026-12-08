@@ -61,7 +61,7 @@ const CHAIN = {
 } as Partial<PlayerOneConfig>;
 
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let mockedIsProfileInCooldown: ReturnType<typeof vi.mocked<AuthProfilesModule["isProfileInCooldown"]>>;
 let mockedResolveProfilesUnavailableReason: ReturnType<
   typeof vi.mocked<AuthProfilesModule["resolveProfilesUnavailableReason"]>
@@ -96,7 +96,7 @@ describe("the fallback card headline names the decisive reason, never a hard-cod
     const modelFallbackModule = await import("./model-fallback.js");
     const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
     loggerModule.setLoggerOverride({ level: "silent" });
-    makeCfg = fixtureModule.makeModelFallbackCfg;
+    makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     mockedIsProfileInCooldown = vi.mocked(authProfilesModule.isProfileInCooldown);
     mockedResolveProfilesUnavailableReason = vi.mocked(authProfilesModule.resolveProfilesUnavailableReason);

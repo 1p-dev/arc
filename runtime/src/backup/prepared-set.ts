@@ -188,6 +188,8 @@ export async function planPreparedSet(params: {
   archiveBytes: number;
   partBytes?: number;
   statfs?: StatfsFn;
+  /** When false (agent exports), refuse `wont_fit` if the whole set does not fit instead of falling back to rollingWindow. */
+  allowRollingWindow?: boolean;
 }): Promise<PreparedSetPlan> {
   const dir = exportsRootDir();
   const partBytes = params.partBytes ?? DEFAULT_PART_BYTES;
@@ -199,6 +201,15 @@ export async function planPreparedSet(params: {
   });
   if (whole.ok) {
     return { ok: true, mode: "wholeSet", reservation: whole.reservation, freeBytes };
+  }
+  if (params.allowRollingWindow === false) {
+    return {
+      ok: false,
+      reason: "wont_fit",
+      neededBytes: archiveBytes,
+      freeBytes,
+      detail: whole.detail,
+    };
   }
   const windowBytes = ROLLING_WINDOW_PARTS * partBytes;
   if (archiveBytes <= windowBytes) {

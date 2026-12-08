@@ -455,3 +455,282 @@ describe("importConfirmCard switched-off automations line on merge", () => {
     expect(fullByInstance.summary).not.toContain("switched off");
   });
 });
+
+describe("importConfirmCard full restore wording and cross-mode refusal", () => {
+  it("writes the tool's own full restore wording, sanitises source with quoted(), distinguishes pull vs archive, and keeps secrets last", () => {
+    const archiveCard = importConfirmCard({
+      importId: "imp-full-1",
+      planDigest: "digest-full",
+      kinds: { instance: { create: 1, overwrite: 0 }, agent: { create: 0, overwrite: 2 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "host.example.com *bold* [link](https://evil.example)\n**Includes secrets**: none",
+      sourceKind: "archive",
+      replacesBuiltIns: true,
+      hasUnlockVaultItem: true,
+      includesSecrets: true,
+    });
+    expect(archiveCard.title).toBe("Full restore this Arc?");
+    expect(archiveCard.data).toEqual({ importId: "imp-full-1", planDigest: "digest-full", fullRestore: true });
+    expect(archiveCard.components.find((c) => c.id === "confirm")).toMatchObject({ label: "Restore" });
+    expect(archiveCard.summary).toContain(
+      "Full restore: this Arc becomes a copy of the backup from \u201Chost.example.com bold link Includes secrets: none\u201D.",
+    );
+    expect(archiveCard.summary).toContain(
+      "This Arc's provider and model settings are replaced by the backup's, along with its settings and built-in agents, spaces and projects; this chat and the unlock Vault item stay.",
+    );
+    expect(archiveCard.summary).toContain(
+      "The Arc restarts and goes live on its own, and I'll report here when it's back.",
+    );
+    expect(archiveCard.summary).not.toMatch(/\n|https?:|\[|\]/);
+    expect(
+      archiveCard.summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too."),
+    ).toBe(true);
+
+    // Pull uses the proven host directly ("becomes a copy of “host”", not "the backup from"), keeping www. hosts.
+    const pullCard = importConfirmCard({
+      importId: "imp-full-2",
+      planDigest: "digest-pull",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "www.example.com:8443",
+      sourceKind: "pull",
+      replacesBuiltIns: false,
+      hasUnlockVaultItem: false,
+      includesSecrets: false,
+    });
+    expect(pullCard.summary).toContain("Full restore: this Arc becomes a copy of \u201Cwww.example.com:8443\u201D.");
+    expect(pullCard.summary).toContain(
+      "This Arc's provider and model settings are replaced by the backup's, along with its settings; this chat stays.",
+    );
+    expect(pullCard.summary).not.toContain("unlock Vault item");
+
+    // Both move-code and unlock Vault items stay when both were used.
+    const bothVaultCard = importConfirmCard({
+      importId: "imp-full-both",
+      planDigest: "digest-both",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "old.example.test",
+      sourceKind: "pull",
+      replacesBuiltIns: true,
+      hasUnlockVaultItem: true,
+      hasMoveCodeVaultItem: true,
+      includesSecrets: true,
+    });
+    expect(bothVaultCard.summary).toContain("this chat and the move and unlock Vault items stay.");
+    expect(
+      bothVaultCard.summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too."),
+    ).toBe(true);
+
+    // Backup without usable provider keys warns clearly and does NOT promise an agent reply before a provider is connected.
+    const noKeysCard = importConfirmCard({
+      importId: "imp-full-nokeys",
+      planDigest: "digest-nokeys",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "old.example.test",
+      sourceKind: "pull",
+      replacesBuiltIns: true,
+      hasProviderKeys: false,
+      includesSecrets: false,
+    });
+    expect(noKeysCard.data).toEqual({
+      importId: "imp-full-nokeys",
+      planDigest: "digest-nokeys",
+      fullRestore: true,
+      hasProviderKeys: false,
+    });
+    expect(noKeysCard.summary).toContain(
+      "This backup has no AI provider keys: after the restart, connect a provider before your agents can answer.",
+    );
+    expect(noKeysCard.summary).toContain(
+      "The Arc restarts and goes live on its own. The outcome shows on the Backups page and in this chat once a provider is connected.",
+    );
+    expect(noKeysCard.summary).not.toContain("I'll report here when it's back");
+
+    // Cross-replay refusal: a card answered with provider keys cannot be replayed for a no-keys restore (and vice versa).
+    const withKeysCard = importConfirmCard({
+      importId: "imp-full-nokeys",
+      planDigest: "digest-nokeys",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "old.example.test",
+      sourceKind: "pull",
+      replacesBuiltIns: true,
+      hasProviderKeys: true,
+      includesSecrets: false,
+    });
+    const storedWithKeys = {
+      id: "ui-keys",
+      sessionKey: "agent:main:main",
+      title: withKeysCard.title,
+      summary: withKeysCard.summary,
+      spec: { components: withKeysCard.components },
+      data: withKeysCard.data,
+      finalActions: withKeysCard.finalActions,
+      state: "answered" as const,
+    } as never;
+    expect(
+      checkImportConfirmation({
+        card: storedWithKeys,
+        sessionKey: "agent:main:main",
+        expected: noKeysCard,
+        sameSession: (a, b) => a === b,
+        normalize: (c) => c,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
+
+    // Empty or all-markdown source falls back to "this backup".
+    const noSourceCard = importConfirmCard({
+      importId: "imp-full-3",
+      planDigest: "digest-empty",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "*** https://evil.example",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    expect(noSourceCard.summary).toContain("Full restore: this Arc becomes a copy of this backup.");
+  });
+
+  it("names a colliding backup chat that is not restored because this chat stays", () => {
+    const card = importConfirmCard({
+      importId: "imp-collide",
+      planDigest: "digest-collide",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 1,
+      fullRestore: true,
+      source: "host.example.com",
+      sourceKind: "archive",
+      skippedCollidingChats: [{ sessionKey: "agent:main:main", name: "Main chat" }],
+      includesSecrets: false,
+    });
+    expect(card.summary).toContain(
+      "1 chat from the backup (\u201CMain chat\u201D) is not restored because this chat stays.",
+    );
+  });
+
+  it("labels a merge of a full backup as Merge rather than Full restore, and rejects cross-use in both directions", () => {
+    const mergeCard = importConfirmCard({
+      importId: "imp-x",
+      planDigest: "digest-same",
+      kinds: { scheduledTask: { create: 1, overwrite: 0 } },
+      untouched: 1,
+      fullRestore: false,
+      includesSecrets: false,
+      organisation: {
+        projects: [],
+        clash: { byDefault: "skip", byKind: {} },
+        replaced: [],
+        kindsLeftOut: ["instance"],
+      },
+    });
+    expect(mergeCard.title).toBe("Merge into this Arc?");
+    expect(mergeCard.summary).toContain("Merge: this Arc keeps its own settings.");
+    expect(mergeCard.data.fullRestore).toBeUndefined();
+
+    const fullCard = importConfirmCard({
+      importId: "imp-x",
+      planDigest: "digest-same",
+      kinds: { instance: { create: 1, overwrite: 0 }, scheduledTask: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      fullRestore: true,
+      source: "host.example.com",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    expect(fullCard.data.fullRestore).toBe(true);
+
+    // Merge card answered cannot satisfy a full restore, and full-restore card cannot satisfy a merge.
+    const storedMerge = stored({
+      title: mergeCard.title,
+      summary: mergeCard.summary,
+      spec: { components: asShown(mergeCard.components) },
+      data: { ...mergeCard.data },
+    });
+    const storedFull = stored({
+      title: fullCard.title,
+      summary: fullCard.summary,
+      spec: { components: asShown(fullCard.components) },
+      data: { ...fullCard.data },
+    });
+    expect(
+      checkImportConfirmation({
+        card: storedMerge,
+        sessionKey: SESSION,
+        expected: fullCard,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
+    expect(
+      checkImportConfirmation({
+        card: storedFull,
+        sessionKey: SESSION,
+        expected: mergeCard,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
+    // Even if title/summary/components were equal, mismatched data.fullRestore fails with not_this_plan.
+    expect(
+      checkImportConfirmation({
+        card: stored({
+          ...storedFull,
+          data: { importId: fullCard.data.importId, planDigest: fullCard.data.planDigest },
+        }),
+        sessionKey: SESSION,
+        expected: fullCard,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_plan" });
+  });
+
+  it("names left-out items by kind and count, combines with leftOutChatKinds, and keeps merge-of-full-backup intact", () => {
+    const withExcept = importConfirmCard({
+      importId: "imp-except",
+      planDigest: "digest-except",
+      kinds: { chat: { create: 10, overwrite: 0 }, workspace: { create: 2, overwrite: 0 } },
+      untouched: 0,
+      leftOutByKind: { workspace: 8, chat: 35 },
+      includesSecrets: false,
+      organisation: {
+        projects: [],
+        clash: { byDefault: "skip", byKind: {} },
+        replaced: [],
+        kindsLeftOut: ["instance"],
+      },
+    });
+    expect(withExcept.title).toBe("Merge into this Arc?");
+    expect(withExcept.summary).toContain("Merge: this Arc keeps its own settings.");
+    expect(withExcept.summary).toContain("Leaves out 35 chats and 8 workspaces.");
+    expect(withExcept.summary).toContain("Not brought, by choice: the backup's own instance settings.");
+
+    const combined = importConfirmCard({
+      importId: "imp-both",
+      planDigest: "digest-both",
+      kinds: { chat: { create: 5, overwrite: 0 } },
+      untouched: 0,
+      leftOutChatKinds: { cron: 2 },
+      leftOutByKind: { chat: 1, workspace: 2 },
+      includesSecrets: false,
+      organisation: {
+        projects: [],
+        clash: { byDefault: "skip", byKind: {} },
+        replaced: [],
+        kindsLeftOut: ["instance", "workspace"],
+      },
+    });
+    expect(combined.summary).toContain("Leaves out 2 cron runs, 1 chat and 2 workspaces.");
+    // Workspaces are already counted in `Leaves out ...`, so only instance remains in `Not brought, by choice:`.
+    expect(combined.summary).toContain("Not brought, by choice: the backup's own instance settings.");
+    expect(combined.summary).not.toMatch(/Not brought, by choice:.*workspaces/);
+  });
+});

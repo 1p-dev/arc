@@ -82,6 +82,8 @@ import type { MessageOrigin } from "../../sessions/message-origin.js";
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
+import { isPlatformCallerClient, type PlatformCallerMarkedClient } from "../platform-caller.js";
+import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import { parseSkillNames, resolveSkillsForRun, buildSkillsPreamble } from "./runtime/skills-injection.js";
@@ -404,6 +406,14 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (explicitBuildId && params.artifact !== undefined && params.artifact !== null) {
       throw new Error("buildId_with_artifact: name a build or give an artifact, not both.");
     }
+    // A caller's own artifact is a command the gateway spawns as its own user. WRITE scope does not buy that: only the
+    // owner's own gateway connection may (`callerMayStartOwnArtifact`, stamped by `register`); everyone else, and
+    // every in-process caller that carries no stamp, runs a sealed accepted build.
+    if (params.artifact !== undefined && params.artifact !== null && params.__artifactAllowed !== true) {
+      throw new Error(
+        "artifact_requires_owner: flow.runs.start runs a sealed, accepted build; a caller-supplied artifact is for the owner's own connection only. Omit `artifact` to run the flow's latest accepted build, or name one with `buildId`.",
+      );
+    }
     const build = explicitBuildId
       ? getFlowBuild(explicitBuildId)
       : params.artifact
@@ -417,6 +427,9 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       throw new Error(
         `flow_deleted: ${workspaceId}/${flowName} was deleted; its builds are kept only as the history of its past runs.`,
       );
+    }
+    if (build && build.status !== "built") {
+      throw new Error(`flow build ${build.id} is not an accepted build (status ${build.status})`);
     }
     if (build && !build.artifactAvailable) {
       throw new Error(`flow build ${build.id} artifact files are no longer available`);
@@ -1208,11 +1221,12 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
 function parseUrgency(value: unknown): Urgency {
   return normalizeNotificationLevel(typeof value === "string" ? value : undefined);
 }
-type FlowGatewayClient = AppMarkedClient & {
-  internal?: {
-    apiKeyCaller?: { scopes?: readonly string[] } | null;
+type FlowGatewayClient = AppMarkedClient &
+  PlatformCallerMarkedClient & {
+    internal?: {
+      apiKeyCaller?: { scopes?: readonly string[] } | null;
+    };
   };
-};
 
 function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
   const caller = client?.internal?.apiKeyCaller;
@@ -1221,6 +1235,21 @@ function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
   }
   const scopes = Array.isArray(caller.scopes) ? caller.scopes : [];
   return !scopes.includes("mcp.owner");
+}
+
+/**
+ * Whether a gateway client may start a run from its own artifact: the owner only. That is the operator's own
+ * connection (`isOperatorCaller`: not an agent's tool, a platform caller, or an app that is not the operator) that is
+ * not a non-owner API key, the same owner test `gatewayRuntimeParams` applies for the run's starter origin.
+ */
+function callerMayStartOwnArtifact(client?: FlowGatewayClient | null): boolean {
+  return (
+    !!client &&
+    !appTurnIsOutside(client) &&
+    !isNonOwnerApiKeyClient(client) &&
+    !isPlatformCallerClient(client) &&
+    isOperatorCaller(client as Parameters<typeof isOperatorCaller>[0])
+  );
 }
 
 /**
@@ -1236,6 +1265,7 @@ export function gatewayRuntimeParams(
     __grantValidated: _bridgeOnly,
     __startedByApp: _runtimeOnly,
     __starterOrigin: _starterOnly,
+    __artifactAllowed: _artifactOnly,
     ...rest
   } = params ?? {};
   // An app whose turns are outside (`appTurnIsOutside`), as the connect handler marked it (`client.internal.app`), never
@@ -1243,8 +1273,9 @@ export function gatewayRuntimeParams(
   if (appTurnIsOutside(client)) {
     return { ...rest, __startedByApp: true };
   }
-  // A non-owner API key (without `mcp.owner`) starting a flow run cannot borrow an operator-built flow's owner flag.
-  if (isNonOwnerApiKeyClient(client)) {
+  // A non-owner API key (without `mcp.owner`) or software platform caller starting a flow run cannot borrow an
+  // operator-built flow's owner flag.
+  if (isNonOwnerApiKeyClient(client) || isPlatformCallerClient(client)) {
     return { ...rest, __starterOrigin: "api" };
   }
   return rest;
@@ -1267,7 +1298,11 @@ export function flowRunStarterOrigin(params: Record<string, unknown>): MessageOr
 function register(api: PlayerOnePluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
   api.registerGatewayMethod(method, (async ({ params, respond, client }) => {
     try {
-      const payload = await handler(gatewayRuntimeParams(params, client ?? undefined));
+      const runtimeParams = gatewayRuntimeParams(params, client ?? undefined);
+      if (method === "flow.runs.start" && callerMayStartOwnArtifact(client)) {
+        runtimeParams.__artifactAllowed = true;
+      }
+      const payload = await handler(runtimeParams);
       respond(true, payload);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

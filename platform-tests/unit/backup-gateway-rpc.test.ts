@@ -109,9 +109,11 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.export.delete",
   "backup.export.estimate",
   "backup.export.estimate.release",
+  "backup.export.hostStart",
   "backup.export.list",
   "backup.export.notes",
   "backup.export.rerun",
+  "backup.export.revealCode",
   "backup.export.start",
   "backup.export.status",
   "backup.import.apply",
@@ -125,6 +127,7 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.import.unlock",
   "backup.move.availability",
   "backup.move.issue",
+  "backup.move.issueToVault",
   "backup.move.revoke",
   "backup.move.status",
   "backup.pull.confirm",
@@ -1246,6 +1249,7 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
     projectIdMap: { p1: "p9" },
     perEntity: { "agent:a1": "skip", "workspace:w1": "skip", "job:j2": "overwrite" },
     selectedEntityKeys: ["agent:a1", "job:j2"],
+    exceptEntityKeys: ["workspace:w1"],
   };
 
   async function previewedImport(): Promise<string> {

@@ -15,6 +15,7 @@ import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { type ExecApprovalGrant, renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
@@ -56,6 +57,7 @@ export type ExecuteNodeHostCommandParams = {
    */
   yieldWindowMs?: number | null;
   notifyOnExit: boolean;
+  origin?: MessageOrigin;
   scopeKey?: string;
   /** Set when the env parameter carries a Vault reference; only a Sidekick node may. */
   envVaultRefusal?: string | null;
@@ -139,6 +141,7 @@ export async function executeNodeHostCommand(
       scopeKey: params.scopeKey,
       agentId: params.agentId,
       notifyOnExit: params.notifyOnExit,
+      ...(params.origin ? { origin: params.origin } : {}),
       warnings: params.warnings,
     });
   }
