@@ -26,6 +26,7 @@ import { settledBackgroundWork, startPreview } from "../import-background.js";
 import { createImportRecord, incomingPartPath, stageReceivedPart } from "../import-staging.js";
 import { backupTempDir } from "../pack-chats.js";
 import { getImport } from "../registry.js";
+import type { AgentUnlockOutcome } from "./import-unlock-run.js";
 
 /** How long a tool waits for a preview before it hands back the import to follow with backup_status. */
 const PREVIEW_WAIT_MS = 60_000;
@@ -39,6 +40,9 @@ export type StagedImport = {
 };
 
 export type ToolFailure = { ok: false; code: string; message: string };
+
+/** An unlock to run on a staged import before its preview (`import-unlock-run.ts`); its outcome is reported as given. */
+export type StageUnlock = (importId: string) => Promise<AgentUnlockOutcome>;
 
 async function workspaceRoot(workspaceId: string): Promise<{ ok: true; root: string } | ToolFailure> {
   const workspace = await workspaceGet(workspaceId).catch(() => null);
@@ -158,7 +162,9 @@ export async function stageArchive(params: {
   workspaceId: string;
   paths: string[];
   actor: string;
-}): Promise<{ ok: true; staged: StagedImport } | ToolFailure> {
+  /** Unlocks the staged parts before the preview, when the user gave the code. */
+  unlock?: StageUnlock;
+}): Promise<{ ok: true; staged: StagedImport; unlock?: AgentUnlockOutcome } | ToolFailure> {
   const located = await workspaceRoot(params.workspaceId);
   if (!located.ok) {
     return located;
@@ -208,6 +214,23 @@ export async function stageArchive(params: {
       refusals.push({ part: path, code: staged.code, message: staged.message });
     }
   }
+  const unlock = params.unlock ? await params.unlock(record.id) : undefined;
   const preview = await previewWhenStaged(record.id);
-  return { ok: true, staged: { importId: record.id, refusals, ...preview } };
+  return { ok: true, staged: { importId: record.id, refusals, ...preview }, ...(unlock ? { unlock } : {}) };
+}
+
+/**
+ * Unlocks an import already staged (an encrypted archive staged without its
+ * code, or one whose code a restart forgot) and, once unlocked, previews it.
+ */
+export async function unlockStaged(
+  importId: string,
+  unlock: StageUnlock,
+): Promise<{ unlock: AgentUnlockOutcome; staged?: StagedImport }> {
+  const outcome = await unlock(importId);
+  if (!outcome.ok) {
+    return { unlock: outcome };
+  }
+  const preview = await previewWhenStaged(importId);
+  return { unlock: outcome, staged: { importId, refusals: [], ...preview } };
 }

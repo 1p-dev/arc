@@ -235,6 +235,47 @@ describe("a harness recipient in the Vault service", () => {
     expect(isVaultReadAudit("harness_mcp_value", "allowed")).toBe(true);
   });
 
+  it("hands a backup unlock a value only for an agent or harness holding use, never an operator context", async () => {
+    const item = await newItem();
+    for (const existing of store.listGrants(item.id)) {
+      await service.revokeGrant(operatorContext(), existing.id);
+    }
+    // Nobody holds use yet: the agent and the harness are refused.
+    await expect(service.resolveForBackupUnlock(workerContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForBackupUnlock(harnessContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    // An operator context, or an agent's flagged as the operator, would pass the
+    // policy before any grant is read: refused outright.
+    await expect(service.resolveForBackupUnlock(operatorContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForBackupUnlock(workerContext({ operator: true }), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+
+    await service.grantItem(operatorContext(), {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["discover", "use"],
+    });
+    const value = await service.resolveForBackupUnlock(workerContext(), item.id);
+    expect(value.toString("utf8")).toBe("harness-file-secret");
+    // Another agent gets nothing from worker-a's grant.
+    await expect(
+      service.resolveForBackupUnlock(workerContext({ principalId: "worker-b", agentId: "worker-b" }), item.id),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    const rows = store.listAudit(1000).filter((row) => row.action === "backup_unlock" && row.itemId === item.id);
+    expect(rows.map((row) => row.outcome)).toContain("allowed");
+    expect(rows.map((row) => row.outcome)).toContain("denied");
+    expect(JSON.stringify(rows)).not.toContain("harness-file-secret");
+    expect(isVaultReadAudit("backup_unlock", "allowed")).toBe(true);
+  });
+
   it("leaves a request for a harness to Main or to an agent that may share the item", async () => {
     const item = await newItem();
     await expect(
