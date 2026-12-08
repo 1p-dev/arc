@@ -66,6 +66,28 @@ let envInfo: HarnessDescriptor;
 let shot = 0;
 
 async function capture(page: Page, name: string): Promise<void> {
+  // Wait for any visible dialog / alertdialog open animation (fade + zoom) to
+  // settle so shots never capture a mid-transition translucent panel.
+  const openDialogs = page.locator('[role="alertdialog"], [role="dialog"]');
+  const count = await openDialogs.count();
+  for (let i = 0; i < count; i += 1) {
+    const dlg = openDialogs.nth(i);
+    if (await dlg.isVisible()) {
+      await expect(dlg).toHaveCSS("opacity", "1", { timeout: 5_000 });
+    }
+  }
+  await page
+    .waitForFunction(
+      () =>
+        document.getAnimations().every((anim) => {
+          if (anim.playState !== "running") return true;
+          const timing = anim.effect?.getTiming();
+          return timing?.iterations === Infinity;
+        }),
+      undefined,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
   shot += 1;
   await page.screenshot({
     path: path.join(SHOT_DIR, `${String(shot).padStart(2, "0")}-${name}.png`),
