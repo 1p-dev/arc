@@ -116,7 +116,12 @@ const RESOLUTION_PROPERTIES = {
     description: "What to do with an item already here. Defaults to skip. A chat is never overwritten.",
   },
   select: { type: "array", items: { type: "string" }, description: "Only these items, as <type>:<id>." },
-  except: { type: "array", items: { type: "string" }, description: "Everything but these items, each as the exact <type>:<id> the plan lists. A key that is not an item in the backup is refused." },
+  except: {
+    type: "array",
+    items: { type: "string" },
+    description:
+      "Everything but these items, each as the exact <type>:<id> the plan lists. A key that is not an item in the backup is refused.",
+  },
   projectIdMap: {
     type: "object",
     additionalProperties: { type: "string" },
