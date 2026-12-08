@@ -70,9 +70,10 @@ import {
   sharedSkillNotesDir,
   userSkillNotesDir,
   type SkillNoteSources,
+  type SkillNotesWrittenHook,
 } from "../skills/notes.js";
 import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
-import { notesFileSha, notesFilePathIn, recordSkillNoteWrite } from "./skill-note-writers.js";
+import { recordSkillNoteWrite } from "./skill-note-writers.js";
 import { clearFailures } from "./turn-failures.js";
 
 /** The instance's own spaces, as the one registry of memory spaces lists them. */
@@ -749,6 +750,16 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
   // Only the shared home is a candidate of the fresh check (a `skill` entity), so only its writes are stamped
   // with the writing session (T-1207). Agent and project scopes live in a workspace or a project bundle.
   const stampsShared = scope === "shared";
+  // Runs inside the notes file's lock, with the shas read there (see SkillNotesWrittenHook).
+  const stampWrite =
+    (mode: "append" | "replace"): SkillNotesWrittenHook =>
+    ({ preSha, postSha }) =>
+      recordSkillNoteWrite({
+        skill: skillName,
+        sessionKey,
+        write: mode === "append" ? { mode, preSha } : { mode },
+        postSha,
+      });
   const scopeLabel = overlayProjectId
     ? "this project's notes for the shared skill"
     : scope === "project"
@@ -816,7 +827,7 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
             name: skillName,
             content: notesEdit,
           })
-        : await replaceSkillNotes(destDir, notesEdit);
+        : await replaceSkillNotes(destDir, notesEdit, stampsShared ? stampWrite("replace") : undefined);
     if (sessionKey) {
       clearFailures(sessionKey);
     }
@@ -825,14 +836,6 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
         `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`,
       );
       return await limitError(editResult, "skill_notes_edit");
-    }
-    if (stampsShared) {
-      recordSkillNoteWrite({
-        skill: skillName,
-        sessionKey,
-        write: { mode: "replace" },
-        postSha: editResult.cleared ? null : await notesFileSha(notesFilePathIn(destDir)),
-      });
     }
     const editPath = skillNotesResultPath(editResult);
     console.log(
@@ -853,7 +856,6 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
   }
 
   const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
-  const preSha = stampsShared ? await notesFileSha(notesFilePathIn(destDir)) : null;
   const result = overlayProjectId
     ? await appendProjectSkillOverlayNote({
         projectId: overlayProjectId,
@@ -873,18 +875,15 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
             workspaceDir,
             workspaceSkillDir,
           });
-          return await appendSkillNote(destDir, skillEntry, [scope === "agent" ? other.shared : other.user]);
+          return await appendSkillNote(
+            destDir,
+            skillEntry,
+            [scope === "agent" ? other.shared : other.user],
+            stampsShared ? stampWrite("append") : undefined,
+          );
         })();
   if (sessionKey) {
     clearFailures(sessionKey);
-  }
-  if (stampsShared && result.written) {
-    recordSkillNoteWrite({
-      skill: skillName,
-      sessionKey,
-      write: { mode: "append", preSha },
-      postSha: await notesFileSha(notesFilePathIn(destDir)),
-    });
   }
   const resultPath = skillNotesResultPath(result);
   if (!result.written) {

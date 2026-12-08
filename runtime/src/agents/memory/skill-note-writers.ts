@@ -6,7 +6,9 @@
 // shared-scope write stamps a row in 1p.db (`skill_note_writers`), never the note
 // text and never the skill folder (which a backup carries whole).
 //
-// The stamp is only trusted while the file still is what the stamped writes left:
+// The stamp is recorded inside the notes file's lock (`SkillNotesWrittenHook`, agents/skills/notes.ts), with the
+// shas read there, so no other writer can slip in between the read and the stamp. It is only trusted while the file
+// still is what the stamped writes left:
 //   - every row holds the sha-256 of the file after that write; the check reads the
 //     newest row's sha against the file as it is now, so any other writer (a UI
 //     edit, an import, a hand edit) voids it;
@@ -18,8 +20,6 @@
 // Rows never travel: the census leaves the table behind and no importer writes it.
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 
 /** The session of a taint row: the writer is unknown, or the text before the write was not a stamped one. */
@@ -34,19 +34,6 @@ export interface SkillNoteWriterRow {
 
 export function sha256Hex(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex");
-}
-
-/** The sha-256 of a NOTES.md as it stands, or null when there is none. */
-export async function notesFileSha(notesPath: string): Promise<string | null> {
-  try {
-    return sha256Hex(await readFile(notesPath));
-  } catch {
-    return null;
-  }
-}
-
-export function notesFilePathIn(skillDir: string): string {
-  return path.join(skillDir, "NOTES.md");
 }
 
 /** Every stamp row of one shared skill (or all skills), oldest first. Throws when the table cannot be read. */

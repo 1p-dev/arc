@@ -36,6 +36,7 @@
  * homes as note sources only and keep resolving SKILL.md the normal way.
  */
 
+import { createHash } from "node:crypto";
 import * as fs from "fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import * as path from "path";
@@ -185,6 +186,17 @@ export function extractLessonBody(line: string): string | null {
     .trim();
 }
 
+/**
+ * Called inside the per-file lock after a successful write, with the sha-256 of
+ * the file as the writer found it (null when absent) and as it left it (null
+ * when the write removed it). Reading the two outside the lock would let another
+ * writer slip in between, so whoever records who wrote the file (the fresh
+ * check's stamp, T-1207) does it here. Must not throw or await.
+ */
+export type SkillNotesWrittenHook = (shas: { preSha: string | null; postSha: string | null }) => void;
+
+const shaOfText = (text: string): string => createHash("sha256").update(text).digest("hex");
+
 /** Rough Jaccard similarity over tokens. 1.0 = identical, 0.0 = no overlap. */
 export function lessonOverlap(a: string, b: string): number {
   const tokenise = (s: string) => new Set(s.split(/[^a-z0-9_]+/i).filter((t) => t.length >= 3));
@@ -236,6 +248,7 @@ export async function appendSkillNote(
   dir: string,
   entry: string,
   dedupAgainst: Array<string | null> = [],
+  onWritten?: SkillNotesWrittenHook,
 ): Promise<SkillNoteWriteResult> {
   const notesPath = path.join(dir, "NOTES.md");
   return withFileLock(notesPath, async () => {
@@ -255,6 +268,7 @@ export async function appendSkillNote(
       };
     }
     await writeFileAtomic(notesPath, next);
+    onWritten?.({ preSha: existing === null ? null : shaOfText(existing), postSha: shaOfText(next) });
     return { written: true, path: notesPath };
   });
 }
@@ -267,13 +281,18 @@ export async function appendSkillNote(
  * the file. Only NOTES.md is touched: the folder stays, because the
  * agent-workspace home can sit beside a workspace-local SKILL.md.
  */
-export async function replaceSkillNotes(dir: string, content: string): Promise<SkillNotesReplaceResult> {
+export async function replaceSkillNotes(
+  dir: string,
+  content: string,
+  onWritten?: SkillNotesWrittenHook,
+): Promise<SkillNotesReplaceResult> {
   const notesPath = path.join(dir, "NOTES.md");
   return withFileLock(notesPath, async () => {
     const existing = await readIfExists(notesPath);
     const text = content.trim();
     if (!text) {
       await fs.rm(notesPath, { force: true });
+      onWritten?.({ preSha: existing === null ? null : shaOfText(existing), postSha: null });
       return { written: true, path: notesPath, cleared: true };
     }
     const next = `${text}\n`;
@@ -290,6 +309,7 @@ export async function replaceSkillNotes(dir: string, content: string): Promise<S
       };
     }
     await writeFileAtomic(notesPath, next);
+    onWritten?.({ preSha: existing === null ? null : shaOfText(existing), postSha: shaOfText(next) });
     return { written: true, path: notesPath, cleared: false };
   });
 }

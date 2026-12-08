@@ -6,7 +6,7 @@ import { checkFresh } from "../../backup/fresh-check.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "../../backup/pack-skills.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { appendSkillNote, replaceSkillNotes } from "../skills/notes.js";
-import { notesFileSha, notesFilePathIn, readSkillNoteWriters, recordSkillNoteWrite } from "./skill-note-writers.js";
+import { readSkillNoteWriters, recordSkillNoteWrite } from "./skill-note-writers.js";
 
 // The stamp and the fresh check over a real 1p.db and a real shared skills folder (T-1207).
 
@@ -34,17 +34,12 @@ afterEach(() => {
 
 const folder = () => join(skills, "website-builder");
 
-/** What `save_memory` does for a shared lesson: read before, write, read after, stamp. */
+/** What `save_memory` does for a shared lesson: the stamp is recorded by the hook, inside the file's lock. */
 async function saveLesson(session: string | undefined, entry: string): Promise<void> {
-  const preSha = await notesFileSha(notesFilePathIn(folder()));
-  const result = await appendSkillNote(folder(), entry);
+  const result = await appendSkillNote(folder(), entry, [], ({ preSha, postSha }) =>
+    recordSkillNoteWrite({ skill: "website-builder", sessionKey: session, write: { mode: "append", preSha }, postSha }),
+  );
   expect(result.written).toBe(true);
-  recordSkillNoteWrite({
-    skill: "website-builder",
-    sessionKey: session,
-    write: { mode: "append", preSha },
-    postSha: await notesFileSha(notesFilePathIn(folder())),
-  });
 }
 
 /** The fresh check over a new tenant with the one shared skill folder this test made. */
@@ -121,16 +116,33 @@ describe("stamping a shared skill's notes", () => {
 
   it("a whole replace by the asking chat takes over the file, and a clear forgets it", async () => {
     await saveLesson(OTHER, "- 8 Dec 2026 [note] another chat's lesson about image sizes");
-    const result = await replaceSkillNotes(folder(), "- 8 Dec 2026 [note] the asking chat's distilled notes");
+    const result = await replaceSkillNotes(
+      folder(),
+      "- 8 Dec 2026 [note] the asking chat's distilled notes",
+      ({ postSha }) =>
+        recordSkillNoteWrite({ skill: "website-builder", sessionKey: ASKING, write: { mode: "replace" }, postSha }),
+    );
     expect(result.written).toBe(true);
-    recordSkillNoteWrite({
-      skill: "website-builder",
-      sessionKey: ASKING,
-      write: { mode: "replace" },
-      postSha: await notesFileSha(notesFilePathIn(folder())),
-    });
     expect(blocked(await check(ASKING))).toBe(false);
-    recordSkillNoteWrite({ skill: "website-builder", sessionKey: ASKING, write: { mode: "replace" }, postSha: null });
+    await replaceSkillNotes(folder(), "   ", ({ postSha }) =>
+      recordSkillNoteWrite({ skill: "website-builder", sessionKey: ASKING, write: { mode: "replace" }, postSha }),
+    );
     expect(readSkillNoteWriters("website-builder")).toEqual([]);
+  });
+  it("keeps two saves the asking chat makes at once clean", async () => {
+    await Promise.all([
+      saveLesson(ASKING, "- 8 Dec 2026 [note] compress hero images before upload to keep pages fast"),
+      saveLesson(ASKING, "- 8 Dec 2026 [note] keep page titles under sixty characters for listings"),
+      saveLesson(ASKING, "- 8 Dec 2026 [note] test the mobile menu on a real phone before shipping"),
+    ]);
+    expect(blocked(await check(ASKING))).toBe(false);
+  });
+
+  it("taints an append that lands on a file somebody else changed after the last stamp", async () => {
+    await saveLesson(ASKING, "- 8 Dec 2026 [note] compress hero images before upload to keep pages fast");
+    // Another writer (the UI's notes editor, say) replaces the text without a stamp.
+    writeFileSync(join(folder(), "NOTES.md"), "- 8 Dec 2026 [note] the operator rewrote this by hand\n");
+    await saveLesson(ASKING, "- 8 Dec 2026 [note] keep page titles under sixty characters for listings");
+    expect(blocked(await check(ASKING))).toBe(true);
   });
 });
