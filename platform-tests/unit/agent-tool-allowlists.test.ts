@@ -1,24 +1,3 @@
-/**
- * Per-role tool allowlist invariants.
- *
- * Only the coordinator has coordinator verbs. Main keeps the full operator
- * lifecycle and worker-inspection surface. Trusted workers get the caller-side
- * job creator lifecycle but no raw run control or sibling-worker inspection.
- * Support gets a small exclusive allowlist with none of these tools.
- *
- * These tests assert each role's surface contains the right tools and,
- * critically, does NOT contain ones it shouldn't. If a future change
- * accidentally folds `task_spawn_worker` back into main, or puts
- * `worker_cancel` back on workers via TOOLS_SESSIONS, these tests
- * fail before the change ships.
- *
- * Companion: tool discovery / tools_list / tools_search filtering is
- * checked separately by the runtime-side scoping tests. This file
- * locks in the SOURCE-OF-TRUTH arrays in agent-groups-access.ts +
- * agent-tool-groups.ts.
- */
-import { describe, it, expect } from "vitest";
-import { ENGRAM_NATIVE_TOOL_NAMES } from "../../runtime/src/engram/runtime-policy.js";
 import { resolveTools } from "player-one/plugin-sdk/tool-policy";
 import {
   MAIN_EXTRA_TOOLS,
@@ -42,27 +21,44 @@ import {
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
   TOOLS_MANAGEMENT,
+  TOOLS_IMPORT_EXPORT,
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
   TOOLS_MODELS_ROUTING,
   TOOLS_TEAMS,
   TOOLS_TEAM_ADMIN,
 } from "player-one/plugin-sdk/tool-policy";
-import { isWithinJailCeiling } from "../../runtime/src/agents/sandbox/jail-floor.js";
+/**
+ * Per-role tool allowlist invariants.
+ *
+ * Only the coordinator has coordinator verbs. Main keeps the full operator
+ * lifecycle and worker-inspection surface. Trusted workers get the caller-side
+ * job creator lifecycle but no raw run control or sibling-worker inspection.
+ * Support gets a small exclusive allowlist with none of these tools.
+ *
+ * These tests assert each role's surface contains the right tools and,
+ * critically, does NOT contain ones it shouldn't. If a future change
+ * accidentally folds `task_spawn_worker` back into main, or puts
+ * `worker_cancel` back on workers via TOOLS_SESSIONS, these tests
+ * fail before the change ships.
+ *
+ * Companion: tool discovery / tools_list / tools_search filtering is
+ * checked separately by the runtime-side scoping tests. This file
+ * locks in the SOURCE-OF-TRUTH arrays in agent-groups-access.ts +
+ * agent-tool-groups.ts.
+ */
+import { describe, it, expect } from "vitest";
 import { planProfiledCreation, profiledToolPolicy } from "../../runtime/src/agents/agent-profiles/creation.js";
+import { isWithinJailCeiling } from "../../runtime/src/agents/sandbox/jail-floor.js";
 import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { getToolset } from "../../runtime/src/agents/tools/registry/toolsets.js";
+import { ENGRAM_NATIVE_TOOL_NAMES } from "../../runtime/src/engram/runtime-policy.js";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
 // flow only into COORDINATOR_TOOLS. Listed here so the test is
 // self-contained and a regression that drops one entry from
 // TOOLS_COORDINATOR_ONLY surfaces as a failure here too.
-const COORD_ONLY_TOOLS = [
-  "task_spawn_worker",
-  "task_approve_plan",
-  "task_reject_plan",
-  "job_request_input",
-] as const;
+const COORD_ONLY_TOOLS = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"] as const;
 
 // Worker-inspection tools: ledger-read + cancel. Main + coordinator
 // have them (operator-driven debug, coord-driven worker management).
@@ -540,12 +536,8 @@ describe("agent tool allowlists", () => {
    */
   describe("search index controls", () => {
     it("keeps the indexer's status and rebuild on the main management surface", () => {
-      expect(TOOLS_MANAGEMENT).toEqual(
-        expect.arrayContaining(["search_index_status", "search_reindex"]),
-      );
-      expect(MAIN_EXTRA_TOOLS).toEqual(
-        expect.arrayContaining(["search_index_status", "search_reindex"]),
-      );
+      expect(TOOLS_MANAGEMENT).toEqual(expect.arrayContaining(["search_index_status", "search_reindex"]));
+      expect(MAIN_EXTRA_TOOLS).toEqual(expect.arrayContaining(["search_index_status", "search_reindex"]));
       for (const role of [COORDINATOR_TOOLS, WORKER_TOOLS, SUPPORT_TOOLS, SANDBOX_BUILTINS]) {
         expect(role).not.toContain("search_index_status");
         expect(role).not.toContain("search_reindex");
@@ -562,22 +554,38 @@ describe("agent tool allowlists", () => {
     });
 
     it("bundles all three in one toolset, so only main can load it whole", () => {
-      expect(getToolset("search-admin")?.tools).toEqual([
-        "search_index_status",
-        "search_reindex",
-        "search_query",
-      ]);
+      expect(getToolset("search-admin")?.tools).toEqual(["search_index_status", "search_reindex", "search_query"]);
+    });
+  });
+
+  describe("backup_status and import-export (D-1208)", () => {
+    it("gives every active agent backup_status through TOOLS_IMPORT_EXPORT while keeping oc_cron main-only", () => {
+      expect(TOOLS_IMPORT_EXPORT).toContain("backup_status");
+      expect(TOOLS_MANAGEMENT).not.toContain("backup_status");
+      expect(getToolset("import-export")?.tools).toEqual(TOOLS_IMPORT_EXPORT);
+
+      expect(MAIN_EXTRA_TOOLS).toContain("backup_status");
+      expect(COORDINATOR_TOOLS).toContain("backup_status");
+      expect(WORKER_TOOLS).toContain("backup_status");
+      expect(resolveTools("worker").alsoAllow ?? []).toContain("backup_status");
+
+      expect(MAIN_EXTRA_TOOLS).toContain("oc_cron");
+      expect(WORKER_TOOLS).not.toContain("oc_cron");
+      expect(resolveTools("worker").alsoAllow ?? []).not.toContain("oc_cron");
+
+      expect(SUPPORT_TOOLS).not.toContain("backup_status");
+      expect(SANDBOX_BUILTINS).not.toContain("backup_status");
+      expect(isWithinJailCeiling("kiosk", "backup_status")).toBe(false);
+      for (const group of ["support", "engram", "passthrough"] as const) {
+        const policy = resolveTools(group);
+        expect([...(policy.allow ?? []), ...(policy.alsoAllow ?? [])], group).not.toContain("backup_status");
+      }
     });
   });
 
   describe("browser handoff toolset", () => {
     it("loads the tabs tool with browser access, for the browser handoff", () => {
-      expect(getToolset("web")?.tools).toEqual([
-        "web_search",
-        "web_fetch",
-        "oc_browser",
-        "panels",
-      ]);
+      expect(getToolset("web")?.tools).toEqual(["web_search", "web_fetch", "oc_browser", "panels"]);
     });
   });
 
@@ -729,13 +737,7 @@ describe("agent tool allowlists", () => {
     });
 
     it("does NOT have operator-grade job and run controls", () => {
-      for (const t of [
-        "job_delete",
-        "job_workspace_repair",
-        "run_create",
-        "run_start",
-        "run_complete",
-      ]) {
+      for (const t of ["job_delete", "job_workspace_repair", "run_create", "run_start", "run_complete"]) {
         expect(WORKER_TOOLS).not.toContain(t);
       }
     });

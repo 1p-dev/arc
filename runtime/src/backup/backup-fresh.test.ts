@@ -7,14 +7,18 @@ import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/d
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { insertTeamRecord } from "../teams/store.js";
 import type { VaultItemMetadata } from "../vault/types.js";
+import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION } from "./census.js";
 import {
   FRESH_CHECK_STORE_KEYS,
   UNREADABLE_STORE_EXAMPLE,
   checkFresh,
+  hasUsableProviderCredentials,
   isBootDefault,
   operatorProviderAccountIds,
   operatorProviderConnections,
   operatorRoutingEntries,
+  providerManagementVaultItemIds,
+  providerVaultItemIdsFromProfiles,
   type FreshCheckSources,
   type WorkspaceFacts,
 } from "./fresh-check.js";
@@ -47,7 +51,7 @@ function newTenant(): {
   channels: unknown;
   providerAccounts: string[];
   apiKeys: Array<{ name: string; revokedAt: number | null }>;
-  vault: Array<{ title: string; metadata: VaultItemMetadata }>;
+  vault: Array<{ id?: string; title: string; metadata: VaultItemMetadata }>;
   listed: Record<(typeof LISTED)[number], string[]>;
 } {
   const workspaces = new Map<string, WorkspaceFacts>([
@@ -749,5 +753,353 @@ describe("a full restore is decided by the plan, never the selection", () => {
   it("treats a manifest too old for a plan as a full restore when the archive holds the part", () => {
     expect(planAppliesInstance(null, diff)).toBe(true);
     expect(planAppliesInstance(null, diff.slice(0, 1))).toBe(false);
+  });
+});
+
+describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
+  const userMeta = (title: string): VaultItemMetadata => ({
+    title,
+    kind: "secret-text" as const,
+    tags: [],
+    aliases: [],
+  });
+
+  it("exempts only the exact asking chat and recorded unlock Vault item, never subagents, second chats, or other Vault items", async () => {
+    const world = newTenant();
+    world.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    world.vault = [{ id: "v-unlock-1", title: "Backup unlock code", metadata: userMeta("Backup unlock code") }];
+
+    // Without ownTraces (Backups page), both findings still fail freshness.
+    const pageFindings = findings(await checkFresh(sources(world), at));
+    expect(pageFindings.map((f) => f.area)).toEqual([
+      { kind: "entity", entityType: "chat" },
+      { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+    ]);
+
+    // With exact ownTraces (asking chat + recorded unlock Vault item), the Arc is fresh.
+    expect(
+      await checkFresh(sources(world), at, {
+        chatSessionKey: "agent:main:main",
+        unlockVaultItemId: "v-unlock-1",
+      }),
+    ).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+
+    // A subagent chat of the asking chat is NOT exempted.
+    const withSubagent = newTenant();
+    withSubagent.candidates.chat = [
+      { id: "agent:main:main", name: "Restore chat" },
+      { id: "agent:main:main:subagent:helper-1", name: "Helper" },
+    ];
+    expect(findings(await checkFresh(sources(withSubagent), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Helper"] },
+    ]);
+
+    // A second chat is NOT exempted.
+    const withSecondChat = newTenant();
+    withSecondChat.candidates.chat = [
+      { id: "agent:main:main", name: "Restore chat" },
+      { id: "agent:main:aa:other", name: "Other chat" },
+    ];
+    expect(findings(await checkFresh(sources(withSecondChat), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Other chat"] },
+    ]);
+
+    // A second Vault item or a mismatched id is NOT exempted.
+    const withTwoVaultItems = newTenant();
+    withTwoVaultItems.vault = [
+      { id: "v-unlock-1", title: "Backup unlock code", metadata: userMeta("Backup unlock code") },
+      { id: "v-other-2", title: "Stripe key", metadata: userMeta("Stripe key") },
+    ];
+    expect(findings(await checkFresh(sources(withTwoVaultItems), at, { unlockVaultItemId: "v-unlock-1" }))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Stripe key"],
+      },
+    ]);
+    expect(
+      findings(
+        await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main", unlockVaultItemId: "v-different" }),
+      ),
+    ).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Backup unlock code"],
+      },
+    ]);
+
+    // An unreadable/locked Vault is NEVER exempted even when unlockVaultItemId is present.
+    const lockedVault = await checkFresh(
+      {
+        ...sources(newTenant()),
+        vaultItems: async () => {
+          throw new Error("vault locked");
+        },
+      },
+      at,
+      { chatSessionKey: "agent:main:main", unlockVaultItemId: "v-unlock-1" },
+    );
+    expect(findings(lockedVault)).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: [UNREADABLE_STORE_EXAMPLE],
+      },
+    ]);
+  });
+
+  it("Gate B fresh-after-setup world passes as fresh with ownTraces, stays strict on the Backups page, and flips to not_fresh on each single extra item", async () => {
+    const askingKey = "agent:main:webchat:move-chat";
+    const providerKeyId = "v-provider-key-1";
+    const moveCodeId = "v-move-code-1";
+    const unlockCodeId = "v-unlock-code-1";
+
+    const gateBWorld = () => {
+      const world = newTenant();
+      // Auto-created empty personal Notes workspace from UI connect.
+      world.workspaces.set("ws_notes", {
+        slug: "notes",
+        agentId: null,
+        kind: "workspace",
+        description: PERSONAL_NOTES_WORKSPACE_DESCRIPTION,
+        isManual: false,
+        isEmpty: true,
+      });
+      world.candidates.workspace = [...(world.candidates.workspace ?? []), { id: "ws_notes", name: "Notes" }];
+      // Auto-started onboarding chat + the asking chat.
+      world.candidates.chat = [
+        { id: "agent:main:aa:onboarding", name: "Onboarding" },
+        { id: askingKey, name: "Move to new Arc" },
+      ];
+      // Provider account, connection, and routing created during onboarding.
+      world.providerAccounts = ["player-one-provider:default"];
+      world.listed.providerConnections = ["player-one-provider"];
+      world.listed.modelRouting = ["the default models", "the provider order", "pool Default Pool"];
+      // Three Vault items: provider's referenced key + move code + unlock code.
+      world.vault = [
+        { id: providerKeyId, title: "router live-check key D", metadata: userMeta("provider key") },
+        { id: moveCodeId, title: "Move code", metadata: userMeta("move code") },
+        { id: unlockCodeId, title: "Unlock code", metadata: userMeta("unlock code") },
+      ];
+      return world;
+    };
+
+    const gateBSources = (world: ReturnType<typeof newTenant>): Partial<FreshCheckSources> => ({
+      ...sources(world),
+      providerVaultItemIds: async () => new Set([providerKeyId]),
+    });
+
+    const ownTraces = {
+      chatSessionKey: askingKey,
+      unlockVaultItemId: unlockCodeId,
+      moveCodeVaultItemId: moveCodeId,
+      allowSetupTraces: true,
+    };
+
+    // 1. Exact Gate B world passes as fresh on the agent path.
+    expect(await checkFresh(gateBSources(gateBWorld()), at, ownTraces)).toEqual({
+      fresh: true,
+      checkedAt: "2026-09-30T12:00:00.000Z",
+    });
+
+    // 2. Without ownTraces (Backups page), the same world stays strict and fails freshness.
+    const pageResult = await checkFresh(gateBSources(gateBWorld()), at);
+    expect(pageResult.fresh).toBe(false);
+    const pageAreas = findings(pageResult).map((f) => (f.area.kind === "entity" ? f.area.entityType : f.area.store));
+    expect(pageAreas).toEqual(
+      expect.arrayContaining(["chat", "providerAccounts", "vaultItems", "providerConnections", "modelRouting"]),
+    );
+
+    // 3. A manual workspace named "Notes" (not auto-created __personal_notes__) STILL refuses.
+    const withManualNotes = gateBWorld();
+    withManualNotes.workspaces.set("ws_manual_notes", {
+      slug: "notes-2",
+      agentId: null,
+      kind: "workspace",
+      description: null,
+      isManual: true,
+      isEmpty: true,
+    });
+    withManualNotes.candidates.workspace = [
+      ...(withManualNotes.candidates.workspace ?? []),
+      { id: "ws_manual_notes", name: "Notes" },
+    ];
+    expect(findings(await checkFresh(gateBSources(withManualNotes), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "workspace" }, count: 1, examples: ["Notes"] },
+    ]);
+
+    // 4. An auto-created __personal_notes__ workspace with one note file (isEmpty: false) STILL refuses.
+    const withNonEmptyNotes = gateBWorld();
+    withNonEmptyNotes.workspaces.set("ws_notes", {
+      slug: "notes",
+      agentId: null,
+      kind: "workspace",
+      description: PERSONAL_NOTES_WORKSPACE_DESCRIPTION,
+      isManual: false,
+      isEmpty: false,
+    });
+    expect(findings(await checkFresh(gateBSources(withNonEmptyNotes), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "workspace" }, count: 1, examples: ["Notes"] },
+    ]);
+
+    // 5. A child/subagent of onboarding (`agent:main:aa:onboarding:sub`) STILL refuses.
+    const withOnboardingSub = gateBWorld();
+    withOnboardingSub.candidates.chat = [
+      ...(withOnboardingSub.candidates.chat ?? []),
+      { id: "agent:main:aa:onboarding:sub", name: "Onboarding helper" },
+    ];
+    expect(findings(await checkFresh(gateBSources(withOnboardingSub), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Onboarding helper"] },
+    ]);
+
+    // 6. A second ordinary chat (e.g. Ops' Gate B probe turn) STILL refuses.
+    const withSecondChat = gateBWorld();
+    withSecondChat.candidates.chat = [
+      ...(withSecondChat.candidates.chat ?? []),
+      { id: "agent:general:ops-gateb-proof", name: "Ops probe" },
+    ];
+    expect(findings(await checkFresh(gateBSources(withSecondChat), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Ops probe"] },
+    ]);
+
+    // 7. An unreferenced extra Vault item STILL refuses.
+    const withExtraVault = gateBWorld();
+    withExtraVault.vault.push({ id: "v-unreferenced", title: "Personal API key", metadata: userMeta("extra") });
+    expect(findings(await checkFresh(gateBSources(withExtraVault), at, ownTraces))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Personal API key"],
+      },
+    ]);
+
+    // 8. Another import's moveCodeVaultItemId does NOT exempt this import's move code item.
+    expect(
+      findings(
+        await checkFresh(gateBSources(gateBWorld()), at, {
+          ...ownTraces,
+          moveCodeVaultItemId: "v-some-other-import-code",
+        }),
+      ),
+    ).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Move code"],
+      },
+    ]);
+
+    // 9. An unreadable providerVaultItemIds reader fails closed and exempts zero provider Vault items.
+    const unreadableProviderVault = await checkFresh(
+      {
+        ...sources(gateBWorld()),
+        providerVaultItemIds: async () => {
+          throw new Error("auth-profiles unreadable");
+        },
+      },
+      at,
+      ownTraces,
+    );
+    expect(findings(unreadableProviderVault)).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["router live-check key D"],
+      },
+    ]);
+  });
+
+  it("extracts Vault item IDs only from active (non-revoked, non-deleted) provider profiles and providers.db router management keys", () => {
+    const ids = providerVaultItemIdsFromProfiles(
+      {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-active-api" },
+        },
+        "anthropic:token": {
+          type: "token",
+          provider: "anthropic",
+          tokenRef: { source: "vault", provider: "player-one", id: "v-active-token" },
+        },
+        "google:oauth": {
+          type: "oauth",
+          provider: "google",
+          expires: Date.now() + 60_000,
+          oauthRef: { source: "vault", provider: "player-one", id: "v-active-oauth" },
+        },
+        "revoked:permanent": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-revoked" },
+        },
+        "revoked:terminal-oauth": {
+          type: "oauth",
+          provider: "google",
+          expires: 0,
+          oauthRef: { source: "vault", provider: "player-one", id: "v-terminal-oauth" },
+        },
+        "env:only": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+        },
+      },
+      {
+        "revoked:permanent": { disabledReason: "auth_permanent" },
+        "revoked:terminal-oauth": {
+          oauthRefreshFailure: {
+            credentialHash: "abc",
+            kind: "terminal",
+            attemptCount: 1,
+            failedAt: Date.now(),
+          },
+        },
+      },
+    );
+    expect([...ids].toSorted()).toEqual(["v-active-api", "v-active-oauth", "v-active-token"]);
+
+    // providers.db router management key lookup.
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE providers (id TEXT PRIMARY KEY, meta_json TEXT)");
+      db.prepare("INSERT INTO providers (id, meta_json) VALUES (?, ?)").run(
+        "openrouter",
+        JSON.stringify({ routerPanel: { managementKeyVaultItemId: "v-router-mgmt" } }),
+      );
+      db.prepare("INSERT INTO providers (id, meta_json) VALUES (?, ?)").run(
+        "plain",
+        JSON.stringify({ label: "Plain" }),
+      );
+      expect(providerManagementVaultItemIds(db)).toEqual(["v-router-mgmt"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("evaluates hasUsableProviderCredentials accurately for vault-ref, inline, missing-vault, and revoked credentials", () => {
+    const vaultProfile = {
+      "openai:default": {
+        type: "api_key" as const,
+        provider: "openai",
+        keyRef: { source: "vault" as const, provider: "player-one", id: "v-key-1" },
+      },
+    };
+    expect(hasUsableProviderCredentials(vaultProfile, new Set(["v-key-1"]))).toBe(true);
+    expect(hasUsableProviderCredentials(vaultProfile, new Set(["v-other"]))).toBe(false);
+    expect(hasUsableProviderCredentials(vaultProfile, new Set())).toBe(false);
+    expect(
+      hasUsableProviderCredentials(vaultProfile, new Set(["v-key-1"]), {
+        "openai:default": { disabledReason: "auth_permanent" },
+      }),
+    ).toBe(false);
+    expect(
+      hasUsableProviderCredentials(
+        { "openai:inline": { type: "api_key", provider: "openai", key: "sk-test-inline" } },
+        new Set(),
+      ),
+    ).toBe(true);
+    expect(hasUsableProviderCredentials({}, new Set(["v-key-1"]))).toBe(false);
   });
 });

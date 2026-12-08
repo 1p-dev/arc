@@ -15,8 +15,11 @@ import {
   resolveMentionGatingWithBypass,
 } from "player-one/plugin-sdk/channel-inbound";
 import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
-import { resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
-import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import {
+  hasControlCommand,
+  resolveCommandAuthorization,
+  resolveControlCommandGate,
+} from "player-one/plugin-sdk/command-auth";
 import { resolveChannelGroupRequireMention } from "player-one/plugin-sdk/config-runtime";
 import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
 import { recordInboundSession } from "player-one/plugin-sdk/conversation-runtime";
@@ -437,7 +440,46 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     const contextKey = ["signal", "reaction", "added", messageId, senderId, emojiLabel, groupId ?? ""]
       .filter(Boolean)
       .join(":");
-    enqueueSystemEvent(text, { sessionKey: route.sessionKey, contextKey });
+    let reactionOrigin: "operator" | "contact" | "direct" | "group";
+    if (isGroup) {
+      reactionOrigin = "group";
+    } else {
+      let isOwner = false;
+      const trimmedSenderDisplay = params.senderDisplay.trim();
+      if (trimmedSenderDisplay) {
+        try {
+          const auth = resolveCommandAuthorization({
+            ctx: {
+              Provider: "signal",
+              Surface: "signal",
+              OriginatingChannel: "signal",
+              AccountId: deps.accountId,
+              ChatType: "direct",
+              From: `signal:${senderId}`,
+              SenderId: trimmedSenderDisplay,
+              ...(params.sender.kind === "phone" ? { SenderE164: params.sender.e164 } : {}),
+            },
+            cfg: deps.cfg,
+            commandAuthorized: true,
+          });
+          isOwner = auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";
+        } catch {
+          isOwner = false;
+        }
+      }
+      if (isOwner) {
+        reactionOrigin = "operator";
+      } else {
+        const tokens = new Set(route.sessionKey.trim().toLowerCase().split(":").filter(Boolean));
+        reactionOrigin =
+          tokens.has("group") || tokens.has("channel")
+            ? "group"
+            : tokens.has("direct") || tokens.has("dm")
+              ? "direct"
+              : "contact";
+      }
+    }
+    enqueueSystemEvent(text, { sessionKey: route.sessionKey, contextKey, origin: reactionOrigin });
     return true;
   }
 

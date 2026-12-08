@@ -474,8 +474,8 @@ export function censusKey(store: CensusStore): string {
 export interface CensusBootDefault {
   /** Entity type of the default. */
   entityType: EntityType;
-  /** What `id` is matched against: the entity id, its slug (workspaces and Memory Spaces, whose ids are minted at random), or the agent that owns it (an agent's own workspace, `kind = 'agent'`). */
-  by: "id" | "slug" | "ownerAgent";
+  /** What `id` is matched against: the entity id, its slug (workspaces and Memory Spaces, whose ids are minted at random), the agent that owns it (an agent's own workspace, `kind = 'agent'`), or its marker description (the auto-created personal Notes workspace). */
+  by: "id" | "slug" | "ownerAgent" | "description";
   /** The id, slug or owning agent id, or a pattern with `*` when the runtime derives it. */
   id: string;
   /** Why it exists on a fresh tenant. */
@@ -842,6 +842,11 @@ export interface ExportStatusResponse {
   warningCount: number;
   /** Plain failure reason when failed. */
   error: string | null;
+  /** Non-secret Vault item references for minted backup codes on agent/host exports, when present. */
+  backupCodes?: {
+    unlock?: { itemId: string; title: string };
+    move?: { itemId: string; title: string; expiresAt?: string };
+  } | null;
 }
 
 /** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction, a hosted site, an installed plugin or hook) and carried anyway; the system stores under `instance/` fail the export instead. */
@@ -1140,6 +1145,8 @@ export interface ImportPreviewSummary {
   replacesBuiltIns?: ReplacedBuiltIns | null;
   /** How many previewed chats belong to each kind (`cron`, `helper`, `user`); absent from previews made before it was recorded. */
   chatKindCounts?: Record<ImportChatKind, number>;
+  /** Previewed items whose agent no longer exists (soft `orphan_agent` dependency), counted by kind; absent when none. */
+  orphanAgentCounts?: Partial<Record<EntityTypeV7, number>>;
 }
 
 /**
@@ -1793,6 +1800,20 @@ export interface BackupStatusToolOutput {
     includesSecrets: boolean;
     /** Move state, when a code was issued. */
     move: { state: MoveSourceState; expiresAt: string } | null;
+    /** Non-secret agent/host delivery metadata (Vault refs, item titles, written files), when started by an agent or CLI. */
+    delivery?: {
+      target: "move" | "file";
+      state: "pending" | "ready" | "failed";
+      unlockCodeRef?: string;
+      unlockCodeTitle?: string;
+      moveCodeRef?: string;
+      moveCodeTitle?: string;
+      moveCodeExpiresAt?: string;
+      workspaceId?: string;
+      folder?: string;
+      writtenFiles?: string[];
+      error?: string | null;
+    };
     /** Deep link, e.g. `/admin/backups`. */
     link: string;
   }>;

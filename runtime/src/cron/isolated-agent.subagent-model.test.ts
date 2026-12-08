@@ -50,6 +50,8 @@ function makeCfg(home: string, storePath: string, overrides: Partial<PlayerOneCo
       },
     },
     session: { store: storePath, mainKey: "main" },
+    // Connect the provider the route names: the router keeps only connected providers' rows.
+    auth: { profiles: { [`${MAIN_MODEL.provider}:default`]: { provider: MAIN_MODEL.provider, mode: "api_key" } } },
   } as PlayerOneConfig;
   return { ...base, ...overrides };
 }

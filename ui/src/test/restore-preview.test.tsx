@@ -128,6 +128,19 @@ describe("the preview of a full restore", () => {
     expect(screen.getByText(UNENCRYPTED_BACKUP_WORDS)).toBeInTheDocument();
   });
 
+  it("shows the plain orphan-agent count on the full-restore preview when present", async () => {
+    renderAt(() =>
+      status({
+        preview: preview({
+          orphanAgentCounts: { chat: 38, workspace: 8 },
+        }),
+      }),
+    );
+    expect(
+      await screen.findByText("38 chats and 8 workspaces from agents that no longer exist come in as they are."),
+    ).toBeInTheDocument();
+  });
+
   it("counts what it left behind beyond the names it lists", async () => {
     renderAt(() => status({ preview: preview({ leftBehind: ["state:mystery-store"], leftBehindCount: 250 }) }));
     expect(await screen.findByRole("list", { name: "Left behind at the old instance" })).toBeInTheDocument();

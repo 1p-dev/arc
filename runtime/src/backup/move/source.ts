@@ -326,6 +326,30 @@ export class MoveSource {
           : error;
       }
     }
+    return await this.issueForActor({ exportId, actor });
+  }
+
+  /**
+   * Issues a move code for an existing prepared export without checking a
+   * browser reauth proof. Callers must enforce their own gate first (the page's
+   * `issue` verifies `ReauthProof`; agent tools enforce owner + inside-turn and
+   * store the code straight into the operator's Vault; the host CLI RPC stores
+   * the code straight into the operator's Vault and never returns it over WS).
+   */
+  async issueForActor(params: { exportId: string; actor: string }): Promise<MoveIssueResponse> {
+    const deps = this.ctx.deps();
+    const shared = this.ctx.shared();
+    if (!shared) {
+      throw new MoveSourceError("unavailable", "Moving is not available yet: this instance is still starting.");
+    }
+    const origin = shared.publicBaseUrl();
+    if (!origin || !isValidMoveOrigin(origin, shared.allowLoopbackHttp)) {
+      throw new MoveSourceError(
+        "no_public_address",
+        "This instance has no public address, so another instance cannot pull from it. Download the backup instead.",
+      );
+    }
+    const { exportId, actor } = params;
     const status = await deps.preparedSet.preparedSetStatus(exportId);
     if (!status || status.phase === "failed") {
       throw new MoveSourceError("not_found", "That backup is not ready to move.");

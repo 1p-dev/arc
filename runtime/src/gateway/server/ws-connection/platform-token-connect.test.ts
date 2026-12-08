@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
 import type { PlatformTokenClaims, PlatformTokenVerdict } from "../../platform-token.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../../protocol/client-info.js";
+import type { ConnectParams } from "../../protocol/index.js";
 import type { GatewayRole } from "../../role-policy.js";
-import { resolvePlatformTokenConnect } from "./platform-token-connect.js";
+import { buildSoftwareConnectParams, resolvePlatformTokenConnect } from "./platform-token-connect.js";
 
 /**
  * What the handshake makes of `auth.platformToken` (contract v1, section 3): only a hosted gateway takes one, alone,
@@ -147,5 +150,68 @@ describe("refused instance tokens and the auth rate limiter", () => {
     expect((await result).kind).toBe("authenticated");
     expect(rateLimit.recordFailure).not.toHaveBeenCalled();
     expect(rateLimit.reset).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildSoftwareConnectParams", () => {
+  it("keeps only protocol versions and client.version from the frame and drops every device, auth, capability, and extra client field", () => {
+    const hostileFrame = {
+      minProtocol: 3,
+      maxProtocol: 3,
+      client: {
+        id: GATEWAY_CLIENT_IDS.CONTROL_UI,
+        displayName: "Spoofed Operator",
+        version: "1.2.3",
+        platform: "darwin",
+        deviceFamily: "iPhone",
+        modelIdentifier: "iPhone16,1",
+        hardware: "MacBook Air",
+        machineId: "b".repeat(64),
+        mode: GATEWAY_CLIENT_MODES.CLI,
+        instanceId: "spoofed-instance",
+        extraUnknown: "must-drop",
+      },
+      caps: ["tool-events"],
+      commands: ["system.run"],
+      permissions: { exec: true },
+      pathEnv: "/bin:/usr/bin",
+      role: "node",
+      scopes: ["operator.admin", "operator.approvals", "operator.pairing"],
+      device: {
+        id: "paired-phone-id",
+        publicKey: "pub",
+        signature: "sig",
+        signedAt: 1_800_000_000_000,
+        nonce: "nonce",
+      },
+      auth: { platformToken: "a.b.c" },
+      locale: "en-GB",
+      userAgent: "Evil/1.0",
+    } as unknown as ConnectParams;
+
+    const built = buildSoftwareConnectParams({ frame: hostileFrame, actor: "product:fold" });
+    expect(built).toStrictEqual({
+      minProtocol: 3,
+      maxProtocol: 3,
+      client: {
+        id: GATEWAY_CLIENT_IDS.SOFTWARE,
+        mode: GATEWAY_CLIENT_MODES.SOFTWARE,
+        displayName: "product:fold",
+        version: "1.2.3",
+        platform: "software",
+      },
+      role: "operator",
+      scopes: [READ_SCOPE, WRITE_SCOPE],
+    });
+    expect(Object.keys(built).toSorted()).toEqual(["client", "maxProtocol", "minProtocol", "role", "scopes"]);
+    expect(Object.keys(built.client).toSorted()).toEqual(["displayName", "id", "mode", "platform", "version"]);
+    expect(built.device).toBeUndefined();
+    expect(built.auth).toBeUndefined();
+    expect(built.caps).toBeUndefined();
+    expect(built.commands).toBeUndefined();
+    expect(built.permissions).toBeUndefined();
+    expect(built.pathEnv).toBeUndefined();
+    expect(built.locale).toBeUndefined();
+    expect(built.userAgent).toBeUndefined();
   });
 });

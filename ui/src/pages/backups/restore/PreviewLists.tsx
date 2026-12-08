@@ -3,12 +3,13 @@
 // its own name, grouped), the built-in items a full restore replaces, and the
 // items a backup lists that the restore leaves out.
 
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
 import {
   ENGRAM_KEPT_WORDS,
   PREVIEW_ITEM_PROBLEM_WORDS,
   REPLACED_BUILT_INS_WORDS,
   wordsFor,
+  type EntityTypeV7,
   type FreshCheckResult,
   type ImportPreviewSummary,
   type ReplacedBuiltIns,
@@ -83,6 +84,57 @@ export function ItemProblems({ preview }: { preview: ImportPreviewSummary }) {
       {total > problems.length ? (
         <NoticeText>And {(total - problems.length).toLocaleString()} more.</NoticeText>
       ) : null}
+    </Notice>
+  );
+}
+
+const ORPHAN_KIND_ORDER: readonly EntityTypeV7[] = ["chat", "workspace", "job", "scheduledTask"];
+
+const ORPHAN_KIND_LABELS: Partial<Record<EntityTypeV7, [string, string]>> = {
+  chat: ["chat", "chats"],
+  workspace: ["workspace", "workspaces"],
+  job: ["job", "jobs"],
+  scheduledTask: ["scheduled task", "scheduled tasks"],
+  memorySystem: ["Memory Space", "Memory Spaces"],
+  flow: ["flow", "flows"],
+};
+
+function joinAnd(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "";
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/** Plain summary sentence for items whose owning agent no longer exists, or null when none. */
+export function formatOrphanAgentCountsLine(counts: Partial<Record<EntityTypeV7, number>> | undefined): string | null {
+  if (!counts) return null;
+  const orderedKinds: EntityTypeV7[] = [
+    ...ORPHAN_KIND_ORDER.filter((kind) => (counts[kind] ?? 0) > 0),
+    ...(Object.keys(counts) as EntityTypeV7[])
+      .filter((kind) => !ORPHAN_KIND_ORDER.includes(kind) && (counts[kind] ?? 0) > 0)
+      .sort(),
+  ];
+  if (orderedKinds.length === 0) return null;
+  let total = 0;
+  const parts = orderedKinds.map((kind) => {
+    const count = counts[kind] ?? 0;
+    total += count;
+    const [one, many] = ORPHAN_KIND_LABELS[kind] ?? [entityNoun(kind), `${entityNoun(kind)}s`];
+    return `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  });
+  return total === 1
+    ? `${parts[0]} from an agent that no longer exists comes in as it is.`
+    : `${joinAnd(parts)} from agents that no longer exist come in as they are.`;
+}
+
+/** Items from deleted/unregistered agents that arrive as they are on restore. */
+export function OrphanAgentItems({ counts }: { counts: Partial<Record<EntityTypeV7, number>> | undefined }) {
+  const line = formatOrphanAgentCountsLine(counts);
+  if (!line) return null;
+  return (
+    <Notice tone="info">
+      <Info aria-hidden="true" />
+      <NoticeText>{line}</NoticeText>
     </Notice>
   );
 }

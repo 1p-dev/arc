@@ -38,20 +38,38 @@ export const BACKUP_JOB_SYSTEM_ENTRY_TYPE = "backup-job" satisfies SystemEntryTy
 export type BackupJobKind = "export" | "import";
 export type BackupJobOutcome = "completed" | "failed" | "needs_attention" | "discarded";
 export type BackupJobNoticeDeliver = (params: DeliverSessionInputParams) => Promise<unknown>;
+export type BackupJobNoticeAppend = (params: {
+  sessionKey: string;
+  type: SystemEntryType;
+  severity: "info" | "warn" | "error";
+  text: string;
+  data?: Record<string, unknown>;
+  idempotencyKey: string;
+}) => Promise<{ ok: boolean; error?: string }>;
 
 const log = createSubsystemLogger("backup");
 
 /** Global singleton so both runtime and plugin module graphs share one delivery seam. */
-const seam = resolveGlobalSingleton<{ deliver?: BackupJobNoticeDeliver; deletedSent: Set<string> }>(
-  Symbol.for("player-one.backup.job-notice"),
-  () => ({ deletedSent: new Set() }),
-);
+const seam = resolveGlobalSingleton<{
+  deliver?: BackupJobNoticeDeliver;
+  append?: BackupJobNoticeAppend;
+  deletedSent: Set<string>;
+}>(Symbol.for("player-one.backup.job-notice"), () => ({ deletedSent: new Set() }));
 
 const MAX_DELETED_SENT_CACHE = 200;
 
 /** Install the gateway's `deliverSystemSessionInput` door at boot (or a test double). */
 export function installBackupJobNoticeDeliver(deliver: BackupJobNoticeDeliver | undefined): void {
   seam.deliver = deliver;
+}
+
+/**
+ * Install the gateway's direct durable transcript appender (`appendSystemEntryInSessionLane`)
+ * used when an end notice must land durably in the asking chat even though no AI provider is
+ * connected to run a turn (e.g. post-restart after a secrets-free full restore).
+ */
+export function installBackupJobNoticeAppend(append: BackupJobNoticeAppend | undefined): void {
+  seam.append = append;
 }
 
 /** Tests: clear the in-memory deleted-export dedupe cache. */
@@ -66,6 +84,8 @@ export interface BackupJobNoticeParams {
   outcome: BackupJobOutcome;
   progressLine: string;
   error?: string | null;
+  /** Optional plain-word follow-up detail (e.g. automatic Go live outcome after a full restore). */
+  detail?: string | null;
   appliedCount?: number | null;
   skippedCount?: number | null;
 }
@@ -114,6 +134,7 @@ export function backupJobNoticeDelivery(params: BackupJobNoticeParams): DeliverS
   const { verb, uiLabel } = outcomeWords(params.kind, params.outcome);
   const label = params.kind === "export" ? "backup" : "import";
   const cleanProgress = scrubBackupStatusText(params.progressLine);
+  const cleanDetail = params.detail ? scrubBackupStatusText(params.detail).trim() : null;
   const cleanError =
     params.outcome === "completed" ? null : params.error ? scrubBackupStatusText(params.error).trim() : null;
   const severity = params.outcome === "failed" ? "error" : params.outcome === "needs_attention" ? "warn" : "info";
@@ -126,7 +147,10 @@ export function backupJobNoticeDelivery(params: BackupJobNoticeParams): DeliverS
   const text =
     `The ${label} job ${params.id} you started ${verb}${countsClause}. ` +
     `Progress: ${cleanProgress}.` +
-    (cleanError && !cleanProgress.includes(cleanError) ? ` Reason: ${cleanError}.` : "") +
+    (cleanDetail ? ` ${cleanDetail}` : "") +
+    (cleanError && !cleanProgress.includes(cleanError) && !cleanDetail?.includes(cleanError)
+      ? ` Reason: ${cleanError}.`
+      : "") +
     ` Use backup_status if you need full details, then tell the operator in their language or carry on with the next step.`;
   return {
     sessionKey: params.sessionKey,
@@ -143,6 +167,7 @@ export function backupJobNoticeDelivery(params: BackupJobNoticeParams): DeliverS
         jobId: params.id,
         outcome: params.outcome,
         progress: cleanProgress,
+        ...(cleanDetail ? { detail: cleanDetail } : {}),
         ...(hasCounts ? { applied: params.appliedCount, skipped: params.skippedCount } : {}),
         ...(cleanError ? { error: cleanError } : {}),
         uiMessage: `${uiLabel}: ${params.id}`,
@@ -166,8 +191,13 @@ function exportOutcomeFromRecord(rec: ExportRecord): BackupJobOutcome | null {
 
 function importOutcomeFromRecord(rec: ImportRecord): BackupJobOutcome | null {
   switch (rec.status) {
-    case "applied":
-      return "completed";
+    case "applied": {
+      const state = readRestoreState(rec);
+      if (state.hold && !state.hold.releasedAt) {
+        return rec.error ? "failed" : "needs_attention";
+      }
+      return rec.error ? "needs_attention" : "completed";
+    }
     case "failed":
       return "failed";
     case "needs_attention":
@@ -266,9 +296,19 @@ export async function notifyBackupJobEnded(params: {
   sessionKey?: string | null;
   progressLine?: string;
   error?: string | null;
+  detail?: string | null;
+  /**
+   * When true, write the `backup-job` system entry directly into the chat's
+   * durable transcript (`seam.append`) without queuing a model turn — used
+   * after a restore with no usable AI provider so the outcome is never lost to
+   * dead-letter retries and shows immediately (and once a provider connects).
+   */
+  transcriptOnly?: boolean;
 }): Promise<boolean> {
   const deliver = seam.deliver;
-  if (!deliver) {
+  const append = seam.append;
+  const useTranscriptOnly = params.transcriptOnly === true && Boolean(append);
+  if (!useTranscriptOnly && !deliver) {
     return false;
   }
 
@@ -313,7 +353,7 @@ export async function notifyBackupJobEnded(params: {
         applyCounts = readImportApplyCounts(rec.id, readRestoreState(rec));
       }
       progressLine = progressLine || importProgressFromDb(rec, applyCounts);
-      error = rec.status === "applied" ? null : (error ?? rec.error);
+      error = outcome === "completed" ? null : (error ?? rec.error);
       if (!claimBackupEndNotice("import", params.id)) {
         return false;
       }
@@ -339,18 +379,37 @@ export async function notifyBackupJobEnded(params: {
   }
 
   try {
-    await deliver(
-      backupJobNoticeDelivery({
-        kind: params.kind,
-        id: params.id,
-        sessionKey,
-        outcome,
-        progressLine,
-        error,
-        appliedCount: applyCounts?.applied ?? null,
-        skippedCount: applyCounts?.skipped ?? null,
-      }),
-    );
+    const delivery = backupJobNoticeDelivery({
+      kind: params.kind,
+      id: params.id,
+      sessionKey,
+      outcome,
+      progressLine,
+      error,
+      detail: params.detail ?? null,
+      appliedCount: applyCounts?.applied ?? null,
+      skippedCount: applyCounts?.skipped ?? null,
+    });
+    if (useTranscriptOnly && append) {
+      const sysInput = delivery.input;
+      if (sysInput.kind !== "system") {
+        throw new Error("backup job notice must be a system entry");
+      }
+      const appended = await append({
+        sessionKey: delivery.sessionKey,
+        type: sysInput.type,
+        severity: sysInput.severity ?? "info",
+        text: sysInput.text,
+        data: sysInput.data,
+        idempotencyKey: delivery.idempotencyKey,
+      });
+      if (!appended.ok) {
+        throw new Error(appended.error || "backup job transcript append failed");
+      }
+      log.info(`evt=backup_job_notice_appended kind=${params.kind} id=${params.id} outcome=${outcome}`);
+      return true;
+    }
+    await deliver!(delivery);
     log.info(`evt=backup_job_notice_sent kind=${params.kind} id=${params.id} outcome=${outcome}`);
     return true;
   } catch (cause) {
@@ -386,7 +445,23 @@ export async function deliverPendingBackupEndNotices(): Promise<{ sent: number; 
     }
   }
   for (const imp of listImportsPendingEndNotice()) {
-    const ok = await notifyBackupJobEnded({ kind: "import", id: imp.id });
+    const state = readRestoreState(imp);
+    // Defer the one end notice while post-restart automatic Go live is still armed
+    // so `backup:end-notices` never reports "completed" before Go live settles.
+    if (imp.status === "applied" && state.autoGoLive && state.hold && !state.hold.releasedAt) {
+      continue;
+    }
+    const stillHeld = imp.status === "applied" && Boolean(state.hold && !state.hold.releasedAt);
+    const ok = await notifyBackupJobEnded({
+      kind: "import",
+      id: imp.id,
+      ...(stillHeld
+        ? {
+            detail:
+              "Restored channels and automations are still held off. Check backup_status and tell the operator so they can finish Go live.",
+          }
+        : {}),
+    });
     if (ok) {
       sent += 1;
     } else if (getImport(imp.id)?.endNoticeSentAt == null) {

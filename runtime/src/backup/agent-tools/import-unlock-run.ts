@@ -15,6 +15,7 @@ import { getVaultService } from "../../vault/runtime.js";
 import type { UnlockRefusalCode } from "../full-contracts.js";
 import { unlockImport, UNLOCK_REFUSAL_MESSAGES, type UnlockSource } from "../import-unlock.js";
 import { getImport } from "../registry.js";
+import { patchRestoreState } from "../restore-state.js";
 import { VAULT_COMMAND_REF, type AgentUnlockInput } from "./import-unlock-input.js";
 
 const log = createSubsystemLogger("backup");
@@ -98,6 +99,9 @@ export async function unlockForAgent(
   try {
     const outcome = await unlockImport({ importId, passphrase, actor, source, ownHeaderOnly: true });
     if (outcome.ok) {
+      // Record the exact Vault item id only after it genuinely unlocked this
+      // import's own parts, so the fresh check can exempt this one item and no other.
+      patchRestoreState(importId, { unlockVaultItemId: source.kind === "vault" ? source.itemId : null });
       return { ok: true, source: source.kind };
     }
     return { ok: false, refusal: outcome.refusal, message: UNLOCK_REFUSAL_MESSAGES[outcome.refusal] };

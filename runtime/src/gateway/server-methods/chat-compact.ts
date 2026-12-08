@@ -21,6 +21,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
@@ -78,7 +79,11 @@ function isOperatorCompactClient(client: GatewayRequestHandlerOptions["client"])
     return false;
   }
   const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
+  return connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+    ...platformCallerSenderFields(client).ownerConnection,
+  });
 }
 
 /** The separate compactor for this session, as `/compact` calls it, from the session's own record. */
@@ -138,8 +143,8 @@ async function compactWithSeparateCompactor(params: {
     // The turn its keys are judged by (T-1207), as its account pick above is: the operator's own ask on their verified
     // connection is inside and attended; any other caller is an unknown turn (outside, fail closed).
     turnContext: params.personsOwnChat ? OPERATORS_OWN_COMPACT : UNKNOWN_TURN_USE_CONTEXT,
-    // The operator's own request, on a connection the method's scope admitted.
-    senderIsOwner: true,
+    // Owner authority follows the calling connection (software and non-owner callers stay non-owner).
+    senderIsOwner: params.personsOwnChat,
     operationId: params.episodeId,
     // The executor writes the episode's `requested` entry when it starts.
     requestSource: "user",

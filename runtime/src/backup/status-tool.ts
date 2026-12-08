@@ -13,6 +13,7 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { listAudit } from "./audit.js";
+import type { FreshCheckSources } from "./fresh-check.js";
 import {
   type AuditActionV7,
   type AuditListItem,
@@ -37,7 +38,15 @@ import { getMove } from "./move/store.js";
 import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
 import { readerAuditDetails } from "./reader-view.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
-import { getExport, getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
+import {
+  getExport,
+  getImport,
+  listExports,
+  listImports,
+  type ExportAgentDelivery,
+  type ExportRecord,
+  type ImportRecord,
+} from "./registry.js";
 import { readRestoreState } from "./restore-state.js";
 import { waitForBackupJob, type BackupWaitMode, type BackupWaitOutcome, type BackupWaitRequest } from "./wait-job.js";
 
@@ -107,6 +116,8 @@ export interface BackupStatusBackupSource {
   warningCount: number;
   /** The move by code, when one was issued. */
   move: Pick<MoveStatusResponse, "state" | "expiresAt"> | null;
+  /** Non-secret agent/host delivery metadata (Vault refs / written files), when present. */
+  delivery?: ExportAgentDelivery | null;
 }
 
 /** One import as read, in the contracts' shapes. */
@@ -160,6 +171,10 @@ export interface BackupStatusQuery {
   unrestorableCursor?: string;
   /** With `importId`: where to continue that import's named holdings list (`brings`). */
   bringsCursor?: string;
+  /** Calling agent chat session key (trusted tool context, never tool params) for live read-only fresh recomputation. */
+  sessionKey?: string;
+  /** Test seam for live freshness reads when recomputing cached `not_fresh` preview blockers. */
+  freshSources?: Partial<FreshCheckSources>;
 }
 
 /** Reads the snapshot; swapped in tests. May be async: the prepared-set and move status readers are. */
@@ -378,6 +393,7 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
     entitiesTotal: prepared?.entitiesTotal,
     warningCount: prepared?.warningCount ?? 0,
     move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+    ...(record.agentDelivery ? { delivery: record.agentDelivery } : {}),
   };
 }
 
@@ -401,6 +417,8 @@ async function importSource(
   paths: BackupStatusReadPaths,
   unrestorableCursor: string | undefined,
   bringsCursor: string | undefined,
+  sessionKey: string | undefined,
+  freshSources: Partial<FreshCheckSources> | undefined,
 ): Promise<BackupStatusImportSource> {
   const readUnrestorable = async () => {
     try {
@@ -422,13 +440,45 @@ async function importSource(
       throw cause;
     }
   };
-  const [status, pull, unrestorable, brings] = await Promise.all([
+  const [rawStatus, pull, unrestorable, brings] = await Promise.all([
     paths.importStatus(record),
     optional(() => paths.pullStatus(record.id)),
     readUnrestorable(),
     readBrings(),
   ]);
   const restoreState = readRestoreState(record);
+  // Read-only live fresh recomputation for agent callers: the cached preview's
+  // `not_fresh` blocker was computed without agent own-traces for the Backups
+  // page, so recompute it strictly in memory with this calling session's own
+  // traces and never mutate `restoreJson` or the stored preview.
+  let status = rawStatus;
+  if (
+    sessionKey &&
+    rawStatus.status === "previewed" &&
+    rawStatus.preview?.blockers?.some((blocker) => blocker.code === "not_fresh")
+  ) {
+    const [{ checkFresh }, { agentOwnTraces }] = await Promise.all([
+      import("./fresh-check.js"),
+      import("./agent-tools/import-plan-run.js"),
+    ]);
+    const liveFresh = await checkFresh(freshSources, undefined, agentOwnTraces(record.id, sessionKey));
+    const nextBlockers = rawStatus.preview.blockers.flatMap((blocker) => {
+      if (blocker.code !== "not_fresh") {
+        return [blocker];
+      }
+      return liveFresh.fresh
+        ? []
+        : [{ code: "not_fresh" as const, detail: { instanceOnly: true, findings: liveFresh.findings } }];
+    });
+    status = {
+      ...rawStatus,
+      preview: {
+        ...rawStatus.preview,
+        fresh: liveFresh,
+        blockers: nextBlockers,
+      },
+    };
+  }
   let chatKindCounts: Record<ImportChatKind, number> | null = null;
   if (!PRE_PREVIEW_STATUSES.has(record.status)) {
     if (status.preview?.chatKindCounts) {
@@ -499,6 +549,8 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
             paths,
             query.importId ? query.unrestorableCursor : undefined,
             query.importId ? query.bringsCursor : undefined,
+            query.sessionKey,
+            query.freshSources,
           ),
         ),
       ),
@@ -702,6 +754,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
         entitiesTotal,
         warningCount,
         move,
+        delivery,
       }) => {
         const phase = rawPhase ?? derivedExportPhase(item.status);
         const bytes = rawBytes ?? item.totalBytes ?? null;
@@ -727,6 +780,27 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           warningCount,
           includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
           move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+          ...(delivery
+            ? {
+                delivery: {
+                  target: delivery.target,
+                  state: delivery.state,
+                  ...(delivery.unlockCodeRef ? { unlockCodeRef: scrubBackupStatusText(delivery.unlockCodeRef) } : {}),
+                  ...(delivery.unlockCodeTitle
+                    ? { unlockCodeTitle: scrubBackupStatusText(delivery.unlockCodeTitle) }
+                    : {}),
+                  ...(delivery.moveCodeRef ? { moveCodeRef: scrubBackupStatusText(delivery.moveCodeRef) } : {}),
+                  ...(delivery.moveCodeTitle ? { moveCodeTitle: scrubBackupStatusText(delivery.moveCodeTitle) } : {}),
+                  ...(delivery.moveCodeExpiresAt ? { moveCodeExpiresAt: delivery.moveCodeExpiresAt } : {}),
+                  ...(delivery.workspaceId ? { workspaceId: delivery.workspaceId } : {}),
+                  ...(delivery.folder !== undefined ? { folder: scrubBackupStatusText(delivery.folder) } : {}),
+                  ...(delivery.writtenFiles
+                    ? { writtenFiles: delivery.writtenFiles.map((file) => scrubBackupStatusText(file)) }
+                    : {}),
+                  ...(delivery.error ? { error: scrubNullableText(delivery.error) } : {}),
+                },
+              }
+            : {}),
           link: BACKUP_TAB_LINK,
         };
       },
@@ -755,7 +829,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           status.preview?.summary?.restoredBytes ??
           null;
         const error = scrubNullableText(status.error);
-        const errorCode = status.errorCode ?? null;
+        const errorCode = error && error.trim().length > 0 ? null : (status.errorCode ?? null);
         return {
           importId: status.importId,
           createdAt,
@@ -870,10 +944,16 @@ export function createBackupStatusTool(
   options: {
     read?: BackupStatusReader;
     wait?: (request: BackupWaitRequest) => Promise<BackupWaitOutcome | null>;
+    /** Calling agent chat session key (trusted tool context, never from params). */
+    sessionKey?: string;
+    /** Test seam for live freshness recomputation on previewed imports. */
+    freshSources?: Partial<FreshCheckSources>;
   } = {},
 ): AnyAgentTool {
   const read = options.read ?? readBackupStatusSnapshot;
   const waitJob = options.wait ?? waitForBackupJob;
+  const sessionKey =
+    typeof options.sessionKey === "string" && options.sessionKey.trim() ? options.sessionKey.trim() : undefined;
   return {
     name: BACKUP_STATUS_TOOL_NAME,
     label: "Backup status",
@@ -1001,6 +1081,8 @@ export function createBackupStatusTool(
         auditLimit: boundedInteger(params.auditLimit, DEFAULT_AUDIT_LIMIT, 0, MAX_AUDIT_LIMIT),
         ...(focusImportId && unrestorableCursor ? { unrestorableCursor } : {}),
         ...(focusImportId && bringsCursor ? { bringsCursor } : {}),
+        ...(sessionKey ? { sessionKey } : {}),
+        ...(options.freshSources ? { freshSources: options.freshSources } : {}),
       };
       let snapshot: BackupStatusSnapshot;
       try {

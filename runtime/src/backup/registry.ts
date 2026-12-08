@@ -26,6 +26,21 @@ export type ImportStatus =
   | "needs_attention"
   | "cancelled";
 
+/** Non-secret delivery metadata for an agent- or host-started export (Vault refs and written paths, never secret values). */
+export interface ExportAgentDelivery {
+  target: "move" | "file";
+  state: "pending" | "ready" | "failed";
+  unlockCodeRef?: string;
+  unlockCodeTitle?: string;
+  moveCodeRef?: string;
+  moveCodeTitle?: string;
+  moveCodeExpiresAt?: string;
+  workspaceId?: string;
+  folder?: string;
+  writtenFiles?: string[];
+  error?: string;
+}
+
 export interface ExportRecord {
   id: string;
   createdAt: number;
@@ -48,6 +63,8 @@ export interface ExportRecord {
   startedBySessionKey?: string | null;
   /** Epoch ms when the end-of-job system notice was sent (or permanently suppressed). */
   endNoticeSentAt?: number | null;
+  /** Non-secret delivery metadata (Vault refs / workspace paths) for agent/host exports. */
+  agentDelivery?: ExportAgentDelivery | null;
 }
 
 export interface ExportPartRecord {
@@ -105,6 +122,7 @@ interface ExportRow {
   addedJson?: string | null;
   startedBySessionKey?: string | null;
   endNoticeSentAt?: number | null;
+  agentDeliveryJson?: string | null;
 }
 
 function rowToExport(row: ExportRow): ExportRecord {
@@ -129,6 +147,7 @@ function rowToExport(row: ExportRow): ExportRecord {
     ...(row.addedJson ? { added: JSON.parse(row.addedJson) as ExportAddition[] } : {}),
     startedBySessionKey: row.startedBySessionKey ?? null,
     endNoticeSentAt: row.endNoticeSentAt ?? null,
+    ...(row.agentDeliveryJson ? { agentDelivery: JSON.parse(row.agentDeliveryJson) as ExportAgentDelivery } : {}),
   };
 }
 
@@ -226,6 +245,13 @@ export function setExportAdditions(id: string, added: readonly ExportAddition[])
   getDb()
     .prepare(`UPDATE backup_exports SET addedJson = ? WHERE id = ?`)
     .run(...sqlParams(added.length > 0 ? JSON.stringify(added) : null, id));
+}
+
+/** Records non-secret delivery metadata (Vault refs / workspace paths) for an agent- or host-started export. */
+export function setExportAgentDelivery(id: string, delivery: ExportAgentDelivery | null): void {
+  getDb()
+    .prepare(`UPDATE backup_exports SET agentDeliveryJson = ? WHERE id = ?`)
+    .run(...sqlParams(delivery ? JSON.stringify(delivery) : null, id));
 }
 
 /** The most notes an export keeps; beyond them the counts say how many more there were. */

@@ -1,3 +1,4 @@
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import * as ops from "./service/ops.js";
 import { type CronServiceDeps, createCronServiceState } from "./service/state.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "./types.js";
@@ -77,7 +78,7 @@ export class CronService {
     return this.state.store !== null;
   }
 
-  wake(opts: { mode: "now" | "next-sentry"; text: string }) {
+  wake(opts: { mode: "now" | "next-sentry"; text: string; origin?: MessageOrigin }) {
     return ops.wakeNow(this.state, opts);
   }
 }
