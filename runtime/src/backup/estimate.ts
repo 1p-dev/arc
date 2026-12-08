@@ -884,13 +884,17 @@ export async function planEstimate(
  * and without it the reservation is released at once, because an estimate
  * holds nothing.
  */
-export function preparedSetPlanner(keep?: (plan: Extract<PreparedSetPlan, { ok: true }>) => void): PreparedSetPlanner {
+export function preparedSetPlanner(
+  keep?: (plan: Extract<PreparedSetPlan, { ok: true }>) => void,
+  plannerOptions: { allowRollingWindow?: boolean } = {},
+): PreparedSetPlanner {
   return async (archiveBytes, options = {}) => {
     // A rolling window holds two parts on disk, and a part holding one file
     // larger than the part size is that file's size.
     const plan = await planPreparedSet({
       archiveBytes,
       partBytes: Math.max(DEFAULT_PART_BYTES, Math.ceil(options.largestPartBytes ?? 0)),
+      ...(plannerOptions.allowRollingWindow === false ? { allowRollingWindow: false } : {}),
     });
     if (plan.ok) {
       if (keep) {
@@ -900,9 +904,14 @@ export function preparedSetPlanner(keep?: (plan: Extract<PreparedSetPlan, { ok: 
       }
       return { mode: plan.mode, fits: true, freeBytes: plan.freeBytes ?? 0 };
     }
-    // What was tried last: the rolling window when the whole set could not fit.
+    // What was tried last: the rolling window when the whole set could not fit (unless rolling window is disabled).
     return {
-      mode: plan.neededBytes < archiveBytes ? "rollingWindow" : "wholeSet",
+      mode:
+        plannerOptions.allowRollingWindow === false
+          ? "wholeSet"
+          : plan.neededBytes < archiveBytes
+            ? "rollingWindow"
+            : "wholeSet",
       fits: false,
       freeBytes: plan.freeBytes ?? 0,
     };

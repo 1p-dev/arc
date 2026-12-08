@@ -55,7 +55,7 @@ import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "../../local-runtime-capability.js";
-import { READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
+import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
 import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
@@ -1604,6 +1604,18 @@ export function attachGatewayWsMessageHandler(params: {
             role,
           });
         }
+        const localHostOperator =
+          isLocalClient &&
+          isLoopbackAddress(remoteAddr) &&
+          !hasProxyHeaders &&
+          !hasBrowserOriginHeader &&
+          isGatewayCliClient(connectParams.client) &&
+          role === "operator" &&
+          scopes.includes(ADMIN_SCOPE) &&
+          !appSession &&
+          !platformToken &&
+          !platformCaller &&
+          !localRuntimeCapability;
         const nextClient: GatewayWsClient = {
           socket,
           connect: connectParams,
@@ -1616,11 +1628,13 @@ export function attachGatewayWsMessageHandler(params: {
           internal:
             localRuntimeCapability ||
             allowGatewayRuntimeSessionMutation ||
+            localHostOperator ||
             appSession ||
             platformToken ||
             platformCaller
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
+                  ...(localHostOperator ? { localHostOperator: true } : {}),
                   ...(appSession ? { app: appConnectionMark(appSession) } : {}),
                   ...(platformToken ? { platformToken } : {}),
                   ...(platformCaller ? { platformCaller } : {}),
