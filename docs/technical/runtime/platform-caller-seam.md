@@ -153,9 +153,50 @@ The operator path's unclassified write-scope fallback (`resolveRequiredOperatorS
 ## Attribution and operator-guard scope
 
 - `runtime/src/gateway/connection-user.ts`: returns `{ id: actor, username: actor, role: "software", createdAt: "", isSeedUser: false }` for `client.internal.platformCaller` without consulting the person roster or `getUserByDeviceId`. Software connections never call `signInPlatformTokenUser` and never pair or bind a device record.
-- `runtime/src/gateway/operator-chat-connection.ts`: one-line guard (`if (client?.internal?.platformCaller) return false;`) — authorisation, not just attribution: without it, a software WS client declaring a chat UI `client.id` would pass `isOperatorChatConnection` on read/write RPCs.
-- `runtime/src/gateway/server-methods/agent-config-writer.ts`: one-line guard (`if (client?.internal?.platformCaller) return false;` in `isOperatorCaller`) — authorisation, not just attribution: without it, a software WS client declaring any `client.id` other than `gateway-client` would pass `isOperatorCaller` on operator-only read/write RPCs (such as `apps.session.mint`, `shares.create`, and `arc.tree`).
-- Software WS connections cap `connect.scopes` to `["operator.read", "operator.write"]`, clear `connectParams.auth` immediately after handshake, hold the raw token only inside an opaque closure cleared on socket close (never logged or serialized), and close with `4401` (`platform-token-expired`) at `platformTokenDeadlineMs(expiresAtMs)`.
+- `runtime/src/gateway/operator-chat-connection.ts`: one-line guard (`if (client?.internal?.platformCaller) return false;`) — authorisation, not just attribution: defence in depth alongside the runtime-written software `client.id` and `client.mode`.
+- `runtime/src/gateway/server-methods/agent-config-writer.ts`: one-line guard (`if (client?.internal?.platformCaller) return false;` in `isOperatorCaller`) — authorisation, not just attribution: prevents software from passing `isOperatorCaller` on operator-only read/write RPCs (such as `apps.session.mint`, `shares.create`, and `arc.tree`).
+- Software WS connections rebuild `connectParams` from a fresh allow-list object (`buildSoftwareConnectParams`), never copying the incoming frame; clear `device` before all post-auth handshake steps (signature verification, pairing, `ensureDeviceToken`, `markDevicePairingConnected`, presence, and `allowGatewayRuntimeSessionMutation`); hold the raw token only inside an opaque closure cleared on socket close (never logged or serialised); and close with `4401` (`platform-token-expired`) at `platformTokenDeadlineMs(expiresAtMs)`.
+
+## WebSocket `ConnectParams` allow-list for software callers
+
+Every field of `ConnectParamsSchema` (`runtime/src/gateway/protocol/schema/frames.ts`) is accounted for below. When `softwareConnect` succeeds, `message-handler.ts` discards the frame's `ConnectParams` and constructs a fresh object via `buildSoftwareConnectParams` (`runtime/src/gateway/server/ws-connection/platform-token-connect.ts`), and sets the local `device`, `isControlUi`, and `isWebchat` bindings to `undefined` / `false`.
+
+| `ConnectParamsSchema` field | Disposition for software | Reason |
+| --- | --- | --- |
+| `minProtocol` | Kept from frame | Validated protocol version integer negotiated at handshake. |
+| `maxProtocol` | Kept from frame | Validated protocol version integer negotiated at handshake. |
+| `client.id` | Runtime-written (`"player-one-software"`) | Software-only `GATEWAY_CLIENT_IDS.SOFTWARE` used by no other client; matches none of the ~30 readers that trust `client.id` (see below). |
+| `client.mode` | Runtime-written (`"software"`) | Software-only `GATEWAY_CLIENT_MODES.SOFTWARE`; matches none of `ui`, `webchat`, `cli`, `backend`, `node`, `probe`, `test`, or `app`. |
+| `client.displayName` | Runtime-written (`actor`) | Verified actor from the registered checker (`act.sub`), never self-declared text from the frame. |
+| `client.version` | Kept from frame (text only) | Already validated `NonEmptyString`; diagnostic/logging only, matching `appClientInfo`. |
+| `client.platform` | Runtime-written (`"software"`) | Constant platform label; software carries no host OS claim into logs or presence. |
+| `client.deviceFamily` | Dropped | Device/hardware metadata; software has no device. |
+| `client.modelIdentifier` | Dropped | Device/hardware metadata; software has no device. |
+| `client.hardware` | Dropped | Host hardware description (reaches prompts on companions); software has no host hardware. |
+| `client.machineId` | Dropped | Physical-machine fingerprint; software has no physical machine. |
+| `client.instanceId` | Dropped | Used in `presenceKey` fallback (`device?.id ?? instanceId ?? connId`); dropping it pins `presenceKey` to `connId` so software cannot collide with another client's presence entry. |
+| Unknown extra properties on `client` (`additionalProperties: true`) | Dropped | Fresh object literal copies only the five allow-listed `client` keys. |
+| `role` | Runtime-written (`"operator"`) | Software connects only as `operator` (`checkSoftwareConnect` refuses any other role before the checker). |
+| `scopes` | Runtime-written (`["operator.read", "operator.write"]`) | Software is bounded to View/Use tiers at most and re-checked per method frame against the registered checker; frame-requested scopes are ignored. |
+| `device` (`id`, `publicKey`, `signature`, `signedAt`, `nonce`) | Dropped (and local `device = undefined`) | Software has no paired device identity; dropping it prevents spoofing paired device ids on `push.*`, `ui.cards.*`, `ensureDeviceToken`, `markDevicePairingConnected`, presence, and `allowGatewayRuntimeSessionMutation`. |
+| `auth` (`token`, `bootstrapToken`, `deviceToken`, `password`, `appCredential`, `platformToken`) | Dropped | Bearer token is closed over inside `PlatformCallerConnection` and wiped on close; never stored on `client.connect`. |
+| `caps` | Dropped | Client capability claims (`tool-events`, node caps); not granted to software. |
+| `commands` | Dropped | Node command list; software never registers as a node. |
+| `permissions` | Dropped | Host OS permission flags; software has no host device. |
+| `pathEnv` | Dropped | Host `PATH` environment string; software has no host device. |
+| `locale` | Dropped | Untrusted client locale; unused for software callers. |
+| `userAgent` | Dropped | Untrusted client user-agent; unused for software callers. |
+
+Why rebuilding `client` matters: roughly 30 runtime readers inspect `connect.client.id` or `connect.client.mode` to make trust or routing decisions — including `isGatewayCliClient` (used by `localHostOperator` and `chat-reports.ts`), `isControlUiClientId` (`sessions.ts:379`), `isChatUiClient` / `isWebchatClient` (`operator-chat-connection.ts`, `cron.ts`, `server-methods.ts`, `server-push.ts`, `server-reply-alerts.ts`), `personDrivenConnection` (`person-driven-connection.ts`, which gates `shares.*` and `a2a.*` on `ui`/`webchat` modes), `GATEWAY_CLIENT` (`agent.ts:1415`, `agent-config-writer.ts:49`, and `allowGatewayRuntimeSessionMutation` with `BACKEND`), and the `device?.id ?? client.id` fallbacks (`nodes.ts`, `nodes-pending.ts`, `nodes.handlers.invoke-result.ts`, `instance-overview.ts`, `faults.ts`, `node-registry.ts`). Writing `GATEWAY_CLIENT_IDS.SOFTWARE` (`"player-one-software"`) and `GATEWAY_CLIENT_MODES.SOFTWARE` (`"software"`) guarantees a software connection matches none of them.
+
+## Device-bound and paired-node methods refused by name before the checker
+
+In addition to Manage scopes (`operator.admin`, `operator.approvals`, `operator.pairing`) and unclassified methods, `resolvePlatformCallerMethodTier` (`runtime/src/gateway/platform-caller.ts`) refuses the following methods by name with `manage-is-a-persons` **before** calling the registered checker:
+
+- **Push registrations and incoming calls (write tier, device-bound):** `push.register`, `push.unregister`, `push.selfTest`, `push.test`, `push.declineCall`.
+- **Paired-node command dispatch (write tier, drives the operator's paired machines):** `node.invoke`, `node.pending.enqueue`. Software "Use" does not run commands on paired computers.
+- **Belt-and-braces device/node/approval methods (also unreachable via operator role or approvals scope):** `node.invoke.result`, `node.event`, `node.pending.drain`, `node.pending.pull`, `node.pending.ack`, `node.unpair.self`, and all `exec.approval.*` (`exec.approval.list`, `exec.approval.request`, `exec.approval.waitDecision`, `exec.approval.resolve`).
+- `ui.cards.get`, `ui.cards.list`, and `surface.presence` remain reachable in their normal tiers (safe once `connect.device` is absent).
 
 ## Owner authority and turn-origin audit
 
