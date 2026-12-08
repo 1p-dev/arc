@@ -33,13 +33,12 @@ function accountOffForOthers(): AccountUseStore {
       "anthropic:owner-sub": {
         type: "oauth",
         provider: "anthropic",
+        expires: 0,
         email: "owner@example.com",
       },
     },
-    accountUse: {
-      "anthropic:owner-sub": {
-        others: { allowed: false, by: "operator", at: 1_700_000_000_000 },
-      },
+    othersUse: {
+      "anthropic:owner-sub": { allowed: false, by: "operator", at: "2026-12-08T00:00:00Z" },
     },
   };
 }
