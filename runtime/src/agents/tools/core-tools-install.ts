@@ -872,7 +872,7 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createEngramStatusTool());
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
   // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
-  api.registerTool(() => createBackupStatusTool());
+  api.registerTool((ctx) => createBackupStatusTool({ sessionKey: ctx.sessionKey }));
   // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
   // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
   const importContext = (ctx: PlayerOnePluginToolContext) => ({

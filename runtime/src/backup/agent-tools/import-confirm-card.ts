@@ -56,6 +56,10 @@ export type ImportConfirmFacts = {
   replacesBuiltIns?: boolean;
   /** True when this import was unlocked using a Vault item on this Arc (which stays). */
   hasUnlockVaultItem?: boolean;
+  /** True when this import's move code came from a Vault item on this Arc (which stays). */
+  hasMoveCodeVaultItem?: boolean;
+  /** False when a full restore leaves no usable AI provider keys on the restored Arc. Defaults to true when omitted. */
+  hasProviderKeys?: boolean;
   /** Colliding backup chats kept (not restored) during a full restore because the asking chat stays. */
   skippedCollidingChats?: ReadonlyArray<{ sessionKey: string; name: string }>;
   /** Additional automations switched off on a merge (flow schedules and active jobs). */
@@ -169,7 +173,7 @@ export type ImportConfirmCard = {
   title: string;
   summary: string;
   components: Array<Record<string, unknown>>;
-  data: { importId: string; planDigest: string; fullRestore?: boolean };
+  data: { importId: string; planDigest: string; fullRestore?: boolean; hasProviderKeys?: boolean };
   finalActions: string[];
 };
 
@@ -319,13 +323,26 @@ function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
       ? `\u201C${cleanSource}\u201D`
       : `the backup from \u201C${cleanSource}\u201D`;
   const replacedScope = facts.replacesBuiltIns
-    ? "Its settings and built-in agents, spaces and projects are replaced"
-    : "Its settings are replaced";
-  const stays = facts.hasUnlockVaultItem ? "this chat and the unlock Vault item stay" : "this chat stays";
+    ? "This Arc's provider and model settings are replaced by the backup's, along with its settings and built-in agents, spaces and projects"
+    : "This Arc's provider and model settings are replaced by the backup's, along with its settings";
+  const stays =
+    facts.hasUnlockVaultItem && facts.hasMoveCodeVaultItem
+      ? "this chat and the move and unlock Vault items stay"
+      : facts.hasUnlockVaultItem
+        ? "this chat and the unlock Vault item stay"
+        : facts.hasMoveCodeVaultItem
+          ? "this chat and the move-code Vault item stay"
+          : "this chat stays";
+  const hasProviderKeys = facts.hasProviderKeys !== false;
   const lines = [
     `Full restore: this Arc becomes a copy of ${copyOf}.`,
     `${replacedScope}; ${stays}.`,
-    "The Arc restarts and goes live on its own, and I'll report here when it's back.",
+    ...(hasProviderKeys
+      ? ["The Arc restarts and goes live on its own, and I'll report here when it's back."]
+      : [
+          "This backup has no AI provider keys: after the restart, connect a provider before your agents can answer.",
+          "The Arc restarts and goes live on its own. The outcome shows on the Backups page and in this chat once a provider is connected.",
+        ]),
   ];
   const skipped = facts.skippedCollidingChats ?? [];
   if (skipped.length > 0) {
@@ -386,7 +403,9 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     data: {
       importId: facts.importId,
       planDigest: facts.planDigest,
-      ...(isFullRestore ? { fullRestore: true } : {}),
+      ...(isFullRestore
+        ? { fullRestore: true, ...(facts.hasProviderKeys === false ? { hasProviderKeys: false } : {}) }
+        : {}),
     },
     finalActions: [IMPORT_CONFIRM_ACTION],
   };
@@ -453,7 +472,8 @@ export function checkImportConfirmation(params: {
   if (
     card.data.importId !== expected.data.importId ||
     card.data.planDigest !== expected.data.planDigest ||
-    Boolean(card.data.fullRestore) !== Boolean(expected.data.fullRestore)
+    Boolean(card.data.fullRestore) !== Boolean(expected.data.fullRestore) ||
+    (card.data.hasProviderKeys === false) !== (expected.data.hasProviderKeys === false)
   ) {
     return { ok: false, reason: "not_this_plan" };
   }

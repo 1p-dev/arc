@@ -474,8 +474,8 @@ export function censusKey(store: CensusStore): string {
 export interface CensusBootDefault {
   /** Entity type of the default. */
   entityType: EntityType;
-  /** What `id` is matched against: the entity id, its slug (workspaces and Memory Spaces, whose ids are minted at random), or the agent that owns it (an agent's own workspace, `kind = 'agent'`). */
-  by: "id" | "slug" | "ownerAgent";
+  /** What `id` is matched against: the entity id, its slug (workspaces and Memory Spaces, whose ids are minted at random), the agent that owns it (an agent's own workspace, `kind = 'agent'`), or its marker description (the auto-created personal Notes workspace). */
+  by: "id" | "slug" | "ownerAgent" | "description";
   /** The id, slug or owning agent id, or a pattern with `*` when the runtime derives it. */
   id: string;
   /** Why it exists on a fresh tenant. */

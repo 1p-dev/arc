@@ -79,6 +79,7 @@ import { getPull } from "../move/store.js";
 import { isInstanceOnlySummary } from "../move/target.js";
 import { BackupPassphrase, createAgeEncryptStream, parseAgeHeader } from "../part-encryption.js";
 import { getImport, listImports } from "../registry.js";
+import { readRestoreState } from "../restore-state.js";
 import { configureScheduledTaskAdapter } from "../scheduled-task-adapter.js";
 import { pullTurnRefusal } from "./backup-turn-gate.js";
 import { planWithLiveDependencies } from "./import-plan-run.js";
@@ -719,6 +720,8 @@ describe("step 5 agent import_pull", () => {
     expect(payload1.importId).toEqual(expect.any(String));
     const importId1 = String(payload1.importId);
     expect(getImport(importId1)?.startedBySessionKey).toBe("agent:main:main");
+    // Typed move code writes no moveCodeVaultItemId.
+    expect(readRestoreState(getImport(importId1)!).moveCodeVaultItemId).toBeUndefined();
 
     await until(
       "pull 1 to finish",
@@ -753,6 +756,8 @@ describe("step 5 agent import_pull", () => {
     expect(payload2.importId).toEqual(expect.any(String));
     expect(payload2.codeWith).toBe("the Vault item");
     const importId2 = String(payload2.importId);
+    // Vault move-code pull records the exact Vault item id server-side on the import row.
+    expect(readRestoreState(getImport(importId2)!).moveCodeVaultItemId).toBe(moveItemId);
 
     await until(
       "pull 2 to finish",
