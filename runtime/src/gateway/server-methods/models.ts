@@ -2,6 +2,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
 import {
+  accountKindOfStoredProfile,
   billingPhraseOfStoredProfile,
   onlyWhenPickedRefusal,
   type OnlyWhenPickedRefusal,
@@ -116,20 +117,9 @@ function servingAccountLabel(store: AuthProfileStore, profileId: string): string
   const virtualEmail = isVirtualAccountCredential(credential) ? credential.display?.email : undefined;
   const email = directEmail ?? virtualEmail;
   const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
+  const kind = !explicitName && !email && credential ? accountKindOfStoredProfile(store, profileId) : undefined;
   const fallbackKind =
-    !explicitName && !email && credential
-      ? isVirtualAccountCredential(credential)
-        ? credential.accountKind === "subscription"
-          ? "sign-in"
-          : credential.accountKind === "included"
-            ? "included"
-            : "API key"
-        : credential.type === "oauth" || credential.type === "token"
-          ? "sign-in"
-          : credential.type === "api_key"
-            ? "API key"
-            : undefined
-      : undefined;
+    kind === "subscription" ? "sign-in" : kind === "included" ? "included" : kind === "api" ? "API key" : undefined;
   return describeProviderAccount({
     profileId,
     ...(credential ? { provider: credential.provider } : {}),

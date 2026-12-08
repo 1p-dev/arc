@@ -87,7 +87,7 @@ export function isSubscriptionServedByStore(
               return [id, { ...cred, provider: owner } as AuthProfileCredential];
             }),
         ),
-        ...(store.arcUse ? { arcUse: { ...store.arcUse } } : {}),
+        ...(store.arcUse ? { arcUse: store.arcUse as Record<string, AccountUseSetting> } : {}),
       }
     : undefined;
   const profiles = useStore
