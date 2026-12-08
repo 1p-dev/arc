@@ -20,6 +20,7 @@ import {
   type MasterManifestV7,
   type PreparedSetMode,
 } from "./full-contracts.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import { buildManifestSummary } from "./manifest-summary.js";
 import {
   BACKUP_SCHEMA_VERSION,
@@ -36,6 +37,7 @@ import { EmptyEntityError, getPacker } from "./pack.js";
 import {
   PREPARED_SET_TTL_MS,
   PartsNotTakenError,
+  announcePreparedSetComplete,
   beginPreparedSet,
   discardPreparedSet,
   hasLivePreparedSetRun,
@@ -97,10 +99,10 @@ export interface StartExportOptions {
   summary?: ManifestSummaryV7;
   /** Bytes per part; tests use a small value. */
   partBytesThreshold?: number;
-  /** Chat session that started an agent-driven export; omitted for page/CLI starts. */
-  startedBySessionKey?: string;
   /** Called when the export finishes (success or failure). */
   onComplete?: (record: ExportRecord) => void;
+  /** Chat session that started an agent-driven export; omitted for page/CLI starts. */
+  startedBySessionKey?: string;
 }
 
 const log = createSubsystemLogger("backup");
@@ -247,6 +249,7 @@ function failExport(
       `export ${exportId}: could not discard its parts: ${discardErr instanceof Error ? discardErr.message : String(discardErr)}`,
     );
   }
+  void notifyBackupJobEnded({ kind: "export", id: exportId, outcome: "failed", error: msg });
   try {
     options.onComplete?.({ ...record, status: "failed", error: msg });
   } catch (completeErr) {
@@ -584,12 +587,13 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
       bytes: p.bytes,
     })),
   };
-  await finishPreparedSet({
+  const finished = await finishPreparedSet({
     exportId,
     added: additions,
     manifest: finalMaster as unknown as Record<string, unknown> & { parts: unknown[] },
     ...(options.encryption ? { encryption: options.encryption } : {}),
     expiresAt: ttlExpiresAt,
+    notifyComplete: false,
   });
 
   // Everything it recorded, a row each, with the export (`backup_export_notes`):
@@ -632,6 +636,8 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     // `backup.export.status` reads back from here.
     ...(writer.warningCount > 0 ? { warnings: writer.warnings, warningCount: writer.warningCount } : {}),
   });
+  announcePreparedSetComplete(exportId, finished.partCount, finished.mode);
+  void notifyBackupJobEnded({ kind: "export", id: exportId, outcome: "completed" });
 
   if (options.onComplete) {
     options.onComplete({

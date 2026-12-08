@@ -344,10 +344,114 @@ describe("the card names where things go and the clash rules", () => {
     expect(summary).not.toContain("P5");
   });
 
+  it("lists every project matched automatically by name, even beyond the five-entry cap, and changes summary when matchedByName changes", () => {
+    const plain = importConfirmCard({
+      ...base,
+      organisation: { ...organisation, projects: [{ from: "Old work", to: "Work", isNew: false }] },
+    }).summary;
+    const byName = importConfirmCard({
+      ...base,
+      organisation: {
+        ...organisation,
+        projects: [{ from: "Old work", to: "Work", isNew: false, matchedByName: true }],
+      },
+    }).summary;
+    expect(byName).toContain("Projects: \u201COld work\u201D \u2192 \u201CWork\u201D (same name).");
+    expect(byName).not.toBe(plain);
+
+    const mixed = [
+      ...Array.from({ length: 6 }, (_, index) => ({ from: `Other${index}`, to: `Target${index}`, isNew: false })),
+      { from: "MatchedLate", to: "MatchedLate", isNew: false, matchedByName: true as const },
+    ];
+    const mixedSummary = importConfirmCard({ ...base, organisation: { ...organisation, projects: mixed } }).summary;
+    expect(mixedSummary).toContain("\u201CMatchedLate\u201D \u2192 \u201CMatchedLate\u201D (same name)");
+    expect(mixedSummary).toContain("; and 2 more.");
+
+    const sixSameName = Array.from({ length: 6 }, (_, index) => ({
+      from: `Same${index}`,
+      to: `Same${index}`,
+      isNew: false,
+      matchedByName: true as const,
+    }));
+    const sixSummary = importConfirmCard({
+      ...base,
+      organisation: { ...organisation, projects: sixSameName },
+    }).summary;
+    for (let index = 0; index < 6; index++) {
+      expect(sixSummary).toContain(`\u201CSame${index}\u201D \u2192 \u201CSame${index}\u201D (same name)`);
+    }
+    expect(sixSummary).not.toContain("more");
+  });
+
   it("quotes nothing printable as empty", () => {
     expect(quoted("***")).toBe("");
     expect(quoted(" \u200B\n ")).toBe("");
     expect(quoted("Work \u201Cnotes\u201D")).toBe("Work notes");
     expect(quoted("b".repeat(100))).toHaveLength(40);
+  });
+});
+
+describe("importConfirmCard switched-off automations line on merge", () => {
+  const base = {
+    importId: "imp-off",
+    planDigest: "digest-off",
+    untouched: 0,
+    includesSecrets: false,
+  };
+
+  it("shows the line for 1 and N scheduled tasks on a merge", () => {
+    const one = importConfirmCard({ ...base, kinds: { scheduledTask: { create: 1, overwrite: 0 } } });
+    expect(one.summary).toContain("1 scheduled task comes in switched off; turn on the ones you want.");
+
+    const two = importConfirmCard({ ...base, kinds: { scheduledTask: { create: 1, overwrite: 1 } } });
+    expect(two.summary).toContain("2 scheduled tasks come in switched off; turn on the ones you want.");
+  });
+
+  it("combines scheduled tasks, flow schedules and active jobs on a merge, keeping secrets last", () => {
+    const both = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 }, flow: { create: 1, overwrite: 0 } },
+      switchedOff: { flowSchedules: 1 },
+    });
+    expect(both.summary).toContain(
+      "2 scheduled tasks and 1 flow schedule come in switched off; turn on the ones you want.",
+    );
+
+    const allThree = importConfirmCard({
+      ...base,
+      includesSecrets: true,
+      kinds: {
+        scheduledTask: { create: 2, overwrite: 0 },
+        flow: { create: 1, overwrite: 0 },
+        job: { create: 3, overwrite: 0 },
+      },
+      switchedOff: { flowSchedules: 1, activeJobs: 3 },
+    });
+    expect(allThree.summary).toContain(
+      "2 scheduled tasks, 1 flow schedule and 3 jobs come in switched off; turn on the ones you want.",
+    );
+    expect(
+      allThree.summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too."),
+    ).toBe(true);
+  });
+
+  it("omits the line when no automations come in or on a full restore", () => {
+    const noAutomations = importConfirmCard({ ...base, kinds: { chat: { create: 2, overwrite: 0 } } });
+    expect(noAutomations.summary).not.toContain("switched off");
+
+    const fullByFlag = importConfirmCard({
+      ...base,
+      fullRestore: true,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 }, flow: { create: 1, overwrite: 0 } },
+      switchedOff: { flowSchedules: 2, activeJobs: 1 },
+    });
+    expect(fullByFlag.summary).not.toContain("switched off");
+
+    const fullByInstance = importConfirmCard({
+      ...base,
+      kinds: { instance: { create: 1, overwrite: 0 }, scheduledTask: { create: 2, overwrite: 0 } },
+      switchedOff: { flowSchedules: 1, activeJobs: 1 },
+    });
+    expect(fullByInstance.summary).not.toContain("switched off");
   });
 });

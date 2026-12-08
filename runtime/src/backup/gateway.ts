@@ -27,6 +27,7 @@ import type {
   ImportUnlockResponse,
 } from "./full-contracts.js";
 import { holdsAdmin, registerBackupPagingMethods } from "./gateway-paging.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
@@ -46,7 +47,11 @@ export interface GatewayApi {
       client?:
         | (ReauthClient & {
             connect?: { scopes?: unknown } | null;
-            internal?: { localHostOperator?: boolean } | null;
+            internal?: {
+              apiKeyCaller?: unknown;
+              app?: { id?: string; name?: string; actsAsOwner?: boolean } | null;
+              localHostOperator?: boolean;
+            } | null;
           })
         | null;
       context?: {
@@ -273,10 +278,14 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     // downloadable, nor leave its parts on the volume, nor start afterwards.
     const { cancelBackupStart } = await import("./full-backup.js");
     cancelBackupStart(id);
+    const notifySessionKey = rec.endNoticeSentAt == null ? (rec.startedBySessionKey ?? null) : null;
     discardPreparedSet(id);
     deleteExport(id);
     const actor = actorOf(client, connection);
     writeAudit(actor, "export.delete", id);
+    if (notifySessionKey) {
+      void notifyBackupJobEnded({ kind: "export", id, outcome: "discarded", sessionKey: notifySessionKey });
+    }
     respond(true, { ok: true });
   });
 
@@ -456,7 +465,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.apply", async ({ params, respond, client }) => {
-    const { startApply, RestoreRequestError } = await loadBackupRuntime();
+    const { startApply, RestoreRequestError, resolveGatewayApplyApprovingTurn } = await loadBackupRuntime();
     const request = (params ?? {}) as Partial<ImportApplyRequest>;
     const id = textFromUnknown(request.importId ?? "");
     try {
@@ -479,10 +488,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
         return;
       }
+      const approvingTurn = resolveGatewayApplyApprovingTurn(client, reauth.ok);
       await startApply(id, {
         resolution: request.resolution,
         planDigest: request.planDigest,
         actor: reauth.userId,
+        ...(approvingTurn ? { approvingTurn } : {}),
       });
       respond(true, { started: true } satisfies ImportApplyResponse);
     } catch (err) {

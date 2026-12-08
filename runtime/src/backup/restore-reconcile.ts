@@ -23,6 +23,8 @@ import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
 import { PENDING_RESTORE_JOURNAL_PATH } from "./full-contracts.js";
+import { emitImportEvent } from "./job-events.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
 import {
@@ -106,12 +108,15 @@ export function settleInterruptedImports(): number {
     if (rec.status === "previewing") {
       updateImportStatus(rec.id, "staged", { error: "A restart interrupted the preview; preview again." });
       patchRestoreState(rec.id, { phase: "checking", preview: null });
+      emitImportEvent({ kind: "settled", importId: rec.id, status: "staged", phase: "checking" });
     } else {
       // The transaction rolled back with the process, but files written
       // outside it may remain, which is what needs_attention says.
       updateImportStatus(rec.id, "needs_attention", { error: "A restart interrupted the apply." });
       patchRestoreState(rec.id, { phase: "done" });
       writeAudit("system", "import.needs_attention", rec.id, { error: "interrupted by a restart" });
+      emitImportEvent({ kind: "settled", importId: rec.id, status: "needs_attention", phase: "done" });
+      void notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "needs_attention" });
     }
   }
   return interrupted.length;
@@ -185,6 +190,8 @@ export function settleHoldMarker(roots: RestoreRootDirs = resolveRestoreRoots())
     });
     patchRestoreState(rec.id, { phase: "done" });
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", error: "outcome not recorded" });
+    emitImportEvent({ kind: "settled", importId: rec.id, status: "needs_attention", phase: "done" });
+    void notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "needs_attention" });
     rec = getImport(rec.id);
   }
   if (!rec || !unreleasedHold(rec)) {
@@ -237,6 +244,8 @@ async function reconcileOutcome(
     updateImportStatus(rec.id, "failed", { error: outcome.detail ?? `The restore was refused (${outcome.refused}).` });
     patchRestoreState(rec.id, { phase: "done" });
     writeAudit("system", "import.failed", rec.id, { stage: "boot", refused: outcome.refused, detail: outcome.detail });
+    emitImportEvent({ kind: "settled", importId: rec.id, status: "failed", phase: "done" });
+    await notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "failed" });
     return { importId: rec.id, rebuilds: Promise.resolve() };
   }
   if (outcome.ok) {
@@ -253,6 +262,17 @@ async function reconcileOutcome(
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", failedSteps: outcome.failedSteps });
   }
   patchRestoreState(rec.id, { phase: "reconciling" });
+  emitImportEvent({
+    kind: "settled",
+    importId: rec.id,
+    status: outcome.ok ? "applied" : "needs_attention",
+    phase: "reconciling",
+  });
+  await notifyBackupJobEnded({
+    kind: "import",
+    id: rec.id,
+    outcome: outcome.ok ? "completed" : "needs_attention",
+  });
   const rebuilds = startRebuilds(rec.id, rec.resolutionJson, { ...liveDeps, ...deps });
   return { importId: rec.id, rebuilds };
 }

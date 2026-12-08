@@ -173,6 +173,7 @@ export type ImportWarning = {
   foldProjectSlug?: string;
   sourceName?: string;
   candidateSourceIds?: string[];
+  candidateProjects?: Array<{ id: string; name: string }>;
   blocking: boolean;
 };
 

@@ -159,14 +159,48 @@ export function buildPlanForApply(
 ): ImportPlan {
   const master = restorableManifest(archived, diff);
   const liveProjects = listProjects();
+  const liveProjectById = new Map(liveProjects.map((project) => [project.id, project]));
+  const sourceNameById = new Map(master.projects.map((project) => [project.sourceId, project.name]));
   const proposals = proposeProjectMappings(master.projects, liveProjects, DEFAULT_PROJECT_ID);
+  const explicitProjectMap = resolution.projectIdMap ?? {};
+  const explicitCreateNames = resolution.projectCreateNames ?? {};
   const projectIdMap: Record<string, string> = {};
+  const matchedByNameProjectIds = new Set<string>();
+  const ambiguousProjects = new Map<string, { sourceName: string; candidates: Array<{ id: string; name: string }> }>();
   for (const proposal of proposals) {
-    if ((proposal.status === "automatic" || proposal.status === "create") && proposal.targetProjectId) {
+    const hasExplicitTarget = Object.hasOwn(explicitProjectMap, proposal.sourceProjectId);
+    const hasExplicitCreateName =
+      !hasExplicitTarget &&
+      typeof explicitCreateNames[proposal.sourceProjectId] === "string" &&
+      explicitCreateNames[proposal.sourceProjectId].trim().length > 0;
+    if (hasExplicitTarget) {
+      projectIdMap[proposal.sourceProjectId] = explicitProjectMap[proposal.sourceProjectId];
+    } else if (proposal.status === "automatic" && proposal.targetProjectId) {
       projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+    } else if (proposal.status === "create" && proposal.targetProjectId) {
+      projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+    } else if ((proposal.status === "suggested" || proposal.status === "ambiguous") && hasExplicitCreateName) {
+      // Explicit `projectNames` asks for a new project under the chosen name instead of matching by name.
+      projectIdMap[proposal.sourceProjectId] = proposal.sourceProjectId;
+    } else if (proposal.status === "suggested" && proposal.targetProjectId) {
+      projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+      matchedByNameProjectIds.add(proposal.sourceProjectId);
+    } else if (proposal.status === "ambiguous") {
+      const candidates = (proposal.candidates ?? [])
+        .map((id) => liveProjectById.get(id))
+        .filter((project): project is NonNullable<typeof project> => Boolean(project))
+        .map((project) => ({ id: project.id, name: project.name }));
+      ambiguousProjects.set(proposal.sourceProjectId, {
+        sourceName: sourceNameById.get(proposal.sourceProjectId) ?? proposal.sourceProjectId,
+        candidates,
+      });
     }
   }
-  Object.assign(projectIdMap, resolution.projectIdMap ?? {});
+  for (const [sourceProjectId, targetProjectId] of Object.entries(explicitProjectMap)) {
+    if (!Object.hasOwn(projectIdMap, sourceProjectId)) {
+      projectIdMap[sourceProjectId] = targetProjectId;
+    }
+  }
 
   const archiveKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
   const liveDependencyIdByKey: Record<string, string> = {};
@@ -318,7 +352,7 @@ export function buildPlanForApply(
       return [key, { operation: "create" as const, targetId }];
     }),
   );
-  return buildImportPlan({
+  const plan = buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
     ...(resolution.exceptChatKinds ? { exceptChatKinds: resolution.exceptChatKinds } : {}),
@@ -329,7 +363,34 @@ export function buildPlanForApply(
     targetFoldSources: discoverTargetFoldSources(),
     liveProjectIds: new Set(liveProjects.map((project) => project.id)),
     instanceSpaceNames: instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
+    ...(matchedByNameProjectIds.size > 0 ? { matchedByNameProjectIds } : {}),
+    ...(ambiguousProjects.size > 0 ? { ambiguousProjects } : {}),
   });
+  // Derive merge switch-off counts from the previewed diff for every flow and
+  // job this plan brings, so `planDigestOf(plan, resolution)` covers them.
+  const diffByKey = new Map(diff.map((item) => [`${item.type}:${item.id}`, item]));
+  let flowScheduleCount = 0;
+  let activeJobCount = 0;
+  for (const entity of plan.entities) {
+    if (entity.operation !== "create" && entity.operation !== "overwrite") {
+      continue;
+    }
+    const item = diffByKey.get(entity.sourceKey);
+    if (!item) {
+      continue;
+    }
+    if (entity.type === "flow" && typeof item.flowScheduleCount === "number" && item.flowScheduleCount > 0) {
+      flowScheduleCount += item.flowScheduleCount;
+    }
+    if (entity.type === "job" && item.activeJob === true) {
+      activeJobCount += 1;
+    }
+  }
+  return {
+    ...plan,
+    ...(flowScheduleCount > 0 ? { flowScheduleCount } : {}),
+    ...(activeJobCount > 0 ? { activeJobCount } : {}),
+  };
 }
 
 /**

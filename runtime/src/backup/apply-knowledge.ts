@@ -23,6 +23,11 @@ import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./
 import type { EntityApplier } from "./apply-types.js";
 import { restoreContactListPictures } from "./contact-list-pictures.js";
 import { isSafeRelativePath } from "./full-contracts.js";
+import {
+  hasExternalChannelCronCreator,
+  isOutsideArchiveOrigin,
+  resolveImportedAutomationOrigin,
+} from "./import-origin.js";
 import { flowArchiveSegment } from "./pack.js";
 import { assertNoSymlinkBelow } from "./restore-roots.js";
 import { getScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
@@ -450,11 +455,41 @@ export const scheduledTaskApplier: EntityApplier = {
     }
     const job = structuredClone(bundle.job);
     job.id = targetId;
-    // A full restore arrives paused: a task enabled at the source is written
-    // disabled and held until Go live.
-    if (ctx.hold && job.enabled !== false) {
+    // Every imported scheduled task arrives disabled: a full restore holds
+    // tasks enabled at the source for Go live, while a merge leaves them
+    // switched off until the operator turns them on.
+    if (job.enabled !== false) {
+      if (ctx.hold) {
+        ctx.hold.add({ kind: "scheduledTask", id: targetId });
+      }
       job.enabled = false;
-      ctx.hold.add({ kind: "scheduledTask", id: targetId });
+    }
+    // Never trust archive maker/session side fields that could self-stamp
+    // through `effectiveCronJobOrigin` (`cron/creator-owner.ts`).
+    delete job.writtenBy;
+    delete job.makerSessionKey;
+    delete job.parentJobs;
+    delete job.parentJobMakers;
+    delete job.sessionKey;
+    const externalChannelCreator = hasExternalChannelCronCreator(job.createdBy);
+    if (!externalChannelCreator) {
+      delete job.createdBy;
+    }
+    if (job.payload && typeof job.payload === "object" && !Array.isArray(job.payload)) {
+      const payload = job.payload as Record<string, unknown>;
+      if (externalChannelCreator) {
+        // Plugin/external-channel tasks get no operator stamp so their run
+        // resolves owner-list vs contact once channel plugins are loaded.
+        // Never widen a recorded outside origin; strip any archive operator claim.
+        if (!isOutsideArchiveOrigin(payload.origin)) {
+          delete payload.origin;
+        }
+      } else {
+        // Always write an explicit outside origin ("cron") when the approving
+        // turn is not positively the operator's, so `effectiveCronJobOrigin`
+        // cannot fall back to `sourceOrigin(sessionTarget)` on any payload kind.
+        payload.origin = resolveImportedAutomationOrigin(payload.origin, ctx.approvingTurn) ?? "cron";
+      }
     }
     job.agentId = mappedId(ctx, "agent", job.agentId) ?? undefined;
     if (typeof job.sessionTarget === "string" && job.sessionTarget.startsWith("session:")) {

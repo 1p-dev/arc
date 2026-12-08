@@ -22,6 +22,7 @@ import type { VaultToolContext } from "../../vault/access.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { writeAudit } from "../audit.js";
 import { BackupStartError, cancelBackupStart, FULL_BACKUP_FLAGS, startBackup } from "../full-backup.js";
+import { notifyBackupJobEnded } from "../job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "../manifest.js";
 import { backupMove } from "../move/consumer.js";
 import { MoveSourceError } from "../move/errors.js";
@@ -633,6 +634,7 @@ export async function discardAgentExport(
     return { ok: false, code: "not_found", message: `No backup export ${exportId}.` };
   }
   cancelBackupStart(exportId);
+  const notifySessionKey = record.endNoticeSentAt == null ? (record.startedBySessionKey ?? null) : null;
   let moveRevoked = false;
   try {
     await getMoveSource(deps).revoke(exportId, params.actor);
@@ -645,6 +647,9 @@ export async function discardAgentExport(
   discardPreparedSet(exportId);
   deleteExport(exportId);
   writeAudit(params.actor, "export.delete", exportId);
+  if (notifySessionKey) {
+    void notifyBackupJobEnded({ kind: "export", id: exportId, outcome: "discarded", sessionKey: notifySessionKey });
+  }
   return { ok: true, exportId, status: "discarded", moveRevoked };
 }
 

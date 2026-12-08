@@ -31,7 +31,9 @@ import { readFileSync } from "node:fs";
 import { A2A_CONNECTIONS_PATHS } from "../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
+import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { VERSION } from "../version.js";
 import type { PreparedInstanceRestore } from "./apply-instance.js";
 import { writeAudit } from "./audit.js";
@@ -70,10 +72,12 @@ import {
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import { forgetImportUnlock, isImportUnlocked } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
+import { emitImportEvent } from "./job-events.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, isMasterManifestV2, type MasterManifest } from "./manifest.js";
 import { expandImportResolution } from "./paging.js";
 import type { ImportPlan } from "./planner.js";
-import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
+import { getImport, setImportStartedBySessionKeyIfUnset, updateImportStatus, type ImportRecord } from "./registry.js";
 import { BRINGS_FILES, describeRestoreBrings, workspacePluginNames } from "./restore-brings.js";
 import { replacedBuiltIns } from "./restore-builtins.js";
 import { bundleCensusProblems } from "./restore-census.js";
@@ -500,14 +504,18 @@ export function planImportV7WithOperations(
 ): {
   response: ImportPlanResponse;
   operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
-  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean }>;
+  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean; matchedByName?: true }>;
+  fullRestore: boolean;
+  flowScheduleCount: number;
+  activeJobCount: number;
 } {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
   const resolution = resolveV7Resolution(resolutionV7, diff);
   const plan = planImport(importId, resolution);
-  throwIfBlocked(preview.blockers, planAppliesInstance(plan, diff));
+  const fullRestore = planAppliesInstance(plan, diff);
+  throwIfBlocked(preview.blockers, fullRestore);
   const planDigest = planDigestOf(plan, resolution);
   patchRestoreState(importId, { plan: { digest: planDigest, resolution: resolutionV7 } });
   const counts = { create: 0, overwrite: 0, keep: 0, skip: 0 };
@@ -536,8 +544,16 @@ export function planImportV7WithOperations(
     sourceProjectId: project.sourceProjectId,
     targetProjectId: project.targetProjectId,
     create: project.create,
+    ...(project.matchedByName ? { matchedByName: true as const } : {}),
   }));
-  return { response, operations, projects };
+  return {
+    response,
+    operations,
+    projects,
+    fullRestore,
+    flowScheduleCount: plan?.flowScheduleCount ?? 0,
+    activeJobCount: plan?.activeJobCount ?? 0,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -545,19 +561,22 @@ export function planImportV7WithOperations(
 // ---------------------------------------------------------------------------
 
 /** Work still running in this process, so a second request for the same import is refused rather than doubled. */
-const running = new Map<string, Promise<void>>();
+function runningMap(): Map<string, Promise<void>> {
+  return resolveGlobalMap<string, Promise<void>>(Symbol.for("player-one.backup.import-background.running"));
+}
 
 /** True while this process runs a preview or an apply for the import. */
 export function hasBackgroundWork(importId: string): boolean {
-  return running.has(importId);
+  return runningMap().has(importId);
 }
 
 /** Awaits an import's background work, if any: for tests and the restart path. */
 export async function settledBackgroundWork(importId: string): Promise<void> {
-  await running.get(importId);
+  await runningMap().get(importId);
 }
 
 function runInBackground(importId: string, work: () => Promise<void>): void {
+  const running = runningMap();
   const task = work()
     .catch((error: unknown) => {
       log.warn({ evt: "restore-background-failed", importId, error: String(error) }, "background restore work failed");
@@ -581,7 +600,7 @@ export function startPreview(
   if (!rec) {
     throw new RestoreRequestError("not_found", "import not found");
   }
-  if (running.has(importId) || rec.status === "previewing" || rec.status === "applying") {
+  if (runningMap().has(importId) || rec.status === "previewing" || rec.status === "applying") {
     throw new RestoreRequestError("busy", `import is busy: ${rec.status}`);
   }
   // An upload whose status never flipped to staged may still be complete
@@ -615,10 +634,13 @@ export function startPreview(
         preview,
         itemProblems: boundedItemProblems(diff.itemProblems),
       });
+      emitImportEvent({ kind: "settled", importId, status: "previewed", phase: "previewing" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      updateImportStatus(importId, previous === "uploading" ? "uploading" : "staged", { error: message });
+      const fallbackStatus = previous === "uploading" ? "uploading" : "staged";
+      updateImportStatus(importId, fallbackStatus, { error: message });
       patchRestoreState(importId, { phase: "checking", preview: null });
+      emitImportEvent({ kind: "settled", importId, status: fallbackStatus, phase: "checking" });
       throw error;
     }
   });
@@ -815,10 +837,16 @@ export interface StartApplyOptions {
  */
 export async function startApply(
   importId: string,
-  request: { resolution: ImportResolutionV7; planDigest: string; actor?: string },
+  request: {
+    resolution: ImportResolutionV7;
+    planDigest: string;
+    actor?: string;
+    startedBySessionKey?: string;
+    approvingTurn?: TurnOrigin;
+  },
   options: StartApplyOptions = {},
 ): Promise<void> {
-  if (running.has(importId)) {
+  if (runningMap().has(importId)) {
     throw new RestoreRequestError("busy", "import is busy");
   }
   const rec = requirePreviewed(importId);
@@ -834,9 +862,12 @@ export async function startApply(
   if (fullRestore) {
     const { blockers } = await freshInstanceBlockers(importId, options.checks ?? {});
     throwIfBlocked(blockers, true);
-    if (running.has(importId) || getImport(importId)?.status !== "previewed") {
+    if (runningMap().has(importId) || getImport(importId)?.status !== "previewed") {
       throw new RestoreRequestError("busy", "import is busy");
     }
+  }
+  if (request.startedBySessionKey) {
+    setImportStartedBySessionKeyIfUnset(importId, request.startedBySessionKey);
   }
   const now = options.now ?? (() => new Date());
   const total = plan
@@ -874,6 +905,7 @@ export async function startApply(
           hold,
           recordHold,
           ...(request.actor ? { actor: request.actor } : {}),
+          ...(request.approvingTurn ? { approvingTurn: request.approvingTurn } : {}),
           onProgress: (entitiesDone) => {
             patchRestoreState(importId, { progress: { entitiesDone, entitiesTotal: total } });
           },
@@ -885,18 +917,29 @@ export async function startApply(
         keepLiveHoldOnly(importId, hold?.items ?? [], staging.staged, now);
       }
       patchRestoreState(importId, { phase: "done" });
+      const finalStatus = getImport(importId)?.status === "needs_attention" ? "needs_attention" : "failed";
+      emitImportEvent({ kind: "settled", importId, status: finalStatus, phase: "done" });
+      void notifyBackupJobEnded({
+        kind: "import",
+        id: importId,
+        outcome: finalStatus === "needs_attention" ? "needs_attention" : "failed",
+      });
       throw error;
     } finally {
       // Every part has been read, or the apply failed for good: the import
       // needs its passphrase no longer.
       forgetImportUnlock(importId);
     }
+    const applyResult = { applied: result.applied, skipped: result.skipped };
     const staged = result.instanceRestore;
     if (!staged) {
-      patchRestoreState(importId, { phase: "done" });
+      patchRestoreState(importId, { phase: "done", applyResult });
+      emitImportEvent({ kind: "settled", importId, status: "applied", phase: "done" });
+      void notifyBackupJobEnded({ kind: "import", id: importId, outcome: "completed" });
       return;
     }
-    patchRestoreState(importId, { phase: "restarting" });
+    patchRestoreState(importId, { phase: "restarting", applyResult });
+    emitImportEvent({ kind: "settled", importId, status: "awaiting_restart", phase: "restarting" });
     const mode = await (options.requestRestart ?? requestRestoreRestart)(importId);
     const held = (hold?.items.length ?? 0) + staged.held.length;
     writeAudit(request.actor ?? rec.createdBy, "import.restart", importId, { held, mode });

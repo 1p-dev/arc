@@ -877,6 +877,7 @@ export function installCoreAgentTools(): void {
   const importContext = (ctx: PlayerOnePluginToolContext) => ({
     sessionKey: ctx.sessionKey,
     agentId: ctx.agentId,
+    runId: ctx.runId,
     platformVersion: getPlayerOneBuildInfo().commit,
     // An unlock code given as a Vault item is resolved as this agent, from the
     // same tool context `oc_vault` is built from, never from the call. No
