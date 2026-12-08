@@ -750,6 +750,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/orchestration-store.ts": { store: "orchestration.db", route: "slot" },
   "flowdown/builds/commit.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/dispatch-permit-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/builds/maker-origin.ts": {
+    store: "orchestration.db",
+    route: "sync",
+    note: "one-time boot migration (`applyFlowBuildsOwnerUpgrade`, T-1207) backfilling `flow_builds.makerOrigin = 'operator'` on pre-#208 NULL rows inside the migration runner before traffic starts; runs once on boot and never on the live event loop.",
+  },
   "flowdown/builds/readiness-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/semantic-lint-registry.ts": { store: "orchestration.db", route: "sync" },

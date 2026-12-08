@@ -39,6 +39,7 @@ import { migration as seededHarnessAgentsInProjects } from "./2026-11-21-seeded-
 import { migration as harnessAgentMarks } from "./2026-11-27-harness-agent-marks.js";
 import { migration as mainIdleCompactionDefaults } from "./2026-11-28-main-idle-compaction-defaults.js";
 import { migration as operatorChannelsToContactCard } from "./2026-11-30-operator-channels-to-contact-card.js";
+import { migration as automationOwnerOrigin } from "./2026-12-07-automation-owner-origin.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -93,4 +94,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   harnessAgentMarks,
   mainIdleCompactionDefaults,
   operatorChannelsToContactCard,
+  automationOwnerOrigin,
 ];

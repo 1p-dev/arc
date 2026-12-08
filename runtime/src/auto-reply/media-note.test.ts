@@ -195,8 +195,11 @@ describe("the inbound media note as a typed entry", () => {
     expect(entry).toEqual({
       type: "inbound-media",
       text: `Files sent with this message:\n- file_133.jpg is at media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg\n\n${INBOUND_MEDIA_SEND_BACK_HINT}`,
-      // Where the runner finds the picture for a vision model, never in the text.
-      data: { imagePaths: [photoPath] },
+      // Where the runner finds the picture for a vision model and the workspace path the dispatch gate grants `read` on, never in the text.
+      data: {
+        imagePaths: [photoPath],
+        attachmentPaths: ["media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg"],
+      },
       idempotencyKey: "inbound-media",
     });
     expect(entry?.text).not.toContain("/state/media");

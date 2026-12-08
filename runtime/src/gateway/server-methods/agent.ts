@@ -11,6 +11,7 @@ import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import {
+  connectionCarriesOwnerAuthority,
   resolveSessionOwnerAuthority,
   senderIsMcpHarness,
   shouldStampSessionOwnerAuthority,
@@ -877,15 +878,22 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts), opened
     // before the ACP session below is read; only a request with no provenance,
-    // on a connection that is not the runtime's own, is a person's own words,
-    // and anything relayed is refused rather than start a harness.
+    // on an operator-authenticated connection that is not the runtime's own,
+    // is a person's own words, and anything relayed or unprivileged is refused
+    // rather than start a harness or stamp operator origin.
     if (requestedSessionKeyRaw) {
+      const operatorDashboardConnection =
+        client?.internal === undefined &&
+        connectionCarriesOwnerAuthority({
+          scopes: client?.connect?.scopes,
+          ...appSenderFields(client).ownerConnection,
+        });
       const harnessChat = await openHarnessAgentChat({
         cfg,
         sessionKey: requestedSessionKeyRaw,
         readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
-        // The runtime's own connection (hooks, jobs, the queue) is never a person.
-        byPerson: request.inputProvenance === undefined && client?.internal === undefined,
+        // The runtime's own connection (hooks, jobs, the queue) and non-operator connections are never a person.
+        byPerson: request.inputProvenance === undefined && operatorDashboardConnection,
         // The new chat's first session runs the model picked for it, as its route is decided at that start.
         ...(typeof sessionOverridesPatch?.model === "string" ? { model: sessionOverridesPatch.model } : {}),
         ...(typeof sessionOverridesPatch?.thinkingLevel === "string"
