@@ -84,9 +84,24 @@ export function fullTime(ms: number): string {
  */
 const SERVICE_SCOPE_LABELS: Record<string, string> = {
   completions: "Calls models",
+  "completions.owner": "Owner",
   "history.read": "Reads chat history",
   "phone-line": "Phone line",
 };
+
+/** Whether a key is a plain LLM-endpoint (`completions`) key that may carry the owner switch. */
+export function isPlainCompletionsKey(k: Pick<ApiKeyRecord, "scopes" | "seat">): boolean {
+  return (
+    k.seat === undefined &&
+    k.scopes.includes("completions") &&
+    k.scopes.every((scope) => scope === "completions" || scope === "completions.owner")
+  );
+}
+
+/** Whether a plain LLM-endpoint key currently carries the owner switch. */
+export function hasCompletionsOwner(k: Pick<ApiKeyRecord, "scopes">): boolean {
+  return k.scopes.includes("completions.owner");
+}
 
 export function keyScopeLabel(scope: string): string {
   return isMcpScope(scope) ? mcpScopeLabel(scope) : SERVICE_SCOPE_LABELS[scope] ?? scope;

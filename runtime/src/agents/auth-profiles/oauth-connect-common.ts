@@ -274,6 +274,15 @@ export async function settleOAuthConnect(params: {
     };
   }
   if (outcome === "replaced") {
+    // The new row takes the pools of the row it reconnects, before that row may be retired (D-1207 review P1-1).
+    try {
+      const { inheritAccountPools } = await import("../routing/pools-store.js");
+      inheritAccountPools(params.originProfileId!, profileId);
+    } catch (err) {
+      params.log.warn(
+        `[oauth-reconnect] could not carry ${params.originProfileId}'s pools to ${profileId}: ${textFromUnknown(err)}`,
+      );
+    }
     await retireSupersededDeadOriginProfile({
       originProfileId: params.originProfileId,
       chosenProfileId: profileId,

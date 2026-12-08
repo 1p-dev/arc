@@ -14,6 +14,7 @@ import { normalizePluginHttpPath } from "./http-path.js";
 import { findOverlappingPluginHttpRoute } from "./http-route-overlap.js";
 import { registerPluginInteractiveHandler } from "./interactive.js";
 import { registerMemoryPromptSection } from "./memory-prompt-section.js";
+import { markOperatorExtensionCaller } from "./operator-callers.js";
 import { recordOperatorTool } from "./operator-extensions/tools.js";
 import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import { normalizeRegisteredProvider, normalizeRegisteredProviderAttachment } from "./provider-validation.js";
@@ -1205,7 +1206,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     },
   ): PlayerOnePluginApi => {
     const registrationMode = params.registrationMode ?? "full";
-    return {
+    const api: PlayerOnePluginApi = {
       id: record.id,
       name: record.name,
       version: record.version,
@@ -1307,6 +1308,12 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       on: (hookName, handler, opts) =>
         registrationMode === "full" ? registerTypedHook(record, hookName, handler, opts, params.hookPolicy) : undefined,
     };
+    // Operator-only seams check the caller at call time against this mark (`operator-callers.ts`): a guard against
+    // mistakes, not a security boundary.
+    if (record.operatorExtension === true) {
+      markOperatorExtensionCaller(api, record.id);
+    }
+    return api;
   };
 
   return {

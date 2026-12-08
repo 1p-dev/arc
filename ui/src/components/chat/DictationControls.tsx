@@ -6,6 +6,12 @@
  *   Continue listening hands-free loop is active.
  * - `DictationMicButton`: desktop split mic+chevron (and right-click) and
  *   phone tap/long-press mic button that opens the unified Voice options panel.
+ *
+ * - `DictationNotice`: the composer's text button after a hands-free pause or the 5-minute cap; a tap listens again.
+ *
+ * Corners: the mic, its arrow, the pill, its buttons and the notices take the app's global squircle (`index.css`), as the
+ * composer's other buttons do (Frank, 7 Dec 2026: "the rounded borders are not squirkles.. they're round"). Only the
+ * dots and the loop badge set `[corner-shape:round]`, since a dot or badge stays a circle (dev-skills/ui-surfaces).
  */
 
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
@@ -142,7 +148,7 @@ export function DictationVuPill({
       data-testid="dictation-vu-pill"
       data-dictation-phase={phase}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full bg-muted text-foreground [corner-shape:round] animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out motion-reduce:animate-none dark:bg-background",
+        "inline-flex shrink-0 items-center rounded-full bg-muted text-foreground animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out motion-reduce:animate-none dark:bg-background",
         phone ? "h-10 gap-1 px-1" : "h-8 gap-1.5 px-1",
       )}
     >
@@ -152,7 +158,7 @@ export function DictationVuPill({
         aria-label="Cancel dictation"
         title="Cancel dictation"
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-full text-muted-foreground [corner-shape:round] transition-colors hover:bg-card hover:text-foreground dark:hover:bg-sidebar-primary",
+          "flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground dark:hover:bg-sidebar-primary",
           phone ? "h-7 w-7" : "h-6 w-6",
         )}
       >
@@ -166,7 +172,7 @@ export function DictationVuPill({
           onClick={onCancelAutoSend ?? onStop}
           aria-label="Cancel auto send"
           title="Tap to cancel auto send and keep your text"
-          className="flex items-center gap-1.5 rounded-full bg-sidebar-primary px-2.5 py-0.5 text-xs font-medium text-foreground [corner-shape:round] transition-colors hover:bg-sidebar-primary/80"
+          className="flex items-center gap-1.5 rounded-full bg-sidebar-primary px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-sidebar-primary/80"
         >
           <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary [corner-shape:round] motion-reduce:animate-none" aria-hidden="true" />
           <span>Sending…</span>
@@ -226,13 +232,33 @@ export function DictationVuPill({
         aria-label="Stop dictating"
         title="Stop dictating (keeps text)"
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive [corner-shape:round] transition-colors hover:bg-destructive/25 disabled:opacity-50",
+          "flex shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive transition-colors hover:bg-destructive/25 disabled:opacity-50",
           phone ? "h-7 w-7" : "h-6 w-6",
         )}
       >
         <Square className="h-2.5 w-2.5 fill-current" />
       </button>
     </div>
+  );
+}
+
+const NOTICE_TEXT = {
+  paused: { testId: "dictation-loop-paused", text: "Paused · tap the mic to keep listening" },
+  "max-duration": { testId: "dictation-max-duration-notice", text: "Stopped at 5-min limit · text kept" },
+} as const;
+
+/** The notice in the mic's place after Continue listening paused at its cap, or a take stopped at the 5-minute limit. */
+export function DictationNotice({ kind, onClick }: { kind: keyof typeof NOTICE_TEXT; onClick: () => void }) {
+  const { testId, text } = NOTICE_TEXT[kind];
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-primary hover:text-foreground dark:bg-sidebar-primary dark:text-foreground"
+    >
+      <span>{text}</span>
+    </button>
   );
 }
 
@@ -334,7 +360,7 @@ export function DictationMicButton({
         aria-pressed={continueListeningEnabled}
         title={tooltipTitle}
         className={cn(
-          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full [corner-shape:round] transition-colors disabled:opacity-40",
+          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40",
           continueListeningEnabled
             ? "bg-sidebar-primary text-foreground hover:bg-sidebar-primary/80"
             : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -359,7 +385,7 @@ export function DictationMicButton({
       data-testid="composer-mic-split"
       data-continue-listening={continueListeningEnabled ? "on" : "off"}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-full [corner-shape:round] transition-colors",
+        "inline-flex h-8 shrink-0 items-center rounded-full transition-colors",
         continueListeningEnabled
           ? "bg-sidebar-primary text-foreground"
           : optionsOpen
@@ -384,7 +410,7 @@ export function DictationMicButton({
           aria-pressed={continueListeningEnabled}
           title={tooltipTitle}
           className={cn(
-            "flex h-8 items-center justify-center gap-1 rounded-l-full [corner-shape:round] pl-2 pr-1.5 transition-colors disabled:opacity-40",
+            "flex h-8 items-center justify-center gap-1 rounded-l-full pl-2 pr-1.5 transition-colors disabled:opacity-40",
             continueListeningEnabled
               ? "text-foreground hover:bg-foreground/[0.06]"
               : "pr-1 text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -420,7 +446,7 @@ export function DictationMicButton({
           aria-haspopup="dialog"
           aria-expanded={optionsOpen}
           className={cn(
-            "flex h-8 items-center justify-center rounded-r-full [corner-shape:round] pl-0.5 pr-1.5 transition-colors disabled:opacity-40",
+            "flex h-8 items-center justify-center rounded-r-full pl-0.5 pr-1.5 transition-colors disabled:opacity-40",
             continueListeningEnabled
               ? "text-foreground hover:bg-foreground/[0.06]"
               : "text-muted-foreground hover:bg-accent hover:text-foreground",

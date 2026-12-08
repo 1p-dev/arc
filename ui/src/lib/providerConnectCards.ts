@@ -70,6 +70,8 @@ export interface ProviderConnectCardMeta {
   deviceVerifyUrl?: string;
   docsUrl?: string;
   termsUrl?: string;
+  /** Hide from the Add an account chooser while keeping reconnect/edit flows working. */
+  hiddenFromAdd?: boolean;
 }
 
 export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
@@ -311,6 +313,7 @@ function parseConnectCardMetaList(value: unknown): ProviderConnectCardMeta[] | u
       ...(deviceVerifyUrl ? { deviceVerifyUrl } : {}),
       ...(docsUrl ? { docsUrl } : {}),
       ...(termsUrl ? { termsUrl } : {}),
+      ...(item.hiddenFromAdd === true ? { hiddenFromAdd: true } : {}),
     });
   }
   return cards.length > 0 ? cards : undefined;

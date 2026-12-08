@@ -6,7 +6,7 @@ import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createPlayerOneAuthApi, PlayerOneAuthHttpError, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl, loadConfig } from "@/gateway/settings";
-import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin } from "@/lib/device-connect";
+import { DEVICE_CONNECT_APP_LINK_REDIRECT, pageOrigin, sidekickSignInLink } from "@/lib/device-connect";
 
 /**
  * "Sign in a phone": a QR code the Sidekick phone app scans to sign in as the
@@ -33,9 +33,15 @@ import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin } from "@/lib/device-connect";
  * already approved. After an approval the page keeps asking until the phone
  * has used the code.
  *
- * The link is `dev.1p.sidekick://sign-in?url=<this origin>&code=<code>&verifier=<verifier>`.
- * The phone's camera app opens it in Sidekick; Sidekick's own "Scan a QR code"
- * reads it too (`parse_sign_in_link` in the Sidekick Mobile engine).
+ * The link is `https://1p.dev/sidekick-app/sign-in#url=<this origin>&code=<code>&verifier=<verifier>`
+ * (`sidekickSignInLink`). A verified https link, not the custom scheme
+ * `dev.1p.sidekick:` it replaced, which another Android app could claim; the
+ * code and verifier after the `#`, so no web server receives them, 1p.dev's
+ * included, when a phone without the app opens it there. The phone's camera
+ * app opens it in Sidekick; Sidekick's own "Scan a QR code" reads it too
+ * (`parse_sign_in_link` in the Sidekick Mobile engine), in apps from before the
+ * change as well. The phone still redeems the code at this instance, which it
+ * is named by `url`.
  */
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
@@ -142,21 +148,19 @@ export default function ConnectPhone() {
       const { code } = await api.createDeviceCode({
         state: randomBase64Url(32),
         codeChallenge: await s256(verifier),
-        redirectUri: DEVICE_CONNECT_APP_REDIRECT,
+        // The verified https address, never the custom scheme another app could claim.
+        redirectUri: DEVICE_CONNECT_APP_LINK_REDIRECT,
         deviceName: kind === "ios" ? "iPhone (QR code)" : "Android phone (QR code)",
         platform: kind,
         // A picture can be passed on: the phone that scans it signs in only
         // after the person approves that phone here.
         approveAfterClaim: true,
       });
-      const link = new URL("dev.1p.sidekick://sign-in");
-      link.searchParams.set("url", pageOrigin());
-      link.searchParams.set("code", code);
-      link.searchParams.set("verifier", verifier);
+      const link = sidekickSignInLink(pageOrigin(), code, verifier);
       const madeAt = Date.now();
       live.current = { code, approved: false };
       setNow(madeAt);
-      setShown({ link: link.toString(), code, expiresAt: madeAt + CODE_LIFETIME_MS });
+      setShown({ link, code, expiresAt: madeAt + CODE_LIFETIME_MS });
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       setError(sessionEnded(err) ? SESSION_ENDED : message || "Could not make a code.");

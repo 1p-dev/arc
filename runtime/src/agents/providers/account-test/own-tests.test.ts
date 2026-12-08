@@ -39,6 +39,8 @@ describe("a provider's own test is found as its runtime finds it, under a plugin
     "deepgram",
     "groq",
     "fal",
+    // the platform's own transcriber (T-1207): before, its Test fell to the address check, which has no address
+    "player-one-voice",
     // no plugin: the core's own (decisions, embeddings)
     "typesafe",
     "voyage",

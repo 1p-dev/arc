@@ -17,6 +17,7 @@ import { resolveJudgementTarget } from "../../judge/service.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { autoProvidersInRoutingOrder } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys } from "../routing/store.js";
+import { runOutsideAnyTurn } from "../turn-use-scope.js";
 import { autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
 
 export const AUTO_NEEDS_DECISION_MODEL =
@@ -63,6 +64,11 @@ export function autoModelUnavailable(params: {
   ) {
     return AUTO_NEEDS_ROUTABLE_MODEL;
   }
-  const target = resolveJudgementTarget({ cfg: params.cfg, agentDir: resolveAgentDir(params.cfg, params.agentId) });
+  // Whether the install has a decision model at all, for no turn (T-1207): a status, no key, asked when a chat is put on
+  // Auto (an agent's start through sessions.patch, a worker's spawn), which reaches here with no turn of its own. Each
+  // turn's own ask is judged by that turn (`askAutoBeforeTurn`), and keeps routing's model when it is refused.
+  const target = runOutsideAnyTurn(() =>
+    resolveJudgementTarget({ cfg: params.cfg, agentDir: resolveAgentDir(params.cfg, params.agentId) }),
+  );
   return target ? undefined : AUTO_NEEDS_DECISION_MODEL;
 }

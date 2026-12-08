@@ -1,6 +1,7 @@
 // Trust review of arc #774 (A-1201-11) on providers.connect: a label in the plan accounts' own space
-// (`player-one-provider:plan-...`) is refused (P2-3), and a Player One AI plan's Vault key links to no account, on
-// Player One Provider or on a cliproxy router at its address (P1-1). Nothing is linked or written when refused.
+// (`player-one-provider:plan-...`) is refused (P2-3), any write naming Player One Trial is refused as a managed
+// provider (D-1207), and a Player One AI plan's Vault key links to no account, on Player One Provider or on a cliproxy
+// router at its address (P1-1). Nothing is linked or written when refused.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -65,7 +66,9 @@ const operator: VaultAuthorizationContext = {
 };
 
 const RESERVED =
-  "Labels starting with plan- on Player One Provider are reserved for Player One AI plans; choose another label.";
+  "Labels starting with plan- on Player One Provider or Player One Trial are reserved for Player One plans; choose another label.";
+const MANAGED =
+  "Player One AI is managed for you: its accounts come only from its own service, so there is nothing to connect, add or sign in to.";
 
 describe("providers.connect and Player One AI plan accounts", () => {
   let root: string;
@@ -114,14 +117,14 @@ describe("providers.connect and Player One AI plan accounts", () => {
         kind: "api-key",
         exposure: "secure-only",
         title: "Player One AI plan key (Free trial)",
-        tags: ["managed", "player-one-ai", "provider", "player-one-provider"],
-        aliases: ["player-one-provider:plan-trial"],
+        tags: ["managed", "player-one-ai", "provider", "player-one-trial"],
+        aliases: ["player-one-trial:plan-trial"],
         provenance: {
           sourceType: "player-one-plan",
           sourceId: "player-one-plan:trial",
           sourceName: "Free trial",
-          provider: "player-one-provider",
-          consumers: ["provider:player-one-provider"],
+          provider: "player-one-trial",
+          consumers: ["provider:player-one-trial"],
         },
       },
       material: Buffer.from("plan-fixture-material", "utf8"), // secret-scan-ok: inert fixture
@@ -143,6 +146,25 @@ describe("providers.connect and Player One AI plan accounts", () => {
       expect(error?.message).toBe(RESERVED);
     }
     expect(mocks.upserts).toEqual([]);
+    const item = await mocks.vaultService!.getManagedItem(operator, credentialRef.id);
+    expect(item.metadata.aliases).toEqual([]);
+  });
+
+  it("refuses any connect naming Player One Trial, plan- label or not, as a managed provider", async () => {
+    const credentialRef = await operatorKey();
+    for (const profileLabel of ["plan-trial", "Plan-Trial", "default", undefined]) {
+      const [ok, , error] = await call("providers.connect", {
+        provider: { id: "player-one-trial", type: "player-one-trial" },
+        credentialRef,
+        ...(profileLabel === undefined ? {} : { profileLabel }),
+        projectId: "project-a",
+      });
+      expect(ok).toBe(false);
+      expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(error?.message).toBe(MANAGED);
+    }
+    expect(mocks.upserts).toEqual([]);
+    expect(getProvider("player-one-trial")).toBeUndefined();
     const item = await mocks.vaultService!.getManagedItem(operator, credentialRef.id);
     expect(item.metadata.aliases).toEqual([]);
   });
@@ -172,7 +194,7 @@ describe("providers.connect and Player One AI plan accounts", () => {
     expect((error?.details as { keyLinkConfirm?: unknown } | undefined)?.keyLinkConfirm).toBeUndefined();
     expect(mocks.upserts).toEqual([]);
     const item = await mocks.vaultService!.getManagedItem(operator, plan.ref.id);
-    expect(item.metadata.aliases).toEqual(["player-one-provider:plan-trial"]);
+    expect(item.metadata.aliases).toEqual(["player-one-trial:plan-trial"]);
     expect(item.currentVersion).toBe(plan.version);
   });
 

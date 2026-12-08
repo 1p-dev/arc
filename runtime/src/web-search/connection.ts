@@ -27,6 +27,9 @@ const UNAVAILABLE_CODES: Record<ProviderAccessReason, string> = {
   unavailable: "provider_unavailable",
   "needs-api-key": "provider_needs_api_key",
   "kept-out": "provider_kept_out",
+  "not-for-others": "provider_not_for_others",
+  "not-for-unattended": "provider_not_for_unattended",
+  "only-when-picked": "provider_only_when_picked",
 };
 
 /** A web tool's answer when its provider's connection cannot serve: the reason as a value, and the sentence. */
@@ -35,12 +38,14 @@ export function connectionUnavailableResult(params: {
   tool: string;
   provider: string;
   reason: ProviderAccessReason;
+  /** The seam's own sentence, when it has one: a turn refusal's names the refused account and its switch (T-1207). */
+  message?: string;
 }): Record<string, unknown> {
   return {
     error: UNAVAILABLE_CODES[params.reason],
     provider: params.provider,
     reason: params.reason,
-    message: `${params.tool} cannot run: ${describeConnectionUnavailable(params.provider, params.reason)}`,
+    message: `${params.tool} cannot run: ${params.message ?? describeConnectionUnavailable(params.provider, params.reason)}`,
   };
 }
 
@@ -64,7 +69,12 @@ export async function resolveWebToolConnection(
     return {
       ok: false,
       reason: access.reason,
-      result: connectionUnavailableResult({ tool: params.tool, provider: access.provider, reason: access.reason }),
+      result: connectionUnavailableResult({
+        tool: params.tool,
+        provider: access.provider,
+        reason: access.reason,
+        ...(access.message ? { message: access.message } : {}),
+      }),
     };
   }
   return {

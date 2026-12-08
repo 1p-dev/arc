@@ -1,4 +1,4 @@
-import { isPlayerOneAiModel, isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
+import { isPlayerOneAiModel, isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { redactRunNoticeMessage } from "../../run-notice/redact.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
@@ -364,7 +364,7 @@ export function sanitizeHistoryMessage(
   // whether includeTurnInfo is requested or not.
   if (
     "responseModel" in entry &&
-    (isPlayerOnePlanAccount(typeof entry.authProfileId === "string" ? entry.authProfileId : undefined) ||
+    (isPlayerOneTrialAccount(typeof entry.authProfileId === "string" ? entry.authProfileId : undefined) ||
       isPlayerOneAiModel(
         typeof entry.provider === "string" ? entry.provider : undefined,
         typeof entry.model === "string" ? entry.model : undefined,

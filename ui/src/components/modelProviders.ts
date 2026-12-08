@@ -13,6 +13,7 @@
  */
 
 import type { AccountKind } from "@/lib/accountKind";
+import { providerDisplayName } from "@/lib/provider-display";
 import { PROVIDER_LOGOS } from "@/lib/providerLogos";
 import { compareServingProviders, providerOrderRank, type ServingProvider } from "@/lib/providerPreference";
 
@@ -26,6 +27,8 @@ export interface ProviderFamily {
   providers: string[];
   /** Brand logo asset in /public. Unknown families render a generic dot. */
   logo?: string;
+  /** Multi-maker router provider whose discovered rows group by their canonical maker. */
+  groupByMaker?: true;
 }
 
 // Known families, in display order. `cloud-ollama` collapses into "Ollama",
@@ -96,8 +99,8 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
   { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
   { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
-  { id: "cliproxy", label: "CLIProxyAPI", providers: ["cliproxy"], logo: "/provider-logos/cliproxy.png" },
-  { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png" },
+  { id: "cliproxy", label: "CLIProxyAPI", providers: ["cliproxy"], logo: "/provider-logos/cliproxy.png", groupByMaker: true },
+  { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png", groupByMaker: true },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.
@@ -153,50 +156,154 @@ export type OperatorProviderRanking = {
 };
 
 /**
+ * A group in a picker. Most are a direct provider family. A key-only router
+ * row whose discovery identified its maker (`canonicalRef: "<maker>/<id>"`)
+ * groups by `(provider, maker)` instead: the maker's label and logo, with
+ * `router` naming the serving account for the second line ("via Player One Provider").
+ */
+export interface ModelFamily extends ProviderFamily {
+  /** Set on a maker-grouped router family: the router account that serves and bills every pick. */
+  router?: { provider: string; label: string };
+  /** Whose mark the logo is (the maker family's id). Absent on a direct provider family. */
+  logoId?: string;
+}
+
+export type ResolveModelFamilyOptions = {
+  /** Optional display label for a serving router account (e.g. operator customName). */
+  routerLabelOf?: (provider: string) => string | undefined;
+};
+
+/**
+ * Extract the canonical maker provider id from a model row's `canonicalRef`
+ * (`"<maker>/<modelId>"`), or undefined when the row carries none.
+ */
+export function resolveModelMaker(row: { canonicalRef?: string }): string | undefined {
+  const ref = row.canonicalRef?.trim();
+  if (!ref) return undefined;
+  const slash = ref.indexOf("/");
+  if (slash <= 0 || slash >= ref.length - 1) return undefined;
+  const maker = normaliseProviderId(ref.slice(0, slash));
+  const modelId = ref.slice(slash + 1).trim();
+  return maker && modelId ? maker : undefined;
+}
+
+/**
+ * Resolve the picker group for one model row, shared by both pickers.
+ *
+ * Direct/single-service families listed in `PROVIDER_FAMILIES` stay under
+ * their own family (including `google-antigravity`, whose rows carry a
+ * `canonicalRef` for capability inheritance, and synced `:via:` virtual
+ * accounts whose `provider` is the upstream service).
+ *
+ * Multi-maker router families (`groupByMaker: true`, or any unknown provider
+ * outside `PROVIDER_FAMILIES`) split by each row's discovered maker when one
+ * is present and differs from the provider itself, naming the serving account
+ * in `router` for the "via <account>" second line. Rows without a maker fall
+ * back to their provider's own family.
+ */
+export function resolveModelFamily(
+  row: { provider: string; canonicalRef?: string },
+  options?: ResolveModelFamilyOptions,
+): ModelFamily {
+  const normProvider = normaliseProviderId(row.provider);
+  const known = FAMILY_BY_PROVIDER[row.provider] ?? FAMILY_BY_PROVIDER[normProvider];
+  const own = resolveProviderFamily(row.provider);
+  if (known && !known.groupByMaker) {
+    return own;
+  }
+  const maker = resolveModelMaker(row);
+  if (!maker) {
+    return own;
+  }
+  const makerFamily = resolveProviderFamily(maker);
+  if (makerFamily.id === own.id) {
+    return own;
+  }
+  const customOrNamed = options?.routerLabelOf?.(row.provider)?.trim();
+  const displayFallback = providerDisplayName(normProvider);
+  const viaLabel = customOrNamed || (displayFallback !== normProvider ? displayFallback : own.label);
+  return {
+    id: `${normProvider}/${makerFamily.id}`,
+    label: makerFamily.label,
+    providers: [row.provider],
+    ...(makerFamily.logo ? { logo: makerFamily.logo } : {}),
+    logoId: makerFamily.id,
+    router: { provider: normProvider, label: viaLabel },
+  };
+}
+
+/**
  * Group models into ordered families. Families come in the operator's
  * provider order when `ranking` is given (a family ranks by its best-ranked
  * provider, and a subscription family before a per-token one the order leaves
  * level with it), and otherwise, and between families the rule leaves level,
  * in the built-in order (known families in declared order, then unknown ones
- * alphabetically). Nothing is filtered out here -- callers apply credential /
- * freshness filters before grouping so the two pickers share one membership rule.
+ * alphabetically). Maker-grouped router families stay together as one unit at
+ * their serving router's place, ordered by maker family with any unmapped
+ * fallback group last. Nothing is filtered out here -- callers apply
+ * credential / freshness filters before grouping so the two pickers share one
+ * membership rule.
  */
-export function groupModelsByFamily<T extends { provider: string }>(
+export function groupModelsByFamily<T extends { provider: string; canonicalRef?: string }>(
   models: T[],
   ranking?: OperatorProviderRanking,
-): { family: ProviderFamily; models: T[] }[] {
-  const byFamily = new Map<string, { family: ProviderFamily; models: T[] }>();
+  options?: ResolveModelFamilyOptions,
+): { family: ModelFamily; models: T[] }[] {
+  const byFamily = new Map<string, { family: ModelFamily; models: T[] }>();
   for (const m of models) {
-    const family = resolveProviderFamily(m.provider);
+    const family = resolveModelFamily(m, options);
     const bucket = byFamily.get(family.id);
     if (bucket) bucket.models.push(m);
     else byFamily.set(family.id, { family, models: [m] });
   }
   const order = new Map(PROVIDER_FAMILIES.map((f, i) => [f.id, i] as const));
-  const builtIn = (a: { family: ProviderFamily }, b: { family: ProviderFamily }) => {
-    const ai = order.get(a.family.id);
-    const bi = order.get(b.family.id);
+  const servingFamilyOf = (family: ModelFamily): ProviderFamily =>
+    family.router ? resolveProviderFamily(family.router.provider) : family;
+  const compareFamilyOrder = (idA: string, labelA: string, idB: string, labelB: string): number => {
+    const ai = order.get(idA);
+    const bi = order.get(idB);
     if (ai !== undefined && bi !== undefined && ai !== bi) return ai - bi;
     if (ai !== undefined && bi === undefined) return -1; // known families before unknown
     if (bi !== undefined && ai === undefined) return 1;
-    return a.family.label.localeCompare(b.family.label); // unknown: alphabetical
+    return labelA.localeCompare(labelB); // unknown: alphabetical
+  };
+  const withinRouter = (a: ModelFamily, b: ModelFamily): number => {
+    if (Boolean(a.router) !== Boolean(b.router)) return a.router ? -1 : 1; // maker groups before unmapped fallback
+    return compareFamilyOrder(a.logoId ?? a.id, a.label, b.logoId ?? b.id, b.label);
+  };
+  const builtIn = (a: { family: ModelFamily }, b: { family: ModelFamily }): number => {
+    const sa = servingFamilyOf(a.family);
+    const sb = servingFamilyOf(b.family);
+    if (sa.id !== sb.id) return compareFamilyOrder(sa.id, sa.label, sb.id, sb.label);
+    return withinRouter(a.family, b.family);
   };
   if (!ranking) {
     return [...byFamily.values()].sort(builtIn);
   }
   const serving = new Map<string, ServingProvider>();
   for (const group of byFamily.values()) {
+    const unit = servingFamilyOf(group.family).id;
     const providers = [...new Set(group.models.map((m) => m.provider))];
     const best = providers.reduce((a, b) =>
       providerOrderRank(b, ranking.providerOrder) < providerOrderRank(a, ranking.providerOrder) ? b : a,
     );
     const subscription = providers.some((provider) => ranking.isSubscriptionProvider(provider));
-    serving.set(group.family.id, { provider: best, subscription });
+    const seen = serving.get(unit);
+    serving.set(unit, {
+      provider:
+        seen && providerOrderRank(seen.provider, ranking.providerOrder) <= providerOrderRank(best, ranking.providerOrder)
+          ? seen.provider
+          : best,
+      subscription: (seen?.subscription ?? false) || subscription,
+    });
   }
   return [...byFamily.values()].sort(
     (a, b) =>
-      compareServingProviders(serving.get(a.family.id)!, serving.get(b.family.id)!, ranking.providerOrder) ||
-      builtIn(a, b),
+      compareServingProviders(
+        serving.get(servingFamilyOf(a.family).id)!,
+        serving.get(servingFamilyOf(b.family).id)!,
+        ranking.providerOrder,
+      ) || builtIn(a, b),
   );
 }
 
@@ -371,7 +478,14 @@ function normaliseProviderId(provider: string): string {
  * a rule that drifts.
  */
 export function collapseProviderRows<
-  T extends { provider: string; source?: string; type?: string; accountPlan?: boolean; accountKind?: AccountKind },
+  T extends {
+    provider: string;
+    source?: string;
+    type?: string;
+    accountPlan?: boolean;
+    accountKind?: AccountKind;
+    uses?: { arc?: { allowed?: boolean } };
+  },
 >(
   rows: readonly T[] | null | undefined,
 ): Map<string, T> {
@@ -379,7 +493,17 @@ export function collapseProviderRows<
   for (const row of rows ?? []) {
     const key = normaliseProviderId(row.provider);
     const existing = map.get(key);
-    if (!existing || credentialRank(row) > credentialRank(existing)) {
+    if (!existing) {
+      map.set(key, row);
+      continue;
+    }
+    const rowUsableInArc = row.uses?.arc?.allowed !== false;
+    const existingUsableInArc = existing.uses?.arc?.allowed !== false;
+    if (rowUsableInArc !== existingUsableInArc) {
+      if (rowUsableInArc) map.set(key, row);
+      continue;
+    }
+    if (credentialRank(row) > credentialRank(existing)) {
       map.set(key, row);
     }
   }

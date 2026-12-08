@@ -70,6 +70,8 @@ export interface RoutingRow {
   muted?: boolean;
   /** Extra classes for the row's surface (Providers: the heavier grey of a whole provider switched off). */
   surfaceClassName?: string;
+  /** A page's own items in the grip's menu, after the moves (Accounts: "Remove from <pool>", D-1207). */
+  menuItems?: ReadonlyArray<{ label: string; onSelect: () => void }>;
 }
 
 export interface RoutingMove {

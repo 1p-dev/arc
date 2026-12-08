@@ -21,6 +21,7 @@ import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availab
 import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
@@ -184,6 +185,25 @@ export function everyAccountOffInArc(store: AccountUseStore | undefined, profile
   return profileIds.length > 0 && profileIds.every((id) => accountUseRefusal(store, id) === "not_used_in_arc");
 }
 
+/**
+ * The first of these accounts (a provider's, in its stored order) that the turn's own switches refuse, and which:
+ * `not_for_others` or `not_for_unattended`, never the two joined (T-1207). Undefined when none is refused for the turn
+ * (Use in Arc off is not a turn's refusal: `everyAccountOffInArc` answers it).
+ */
+export function firstTurnRefusalOf(
+  store: AccountUseStore,
+  profileIds: readonly string[],
+  context: AvailabilityContext | undefined,
+): { profileId: string; refusal: Exclude<AccountUseRefusal, "not_used_in_arc"> } | undefined {
+  for (const profileId of profileIds) {
+    const refusal = accountUseRefusal(store, profileId, context);
+    if (refusal === "not_for_others" || refusal === "not_for_unattended") {
+      return { profileId, refusal };
+    }
+  }
+  return undefined;
+}
+
 /** The account as a refusal names it ("<provider> (<name>) · via <router>"), never its id alone. */
 export function accountUseSubject(store: AccountUseStore, profileId: string): string {
   const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
@@ -197,11 +217,18 @@ export function accountUseSubject(store: AccountUseStore, profileId: string): st
   });
 }
 
-/** The sentence a refusal gives, the verdict's own (canon `accountUseRefusalSentence`), naming the account. */
+/**
+ * The sentence a refusal gives, the verdict's own (canon `accountUseRefusalSentence`), for whoever reads it: the turn
+ * it answers is `turn` joined with the run's scope (`effectiveTurnUseContext`, as the doors judge it). An outsider's
+ * turn, or an unknown one, is told the reason only; the operator's own turn, and a call for no turn
+ * (`OUTSIDE_ANY_TURN`: a screen, a probe), names the account and its switch.
+ */
 export function accountUseRefusalMessage(
   store: AccountUseStore,
   profileId: string,
   refusal: AccountUseRefusal,
+  turn?: TurnContextInput,
 ): string {
-  return accountUseRefusalSentence(refusal, accountUseSubject(store, profileId));
+  const { outside } = effectiveTurnUseContext(turn);
+  return accountUseRefusalSentence(refusal, accountUseSubject(store, profileId), { outside });
 }

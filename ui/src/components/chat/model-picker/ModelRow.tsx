@@ -79,7 +79,7 @@ export function ModelRow({
   muted?: boolean;
 }) {
   const detailsId = useId();
-  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream });
+  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream, harness: facts.harness });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
   const notRoutable = modelNotRoutablePresentation(model);
@@ -218,6 +218,16 @@ export function ModelRow({
             </span>
           )}
         </span>
+        {facts.servedBy && !facts.switchedOffReason && (
+          <span
+            data-served-by
+            className={cn("flex flex-wrap items-center gap-1.5 text-muted-foreground", TEXT_11)}
+          >
+            <span data-served-by-label className="truncate">
+              Account: <span className="font-medium text-foreground/80">{facts.servedBy.label}</span>
+            </span>
+          </span>
+        )}
         {facts.switchedOffReason && (
           <span
             data-switched-off-reason
@@ -226,7 +236,17 @@ export function ModelRow({
             {facts.switchedOffReason}
           </span>
         )}
-        {model.tagline && !facts.switchedOffReason && <span className={MODEL_DESCRIPTION}>{model.tagline}</span>}
+        {facts.servingRefusal && !facts.switchedOffReason && (
+          <span
+            data-serving-refusal
+            className="text-xs leading-[1.4] text-muted-foreground"
+          >
+            {facts.servingRefusal}
+          </span>
+        )}
+        {model.tagline && !facts.switchedOffReason && !facts.servingRefusal && (
+          <span className={MODEL_DESCRIPTION}>{model.tagline}</span>
+        )}
       </button>
       <button
         type="button"
@@ -258,6 +278,7 @@ export function ModelRow({
           name={facts.name}
           model={model}
           accountKind={accountKind}
+          harness={facts.harness}
           onMoreDetails={onMoreDetails}
         />
       )}
@@ -277,15 +298,17 @@ function ModelDetails({
   name,
   model,
   accountKind,
+  harness,
   onMoreDetails,
 }: {
   id: string;
   name: string;
   model: ModelChoice;
   accountKind: AccountKind | undefined;
+  harness: boolean;
   onMoreDetails: () => void;
 }) {
-  const lines = modelDetailLines(model, accountKind);
+  const lines = modelDetailLines(model, accountKind, undefined, { harness });
   const docs = modelDocsLink(model);
   return (
     <div

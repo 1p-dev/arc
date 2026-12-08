@@ -99,7 +99,10 @@ function markReturnedRefusal(result: AgentToolResult<unknown>): AgentToolResult<
   const existing = details && typeof details === "object" && !Array.isArray(details) ? details : undefined;
   return {
     ...result,
-    details: { ...(existing as Record<string, unknown> | undefined), [TOOL_REFUSAL_RESULT_FIELD]: true },
+    details: {
+      ...(existing as Record<string, unknown> | undefined),
+      [TOOL_REFUSAL_RESULT_FIELD]: true,
+    },
   };
 }
 
@@ -159,9 +162,9 @@ function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
  */
 export function toToolDefinitions(
   tools: AnyAgentTool[],
-  options: { maskScope?: ToolResultMaskScope } = {},
+  options: { maskScope?: ToolResultMaskScope; hookContext?: HookContext } = {},
 ): ToolDefinition[] {
-  const { maskScope } = options;
+  const { maskScope, hookContext } = options;
   return tools.map((tool) => {
     const name = tool.name || "tool";
     const normalizedName = normalizeToolName(name);
@@ -185,7 +188,12 @@ export function toToolDefinitions(
         const { toolCallId, params, onUpdate, signal } = splitToolExecuteArgs(args);
         const masked = async (result: AgentToolResult<unknown>): Promise<AgentToolResult<unknown>> =>
           maskScope
-            ? await maskToolResultForChat({ result, toolName: normalizedName, toolCallId, scope: maskScope })
+            ? await maskToolResultForChat({
+                result,
+                toolName: normalizedName,
+                toolCallId,
+                scope: maskScope,
+              })
             : result;
         let executeParams = params;
         try {
@@ -194,6 +202,7 @@ export function toToolDefinitions(
               toolName: name,
               params,
               toolCallId,
+              ctx: hookContext,
             });
             if (hookOutcome.blocked) {
               throw blockedToolCallError(hookOutcome);

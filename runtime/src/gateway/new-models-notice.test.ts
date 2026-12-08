@@ -93,13 +93,54 @@ describe("deciding what a catalogue change brought", () => {
     expect(decision.announce.map((model) => [model.id, model.kinds])).toEqual([["embed-4", ["embedding"]]]);
   });
 
-  it("does nothing for the same revision again, or for an older catalogue in hand", () => {
+  it("does nothing for an older catalogue in hand, or for the same revision with nothing new", () => {
     const input = {
       catalogue: catalogue({ openai: [chat("gpt-6"), chat("gpt-7")] }),
       automaticKinds: automatic({ openai: [["chat", "pay_per_use"]] }),
     };
-    expect(decideNewModels({ ...input, record: seen, revision: 10 })).toEqual({ announce: [] });
     expect(decideNewModels({ ...input, record: seen, revision: 9 })).toEqual({ announce: [] });
+    expect(
+      decideNewModels({
+        ...input,
+        record: { ...seen, known: { ...seen.known, openai: ["gpt-6", "gpt-7"] } },
+        revision: 10,
+      }),
+    ).toEqual({ announce: [] });
+  });
+
+  it("records a model that shows up at the same revision quietly, so the next revision does not name it", () => {
+    // T-1207: an older build hid rows behind a runtime floor at revision 10; the upgrade shows them at revision 10.
+    const raised: NewModelsRecord = { ...seen, raisedAt: 5, requestId: "req-0" };
+    const upgraded = decideNewModels({
+      record: raised,
+      revision: 10,
+      catalogue: catalogue({ openai: [chat("gpt-6"), chat("gpt-7", "GPT-7")], anthropic: [chat("opus")] }),
+      automaticKinds: automatic({ openai: [["chat", "pay_per_use"]] }),
+    });
+    expect(upgraded.announce).toEqual([]);
+    expect(upgraded.record).toEqual({ ...raised, known: { openai: ["gpt-6", "gpt-7"], anthropic: ["opus"] } });
+    // Revision 11 brings one model of its own: only that one is named.
+    const bumped = decideNewModels({
+      record: upgraded.record,
+      revision: 11,
+      catalogue: catalogue({
+        openai: [chat("gpt-6"), chat("gpt-7", "GPT-7"), chat("gpt-8", "GPT-8")],
+        anthropic: [chat("opus")],
+      }),
+      automaticKinds: automatic({ openai: [["chat", "pay_per_use"]] }),
+    });
+    expect(bumped.announce.map((model) => model.id)).toEqual(["gpt-8"]);
+  });
+
+  it("names nothing for a model the catalogue lists with no kind (manualOnly, or hidden by this build)", () => {
+    const decision = decideNewModels({
+      record: seen,
+      revision: 11,
+      catalogue: catalogue({ openai: [chat("gpt-6"), { id: "gpt-7-manual", name: "GPT-7 Manual", kinds: [] }] }),
+      automaticKinds: automatic({ openai: [["chat", "pay_per_use"]] }),
+    });
+    expect(decision.announce).toEqual([]);
+    expect(decision.record?.known.openai).toEqual(["gpt-6", "gpt-7-manual"]);
   });
 
   it("keeps every id it has seen when a provider's file drops one, so a model back again is not new", () => {

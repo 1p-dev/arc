@@ -52,7 +52,7 @@ import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
 import { registerPlayerOneAdminCompatibilityRoute } from "../../platform/player-one-admin/compat-http.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
-import { registerHostAppsBridge } from "../../plugins/host-apps-bridge.js";
+import { registerHostAppsBridge, registerHostAppsOperatorBridge } from "../../plugins/host-apps-bridge.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { isValidAgentId } from "../../routing/session-key.js";
@@ -63,6 +63,7 @@ import { readonlyHttpHandler } from "../../sharing/readonly/route.js";
 import { READONLY_ROUTE_PREFIX } from "../../sharing/readonly/types.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { setContentHostHandler } from "../content-origin.js";
+import { createHostAppsOperatorBridge } from "../host-apps-operator.js";
 import { setRouterHostHandler } from "../router-origin.js";
 import { createRouterPanelHttpHandler } from "../router-panel/proxy.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
@@ -146,6 +147,8 @@ export function installPlayerOneHttpRoutes(): void {
       }
     },
   });
+  // The operator-only calls on the same seam (T-992c9b4b8aec): each checks its caller is an operator extension's api.
+  registerHostAppsOperatorBridge(createHostAppsOperatorBridge());
   api.registerHttpRoute({
     path: "/__files__",
     handler: serveFileHttpHandler,

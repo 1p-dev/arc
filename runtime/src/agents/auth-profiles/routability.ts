@@ -44,13 +44,18 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { accountUseRefusal } from "./account-use-refusal.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
+import { accountUseRefusal, accountUseSubject } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
 import { isCredentialExtensionInstalled } from "./extension-ready.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
-import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "./virtual-account-fields.js";
+import {
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+  virtualProfilesNotServingModel,
+} from "./virtual-account-fields.js";
 
 /**
  * THE ONE READER of an account's place (routing experience): where the account
@@ -328,6 +333,8 @@ export function partitionRoutableProfiles(params: {
   routable: string[];
   keptOut: Array<{ profileId: string; reason: NotRoutableReason }>;
   refused?: true;
+  /** The refusal was "only when you pick it is never a fallback" (T-1207), with what to say. */
+  onlyWhenPicked?: OnlyWhenPickedRefusal;
 } {
   const verdicts = resolveProviderAccountRoutability({
     store: params.store,
@@ -363,15 +370,131 @@ export function partitionRoutableProfiles(params: {
   if (outside.length > 0) {
     return { routable: outside, keptOut };
   }
+  if (params.use === "automatic") {
+    return { routable: [], keptOut, refused: true };
+  }
+  // "Only when you pick it" is never a fallback (Frank, 7 Dec 12:55, T-1207): while an account of the provider is
+  // placed for the kind, usable or not, its kept-out siblings serve nothing but their own pick (`named`).
+  const onlyWhenPicked = onlyWhenPickedRefusal({
+    store: params.store,
+    provider: params.provider,
+    kind: params.kind,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    keptOut: order,
+  });
+  if (onlyWhenPicked) {
+    return { routable: [], keptOut, refused: true, onlyWhenPicked };
+  }
   if (params.use === "allowed") {
     // A row the operator allowed, chosen by itself: only a kept-out account that cannot bill may serve it.
     const free = order.filter((profileId) => !storedProfileCanBill(params.store, profileId, params.modelId));
     return free.length > 0 ? { routable: free, keptOut } : { routable: [], keptOut, refused: true };
   }
-  if (params.use === "automatic") {
-    return { routable: [], keptOut, refused: true };
-  }
   return { routable: [...order], keptOut: [] };
+}
+
+/**
+ * The accounts of `provider` placed for `kind` (and serving `modelId`), read over EVERY stored account of the
+ * provider: off in Arc, cooling, expired or uninstalled included. Only the place is read (with the operator's yes,
+ * `readAccountPlace`), so an account switched off in Arc still counts as the one the operator placed.
+ */
+export function placedAccountsForKind(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  modelId?: string;
+}): string[] {
+  return profileIdsOfProvider(params.store, params.provider).filter((profileId) => {
+    if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {
+      return false;
+    }
+    if (params.modelId && !virtualAccountServesModel(params.store.profiles[profileId], params.modelId)) {
+      return false;
+    }
+    return resolveAccountRoutability({
+      kind: params.kind,
+      place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+    }).routable;
+  });
+}
+
+/** A model pick refused because the accounts left could serve it only as a fallback (T-1207). */
+export type OnlyWhenPickedRefusal = {
+  code: "only_when_picked";
+  kind: RoutableKind;
+  /** The accounts placed for the kind, none of which can serve now. */
+  placed: string[];
+  /** The "only when you pick it" accounts that are never their fallback. */
+  keptOut: string[];
+};
+
+/**
+ * THE ONE DECIDER of "only when you pick it is never a fallback" (Frank, 7 Dec 12:55, T-1207). A model picked without
+ * naming an account may use a provider's kept-out accounts only when no account of the provider is placed for the
+ * kind at all (the provider's only way in, Frank's 14 Nov "if the user picks it it's ok"). While one is placed, off in
+ * Arc, cooling or unusable, the kept-out accounts are its fallback, which they never are: refused. Only a pick of the
+ * account itself (`model@profile`, the picker's account row) uses it. `keptOut` is the candidates that would serve;
+ * answers undefined when none is kept out or nothing is placed.
+ */
+export function onlyWhenPickedRefusal(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  modelId?: string;
+  keptOut: readonly string[];
+}): OnlyWhenPickedRefusal | undefined {
+  const keptOut = params.keptOut.filter(
+    (profileId) =>
+      resolveAccountRoutability({
+        kind: params.kind,
+        place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+      }).routable === false,
+  );
+  if (keptOut.length === 0) {
+    return undefined;
+  }
+  // Every placed account counts, one the call can't carry too (a sign-in on a key-only call): the rule is "placed for
+  // the kind, usable or not".
+  const placed = placedAccountsForKind({
+    store: params.store,
+    provider: params.provider,
+    kind: params.kind,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+  }).filter((profileId) => !keptOut.includes(profileId));
+  return placed.length > 0 ? { code: "only_when_picked", kind: params.kind, placed, keptOut } : undefined;
+}
+
+/**
+ * The refusal in plain words, by the accounts' labels: why the placed account can't serve, and that the other is used
+ * only when picked. "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it, …"
+ */
+/** What an outsider is told when "only when you pick it" leaves nothing to fall back on: the reason alone. */
+const ONLY_WHEN_PICKED_FOR_OUTSIDER = "This isn't used automatically in this chat.";
+const ONLY_WHEN_PICKED_FOR_OUTSIDER_CHAT = "This model isn't used automatically in this chat.";
+
+export function onlyWhenPickedMessage(
+  store: AuthProfileStore,
+  refusal: OnlyWhenPickedRefusal,
+  turn?: TurnContextInput,
+): string {
+  // Worded for whoever reads it (T-1207 Done Gate), the turn joined with the run's scope as the doors judge it: an
+  // outsider's turn, or an unknown one, is told the reason only, never the operator's account labels, the picker or the
+  // Used for panel, which only the operator can use.
+  if (effectiveTurnUseContext(turn).outside) {
+    return refusal.kind === "chat" ? ONLY_WHEN_PICKED_FOR_OUTSIDER_CHAT : ONLY_WHEN_PICKED_FOR_OUTSIDER;
+  }
+  const placedName = accountUseSubject(store, refusal.placed[0] ?? "");
+  const otherName = accountUseSubject(store, refusal.keptOut[0] ?? "");
+  const why = accountUseRefusal(store, refusal.placed[0] ?? "")
+    ? `${placedName} is switched off in Arc.`
+    : `${placedName} can't serve this right now.`;
+  const kind = refusal.kind === "chat" ? "chat" : "this";
+  // Labels only, never a profile id (an id can hold an email), and no ready-made pick: a pay-per-use account is the
+  // operator's own choice (D-1206, 7 Dec 00:14).
+  return (
+    `${why} ${otherName} is used for ${kind} only when you pick it, so Arc won't fall back to it.` +
+    ` To use it, pick ${otherName} in the model picker, or switch ${kind === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts.`
+  );
 }
 
 /**
@@ -783,7 +906,7 @@ export type AccountUsedForRow = {
  * placed, but with no recorded yes, or gained after its places were stored); a plan covers the kind; or it was placed
  * off. Stored nowhere: the page's words read it.
  */
-export const USED_FOR_WHYS = ["held", "needs_ok", "plan_covers", "placed_off"] as const;
+export const USED_FOR_WHYS = ["held", "needs_ok", "plan_covers", "placed_off", "not_used_in_arc"] as const;
 export type UsedForWhy = (typeof USED_FOR_WHYS)[number];
 
 /**
@@ -811,9 +934,14 @@ export function accountUsedFor(params: {
     : undefined;
   const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
   const routerParents = routerParentProfileIds(store.profiles ?? {});
+  // An account off in Arc is used for nothing, automatically or not (T-1207: `used_for` said "used automatically"
+  // beside an off switch). Its place is kept and shown, so turning it back on finds it as it was.
+  const offInArc = accountUseRefusal(store, profileId) !== undefined;
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
-    const verdict = resolveAccountRoutability({ kind, place });
+    const placeVerdict = resolveAccountRoutability({ kind, place });
+    const verdict: AccountRoutability =
+      offInArc && placeVerdict.routable ? { routable: false, reason: "placed_not_routable" } : placeVerdict;
     const proposed = proposals?.get(kind);
     const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
     // Off only for want of the operator's yes: nothing stored keeps it out, and it can bill.
@@ -836,13 +964,15 @@ export function accountUsedFor(params: {
     );
     const why: UsedForWhy | undefined = verdict.routable
       ? undefined
-      : held
-        ? "held"
-        : needsOk
-          ? "needs_ok"
-          : coveredBy.length > 0
-            ? "plan_covers"
-            : "placed_off";
+      : offInArc
+        ? "not_used_in_arc"
+        : held
+          ? "held"
+          : needsOk
+            ? "needs_ok"
+            : coveredBy.length > 0
+              ? "plan_covers"
+              : "placed_off";
     return {
       kind,
       place,
@@ -851,7 +981,7 @@ export function accountUsedFor(params: {
       canBill,
       ...(proposed ? { proposed } : {}),
       ...(held ? { held: true as const } : {}),
-      ...(verdict.routable ? {} : { reason: verdict.reason }),
+      ...(placeVerdict.routable ? {} : { reason: placeVerdict.reason }),
       decidedBy,
       ...(why ? { why } : {}),
       ...(why === "plan_covers" ? { coveredBy } : {}),

@@ -60,6 +60,7 @@ import { recordSessionCompactionPolicy } from "../../sessions/context-usage.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import { resolveUserPath } from "../../utils.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
@@ -131,6 +132,7 @@ import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { readHeldRunTurnUseContext } from "../turn-origin.js";
+import { currentTurnUseScope, runInTurnUseScope } from "../turn-use-scope.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
@@ -357,6 +359,12 @@ function measureCompactionReductiveness(params: {
 export type CompactEmbeddedPiSessionParams = {
   sessionId: string;
   runId?: string;
+  /**
+   * The turn this compaction is for (T-1207): the accounts its keys may be handed are judged by it, inside the lane's
+   * task (a lane drains from its own context, so a caller's scope would not reach). Absent, the run it is part of
+   * (`readHeldRunTurnUseContext(runId)`), else the caller's own scope at the call; with none, an unknown turn.
+   */
+  turnContext?: TurnUseContext;
   sessionKey?: string;
   messageChannel?: string;
   messageProvider?: string;
@@ -2253,6 +2261,14 @@ export async function compactEmbeddedPiSessionDirect(
  * Use this from outside a lane context. If already inside a lane, use
  * `compactEmbeddedPiSessionDirect` to avoid deadlocks.
  */
+/**
+ * The lane task run in the compaction's turn (T-1207): a lane drains its queue from whatever context drains it, so the
+ * turn is entered inside the task itself, never around the enqueue.
+ */
+export function inCompactionTurn<T>(turn: TurnUseContext | undefined, task: () => Promise<T>): () => Promise<T> {
+  return turn ? () => runInTurnUseScope(turn, task) : task;
+}
+
 export async function compactEmbeddedPiSession(
   params: CompactEmbeddedPiSessionParams,
 ): Promise<EmbeddedPiCompactResult> {
@@ -2263,7 +2279,10 @@ export async function compactEmbeddedPiSession(
   const laneSource = `compaction@${params.sessionKey ?? params.sessionId}#${(params.runId ?? params.sessionId).slice(0, 8)}`;
   const enqueueSessionAs = <T>(task: () => Promise<T>) =>
     enqueueCommandInLane(sessionLane, task, { source: laneSource });
-  const enqueueGlobalAs = <T>(task: () => Promise<T>) => enqueueGlobal(task, { source: laneSource });
+  // Read at the call, in the caller's context, and entered inside the global lane's task, as run.ts does (T-1207).
+  const turn = params.turnContext ?? readHeldRunTurnUseContext(params.runId) ?? currentTurnUseScope();
+  const enqueueGlobalAs = <T>(task: () => Promise<T>) =>
+    enqueueGlobal(inCompactionTurn(turn, task), { source: laneSource });
   return enqueueSessionAs(() =>
     enqueueGlobalAs(async () => {
       const { sessionAgentId } = resolveSessionAgentIds({

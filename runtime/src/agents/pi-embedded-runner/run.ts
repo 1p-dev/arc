@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
+import { inboundAttachmentPaths } from "../../auto-reply/media-note.js";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
@@ -142,12 +143,21 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
-import { isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  isPoolListFenced,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
+import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -547,6 +557,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext);
+  let releaseInboundReadGrant: (() => void) | undefined;
+  // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
+  // the task, since a lane runs its tasks from its own drain and would drop a scope set before enqueueing.
+  const enqueueGlobalInTurn: typeof enqueueGlobal = (task, opts) =>
+    enqueueGlobal(() => runInTurnUseScope(turnContext, task), opts);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
@@ -567,7 +582,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSession(
     async () => {
-      const queuedResult = await enqueueGlobal(
+      const queuedResult = await enqueueGlobalInTurn(
         withTurnSlot(
           turnClass
             ? {
@@ -597,6 +612,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               config: params.config,
             });
             const resolvedWorkspace = workspaceResolution.workspaceDir;
+            const turnAttachmentPaths = [
+              ...inboundAttachmentPaths(params.inboundSystemEntries),
+              ...(params.inboundAttachmentPaths ?? []),
+            ];
+            releaseInboundReadGrant?.();
+            releaseInboundReadGrant = holdRunInboundAttachmentPaths(
+              params.runId,
+              resolvedWorkspace,
+              turnAttachmentPaths,
+            );
             const redactedSessionId = redactRunIdentifier(params.sessionId);
             const redactedSessionKey = redactRunIdentifier(params.sessionKey);
             const redactedWorkspace = redactRunIdentifier(resolvedWorkspace);
@@ -825,11 +850,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ? [preferredProfileId]
                 : undefined;
             const preferredInActivePool = (() => {
-              if (!preferredProfileId || !hasHardPoolFence || !activePoolId) {
+              // Every pool's own list, Default's included once it exists (D-1207 review P2-5).
+              if (!preferredProfileId || !isPoolListFenced(activePoolId)) {
                 return true;
               }
               try {
-                const pool = readAccountPool(activePoolId);
+                const pool = readAccountPool(activePoolId || DEFAULT_ACCOUNT_POOL_ID);
                 return Boolean(pool?.accountOrder.includes(preferredProfileId));
               } catch {
                 return false;
@@ -903,7 +929,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
               // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
               accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
-              ((!hasHardPoolFence && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
+              // Once a pool's list applies, Default's included (D-1207 review P2-5), a pick outside it is never used.
+              ((!isPoolListFenced(activePoolId) && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
                 ? preferredProfileId
                 : undefined;
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && effectivePreferredProfileId);
@@ -1152,6 +1179,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   profileIds: candidateIds,
                   providerLabel: providerDisplayName(provider),
                   modelId,
+                  turn: turnContext,
                 }).message;
                 if (!usageMessage) {
                   return generic;
@@ -1453,9 +1481,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   throwAuthProfileFailover({
                     allInCooldown: false,
                     message:
-                      hasHardPoolFence || poolFenced
-                        ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
-                        : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
+                      activePoolId === UNREADABLE_ACCOUNT_POOL_ID
+                        ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+                        : hasHardPoolFence || poolFenced
+                          ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
+                          : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
                   });
                 }
                 // Provider has no configured auth profiles -> env / inline key path.
@@ -3895,6 +3925,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   ).finally(() => {
     clearRunQueued(params.runId);
     noteIdleTurnEnded(params);
+    releaseInboundReadGrant?.();
     releaseTurnOrigin();
     releaseOperatorText();
   });

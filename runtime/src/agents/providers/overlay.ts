@@ -2,6 +2,10 @@ import { withoutPlanModelsMeta } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DECISIONS_META_KEYS } from "../../judge/decisions-endpoints.js";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
+import {
+  bundledProviderDeclaresRouterDiscovery,
+  bundledProviderDeclaresRouterWireBaseUrls,
+} from "./router-discovery-bundled.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
 /**
@@ -85,12 +89,13 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
       if (configured) {
         // Config wins in transition, except where the store's endpoint owns
         // where the connection's bound key goes: Amazon Bedrock's region
-        // (CLI onboarding writes us-east-1) and CLIProxyAPI routers whose
-        // address moves in providers.db while legacy config blocks lag behind.
+        // (CLI onboarding writes us-east-1) and routers whose address moves in
+        // providers.db while legacy config blocks lag behind (a router is what its
+        // manifest says maps its live list, never a provider id).
         const storeEndpointWins =
           provider.id === AMAZON_BEDROCK_PROVIDER_ID ||
-          provider.id.trim().toLowerCase() === "cliproxy" ||
-          provider.type.trim().toLowerCase() === "cliproxy";
+          bundledProviderDeclaresRouterDiscovery(provider) ||
+          bundledProviderDeclaresRouterWireBaseUrls(provider);
         if (storeEndpointWins && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
           mergedProviders[provider.id] = {
             ...configured,

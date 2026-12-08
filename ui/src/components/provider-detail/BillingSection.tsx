@@ -18,12 +18,15 @@ import { DETAIL_CARD, DetailSection, FactRow } from "./DetailSection";
 export function BillingSection({
   lines,
   note,
+  meaning,
   onPlan,
   facts,
 }: {
   lines: BillingLine[];
   /** The catalogue's billing note for the provider, shown only when there is no phrase. */
   note?: string;
+  /** What the one billing line means, where the account's own words replace the phrase's shared meaning. */
+  meaning?: string;
   /** Whether the operator marked this account as on a plan; undefined where the provider asks no such question. */
   onPlan?: boolean;
   facts: Fact[];
@@ -40,7 +43,7 @@ export function BillingSection({
             <dd className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <BillingChip phrase={line.phrase} />
               <span className="text-sm text-muted-foreground">
-                {lines.length === 1 ? BILLING_MEANINGS[line.phrase] : kindsInWords(line.kinds)}
+                {lines.length === 1 ? (meaning ?? BILLING_MEANINGS[line.phrase]) : kindsInWords(line.kinds)}
               </span>
             </dd>
           </div>
