@@ -487,7 +487,7 @@ describe("soft orphan-agent restore (B2.1)", () => {
     await settledBackgroundWork(id);
 
     const rec = getImport(id)!;
-    expect(rec.status, rec.error ?? "").toBe("applied");
+    expect(rec.status, rec.error ?? "").toBe("awaiting_restart");
 
     // No agent was created for the deleted agent id.
     expect(getApplier("agent").exists("deleted-kimi")).toBe(false);
@@ -578,7 +578,7 @@ describe("soft orphan-agent restore (B2.1)", () => {
     await settledBackgroundWork(mixedId);
 
     const rec = getImport(mixedId)!;
-    expect(rec.status, rec.error ?? "").toBe("applied");
+    expect(rec.status, rec.error ?? "").toBe("awaiting_restart");
     expect(getApplier("workspace").exists("ws-orphan")).toBe(true);
     expect(getApplier("chat").exists(ORPHAN_CHAT)).toBe(true);
     expect(getApplier("workspace").exists("ws-broken-skill")).toBe(false);
