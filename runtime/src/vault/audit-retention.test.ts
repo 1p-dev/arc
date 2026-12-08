@@ -76,6 +76,8 @@ describe("vault audit retention", () => {
       "key_rewrap",
       "migration_deduplicate",
       "backup_export",
+      "backup_export_passphrase",
+      "backup_move_code_mint",
       "backup_import",
       "credential_validation_link",
     ];
