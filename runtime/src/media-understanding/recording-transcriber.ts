@@ -7,6 +7,7 @@ import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import type { KindOrder, KindStoredLists } from "../agents/routing/kind-resolver.js";
 import { productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import { readRoutingTable } from "../agents/routing/store.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { isPersistentProviderAuthReason, ROTATE_WORTHY_REASONS } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { defaultAudioModelFor } from "./defaults.js";
@@ -74,7 +75,7 @@ export type RecordingTranscriberDeps = {
   /** Providers holding a managed infrastructure credential. */
   managedProviders: () => string[];
   /** Why a provider cannot transcribe now, as the provider access seam's reason; undefined when it can. */
-  blockOf: (provider: string, cfg: PlayerOneConfig) => string | undefined;
+  blockOf: (provider: string, cfg: PlayerOneConfig, turnContext?: TurnContextInput) => string | undefined;
   providerOrder: () => string[];
   /** What the operator placed in the Transcription lists. Absent: read from the routing store. */
   stored?: () => KindStoredLists;
@@ -82,6 +83,8 @@ export type RecordingTranscriberDeps = {
   ignored?: () => ReadonlySet<string>;
   /** The credential store an account's place is read from. Absent: the agent's own. */
   authStore?: AuthProfileStore;
+  /** The turn the transcription list is read for (T-1207): forwarded to `blockOf` when set. */
+  turnContext?: TurnContextInput;
 };
 
 /** The providers holding a key the platform supplies (Player One Voice, when present). */
@@ -104,8 +107,8 @@ export const productionRecordingTranscriberDeps: RecordingTranscriberDeps = {
   // transcription call takes its key from the connection and nothing else
   // (provider-connection.ts): a provider with only an environment key, an
   // inline config key or a sign-in is not one. Each transcriber is asked.
-  blockOf: (provider, cfg) => {
-    const status = providerAccessStatus({ provider, cfg });
+  blockOf: (provider, cfg, turnContext) => {
+    const status = providerAccessStatus({ provider, cfg, ...(turnContext ? { turnContext } : {}) });
     return status.ok ? undefined : status.reason;
   },
   providerOrder: () => {
@@ -141,7 +144,7 @@ export function transcriptionKindOrder(
       ignored: deps.ignored ?? production.ignored,
     },
     // A key the connection serves, or the platform's own: the row's provider holds one.
-    blockOf: (provider) => (managed.includes(provider) ? undefined : deps.blockOf(provider, cfg)),
+    blockOf: (provider) => (managed.includes(provider) ? undefined : deps.blockOf(provider, cfg, deps.turnContext)),
     ...(deps.authStore ? { authStore: deps.authStore } : {}),
   });
 }

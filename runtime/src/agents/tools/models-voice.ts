@@ -114,16 +114,42 @@ export async function executeReorder(params: Record<string, unknown>) {
 const LEVEL_WORDS =
   "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it), and on a realtime call its Realtime with (voice set_voice realtimeProvider; clear_voice setting realtime-with); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
 
+/**
+ * The Transcription list row to name in the top-level `transcription` summary: taken from the turn-judged
+ * `voice.config.get` answer when present, so the summary never contradicts refused rows with an unjudged
+ * `models.purposes` row (T-1207, Roll 92).
+ */
+function summaryTranscriberModel(
+  route: AgentVoiceExplanation,
+  purposes: ModelPurposesPayload | undefined,
+): string | undefined {
+  const routable = purposes?.purposes?.transcription?.lists?.routable;
+  const answer = route.answers?.transcription;
+  if (!answer) {
+    return routable?.find((row) => row.usable)?.key;
+  }
+  const step = answer.steps[0];
+  if (!step?.provider) {
+    return undefined;
+  }
+  if (step.model) {
+    return `${step.provider}/${step.model}`;
+  }
+  const provider = step.provider.toLowerCase();
+  return routable?.find((row) => row.usable && row.provider.toLowerCase() === provider)?.key ?? step.provider;
+}
+
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
-export async function executeVoiceRoute(agentId: string, callerSessionKey?: string) {
+export async function executeVoiceRoute(agentId: string, callerSessionKey?: string, callerRunId?: string) {
   return withLoopbackGateway(async (client) => {
     const [voice, purposes] = await Promise.all([
       // The loopback is a connection of its own, so the run's turn does not reach the handler: it names the calling
-      // session, which the handler judges as that session's turn (`resolveCallerTurnUseContext`, T-1207 Roll 91).
+      // session and live run, which the handler judges as that run's turn (`resolveCallerTurnUseContext`, T-1207).
       client.request<{ route?: AgentVoiceExplanation }>("voice.config.get", {
         agentId,
         route: true,
         ...(callerSessionKey ? { callerSessionKey } : {}),
+        ...(callerRunId ? { callerRunId } : {}),
       }),
       client.request<ModelPurposesPayload>("models.purposes", {}),
     ]);
@@ -132,7 +158,7 @@ export async function executeVoiceRoute(agentId: string, callerSessionKey?: stri
       return err("voice_unavailable", "This runtime does not answer an agent's voice route.");
     }
     const transcription = purposes?.purposes?.transcription;
-    const firstTranscriber = transcription?.lists?.routable.find((row) => row.usable)?.key;
+    const firstTranscriber = summaryTranscriberModel(route, purposes);
     const local = route.answers?.transcription?.steps[0];
     return ok({
       agentId: route.agentId,

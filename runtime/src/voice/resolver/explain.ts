@@ -3,7 +3,10 @@ import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
 import { effectiveTurnUseContext, type TurnContextInput } from "../../agents/turn-use-scope.js";
 import { FAST_VOICE_PROVIDER } from "../../canon/voice-speech-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
-import type { RecordingTranscriberDeps } from "../../media-understanding/recording-transcriber.js";
+import {
+  productionRecordingTranscriberDeps,
+  type RecordingTranscriberDeps,
+} from "../../media-understanding/recording-transcriber.js";
 import { normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import { speechRowKey, type SpeechKindDeps } from "../../tts/speech-kind.js";
 import { cannotSpeakWords, readSpeechOrder, resolveTtsConfig } from "../../tts/tts.js";
@@ -156,11 +159,11 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
     return route.answer;
   };
 
-  // Voice notes, recordings and attachments: the Transcription list.
+  // Voice notes, recordings and attachments: the Transcription list, judged for the same turn as the other voice reads.
   const transcription = resolveTranscribing(
     cfg,
     { agentId },
-    ...(deps.transcriberDeps ? [deps.transcriberDeps] : []),
+    { ...(deps.transcriberDeps ?? productionRecordingTranscriberDeps), ...turn },
   ).answer;
 
   const listening = stepOf(call, "listening");
