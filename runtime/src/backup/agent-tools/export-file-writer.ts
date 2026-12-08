@@ -71,10 +71,16 @@ async function defaultResolveWorkspaceRoot(workspaceId: string): Promise<string 
   return workspace?.localPath ?? null;
 }
 
-async function defaultAssertNotProtected(absPath: string): Promise<void> {
+async function checkNotProtected(
+  absPath: string,
+  assertNotProtected: (absPath: string) => Promise<void>,
+): Promise<void> {
   try {
-    await createAgentProtectedPathPolicy().assertPath({ path: absPath, operation: "write" });
+    await assertNotProtected(absPath);
   } catch (error) {
+    if (error instanceof ExportFileWriteError) {
+      throw error;
+    }
     throw new ExportFileWriteError(
       "protected_path",
       error instanceof Error ? error.message : "That destination is a protected runtime path.",
@@ -190,10 +196,15 @@ export async function validateWorkspaceExportFolder(
       "folder must be a relative path inside the workspace (no '..', leading '/' or link escapes).",
     );
   }
-  const assertNotProtected = deps.assertNotProtected ?? defaultAssertNotProtected;
-  await assertNotProtected(root);
+  const assertNotProtected =
+    deps.assertNotProtected ??
+    ((p: string) =>
+      createAgentProtectedPathPolicy()
+        .assertPath({ path: p, operation: "write" })
+        .then(() => undefined));
+  await checkNotProtected(root, assertNotProtected);
   const candidateDir = normalized ? path.join(root, normalized) : root;
-  await assertNotProtected(candidateDir);
+  await checkNotProtected(candidateDir, assertNotProtected);
 
   const segments = normalized ? normalized.split("/").filter(Boolean) : [];
   const { pin } = walkAndPinWorkspaceFolder(root, segments, { createMissing: false });
@@ -217,8 +228,13 @@ export async function validateAndPinHostOutDir(
     throw new ExportFileWriteError("unsafe_path", "--out must be an absolute directory path.");
   }
   const resolved = path.resolve(trimmed);
-  const assertNotProtected = deps.assertNotProtected ?? defaultAssertNotProtected;
-  await assertNotProtected(resolved);
+  const assertNotProtected =
+    deps.assertNotProtected ??
+    ((p: string) =>
+      createAgentProtectedPathPolicy()
+        .assertPath({ path: p, operation: "write" })
+        .then(() => undefined));
+  await checkNotProtected(resolved, assertNotProtected);
 
   // Walk from filesystem root downward checking that no existing component is a symlink.
   const parsed = path.parse(resolved);
@@ -267,7 +283,7 @@ export async function validateAndPinHostOutDir(
   }
 
   const real = fsSync.realpathSync(resolved);
-  await assertNotProtected(real);
+  await checkNotProtected(real, assertNotProtected);
   const pin = pinContainedDirectorySync(real, real);
   return { pin, dirReal: pin.real };
 }
@@ -442,8 +458,13 @@ export async function writeExportToWorkspaceFolder(
   const segments = validated.relativeFolder ? validated.relativeFolder.split("/").filter(Boolean) : [];
   const { pin } = walkAndPinWorkspaceFolder(validated.root, segments, { createMissing: true });
   try {
-    const assertNotProtected = deps.assertNotProtected ?? defaultAssertNotProtected;
-    await assertNotProtected(pin.real);
+    const assertNotProtected =
+      deps.assertNotProtected ??
+      ((p: string) =>
+        createAgentProtectedPathPolicy()
+          .assertPath({ path: p, operation: "write" })
+          .then(() => undefined));
+    await checkNotProtected(pin.real, assertNotProtected);
     const names = await copyPreparedSetIntoPin(params.exportId, pin);
     const files = names.map((name) => (validated.relativeFolder ? `${validated.relativeFolder}/${name}` : name));
     return { workspaceId: params.workspaceId.trim(), folder: validated.relativeFolder, files };

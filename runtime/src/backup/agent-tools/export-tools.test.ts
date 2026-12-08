@@ -527,9 +527,17 @@ describe("step 4 agent backup export", () => {
       writeExportToWorkspaceFolder({ exportId: ready.id, workspaceId: "ws-1", folder: "link-out/sub" }, fileWriterDeps),
     ).rejects.toMatchObject({ code: "unsafe_path" });
 
-    // Protected path refused.
+    // Protected path refused (both injected guard and real createAgentProtectedPathPolicy against <stateDir>/jobs/backups).
     await expect(
       writeExportToWorkspaceFolder({ exportId: ready.id, workspaceId: "ws-1", folder: "jobs/backups" }, fileWriterDeps),
+    ).rejects.toMatchObject({ code: "protected_path" });
+    const realBackupsRoot = path.join(process.env.PLAYER_ONE_STATE_DIR!, "jobs");
+    mkdirSync(path.join(realBackupsRoot, "backups"), { recursive: true });
+    await expect(
+      writeExportToWorkspaceFolder(
+        { exportId: ready.id, workspaceId: "ws-state", folder: "backups" },
+        { resolveWorkspaceRoot: async () => realBackupsRoot },
+      ),
     ).rejects.toMatchObject({ code: "protected_path" });
 
     // Clean up chmod so tmp rmSync succeeds.
