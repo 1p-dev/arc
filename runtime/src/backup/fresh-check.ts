@@ -119,6 +119,19 @@ const MAX_EXAMPLES = 3;
 
 export type { WorkspaceFacts } from "./census.js";
 
+/**
+ * Traces created by the agent restore flow itself on a fresh Arc: the single
+ * asking chat and the single Vault item that unlocked this import. Built only
+ * by the agent import tools from trusted runtime context and server-side import
+ * state, never from tool arguments and never by the Backups page.
+ */
+export interface FreshCheckOwnTraces {
+  /** Session key of the single asking chat (matched canonically; never its subagents or children). */
+  chatSessionKey?: string;
+  /** Exact Vault item id that unlocked this import (`restoreJson.unlockVaultItemId`). */
+  unlockVaultItemId?: string;
+}
+
 /** Where the check reads. Every reader has a default over the live stores; tests pass their own world. */
 export interface FreshCheckSources {
   listCandidates: (type: EntityType, projectIds: readonly string[]) => Promise<ListedEntity[]>;
@@ -127,7 +140,7 @@ export interface FreshCheckSources {
   channels: () => unknown;
   providerAccountIds: () => Promise<string[]>;
   apiKeys: () => Array<{ name: string; revokedAt: number | null }>;
-  vaultItems: () => Promise<Array<{ title: string; metadata: VaultItemMetadata }>>;
+  vaultItems: () => Promise<Array<{ id?: string; title: string; metadata: VaultItemMetadata }>>;
   /** Hosted sites and apps, by name. */
   hostedSites: () => string[];
   /** Agent-built tools, by name. */
@@ -175,9 +188,19 @@ function finding(area: FreshCheckFinding["area"], names: string[]): FreshCheckFi
 export async function checkFresh(
   sources: Partial<FreshCheckSources> = {},
   now: () => Date = () => new Date(),
+  ownTraces?: FreshCheckOwnTraces,
 ): Promise<FreshCheckResult> {
   const read = { ...defaultSources(), ...sources };
   const findings: FreshCheckFinding[] = [];
+  const rawExemptChat = ownTraces?.chatSessionKey?.trim() || null;
+  let canonicalizeChat: ((key: string) => string) | null = null;
+  let exemptChatKey: string | null = null;
+  if (rawExemptChat) {
+    const { canonicalSessionKey } = await import("../ui-cards/index.js");
+    canonicalizeChat = (key: string) => canonicalSessionKey(key).trim().toLowerCase();
+    exemptChatKey = canonicalizeChat(rawExemptChat);
+  }
+  const exemptVaultItemId = ownTraces?.unlockVaultItemId?.trim() || null;
 
   const projects = read.projects();
   const extraProjects = projects.filter((project) => project.id !== DEFAULT_PROJECT_ID);
@@ -194,7 +217,11 @@ export async function checkFresh(
   const workspaceFacts = read.workspaceFacts();
   for (const type of FRESH_CHECK_ENTITY_TYPES) {
     const candidates = await read.listCandidates(type, projectIds);
-    const beyond = candidates.filter((candidate) => !isBootDefault(type, candidate, workspaceFacts));
+    const beyond = candidates.filter(
+      (candidate) =>
+        !isBootDefault(type, candidate, workspaceFacts) &&
+        !(type === "chat" && exemptChatKey && canonicalizeChat && canonicalizeChat(candidate.id) === exemptChatKey),
+    );
     if (beyond.length > 0) {
       findings.push(
         finding(
@@ -231,7 +258,9 @@ export async function checkFresh(
   let vaultItems: string[];
   try {
     vaultItems = (await read.vaultItems())
-      .filter((item) => !isPlatformManagedVaultItem(item.metadata))
+      .filter(
+        (item) => !isPlatformManagedVaultItem(item.metadata) && !(exemptVaultItemId && item.id === exemptVaultItemId),
+      )
       .map((item) => item.title);
   } catch (error) {
     // A vault that cannot be read (locked, say) may hold the operator's items.
@@ -297,7 +326,7 @@ function defaultSources(): FreshCheckSources {
         purpose: "fresh check before a full restore",
         operator: true,
       });
-      return items.map((item) => ({ title: item.metadata.title, metadata: item.metadata }));
+      return items.map((item) => ({ id: item.id, title: item.metadata.title, metadata: item.metadata }));
     },
     hostedSites: () => {
       let registry: unknown;

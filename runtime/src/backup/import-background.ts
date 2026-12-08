@@ -36,7 +36,7 @@ import { chatKindOf } from "../sessions/session-key-utils.js";
 import { VERSION } from "../version.js";
 import type { PreparedInstanceRestore } from "./apply-instance.js";
 import { writeAudit } from "./audit.js";
-import { checkFresh, type FreshCheckSources } from "./fresh-check.js";
+import { checkFresh, type FreshCheckOwnTraces, type FreshCheckSources } from "./fresh-check.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_ID,
@@ -266,6 +266,7 @@ async function freshInstanceBlockers(
   importId: string,
   options: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   },
@@ -277,7 +278,7 @@ async function freshInstanceBlockers(
   }
   const bundle = readInstanceBundle(importExtractDir(importId), master);
   const encrypted = await stagedPartsEncrypted(importId);
-  const fresh = await checkFresh(options.freshSources);
+  const fresh = await checkFresh(options.freshSources, undefined, options.ownTraces);
   const blockers = [
     ...(await instancePartBlockers({
       sourceRuntimeVersion: bundle.sourceRuntimeVersion,
@@ -305,6 +306,7 @@ export async function buildPreviewSummary(
   diff: ImportDiff,
   options: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   } = {},
@@ -593,6 +595,7 @@ export function startPreview(
   importId: string,
   options: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   } = {},
@@ -822,6 +825,7 @@ export interface StartApplyOptions {
   /** Where a full restore's repeated checks read (default: the live stores and this build). */
   checks?: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   };

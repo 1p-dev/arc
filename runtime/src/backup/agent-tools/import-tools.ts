@@ -328,6 +328,7 @@ export function createImportArchiveTool(ctx: ImportToolContext): AnyAgentTool {
         workspaceId: text(params, "workspaceId"),
         paths: texts(params, "paths") ?? [],
         actor: actorOf(ctx),
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
         ...(unlock
           ? {
               unlock: (importId: string) =>
@@ -384,8 +385,10 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
       }
       const importId = text(params, "importId");
       const runtime = await loadRuntime();
-      const result = await runtime.unlockStaged(importId, (id) =>
-        runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+      const result = await runtime.unlockStaged(
+        importId,
+        (id) => runtime.unlockForAgent({ importId: id, unlock, vault: ctx.vault ?? {}, actor: actorOf(ctx) }),
+        ctx.sessionKey,
       );
       if (!result.unlock.ok) {
         return errorResult({
@@ -403,7 +406,7 @@ export function createImportUnlockTool(ctx: ImportToolContext): AnyAgentTool {
   };
 }
 
-export function createImportPlanTool(): AnyAgentTool {
+export function createImportPlanTool(ctx: Pick<ImportToolContext, "sessionKey"> = {}): AnyAgentTool {
   return {
     name: "import_plan",
     label: "Plan an import",
@@ -421,16 +424,22 @@ export function createImportPlanTool(): AnyAgentTool {
       const params = (rawParams ?? {}) as Record<string, unknown>;
       const runtime = await loadRuntime();
       try {
-        const planned = runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params));
+        const planned = await runtime.planWithLiveDependencies(text(params, "importId"), resolutionInput(params), {
+          ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+        });
         const leftOut = formatLeftOutChatKinds(planned.plan.excludedChatKinds);
         return jsonResult({
           ...planned.plan,
+          fullRestore: planned.fullRestore,
           byKind: planned.kinds,
           ...(leftOut ? { leftOutSummary: `Leaves out ${leftOut}.` } : {}),
+          ...(planned.skippedCollidingChats.length > 0 ? { skippedCollidingChats: planned.skippedCollidingChats } : {}),
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           mappedToLiveAgents: planned.autoMapped,
           organisation: planned.organisation,
-          next: "Agree where things go with the operator, then call import_apply with the same choices; its card shows them.",
+          next: planned.fullRestore
+            ? "This is a full restore into a fresh Arc: call import_apply with no choices to show the confirm card."
+            : "Agree where things go with the operator, then call import_apply with the same choices; its card shows them.",
         });
       } catch (cause) {
         return errorResult({
@@ -465,9 +474,11 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
       const params = (rawParams ?? {}) as Record<string, unknown>;
       const importId = text(params, "importId");
       const runtime = await loadRuntime();
-      let planned: ReturnType<typeof runtime.planWithLiveDependencies>;
+      let planned: Awaited<ReturnType<typeof runtime.planWithLiveDependencies>>;
       try {
-        planned = runtime.planWithLiveDependencies(importId, resolutionInput(params));
+        planned = await runtime.planWithLiveDependencies(importId, resolutionInput(params), {
+          ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+        });
       } catch (cause) {
         return errorResult({
           tool: "import_apply",
@@ -557,6 +568,7 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           actor: actorOf(ctx),
           ...(approvingTurn ? { approvingTurn } : {}),
+          ...(planned.ownTraces ? { ownTraces: planned.ownTraces } : {}),
         });
       } catch (cause) {
         return errorResult({
@@ -645,7 +657,7 @@ export function createImportTools(ctx: ImportToolContext): AnyAgentTool[] {
   return [
     createImportConversationsTool(ctx),
     createImportArchiveTool(ctx),
-    createImportPlanTool(),
+    createImportPlanTool(ctx),
     createImportApplyTool(ctx),
     createImportCancelTool(ctx),
     createImportUnlockTool(ctx),
