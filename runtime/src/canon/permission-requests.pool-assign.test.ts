@@ -115,6 +115,8 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       defaultPoolId: "g1",
       allowedPools: ["g1"],
       allowedPoolNames: { g1: "G1" },
+      allowedPoolPayers: { g1: "G1 (g1)" },
+      previousAllowedPools: ["default"],
     };
 
     const norm = normalizePermissionRequestChange(projectRaw);
@@ -128,6 +130,8 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     expect(asked).toContain("Example Org");
     expect(asked).toContain("G1");
     expect(asked).toContain("paid by G1 (g1)");
+    expect(asked).toContain("from default to G1 (paid by G1 (g1))");
+    expect(asked).not.toContain("restrict");
 
     const approved = describePermissionRequestOutcome(
       { requester: "Main", target: "Main", self: true },
@@ -185,5 +189,83 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       }),
     ).rejects.toBeInstanceOf(PermissionRequestStaleError);
     expect(assignProjectPools).not.toHaveBeenCalled();
+  });
+
+  it("names every pool's own payer on mixed-payer lists, avoids 'restrict' on widening, and warns on Default Project (P2 / P3)", () => {
+    // Mixed-payer allowedPools only (no defaultPoolId).
+    const allowedOnly = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "studio",
+      poolName: "Studio Pool",
+      payerSummary: "Studio Pool (studio)",
+      targetKind: "project",
+      targetId: "proj-local-one",
+      coversChildren: true,
+      projectId: "proj-local-one",
+      projectName: "Example Org",
+      allowedPools: ["studio", "g1"],
+      allowedPoolNames: { studio: "Studio Pool", g1: "G1" },
+      allowedPoolPayers: { studio: "Studio Pool (studio)", g1: "G1 (g1)" },
+      previousAllowedPools: ["default"],
+    });
+    expect(allowedOnly.ok).toBe(true);
+    if (!allowedOnly.ok) {
+      return;
+    }
+    const allowedOnlyText = describePermissionChangeAsked(allowedOnly.change);
+    expect(allowedOnlyText).toContain("Studio Pool (paid by Studio Pool (studio))");
+    expect(allowedOnlyText).toContain("G1 (paid by G1 (g1))");
+    expect(allowedOnlyText).toContain("from default to");
+    expect(allowedOnlyText).not.toContain("restrict");
+
+    // Widening default + allowed pools from default -> [g1, studio].
+    const widening = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "project",
+      targetId: "proj-local-one",
+      coversChildren: true,
+      projectId: "proj-local-one",
+      projectName: "Example Org",
+      defaultPoolId: "g1",
+      allowedPools: ["g1", "studio"],
+      allowedPoolNames: { g1: "G1", studio: "Studio Pool" },
+      allowedPoolPayers: { g1: "G1 (g1)", studio: "Studio Pool (studio)" },
+      previousAllowedPools: ["default"],
+    });
+    expect(widening.ok).toBe(true);
+    if (!widening.ok) {
+      return;
+    }
+    const wideningText = describePermissionChangeAsked(widening.change);
+    expect(wideningText).toContain("G1 (paid by G1 (g1))");
+    expect(wideningText).toContain("Studio Pool (paid by Studio Pool (studio))");
+    expect(wideningText).toContain("change allowed pools from default to");
+    expect(wideningText).not.toContain("restrict");
+
+    // Default Project warns that it affects every chat with no project.
+    const defaultProj = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "project",
+      targetId: "00000000-0000-0000-0000-000000000000",
+      coversChildren: true,
+      projectId: "00000000-0000-0000-0000-000000000000",
+      projectName: "Default Project",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+      allowedPoolNames: { g1: "G1" },
+      allowedPoolPayers: { g1: "G1 (g1)" },
+      previousAllowedPools: ["default"],
+    });
+    expect(defaultProj.ok).toBe(true);
+    if (!defaultProj.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(defaultProj.change)).toContain("applies to every chat with no project");
   });
 });

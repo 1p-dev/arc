@@ -104,6 +104,7 @@ describe("ProjectAccountPoolsCard", () => {
     await waitFor(() => {
       expect(screen.getByRole("checkbox", { name: "Allow G1" })).toBeTruthy();
     });
+    expect(screen.getByText("Default Pool + G1")).toBeTruthy();
 
     const saveBtn = document.querySelector<HTMLButtonElement>("[data-project-pools-save]");
     expect(saveBtn?.disabled).toBe(true);
@@ -147,6 +148,19 @@ describe("ProjectAccountPoolsCard", () => {
         allowedPools: null,
       });
     });
+  });
+
+  it("labels an empty allowed-pools list as Default Pool only when inheriting Default Pool", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Default Pool only")).toBeTruthy();
+    });
+    expect(screen.queryByText(/Unrestricted/i)).toBeNull();
   });
 
   it("hides cleanly when pools.list is unsupported", async () => {

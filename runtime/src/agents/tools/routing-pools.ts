@@ -51,6 +51,11 @@ export type RoutingPoolProjectSummary = {
   defaultPoolId?: string;
 };
 
+export type ProjectLookupResult =
+  | { status: "found"; project: RoutingPoolProjectSummary }
+  | { status: "ambiguous" }
+  | { status: "not_found" };
+
 export type RoutingPoolToolDeps = {
   sessionKey?: string;
   agentId?: string;
@@ -58,8 +63,9 @@ export type RoutingPoolToolDeps = {
   rpc?: <T>(method: string, params: Record<string, unknown>) => Promise<T>;
   askAccess?: typeof askForAccess;
   readPool?: (poolId: string) => AccountPool | undefined;
+  readProjectDefaultPool?: (projectId: string) => string | undefined;
   readSessionProject?: (sessionKey: string) => RoutingPoolProjectSummary | null;
-  readProjectByIdOrName?: (projectRef: string) => RoutingPoolProjectSummary | null;
+  readProjectByIdOrName?: (projectRef: string) => RoutingPoolProjectSummary | null | ProjectLookupResult;
   readSessionEntry?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
 };
 
@@ -87,21 +93,35 @@ function defaultReadSessionProject(sessionKey: string): RoutingPoolProjectSummar
   }
 }
 
-function defaultReadProjectByIdOrName(projectRef: string): RoutingPoolProjectSummary | null {
+function defaultReadProjectByIdOrName(projectRef: string): ProjectLookupResult {
   const trimmed = projectRef.trim();
   if (!trimmed) {
-    return null;
+    return { status: "not_found" };
   }
   try {
     const direct = getProject(trimmed);
     if (direct) {
-      return direct;
+      return { status: "found", project: direct };
     }
     const resolvedId = resolveProjectIdByIdOrName(trimmed);
-    return getProject(resolvedId);
-  } catch {
-    return null;
+    const project = getProject(resolvedId);
+    return project ? { status: "found", project } : { status: "not_found" };
+  } catch (error) {
+    if (error instanceof Error && error.message === "project_name_ambiguous") {
+      return { status: "ambiguous" };
+    }
+    return { status: "not_found" };
   }
+}
+
+function normalizeProjectLookup(raw: RoutingPoolProjectSummary | null | ProjectLookupResult): ProjectLookupResult {
+  if (!raw) {
+    return { status: "not_found" };
+  }
+  if ("status" in raw) {
+    return raw;
+  }
+  return { status: "found", project: raw };
 }
 
 function resolvePoolSummary(
@@ -148,7 +168,10 @@ export async function runRoutingPoolAction(
   const rpc = deps.rpc ?? defaultRpc;
   const readPool = deps.readPool ?? readAccountPool;
   const readSessionProject = deps.readSessionProject ?? defaultReadSessionProject;
-  const readProjectByIdOrName = deps.readProjectByIdOrName ?? defaultReadProjectByIdOrName;
+  const lookupProject = (ref: string): ProjectLookupResult =>
+    deps.readProjectByIdOrName
+      ? normalizeProjectLookup(deps.readProjectByIdOrName(ref))
+      : defaultReadProjectByIdOrName(ref);
   const readSessionEntry =
     deps.readSessionEntry ??
     ((key: string) => {
@@ -165,9 +188,19 @@ export async function runRoutingPoolAction(
 
   if (action === "pools") {
     const requestedProjectRef = typeof params.projectId === "string" ? params.projectId.trim() : "";
-    const inspectedProject = requestedProjectRef ? readProjectByIdOrName(requestedProjectRef) : sessionProject;
-    if (requestedProjectRef && !inspectedProject) {
-      return err("not_found", `Project "${requestedProjectRef}" does not exist.`);
+    let inspectedProject = sessionProject;
+    if (requestedProjectRef) {
+      const lookup = lookupProject(requestedProjectRef);
+      if (lookup.status === "ambiguous") {
+        return err(
+          "ambiguous_project",
+          `Project name "${requestedProjectRef}" is ambiguous; pass the project id instead.`,
+        );
+      }
+      if (lookup.status === "not_found") {
+        return err("not_found", `Project "${requestedProjectRef}" does not exist.`);
+      }
+      inspectedProject = lookup.project;
     }
     const allowedPools = effectiveAllowedPoolsForProject(inspectedProject ?? undefined);
     const payload = await rpc<{
@@ -177,12 +210,10 @@ export async function runRoutingPoolAction(
 
     const inspectingDifferentProject = Boolean(requestedProjectRef) && inspectedProject?.id !== sessionProject?.id;
     const activeDeps: ActivePoolResolutionDeps | undefined =
-      deps.readPool || deps.readSessionProject || deps.readProjectByIdOrName
+      deps.readPool || deps.readProjectDefaultPool
         ? {
             ...(deps.readPool ? { readPool: deps.readPool } : {}),
-            ...(inspectedProject && (deps.readSessionProject || deps.readProjectByIdOrName)
-              ? { readProjectDefaultPool: () => inspectedProject.defaultPoolId }
-              : {}),
+            ...(deps.readProjectDefaultPool ? { readProjectDefaultPool: deps.readProjectDefaultPool } : {}),
           }
         : undefined;
     const active = resolveActivePoolForContext(
@@ -272,13 +303,24 @@ export async function runRoutingPoolAction(
 
   if (scope === "project") {
     const requestedProjectRef = typeof params.projectId === "string" ? params.projectId.trim() : "";
-    const targetProject = requestedProjectRef ? readProjectByIdOrName(requestedProjectRef) : project;
+    let targetProject = project;
+    if (requestedProjectRef) {
+      const lookup = lookupProject(requestedProjectRef);
+      if (lookup.status === "ambiguous") {
+        return err(
+          "ambiguous_project",
+          `Project name "${requestedProjectRef}" is ambiguous; pass the project id instead.`,
+        );
+      }
+      if (lookup.status === "not_found") {
+        return err("not_found", `Project "${requestedProjectRef}" does not exist.`);
+      }
+      targetProject = lookup.project;
+    }
     if (!targetProject) {
       return err(
-        requestedProjectRef ? "not_found" : "invalid_params",
-        requestedProjectRef
-          ? `Project "${requestedProjectRef}" does not exist.`
-          : "assign_pool with scope='project' needs projectId (or a session assigned to a project).",
+        "invalid_params",
+        "assign_pool with scope='project' needs projectId (or a session assigned to a project).",
       );
     }
 
@@ -307,6 +349,7 @@ export async function runRoutingPoolAction(
 
     let nextAllowedPools: string[] | null | undefined;
     const allowedPoolNames: Record<string, string> = {};
+    const allowedPoolPayers: Record<string, string> = {};
     let firstAllowedPoolSummary: Pick<AccountPool, "id" | "name" | "isDefault"> | undefined;
     if ("allowedPools" in params && params.allowedPools !== undefined) {
       if (params.allowedPools === null) {
@@ -330,6 +373,7 @@ export async function runRoutingPoolAction(
             normalizedList.push(resolved.id);
           }
           allowedPoolNames[resolved.id] = resolved.name;
+          allowedPoolPayers[resolved.id] = describePoolPayer(resolved);
           if (!firstAllowedPoolSummary) {
             firstAllowedPoolSummary = resolved;
           }
@@ -342,6 +386,7 @@ export async function runRoutingPoolAction(
       return err("invalid_params", "assign_pool with scope='project' needs poolId (default pool) and/or allowedPools.");
     }
 
+    const previousAllowedPools = effectiveAllowedPoolsForProject(targetProject);
     const primaryPool = defaultPoolSummary ??
       firstAllowedPoolSummary ??
       resolvePoolSummary(DEFAULT_ACCOUNT_POOL_ID, readPool) ?? {
@@ -370,6 +415,8 @@ export async function runRoutingPoolAction(
         ...(nextDefaultPoolId !== undefined ? { defaultPoolId: nextDefaultPoolId } : {}),
         ...(nextAllowedPools !== undefined ? { allowedPools: nextAllowedPools } : {}),
         ...(Object.keys(allowedPoolNames).length > 0 ? { allowedPoolNames } : {}),
+        ...(Object.keys(allowedPoolPayers).length > 0 ? { allowedPoolPayers } : {}),
+        ...(nextAllowedPools !== undefined && previousAllowedPools.length > 0 ? { previousAllowedPools } : {}),
       },
       reason,
       sessionKey: sessionKey || undefined,

@@ -24,16 +24,15 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
-import { acknowledgeOperatorPoolsWrite, isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
+import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPoolRef,
   clearAccountAddTargetForPool,
-  markPoolsRecoveredAfterLoss,
   normalizeAddTargetProviderId,
   poolsContainingProfiles,
-  prunePoolRecoveryHeldOut,
   writeAccountAddTarget,
 } from "../../agents/routing/pool-membership.js";
+import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
 import {
   type AccountPool,
   type AccountPoolStrategy,
@@ -182,28 +181,6 @@ function synthesizeDefaultPool(store: AuthProfileStore | null): AccountPool {
     accountOrder,
     strategy: { kind: "inherit" },
   };
-}
-
-function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
-  const ids = new Set<string>(Object.keys(store?.profiles ?? {}));
-  try {
-    for (const candidate of listPoolMemberCandidates({ store: store ?? undefined })) {
-      ids.add(candidate.id);
-    }
-  } catch {
-    // Fall back to auth-store profile IDs if onboard status cannot be read.
-  }
-  return [...ids];
-}
-
-function finishOperatorPoolsWrite(store?: AuthProfileStore | null): void {
-  if (isRoutingStorePoolsLost()) {
-    const resolvedStore = store !== undefined ? store : safeReadAuthStore();
-    markPoolsRecoveredAfterLoss(collectExistingAccountIds(resolvedStore));
-  } else {
-    prunePoolRecoveryHeldOut();
-  }
-  acknowledgeOperatorPoolsWrite();
 }
 
 function ensureDefaultPoolSeeded(store: AuthProfileStore | null): AccountPool {
@@ -482,14 +459,11 @@ const deletePool: GatewayRequestHandler = ({ params, respond }) => {
 };
 
 const assignProjectPool: GatewayRequestHandler = ({ params, respond }) => {
-  const result = assignProjectAccountPools(
-    {
-      projectId: params.projectId,
-      ...("allowedPools" in params ? { allowedPools: params.allowedPools } : {}),
-      ...("defaultPoolId" in params ? { defaultPoolId: params.defaultPoolId } : {}),
-    },
-    { acknowledgeWrite: () => finishOperatorPoolsWrite() },
-  );
+  const result = assignProjectAccountPools({
+    projectId: params.projectId,
+    ...("allowedPools" in params ? { allowedPools: params.allowedPools } : {}),
+    ...("defaultPoolId" in params ? { defaultPoolId: params.defaultPoolId } : {}),
+  });
   if (!result.ok) {
     respond(
       false,

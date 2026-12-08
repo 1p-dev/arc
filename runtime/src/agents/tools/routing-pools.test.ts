@@ -241,6 +241,8 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
           defaultPoolId: "client-x",
           allowedPools: ["client-x"],
           allowedPoolNames: { "client-x": "Client X" },
+          allowedPoolPayers: { "client-x": "Client X (client-x)" },
+          previousAllowedPools: ["default"],
         }),
       }),
     );
@@ -293,7 +295,36 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
       status: "error",
       error: "confirmation_refused",
       requiresConfirmation: true,
+      scope: "project",
+      projectId: "proj-local-one",
+      defaultPoolId: "client-x",
+      allowedPools: ["client-x"],
     });
+  });
+
+  it("reports ambiguous project names clearly instead of claiming the project does not exist (P3)", async () => {
+    const rpc = vi.fn();
+    const res = await runRoutingPoolAction(
+      "assign_pool",
+      {
+        scope: "project",
+        projectId: "Duplicate Name",
+        poolId: "studio",
+      },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+        readPool: (id) => (id === "studio" ? STUDIO : undefined),
+        readProjectByIdOrName: () => ({ status: "ambiguous" }),
+      },
+    );
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(res).toMatchObject({
+      status: "error",
+      error: "ambiguous_project",
+    });
+    expect(String(res.message)).toMatch(/ambiguous.*id/i);
   });
 });
 

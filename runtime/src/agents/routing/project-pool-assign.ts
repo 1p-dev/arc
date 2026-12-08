@@ -8,7 +8,7 @@
  */
 
 import { getProject, type Project, updateProject } from "../../projects/store.js";
-import { acknowledgeOperatorPoolsWrite } from "./pool-fence-seen.js";
+import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
 import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "./pools-store.js";
 
 export type AssignProjectAccountPoolsInput = {
@@ -35,7 +35,7 @@ export type AssignProjectAccountPoolsDeps = {
   getProject?: typeof getProject;
   updateProject?: typeof updateProject;
   readAccountPool?: typeof readAccountPool;
-  acknowledgeWrite?: () => void;
+  finishWrite?: () => void;
 };
 
 function poolExists(poolId: string, readPool: typeof readAccountPool): boolean {
@@ -135,7 +135,7 @@ export function assignProjectAccountPools(
       ...(allowedPools !== undefined ? { allowedPools } : {}),
       ...(defaultPoolId !== undefined ? { defaultPoolId } : {}),
     });
-    (deps.acknowledgeWrite ?? acknowledgeOperatorPoolsWrite)();
+    (deps.finishWrite ?? (() => finishOperatorPoolsWrite()))();
 
     return {
       ok: true,

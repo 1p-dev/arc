@@ -184,7 +184,9 @@ export function ProjectAccountPoolsCard({
               <Label className="text-xs font-medium">Allowed pools</Label>
               <span className="text-xs text-muted-foreground">
                 {allowedPools.length === 0
-                  ? "Unrestricted default"
+                  ? defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE && defaultPoolId !== DEFAULT_POOL_ID
+                    ? `Default Pool + ${selectedDefaultName}`
+                    : "Default Pool only"
                   : `${allowedPools.length} selected`}
               </span>
             </div>
