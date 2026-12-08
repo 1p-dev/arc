@@ -32,7 +32,14 @@ import {
 import { getMove } from "./move/store.js";
 import { readerAuditDetails } from "./reader-view.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
-import { getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
+import {
+  getImport,
+  listExports,
+  listImports,
+  type ExportAgentDelivery,
+  type ExportRecord,
+  type ImportRecord,
+} from "./registry.js";
 
 export const BACKUP_STATUS_TOOL_NAME = "backup_status";
 
@@ -69,6 +76,8 @@ export interface BackupStatusBackupSource {
   warningCount: number;
   /** The move by code, when one was issued. */
   move: Pick<MoveStatusResponse, "state" | "expiresAt"> | null;
+  /** Non-secret agent/host delivery metadata (Vault refs / written files), when present. */
+  delivery?: ExportAgentDelivery | null;
 }
 
 /** One import as read, in the contracts' shapes. */
@@ -196,6 +205,7 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
     partsReady: prepared?.partsOffered ?? 0,
     warningCount: prepared?.warningCount ?? 0,
     move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+    ...(record.agentDelivery ? { delivery: record.agentDelivery } : {}),
   };
 }
 
@@ -376,7 +386,7 @@ function auditOut({ row, importId }: BackupStatusSnapshot["audit"][number]): Bac
 /** Projects what was read onto the tool's output, copying only the fields the contract names. */
 export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupStatusToolOutput {
   return {
-    backups: snapshot.backups.map(({ export: item, mode, partsReady, warningCount, move }) => ({
+    backups: snapshot.backups.map(({ export: item, mode, partsReady, warningCount, move, delivery }) => ({
       exportId: item.exportId,
       kind: item.kind,
       createdAt: item.createdAt,
@@ -386,6 +396,25 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       warningCount,
       includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
       move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+      ...(delivery
+        ? {
+            delivery: {
+              target: delivery.target,
+              state: delivery.state,
+              ...(delivery.unlockCodeRef ? { unlockCodeRef: scrubBackupStatusText(delivery.unlockCodeRef) } : {}),
+              ...(delivery.unlockCodeTitle ? { unlockCodeTitle: scrubBackupStatusText(delivery.unlockCodeTitle) } : {}),
+              ...(delivery.moveCodeRef ? { moveCodeRef: scrubBackupStatusText(delivery.moveCodeRef) } : {}),
+              ...(delivery.moveCodeTitle ? { moveCodeTitle: scrubBackupStatusText(delivery.moveCodeTitle) } : {}),
+              ...(delivery.moveCodeExpiresAt ? { moveCodeExpiresAt: delivery.moveCodeExpiresAt } : {}),
+              ...(delivery.workspaceId ? { workspaceId: delivery.workspaceId } : {}),
+              ...(delivery.folder !== undefined ? { folder: scrubBackupStatusText(delivery.folder) } : {}),
+              ...(delivery.writtenFiles
+                ? { writtenFiles: delivery.writtenFiles.map((file) => scrubBackupStatusText(file)) }
+                : {}),
+              ...(delivery.error ? { error: scrubNullableText(delivery.error) } : {}),
+            },
+          }
+        : {}),
       link: BACKUP_TAB_LINK,
     })),
     imports: snapshot.imports.map(({ createdAt, status, pull, unrestorable }) => ({

@@ -97,6 +97,8 @@ export interface StartExportOptions {
   summary?: ManifestSummaryV7;
   /** Bytes per part; tests use a small value. */
   partBytesThreshold?: number;
+  /** Chat session that started an agent-driven export; omitted for page/CLI starts. */
+  startedBySessionKey?: string;
   /** Called when the export finishes (success or failure). */
   onComplete?: (record: ExportRecord) => void;
 }
@@ -110,7 +112,16 @@ export function backupsDir(): string {
 /** What a claim needs: who asked, for what, and how its prepared set is kept. */
 export type ExportClaimOptions = Pick<
   StartExportOptions,
-  "selection" | "exclude" | "scope" | "flags" | "actor" | "ttlMs" | "encryption" | "preparedSetMode" | "summary"
+  | "selection"
+  | "exclude"
+  | "scope"
+  | "flags"
+  | "actor"
+  | "ttlMs"
+  | "encryption"
+  | "preparedSetMode"
+  | "summary"
+  | "startedBySessionKey"
 >;
 
 /**
@@ -129,6 +140,7 @@ export function claimExport(options: ExportClaimOptions): ExportRecord {
     ...(options.exclude ? { exclude: options.exclude } : {}),
     scope: options.scope,
     flags: options.flags,
+    ...(options.startedBySessionKey ? { startedBySessionKey: options.startedBySessionKey } : {}),
   });
   beginPreparedSet({
     exportId,

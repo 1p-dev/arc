@@ -1033,6 +1033,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // What a chosen-items export carries beyond its selection (a project's home
   // Workspace, a flow's workspace), for its row (backup/registry.ts).
   migrateAddColumn(db, "backup_exports", "addedJson", "TEXT");
+  // Which chat started an agent-driven backup, and its non-secret delivery metadata
+  // (Vault refs and workspace paths; never secret values). Both tables stay `leave` in census.ts.
+  migrateAddColumn(db, "backup_exports", "startedBySessionKey", "TEXT");
+  migrateAddColumn(db, "backup_exports", "agentDeliveryJson", "TEXT");
   migrateAddColumn(
     db,
     "memory_systems",

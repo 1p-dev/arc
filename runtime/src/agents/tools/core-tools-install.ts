@@ -141,6 +141,7 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import { createBackupExportDiscardTool, createBackupExportTool } from "../../backup/agent-tools/export-tools.js";
 import {
   createImportApplyTool,
   createImportArchiveTool,
@@ -894,6 +895,13 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
   api.registerTool((ctx) => createImportUnlockTool(importContext(ctx)));
+  const exportContext = (ctx: PlayerOnePluginToolContext) => ({
+    ...importContext(ctx),
+    senderIsOwner: ctx.senderIsOwner,
+    operatorDeviceTurn: ctx.operatorDeviceTurn,
+  });
+  api.registerTool((ctx) => createBackupExportTool(exportContext(ctx)));
+  api.registerTool((ctx) => createBackupExportDiscardTool(exportContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());
