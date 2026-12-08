@@ -135,9 +135,8 @@ async function keys(page: Page, kind: "transcription" | "call-listening"): Promi
 
 test.describe("Service for voice notes and dictation", () => {
   test.skip(!ENABLED, "Set PLAYWRIGHT_VOICE_SERVICE=1 to boot a full runtime and a browser.");
-  test.setTimeout(BOOT_TIMEOUT_MS + 5 * 60 * 1000);
-
   test.beforeAll(async () => {
+    test.setTimeout(BOOT_TIMEOUT_MS + 60_000);
     await rm(SHOT_DIR, { recursive: true, force: true });
     await mkdir(SHOT_DIR, { recursive: true });
     envInfo = await startHarness();
@@ -154,6 +153,7 @@ test.describe("Service for voice notes and dictation", () => {
   });
 
   test("one click puts one service first on voice notes and on dictation", async ({ context }) => {
+    test.setTimeout(5 * 60 * 1000);
     const page = await openAccounts(context);
     await addKeyAccount(page, "elevenlabs", "xi-fake-key-for-the-picker-check");
     await addKeyAccount(page, "openai", "sk-fake-key-for-the-picker-check"); // secret-scan-ok: a made-up key, no provider is dialled
