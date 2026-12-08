@@ -96,9 +96,9 @@ function renderVaultItem(itemId: string) {
   return render(
     <QueryClientProvider client={queryClient}>
       <HeaderSearchProvider>
-        <MemoryRouter initialEntries={[`/admin/vault/items/${itemId}`]}>
+        <MemoryRouter initialEntries={[`/admin/vault/${itemId}`]}>
           <Routes>
-            <Route path="/admin/vault/items/:itemId" element={<Vault />} />
+            <Route path="/admin/vault/*" element={<Vault />} />
           </Routes>
         </MemoryRouter>
       </HeaderSearchProvider>
@@ -109,7 +109,12 @@ function renderVaultItem(itemId: string) {
 describe("VaultItemDetails backup code reveal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.status.mockResolvedValue({ state: "unlocked", protection: "keychain" });
+    mocks.status.mockResolvedValue({
+      state: "unlocked",
+      itemCount: 1,
+      protection: "local_keyring",
+      activeKeyId: "k-1",
+    });
     mocks.grants.mockResolvedValue([] as VaultGrant[]);
     mocks.bindings.mockResolvedValue([]);
     mocks.sessions.mockResolvedValue([]);
