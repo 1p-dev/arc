@@ -15,10 +15,16 @@ import { notifyAdapterOnDisconnect } from "../../agents/auth-profiles/adapter-sy
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import {
+  getAuthStoreLoadError,
+  loadAuthProfileStore,
+  updateAuthProfileStoreWithLock,
+} from "../../agents/auth-profiles/store.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
+import { removeProviderFromModelsJson } from "../../agents/models-config.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
 import {
   credentialCheckFailure,
@@ -87,6 +93,7 @@ import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
   curatedProviderAccount,
   curatedProviderPageLinks,
+  isCuratedProvider,
   type ProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { newAccountPreview } from "../../catalog/new-account-preview.js";
@@ -809,6 +816,27 @@ export async function removeProviderAfterGates(
   }
   forgetProviderDiscovery(id);
   forgetRouterPanelSessions(id);
+  // Remove the provider's block from agent models.json files so a disconnected custom endpoint's
+  // declared models and plaintext keys do not linger after delete (T-1208). Keep curated providers,
+  // Player One plan markers, and any provider that received a concurrent connect during the awaits.
+  const normalizedAuthId = normalizeProviderIdForAuth(id);
+  const canDropModelsJsonBlock =
+    !isPlanProvider &&
+    !isCuratedProvider(id) &&
+    !isCuratedProvider(normalizedId) &&
+    !isCuratedProvider(normalizedAuthId) &&
+    !getAuthStoreLoadError() &&
+    listProfilesForProvider(loadAuthProfileStore({ mode: "canonical-no-external-sync" }), id).length === 0;
+  if (canDropModelsJsonBlock) {
+    try {
+      await removeProviderFromModelsJson({
+        providerIds: [id, normalizedId, normalizedAuthId],
+        stateDir: resolvePlayerOneStateDir(),
+      });
+    } catch {
+      // Best-effort models.json cleanup; never fail an already-completed provider delete.
+    }
+  }
   let removedVaultItems: string[] = [];
   let vaultCleanupPending = false;
   try {

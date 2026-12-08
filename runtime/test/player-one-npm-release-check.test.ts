@@ -141,7 +141,7 @@ describe("collectReleasePackageMetadataErrors", () => {
     return {
       name: "player-one",
       description: "Multi-channel AI gateway with extensible messaging integrations",
-      license: "MIT",
+      license: "Apache-2.0",
       repository: { url: "git+https://github.com/1p-dev/arc.git" },
       bin: { "1p": "1p.mjs" },
       ...overrides,

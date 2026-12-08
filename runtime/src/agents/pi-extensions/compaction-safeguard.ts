@@ -1402,9 +1402,12 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     // the connection's key from chat's dispatch instead, and with no
     // connection it is refused. Bedrock on the host's AWS chain keeps pi's
     // ambient marker: the AWS SDK signs the call.
+    const authSource = registryAuthSource(ctx.modelRegistry, model.provider);
     let connectionKey: string | undefined;
     if (
-      registryAuthSource(ctx.modelRegistry, model.provider) === "environment" ||
+      authSource === "environment" ||
+      authSource === "models_json_key" ||
+      authSource === "models_json_command" ||
       isProviderKeyFromEnvironment(registryKey)
     ) {
       const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir, runtime?.runId);
@@ -1430,7 +1433,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         });
         return { cancel: true };
       }
-      if (connection.mode !== "aws-sdk" && connection.apiKey) {
+      if (connection.mode !== "aws-sdk") {
+        if (!connection.apiKey) {
+          log.warn("Compaction safeguard: the compaction model's provider has no usable key; cancelling compaction.");
+          recordCompactionRefusal({
+            operationId: runtime?.activeOperationId,
+            outcome: "skipped",
+            reason: "the compaction model's provider is not connected",
+          });
+          return { cancel: true };
+        }
         connectionKey = connection.apiKey;
       }
     }

@@ -2,6 +2,7 @@
 //
 // What every applier is handed and what every applier is.
 
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import type { EntityTypeV7 } from "./full-contracts.js";
 import type { StagedArchive } from "./import-archive.js";
 import type { ManifestEntity } from "./manifest.js";
@@ -59,6 +60,12 @@ export interface ApplyContext {
    * Go live enables exactly what was enabled at the source (restore-hold.ts).
    */
   hold?: RestoreHoldCollector;
+  /**
+   * The turn that approved this import (verified confirm card + calling run,
+   * or password-reauthenticated owner connection on the Backups page). Absent
+   * fails closed: imported automations receive no operator origin.
+   */
+  approvingTurn?: TurnOrigin;
 }
 
 export interface EntityApplier {
