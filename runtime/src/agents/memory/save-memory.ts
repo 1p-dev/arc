@@ -71,8 +71,8 @@ import {
   userSkillNotesDir,
   type SkillNoteSources,
 } from "../skills/notes.js";
-import { notesFileSha, notesFilePathIn, recordSkillNoteWrite } from "./skill-note-writers.js";
 import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
+import { notesFileSha, notesFilePathIn, recordSkillNoteWrite } from "./skill-note-writers.js";
 import { clearFailures } from "./turn-failures.js";
 
 /** The instance's own spaces, as the one registry of memory spaces lists them. */

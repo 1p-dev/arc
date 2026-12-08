@@ -28,9 +28,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { readSkillNoteWriters, sha256Hex, UNKNOWN_NOTE_WRITER, type SkillNoteWriterRow } from "../agents/memory/skill-note-writers.js";
 import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential, ProfileUsageStats } from "../agents/auth-profiles/types.js";
+import {
+  readSkillNoteWriters,
+  sha256Hex,
+  UNKNOWN_NOTE_WRITER,
+  type SkillNoteWriterRow,
+} from "../agents/memory/skill-note-writers.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "../agents/routing/pools-store.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
@@ -51,8 +56,8 @@ import type { VaultItemMetadata } from "../vault/types.js";
 import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION, bootDefaultKey, type WorkspaceFacts } from "./census.js";
 import { censusKey, type FreshCheckFinding, type FreshCheckResult, type FreshCheckStore } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
-import type { ListedEntity } from "./pack-types.js";
 import { findSkillDir } from "./pack-skills.js";
+import type { ListedEntity } from "./pack-types.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
 
 /**
@@ -235,7 +240,12 @@ function finding(area: FreshCheckFinding["area"], names: string[]): FreshCheckFi
  * NOTES.md, the stamp rows are all that chat's (none unknown), and the file is still what the newest stamped write
  * left. No stamp, another chat, an unknown writer, a changed file, an unreadable table or folder: not exempt.
  */
-function isOwnSkillNotes(read: FreshCheckSources, id: string, askingChatKey: string, canonicalize: (k: string) => string) {
+function isOwnSkillNotes(
+  read: FreshCheckSources,
+  id: string,
+  askingChatKey: string,
+  canonicalize: (k: string) => string,
+) {
   try {
     const rows = read.noteWriters().filter((row) => row.skill === id);
     const newest = rows.at(-1);

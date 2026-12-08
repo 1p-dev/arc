@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { SkillNoteWriterRow } from "../agents/memory/skill-note-writers.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { insertTeamRecord } from "../teams/store.js";
-import type { SkillNoteWriterRow } from "../agents/memory/skill-note-writers.js";
 import type { VaultItemMetadata } from "../vault/types.js";
 import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION } from "./census.js";
 import {
@@ -869,7 +869,11 @@ describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
     it("does not count an old backup code, but still counts any other Vault item and the page path", async () => {
       const world = newTenant();
       world.vault = [
-        { id: "old-export", title: "Arc backup unlock code", metadata: codeMeta("a", "backup-export", "backup-unlock-code") },
+        {
+          id: "old-export",
+          title: "Arc backup unlock code",
+          metadata: codeMeta("a", "backup-export", "backup-unlock-code"),
+        },
         { id: "old-move", title: "Arc backup move code", metadata: codeMeta("b", "backup-move", "backup-move-code") },
       ];
       expect(await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main" })).toEqual({

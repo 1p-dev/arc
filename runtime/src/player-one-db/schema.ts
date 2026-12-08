@@ -23,7 +23,6 @@ import { ensureAgentMcpServersSchema } from "./agent-mcp-servers-schema.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
-import { ensureSkillNoteWritersSchema } from "./skill-note-writers-schema.js";
 import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
 import { ensureMemoryCopiesSchema } from "./memory-copies-schema.js";
 import { ensureMemorySpacesSchema } from "./memory-spaces-schema.js";
@@ -32,6 +31,7 @@ import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
+import { ensureSkillNoteWritersSchema } from "./skill-note-writers-schema.js";
 import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
