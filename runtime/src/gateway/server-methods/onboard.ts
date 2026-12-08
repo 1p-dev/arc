@@ -18,7 +18,8 @@ import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js"
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
-import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { removeProviderFromModelsJson } from "../../agents/models-config.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
@@ -38,6 +39,7 @@ import {
   curatedProviderAccount,
   curatedProviderBillingFacts,
   curatedProviderPageLinks,
+  isCuratedProvider,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
 import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
@@ -382,26 +384,55 @@ export const onboardHandlers: GatewayRequestHandlers = {
           try {
             const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
             const normalizedLast = normalizeProviderIdForAuth(last);
+            const normalizedProviderLast = normalizeProviderId(last);
             const currentProvider =
               getProvider(last) ?? (normalizedLast !== last ? getProvider(normalizedLast) : undefined);
-            const canDropProviderRow =
+            const targetId = currentProvider?.id;
+            const hasNoStoredProfile =
               !getAuthStoreLoadError() &&
-              currentProvider !== undefined &&
-              !isPlayerOnePlanProvider(normalizedLast) &&
-              (!isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client)) &&
-              listProfilesForProvider(authStore, last).length === 0;
+              listProfilesForProvider(authStore, last).length === 0 &&
+              (!targetId || targetId === last || listProfilesForProvider(authStore, targetId).length === 0);
+            const linkedRouterAllowed =
+              !currentProvider || !isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client);
+            const isPlanMarker =
+              isPlayerOnePlanProvider(normalizedLast) ||
+              (targetId !== undefined && isPlayerOnePlanProvider(normalizeProviderIdForAuth(targetId)));
+            const isCurated =
+              isCuratedProvider(last) ||
+              isCuratedProvider(normalizedLast) ||
+              isCuratedProvider(normalizedProviderLast) ||
+              (targetId !== undefined &&
+                (isCuratedProvider(targetId) ||
+                  isCuratedProvider(normalizeProviderIdForAuth(targetId)) ||
+                  isCuratedProvider(normalizeProviderId(targetId))));
+            const canDropProviderRow =
+              currentProvider !== undefined && !isPlanMarker && linkedRouterAllowed && hasNoStoredProfile;
+            const canDropModelsJsonBlock = !isPlanMarker && !isCurated && linkedRouterAllowed && hasNoStoredProfile;
+            let droppedAny = false;
             if (canDropProviderRow) {
-              const targetId = currentProvider.id;
-              deleteProvider(targetId);
-              forgetProviderDiscovery(targetId);
+              const rowId = currentProvider.id;
+              deleteProvider(rowId);
+              forgetProviderDiscovery(rowId);
               if (isCliProxyProviderRecord(currentProvider)) {
-                forgetRouterPanelSessions(targetId);
+                forgetRouterPanelSessions(rowId);
               }
               try {
-                removeProfilesFromAccountPools([`${targetId}:config`, `${normalizedLast}:config`]);
+                removeProfilesFromAccountPools([`${rowId}:config`, `${normalizedLast}:config`]);
               } catch {
                 // best-effort pool cleanup; routing.db may be unavailable in unit tests
               }
+              droppedAny = true;
+            }
+            if (canDropModelsJsonBlock) {
+              const { removedFrom } = await removeProviderFromModelsJson({
+                providerIds: [last, normalizedLast, normalizedProviderLast, ...(targetId ? [targetId] : [])],
+                stateDir: resolvePlayerOneStateDir(),
+              });
+              if (removedFrom.length > 0) {
+                droppedAny = true;
+              }
+            }
+            if (droppedAny) {
               flushModelProviderCaches();
               emitCatalogChanged("providers.delete");
             }
