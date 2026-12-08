@@ -47,7 +47,7 @@ import { applyPendingRestore } from "./boot-restore.js";
 import { type FreshCheckSources } from "./fresh-check.js";
 import { INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
 import { planImportV7WithOperations, settledBackgroundWork, startApply, startPreview } from "./import-background.js";
-import { createImportRecord, onPartUploaded } from "./import-staging.js";
+import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import { flowArchiveSegment } from "./pack.js";
 import { getImport } from "./registry.js";
 import { bundleCensusProblems } from "./restore-census.js";
@@ -230,7 +230,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     } = {},
   ): Promise<string> {
     const importId = createImportRecord("operator").id;
-    const dir = join(tmp, `parts-${importId}`);
+    const dir = importStagingDir(importId);
     mkdirSync(dir, { recursive: true });
 
     const files: Array<[string, string]> = [];
@@ -253,6 +253,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
           sessionTarget: "isolated",
           wakeMode: "now",
           payload: { kind: "agentTurn", message: "hello", origin: "cron" },
+          delivery: { mode: "none" },
         },
         requiresDeliveryReconnect: false,
       });
@@ -429,14 +430,23 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     const manifest = {
       schemaVersion: 6,
       exportId: `exp${importId}`,
+      partNumber: 1,
+      partCount: 1,
+      platformVersion: VERSION,
       createdAt: new Date().toISOString(),
-      source: {
-        instanceId: "src-arc",
-        instanceName: "Old Arc",
-        platformVersion: VERSION,
-      },
-      includesSecrets: false,
-      projects: [{ id: DEFAULT_PROJECT_ID, name: "Default", isDefault: true }],
+      createdBy: {},
+      selection: {},
+      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+      scope: { kind: "allProjects" },
+      projects: [
+        {
+          sourceId: DEFAULT_PROJECT_ID,
+          name: "Default",
+          description: null,
+          isDefault: true,
+          defaultWorkspaceSourceId: null,
+        },
+      ],
       entities,
       memberships: [],
       globalLinks: [],
