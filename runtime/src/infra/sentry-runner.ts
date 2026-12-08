@@ -65,7 +65,12 @@ import {
   setSentryWakeHandler,
 } from "./sentry-wake.js";
 import { resolveSystemEventOriginClass } from "./system-event-origin.js";
-import { peekSystemEventEntries, type SystemEvent } from "./system-events.js";
+import {
+  drainSystemEventEntries,
+  enqueueSystemEvent,
+  peekSystemEventEntries,
+  type SystemEvent,
+} from "./system-events.js";
 
 export type SentryDeps = OutboundSendDeps &
   ChannelHeartbeatDeps & {
@@ -801,6 +806,21 @@ export async function runSentryOnce(opts: {
           bootstrapContextMode,
         }
       : { isSentry: true, suppressToolErrorWarnings, bootstrapContextMode };
+    if (useIsolatedSession && runOutsideEvents) {
+      // Isolated outside runs execute on `<main>:sentry` while outside events queue on `sessionKey` (main).
+      // Transfer main's pending outside events to the isolated session so get-reply-run drains them as untrusted,
+      // leaving main's inside events untouched and preventing main's outside queue from ever sitting undrained.
+      for (const event of drainSystemEventEntries(sessionKey, { originClass: "outside" })) {
+        enqueueSystemEvent(event.text, {
+          sessionKey: runSessionKey,
+          contextKey: event.contextKey,
+          runAuthority: event.runAuthority,
+          origin: event.origin,
+          scheduledJobs: event.scheduledJobs,
+          scheduledJobMakers: event.scheduledJobMakers,
+        });
+      }
+    }
     const replyResult = await getReplyFromConfig(ctx, replyOpts, cfg);
     ranReply = true;
     const replyPayload = resolveSentryReplyPayload(replyResult);

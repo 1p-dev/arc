@@ -39,7 +39,11 @@ vi.mock("../jobs/store/job-origin.js", () => ({
 let fixtureRoot = "";
 let fixtureCount = 0;
 
-async function createConfig(opts: { withSentryChecklist: boolean }): Promise<{
+async function createConfig(opts: {
+  withSentryChecklist: boolean;
+  isolatedSession?: boolean;
+  every?: string;
+}): Promise<{
   cfg: PlayerOneConfig;
   sessionKey: string;
 }> {
@@ -53,7 +57,11 @@ async function createConfig(opts: { withSentryChecklist: boolean }): Promise<{
     agents: {
       defaults: {
         workspace: dir,
-        sentry: { every: "5m", target: "none" },
+        sentry: {
+          every: opts.every ?? "5m",
+          target: "none",
+          ...(opts.isolatedSession ? { isolatedSession: true } : {}),
+        },
       },
     },
     session: {
@@ -461,5 +469,79 @@ describe("sentry-runner outside-events isolation", () => {
       expect(second.outsideEventsOnly).toBeUndefined();
     }
     expect(hasPendingSentryWake()).toBe(true);
+  });
+
+  it("drains main's outside events into the isolated :sentry session when isolatedSession is true", async () => {
+    const { cfg, sessionKey } = await createConfig({
+      withSentryChecklist: true,
+      every: "30m",
+      isolatedSession: true,
+    });
+    expect(sessionKey).toBe("agent:main:main");
+
+    enqueueSystemEvent("Webhook says hi", { sessionKey: "agent:main:main", origin: "hook" });
+
+    let capturedCtx: MsgContext | undefined;
+    let drainedText: string | undefined;
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      capturedCtx = ctx;
+      const drained = await drainSystemEventsEntry({
+        cfg,
+        sessionKey: ctx.SessionKey!,
+        isMainSession: false,
+        isNewSession: false,
+        runAuthority: ctx.TrustedRunAuthority,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      drainedText = drained?.text;
+      return { text: "SENTRY_OK" };
+    });
+
+    const result = await runSentryOnce({ cfg, reason: "hook:wake" });
+    expect(result.status).toBe("ran");
+    expect(capturedCtx?.SessionKey?.endsWith(":sentry")).toBe(true);
+    expect(drainedText).toContain("System (untrusted): ");
+    expect(drainedText).toContain("Webhook says hi");
+    expect(peekSystemEventEntries("agent:main:main")).toEqual([]);
+    expect(hasPendingSentryWake()).toBe(false);
+  });
+
+  it("leaves main's inside events on main when transferring outside events to an isolated :sentry run", async () => {
+    const { cfg, sessionKey } = await createConfig({
+      withSentryChecklist: true,
+      every: "30m",
+      isolatedSession: true,
+    });
+    expect(sessionKey).toBe("agent:main:main");
+
+    enqueueSystemEvent("Operator reminder on main", { sessionKey: "agent:main:main", origin: "operator" });
+    enqueueSystemEvent("Webhook says hi", { sessionKey: "agent:main:main", origin: "hook" });
+
+    let capturedCtx: MsgContext | undefined;
+    let drainedText: string | undefined;
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      capturedCtx = ctx;
+      const drained = await drainSystemEventsEntry({
+        cfg,
+        sessionKey: ctx.SessionKey!,
+        isMainSession: false,
+        isNewSession: false,
+        runAuthority: ctx.TrustedRunAuthority,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      drainedText = drained?.text;
+      return { text: "SENTRY_OK" };
+    });
+
+    const result = await runSentryOnce({ cfg, reason: "hook:wake" });
+    expect(result.status).toBe("ran");
+    expect(capturedCtx?.SessionKey?.endsWith(":sentry")).toBe(true);
+    expect(drainedText).toContain("System (untrusted): ");
+    expect(drainedText).toContain("Webhook says hi");
+    expect(drainedText).not.toContain("Operator reminder on main");
+    expect(peekSystemEventEntries("agent:main:main", { originClass: "outside" })).toEqual([]);
+    expect(peekSystemEventEntries("agent:main:main", { originClass: "inside" }).map((event) => event.text)).toEqual([
+      "Operator reminder on main",
+    ]);
   });
 });
