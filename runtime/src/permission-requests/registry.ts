@@ -401,8 +401,14 @@ export type ResolvePermissionRequestResult =
 /** `details.reason` on a refused answer whose card no longer matches what it would change: the card says so. */
 export const PERMISSION_REQUEST_STALE = "terms_changed";
 
-/** What no longer holds on a stale card: its account's billing, or what the account can be used for. */
-export type PermissionRequestStaleWhat = "billing" | "uses" | "pool-missing" | "pool-renamed";
+/** What no longer holds on a stale card: its account's billing, uses, pool, or project. */
+export type PermissionRequestStaleWhat =
+  | "billing"
+  | "uses"
+  | "pool-missing"
+  | "pool-renamed"
+  | "project-missing"
+  | "project-pool-invalid";
 
 /**
  * Thrown by a host's apply when what the card showed no longer holds (an account's billing changed since it was
