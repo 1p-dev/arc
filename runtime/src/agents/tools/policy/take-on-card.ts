@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AppendSystemEntryParams } from "../../../gateway/system-entry.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import { createPluginRuntime } from "../../../plugins/runtime/index.js";
 import { type TurnOrigin, turnProvenanceStamp } from "../../../sessions/message-origin.js";
 import { requestExecApprovalDecision } from "../../bash-tools.exec-approval-request.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "../../bash-tools.exec-runtime.js";
@@ -179,10 +180,14 @@ function defaultAskingOrigin(turn: OperatorDeviceTurn): TurnOrigin | undefined {
   }
 }
 
+// Created on first use, never at module scope: the plugin runtime reaches this module through its own imports, and
+// creating it while this module is evaluated re-enters it (the pattern and its reason are in `team-chat/runtime.ts`).
+// Imported statically: a dynamic import of a module others import statically fails the build.
+let cachedSessionInput: ReturnType<typeof createPluginRuntime>["sessionInput"] | null = null;
+
 async function defaultDeliverNote(params: DeliverSessionInputParams): Promise<unknown> {
-  // Resolved on use: the plugin runtime reaches this module through its own imports (see `team-chat/runtime.ts`).
-  const { createPluginRuntime } = await import("../../../plugins/runtime/index.js");
-  return await createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput.deliver(params);
+  cachedSessionInput ??= createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
+  return await cachedSessionInput.deliver(params);
 }
 
 async function defaultRecordNote(params: AppendSystemEntryParams): Promise<unknown> {
