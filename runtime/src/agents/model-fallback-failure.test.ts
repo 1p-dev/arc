@@ -567,18 +567,22 @@ describe("UI parity for the unclassified-failure headline", () => {
 });
 
 describe("noConnectedProviderFailure", () => {
-  it("is the auth arm, with no attempt and no provider named", () => {
-    const failure = noConnectedProviderFailure();
+  it("is the auth arm in its own words, with no attempt and no provider named", () => {
+    // A home with no cloud credentials, so the host running the test can't add the hint.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "no-provider-plain-"));
+    const failure = noConnectedProviderFailure({ HOME: home });
 
     expect(failure.attempts).toEqual([]);
     expect(failure.presentation.reason).toBe("auth");
     expect(failure.presentation.provider).toBeUndefined();
-    expect(failure.presentation.title).toBe("Provider connections need attention");
-    expect(failure.presentation.message).toBe("Reconnect your provider under Admin → Accounts.");
-    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/accounts" });
+    // An install that never had an account has nothing to reconnect.
+    expect(failure.presentation.title).toBe("No model provider is connected");
+    expect(failure.presentation.message).toBe("Connect a model provider on the Accounts page.");
+    expect(failure.presentation.action).toEqual({ label: "Open Accounts", path: "/admin/accounts" });
     expect(formatTerminalModelFailureForUser(failure)).toBe(
-      "⚠️ Provider connections need attention. Reconnect your provider under Admin → Accounts.",
+      "⚠️ No model provider is connected. Connect a model provider on the Accounts page.",
     );
+    expect(formatTerminalModelFailureForUser(failure)).not.toMatch(/reconnect/i);
   });
 
   it("names the account to add when the host holds AWS or Google credentials, which routing does not count", () => {

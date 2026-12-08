@@ -840,10 +840,10 @@ export function createModelFallbackFailureError(params: {
 /**
  * The refusal for a turn with no model to run on: nothing pinned, nothing
  * routed, and no connected provider with a model to lead with, which is an
- * instance with no provider connected. It is the terminal failure's auth arm,
- * the card an unconnected headless turn already reached after failing to
- * dispatch, raised before any model is tried, so nothing is dispatched and no
- * provider is named. The UI never gets here: with no provider connected it
+ * instance with no provider connected. It is the terminal failure's auth arm
+ * in its own words ("No model provider is connected", Open Accounts), raised
+ * before any model is tried, so nothing is dispatched and no provider is
+ * named. The UI never gets here: with no provider connected it
  * shows provider setup instead of a chat. When the host holds AWS or Google
  * credentials, which routing does not count as a connection, the message names
  * the account to add (host-cloud-hint.ts).
@@ -856,18 +856,20 @@ export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env)
     attempts: [],
     reason: "auth",
   });
-  if (!hint) {
-    return failure;
-  }
+  // Its own words, not the auth arm's "Reconnect your provider": an install
+  // that never had an account has nothing to reconnect.
+  const fix = hint ?? "Connect a model provider on the Accounts page.";
   return new ModelFallbackFailureError(failure.message, {
     attempts: [],
     presentation: {
       ...failure.presentation,
       title: "No model provider is connected",
-      message: hint,
+      message: fix,
       action: { label: "Open Accounts", path: "/admin/accounts" },
-      why: "No model provider is connected. This computer's own cloud credentials are not an account until you add one.",
-      remedy: `What you can do: ${hint}`,
+      why: hint
+        ? "No model provider is connected. This computer's own cloud credentials are not an account until you add one."
+        : "No model provider is connected.",
+      remedy: `What you can do: ${fix}`,
     },
   });
 }
