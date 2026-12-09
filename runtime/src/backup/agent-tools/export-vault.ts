@@ -54,7 +54,7 @@ export class ExportVaultUnavailableError extends Error {
   }
 }
 
-/** Human-readable instance name for Vault item titles (`<instance> backup unlock code (<date>)`). */
+/** Human-readable instance name for Vault item titles (`<instance> backup unlock code (<date> <time>)`). */
 export async function resolveExportInstanceName(): Promise<string> {
   try {
     const settings = await readSiteSettings(resolvePlayerOneStateDir());
@@ -69,8 +69,9 @@ export async function resolveExportInstanceName(): Promise<string> {
   return host || "Arc";
 }
 
+/** `YYYY-MM-DD HH:MM` in UTC, so two exports on one day have different titles. */
 export function formatVaultItemDate(nowMs: number): string {
-  return new Date(nowMs).toISOString().slice(0, 10);
+  return new Date(nowMs).toISOString().slice(0, 16).replace("T", " ");
 }
 
 export function formatUnlockCodeTitle(instanceName: string, nowMs: number): string {

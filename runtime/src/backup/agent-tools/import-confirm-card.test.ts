@@ -133,6 +133,34 @@ describe("countsByKind", () => {
   });
 });
 
+describe("countsByKind for cron-run chats", () => {
+  it("counts the scheduled runs among the chats a plan adds or replaces", () => {
+    const counts = countsByKind([
+      { sourceKey: "chat:agent:main:chat:1", operation: "create" },
+      { sourceKey: "chat:agent:main:cron:job-1:run:a", operation: "create" },
+      { sourceKey: "chat:agent:main:cron:job-1:run:b", operation: "create" },
+      { sourceKey: "chat:agent:main:cron:job-1:run:c", operation: "overwrite" },
+    ]);
+    expect(counts.chat).toEqual({
+      create: 3,
+      overwrite: 1,
+      cron: { create: 2, overwrite: 1 },
+    });
+  });
+
+  it("splits them out on the card, and leaves a plan without any unchanged", () => {
+    const card = (kinds: Parameters<typeof importConfirmCard>[0]["kinds"]) =>
+      importConfirmCard({ importId: "imp-1", planDigest: "d", kinds, untouched: 0, includesSecrets: false }).summary;
+    expect(card({ chat: { create: 202, overwrite: 0, cron: { create: 81, overwrite: 0 } } })).toBe(
+      "Adds **202 chats, of which 81 scheduled runs**.",
+    );
+    expect(card({ chat: { create: 2, overwrite: 0, cron: { create: 1, overwrite: 0 } } })).toBe(
+      "Adds **2 chats, of which 1 scheduled run**.",
+    );
+    expect(card({ chat: { create: 12, overwrite: 0 } })).toBe("Adds **12 chats**.");
+  });
+});
+
 describe("checkImportConfirmation", () => {
   it("confirms the card it handed out, answered in this chat", () => {
     expect(check(stored())).toEqual({ ok: true });
