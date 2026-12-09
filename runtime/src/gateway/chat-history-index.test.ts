@@ -152,7 +152,7 @@ function roles(messages: unknown[]): string[] {
 }
 
 describe("gateway chat history index seq-equivalence with readSessionMessages", () => {
-  it("returns transcript statistics from the memory-bounded locator index", () => {
+  it("returns transcript statistics from the memory-bounded locator index", async () => {
     writeTranscript([
       sessionHeader(),
       msg("e1", null, "user", "hello"),
@@ -168,7 +168,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     ]);
 
     expect(
-      getSessionTranscriptStats({
+      await getSessionTranscriptStats({
         sessionId: SESSION,
         transcriptPath,
         sessionKey: "agent:main:aa:stats",

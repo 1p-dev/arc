@@ -9,7 +9,6 @@ import {
   dropIndex,
   getMessageOffsetIndexCacheStatsForTests,
   getSessionTranscriptStats,
-  getSessionTranscriptStatsAsync,
   readHistoryPage,
   readHistoryPageAsync,
   recordSessionTranscriptMutation,
@@ -166,8 +165,8 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     expect(asyncBeforePage.oldestSeq).toBe(syncBeforePage.oldestSeq);
     expect(asyncBeforePage.hasMore).toBe(syncBeforePage.hasMore);
 
-    const asyncStats = await getSessionTranscriptStatsAsync({ sessionId: asyncSession, transcriptPath });
-    const syncStats = getSessionTranscriptStats({ sessionId: syncSession, transcriptPath });
+    const asyncStats = await getSessionTranscriptStats({ sessionId: asyncSession, transcriptPath });
+    const syncStats = await getSessionTranscriptStats({ sessionId: syncSession, transcriptPath });
     expect(asyncStats).toEqual(syncStats);
 
     // 3. Cold-restart appendExtendAsync prefix proof on the same 100+ MB file:
@@ -236,7 +235,7 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     const [pageA, pageB, stats] = await Promise.all([
       readHistoryPageAsync(sessionId, transcriptPath, { limit: 25 }),
       readHistoryPageAsync(sessionId, transcriptPath, { limit: 10 }),
-      getSessionTranscriptStatsAsync({ sessionId, transcriptPath }),
+      getSessionTranscriptStats({ sessionId, transcriptPath }),
     ]);
 
     expect(pageA.totalCount).toBe(messageCount);
@@ -316,13 +315,22 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
   }, 60_000);
 
   it("catches up cleanly when an active chat appends while buildFullAsync is yielding", async () => {
-    const messageCount = 12_000;
+    const messageCount = 20_000;
     writeLargeTranscript(transcriptPath, messageCount, 2_100);
     const sessionId = "sess-active-append-async";
+    const db = getPlayerOneDb();
+    const countOffsets = db.prepare(`SELECT COUNT(*) AS count FROM chat_history_offsets WHERE sessionId = ?`);
 
     let appended = 0;
     const appendTimer = setInterval(() => {
       if (appended >= 3) {
+        return;
+      }
+      // Wait until buildFullAsync has already opened the file, removed the
+      // header, and flushed at least one offset batch so the append lands
+      // strictly mid-rebuild regardless of host speed.
+      const row = countOffsets.get(sessionId) as { count?: number } | undefined;
+      if (!row?.count) {
         return;
       }
       appended += 1;
@@ -341,7 +349,7 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
         })}\n`,
         "utf8",
       );
-    }, 20);
+    }, 5);
 
     try {
       const page = await readHistoryPageAsync(sessionId, transcriptPath, { limit: 5 });
@@ -358,13 +366,29 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
   }, 30_000);
 
   it("preserves entry_remap aliases emitted while buildFullAsync has temporarily removed the header", async () => {
-    const messageCount = 12_000;
+    const messageCount = 20_000;
     writeLargeTranscript(transcriptPath, messageCount, 2_100);
     const sessionId = "sess-remap-during-rebuild";
+    const db = getPlayerOneDb();
+    const hasHeader = db.prepare(`SELECT 1 AS present FROM chat_history_index WHERE sessionId = ?`);
+    const countOffsets = db.prepare(`SELECT COUNT(*) AS count FROM chat_history_offsets WHERE sessionId = ?`);
 
     let remapped = false;
-    const remapTimer = setTimeout(() => {
+    let sawMissingHeader = false;
+    const remapTimer = setInterval(() => {
+      if (remapped) {
+        return;
+      }
+      // Fire strictly mid-rebuild: after buildFullAsync has flushed at least
+      // one batch of offset rows while chat_history_index is still absent.
+      const headerRow = hasHeader.get(sessionId);
+      const offsetRow = countOffsets.get(sessionId) as { count?: number } | undefined;
+      if (headerRow || !offsetRow?.count) {
+        return;
+      }
+      sawMissingHeader = true;
       remapped = true;
+      clearInterval(remapTimer);
       recordSessionTranscriptMutation({
         kind: "entry_remap",
         path: transcriptPath,
@@ -372,17 +396,18 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
         generation: 1,
         remaps: [{ oldEntryId: "m-20", newEntryId: "m-20b" }],
       });
-    }, 25);
+    }, 5);
 
     try {
       const page = await readHistoryPageAsync(sessionId, transcriptPath, { limit: 5 });
       expect(page.totalCount).toBe(messageCount);
     } finally {
-      clearTimeout(remapTimer);
+      clearInterval(remapTimer);
     }
 
     expect(remapped).toBe(true);
-    const alias = getPlayerOneDb()
+    expect(sawMissingHeader).toBe(true);
+    const alias = db
       .prepare(`SELECT newEntryId FROM entry_aliases WHERE sessionId = ? AND oldEntryId = ?`)
       .get(sessionId, "m-20") as { newEntryId?: string } | undefined;
     expect(alias?.newEntryId).toBe("m-20b");

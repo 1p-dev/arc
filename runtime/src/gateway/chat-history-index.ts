@@ -3292,25 +3292,9 @@ function readSessionTranscriptStatsForHeader(sessionId: string, header: IndexHea
 /**
  * Return current transcript statistics without materialising transcript content.
  * A current locator is an indexed point read. Missing or stale locators rebuild
- * through the existing fixed-chunk streaming path before these counts return.
+ * through the yielding fixed-chunk streaming path before these counts return.
  */
-export function getSessionTranscriptStats(params: {
-  sessionId: string;
-  transcriptPath: string;
-  sessionKey?: string;
-  playerOneSessionVersion?: number;
-}): SessionTranscriptStats {
-  const header = ensureFresh(
-    params.sessionId,
-    params.transcriptPath,
-    params.playerOneSessionVersion,
-    params.sessionKey,
-  );
-  return readSessionTranscriptStatsForHeader(params.sessionId, header);
-}
-
-/** Non-blocking counterpart to `getSessionTranscriptStats` for async callers. */
-export async function getSessionTranscriptStatsAsync(params: {
+export async function getSessionTranscriptStats(params: {
   sessionId: string;
   transcriptPath: string;
   sessionKey?: string;
