@@ -66,7 +66,7 @@ import {
   PermissionRequestStaleError,
 } from "./registry.js";
 
-type Log = { info: (message: string) => void; warn: (message: string) => void };
+type Log = { info: (message: string) => void; warn: (message: string) => void; error?: (message: string) => void };
 
 export type PermissionRequestHostDeps = {
   /** `appendSystemEntryInSessionLane`: a passive transcript entry. */
@@ -92,7 +92,7 @@ export function resolvePermissionRequestsPendingPath(env: NodeJS.ProcessEnv = pr
  */
 export function createFilePermissionRequestPendingStore(params?: {
   filePath?: string;
-  log?: Pick<Log, "warn">;
+  log?: Pick<Log, "warn" | "error">;
 }): PermissionRequestPendingStore {
   const filePath = params?.filePath ?? resolvePermissionRequestsPendingPath();
   return {
@@ -128,6 +128,15 @@ export function createFilePermissionRequestPendingStore(params?: {
           // Best-effort cleanup of the failed temp file.
         }
         throw err;
+      }
+    },
+    clear: () => {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          throw err;
+        }
       }
     },
   };

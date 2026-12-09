@@ -101,11 +101,18 @@ export type PermissionRequestCheckContext = {
   sessionKey?: string;
 };
 
+export type PersistedPermissionRequestRecord = PermissionRequestRecord & {
+  /** True while `host.apply` is in flight; restored as expired ("interrupted, ask again") rather than pending. */
+  applying?: boolean;
+};
+
 export type PermissionRequestPendingStore = {
   /** Read previously persisted pending requests on boot. */
-  load: () => PermissionRequestRecord[];
+  load: () => PersistedPermissionRequestRecord[];
   /** Persist the full current set of pending requests atomically. */
-  save: (pending: readonly PermissionRequestRecord[]) => void;
+  save: (pending: readonly PersistedPermissionRequestRecord[]) => void;
+  /** Fail-closed fallback: remove the persisted store if a settlement save fails. */
+  clear?: () => void;
 };
 
 export type PermissionRequestHost = {
@@ -134,7 +141,7 @@ export type PermissionRequestHost = {
   clearBell?: (record: PermissionRequestRecord) => Promise<unknown>;
   /** Durable store for pending requests across gateway restarts. */
   store?: PermissionRequestPendingStore;
-  log?: { warn: (message: string) => void };
+  log?: { warn: (message: string) => void; error?: (message: string) => void };
 };
 
 type State = {
@@ -143,8 +150,10 @@ type State = {
   timers: Map<string, ReturnType<typeof setTimeout>[]>;
   /** Requests whose approval is being applied, so a second answer waits its turn rather than applying twice. */
   applying: Set<string>;
-  /** Restored pending requests whose window had already closed before boot; refused if answered before boot settle runs. */
+  /** Restored pending requests whose window closed or whose apply was interrupted before boot; refused if answered before boot settle runs. */
   expiredOnRestore: Set<string>;
+  /** Subset of `expiredOnRestore` that crashed mid-apply, so expiry wording tells the chat it was interrupted and to ask again. */
+  interruptedOnRestore: Set<string>;
 };
 
 /** On `globalThis`: the plugin loader may evaluate this module twice, and both copies must share one set of requests. */
@@ -153,6 +162,7 @@ const state = resolveGlobalSingleton<State>(Symbol.for("player-one.permission-re
   timers: new Map(),
   applying: new Set(),
   expiredOnRestore: new Set(),
+  interruptedOnRestore: new Set(),
 }));
 
 /** Install the gateway's side. Returns an unregister function. */
@@ -173,19 +183,115 @@ export function resetPermissionRequestsForTests(): void {
   state.records.clear();
   state.applying.clear();
   state.expiredOnRestore.clear();
+  state.interruptedOnRestore.clear();
   state.host = undefined;
 }
 
-function persistPending(host: PermissionRequestHost | undefined = state.host): void {
+function persistPending(
+  host: PermissionRequestHost | undefined = state.host,
+  options?: { failClosedOnError?: boolean },
+): void {
   if (!host?.store) {
     return;
   }
-  const pending = [...state.records.values()].filter((record) => record.status === "pending");
+  const pending: PersistedPermissionRequestRecord[] = [...state.records.values()]
+    .filter((record) => record.status === "pending")
+    .map((record) => (state.applying.has(record.id) ? { ...record, applying: true } : record));
   try {
     host.store.save(pending);
   } catch (error) {
+    if (options?.failClosedOnError) {
+      const logError = host.log?.error ?? host.log?.warn;
+      logError?.(
+        `permission request store save failed after settlement; removing persisted store to prevent replay: ${String(error)}`,
+      );
+      try {
+        if (host.store.clear) {
+          host.store.clear();
+        } else {
+          host.store.save([]);
+        }
+      } catch (clearError) {
+        logError?.(`permission request store fail-closed clear failed: ${String(clearError)}`);
+      }
+      return;
+    }
     host.log?.warn(`permission request store save failed: ${String(error)}`);
   }
+}
+
+function buildQuestionAndAsked(
+  requester: PermissionRequestAgent,
+  target: PermissionRequestAgent,
+  change: PermissionRequestChange,
+): { question: string; asked: string } {
+  const partiesNow: PermissionRequestParties = {
+    requester: requester.name,
+    target: target.name,
+    self: target.id === requester.id,
+  };
+  const askedBase = describePermissionChangeAsked(change);
+  return {
+    question: describePermissionRequest(partiesNow, change),
+    asked: partiesNow.self ? askedBase : `let ${target.name} ${askedBase}`,
+  };
+}
+
+type ValidatedPermissionRequest =
+  | { ok: true; requester: PermissionRequestAgent; target: PermissionRequestAgent; change: PermissionRequestChange }
+  | { ok: false; reason: string };
+
+async function validatePermissionRequest(
+  host: PermissionRequestHost,
+  input: { requesterId: string; targetId?: string; change: unknown; sessionKey?: string },
+): Promise<ValidatedPermissionRequest> {
+  const normalized = normalizePermissionRequestChange(input.change);
+  if (!normalized.ok) {
+    return { ok: false, reason: normalized.reason };
+  }
+  const change = normalized.change;
+  const requester = await host.describeAgent(input.requesterId);
+  if (!requester) {
+    return { ok: false, reason: `there is no agent "${input.requesterId}"` };
+  }
+  if (requester.sandboxed) {
+    return {
+      ok: false,
+      reason: "a sandboxed agent does not ask for access itself: its owner asks on its behalf",
+    };
+  }
+  const targetId = input.targetId?.trim() || requester.id;
+  // A request about the instance (a model default) is nobody's: the asking agent stands in as its target.
+  if (permissionRequestKindIsInstanceWide(change.kind) && targetId !== requester.id) {
+    return { ok: false, reason: "a model default is the instance's, not an agent's, so the request names no agent" };
+  }
+  if (permissionRequestKindIsSelfOnly(change.kind) && targetId !== requester.id) {
+    return { ok: false, reason: "an agent adds MCP servers only for itself, never to another agent's list" };
+  }
+  if (targetId === PROTECTED_AGENT_ID) {
+    return { ok: false, reason: "Engram's tools and permissions are fixed" };
+  }
+  const target = targetId === requester.id ? requester : await host.describeAgent(targetId);
+  if (!target) {
+    return { ok: false, reason: `there is no agent "${targetId}"` };
+  }
+  if (!permissionRequestKindFitsTarget(change.kind, target.sandboxed)) {
+    return {
+      ok: false,
+      reason: target.sandboxed
+        ? `${target.name} is sandboxed: its tools are fixed by its jail and its commands run there. Ask to share workspaces with it, or for sandbox admin`
+        : `${target.name} is not sandboxed: ask for a permission mode or tools instead`,
+    };
+  }
+  if (target.sandboxed && target.ownerId && target.ownerId !== requester.id) {
+    return { ok: false, reason: `only ${target.name}'s owner (${target.ownerId}) can ask for it` };
+  }
+  const sessionKey = input.sessionKey?.trim() || undefined;
+  const problem = await host.checkChange?.(target, change, { sessionKey });
+  if (problem) {
+    return { ok: false, reason: problem };
+  }
+  return { ok: true, requester, target, change };
 }
 
 function parsePromptedBy(raw: unknown): PermissionRequestPromptedBy | undefined {
@@ -202,7 +308,7 @@ function parsePromptedBy(raw: unknown): PermissionRequestPromptedBy | undefined 
   return { shareId, participantId, name };
 }
 
-function parseStoredPendingRecord(raw: unknown): PermissionRequestRecord | undefined {
+function parseStoredPendingRecord(raw: unknown): { record: PermissionRequestRecord; wasApplying: boolean } | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
@@ -239,32 +345,40 @@ function parseStoredPendingRecord(raw: unknown): PermissionRequestRecord | undef
   const reason = typeof obj.reason === "string" && obj.reason.trim() ? obj.reason.trim().slice(0, 500) : undefined;
   const sessionKey = typeof obj.sessionKey === "string" && obj.sessionKey.trim() ? obj.sessionKey.trim() : undefined;
   const promptedBy = parsePromptedBy(obj.promptedBy);
+  const wasApplying = obj.applying === true;
   return {
-    id,
-    requesterId,
-    requesterName,
-    targetId,
-    targetName,
-    change: normalized.change,
-    question,
-    asked,
-    ...(reason ? { reason } : {}),
-    ...(sessionKey ? { sessionKey } : {}),
-    ...(promptedBy ? { promptedBy } : {}),
-    status: "pending",
-    createdAtMs,
-    expiresAtMs,
+    record: {
+      id,
+      requesterId,
+      requesterName,
+      targetId,
+      targetName,
+      change: normalized.change,
+      question,
+      asked,
+      ...(reason ? { reason } : {}),
+      ...(sessionKey ? { sessionKey } : {}),
+      ...(promptedBy ? { promptedBy } : {}),
+      status: "pending",
+      createdAtMs,
+      expiresAtMs,
+    },
+    wasApplying,
   };
 }
 
 /**
- * Rehydrate persisted pending requests synchronously on boot so live cards stay
- * answerable on the first WS frame with their timers re-armed. Requests whose
- * window already closed while the gateway was down are held in
+ * Rehydrate persisted pending requests on boot so live cards stay answerable
+ * with their timers re-armed. Every record is re-validated through the same
+ * raise-time checks (agents, protected target, target fit, owner, checkChange,
+ * rebuilt question/asked match, and clamped window) and dropped on any
+ * mismatch. Requests that expired while down or crashed mid-apply are held in
  * `expiredOnRestore` until `settleExpiredRestoredPermissionRequests()` delivers
  * their `event: "expired"` turn (or an early answer attempt triggers it).
  */
-export function restorePendingPermissionRequests(now = Date.now()): { restored: number; expired: number } {
+export async function restorePendingPermissionRequests(
+  now = Date.now(),
+): Promise<{ restored: number; expired: number }> {
   const host = state.host;
   if (!host?.store) {
     return { restored: 0, expired: 0 };
@@ -282,28 +396,73 @@ export function restorePendingPermissionRequests(now = Date.now()): { restored: 
   let expired = 0;
   let droppedInvalid = false;
   for (const raw of rawEntries) {
-    const record = parseStoredPendingRecord(raw);
-    if (!record) {
+    const parsed = parseStoredPendingRecord(raw);
+    if (!parsed) {
+      droppedInvalid = true;
+      continue;
+    }
+    const { record, wasApplying } = parsed;
+    if (
+      record.createdAtMs > now ||
+      record.expiresAtMs < record.createdAtMs ||
+      record.expiresAtMs > record.createdAtMs + PERMISSION_REQUEST_WINDOW_MS
+    ) {
       droppedInvalid = true;
       continue;
     }
     if (state.records.has(record.id)) {
       continue;
     }
-    state.records.set(record.id, record);
-    if (record.expiresAtMs <= now) {
-      state.expiredOnRestore.add(record.id);
+    const checked = await validatePermissionRequest(host, {
+      requesterId: record.requesterId,
+      targetId: record.targetId,
+      change: record.change,
+      sessionKey: record.sessionKey,
+    });
+    if (!checked.ok) {
+      droppedInvalid = true;
+      continue;
+    }
+    const expected = buildQuestionAndAsked(checked.requester, checked.target, checked.change);
+    if (
+      record.question !== expected.question ||
+      record.asked !== expected.asked ||
+      record.requesterName !== checked.requester.name ||
+      record.targetName !== checked.target.name
+    ) {
+      droppedInvalid = true;
+      continue;
+    }
+    const verifiedRecord: PermissionRequestRecord = {
+      ...record,
+      requesterId: checked.requester.id,
+      requesterName: checked.requester.name,
+      targetId: checked.target.id,
+      targetName: checked.target.name,
+      change: checked.change,
+      question: expected.question,
+      asked: expected.asked,
+    };
+    state.records.set(verifiedRecord.id, verifiedRecord);
+    if (wasApplying) {
+      state.expiredOnRestore.add(verifiedRecord.id);
+      state.interruptedOnRestore.add(verifiedRecord.id);
+      expired += 1;
+      continue;
+    }
+    if (verifiedRecord.expiresAtMs <= now) {
+      state.expiredOnRestore.add(verifiedRecord.id);
       expired += 1;
       continue;
     }
     const timers: ReturnType<typeof setTimeout>[] = [
-      setTimeout(() => void expire(record.id), Math.max(0, record.expiresAtMs - now)),
+      setTimeout(() => void expire(verifiedRecord.id), Math.max(0, verifiedRecord.expiresAtMs - now)),
     ];
-    const bellAtMs = record.createdAtMs + PERMISSION_REQUEST_BELL_AFTER_MS;
+    const bellAtMs = verifiedRecord.createdAtMs + PERMISSION_REQUEST_BELL_AFTER_MS;
     if (bellAtMs > now) {
-      timers.push(setTimeout(() => void ring(record.id), bellAtMs - now));
+      timers.push(setTimeout(() => void ring(verifiedRecord.id), bellAtMs - now));
     }
-    state.timers.set(record.id, timers);
+    state.timers.set(verifiedRecord.id, timers);
     restored += 1;
   }
 
@@ -318,12 +477,11 @@ export async function settleExpiredRestoredPermissionRequests(): Promise<number>
   const ids = [...state.expiredOnRestore];
   let settled = 0;
   for (const id of ids) {
-    if (!state.expiredOnRestore.has(id)) {
+    if (!state.expiredOnRestore.delete(id)) {
       continue;
     }
     const record = state.records.get(id);
-    state.expiredOnRestore.delete(id);
-    if (!record || record.status !== "pending" || state.applying.has(id)) {
+    if (!record || record.status !== "pending") {
       continue;
     }
     await settle(record, "expired");
@@ -397,52 +555,17 @@ export async function raisePermissionRequest(
   if (!host) {
     return { ok: false, reason: "permission requests are not available in this process" };
   }
-  const normalized = normalizePermissionRequestChange(input.change);
-  if (!normalized.ok) {
-    return { ok: false, reason: normalized.reason };
+  const checked = await validatePermissionRequest(host, {
+    requesterId: input.requesterId,
+    targetId: input.targetId,
+    change: input.change,
+    sessionKey: input.sessionKey,
+  });
+  if (!checked.ok) {
+    return checked;
   }
-  const change = normalized.change;
-  const requester = await host.describeAgent(input.requesterId);
-  if (!requester) {
-    return { ok: false, reason: `there is no agent "${input.requesterId}"` };
-  }
-  if (requester.sandboxed) {
-    return {
-      ok: false,
-      reason: "a sandboxed agent does not ask for access itself: its owner asks on its behalf",
-    };
-  }
-  const targetId = input.targetId?.trim() || requester.id;
-  // A request about the instance (a model default) is nobody's: the asking agent stands in as its target.
-  if (permissionRequestKindIsInstanceWide(change.kind) && targetId !== requester.id) {
-    return { ok: false, reason: "a model default is the instance's, not an agent's, so the request names no agent" };
-  }
-  if (permissionRequestKindIsSelfOnly(change.kind) && targetId !== requester.id) {
-    return { ok: false, reason: "an agent adds MCP servers only for itself, never to another agent's list" };
-  }
-  if (targetId === PROTECTED_AGENT_ID) {
-    return { ok: false, reason: "Engram's tools and permissions are fixed" };
-  }
-  const target = targetId === requester.id ? requester : await host.describeAgent(targetId);
-  if (!target) {
-    return { ok: false, reason: `there is no agent "${targetId}"` };
-  }
-  if (!permissionRequestKindFitsTarget(change.kind, target.sandboxed)) {
-    return {
-      ok: false,
-      reason: target.sandboxed
-        ? `${target.name} is sandboxed: its tools are fixed by its jail and its commands run there. Ask to share workspaces with it, or for sandbox admin`
-        : `${target.name} is not sandboxed: ask for a permission mode or tools instead`,
-    };
-  }
-  if (target.sandboxed && target.ownerId && target.ownerId !== requester.id) {
-    return { ok: false, reason: `only ${target.name}'s owner (${target.ownerId}) can ask for it` };
-  }
+  const { requester, target, change } = checked;
   const sessionKey = input.sessionKey?.trim() || undefined;
-  const problem = await host.checkChange?.(target, change, { sessionKey });
-  if (problem) {
-    return { ok: false, reason: problem };
-  }
 
   const pending = [...state.records.values()].filter(
     (record) => record.status === "pending" && !state.expiredOnRestore.has(record.id),
@@ -462,12 +585,7 @@ export async function raisePermissionRequest(
   }
 
   const now = Date.now();
-  const partiesNow: PermissionRequestParties = {
-    requester: requester.name,
-    target: target.name,
-    self: target.id === requester.id,
-  };
-  const asked = describePermissionChangeAsked(change);
+  const { question, asked } = buildQuestionAndAsked(requester, target, change);
   const record: PermissionRequestRecord = {
     id: randomUUID(),
     requesterId: requester.id,
@@ -475,8 +593,8 @@ export async function raisePermissionRequest(
     targetId: target.id,
     targetName: target.name,
     change,
-    question: describePermissionRequest(partiesNow, change),
-    asked: partiesNow.self ? asked : `let ${target.name} ${asked}`,
+    question,
+    asked,
     ...(input.reason?.trim() ? { reason: input.reason.trim().slice(0, 500) } : {}),
     ...(sessionKey ? { sessionKey } : {}),
     ...(input.promptedBy ? { promptedBy: input.promptedBy } : {}),
@@ -524,17 +642,26 @@ async function settle(
   record: PermissionRequestRecord,
   status: Exclude<PermissionRequestStatus, "pending">,
   outcomeData?: Record<string, unknown>,
+  options?: { alreadyPersisted?: boolean },
 ) {
   const host = state.host;
   clearTimers(record.id);
   state.expiredOnRestore.delete(record.id);
+  const interrupted = state.interruptedOnRestore.delete(record.id);
   record.status = status;
   record.resolvedAtMs ??= Date.now();
-  persistPending(host);
+  if (!options?.alreadyPersisted) {
+    persistPending(host, { failClosedOnError: true });
+  }
   await quietly(host?.clearBell && (() => host.clearBell!(record)));
   if (!host || !record.sessionKey) {
     return;
   }
+  const baseText = describePermissionRequestOutcome(parties(record), record.change, status, outcomeData);
+  const text =
+    interrupted && status === "expired"
+      ? `${baseText} (Interrupted while applying during a restart; ask again if still needed.)`
+      : baseText;
   await host
     .deliverTurn({
       sessionKey: record.sessionKey,
@@ -543,7 +670,7 @@ async function settle(
       input: {
         kind: "system",
         type: PERMISSION_REQUEST_ENTRY_TYPE,
-        text: describePermissionRequestOutcome(parties(record), record.change, status, outcomeData),
+        text,
         severity: status === "approved" ? "info" : "warn",
         rollupKey: rollupKey(record.id),
         modelContextLimit: 1,
@@ -618,17 +745,28 @@ export async function resolvePermissionRequest(params: {
     return { ok: false, reason: `This request was already answered (${record.status}).`, record };
   }
   if (state.expiredOnRestore.has(record.id)) {
+    const interrupted = state.interruptedOnRestore.has(record.id);
     state.expiredOnRestore.delete(record.id);
     await settle(record, "expired");
-    return { ok: false, reason: "This request has expired. Nothing was changed.", record };
+    return {
+      ok: false,
+      reason: interrupted
+        ? "This request was interrupted while applying during a restart. Ask again if still needed."
+        : "This request has expired. Nothing was changed.",
+      record,
+    };
   }
   const host = state.host;
   let outcomeData: Record<string, unknown> | undefined;
+  let alreadyPersisted = false;
   if (params.decision === "approve") {
     if (!host) {
       return { ok: false, reason: "Permission requests are not available in this process.", record };
     }
     state.applying.add(record.id);
+    // Mark in-flight apply on disk before calling host.apply so a crash mid-apply
+    // restores as expired ("interrupted, ask again") instead of re-offering Approve.
+    persistPending(host, { failClosedOnError: true });
     try {
       const applied = await host.apply(record);
       outcomeData = applied ? applied.outcomeData : undefined;
@@ -638,8 +776,12 @@ export async function resolvePermissionRequest(params: {
       record.status = "approved";
       record.resolvedBy = params.resolvedBy;
       record.resolvedAtMs = Date.now();
-      persistPending(host);
+      state.applying.delete(record.id);
+      persistPending(host, { failClosedOnError: true });
+      alreadyPersisted = true;
     } catch (error) {
+      state.applying.delete(record.id);
+      persistPending(host);
       // The card stays open with the reason. Its window may have closed while the change ran, when the expiry let
       // it finish: the operator gets a short while to answer again before it expires.
       if (Date.now() >= record.expiresAtMs) {
@@ -657,7 +799,7 @@ export async function resolvePermissionRequest(params: {
     }
   }
   record.resolvedBy = params.resolvedBy;
-  await settle(record, params.decision === "approve" ? "approved" : "denied", outcomeData);
+  await settle(record, params.decision === "approve" ? "approved" : "denied", outcomeData, { alreadyPersisted });
   return { ok: true, record };
 }
 

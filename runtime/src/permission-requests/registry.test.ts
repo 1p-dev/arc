@@ -21,6 +21,7 @@ import {
   resolvePermissionRequest,
   restorePendingPermissionRequests,
   settleExpiredRestoredPermissionRequests,
+  type PersistedPermissionRequestRecord,
   type PermissionRequestAgent,
   type PermissionRequestHost,
   type PermissionRequestPendingStore,
@@ -412,13 +413,19 @@ describe("answering a request", () => {
 
 describe("persisting pending requests across restarts", () => {
   function makeMemoryStore(): PermissionRequestPendingStore & {
-    snapshot: PermissionRequestRecord[];
+    snapshot: PersistedPermissionRequestRecord[];
+    clearCalls: number;
   } {
     const store = {
-      snapshot: [] as PermissionRequestRecord[],
+      snapshot: [] as PersistedPermissionRequestRecord[],
+      clearCalls: 0,
       load: () => structuredClone(store.snapshot),
-      save: (pending: readonly PermissionRequestRecord[]) => {
+      save: (pending: readonly PersistedPermissionRequestRecord[]) => {
         store.snapshot = structuredClone([...pending]);
+      },
+      clear: () => {
+        store.clearCalls += 1;
+        store.snapshot = [];
       },
     };
     return store;
@@ -429,7 +436,7 @@ describe("persisting pending requests across restarts", () => {
     return {
       ...base,
       store,
-      log: { warn: vi.fn() },
+      log: { warn: vi.fn(), error: vi.fn() },
     };
   }
 
@@ -485,7 +492,7 @@ describe("persisting pending requests across restarts", () => {
 
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
-    const restored = restorePendingPermissionRequests();
+    const restored = await restorePendingPermissionRequests();
     expect(restored).toEqual({ restored: 1, expired: 0 });
     expect(listPermissionRequests({ status: "pending" }).map((r) => r.id)).toEqual([raised.record.id]);
 
@@ -517,7 +524,7 @@ describe("persisting pending requests across restarts", () => {
     resetPermissionRequestsForTests();
     const hostThird = makePersistentHost(store);
     configurePermissionRequests(hostThird);
-    expect(restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
     const afterSecondRestart = await resolvePermissionRequest({
       id: raised.record.id,
       decision: "approve",
@@ -547,7 +554,7 @@ describe("persisting pending requests across restarts", () => {
 
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
-    expect(restorePendingPermissionRequests()).toEqual({ restored: 1, expired: 0 });
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 1, expired: 0 });
 
     // Bell fires at the remaining ~90s.
     await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_BELL_AFTER_MS - 30 * 1000 + 1);
@@ -585,7 +592,7 @@ describe("persisting pending requests across restarts", () => {
 
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
-    expect(restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
     expect(listPermissionRequests({ status: "pending" })).toEqual([]);
 
     const settled = await settleExpiredRestoredPermissionRequests();
@@ -634,7 +641,7 @@ describe("persisting pending requests across restarts", () => {
 
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
-    expect(restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
 
     // Approval arrives before boot settle job runs -> refused, settled as expired once, apply never called.
     const raced = await resolvePermissionRequest({
@@ -650,30 +657,328 @@ describe("persisting pending requests across restarts", () => {
     expect(await settleExpiredRestoredPermissionRequests()).toBe(0);
   });
 
-  it("drops malformed stored records safely on restore and keeps valid ones", async () => {
+  it("drops tampered, non-pending, invalid-change, protected-target, and unclamped records on restore (F1, M11, M12)", async () => {
     const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      change: { kind: "tools", allow: ["read"], deny: [] },
+      reason: "Read files",
+      sessionKey: "agent:main:chat-1",
+    });
+    if (!raised.ok) {
+      throw new Error(raised.reason);
+    }
+    const baseValid = structuredClone(raised.record);
+    resetPermissionRequestsForTests();
+
+    // P2: real card ("Nova asks to use read") with disk change swapped to mode everything -> dropped on mismatch.
+    const swappedChange = {
+      ...structuredClone(baseValid),
+      id: "swapped-change",
+      change: { kind: "mode", mode: "everything" },
+    } as unknown as PersistedPermissionRequestRecord;
+
+    // P3: planted record targeting protected agent engram -> dropped by raise checks.
+    const engramTarget = {
+      ...structuredClone(baseValid),
+      id: "engram-target",
+      targetId: "engram",
+      targetName: "Engram",
+      question: "Nova asks to let Engram use read",
+      asked: "let Engram use read",
+    } as unknown as PersistedPermissionRequestRecord;
+
+    // P5: unclamped 20-day window and future-dated createdAtMs -> dropped.
+    const twentyDays = {
+      ...structuredClone(baseValid),
+      id: "twenty-days",
+      expiresAtMs: baseValid.createdAtMs + 20 * 24 * 60 * 60 * 1000,
+    };
+    const futureCreated = {
+      ...structuredClone(baseValid),
+      id: "future-created",
+      createdAtMs: Date.now() + 60_000,
+      expiresAtMs: Date.now() + 60_000 + PERMISSION_REQUEST_WINDOW_MS,
+    };
+
+    // M11: otherwise completely valid record with non-pending status -> dropped.
+    const alreadyApproved = {
+      ...structuredClone(baseValid),
+      id: "already-approved",
+      status: "approved",
+    } as unknown as PersistedPermissionRequestRecord;
+
+    // M12: record with all fields populated and ONLY an invalid change -> dropped by normalizePermissionRequestChange.
+    const invalidChangeOnly = {
+      ...structuredClone(baseValid),
+      id: "invalid-change-only",
+      change: { kind: "mode", mode: "bogus-mode" },
+    } as unknown as PersistedPermissionRequestRecord;
+
     store.snapshot = [
-      { id: "bad-kind", status: "pending", change: { kind: "nonexistent" } } as unknown as PermissionRequestRecord,
-      {
-        id: "valid-1",
-        requesterId: "main",
-        requesterName: "Nova",
-        targetId: "main",
-        targetName: "Nova",
-        change: projectPoolChange,
-        question: "Nova asks to set project Example Org's default account pool to G1",
-        asked: "set project Example Org's default account pool to G1",
-        sessionKey: "agent:main:aa:local-one",
-        status: "pending",
-        createdAtMs: Date.now() - 1000,
-        expiresAtMs: Date.now() + 60_000,
-      },
+      swappedChange,
+      engramTarget,
+      twentyDays,
+      futureCreated,
+      alreadyApproved,
+      invalidChangeOnly,
+      baseValid,
     ];
+
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
 
-    expect(restorePendingPermissionRequests()).toEqual({ restored: 1, expired: 0 });
-    expect(listPermissionRequests({ status: "pending" }).map((r) => r.id)).toEqual(["valid-1"]);
-    expect(store.snapshot.map((r) => r.id)).toEqual(["valid-1"]);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 1, expired: 0 });
+    expect(listPermissionRequests({ status: "pending" }).map((r) => r.id)).toEqual([baseValid.id]);
+    expect(store.snapshot.map((r) => r.id)).toEqual([baseValid.id]);
+
+    // Also verify checkChange refusal on restore drops the record.
+    resetPermissionRequestsForTests();
+    const refusingHost = {
+      ...makePersistentHost(store),
+      checkChange: vi.fn(async () => "no longer allowed"),
+    };
+    configurePermissionRequests(refusingHost);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
+    expect(store.snapshot).toEqual([]);
+  });
+
+  it("fails closed by clearing the persisted store if settlement save throws after host.apply (F2 / P4)", async () => {
+    const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      change: projectPoolChange,
+      reason: "Set Example Org to G1",
+      sessionKey: "agent:main:aa:local-one",
+    });
+    if (!raised.ok) {
+      throw new Error(raised.reason);
+    }
+
+    const hostAfter = makePersistentHost(store);
+    let saveCalls = 0;
+    const failingStore: PermissionRequestPendingStore = {
+      load: () => store.load(),
+      save: (pending) => {
+        saveCalls += 1;
+        // Let the pre-apply `applying: true` mark succeed, then fail the post-apply settlement save with ENOSPC.
+        if (saveCalls === 2) {
+          throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+        }
+        store.save(pending);
+      },
+      clear: () => store.clear?.(),
+    };
+    hostAfter.store = failingStore;
+    configurePermissionRequests(hostAfter);
+
+    const approved = await resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(true);
+    expect(hostAfter.apply).toHaveBeenCalledTimes(1);
+    expect(store.clearCalls).toBe(1);
+    expect(store.snapshot).toEqual([]);
+    expect(hostAfter.log.error).toHaveBeenCalledTimes(1);
+
+    // Next boot restores 0 pending and refuses any replay.
+    resetPermissionRequestsForTests();
+    const hostNext = makePersistentHost(store);
+    configurePermissionRequests(hostNext);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
+    const replay = await resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(replay.ok).toBe(false);
+    expect(hostNext.apply).not.toHaveBeenCalled();
+  });
+
+  it("commits settlement before async bell/turn delivery so a crash mid-delivery never replays apply (M1)", async () => {
+    const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      change: projectPoolChange,
+      reason: "Set Example Org to G1",
+      sessionKey: "agent:main:aa:local-one",
+    });
+    if (!raised.ok) {
+      throw new Error(raised.reason);
+    }
+
+    const hostBeforeCrash = makePersistentHost(store);
+    let releaseClearBell: (() => void) | undefined;
+    hostBeforeCrash.clearBell = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseClearBell = resolve;
+        }),
+    );
+    configurePermissionRequests(hostBeforeCrash);
+
+    // Start approval: host.apply completes, then resolvePermissionRequest hangs inside clearBell.
+    const approvePromise = resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hostBeforeCrash.clearBell).toHaveBeenCalledTimes(1);
+    expect(hostBeforeCrash.apply).toHaveBeenCalledTimes(1);
+    expect(store.snapshot).toEqual([]);
+
+    // Crash and restart while clearBell is still pending.
+    resetPermissionRequestsForTests();
+    const hostAfterCrash = makePersistentHost(store);
+    configurePermissionRequests(hostAfterCrash);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
+    expect(listPermissionRequests({ status: "pending" })).toEqual([]);
+
+    const replay = await resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(replay.ok).toBe(false);
+    expect(hostAfterCrash.apply).not.toHaveBeenCalled();
+
+    releaseClearBell?.();
+    await approvePromise;
+  });
+
+  it("persists an applying mark before host.apply and restores a mid-apply crash as expired, never pending (F3 / P1)", async () => {
+    const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      change: projectPoolChange,
+      reason: "Set Example Org to G1",
+      sessionKey: "agent:main:aa:local-one",
+    });
+    if (!raised.ok) {
+      throw new Error(raised.reason);
+    }
+
+    const hostCrashing = makePersistentHost(store);
+    let releaseApply: (() => void) | undefined;
+    hostCrashing.apply = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseApply = resolve;
+        }),
+    );
+    configurePermissionRequests(hostCrashing);
+
+    const approvePromise = resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hostCrashing.apply).toHaveBeenCalledTimes(1);
+    expect(store.snapshot).toHaveLength(1);
+    expect(store.snapshot[0]?.applying).toBe(true);
+
+    // Crash mid-apply and restart before the window closes.
+    resetPermissionRequestsForTests();
+    const hostAfterCrash = makePersistentHost(store);
+    configurePermissionRequests(hostAfterCrash);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
+    expect(listPermissionRequests({ status: "pending" })).toEqual([]);
+
+    // Second Approve is refused and settles as expired with an interrupted/ask-again message.
+    const secondApprove = await resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(secondApprove.ok).toBe(false);
+    if (!secondApprove.ok) {
+      expect(secondApprove.reason).toMatch(/interrupted/i);
+      expect(secondApprove.reason).toMatch(/ask again/i);
+    }
+    expect(hostAfterCrash.apply).not.toHaveBeenCalled();
+    expect(hostAfterCrash.deliverTurn).toHaveBeenCalledTimes(1);
+    expect(hostAfterCrash.deliverTurn.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: "agent:main:aa:local-one",
+      input: {
+        text: expect.stringMatching(/interrupted.*ask again/i),
+        data: expect.objectContaining({ event: "expired", requestId: raised.record.id }),
+      },
+    });
+    expect(store.snapshot).toEqual([]);
+
+    // Also verify boot settle settles a crashed mid-apply record cleanly when no click races ahead.
+    const interruptedSnapshot = [{ ...structuredClone(raised.record), id: "req-interrupted-boot", applying: true }];
+    store.snapshot = interruptedSnapshot;
+    resetPermissionRequestsForTests();
+    const hostBootSettle = makePersistentHost(store);
+    configurePermissionRequests(hostBootSettle);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
+    expect(await settleExpiredRestoredPermissionRequests()).toBe(1);
+    expect(hostBootSettle.deliverTurn).toHaveBeenCalledTimes(1);
+    expect(hostBootSettle.deliverTurn.mock.calls[0]?.[0]).toMatchObject({
+      input: {
+        text: expect.stringMatching(/interrupted.*ask again/i),
+        data: expect.objectContaining({ event: "expired", requestId: "req-interrupted-boot" }),
+      },
+    });
+    expect(store.snapshot).toEqual([]);
+
+    // Unblock the old hung promise cleanly.
+    releaseApply?.();
+    await approvePromise;
+  });
+
+  it("does not deduplicate a fresh request against an expired-on-restore record (M8) and skips non-pending records in boot settle (M10)", async () => {
+    const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+
+    const first = await raisePermissionRequest({
+      requesterId: "main",
+      change: projectPoolChange,
+      reason: "Set Example Org to G1",
+      sessionKey: "agent:main:aa:local-one",
+    });
+    if (!first.ok) {
+      throw new Error(first.reason);
+    }
+
+    resetPermissionRequestsForTests();
+    await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 1000);
+
+    const hostAfter = makePersistentHost(store);
+    configurePermissionRequests(hostAfter);
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 1 });
+
+    // M8: raising the exact same change before boot settle runs must create a brand-new live request, not dedupe onto the expired one.
+    const second = await raisePermissionRequest({
+      requesterId: "main",
+      change: projectPoolChange,
+      reason: "Ask again after restart",
+      sessionKey: "agent:main:aa:local-one",
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) {
+      throw new Error(second.reason);
+    }
+    expect(second.deduplicated).toBe(false);
+    expect(second.record.id).not.toBe(first.record.id);
+
+    // M10: if the expired-on-restore record is already non-pending, boot settle skips it without delivering a turn.
+    const restoredRecord = getPermissionRequest(first.record.id);
+    expect(restoredRecord).toBeDefined();
+    restoredRecord!.status = "denied";
+    expect(await settleExpiredRestoredPermissionRequests()).toBe(0);
+    expect(hostAfter.deliverTurn).not.toHaveBeenCalled();
   });
 });

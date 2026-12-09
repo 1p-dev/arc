@@ -486,11 +486,17 @@ function buildDefaultProtectedPathSpecs(params: {
       exactPathSpec(path.join(path.dirname(configPath), AGENTS_BACKUP_BASENAME), "gateway config backups"),
       exactPathSpec(path.join(path.dirname(configPath), AGENTS_BACKUP_PENDING_BASENAME), "gateway config backups"),
     ]),
-    // The approvals file (it follows the config home), and the per-agent tool
-    // settings. The agent records and the tool-group database are covered
+    // The approvals file (it follows the config home), the per-agent tool
+    // settings, and the pending permission-request store (plus its `.tmp`
+    // siblings). The agent records and the tool-group database are covered
     // above, by the agents tree and the orchestration store.
     permissionFileSpec(resolveExecApprovalsPath({ env: params.env, homedir: params.homedir }), "the approvals file"),
     permissionFileSpec(path.join(stateDir, "plugin-state.json"), "the tool settings"),
+    permissionFileSpec(path.join(stateDir, "permission-requests-pending.json"), "the pending permission requests"),
+    {
+      ...siblingsPathSpec(path.join(stateDir, "permission-requests-pending.json"), "the pending permission requests"),
+      reason: describePermissionChange("the pending permission requests"),
+    },
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),
     ),

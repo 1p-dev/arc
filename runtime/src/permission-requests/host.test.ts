@@ -226,6 +226,13 @@ describe("file-backed pending store", () => {
       fs.writeFileSync(filePath, JSON.stringify({ version: 99, pending }), "utf8");
       expect(store.load()).toEqual([]);
       expect(warn).toHaveBeenCalledTimes(2);
+
+      // Fail-closed clear deletes the file and is a no-op when already absent.
+      store.save(pending);
+      expect(fs.existsSync(filePath)).toBe(true);
+      store.clear?.();
+      expect(fs.existsSync(filePath)).toBe(false);
+      expect(() => store.clear?.()).not.toThrow();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
