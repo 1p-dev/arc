@@ -312,6 +312,24 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
+function makeDisconnectTestAdapter(id: string, onDisconnect: () => Promise<void>): VirtualAccountAdapter {
+  return {
+    id,
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: () => null,
+    fetchAccountUsage: async () => ({ provider: "anthropic", displayName: id, windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "test",
+      trace: { connectionProfileId: `${id}:default` },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+    onDisconnect,
+  };
+}
+
 describe("T-1209: disconnect removes 1p.json models.providers and auth entries", () => {
   it("onboard.auth.remove (last account) confirms and removes 1p.json models.providers, auth.profiles, auth.order, providers.db, and all agents' models.json", async () => {
     const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
@@ -1164,20 +1182,8 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       { id: "race-router", type: "race-adapter", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
       "operator",
     );
-    registerVirtualAccountAdapter({
-      id: "race-adapter",
-      listAccounts: async () => [],
-      nameAccounts: async () => ({ ok: true, results: [] }),
-      prepareRequest: () => null,
-      fetchAccountUsage: async () => ({ provider: "race-router", updatedAt: 0 }),
-      classifyError: () => ({
-        kind: "upstream_error",
-        retryable: false,
-        reason: "test",
-        trace: { connectionProfileId: "race-router:default" },
-      }),
-      connectionHealth: () => ({ healthy: true }),
-      onDisconnect: async () => {
+    registerVirtualAccountAdapter(
+      makeDisconnectTestAdapter("race-adapter", async () => {
         // Simulate a concurrent connect writing a new profile while providers.delete is awaiting disconnect hooks.
         writeAuthProfiles(
           {
@@ -1185,8 +1191,8 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
           },
           canonicalAuthDir,
         );
-      },
-    } as VirtualAccountAdapter);
+      }),
+    );
 
     const [ok] = await callProvidersDelete({
       id: "race-router",
@@ -1221,20 +1227,8 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       { id: "late-router", type: "late-adapter", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
       "operator",
     );
-    registerVirtualAccountAdapter({
-      id: "late-adapter",
-      listAccounts: async () => [],
-      nameAccounts: async () => ({ ok: true, results: [] }),
-      prepareRequest: () => null,
-      fetchAccountUsage: async () => ({ provider: "late-router", updatedAt: 0 }),
-      classifyError: () => ({
-        kind: "upstream_error",
-        retryable: false,
-        reason: "test",
-        trace: { connectionProfileId: "late-router:default" },
-      }),
-      connectionHealth: () => ({ healthy: true }),
-      onDisconnect: async () => {
+    registerVirtualAccountAdapter(
+      makeDisconnectTestAdapter("late-adapter", async () => {
         // New unconfirmed entries appear in 1p.json after the confirm gate passed.
         writeRawConfig({
           models: {
@@ -1249,8 +1243,8 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
             },
           },
         });
-      },
-    } as VirtualAccountAdapter);
+      }),
+    );
 
     const [ok, payload] = await callProvidersDelete({
       id: "late-router",
@@ -1289,25 +1283,13 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       { id: "bad-cfg", type: "bad-adapter", baseUrl: "http://127.0.0.1:9/v1", enabled: true, discovery: true },
       "operator",
     );
-    registerVirtualAccountAdapter({
-      id: "bad-adapter",
-      listAccounts: async () => [],
-      nameAccounts: async () => ({ ok: true, results: [] }),
-      prepareRequest: () => null,
-      fetchAccountUsage: async () => ({ provider: "bad-cfg", updatedAt: 0 }),
-      classifyError: () => ({
-        kind: "upstream_error",
-        retryable: false,
-        reason: "test",
-        trace: { connectionProfileId: "bad-cfg:default" },
-      }),
-      connectionHealth: () => ({ healthy: true }),
-      onDisconnect: async () => {
+    registerVirtualAccountAdapter(
+      makeDisconnectTestAdapter("bad-adapter", async () => {
         // Corrupt 1p.json right before mutateConfigFile so the write fails deterministically regardless of UID.
         fs.writeFileSync(configPath, "{not valid json", "utf8");
         clearConfigCache();
-      },
-    } as VirtualAccountAdapter);
+      }),
+    );
 
     const [ok, payload] = await callProvidersDelete({
       id: "bad-cfg",
