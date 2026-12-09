@@ -124,10 +124,7 @@ import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agen
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { registerMessagingNotificationChannels } from "../notifications/index.js";
 import { startContactModeExpiryScheduler, stopContactModeExpiryScheduler } from "../notifications/modes-store.js";
-import {
-  createFilePermissionRequestPendingStore,
-  createPermissionRequestHost,
-} from "../permission-requests/host.js";
+import { createFilePermissionRequestPendingStore, createPermissionRequestHost } from "../permission-requests/host.js";
 import {
   configurePermissionRequests,
   restorePendingPermissionRequests,
