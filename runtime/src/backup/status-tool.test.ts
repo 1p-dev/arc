@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
+import { importStagingPath } from "./import-staging-dir.js";
 import { preparedSetDir } from "./prepared-set.js";
 import {
   addExportPart,
@@ -1336,5 +1337,584 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       findings: [{ area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Ops probe"] }],
     });
     expect(getImport(importId)!.restoreJson).toBe(beforeRaw);
+  });
+
+  it("falls back read-only to staged chat.json for pre-#1136 diffs without mutating DB or creating missing staging", async () => {
+    const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+    try {
+      const workProjectId = "20000000-0000-4000-8000-000000000002";
+      const previewBase = {
+        summary: {
+          sourceRuntimeVersion: "4.0.0",
+          sourceInstanceLabel: null,
+          counts: { chat: 3 },
+          restoredBytes: 100,
+          hasInstanceEntity: false,
+          includesSecrets: false,
+          encrypted: false,
+        },
+        fullRestore: false,
+        fresh: null,
+        blockers: [],
+        counts: { new: 3, collision: 0, missingDep: 0 },
+        projectMappings: [],
+        requiresTargetProject: false,
+        projects: [
+          {
+            sourceId: DEFAULT_PROJECT_ID,
+            name: "Default Project",
+            description: null,
+            isDefault: true,
+            defaultWorkspaceSourceId: null,
+          },
+          {
+            sourceId: workProjectId,
+            name: "Work",
+            description: null,
+            isDefault: false,
+            defaultWorkspaceSourceId: null,
+          },
+        ],
+        brings: [],
+        leftBehind: [],
+        leftBehindCount: 0,
+        chatKindCounts: { cron: 0, helper: 0, user: 3 },
+      };
+
+      // 1. Pre-#1136 import with staging still on disk (no zip parts, only manifest.json + extracted chat.json).
+      const oldId = "impoldstaged1";
+      createImport(oldId, "operator");
+      const stagingDir = importStagingPath(oldId);
+      const extractDir = join(stagingDir, "extracted");
+      mkdirSync(join(extractDir, "chats", "c1"), { recursive: true });
+      mkdirSync(join(extractDir, "chats", "c2"), { recursive: true });
+      mkdirSync(join(extractDir, "chats", "c3"), { recursive: true });
+      writeFileSync(
+        join(stagingDir, "manifest.json"),
+        JSON.stringify({
+          schemaVersion: 7,
+          exportId: "exp-old",
+          partNumber: 1,
+          partCount: 1,
+          entities: [
+            { type: "chat", id: "agent:main:aa:legacy-auto", name: "x", path: "chats/c1/chat.json" },
+            {
+              type: "chat",
+              id: "agent:main:aa:legacy-untitled",
+              name: "CANARY_MANIFEST_NAME",
+              path: "chats/c2/chat.json",
+            },
+            {
+              type: "chat",
+              id: "agent:main:aa:new-explicit-null",
+              name: "Should Not Show",
+              path: "chats/c3/chat.json",
+            },
+          ],
+        }),
+      );
+      writeFileSync(
+        join(extractDir, "chats", "c1", "chat.json"),
+        JSON.stringify({
+          bundleVersion: 2,
+          sessionKey: "agent:main:aa:legacy-auto",
+          projectId: workProjectId,
+          title: "Q4 Budget (auto)",
+          titleSource: "auto",
+          catalogue: { firstText: "CANARY_FIRST_TEXT_FALLBACK" },
+        }),
+      );
+      writeFileSync(
+        join(extractDir, "chats", "c2", "chat.json"),
+        JSON.stringify({
+          bundleVersion: 2,
+          sessionKey: "agent:main:aa:legacy-untitled",
+          projectId: DEFAULT_PROJECT_ID,
+          title: null,
+          catalogue: { firstText: "CANARY_UNTITLED_FIRST_TEXT" },
+        }),
+      );
+      // Even if staged chat.json has a title, an explicit chatTitle: null on a new-shape diff row must stay null.
+      writeFileSync(
+        join(extractDir, "chats", "c3", "chat.json"),
+        JSON.stringify({
+          bundleVersion: 2,
+          sessionKey: "agent:main:aa:new-explicit-null",
+          projectId: DEFAULT_PROJECT_ID,
+          title: "SHOULD_NOT_OVERRIDE_EXPLICIT_NULL",
+        }),
+      );
+
+      const diff = [
+        // Old-shape rows: no chatTitle and no projectId keys.
+        { type: "chat", id: "agent:main:aa:legacy-auto", name: "legacy-auto-name", action: "new" },
+        { type: "chat", id: "agent:main:aa:legacy-untitled", name: "CANARY_MANIFEST_NAME", action: "new" },
+        // New-shape row: explicit chatTitle: null + projectId already recorded.
+        {
+          type: "chat",
+          id: "agent:main:aa:new-explicit-null",
+          name: "Should Not Show",
+          chatTitle: null,
+          projectId: DEFAULT_PROJECT_ID,
+          action: "new",
+        },
+      ];
+      updateImportStatus(oldId, "previewed", { diffJson: JSON.stringify(diff) });
+      patchRestoreState(oldId, { preview: previewBase });
+
+      const beforeDiffJson = getImport(oldId)!.diffJson;
+      const beforeRestoreJson = getImport(oldId)!.restoreJson;
+
+      const raw = resultText((await createBackupStatusTool().execute("call-old", { importId: oldId })) as never);
+      expect(raw).not.toContain("CANARY_FIRST_TEXT_FALLBACK");
+      expect(raw).not.toContain("CANARY_UNTITLED_FIRST_TEXT");
+      expect(raw).not.toContain("CANARY_MANIFEST_NAME");
+      expect(raw).not.toContain("SHOULD_NOT_OVERRIDE_EXPLICIT_NULL");
+      const output = JSON.parse(raw) as BackupStatusToolOutput;
+      expect(output.imports[0].brings?.chats).toEqual({
+        items: [
+          {
+            key: "chat:agent:main:aa:legacy-auto",
+            title: "Q4 Budget (auto)",
+            kind: "user",
+            projectId: workProjectId,
+            projectName: "Work",
+          },
+          {
+            key: "chat:agent:main:aa:legacy-untitled",
+            title: null,
+            kind: "user",
+            projectId: DEFAULT_PROJECT_ID,
+            projectName: "Default Project",
+          },
+          {
+            key: "chat:agent:main:aa:new-explicit-null",
+            title: null,
+            kind: "user",
+            projectId: DEFAULT_PROJECT_ID,
+            projectName: "Default Project",
+          },
+        ],
+        nextCursor: null,
+        total: 3,
+      });
+
+      // Filtering by chatProject also works on legacy diff rows via staged projectId.
+      const filtered = (await call({ importId: oldId, chatProject: "Work" })).imports[0].brings?.chats;
+      expect(filtered?.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:legacy-auto"]);
+      expect(filtered?.total).toBe(1);
+
+      // Strictly read-only: DB row untouched.
+      expect(getImport(oldId)!.diffJson).toBe(beforeDiffJson);
+      expect(getImport(oldId)!.restoreJson).toBe(beforeRestoreJson);
+
+      // 2. Missing staging: fails closed to null and NEVER creates the staging directory.
+      const goneId = "impgonestaging1";
+      createImport(goneId, "operator");
+      updateImportStatus(goneId, "previewed", {
+        diffJson: JSON.stringify([{ type: "chat", id: "agent:main:aa:gone", name: "CANARY_GONE", action: "new" }]),
+      });
+      patchRestoreState(goneId, { preview: { ...previewBase, chatKindCounts: { cron: 0, helper: 0, user: 1 } } });
+      expect(existsSync(importStagingPath(goneId))).toBe(false);
+
+      const goneRaw = resultText((await createBackupStatusTool().execute("call-gone", { importId: goneId })) as never);
+      expect(goneRaw).not.toContain("CANARY_GONE");
+      const goneOut = JSON.parse(goneRaw) as BackupStatusToolOutput;
+      expect(goneOut.imports[0].brings?.chats.items).toEqual([
+        {
+          key: "chat:agent:main:aa:gone",
+          title: null,
+          kind: "user",
+          projectId: null,
+          projectName: null,
+        },
+      ]);
+      expect(existsSync(importStagingPath(goneId))).toBe(false);
+    } finally {
+      if (savedStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+      }
+    }
+  });
+
+  it("refuses hostile symlinks, path escapes, oversized chat.json and untrusted sidecars in staged fallback", async () => {
+    const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+    try {
+      const outsideDir = join(directory, "outside-secret");
+      mkdirSync(outsideDir, { recursive: true });
+      const outsideFile = join(outsideDir, "secret.json");
+      writeFileSync(outsideFile, JSON.stringify({ title: "SECRET_OUTSIDE_FILE", projectId: "proj-evil" }));
+      writeFileSync(join(outsideDir, "chat.json"), JSON.stringify({ title: "SECRET_OUTSIDE_DIR" }));
+
+      const importId = "imphostile1";
+      createImport(importId, "operator");
+      const stagingDir = importStagingPath(importId);
+      const extractDir = join(stagingDir, "extracted");
+      mkdirSync(join(extractDir, "chats", "good"), { recursive: true });
+      mkdirSync(join(extractDir, "chats", "symfile"), { recursive: true });
+      mkdirSync(join(extractDir, "chats", "big"), { recursive: true });
+      mkdirSync(join(extractDir, "chats", "wrongkey"), { recursive: true });
+      mkdirSync(join(extractDir, "instance", "vault"), { recursive: true });
+      symlinkSync(outsideFile, join(extractDir, "chats", "symfile", "chat.json"));
+      symlinkSync(outsideDir, join(extractDir, "chats", "symdir"));
+      writeFileSync(
+        join(extractDir, "chats", "good", "chat.json"),
+        JSON.stringify({ sessionKey: "agent:main:aa:good", title: "Good Chat", projectId: DEFAULT_PROJECT_ID }),
+      );
+      writeFileSync(
+        join(extractDir, "chats", "wrongkey", "chat.json"),
+        JSON.stringify({ sessionKey: "agent:main:aa:other", title: "SECRET_MISMATCHED_KEY" }),
+      );
+      writeFileSync(
+        join(extractDir, "instance", "vault", "items.json"),
+        JSON.stringify({ title: "SECRET_VAULT_REDIRECT" }),
+      );
+      // Oversized chat.json (> 1 MiB) must be refused before reading.
+      writeFileSync(
+        join(extractDir, "chats", "big", "chat.json"),
+        JSON.stringify({ title: "SECRET_OVERSIZED_TITLE", pad: "x".repeat(1024 * 1024 + 128) }),
+      );
+      // Encrypted staging ignores any planted plaintext sidecar manifest.
+      writeFileSync(join(stagingDir, ".staging.json"), JSON.stringify({ encrypted: true }));
+      writeFileSync(
+        join(stagingDir, "export-evil.master-manifest.json"),
+        JSON.stringify({
+          schemaVersion: 7,
+          entities: [{ type: "chat", id: "agent:main:aa:good", name: "x", path: "chats/symfile/chat.json" }],
+        }),
+      );
+      writeFileSync(
+        join(stagingDir, "manifest.json"),
+        JSON.stringify({
+          schemaVersion: 7,
+          exportId: "exp-hostile",
+          partNumber: 1,
+          partCount: 1,
+          entities: [
+            { type: "chat", id: "agent:main:aa:good", name: "x", path: "chats/good/chat.json" },
+            { type: "chat", id: "agent:main:aa:symfile", name: "x", path: "chats/symfile/chat.json" },
+            { type: "chat", id: "agent:main:aa:symdir", name: "x", path: "chats/symdir/chat.json" },
+            { type: "chat", id: "agent:main:aa:escape", name: "x", path: "../../../outside-secret/secret.json" },
+            { type: "chat", id: "agent:main:aa:abs", name: "x", path: outsideFile },
+            { type: "chat", id: "agent:main:aa:big", name: "x", path: "chats/big/chat.json" },
+            { type: "chat", id: "agent:main:aa:nonchat", name: "x", path: "instance/vault/items.json" },
+            { type: "chat", id: "agent:main:aa:wrongkey", name: "x", path: "chats/wrongkey/chat.json" },
+          ],
+        }),
+      );
+
+      const diff = [
+        { type: "chat", id: "agent:main:aa:good", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:symfile", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:symdir", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:escape", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:abs", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:big", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:nonchat", name: "x", action: "new" },
+        { type: "chat", id: "agent:main:aa:wrongkey", name: "x", action: "new" },
+      ];
+      updateImportStatus(importId, "previewed", { diffJson: JSON.stringify(diff) });
+      patchRestoreState(importId, {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: { chat: 6 },
+            restoredBytes: 100,
+            hasInstanceEntity: false,
+            includesSecrets: false,
+            encrypted: true,
+          },
+          fullRestore: false,
+          fresh: null,
+          blockers: [],
+          counts: { new: 6, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [
+            {
+              sourceId: DEFAULT_PROJECT_ID,
+              name: "Default Project",
+              description: null,
+              isDefault: true,
+              defaultWorkspaceSourceId: null,
+            },
+          ],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+          chatKindCounts: { cron: 0, helper: 0, user: 6 },
+        },
+      });
+
+      const raw = resultText((await createBackupStatusTool().execute("call-hostile", { importId })) as never);
+      for (const secret of [
+        "SECRET_OUTSIDE_FILE",
+        "SECRET_OUTSIDE_DIR",
+        "SECRET_OVERSIZED_TITLE",
+        "SECRET_VAULT_REDIRECT",
+        "SECRET_MISMATCHED_KEY",
+        "proj-evil",
+      ]) {
+        expect(raw, secret).not.toContain(secret);
+      }
+      const output = JSON.parse(raw) as BackupStatusToolOutput;
+      expect(output.imports[0].brings?.chats.items.map((c) => [c.key, c.title])).toEqual([
+        ["chat:agent:main:aa:good", "Good Chat"],
+        ["chat:agent:main:aa:symfile", null],
+        ["chat:agent:main:aa:symdir", null],
+        ["chat:agent:main:aa:escape", null],
+        ["chat:agent:main:aa:abs", null],
+        ["chat:agent:main:aa:big", null],
+        ["chat:agent:main:aa:nonchat", null],
+        ["chat:agent:main:aa:wrongkey", null],
+      ]);
+
+      // Symlinked manifest.json must also fail closed for every chat.
+      rmSync(join(stagingDir, "manifest.json"));
+      symlinkSync(outsideFile, join(stagingDir, "manifest.json"));
+      const symManifestOut = (await call({ importId })).imports[0].brings?.chats.items;
+      expect(symManifestOut?.every((c) => c.title === null)).toBe(true);
+
+      // Symlinked extracted directory must also fail closed for every chat.
+      rmSync(join(stagingDir, "manifest.json"));
+      mkdirSync(join(outsideDir, "chats", "good"), { recursive: true });
+      writeFileSync(join(outsideDir, "chats", "good", "chat.json"), JSON.stringify({ title: "SECRET_OUTSIDE_DIR" }));
+      writeFileSync(
+        join(stagingDir, "manifest.json"),
+        JSON.stringify({
+          schemaVersion: 7,
+          exportId: "exp-hostile",
+          partNumber: 1,
+          partCount: 1,
+          entities: [{ type: "chat", id: "agent:main:aa:good", name: "x", path: "chats/good/chat.json" }],
+        }),
+      );
+      rmSync(extractDir, { recursive: true, force: true });
+      symlinkSync(outsideDir, extractDir);
+      const symExtractRaw = resultText(
+        (await createBackupStatusTool().execute("call-sym-extract", { importId })) as never,
+      );
+      expect(symExtractRaw).not.toContain("SECRET_OUTSIDE_DIR");
+      const symExtractOut = (JSON.parse(symExtractRaw) as BackupStatusToolOutput).imports[0].brings?.chats.items;
+      expect(symExtractOut?.every((c) => c.title === null)).toBe(true);
+    } finally {
+      if (savedStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+      }
+    }
+  });
+
+  it("yields the event loop while building brings and page-bounded staged fallback for a large diff", async () => {
+    const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+    try {
+      // Warm dynamic imports so only brings work is measured below.
+      const warmId = "impwarmyield1";
+      createImport(warmId, "operator");
+      updateImportStatus(warmId, "previewed", { diffJson: "[]" });
+      patchRestoreState(warmId, {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: {},
+            restoredBytes: 0,
+            hasInstanceEntity: false,
+            includesSecrets: false,
+            encrypted: false,
+          },
+          fullRestore: false,
+          fresh: null,
+          blockers: [],
+          counts: { new: 0, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+          chatKindCounts: { cron: 0, helper: 0, user: 0 },
+        },
+      });
+      await call({ importId: warmId });
+
+      // Seed a large legacy diff (12,000 entities: 6,000 workspaces/agents/memorySpaces + 6,000 chats).
+      const largeId = "implargediff1";
+      createImport(largeId, "operator");
+      const stagingDir = importStagingPath(largeId);
+      const extractDir = join(stagingDir, "extracted");
+      mkdirSync(extractDir, { recursive: true });
+      const longLabel = "Workspace Holding Name ".repeat(8);
+      const diff: Array<Record<string, unknown>> = [];
+      const manifestEntities: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < 6_000; i += 1) {
+        diff.push({
+          type: i % 3 === 0 ? "workspace" : i % 3 === 1 ? "agent" : "memorySystem",
+          id: `ent-${i}`,
+          name: `${longLabel}#${i}`,
+          action: "new",
+        });
+      }
+      for (let i = 0; i < 6_000; i += 1) {
+        const key = `agent:main:aa:chat-${String(i).padStart(5, "0")}`;
+        diff.push({
+          type: "chat",
+          id: key,
+          name: `manifest-${i}`,
+          action: "new",
+        });
+        const relPath = `chats/c-${i}/chat.json`;
+        manifestEntities.push({ type: "chat", id: key, name: `manifest-${i}`, path: relPath });
+        // Only write chat.json for the first 60 chats so reading beyond the 50-item page would also show up.
+        if (i < 60) {
+          const dir = join(extractDir, "chats", `c-${i}`);
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            join(dir, "chat.json"),
+            JSON.stringify({ sessionKey: key, title: `Staged Title ${i}`, projectId: DEFAULT_PROJECT_ID }),
+          );
+        }
+      }
+      writeFileSync(
+        join(stagingDir, "manifest.json"),
+        JSON.stringify({
+          schemaVersion: 7,
+          exportId: "exp-large",
+          partNumber: 1,
+          partCount: 1,
+          entities: manifestEntities,
+        }),
+      );
+      updateImportStatus(largeId, "previewed", { diffJson: JSON.stringify(diff) });
+      patchRestoreState(largeId, {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: { chat: 6_000, workspace: 2_000, agent: 2_000, memorySystem: 2_000 },
+            restoredBytes: 1_000_000,
+            hasInstanceEntity: false,
+            includesSecrets: false,
+            encrypted: false,
+          },
+          fullRestore: false,
+          fresh: null,
+          blockers: [],
+          counts: { new: 12_000, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [
+            {
+              sourceId: DEFAULT_PROJECT_ID,
+              name: "Default Project",
+              description: null,
+              isDefault: true,
+              defaultWorkspaceSourceId: null,
+            },
+          ],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+        },
+      });
+
+      // Also test a pure-CPU large new-shape diff (no staged fallback) to verify the brings loop itself yields.
+      const cpuId = "implargecpu1";
+      createImport(cpuId, "operator");
+      const cpuDiff = diff.map((row) =>
+        row.type === "chat" ? { ...row, chatTitle: `Title ${String(row.id)}`, projectId: DEFAULT_PROJECT_ID } : row,
+      );
+      updateImportStatus(cpuId, "previewed", { diffJson: JSON.stringify(cpuDiff) });
+      patchRestoreState(cpuId, {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: { chat: 6_000, workspace: 2_000, agent: 2_000, memorySystem: 2_000 },
+            restoredBytes: 1_000_000,
+            hasInstanceEntity: false,
+            includesSecrets: false,
+            encrypted: false,
+          },
+          fullRestore: false,
+          fresh: null,
+          blockers: [],
+          counts: { new: 12_000, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [
+            {
+              sourceId: DEFAULT_PROJECT_ID,
+              name: "Default Project",
+              description: null,
+              isDefault: true,
+              defaultWorkspaceSourceId: null,
+            },
+          ],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+        },
+      });
+
+      const watchLoop = () => {
+        let last = performance.now();
+        let longest = 0;
+        let immediateTurns = 0;
+        let active = true;
+        const pump = () => {
+          if (!active) {
+            return;
+          }
+          immediateTurns += 1;
+          setImmediate(pump);
+        };
+        setImmediate(pump);
+        const timer = setInterval(() => {
+          const now = performance.now();
+          longest = Math.max(longest, now - last - 5);
+          last = now;
+        }, 5);
+        return {
+          stop: () => {
+            active = false;
+            clearInterval(timer);
+            return { longest, immediateTurns };
+          },
+        };
+      };
+
+      const cpuLoop = watchLoop();
+      const cpuOut = await call({ importId: cpuId });
+      const cpuMetrics = cpuLoop.stop();
+      expect(cpuOut.imports[0].brings?.chats.items).toHaveLength(50);
+      expect(cpuOut.imports[0].brings?.chats.total).toBe(6_000);
+      expect(cpuOut.imports[0].chatKindCounts).toEqual({ cron: 0, helper: 0, user: 6_000 });
+      expect(cpuMetrics.longest).toBeLessThan(150);
+      expect(cpuMetrics.immediateTurns).toBeGreaterThan(0);
+
+      const stagedLoop = watchLoop();
+      const stagedOut = await call({ importId: largeId });
+      const stagedMetrics = stagedLoop.stop();
+      expect(stagedOut.imports[0].brings?.chats.items).toHaveLength(50);
+      expect(stagedOut.imports[0].brings?.chats.items[0]?.title).toBe("Staged Title 0");
+      expect(stagedOut.imports[0].brings?.chats.items[49]?.title).toBe("Staged Title 49");
+      expect(stagedOut.imports[0].brings?.chats.total).toBe(6_000);
+      expect(stagedMetrics.longest).toBeLessThan(150);
+      expect(stagedMetrics.immediateTurns).toBeGreaterThan(0);
+    } finally {
+      if (savedStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+      }
+    }
   });
 });
