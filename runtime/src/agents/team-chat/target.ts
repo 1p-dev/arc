@@ -244,7 +244,7 @@ export async function checkAgentChatTargetAccess(params: {
   const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
   if (
     isOutsideSender &&
-    params.context.senderOrigin.origin === "api" &&
+    params.context.senderOrigin?.origin === "api" &&
     !params.isProspectiveNewChild &&
     !isWithinApiTurnSessionTree({
       requesterSessionKey: params.context.requesterSessionKey,
@@ -265,7 +265,7 @@ export async function checkAgentChatTargetAccess(params: {
     return { ok: false, status: access.status, error: access.error };
   }
   if (
-    params.context.senderOrigin.origin !== "api" &&
+    params.context.senderOrigin?.origin !== "api" &&
     params.context.outsideTurn &&
     isOutsideSender &&
     !isAllowedOutsideRelayTargetShape(params.targetSessionKey) &&

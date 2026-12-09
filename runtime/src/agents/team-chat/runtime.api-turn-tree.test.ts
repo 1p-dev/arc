@@ -13,7 +13,7 @@ import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
-import { resolveAgentChatToolContext } from "./target.js";
+import { type AgentChatToolContext, checkAgentChatTargetAccess, resolveAgentChatToolContext } from "./target.js";
 import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
 
 const hoisted = vi.hoisted(() => ({
@@ -410,5 +410,75 @@ describe("team-chat targets on api turns (T-b491e53fd0ad)", () => {
     ).details as Record<string, unknown>;
     expect(sent.status, JSON.stringify(sent)).toBe("accepted");
     expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not crash or apply the api-only fence when senderOrigin is absent or has no origin", async () => {
+    const baseContext = resolveAgentChatToolContext({
+      agentSessionKey: "agent:pubbot:software:1",
+      config,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+
+    // Partial context with undefined senderOrigin (e.g. a2a/local-execution-refusal.test.ts)
+    const missingOriginContext = {
+      ...baseContext,
+      senderOrigin: undefined,
+    } as unknown as AgentChatToolContext;
+    const missingOriginAccess = await checkAgentChatTargetAccess({
+      context: missingOriginContext,
+      targetSessionKey: "agent:main:main",
+    });
+    expect(missingOriginAccess).toEqual({ ok: true });
+
+    // Explicit TurnOrigin with undefined origin also means "not an api turn"
+    const emptyOriginContext: AgentChatToolContext = {
+      ...baseContext,
+      senderOrigin: { passedOn: false },
+      outsideTurn: false,
+    };
+    const emptyOriginAccess = await checkAgentChatTargetAccess({
+      context: emptyOriginContext,
+      targetSessionKey: "agent:main:main",
+    });
+    expect(emptyOriginAccess).toEqual({ ok: true });
+
+    // Remote teammate check with undefined senderOrigin does not throw or apply api refusal
+    hoisted.remoteDecision = {
+      kind: "remote",
+      grantId: "grant-1",
+      connectionId: "conn-1",
+      remoteAgentId: "remote-peer",
+      hostUrl: "https://peer.example",
+    };
+    const remoteAnswer = await answerRemoteTeammateAction({
+      action: "status",
+      args: { agentId: "remote-peer" },
+      context: missingOriginContext,
+    });
+    expect(remoteAnswer.kind).toBe("refused");
+    if (remoteAnswer.kind === "refused") {
+      expect(remoteAnswer.error).not.toBe(API_TURN_TEAM_CHAT_TREE_REFUSAL);
+    }
+
+    // Control: an api-origin context is still fenced on both paths
+    const apiContext = resolveAgentChatToolContext({
+      agentSessionKey: "agent:pubbot:software:1",
+      runId: holdOrigin("agent:pubbot:software:1", { origin: "api", passedOn: false }),
+      config,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    expect(
+      await checkAgentChatTargetAccess({
+        context: apiContext,
+        targetSessionKey: "agent:main:main",
+      }),
+    ).toEqual({ ok: false, status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
+    expect(
+      await answerRemoteTeammateAction({
+        action: "send",
+        args: { agentId: "remote-peer", message: "cross instance" },
+        context: apiContext,
+      }),
+    ).toEqual({ kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
   });
 });
