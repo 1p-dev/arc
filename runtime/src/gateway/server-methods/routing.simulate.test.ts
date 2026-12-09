@@ -39,8 +39,9 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
-const { createProject, linkEntity, updateProject } = await import("../../projects/store.js");
+const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
+  await import("../../player-one-db/database.js");
+const { createProject, updateProject } = await import("../../projects/store.js");
 const { writeAccountPool } = await import("../../agents/routing/pools-store.js");
 const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
 const { flushRouterCaches, resolveRoute } = await import("../../agents/routing/router.js");
@@ -229,9 +230,14 @@ describe("routing.test simulator", () => {
       const localOne = createProject({ name: "Example Org" });
       const otherProject = createProject({ name: "Other Project" });
       updateProject(localOne.id, { defaultPoolId: "g1", allowedPools: ["g1"] });
-      linkEntity(localOne.id, "agent", "local-lead");
-      linkEntity(localOne.id, "agent", "multi-agent");
-      linkEntity(otherProject.id, "agent", "multi-agent");
+      const insertLink = getPlayerOneDb().prepare(
+        `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
+         VALUES (?, 'agent', ?, ?, 'read_write')`,
+      );
+      const now = new Date().toISOString();
+      insertLink.run(localOne.id, "local-lead", now);
+      insertLink.run(localOne.id, "multi-agent", now);
+      insertLink.run(otherProject.id, "multi-agent", now);
 
       // Single-project agent derives its project automatically when projectId is omitted.
       const derived = await simulate({ agentId: "local-lead" });
