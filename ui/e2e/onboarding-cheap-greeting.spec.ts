@@ -189,9 +189,9 @@ async function putScenario(origin: string, key: string, steps: ReadonlyArray<Rec
   expect(res.ok, `PUT scenario failed (${res.status}): ${await res.text()}`).toBe(true);
 }
 
-async function readCaptures(origin: string, key: string): Promise<HarnessCapture[]> {
-  const res = await fetch(`${origin}/control/requests/${encodeURIComponent(key)}`, { method: "GET" });
-  expect(res.ok, `GET captures failed (${res.status})`).toBe(true);
+async function readProxyCaptures(controlUrl: string): Promise<HarnessCapture[]> {
+  const res = await fetch(`${controlUrl}/captures`, { method: "GET" });
+  expect(res.ok, `GET /captures failed (${res.status})`).toBe(true);
   const body = (await res.json()) as { requests?: HarnessCapture[] };
   return body.requests ?? [];
 }
@@ -295,7 +295,7 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
         await expect(page.getByText(italianGreeting)).toBeVisible({ timeout: 90_000 });
       } catch (err) {
         const bodyText = await page.locator("body").innerText().catch(() => "<unreadable>");
-        const allCaps = await readCaptures(descriptor.harnessOrigin, "all").catch(() => []);
+        const allCaps = await readProxyCaptures(descriptor.controlUrl).catch(() => []);
         const gwLog = await readFile(descriptor.logPath, "utf8").catch(() => "");
         console.error("[T-1208-DIAG] bodyText:", bodyText.slice(0, 1500));
         console.error(
@@ -308,9 +308,7 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
       }
       await capture(page, "01-italian-greeting.png");
 
-      const keyedCaptures = await readCaptures(descriptor.harnessOrigin, descriptor.onboardingSessionKey);
-      const captures =
-        keyedCaptures.length > 0 ? keyedCaptures : await readCaptures(descriptor.harnessOrigin, "all");
+      const captures = await readProxyCaptures(descriptor.controlUrl);
       expect(captures).toHaveLength(1);
 
       const cap1 = captures[0];
@@ -355,9 +353,7 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
       await expect(page.getByText(turn2Reply)).toBeVisible({ timeout: 90_000 });
       await capture(page, "02-turn2-normal-route.png");
 
-      const keyedCaptures2 = await readCaptures(descriptor.harnessOrigin, descriptor.onboardingSessionKey);
-      const captures =
-        keyedCaptures2.length > 0 ? keyedCaptures2 : await readCaptures(descriptor.harnessOrigin, "all");
+      const captures = await readProxyCaptures(descriptor.controlUrl);
       expect(captures).toHaveLength(2);
 
       const cap2 = captures[1];

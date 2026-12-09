@@ -1,19 +1,18 @@
 /**
  * Full-boot fresh-install instance (`onboarded: false`) with ONE inert fake
- * `anthropic` API-key account pointed at the loopback `player-one-test-harness`
- * server, held up for Playwright (`ui/e2e/onboarding-cheap-greeting.spec.ts`).
+ * `anthropic` API-key account pointed at a tiny loopback Anthropic-messages
+ * proxy backed by `player-one-test-harness`, held up for Playwright
+ * (`ui/e2e/onboarding-cheap-greeting.spec.ts`).
  *
  * Unlike `onboarding-reload-vault-ui.harness.ts`, this harness does NOT install
- * a custom default routing override: it uses a real curated provider id
- * (`anthropic`) redirected via `models.providers.anthropic.baseUrl` to the
- * loopback harness. That lets the real fresh-install routing ladder run end to
- * end with zero real credentials and zero outbound network calls:
- * - Turn 1 (`onboarding-kickoff`): `need: "cheap"` -> `anthropic/claude-haiku-5-5`
- *   at `low` effort, 0 tools, slim prompt, with browser language/timezone hints.
- * - Turn 2 (operator reply): normal default route -> `anthropic/claude-opus-5-5`
- *   at `high` effort, full tools, full `main` + untouched `BOOTSTRAP.md` prompt.
- * - Real token counts and real Anthropic catalogue dollar costs are recorded in
- *   `sessions.usage` and exposed through a tiny loopback control endpoint.
+ * a custom default routing override: it uses the real curated `anthropic`
+ * provider redirected via `models.providers.anthropic.baseUrl` to the loopback
+ * proxy, which records the exact wire request (real `model`, `output_config`,
+ * `tools`, `system`, `messages`) and forwards to `player-one-test-harness` as
+ * `anthropic-128k` (restoring the requested model id in the SSE response).
+ * That exercises the real fresh-install routing ladder, prompt assembly, tool
+ * disabling, and Anthropic catalogue usage/cost accounting end to end with zero
+ * real credentials and zero outbound network calls.
  */
 
 import fs from "node:fs/promises";
@@ -30,8 +29,19 @@ import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const FAKE_ANTHROPIC_KEY = "sk-ant-inert-test-key-onboarding"; // secret-scan-ok: inert fixture
+const HARNESS_ANTHROPIC_MODEL = "anthropic-128k";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "ops", "deploy", "templates", "BOOTSTRAP.md");
+
+export type ProxyWireCapture = {
+  id: string;
+  protocol: string;
+  path: string;
+  rawBytes: number;
+  estimatedInputTokens: number;
+  responseStatus: number;
+  body: Record<string, unknown>;
+};
 
 export type OnboardingCheapGreetingDescriptor = {
   name: string;
@@ -44,21 +54,138 @@ export type OnboardingCheapGreetingDescriptor = {
   logPath: string;
 };
 
+async function readStreamText(req: http.IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /**
- * Redirect `anthropic` API requests to the loopback test harness while keeping
- * real curated catalogue models, pricing, and fresh-install routing intact.
+ * Start a tiny loopback server that both:
+ * - proxies `/v1/messages` to `harnessOrigin/v1/messages` (capturing the exact
+ *   unmodified Anthropic request body with real curated model ids such as
+ *   `claude-haiku-5-5` and `claude-opus-5-5`, translating to `anthropic-128k`
+ *   only on the harness hop, and restoring the requested model id in SSE), and
+ * - serves `/captures`, `/usage`, and `/history` for Playwright assertions.
  */
-async function pointAnthropicAtHarness(instance: PlayerOneInstance, harnessOrigin: string): Promise<void> {
+async function startProxyAndControlServer(params: {
+  harnessOrigin: string;
+  getInstance: () => PlayerOneInstance | undefined;
+}): Promise<{ server: http.Server; url: string }> {
+  const captures: ProxyWireCapture[] = [];
+
+  const server = http.createServer((req, res) => {
+    void (async () => {
+      try {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+
+        if (req.method === "GET" && url.pathname === "/captures") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ requests: captures }));
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/usage") {
+          const instance = params.getInstance();
+          if (!instance) {
+            res.writeHead(503, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: "instance_not_ready" }));
+            return;
+          }
+          const payload = await instance.rpc("sessions.usage", {
+            key: ONBOARDING_SESSION_KEY,
+            limit: 10,
+          });
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(payload));
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/history") {
+          const instance = params.getInstance();
+          if (!instance) {
+            res.writeHead(503, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: "instance_not_ready" }));
+            return;
+          }
+          const payload = await instance.rpc("chat.history", {
+            sessionKey: ONBOARDING_SESSION_KEY,
+            limit: 50,
+          });
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(payload));
+          return;
+        }
+
+        if (req.method === "POST" && (url.pathname === "/v1/messages" || url.pathname === "/messages")) {
+          const rawBody = await readStreamText(req);
+          const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+          const originalModel = typeof parsed.model === "string" ? parsed.model : HARNESS_ANTHROPIC_MODEL;
+          const forwardedBody = JSON.stringify({ ...parsed, model: HARNESS_ANTHROPIC_MODEL });
+
+          const upstream = await fetch(`${params.harnessOrigin}${url.pathname}${url.search}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              [HARNESS_SCENARIO_HEADER]: ONBOARDING_SESSION_KEY,
+            },
+            body: forwardedBody,
+          });
+
+          const responseText = await upstream.text();
+          const rewritten = responseText.replaceAll(
+            JSON.stringify(HARNESS_ANTHROPIC_MODEL),
+            JSON.stringify(originalModel),
+          );
+
+          captures.push({
+            id: `proxy-${captures.length + 1}`,
+            protocol: "anthropic-messages",
+            path: url.pathname,
+            rawBytes: Buffer.byteLength(rawBody, "utf8"),
+            estimatedInputTokens: Math.ceil(rawBody.length / 4), // secret-scan-ok: deterministic estimate
+            responseStatus: upstream.status,
+            body: parsed,
+          });
+
+          const contentType = upstream.headers.get("content-type") ?? "text/event-stream; charset=utf-8";
+          res.writeHead(upstream.status, { "content-type": contentType });
+          res.end(rewritten);
+          return;
+        }
+
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "not_found", path: url.pathname }));
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+      }
+    })();
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("control/proxy server did not bind a TCP port");
+  }
+  return { server, url: `http://127.0.0.1:${address.port}` };
+}
+
+/**
+ * Redirect `anthropic` API requests to the loopback proxy while keeping real
+ * curated catalogue models, pricing, and fresh-install routing intact.
+ */
+async function pointAnthropicAtProxy(instance: PlayerOneInstance, proxyUrl: string): Promise<void> {
   const snapshot = await instance.rpc<{ hash?: string }>("config.get", {});
   await instance.rpc("config.patch", {
     raw: JSON.stringify({
       models: {
         providers: {
           anthropic: {
-            baseUrl: harnessOrigin,
-            headers: {
-              [HARNESS_SCENARIO_HEADER]: ONBOARDING_SESSION_KEY,
-            },
+            baseUrl: proxyUrl,
             models: [],
           },
         },
@@ -99,49 +226,6 @@ async function seedFakeAnthropicAccount(instance: PlayerOneInstance): Promise<vo
   }
 }
 
-/** Start a tiny loopback control server so Playwright can read real `sessions.usage` and `chat.history`. */
-async function startControlServer(instance: PlayerOneInstance): Promise<{ server: http.Server; url: string }> {
-  const server = http.createServer((req, res) => {
-    void (async () => {
-      try {
-        const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        if (url.pathname === "/usage") {
-          const payload = await instance.rpc("sessions.usage", {
-            key: ONBOARDING_SESSION_KEY,
-            limit: 10,
-          });
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify(payload));
-          return;
-        }
-        if (url.pathname === "/history") {
-          const payload = await instance.rpc("chat.history", {
-            sessionKey: ONBOARDING_SESSION_KEY,
-            limit: 50,
-          });
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify(payload));
-          return;
-        }
-        res.writeHead(404, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "not_found" }));
-      } catch (error) {
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
-      }
-    })();
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    throw new Error("control server did not bind a TCP port");
-  }
-  return { server, url: `http://127.0.0.1:${address.port}` };
-}
-
 async function main(): Promise<void> {
   const descriptorPath = process.argv[2];
   if (!descriptorPath) {
@@ -154,12 +238,12 @@ async function main(): Promise<void> {
   await fs.copyFile(BOOTSTRAP_TEMPLATE_PATH, path.join(mainWorkspace, "BOOTSTRAP.md"));
 
   let instance: PlayerOneInstance | undefined;
-  let controlServer: http.Server | undefined;
+  let proxyServer: http.Server | undefined;
   let stopping = false;
   const cleanup = async () => {
-    if (controlServer) {
-      await new Promise<void>((resolve) => controlServer!.close(() => resolve()));
-      controlServer = undefined;
+    if (proxyServer) {
+      await new Promise<void>((resolve) => proxyServer!.close(() => resolve()));
+      proxyServer = undefined;
     }
     await fs.rm(mainWorkspace, { recursive: true, force: true }).catch(() => undefined);
   };
@@ -179,6 +263,12 @@ async function main(): Promise<void> {
   process.on("SIGTERM", () => void stop("SIGTERM"));
 
   const harness = await reserveHarnessProvider();
+  const proxy = await startProxyAndControlServer({
+    harnessOrigin: harness.origin,
+    getInstance: () => instance,
+  });
+  proxyServer = proxy.server;
+
   instance = await startPlayerOneInstance({
     name: "onboarding-cheap-greeting",
     boot: "full",
@@ -205,10 +295,8 @@ async function main(): Promise<void> {
   try {
     await waitForProvisionedAgent(instance, { agentId: "main" });
     await waitForResponsiveInstance(instance);
-    await pointAnthropicAtHarness(instance, harness.origin);
+    await pointAnthropicAtProxy(instance, proxy.url);
     await seedFakeAnthropicAccount(instance);
-    const control = await startControlServer(instance);
-    controlServer = control.server;
 
     const descriptor: OnboardingCheapGreetingDescriptor = {
       name: instance.name,
@@ -216,7 +304,7 @@ async function main(): Promise<void> {
       wsUrl: instance.wsUrl,
       gatewayToken: instance.gatewayToken,
       harnessOrigin: harness.origin,
-      controlUrl: control.url,
+      controlUrl: proxy.url,
       onboardingSessionKey: ONBOARDING_SESSION_KEY,
       logPath: instance.logPath,
     };
