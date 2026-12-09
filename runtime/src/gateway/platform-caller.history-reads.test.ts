@@ -48,6 +48,13 @@ import type {
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { handleSessionHistoryHttpRequest } from "./sessions-history-http.js";
 
+// routing.test primes the router via loadModelCatalog; keep the catalogue empty so tests do not
+// trigger cold jiti [source-plugin-load] transpilation of bundled providers ("ollama", "player-one-models").
+vi.mock("../agents/model-catalog.runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/model-catalog.runtime.js")>();
+  return { ...actual, loadModelCatalog: async () => [] };
+});
+
 const EXCHANGED_JWT =
   "eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCJ9.eyJzdWIiOiJvcmdhbml6YXRpb246b3JnLTEiLCJhY3QiOnsic3ViIjoicHJvZHVjdDpmb2xkIn19.c2lnbmF0dXJlX2ZpeHR1cmU"; // secret-scan-ok: inert fixture
 const SHARED_GATEWAY_TOKEN = "shared-gateway-secret-token-for-history-test"; // secret-scan-ok: inert fixture
