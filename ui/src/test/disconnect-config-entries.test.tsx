@@ -140,9 +140,27 @@ describe("DisconnectConfigEntriesDialog", () => {
       expect(dialog.textContent).toContain(entry);
     }
 
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    cleanup();
+    onCancel.mockReset();
+    render(
+      <DisconnectConfigEntriesDialog
+        name="1p-provider"
+        ask={{
+          provider: "1p-provider",
+          configEntries: entries,
+          message: "Disconnecting 1p-provider also removes these 1p.json entries.",
+        }}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    );
+
     fireEvent.click(screen.getByRole("button", { name: "Disconnect and remove" }));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(entries));
-    expect(onCancel).not.toHaveBeenCalled();
   });
 });
 

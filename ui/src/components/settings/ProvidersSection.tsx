@@ -1505,22 +1505,22 @@ export function ProvidersSection({
             });
             return;
           }
-          // Config-based provider: remove from models.providers via config.patch only if still declared in 1p.json.
-          const configRes = await gw.request("config.get", {});
-          if (configRes.ok) {
-            const configPayload = configRes.payload as {
-              parsed?: { models?: { providers?: Record<string, unknown> } };
-              config?: { models?: { providers?: Record<string, unknown> } };
-              hash?: string;
-            };
-            const rawProviders = configPayload.parsed?.models?.providers ?? configPayload.config?.models?.providers;
-            const stillInConfig = Boolean(rawProviders && provider.provider in rawProviders);
-            if (!stillInConfig && deleted?.ok) {
-              setProviders(prev => prev.filter(p => p.id !== profileId));
-              setDetailProviderId(current => (current === profileId ? null : current));
-              setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-              void reloadPools();
-            } else {
+          // Config-based provider: providers.delete already removes models.providers.<id> from 1p.json (T-1209).
+          // Keep the fallback config.patch only when providers.delete did not already remove that config entry.
+          const removedCfg = (deleted?.payload as { removedConfigEntries?: unknown } | undefined)?.removedConfigEntries;
+          const removedProviderEntry =
+            deleted?.ok === true &&
+            Array.isArray(removedCfg) &&
+            removedCfg.some((entry) => entry === `models.providers.${provider.provider}`);
+          if (removedProviderEntry) {
+            setProviders(prev => prev.filter(p => p.id !== profileId));
+            setDetailProviderId(current => (current === profileId ? null : current));
+            setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            void reloadPools();
+          } else {
+            const configRes = await gw.request("config.get", {});
+            if (configRes.ok) {
+              const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
               const baseHash = configPayload.hash;
               const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
               // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
