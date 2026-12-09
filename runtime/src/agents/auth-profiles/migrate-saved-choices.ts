@@ -106,8 +106,44 @@ function parseProviderAndModel(ref: string): { provider: string; model: string }
   return provider && model ? { provider, model } : undefined;
 }
 
-function isVirtualAccountRoutableForChat(store: AuthProfileStore, profileId: string): boolean {
-  return readAccountPlace(store, profileId, "chat") !== "not_routable" && !store.operatorDisabled?.[profileId];
+function isVirtualAccountRoutableForChat(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number,
+  coolingRefs?: ReadonlySet<string>,
+): boolean {
+  if (readAccountPlace(store, profileId, "chat") === "not_routable") {
+    return false;
+  }
+  if (store.arcUse?.[profileId]?.allowed === false) {
+    return false;
+  }
+  const opDisable = store.operatorDisabled?.[profileId];
+  if (opDisable && (opDisable.until === null || opDisable.until > now)) {
+    return false;
+  }
+  const stats = store.usageStats?.[profileId];
+  if (
+    stats &&
+    ((typeof stats.cooldownUntil === "number" && stats.cooldownUntil > now) ||
+      (typeof stats.disabledUntil === "number" && stats.disabledUntil > now))
+  ) {
+    return false;
+  }
+  const cred = store.profiles?.[profileId];
+  if (cred && isVirtualAccountCredential(cred)) {
+    const status = cred.display?.status;
+    if (status === "sign_in_failed" || status === "disabled_upstream" || status === "not_serving") {
+      return false;
+    }
+    if (!Array.isArray(cred.servedModels) || cred.servedModels.length === 0) {
+      return false;
+    }
+    if (coolingRefs?.has(cred.via.ref)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -170,8 +206,13 @@ export function buildMigratedModelRefPlan(params: {
    * source router connection (zero direct or other-router accounts on that upstream).
    */
   tightenBareV1Refs?: boolean;
+  /** Router-reported `via.ref` values currently in cooldown (`nextRetryAt > now`). */
+  coolingRefs?: ReadonlySet<string>;
+  /** Evaluation timestamp in ms (defaults to `Date.now()`). */
+  now?: number;
 }): MigratedModelRefPlan {
   const { store } = params;
+  const now = params.now ?? Date.now();
   const profiles = store.profiles ?? {};
   const poolRankByProfile = new Map<string, number>();
   (params.defaultPoolAccountOrder ?? []).forEach((id, index) => {
@@ -218,7 +259,7 @@ export function buildMigratedModelRefPlan(params: {
       connectionProfileId: connId,
       connectionProvider: connProvider,
       poolRank,
-      routable: isVirtualAccountRoutableForChat(store, profileId),
+      routable: isVirtualAccountRoutableForChat(store, profileId, now, params.coolingRefs),
     });
   }
 

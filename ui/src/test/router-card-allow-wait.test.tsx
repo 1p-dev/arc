@@ -191,7 +191,10 @@ describe("ProvidersSection: client-key-only CLIProxyAPI card Allow flow", () => 
         };
       }
       if (method === "providers.confirmPlaces") {
-        allowed = (params?.places as Record<string, string> | undefined)?.chat === "routable";
+        const places = Array.isArray(params?.places)
+          ? (params.places as Array<{ kind?: string; place?: string }>)
+          : [];
+        allowed = places.some((entry) => entry.kind === "chat" && entry.place === "routable");
         return {
           ok: true,
           payload: {
@@ -248,6 +251,8 @@ describe("ProvidersSection: client-key-only CLIProxyAPI card Allow flow", () => 
     });
 
     const confirmCalls = state.request.mock.calls.filter(([m]) => m === "providers.confirmPlaces");
-    expect(confirmCalls).toEqual([["providers.confirmPlaces", { profileId: "cliproxy:default", places: { chat: "routable" } }]]);
+    expect(confirmCalls).toEqual([
+      ["providers.confirmPlaces", { profileId: "cliproxy:default", places: [{ kind: "chat", place: "routable" }] }],
+    ]);
   });
 });

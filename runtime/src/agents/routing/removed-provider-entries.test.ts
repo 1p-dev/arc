@@ -104,12 +104,21 @@ afterEach(() => {
   setProvidersDbPathForTests(null);
   setRoutingDbPathForTests(null);
   clearRuntimeAuthProfileStoreSnapshots();
-  if (prevStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
-  else process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
-  if (prevSingleStore === undefined) delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
-  else process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
-  if (prevAgentDir === undefined) delete process.env.PLAYER_ONE_AGENT_DIR;
-  else process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+  if (prevStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+  }
+  if (prevSingleStore === undefined) {
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  } else {
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+  }
+  if (prevAgentDir === undefined) {
+    delete process.env.PLAYER_ONE_AGENT_DIR;
+  } else {
+    process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+  }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

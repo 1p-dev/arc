@@ -806,6 +806,76 @@ export function applyAdapterAccountsToStore(
   return result;
 }
 
+function isNewlySyncedProfileUsable(
+  profileId: string,
+  store: AuthProfileStore,
+  coolingRefs: ReadonlySet<string>,
+  now: number,
+): boolean {
+  const cred = store.profiles?.[profileId];
+  if (!cred) {
+    return false;
+  }
+  if (store.arcUse?.[profileId]?.allowed === false) {
+    return false;
+  }
+  const opDisable = store.operatorDisabled?.[profileId];
+  if (opDisable && (opDisable.until === null || opDisable.until > now)) {
+    return false;
+  }
+  const stats = store.usageStats?.[profileId];
+  if (
+    stats &&
+    ((typeof stats.cooldownUntil === "number" && stats.cooldownUntil > now) ||
+      (typeof stats.disabledUntil === "number" && stats.disabledUntil > now))
+  ) {
+    return false;
+  }
+  if (isVirtualAccountCredential(cred)) {
+    const status = cred.display?.status;
+    if (status === "sign_in_failed" || status === "disabled_upstream" || status === "not_serving") {
+      return false;
+    }
+    if (!Array.isArray(cred.servedModels) || cred.servedModels.length === 0) {
+      return false;
+    }
+    if (coolingRefs.has(cred.via.ref)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Stable-partition newly synced accounts so usable accounts always precede unusable ones
+ * (signed out, disabled upstream, not serving, cooling, or off) when appended to Default Pool
+ * (D-1201, router-accounts plan, D-1207 account-pools-membership, T-1209). Existing entries
+ * already in Default Pool are never reordered.
+ */
+export function orderNewlySyncedForDefaultPool(
+  profileIds: readonly string[],
+  store: AuthProfileStore,
+  options?: { snapshots?: readonly VirtualAccountSnapshot[]; now?: number },
+): string[] {
+  const now = options?.now ?? Date.now();
+  const coolingRefs = new Set<string>();
+  for (const snap of options?.snapshots ?? []) {
+    if (typeof snap.nextRetryAt === "number" && snap.nextRetryAt > now) {
+      coolingRefs.add(snap.ref);
+    }
+  }
+  const usable: string[] = [];
+  const unusable: string[] = [];
+  for (const id of profileIds) {
+    if (isNewlySyncedProfileUsable(id, store, coolingRefs, now)) {
+      usable.push(id);
+    } else {
+      unusable.push(id);
+    }
+  }
+  return [...usable, ...unusable];
+}
+
 /** Rewrite renamed profile IDs in a `harnessPool:*` setting value, or undefined when unchanged. */
 function harnessPoolWithRenamedProfiles(value: unknown, renamed: ReadonlyMap<string, string>): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value) || renamed.size === 0) {
@@ -1211,13 +1281,19 @@ export async function syncAdapterAccounts(
         log.warn(`evt=adapter_sync_pool_restore_failed provider=${providerId} err=${String(err)}`);
       }
     }
-    const newToDefault = syncResult.added.filter((id) => !restoredIds.has(id));
+    const newToDefault = orderNewlySyncedForDefaultPool(
+      syncResult.added.filter((id) => !restoredIds.has(id)),
+      storeForSeed,
+      { snapshots, now },
+    );
     if (newToDefault.length > 0) {
+      const addedSet = new Set(syncResult.added);
+      const existingIds = Object.keys(storeForSeed.profiles ?? {}).filter((id) => !addedSet.has(id));
       try {
         appendProfilesToDefaultPool(newToDefault, {
           providerOrder: readRoutingTable().providerOrder ?? [],
           accountOrderByProvider: storeForSeed.order,
-          allProfileIds: Object.keys(storeForSeed.profiles ?? {}),
+          allProfileIds: [...existingIds, ...newToDefault],
           resolveProvider: (id) => storeForSeed.profiles?.[id]?.provider,
           now,
         });
@@ -1290,6 +1366,12 @@ export async function syncAdapterAccounts(
         defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
         ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
         existingModelRefs,
+        coolingRefs: new Set(
+          snapshots
+            .filter((snap) => typeof snap.nextRetryAt === "number" && snap.nextRetryAt > now)
+            .map((snap) => snap.ref),
+        ),
+        now,
       });
       const newSingleRefs: Record<string, string> = {};
       for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {
