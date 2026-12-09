@@ -15,7 +15,7 @@
 
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
-import { loadConfig } from "../../config/config.js";
+import { readConfigFileSnapshot } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.model-routing.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -425,15 +425,22 @@ export async function cleanRoutingOfRemovedProvider(
   }
 }
 
-function hasConfiguredModelsProvider(normalizedProviderId: string): boolean {
+async function readConfiguredModelsProviders(): Promise<ReadonlySet<string>> {
   try {
-    const providers = loadConfig().models?.providers;
+    // Read raw `1p.json` without `applyProvidersOverlay`, so preserved `providers.db` marker rows
+    // (such as `player-one-provider`'s `meta.planCheck`) are never mistaken for `1p.json` entries.
+    const snapshot = await readConfigFileSnapshot();
+    const providers = snapshot.config?.models?.providers;
     if (!providers || typeof providers !== "object") {
-      return false;
+      return new Set();
     }
-    return Object.keys(providers).some((key) => normalizeProviderId(key) === normalizedProviderId);
+    return new Set(
+      Object.keys(providers)
+        .map((key) => normalizeProviderId(key))
+        .filter(Boolean),
+    );
   } catch {
-    return false;
+    return new Set();
   }
 }
 
@@ -486,8 +493,12 @@ export async function cleanRoutingAfterProviderRemoved(
       );
       gone = candidates.filter((provider) => !liveProviders.has(provider));
     }
-    const configCheck = options?.hasConfigProvider ?? hasConfiguredModelsProvider;
-    gone = gone.filter((provider) => !configCheck(provider));
+    if (options?.hasConfigProvider) {
+      gone = gone.filter((provider) => !options.hasConfigProvider!(provider));
+    } else if (gone.length > 0) {
+      const configuredProviders = await readConfiguredModelsProviders();
+      gone = gone.filter((provider) => !configuredProviders.has(provider));
+    }
     if (gone.length === 0) {
       return undefined;
     }
