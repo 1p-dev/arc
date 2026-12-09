@@ -2075,7 +2075,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       abortSignal: params.abortSignal,
                       runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
                         const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
-                        const releaseCheckTurnOrigin = holdRunTurnOrigin(checkRunId, turnOrigin, params.sessionKey);
+                        const releaseCheckTurnOrigin = holdRunTurnOrigin(
+                          checkRunId,
+                          turnOrigin,
+                          params.sessionKey,
+                          turnContext,
+                        );
                         const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
                         registerAgentRunContext(checkRunId, {
                           ...parentRunContext,

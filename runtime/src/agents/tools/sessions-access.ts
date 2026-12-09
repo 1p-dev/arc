@@ -2,8 +2,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { createPublicChatVerdicts, publicChatRefusal } from "../../sessions/public-chat.js";
-import { readRunTurnOrigin } from "../turn-origin.js";
-import { turnOriginHasOwnerFlag } from "./policy/outside-turn-gate.js";
+import { isOutsideTurnForGate } from "./policy/outside-turn-gate.js";
 import {
   listSpawnedSessionKeys,
   resolveInternalSessionKey,
@@ -47,7 +46,7 @@ export function isOutsideSessionToolTurn(runId: string | undefined): boolean {
   if (!id) {
     return false;
   }
-  return !turnOriginHasOwnerFlag(readRunTurnOrigin(id));
+  return isOutsideTurnForGate({ runId: id });
 }
 
 export function resolveEffectiveSessionToolsVisibility(params: {

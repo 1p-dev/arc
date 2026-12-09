@@ -20,7 +20,7 @@ import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
-import { turnOriginHasOwnerFlag } from "../tools/policy/outside-turn-gate.js";
+import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
@@ -97,7 +97,8 @@ export function resolveAgentChatToolContext(opts?: {
   const hasTurnContext = Boolean(
     (opts?.operatorDeviceTurn?.runId ?? opts?.runId)?.trim() || opts?.operatorDeviceTurn?.origin,
   );
-  const outsideTurn = (hasTurnContext || senderOrigin.origin !== undefined) && !turnOriginHasOwnerFlag(senderOrigin);
+  const outsideTurn =
+    (hasTurnContext || senderOrigin.origin !== undefined) && isOutsideTurnForGate({ turnOrigin: senderOrigin });
   const fenceToTree = outsideTurn && opts?.fenceOutsideTurnToTree === true;
   return {
     cfg,
@@ -240,7 +241,9 @@ export async function checkAgentChatTargetAccess(params: {
       error: `Target agent "${sandbox.agentId}" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.`,
     };
   }
+  const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
   if (
+    isOutsideSender &&
     params.context.senderOrigin.origin === "api" &&
     !params.isProspectiveNewChild &&
     !isWithinApiTurnSessionTree({
@@ -264,7 +267,7 @@ export async function checkAgentChatTargetAccess(params: {
   if (
     params.context.senderOrigin.origin !== "api" &&
     params.context.outsideTurn &&
-    !turnOriginHasOwnerFlag(params.context.senderOrigin) &&
+    isOutsideSender &&
     !isAllowedOutsideRelayTargetShape(params.targetSessionKey) &&
     !isSessionAncestor({
       ancestorKey: params.context.requesterSessionKey,
