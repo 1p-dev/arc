@@ -13,16 +13,21 @@ import type { EmailAccessTokenProvider, ResolvedEmailAccount } from "../types.js
  * provider text riding along into logs or the operator's chat.
  */
 
-export type EmailOAuthTokenErrorCode = "OAUTH_RECONNECT_REQUIRED" | "OAUTH_TOKEN_UNAVAILABLE";
+export type EmailOAuthTokenErrorCode =
+  | "OAUTH_RECONNECT_REQUIRED"
+  | "OAUTH_SEND_SCOPE_MISSING"
+  | "OAUTH_TOKEN_UNAVAILABLE";
 
 export class EmailOAuthTokenError extends Error {
   readonly code: EmailOAuthTokenErrorCode;
 
   constructor(code: EmailOAuthTokenErrorCode, address: string) {
     super(
-      code === "OAUTH_RECONNECT_REQUIRED"
-        ? `The mailbox connection for ${address} needs to be reconnected before Player One can sign in.`
-        : `A sign-in token for ${address} could not be obtained from the mailbox connection.`,
+      code === "OAUTH_SEND_SCOPE_MISSING"
+        ? `The mailbox connection for ${address} lacks permission to send; reconnect it with sending allowed.`
+        : code === "OAUTH_RECONNECT_REQUIRED"
+          ? `The mailbox connection for ${address} needs to be reconnected before Player One can sign in.`
+          : `A sign-in token for ${address} could not be obtained from the mailbox connection.`,
     );
     this.name = "EmailOAuthTokenError";
     this.code = code;
@@ -31,6 +36,8 @@ export class EmailOAuthTokenError extends Error {
 
 /** The gateway's own wording when a refresh is refused for good. */
 const RECONNECT_MARKER = /needs to be reconnected/i;
+/** The gateway's own wording when a send-purpose request lacks a send-capable scope. */
+const SEND_SCOPE_MARKER = /lacks permission to send/i;
 
 /**
  * The provider for an oauth2 account, over the gateway connection runtime the
@@ -46,19 +53,24 @@ export function createConnectionAccessTokenProvider(
   if (auth?.mode !== "oauth2") {
     throw new Error(`email account ${account.accountId} does not sign in with OAuth`);
   }
-  return async ({ renew }) => {
+  return async ({ renew, purpose }) => {
     let token: { accessToken: string; expiresAt: number };
     try {
       token = await connections().mailboxAccessToken({
         connectionRef: auth.connectionRef,
         ...(renew ? { forceRefresh: true } : {}),
+        ...(purpose ? { purpose } : {}),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      throw new EmailOAuthTokenError(
-        RECONNECT_MARKER.test(message) ? "OAUTH_RECONNECT_REQUIRED" : "OAUTH_TOKEN_UNAVAILABLE",
-        account.address,
-      );
+      const errCode = (err as { code?: unknown })?.code;
+      const code: EmailOAuthTokenErrorCode =
+        purpose === "send" && (errCode === "missing_capability" || SEND_SCOPE_MARKER.test(message))
+          ? "OAUTH_SEND_SCOPE_MISSING"
+          : errCode === "needs_reconnect" || errCode === "not_connected" || RECONNECT_MARKER.test(message)
+            ? "OAUTH_RECONNECT_REQUIRED"
+            : "OAUTH_TOKEN_UNAVAILABLE";
+      throw new EmailOAuthTokenError(code, account.address);
     }
     if (!token?.accessToken) {
       throw new EmailOAuthTokenError("OAUTH_TOKEN_UNAVAILABLE", account.address);

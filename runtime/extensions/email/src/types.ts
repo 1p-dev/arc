@@ -59,12 +59,18 @@ export type EmailAccessToken = {
   expiresAt: number;
 };
 
+/** Which mailbox operation needs the token: full IMAP/SMTP XOAUTH2 or HTTPS API send. */
+export type EmailAccessTokenPurpose = "mailbox" | "send";
+
 /**
  * Fetches a current access token for an oauth2 account. `renew` is set when
  * the last token the caller used was refused, so a cached token must not be
- * returned again.
+ * returned again. `purpose` defaults to `"mailbox"`.
  */
-export type EmailAccessTokenProvider = (input: { renew: boolean }) => Promise<EmailAccessToken>;
+export type EmailAccessTokenProvider = (input: {
+  renew: boolean;
+  purpose?: EmailAccessTokenPurpose;
+}) => Promise<EmailAccessToken>;
 
 export type NormalisedInboundEmail = {
   messageId: string;

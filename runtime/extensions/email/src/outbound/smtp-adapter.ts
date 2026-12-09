@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import type Mail from "nodemailer/lib/mailer/index.js";
 // The gateway resolves under NodeNext, which takes no directory imports: the
 // explicit index.js maps onto @types/nodemailer's lib/smtp-transport/index.d.ts.
 import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
@@ -13,6 +14,8 @@ export type SmtpSendInput = {
   text: string;
   html: string;
   headers: Record<string, string>;
+  /** Provider-side thread ID (used by Gmail API transport; ignored by SMTP). */
+  threadId?: string;
   attachments?: Array<{
     filename: string;
     contentType: string;
@@ -27,12 +30,38 @@ export type SmtpSendResult = {
   accepted: string[];
   rejected: string[];
   response: string;
+  /** Provider-side thread ID returned by the transport (Gmail API), when available. */
+  threadId?: string;
 };
 
 export interface SmtpTransport {
   send(input: SmtpSendInput): Promise<SmtpSendResult>;
   probe(): Promise<void>;
   close(): Promise<void>;
+}
+
+export type OutboundTransportSendInput = SmtpSendInput;
+export type OutboundTransportSendResult = SmtpSendResult;
+export type OutboundTransport = SmtpTransport;
+
+/** Build nodemailer Mail.Options shared by both the SMTP and Gmail API transports. */
+export function buildMailOptions(input: SmtpSendInput): Mail.Options {
+  return {
+    from: input.from,
+    to: addressList(input.to),
+    cc: input.cc ? addressList(input.cc) : undefined,
+    bcc: input.bcc ? addressList(input.bcc) : undefined,
+    subject: input.subject,
+    text: input.text,
+    html: input.html,
+    headers: input.headers,
+    attachments: input.attachments?.map((a) => ({
+      filename: a.filename,
+      contentType: a.contentType,
+      content: a.content,
+      ...(a.cid ? { cid: a.cid, contentDisposition: "inline" as const } : {}),
+    })),
+  };
 }
 
 // Bounded waits so a blocked egress path fails in seconds with a classifiable
@@ -148,6 +177,9 @@ export function createNodemailerTransport(
   const createTransport: CreateTransportFn =
     deps?.createTransport ?? ((options) => nodemailer.createTransport(options));
   const smtp = account.outbound.smtp;
+  if (!smtp) {
+    throw new Error("Email (SMTP) send failed: SMTP settings are not configured for this account.");
+  }
   const oauth = account.auth?.mode === "oauth2";
   const auth = oauth
     ? smtpOAuth2Auth(smtp.user, account.address, deps?.accessToken)
@@ -205,24 +237,7 @@ export function createNodemailerTransport(
 
   return {
     async send(input) {
-      const info = await withFallback((t) =>
-        t.sendMail({
-          from: input.from,
-          to: addressList(input.to),
-          cc: input.cc ? addressList(input.cc) : undefined,
-          bcc: input.bcc ? addressList(input.bcc) : undefined,
-          subject: input.subject,
-          text: input.text,
-          html: input.html,
-          headers: input.headers,
-          attachments: input.attachments?.map((a) => ({
-            filename: a.filename,
-            contentType: a.contentType,
-            content: a.content,
-            ...(a.cid ? { cid: a.cid, contentDisposition: "inline" as const } : {}),
-          })),
-        }),
-      );
+      const info = await withFallback((t) => t.sendMail(buildMailOptions(input)));
       return {
         messageId: info.messageId ?? "",
         accepted: info.accepted.map(addrToString),
