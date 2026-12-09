@@ -99,19 +99,45 @@ function unverifiedReasonForTranscriptCheck(
   }
 }
 
-function verifyPersistedOperatorTurnStart(sessionKey: string): TurnOrigin {
-  if (typeof turnStartTranscript.readSessionTurnStartCheck !== "function") {
-    return { origin: "operator", passedOn: true };
+function checkPersistedTurnStartLatest(sessionKey: string): turnStartTranscript.TurnStartTranscriptCheck {
+  let readCheck: typeof turnStartTranscript.readSessionTurnStartCheck | undefined;
+  try {
+    readCheck =
+      typeof turnStartTranscript.readSessionTurnStartCheck === "function"
+        ? turnStartTranscript.readSessionTurnStartCheck
+        : undefined;
+  } catch {
+    readCheck = undefined;
   }
-  const check = turnStartTranscript.readSessionTurnStartCheck(sessionKey);
+  if (readCheck) {
+    return readCheck(sessionKey);
+  }
+  try {
+    return typeof turnStartTranscript.readSessionTurnStartIsLatest === "function" &&
+      turnStartTranscript.readSessionTurnStartIsLatest(sessionKey)
+      ? { status: "matched" }
+      : { status: "mismatched" };
+  } catch {
+    return { status: "unreadable" };
+  }
+}
+
+function verifyPersistedOperatorTurnStart(sessionKey: string): TurnOrigin {
+  const check = checkPersistedTurnStartLatest(sessionKey);
   if (check.status === "matched") {
     return { origin: "operator", passedOn: true };
   }
-  if (
-    check.status !== "scan-cap-exceeded" &&
-    typeof turnStartTranscript.readSessionPredatesTurnStarts === "function" &&
-    turnStartTranscript.readSessionPredatesTurnStarts(sessionKey)
-  ) {
+  let predatesTurnStarts = false;
+  if (check.status !== "scan-cap-exceeded") {
+    try {
+      predatesTurnStarts =
+        typeof turnStartTranscript.readSessionPredatesTurnStarts === "function" &&
+        turnStartTranscript.readSessionPredatesTurnStarts(sessionKey);
+    } catch {
+      predatesTurnStarts = false;
+    }
+  }
+  if (predatesTurnStarts) {
     const ended = readSessionPreTurnStartLastTurn(sessionKey);
     return { ...turnProvenanceStamp({ ...ended, passedOn: true }), passedOn: true };
   }
