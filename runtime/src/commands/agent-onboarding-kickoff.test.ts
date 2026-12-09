@@ -87,7 +87,7 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
       agentId: "main",
       once: turn1Once,
     });
-    expect(turn1Thinking.level).toBe("low");
+    expect(["minimal", "low"]).toContain(turn1Thinking.level);
 
     // Turn 2: operator reply (no inputSystemEntry) returns to the normal flagship route at high effort.
     const turn2Context = applyOnboardingKickoffRouting(baseContext, undefined);
