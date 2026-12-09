@@ -130,6 +130,16 @@ function shapeOf(tool: AnyAgentTool): McpSessionToolDefinition["inputSchema"] | 
 
 const MESSAGING_TOOL_NAMES: ReadonlySet<string> = new Set([TEAMMATE_TOOL_NAME, TEAMMATE_SEND_TOOL_NAME]);
 
+function explicitTurnOriginOf(origin: TurnOrigin): TurnOrigin | undefined {
+  return origin.origin !== undefined ||
+    origin.unreadable === true ||
+    origin.doorDefault === true ||
+    origin.sessionRefused === true ||
+    origin.unverifiedReason !== undefined
+    ? origin
+    : undefined;
+}
+
 /** The messaging tools of a door opened for the harness's send turn, or none when that turn has no origin. */
 function sendDoorFor(
   actor: McpSessionActor,
@@ -226,6 +236,15 @@ function buildSessionAgentToolsInner(
   // The turn the harness session holds, from its own session (never the request): a key its tools ask for is judged by
   // it when no run is held here (T-1207). The operator's session is inside; a contact's or an unknown one is outside.
   const useContext = sessionTurnUseContext(sessionKey);
+  const sandboxed = deps.sandboxed(cfg, sessionKey);
+  // Between turns (`!turn.runId`), carry the session's starting/latest turn origin into `invokeAgentDoorTool` so
+  // `outside-turn-gate` judges it with `isOutsideTurnForGate` (including `origin === "api"` on sandboxed agents)
+  // while keeping operator-started harnesses working between turns (T-b491e53fd0ad).
+  const gateTurnOrigin = !turn.runId
+    ? actor.betweenTurnsOrigin
+      ? actor.betweenTurnsOrigin()
+      : explicitTurnOriginOf(turn.origin)
+    : undefined;
   // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
   const limits = harnessToolDoorLimits(reserved);
   const openFor = (doorTurn: { runId?: string; origin: TurnOrigin }) =>
@@ -243,7 +262,7 @@ function buildSessionAgentToolsInner(
           ...(doorTurn.runId ? { runId: doorTurn.runId } : {}),
           origin: doorTurn.origin,
         },
-        sandboxed: deps.sandboxed(cfg, sessionKey),
+        sandboxed,
         senderIsOwner: limits.senderIsOwner,
         ...(chain ? { teamChatChain: chain } : {}),
         useContext,
@@ -309,6 +328,8 @@ function buildSessionAgentToolsInner(
             args: await scrubHarnessArgsFor(sessionKey, args, PROSE_ARGUMENTS, deps.secretValues),
             toolCallId: `mcp-${randomUUID()}`,
             ...(turn.runId ? { runId: turn.runId } : {}),
+            ...(gateTurnOrigin ? { turnOrigin: gateTurnOrigin } : {}),
+            sandboxed,
             useContext,
             refusalsBySentence: true,
           });

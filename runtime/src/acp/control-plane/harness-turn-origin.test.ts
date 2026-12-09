@@ -8,22 +8,51 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
-import type { TurnOrigin } from "../../sessions/message-origin.js";
+import type { MessageOrigin, TurnOrigin } from "../../sessions/message-origin.js";
+
+const sessionOriginMock = vi.hoisted(() => ({
+  origin: undefined as MessageOrigin | undefined,
+  lastTurnRecorded: false,
+  lastTurnOrigin: undefined as MessageOrigin | undefined,
+  throwOnOrigin: false,
+  turnStartCheck: { status: "matched" as const } as { status: "matched" | "mismatched" | "missing" | "unreadable" },
+}));
 
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
-  // The harness session's row records no origin of its own, so each turn is judged by its message.
-  readSessionOrigin: () => undefined,
-  readSessionLastTurnOrigin: () => undefined,
+  readSessionOrigin: () => {
+    if (sessionOriginMock.throwOnOrigin) {
+      throw new Error("store unreadable");
+    }
+    return sessionOriginMock.origin;
+  },
+  readSessionLastTurnRecorded: () => sessionOriginMock.lastTurnRecorded,
+  readSessionLastTurnOrigin: () => sessionOriginMock.lastTurnOrigin,
 }));
 
-const { holdHarnessTurnOrigin, readHarnessTurnOrigin, resetHarnessTurnOriginsForTests, withHarnessTurnOrigin } =
-  await import("./harness-turn-origin.js");
+vi.mock("../../sessions/turn-start-transcript.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/turn-start-transcript.js")>()),
+  readSessionTurnStartCheck: () => sessionOriginMock.turnStartCheck,
+  readSessionPredatesTurnStarts: () => false,
+}));
+
+const {
+  holdHarnessTurnOrigin,
+  readHarnessBetweenTurnsOrigin,
+  readHarnessTurnOrigin,
+  resetHarnessTurnOriginsForTests,
+  withHarnessTurnOrigin,
+} = await import("./harness-turn-origin.js");
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const OPERATOR: TurnOrigin = { origin: "operator", passedOn: false };
 
 afterEach(() => {
+  sessionOriginMock.origin = undefined;
+  sessionOriginMock.lastTurnRecorded = false;
+  sessionOriginMock.lastTurnOrigin = undefined;
+  sessionOriginMock.throwOnOrigin = false;
+  sessionOriginMock.turnStartCheck = { status: "matched" };
   resetHarnessTurnOriginsForTests();
   resetRunTurnOriginsForTest();
 });
@@ -115,5 +144,101 @@ describe("the origin a harness turn records", () => {
     expect(other.ownChatTurn).toBeUndefined();
     await other.onTurnStart?.();
     expect(readHarnessTurnOrigin(HARNESS).personsOwnChat).toBeUndefined();
+  });
+});
+
+describe("readHarnessBetweenTurnsOrigin (T-b491e53fd0ad)", () => {
+  it("returns the session row origin when no turn has run yet, and fails closed when unrecorded", () => {
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ passedOn: true });
+
+    sessionOriginMock.origin = "operator";
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "operator", passedOn: true });
+
+    sessionOriginMock.origin = "api";
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
+
+    sessionOriginMock.origin = "direct";
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "direct", passedOn: true });
+
+    sessionOriginMock.origin = "remote";
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "remote", passedOn: true });
+  });
+
+  it("keeps api origin when combined with operator, direct, or an unrecorded row", () => {
+    // api row + settled operator turn -> stays api
+    sessionOriginMock.origin = "api";
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-op", origin: OPERATOR })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
+
+    // api row + settled direct turn -> stays api (never weakened to contact)
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-dir", origin: { origin: "direct", passedOn: false } })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
+
+    // operator row + settled api turn -> narrows to api
+    resetHarnessTurnOriginsForTests();
+    sessionOriginMock.origin = "operator";
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-api", origin: { origin: "api", passedOn: false } })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
+
+    // unrecorded row + settled api turn -> stays api
+    resetHarnessTurnOriginsForTests();
+    sessionOriginMock.origin = undefined;
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-api2", origin: { origin: "api", passedOn: false } })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
+  });
+
+  it("never widens an unrecorded row or unproven operator turn to operator", () => {
+    // unrecorded row + settled operator turn -> outside
+    sessionOriginMock.origin = undefined;
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-op", origin: OPERATOR })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ passedOn: true });
+
+    // operator row + settled doorDefault turn -> outside
+    resetHarnessTurnOriginsForTests();
+    sessionOriginMock.origin = "operator";
+    holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "r-door",
+      origin: { origin: "operator", passedOn: false, doorDefault: true },
+    })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toMatchObject({ passedOn: true, doorDefault: true });
+    expect(readHarnessBetweenTurnsOrigin(HARNESS).origin).toBeUndefined();
+
+    // operator row + settled sessionRefused turn -> outside
+    resetHarnessTurnOriginsForTests();
+    sessionOriginMock.origin = "operator";
+    holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "r-refused",
+      origin: { origin: "operator", passedOn: false, sessionRefused: true },
+    })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toMatchObject({ passedOn: true, sessionRefused: true });
+    expect(readHarnessBetweenTurnsOrigin(HARNESS).origin).toBeUndefined();
+  });
+
+  it("honours persisted lastTurnStart after a restart and fails closed on transcript mismatch or unreadable store", () => {
+    // Post-restart: operator row, persisted lastTurnStart is api
+    sessionOriginMock.origin = "operator";
+    sessionOriginMock.lastTurnRecorded = true;
+    sessionOriginMock.lastTurnOrigin = "api";
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
+
+    // Post-restart: operator row, persisted operator lastTurnStart with matched transcript
+    sessionOriginMock.lastTurnOrigin = "operator";
+    sessionOriginMock.turnStartCheck = { status: "matched" };
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "operator", passedOn: true });
+
+    // Post-restart: operator row, persisted operator lastTurnStart with mismatched transcript -> fails closed
+    sessionOriginMock.turnStartCheck = { status: "mismatched" };
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({
+      passedOn: true,
+      unverifiedReason: "turn-start-mismatch",
+    });
+
+    // Unreadable store fails closed; preserves in-process api origin if known
+    sessionOriginMock.throwOnOrigin = true;
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ passedOn: true, unreadable: true });
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-api-unreadable", origin: { origin: "api", passedOn: false } })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true, unreadable: true });
   });
 });
