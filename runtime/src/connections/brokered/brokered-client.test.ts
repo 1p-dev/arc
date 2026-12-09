@@ -1189,4 +1189,42 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(ownSendTok.scopes).toEqual(["https://www.googleapis.com/auth/gmail.send", "openid"]);
     assertNoSecretsLeaked(logs);
   });
+
+  // Review (arc-coder, at e37ceedd): a pending item must be unusable by agents and the gateway until confirmed.
+  it("X1: a pending brokered item is refused by request, prepareUse, mailbox tokens and agent Vault access", async () => {
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+    const { service, store, handler } = makeService();
+    const caller = { sessionKey: "agent:main:chat-x1", agentId: "main", projectId: "proj-1" };
+    const started = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["email.send", "calendar"] },
+      caller,
+    });
+    const intent = String(started.connectionId);
+    const cb = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intent)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    expect(cb.statusCode).toBe(303);
+    const pendingId = String(store.getById(intent)?.options.pendingVaultItemId);
+    expect(pendingId).toBeTruthy();
+    const ref = { source: "connection", provider: "player-one", adapter: "google-workspace", id: pendingId } as const;
+
+    await expect(
+      service.runtime.request({ connectionRef: ref, capability: "gmail", access: "readwrite", method: "POST", path: "/gmail/v1/users/me/messages/send", caller } as never),
+    ).rejects.toThrow();
+    await expect(
+      service.runtime.prepareUse({ connectionRef: ref, capability: "gmail", access: "readwrite", transport: "proxy", caller } as never),
+    ).rejects.toThrow();
+    await expect(service.runtime.mailboxAccessToken({ connectionRef: ref, purpose: "send" } as never)).rejects.toThrow();
+    const agentAccess = await vault
+      .checkItemAccess(
+        { principalType: "agent", principalId: "main", projectId: "proj-1", consumer: "google-workspace", purpose: "review" } as never,
+        { itemId: pendingId, mode: "use" },
+      )
+      .catch(() => ({ allowed: false }));
+    expect(agentAccess.allowed).toBe(false);
+    expect(client.accessToken).not.toHaveBeenCalled();
+  });
 });
