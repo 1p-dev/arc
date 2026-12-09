@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
@@ -8,6 +9,7 @@ import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { normalizeCompactionArgument, readCompactionSettingsParam } from "./compaction-settings-param.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { isOutsideSessionToolTurn } from "./sessions-access.js";
 
 /**
  * What a call that still names the ACP route is told (plan `harness-agents`, "Today's routes"): a coding harness is an
@@ -141,6 +143,17 @@ export function createSessionsSpawnTool(
         "DEPRECATED: runtime=subagent uses the legacy sessions_spawn path. Use teammate(action=start) and update any durable notes, memory, prompts, or skills that named sessions_spawn.";
       const legacyResult = (result: Record<string, unknown>) => jsonResult({ ...result, deprecationWarning });
       const requestedAgentId = readStringParam(params, "agentId");
+      if (requestedAgentId && isOutsideSessionToolTurn(opts?.runId ?? opts?.operatorDeviceTurn?.runId ?? undefined)) {
+        const requesterAgentId = normalizeAgentId(
+          opts?.requesterAgentIdOverride ?? parseAgentSessionKey(opts?.agentSessionKey)?.agentId,
+        );
+        if (normalizeAgentId(requestedAgentId) !== requesterAgentId) {
+          return legacyResult({
+            status: "forbidden",
+            error: "sessions_spawn on an outside turn is restricted to the requester's own agent session tree.",
+          });
+        }
+      }
       const modelOverride = readStringParam(params, "model");
       // taskType is the required, agent-facing classification; the capability
       // route it implies is derived here (fail-open -> undefined = default model).
