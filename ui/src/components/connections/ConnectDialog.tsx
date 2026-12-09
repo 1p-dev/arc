@@ -77,7 +77,8 @@ export function ConnectDialog({
   const gw = useGateway();
   const isCustomOAuth = manifest.id === CUSTOM_OAUTH_ADAPTER_ID;
   const managedOffered = !reconnect && manifest.brokered?.offered === true;
-  const managedBlockedReason = !reconnect && manifest.brokered && !manifest.brokered.offered ? manifest.brokered.reason : null;
+  const managedBlockedReason =
+    !reconnect && manifest.brokered && manifest.brokered.offered === false ? manifest.brokered.reason : null;
   const managedCapabilities = manifest.brokered?.offered === true ? manifest.brokered.capabilities : [];
   const brand = useMemo(() => brandOf(manifest), [manifest]);
   const steps = useMemo(

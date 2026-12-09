@@ -431,7 +431,7 @@ function AdapterRow({
             {terms && <> · <a className="underline-offset-2 hover:underline" href={terms} target="_blank" rel="noopener noreferrer">Terms</a></>}
             {privacy && <> · <a className="underline-offset-2 hover:underline" href={privacy} target="_blank" rel="noopener noreferrer">Privacy</a></>}
           </div>
-          {manifest.brokered && !manifest.brokered.offered && (
+          {manifest.brokered && manifest.brokered.offered === false && (
             <div className="mt-0.5 text-xs text-muted-foreground">{manifest.brokered.reason}</div>
           )}
         </div>
