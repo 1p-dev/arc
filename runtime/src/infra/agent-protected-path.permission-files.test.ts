@@ -49,9 +49,14 @@ describe("the file tools and the permission files", () => {
     return path.join(homeDir, ".1p", "exec-approvals.json");
   }
 
-  it("refuses to write, edit or delete the approvals file and the tool settings, saying why", async () => {
+  it("refuses to write, edit or delete the approvals file, the tool settings, and the pending permission-request store", async () => {
     const policy = createPolicy();
-    for (const target of [approvalsFile(), path.join(stateDir, "plugin-state.json")]) {
+    for (const target of [
+      approvalsFile(),
+      path.join(stateDir, "plugin-state.json"),
+      path.join(stateDir, "permission-requests-pending.json"),
+      path.join(stateDir, "permission-requests-pending.json.1234.abc.tmp"),
+    ]) {
       await fs.writeFile(target, "{}\n");
       for (const operation of ["write", "edit"] as const) {
         const refused = policy.writeFile({ path: target, operation, data: '{"loosened":true}' });

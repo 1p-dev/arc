@@ -287,6 +287,18 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "leave",
     "state",
+    "permission-requests-pending.json",
+    "In-flight permission approval cards awaiting an operator answer.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
+    "permission-requests-pending.json.*",
+    "The temp file of a pending permission-request save in flight.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
     "antigravity-quota.json*",
     // No build writes it since the rest moved onto the account's usage cooldown (A-1127); an older build's copy may remain.
     "An older build's Antigravity CLI quota file, no longer read or written: the account's own usage cooldown holds the rest.",

@@ -106,11 +106,13 @@ function buildProtectedMatcher(env: NodeJS.ProcessEnv): ProtectedMatcher {
   const stateDir = resolvePlayerOneStateDir(env);
   const agentsDir = resolvePlayerOneAgentsDir(env);
   const pluginStatePath = path.join(stateDir, "plugin-state.json");
+  const pendingPermissionRequestsPath = path.join(stateDir, "permission-requests-pending.json");
   const orchestrationDb = path.join(stateDir, "jobs", "orchestration.db");
   const exact: Array<{ path: string; label: string }> = [
     { path: approvalsPath, label: "the approvals file" },
     { path: configPath, label: "the config" },
     { path: pluginStatePath, label: "the tool settings" },
+    { path: pendingPermissionRequestsPath, label: "the pending permission requests" },
     ...SQLITE_SIDE_SUFFIXES.map((suffix) => ({
       path: `${orchestrationDb}${suffix}`,
       label: "the agents' tool groups",
@@ -123,6 +125,15 @@ function buildProtectedMatcher(env: NodeJS.ProcessEnv): ProtectedMatcher {
       if (isSamePath(candidate, entry.path)) {
         return { label: entry.label, target: entry.path };
       }
+    }
+    const relState = relativeWithin(stateDir, candidate);
+    if (
+      relState &&
+      !relState.includes(path.sep) &&
+      (relState.startsWith("permission-requests-pending.json.") ||
+        relState.startsWith(".permission-requests-pending.json."))
+    ) {
+      return { label: "the pending permission requests", target: candidate };
     }
     const relAgent = relativeWithin(agentsDir, candidate);
     if (relAgent) {

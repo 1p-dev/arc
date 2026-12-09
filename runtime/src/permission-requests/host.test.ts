@@ -42,7 +42,7 @@ vi.mock("../channels/operator/registry.js", () => ({
   cancelOperatorRequestByDedupeKey: mocks.cancelByKey,
 }));
 
-const { createPermissionRequestHost } = await import("./host.js");
+const { createFilePermissionRequestPendingStore, createPermissionRequestHost } = await import("./host.js");
 const { loadExecApprovals, saveExecApprovals } = await import("../infra/exec-approvals.js");
 
 function record(overrides: Partial<PermissionRequestRecord>): PermissionRequestRecord {
@@ -196,5 +196,45 @@ describe("the bell", () => {
       }),
     );
     expect(mocks.cancelByKey).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: "permission-request:req-1" }));
+  });
+});
+
+describe("file-backed pending store", () => {
+  it("returns empty on missing or corrupt files and round-trips pending records with 0600 permissions", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "perm-req-store-"));
+    try {
+      const filePath = path.join(tmpDir, "permission-requests-pending.json");
+      const warn = vi.fn();
+      const store = createFilePermissionRequestPendingStore({ filePath, log: { warn } });
+
+      expect(store.load()).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+
+      const pending = [record({ id: "req-live", expiresAtMs: Date.now() + 60_000 })];
+      store.save(pending);
+      expect(store.load()).toEqual(pending);
+      if (process.platform !== "win32") {
+        expect(fs.statSync(filePath).mode & 0o777).toBe(0o600);
+      }
+
+      // Corrupt JSON fails closed to empty without throwing.
+      fs.writeFileSync(filePath, "{not-json", "utf8");
+      expect(store.load()).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // Wrong version fails closed to empty.
+      fs.writeFileSync(filePath, JSON.stringify({ version: 99, pending }), "utf8");
+      expect(store.load()).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(2);
+
+      // Fail-closed clear deletes the file and is a no-op when already absent.
+      store.save(pending);
+      expect(fs.existsSync(filePath)).toBe(true);
+      store.clear?.();
+      expect(fs.existsSync(filePath)).toBe(false);
+      expect(() => store.clear?.()).not.toThrow();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
