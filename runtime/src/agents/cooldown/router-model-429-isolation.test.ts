@@ -23,7 +23,7 @@ import {
 } from "../providers/virtual-account-adapter.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
-import { createProviderAccountFailureReporter } from "./provider-account-failure.js";
+import { createProviderAccountFailureReporter, providerAccountFailureTesting } from "./provider-account-failure.js";
 
 const ROUTER_TEST_KEY = "router-client-test-key"; // secret-scan-ok: inert test fixture
 const ARC_USE_ON = { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" } as const;
@@ -101,17 +101,17 @@ beforeAll(async () => {
       recordedRequests.push({ model, auth: req.headers.authorization });
 
       if (fakeMode === "auth_401") {
-        res.writeHead(401, { "content-type": "application/json" });
+        res.writeHead(401, { "content-type": "application/json", connection: "close" });
         res.end(REAL_AUTH_401_BODY);
         return;
       }
       if (fakeMode === "key_quota_exhausted") {
-        res.writeHead(429, { "content-type": "application/json", "retry-after": "3600" });
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "3600", connection: "close" });
         res.end(REAL_KEY_QUOTA_EXHAUSTED_BODY);
         return;
       }
       if (fakeMode === "key_concurrency") {
-        res.writeHead(429, { "content-type": "application/json", "retry-after": "1" });
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "1", connection: "close" });
         res.end(REAL_KEY_CONCURRENCY_BODY);
         return;
       }
@@ -132,12 +132,13 @@ beforeAll(async () => {
           res.writeHead(429, {
             "content-type": "application/json",
             "retry-after": String(MODEL_COOLDOWN_RESET_SECONDS),
+            connection: "close",
           });
           res.end(body);
           return;
         }
         if (fakeMode === "upstream_anthropic_rate_limit") {
-          res.writeHead(429, { "content-type": "application/json", "retry-after": "180" });
+          res.writeHead(429, { "content-type": "application/json", "retry-after": "180", connection: "close" });
           res.end(
             JSON.stringify({
               type: "error",
@@ -149,12 +150,12 @@ beforeAll(async () => {
           );
           return;
         }
-        res.writeHead(429, { "content-type": "application/json" });
+        res.writeHead(429, { "content-type": "application/json", connection: "close" });
         res.end(REAL_USAGE_LIMIT_REACHED_BODY);
         return;
       }
 
-      res.writeHead(200, { "content-type": "application/json" });
+      res.writeHead(200, { "content-type": "application/json", connection: "close" });
       res.end(JSON.stringify({ id: "resp-ok", model, output_text: `served by ${model}` }));
     });
   });
@@ -741,15 +742,23 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
     saveAuthProfileStore(store, tempDir);
     fakeMode = "usage_limit_reached";
 
-    await expect(
-      callFakeRouter({
-        provider: "openai-codex",
-        model: "gpt-6.2-astra",
-        profileId: "openai-codex:default",
-        store,
-        agentDir: tempDir,
-      }),
-    ).rejects.toBeInstanceOf(FailoverError);
+    // Avoid loading the openai-codex plugin via jiti or calling OpenAI's live usage endpoint in this unit test.
+    providerAccountFailureTesting.setDepsForTest({
+      noteGenuineProviderRateLimitAsync: async () => {},
+    });
+    try {
+      await expect(
+        callFakeRouter({
+          provider: "openai-codex",
+          model: "gpt-6.2-astra",
+          profileId: "openai-codex:default",
+          store,
+          agentDir: tempDir,
+        }),
+      ).rejects.toBeInstanceOf(FailoverError);
+    } finally {
+      providerAccountFailureTesting.setDepsForTest(null);
+    }
 
     expect(isProfileInCooldown(store, "openai-codex:default")).toBe(true);
     expect(getActiveModelCooldown(store, "openai-codex:default", "gpt-6.2-astra")).toBeUndefined();
