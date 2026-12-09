@@ -76,11 +76,12 @@ export async function evaluateBrokeredOffer(input: {
   if (!isBrokeredAdapterId(input.adapter)) {
     return { available: false };
   }
-  const client = findConnectionClientForAdapter(input.adapter, input.clients);
+  const adapter: ConnectionClientAdapterId = input.adapter;
+  const client = findConnectionClientForAdapter(adapter, input.clients);
   if (!client) {
     return { available: false };
   }
-  const capabilities = client.capabilities[input.adapter] ?? [];
+  const capabilities = client.capabilities[adapter] ?? [];
   if (capabilities.length === 0) {
     return { available: false };
   }
@@ -88,7 +89,7 @@ export async function evaluateBrokeredOffer(input: {
     const decision = await withTimeout(
       async (signal) =>
         await client.mayOffer({
-          adapter: input.adapter,
+          adapter,
           ...(input.projectId ? { projectId: input.projectId } : {}),
           signal,
         }),
