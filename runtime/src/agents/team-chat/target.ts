@@ -34,6 +34,7 @@ import {
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
+import { hasTeamChatThreadOpenedBy } from "./thread-store.js";
 
 export type AgentChatTarget = {
   kind: "pair" | "explicit";
@@ -100,8 +101,10 @@ function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAge
  * 2. `harnessTakeOverPassed` is set (`harnessTakeOver` passed `harnessTakeOverAvailable` for this `:acp:` send,
  *    which then requires confirm / operator approval card before delivery);
  * 3. `targetSessionKey` is a descendant in the requester's own session tree (`isSessionAncestor`);
- * 4. `targetSessionKey` is the requester's own `:subagent:` lead (`leadKeyOf`, never an operator chat); or
- * 5. `targetSessionKey` is explicitly listed in the requester's `outsideRelayTargets` (per-agent or defaults).
+ * 4. `targetSessionKey` is the requester's own `:subagent:` lead (`leadKeyOf`, never an operator chat);
+ * 5. `targetSessionKey` is the canonical `:subagent:` session that opened a team-chat thread to the
+ *    requester's own chat (checked from the runtime's thread store, never from caller input); or
+ * 6. `targetSessionKey` is explicitly listed in the requester's `outsideRelayTargets` (per-agent or defaults).
  */
 function isAllowedOutsideTeamChatTarget(params: {
   context: AgentChatToolContext;
@@ -125,8 +128,12 @@ function isAllowedOutsideTeamChatTarget(params: {
   if (!isCanonicalSubagentKey(targetKey)) {
     return false;
   }
+  const requesterKey = normalizeSessionKey(params.context.requesterSessionKey);
   const requesterLead = leadKeyOf(params.context.loadSessionEntry(params.context.requesterSessionKey).entry);
   if (requesterLead && isCanonicalSubagentKey(requesterLead) && normalizeSessionKey(requesterLead) === targetKey) {
+    return true;
+  }
+  if (hasTeamChatThreadOpenedBy(targetKey, requesterKey)) {
     return true;
   }
   return resolveConfiguredOutsideRelayTargets(params.context.cfg, params.context.requesterAgentId).has(targetKey);

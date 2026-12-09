@@ -7,6 +7,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
 import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
@@ -148,6 +149,7 @@ afterEach(() => {
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
   __testing.setAgentProjectScopeResolver();
+  resolutionTesting.setDepsForTest();
   resetRunTurnOriginsForTest();
   rows.clear();
   labels.clear();
@@ -224,6 +226,71 @@ describe("T-1209 contact relay fence on outside turns", () => {
     expect(existingViaSend.status).toBe("forbidden");
     expect(existingViaSend.sessionKey).toBeUndefined();
     expect(existingViaSend).toEqual(unknownViaSend);
+    expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("masks sandboxed visibility, unresolved reference, and empty-key label lookups to the same neutral refusal with no key leak", async () => {
+    holdRunTurnOrigin("run-outside-label-masks", { origin: "direct", passedOn: false }, CONTACT_DM);
+    const unresolvedUuid = "00000000-0000-4000-8000-000000000042";
+    labels.set("label-empty-key", "");
+    labels.set("label-unresolved-ref", unresolvedUuid);
+
+    resolutionTesting.setDepsForTest({
+      callGateway: (async (request: { method: string }) => {
+        if (request.method === "sessions.list") {
+          return { sessions: [] };
+        }
+        throw new Error(`No session found: ${unresolvedUuid}`);
+      }) as never,
+    });
+
+    const sandboxedGateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
+      if (request.method === "sessions.resolve") {
+        const label = typeof request.params?.label === "string" ? request.params.label.trim() : "";
+        if (!labels.has(label)) {
+          throw new Error(`No session found with label: ${label}`);
+        }
+        return { ok: true, key: labels.get(label) };
+      }
+      return { ok: true };
+    });
+
+    const cfg = baseConfig();
+    const sandboxedSend = createTeammateSendTool({
+      agentSessionKey: CONTACT_DM,
+      runId: "run-outside-label-masks",
+      sandboxed: true,
+      config: cfg,
+      callGateway: sandboxedGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+
+    const unknownRes = (await sandboxedSend.execute("m0", { label: "nonexistent-label-xyz", message: "probe" }))
+      .details as Record<string, unknown>;
+    expect(unknownRes.status).toBe("forbidden");
+    expect(unknownRes.sessionKey).toBeUndefined();
+
+    // K: sandboxed requester (restrictToSpawned=true) resolves a label to an existing out-of-tree session;
+    // resolveVisibleSessionReference returns hidden with visibilitySessionKey & displayKey, which must be masked.
+    const hiddenVisibleRes = (await sandboxedSend.execute("m1", { label: "team-chat-ops-manager-1", message: "probe" }))
+      .details as Record<string, unknown>;
+    expect(hiddenVisibleRes).toEqual(unknownRes);
+    expect(hiddenVisibleRes.sessionKey).toBeUndefined();
+    expect(JSON.stringify(hiddenVisibleRes)).not.toContain(LEAD_SUBAGENT);
+
+    // J: label resolves to a UUID reference that resolveSessionReference refuses.
+    const unresolvedRefRes = (await sandboxedSend.execute("m2", { label: "label-unresolved-ref", message: "probe" }))
+      .details as Record<string, unknown>;
+    expect(unresolvedRefRes).toEqual(unknownRes);
+    expect(unresolvedRefRes.sessionKey).toBeUndefined();
+    expect(JSON.stringify(unresolvedRefRes)).not.toContain(unresolvedUuid);
+
+    // I: sessions.resolve succeeds with an empty key.
+    const emptyKeyRes = (await sandboxedSend.execute("m3", { label: "label-empty-key", message: "probe" }))
+      .details as Record<string, unknown>;
+    expect(emptyKeyRes).toEqual(unknownRes);
+    expect(emptyKeyRes.sessionKey).toBeUndefined();
+
     expect(deliverMock).not.toHaveBeenCalled();
   });
 
@@ -353,5 +420,75 @@ describe("T-1209 contact relay fence on outside turns", () => {
       })
     ).details as Record<string, unknown>;
     expect(started.status, JSON.stringify(started)).toBe("accepted");
+  });
+
+  it("allows replying to the inside :subagent: that opened a thread to the contact's chat (round trip), and refuses any other :subagent: or operator chat", async () => {
+    const cfg = baseConfig();
+    holdRunTurnOrigin("run-inside-open", { origin: "operator", passedOn: false }, RELAY_TARGET);
+    holdRunTurnOrigin("run-main-open", { origin: "operator", passedOn: false }, OPERATOR_MAIN);
+    holdRunTurnOrigin("run-contact-reply", { origin: "direct", passedOn: false }, CONTACT_DM);
+
+    // 1. Inside :subagent: helper opens a thread to the contact's chat on an operator turn.
+    const insideRuntime = createAgentChatRuntime({
+      agentSessionKey: RELAY_TARGET,
+      runId: "run-inside-open",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const opened = (
+      await insideRuntime({ action: "send", sessionKey: CONTACT_DM, message: "Support helper checking in." })
+    ).details as Record<string, unknown>;
+    expect(opened.status, JSON.stringify(opened)).toBe("accepted");
+    const threadId = (opened.thread as { threadId?: string } | undefined)?.threadId ?? "";
+    expect(threadId).toBeTruthy();
+
+    // Operator chat (agent:main:main) also opens a thread to the contact's chat — still never replyable on an outside turn.
+    const mainRuntime = createAgentChatRuntime({
+      agentSessionKey: OPERATOR_MAIN,
+      runId: "run-main-open",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const mainOpened = (await mainRuntime({ action: "send", sessionKey: CONTACT_DM, message: "Operator check-in." }))
+      .details as Record<string, unknown>;
+    expect(mainOpened.status).toBe("accepted");
+    const mainThreadId = (mainOpened.thread as { threadId?: string } | undefined)?.threadId ?? "";
+    expect(mainThreadId).toBeTruthy();
+    deliverMock.mockClear();
+
+    // 2. Contact replies on an outside turn without any outsideRelayTargets configured:
+    //    both by threadId and by teammate_send(sessionKey) to the opener are accepted and delivered.
+    const contactRuntime = createAgentChatRuntime({
+      agentSessionKey: CONTACT_DM,
+      runId: "run-contact-reply",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const replyByThread = (await contactRuntime({ action: "send", threadId, message: "Here is the order reference." }))
+      .details as Record<string, unknown>;
+    expect(replyByThread.status, JSON.stringify(replyByThread)).toBe("accepted");
+
+    const { teammateSend } = toolsFor(CONTACT_DM, "run-contact-reply", cfg);
+    const replyByKey = (await teammateSend.execute("r1", { sessionKey: RELAY_TARGET, message: "One more detail." }))
+      .details as Record<string, unknown>;
+    expect(replyByKey.status, JSON.stringify(replyByKey)).toBe("accepted");
+    expect(deliverMock).toHaveBeenCalledTimes(2);
+
+    // 3. Same contact reply sent to a DIFFERENT :subagent: (which did not open a thread to CONTACT_DM) is refused.
+    const toOtherSubagent = (await teammateSend.execute("r2", { sessionKey: OPS_UNRELATED, message: "pivot" }))
+      .details as Record<string, unknown>;
+    expect(toOtherSubagent.status).toBe("forbidden");
+
+    // 4. Replying to agent:main:main via its opened threadId is STILL refused (never an operator chat).
+    const toMainByThread = (await contactRuntime({ action: "send", threadId: mainThreadId, message: "escape" }))
+      .details as Record<string, unknown>;
+    expect(toMainByThread.status).toBe("forbidden");
+    expect(deliverMock).toHaveBeenCalledTimes(2);
   });
 });
