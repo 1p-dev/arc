@@ -187,6 +187,17 @@ describe("readHarnessBetweenTurnsOrigin (T-b491e53fd0ad)", () => {
     expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true });
   });
 
+  it("keeps contact (direct) and visitor (remote) row origins even after a settled operator turn", () => {
+    sessionOriginMock.origin = "direct";
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-op-on-direct", origin: OPERATOR })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "direct", passedOn: true });
+
+    resetHarnessTurnOriginsForTests();
+    sessionOriginMock.origin = "remote";
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-op-on-remote", origin: OPERATOR })();
+    expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "remote", passedOn: true });
+  });
+
   it("never widens an unrecorded row or unproven operator turn to operator", () => {
     // unrecorded row + settled operator turn -> outside
     sessionOriginMock.origin = undefined;

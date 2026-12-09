@@ -505,6 +505,30 @@ describe("Step 2: harness MCP calls between turns carry starting turn origin (T-
     });
     expect(state.summariseRan).toEqual([]);
     expect(state.invokeCalls[0]?.turnOrigin).toMatchObject({ origin: "direct", passedOn: true });
+
+    // Even after a settled operator turn on that contact-started harness, between-turns calls stay direct (outside).
+    state.invokeCalls = [];
+    state.summariseRan = [];
+    holdHarnessTurnOrigin({
+      sessionKey: UNJAILED_DIRECT_SESSION,
+      runId: "run-op-on-direct",
+      origin: { origin: "operator", passedOn: false },
+    })();
+    const afterOpClient = await connectHarnessSession(UNJAILED_DIRECT_SESSION);
+    const afterOpRes = await afterOpClient.callTool({
+      name: "summarise_file",
+      arguments: { path: "notes.md" },
+    });
+    await afterOpClient.close();
+
+    expect(afterOpRes.isError).toBe(true);
+    expect(afterOpRes.structuredContent).toMatchObject({
+      code: "unavailable",
+      reason: OUTSIDE_TURN_ERROR_CODE,
+      message: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
+    expect(state.summariseRan).toEqual([]);
+    expect(state.invokeCalls[0]?.turnOrigin).toMatchObject({ origin: "direct", passedOn: true });
   });
 
   it("visitor (public, remote) origin on a sandboxed agent carries origin=remote and matches a visitor outside turn", async () => {
