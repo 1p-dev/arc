@@ -452,6 +452,9 @@ or write tool policy).
   (set_default / set_agent / set_rule take ordered arrays). Re-ordering a
   RULE = set_rule with `position`.
 - `routing` action `set_chat` -- route the CALLING chat only.
+- `routing` actions `pools`, `assign_pool` (`scope` `session`, `agent` or
+  `project`) and `check_pool_capability` -- account pools, which decide whose
+  accounts run and pay, not which model runs (`ui-providers` has the rules).
 
 Every `set_*` result may carry a `warning` when the chain contains a
 NON-AGENTIC model (`capabilities.agentic: "limited"`), or an entry whose
