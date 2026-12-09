@@ -4,9 +4,9 @@ import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import {
   isAcpSessionKey,
+  isSubagentSessionKey,
   isValidAgentId,
   normalizeAgentId,
-  parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
@@ -60,20 +60,14 @@ export type AgentChatToolContext = {
   outsideTurn: boolean;
 };
 
-/** True for an operator's own main/dashboard/webchat session key (never an arbitrary target for an outside turn). */
-function isOperatorChatSessionKey(sessionKey: string): boolean {
-  const trimmed = sessionKey.trim().toLowerCase();
-  if (!trimmed) {
-    return false;
-  }
-  if (trimmed === "main" || trimmed === "global") {
-    return true;
-  }
-  const parsed = parseAgentSessionKey(trimmed);
-  if (!parsed) {
-    return false;
-  }
-  return parsed.rest === "main" || parsed.rest.startsWith("aa:") || parsed.rest.startsWith("webchat:");
+/**
+ * True only for `:subagent:` (D-1127 relay target) and `:acp:` (take-on harness
+ * target, separately guarded by `harnessTargetRefusal`). Every other out-of-tree
+ * session shape (`main`, `dashboard:*`, `aa:*`, `webchat:*`, `:thread:*`, owner
+ * channel DMs, `global`, etc.) is refused for outside turns.
+ */
+function isAllowedOutsideRelayTargetShape(sessionKey: string): boolean {
+  return isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey);
 }
 
 type GatewayCaller = typeof callGateway;
@@ -268,9 +262,10 @@ export async function checkAgentChatTargetAccess(params: {
     return { ok: false, status: access.status, error: access.error };
   }
   if (
+    params.context.senderOrigin.origin !== "api" &&
     params.context.outsideTurn &&
     !turnOriginHasOwnerFlag(params.context.senderOrigin) &&
-    isOperatorChatSessionKey(params.targetSessionKey) &&
+    !isAllowedOutsideRelayTargetShape(params.targetSessionKey) &&
     !isSessionAncestor({
       ancestorKey: params.context.requesterSessionKey,
       sessionKey: params.targetSessionKey,

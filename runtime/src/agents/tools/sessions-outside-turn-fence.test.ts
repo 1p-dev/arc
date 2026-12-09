@@ -51,8 +51,12 @@ const JAILED_PUBLIC_AGENT = "jailed-public";
 const VISITOR_SESSION = `agent:${UNJAILED_PUBLIC_AGENT}:telegram:direct:77`;
 const OWN_CHILD_SESSION = `agent:${UNJAILED_PUBLIC_AGENT}:subagent:child-1`;
 const OPERATOR_MAIN = "agent:main:main";
-const OPERATOR_DASHBOARD = "agent:main:aa:00000000-0000-4000-8000-000000000001";
+const OPERATOR_DASHBOARD = "agent:main:dashboard:00000000-0000-4000-8000-000000000003";
+const OPERATOR_AA = "agent:main:aa:00000000-0000-4000-8000-000000000001";
 const OPERATOR_WEBCHAT = "agent:main:webchat:00000000-0000-4000-8000-000000000002";
+const OPERATOR_MAIN_THREAD = "agent:main:main:thread:42";
+const OPERATOR_CHANNEL_DM = "agent:main:telegram:direct:frank";
+const OTHER_AGENT_SUBAGENT = "agent:main:subagent:other-worker";
 
 const config = {
   agents: {
@@ -286,6 +290,11 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
       unknown
     >;
     expect(denied.status).toBe("forbidden");
+
+    // Another agent's :subagent: (allowed by teammate relay shape) is still refused by sessions_send's tree fence.
+    const deniedOtherSubagent = (await tool.execute("c1b", { sessionKey: OTHER_AGENT_SUBAGENT, message: "pivot" }))
+      .details as Record<string, unknown>;
+    expect(deniedOtherSubagent.status).toBe("forbidden");
     expect(deliverMock).not.toHaveBeenCalled();
 
     const ownChild = (await tool.execute("c2", { sessionKey: OWN_CHILD_SESSION, message: "status" })).details as Record<
@@ -315,7 +324,7 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
     expect(hoisted.spawnSubagentDirectMock).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses teammate and teammate_send from an outside turn targeting arbitrary operator chats (agent:main:main, aa:*, webchat:*)", async () => {
+  it("refuses teammate and teammate_send from an outside turn targeting any non-subagent/acp out-of-tree chat", async () => {
     holdRunTurnOrigin("run-teammate-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
     const commonOpts = {
       agentSessionKey: VISITOR_SESSION,
@@ -334,7 +343,14 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
     const teammate = createTeammateTool(commonOpts);
     const teammateSend = createTeammateSendTool(commonOpts);
 
-    for (const target of [OPERATOR_MAIN, OPERATOR_DASHBOARD, OPERATOR_WEBCHAT]) {
+    for (const target of [
+      OPERATOR_MAIN,
+      OPERATOR_DASHBOARD,
+      OPERATOR_AA,
+      OPERATOR_WEBCHAT,
+      OPERATOR_MAIN_THREAD,
+      OPERATOR_CHANNEL_DM,
+    ]) {
       const tRes = (await teammate.execute("t1", { action: "send", sessionKey: target, message: "hi" }))
         .details as Record<string, unknown>;
       expect(tRes.status, `teammate->${target}`).toBe("forbidden");
