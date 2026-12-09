@@ -1909,6 +1909,131 @@ export type ProviderConnectionAttachment = Pick<
   auth?: ProviderAuthMethod[];
 };
 
+/** Built-in connection adapters that an operator extension may supply a managed OAuth client for. */
+export type ConnectionClientAdapterId = "google-workspace" | "microsoft-365" | "onedrive" | "dropbox";
+
+/** Neutral capability vocabulary shared across plugin-provided connection clients. */
+export type ConnectionClientCapability = "email.send" | "calendar" | "drive.picked" | "storage";
+
+export type ConnectionClientOfferResult = { offer: true } | { offer: false; reason: string };
+
+export type ConnectionClientMayOfferInput = {
+  adapter: ConnectionClientAdapterId;
+  projectId?: string;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientStartInput = {
+  adapter: ConnectionClientAdapterId;
+  /** Non-empty subset of the client's declared capabilities for this adapter. */
+  capabilities: readonly ConnectionClientCapability[];
+  /** PKCE S256 code challenge (43-char base64url) created by the runtime. */
+  pkceChallenge: string;
+  /** Public host (no scheme/path; port only if non-default) for `/oauth/brokered/callback`. */
+  returnHost: string;
+  /** Runtime's opaque intent id (`[A-Za-z0-9_-]{32,128}`), returned on `/oauth/brokered/callback?intent=...`. */
+  intentId: string;
+  /** Optional email hint for reconnect flows. */
+  loginHint?: string;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientStartResult = {
+  authorizationUrl: string;
+  /** Epoch milliseconds when the remote authorization state expires. */
+  expiresAt: number;
+};
+
+export type ConnectionClientCollectInput = {
+  adapter: ConnectionClientAdapterId;
+  /** One-time pickup handle from `/oauth/brokered/callback?handle=...`. */
+  handle: string;
+  /** PKCE verifier created by the runtime at start and stored on the intent row. */
+  pkceVerifier: string;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientAccount = {
+  email?: string;
+  id?: string;
+};
+
+export type ConnectionClientCollectResult = {
+  /** Opaque sealed credential blob stored verbatim in Vault; never logged or inspected by the runtime. */
+  connection: string;
+  /** Short-lived access token; never persisted or logged. */
+  accessToken: string; // secret-scan-ok: type definition only
+  /** Access token expiry in epoch milliseconds. */
+  expiresAt: number;
+  /** Full provider scope strings as granted by the provider. */
+  scopes: string[];
+  /** Neutral capability names satisfied by the granted scopes; the runtime decides features from this. */
+  capabilities: ConnectionClientCapability[];
+  account: ConnectionClientAccount;
+};
+
+export type ConnectionClientAccessTokenInput = {
+  adapter: ConnectionClientAdapterId;
+  /** Opaque credential blob read from Vault. */
+  connection: string;
+  forceRefresh?: boolean;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientAccessTokenResult = {
+  /** Short-lived access token; never persisted or logged. */
+  accessToken: string; // secret-scan-ok: type definition only
+  /** Access token expiry in epoch milliseconds. */
+  expiresAt: number;
+  /** Present when rotated or re-sealed; the runtime writes back to Vault in place. */
+  connection?: string;
+};
+
+export type ConnectionClientRevokeInput = {
+  adapter: ConnectionClientAdapterId;
+  /** Opaque credential blob read from Vault. */
+  connection: string;
+  signal?: AbortSignal;
+};
+
+/**
+ * Structured error codes a registered connection client may attach to a thrown Error
+ * as `(err as { code?: ConnectionClientErrorCode }).code`.
+ */
+export type ConnectionClientErrorCode =
+  | "reconnect_required"
+  | "invalid_connection"
+  | "wrong_instance"
+  | "instance_disabled"
+  | "unauthenticated"
+  | "host_not_verified"
+  | "invalid_handle"
+  | "invalid_request"
+  | "rate_limited"
+  | "provider_unavailable"
+  | "unavailable";
+
+/**
+ * External OAuth client contributed by an operator extension for built-in connection adapters.
+ * Operator extensions only; `id` must be listed in manifest `connectionClients` in `1p.plugin.json`.
+ */
+export type ConnectionClientRegistration = {
+  /** Stable client id matching an entry in manifest `connectionClients` (persisted in Vault bundles). */
+  id: string;
+  /** Connection adapters covered by this client. */
+  adapters: readonly ConnectionClientAdapterId[];
+  /** Capabilities this client supports per covered adapter. */
+  capabilities: Readonly<Partial<Record<ConnectionClientAdapterId, readonly ConnectionClientCapability[]>>>;
+  /** Asked whenever the Connections page or a Connect card is drawn; sync or async. */
+  mayOffer: (
+    input: ConnectionClientMayOfferInput,
+  ) => ConnectionClientOfferResult | Promise<ConnectionClientOfferResult>;
+  start: (input: ConnectionClientStartInput) => Promise<ConnectionClientStartResult>;
+  collect: (input: ConnectionClientCollectInput) => Promise<ConnectionClientCollectResult>;
+  accessToken: (input: ConnectionClientAccessTokenInput) => Promise<ConnectionClientAccessTokenResult>;
+  revoke: (input: ConnectionClientRevokeInput) => Promise<void>;
+};
+
 export type WebSearchProviderId = string;
 
 /**
@@ -2468,6 +2593,11 @@ export type PlayerOnePluginApi = {
    * (operator extensions only; `providerId` must be listed in manifest `providerAttachments`).
    */
   registerProviderAttachment: (attachment: ProviderConnectionAttachment) => void;
+  /**
+   * Register a managed OAuth connection client for built-in connection adapters
+   * (operator extensions only; `client.id` must be listed in manifest `connectionClients`).
+   */
+  registerConnectionClient: (client: ConnectionClientRegistration) => void;
   /** Register a speech synthesis provider (speech capability). */
   registerSpeechProvider: (provider: SpeechProviderPlugin) => void;
   /** Register a media understanding provider (media understanding capability). */

@@ -41,6 +41,11 @@ export type PluginManifest = {
    * `api.registerProvider(provider, { replace: true })`.
    */
   providerReplaces?: string[];
+  /**
+   * Connection client ids this operator extension registers via
+   * `api.registerConnectionClient(...)`.
+   */
+  connectionClients?: string[];
   /** Cheap provider-auth env lookup without booting plugin runtime. */
   providerAuthEnvVars?: Record<string, string[]>;
   /**
@@ -620,6 +625,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providers = normalizeStringList(raw.providers);
   const providerAttachments = normalizeStringList(raw.providerAttachments);
   const providerReplaces = normalizeStringList(raw.providerReplaces);
+  const connectionClients = normalizeStringList(raw.connectionClients);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerMessagesForward = raw.providerMessagesForward === true;
@@ -659,6 +665,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       providers,
       ...(providerAttachments.length > 0 ? { providerAttachments } : {}),
       ...(providerReplaces.length > 0 ? { providerReplaces } : {}),
+      ...(connectionClients.length > 0 ? { connectionClients } : {}),
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       ...(providerMessagesForward ? { providerMessagesForward } : {}),

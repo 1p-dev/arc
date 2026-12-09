@@ -50,6 +50,7 @@ export type PluginManifestRecord = {
   providers: string[];
   providerAttachments?: string[];
   providerReplaces?: string[];
+  connectionClients?: string[];
   /** Loaded from the install's trusted operator folder (plugins/operator-extensions). */
   operatorExtension?: true;
   providerAuthEnvVars?: Record<string, string[]>;
@@ -213,6 +214,7 @@ function buildRecord(params: {
     providers: params.manifest.providers ?? [],
     ...(params.manifest.providerAttachments ? { providerAttachments: params.manifest.providerAttachments } : {}),
     ...(params.manifest.providerReplaces ? { providerReplaces: params.manifest.providerReplaces } : {}),
+    ...(params.manifest.connectionClients ? { connectionClients: params.manifest.connectionClients } : {}),
     ...(params.candidate.operatorExtension ? { operatorExtension: true as const } : {}),
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerCatalogWithoutAuth: params.manifest.providerCatalogWithoutAuth === true ? true : undefined,
