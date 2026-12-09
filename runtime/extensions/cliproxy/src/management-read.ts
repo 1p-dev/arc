@@ -20,6 +20,46 @@ const MAX_ACCOUNTS = 64;
 /** The one channel whose model definitions are read: its ids carry effort in their own names (`-high`, `-xhigh`). */
 const ANTIGRAVITY_CHANNEL = "antigravity";
 
+type ReadFailure = Extract<RouterManagementRead, { ok: false }>;
+
+/**
+ * A refused answer is the key's fault (401/403); any other status is the router's. A refusal the hold answers for
+ * (`management-hold.ts`) arrives here as that same 401/403, with nothing sent.
+ */
+function statusFailure(what: string, status: number): ReadFailure {
+  return {
+    ok: false,
+    error: `${what} answered HTTP ${status}`,
+    failure: status === 401 || status === 403 ? "key_refused" : "unreachable",
+  };
+}
+
+/** An HTML page where the management API answers JSON: a sign-in proxy (Pocket ID, Authelia...) in front of it. */
+function isHtmlAnswer(res: Response): boolean {
+  return /\btext\/html\b/iu.test(res.headers.get("content-type") ?? "");
+}
+
+const SIGN_IN_PAGE: ReadFailure = {
+  ok: false,
+  error: "The management API answered with a web page, not JSON (a sign-in page in front of it)",
+  failure: "redirect_to_signin",
+};
+
+/**
+ * Why a management read threw. Requests go out with `redirect: "error"`, so a redirect (a sign-in proxy's 302)
+ * surfaces as fetch's TypeError with the cause "unexpected redirect"; `requestCliProxyManagement`'s own 3xx check
+ * covers a fetch that hands the 3xx back instead. Anything else (refused connection, DNS, timeout) is unreachable.
+ */
+function thrownFailure(error: unknown): ReadFailure["failure"] {
+  const cause = (error as { cause?: unknown } | null | undefined)?.cause;
+  const causeMessage = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  if (/redirect/iu.test(causeMessage) || (typeof status === "number" && status >= 300 && status < 400)) {
+    return "redirect_to_signin";
+  }
+  return "unreachable";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -31,7 +71,7 @@ function text(value: unknown): string | undefined {
 async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSignal): Promise<RouterManagementRead> {
   const root = resolveCliProxyManagementRoot(ctx.routerRoot);
   if (!root) {
-    return { ok: false, error: "Router address refused for the management key" };
+    return { ok: false, error: "Router address refused for the management key", failure: "unreachable" };
   }
   const request = (
     route: "credentials" | "credentialModels" | "antigravityModelDefinitions",
@@ -47,11 +87,14 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
     });
   const listed = await request("credentials");
   if (!listed.ok) {
-    return { ok: false, error: `Credentials read answered HTTP ${listed.status}` };
+    return statusFailure("Credentials read", listed.status);
+  }
+  if (isHtmlAnswer(listed)) {
+    return SIGN_IN_PAGE;
   }
   const credentials = (await listed.json().catch(() => null)) as unknown;
   if (!isRecord(credentials) || !Array.isArray(credentials.files)) {
-    return { ok: false, error: "Unsupported credentials shape" };
+    return { ok: false, error: "Unsupported credentials shape", failure: "unreachable" };
   }
   recordTransientRouterAccountHints(root, credentials, Date.now());
   // The models query takes the account's file name (or its id); the answer is filed under the account's ref.
@@ -64,7 +107,7 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
   for (const account of accounts) {
     const res = await request("credentialModels", { name: account.name });
     if (!res.ok) {
-      return { ok: false, error: `Models read answered HTTP ${res.status}` };
+      return statusFailure("Models read", res.status);
     }
     modelsByRef[account.ref] = (await res.json().catch(() => null)) as unknown;
   }
@@ -76,7 +119,7 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
   }
   const definitions = await request("antigravityModelDefinitions");
   if (definitions.status === 401 || definitions.status === 403) {
-    return { ok: false, error: `Model definitions read answered HTTP ${definitions.status}` };
+    return statusFailure("Model definitions read", definitions.status);
   }
   // An older router without the route (or any other answer) only means no definitions: each id keeps the effort its
   // channel suffix gives it.
@@ -98,6 +141,6 @@ export async function readCliProxyManagement(ctx: ProviderReadRouterManagementCo
     });
   } catch (error) {
     // The message only: it names the URL, never a header.
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: error instanceof Error ? error.message : String(error), failure: thrownFailure(error) };
   }
 }

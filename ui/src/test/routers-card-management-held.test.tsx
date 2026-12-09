@@ -68,6 +68,40 @@ describe("Routers card: a refused management key (T-1209)", () => {
     expect(document.querySelector("[data-router-management-held]")).toBeNull();
   });
 
+  it("says a refused key once: the held-key line, not also #1185's short reason (#1185 merged)", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "cliproxy",
+        supported: true,
+        enabled: true,
+        hasBaseUrl: true,
+        routerOriginConfigured: false,
+        managementKeyLinked: true,
+        defaultPinnedSha256: [],
+        ready: false,
+        syncFailure: "key_refused",
+      },
+    });
+    const { rerender } = render(
+      <RoutersConnectionBlock
+        routers={[{ ...ROUTER, managementHeldUntil: Date.now() + 60 * 60 * 1000 }]}
+        onSync={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelector("[data-router-management-held]")).not.toBeNull();
+    expect(document.querySelector("[data-router-sync-failure]")).toBeNull();
+    expect(document.body.textContent?.match(/refused/gi)?.length).toBe(1);
+
+    // Not held (the hold lapsed, or another read set the reason): #1185's short reason says it instead.
+    rerender(<RoutersConnectionBlock routers={[ROUTER]} onSync={vi.fn()} onOpenSettings={vi.fn()} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelector('[data-router-sync-failure="key_refused"]')?.textContent).toMatch(/Management key refused/);
+  });
+
   it("shows the Allow wait first and the held key under it when both apply (#1186 merged)", () => {
     render(
       <RoutersConnectionBlock

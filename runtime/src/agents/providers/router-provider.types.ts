@@ -372,7 +372,12 @@ export type RouterManagementRead =
       /** Per channel, that channel's model definitions answer (B-4), when the plugin read it. */
       modelDefinitions?: Record<string, unknown>;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** Why the read failed, when the plugin can tell (T-1209): the router card says it in plain words. */
+      failure?: "key_refused" | "redirect_to_signin" | "unreachable";
+    };
 
 /**
  * `readRouterManagement` context: the management key the router panel linked, the root it was linked on, and a

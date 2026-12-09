@@ -30,6 +30,11 @@ import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usag
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
+import {
+  clearRouterSyncFailure,
+  recordRouterSyncFailure,
+  routerSyncFailureOf,
+} from "../providers/router-sync-failure.js";
 import { getProvider, type ProviderRecord } from "../providers/store.js";
 import {
   getVirtualAccountAdapter,
@@ -1080,6 +1085,8 @@ export async function syncAdapterAccounts(
           now: nowFn,
         });
         if (guard.heldUntil() !== undefined) {
+          // The router refused this key earlier: nothing is sent, and the card says why (T-1209).
+          recordRouterSyncFailure({ provider: providerId, reason: "key_refused", managementKeyItemId, now });
           return undefined;
         }
         conn = {
@@ -1103,9 +1110,20 @@ export async function syncAdapterAccounts(
         });
       } catch (err) {
         const errCode = err instanceof Error ? err.name : "error";
-        log.warn(`evt=adapter_sync_list_failed provider=${providerId} adapter=${adapterId} err=${errCode}`);
+        // The plugin's reason when it gave one (T-1209); a read that throws without one could not reach the router.
+        const failure = routerSyncFailureOf(err) ?? "unreachable";
+        recordRouterSyncFailure({
+          provider: providerId,
+          reason: failure,
+          managementKeyItemId: readRouterPanelMeta(record?.meta)?.managementKeyVaultItemId,
+          now,
+        });
+        log.warn(
+          `evt=adapter_sync_list_failed provider=${providerId} adapter=${adapterId} err=${errCode} reason=${failure}`,
+        );
         return undefined;
       }
+      clearRouterSyncFailure(providerId);
     } else if (params.fallbackView) {
       snapshots = snapshotsFromRouterManagementView(params.fallbackView, {
         knownPrefixesByRef,
