@@ -2,7 +2,9 @@
  * Gateway RPC handlers for Unified Account Pools (`pools.*`).
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
- * - `pools.list` (READ): `{ pools: Array<AccountPool & { readyCount?: number; accountCount: number }>, defaultPoolId: "default" }`
+ * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId> }`;
+ *   a row is `AccountPool & { readyCount?: number; accountCount: number; payerSummary: string }`, the payer in the
+ *   words the cross-payer card uses (`describePoolPayer`)
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy? }` -> `{ pool: AccountPool }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy? }` -> `{ pool: AccountPool }`
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
@@ -10,6 +12,10 @@
  * - `pools.assignAgent` (ADMIN): `{ agentId, poolId }` -> `{ ok: true }`
  * - `pools.removeAccount` (WRITE): `{ profileId, poolId, alsoFromPoolIds? }` -> `{ removedFrom: string[] }`
  * - `pools.setAddTarget` (WRITE): `{ poolId: string | null, providerId? }` -> `{ target: { poolId, expiresAt, providerId? } | null }`
+ *
+ * A successful `pools.assignProject` or `pools.assignAgent` changes the pool of every chat of that project or agent
+ * that has none of its own, so it emits the `route.table_updated` route event (`routing.event` on the socket): the
+ * channel every open chip, Chat settings page and model picker already re-reads routing on.
  *
  * No pool method leaves an account in no pool (D-1207: removing it from its last pool disconnects it). An update,
  * delete or remove that would refuses with `pool_remove_last_pool` and `details.accounts` naming them, and changes
@@ -23,7 +29,8 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
-import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
+import { describePoolPayer, emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
+import { emitRouteEvent } from "../../agents/routing/events.js";
 import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPoolRef,
@@ -42,6 +49,7 @@ import {
   DEFAULT_ACCOUNT_POOL_NAME,
   deleteAccountPool,
   listAccountPools,
+  listAgentPools,
   normalizeAccountPoolDisabledKinds,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
@@ -67,6 +75,8 @@ const log = createSubsystemLogger("gateway/pools");
 export type PoolListRow = AccountPool & {
   readyCount?: number;
   accountCount: number;
+  /** Who pays for the pool, from the one helper the cross-payer card uses (`describePoolPayer`). */
+  payerSummary: string;
 };
 
 function safeReadAuthStore(): AuthProfileStore | null {
@@ -253,8 +263,10 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
       ...pool,
       accountCount: pool.accountOrder.length,
       readyCount: countReadyAccounts(pool.accountOrder, store, now),
+      payerSummary: describePoolPayer(pool),
     }));
-    respond(true, { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID }, undefined);
+    // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
+    respond(true, { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID, agentPools: listAgentPools() }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -478,6 +490,7 @@ const assignProjectPool: GatewayRequestHandler = ({ params, respond }) => {
   log.info(
     `evt=pool-assigned-project project=${result.projectId} defaultPool=${result.defaultPoolId ?? "-"} allowed=${Array.isArray(result.allowedPools) ? result.allowedPools.join(",") : "-"}`,
   );
+  emitRouteEvent({ type: "route.table_updated" });
   respond(true, { ok: true }, undefined);
 };
 
@@ -493,6 +506,7 @@ const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
       clearAgentPool(agentId);
       finishOperatorPoolsWrite();
       log.info(`evt=pool-assigned-agent agent=${agentId} pool=cleared`);
+      emitRouteEvent({ type: "route.table_updated" });
       respond(true, { ok: true }, undefined);
       return;
     }
@@ -514,6 +528,7 @@ const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
     writeAgentPool(agentId, poolId);
     finishOperatorPoolsWrite();
     log.info(`evt=pool-assigned-agent agent=${agentId} pool=${poolId}`);
+    emitRouteEvent({ type: "route.table_updated" });
     respond(true, { ok: true }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

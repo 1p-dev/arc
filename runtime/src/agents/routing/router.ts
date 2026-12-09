@@ -41,6 +41,7 @@ import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import {
+  type ActivePoolSource,
   emptyDefaultFailClosedPool,
   emptyFailClosedPool,
   type ResolvedActivePool,
@@ -206,6 +207,12 @@ export type RoutedRoute = {
   poolId?: string;
   /** Active account pool display name when resolved under a pool. */
   poolName?: string;
+  /** Which tier of the pool hierarchy chose the pool (`resolveActivePoolForContext`); set on every resolved route. */
+  poolSource?: ActivePoolSource;
+  /** False when the chosen pool id is not in `account_pools` (fail-closed: it never reads as Default Pool). */
+  poolExists?: boolean;
+  /** True when a store could not be read on a fenced install and the pool fell to an empty Default Pool fence. */
+  poolStoreUnavailableFenced?: true;
   /** Transparent "What decided this?" metadata for UI and `chat.activity`. */
   routeDecision?: RouteDecision;
   /**
@@ -273,6 +280,9 @@ export type NoRoute = {
   matchedRuleId?: undefined;
   poolId?: string;
   poolName?: string;
+  poolSource?: ActivePoolSource;
+  poolExists?: boolean;
+  poolStoreUnavailableFenced?: true;
   routeDecision?: undefined;
   voiceSpecific?: undefined;
   dropped?: RouteDroppedModel[];
@@ -1859,13 +1869,14 @@ function autoProvidersInRoutingOrderInScope(
  * routing does not fall back to a row kept out.
  */
 function resolveEffectivePoolWithMeta(
-  ctx: Pick<RoutingContext, "poolId" | "agentId" | "projectId">,
+  ctx: Pick<RoutingContext, "poolId" | "sessionPoolAssignedBy" | "agentId" | "projectId">,
 ): ResolvedActivePool {
   const explicitPoolId = ctx.poolId?.trim().toLowerCase();
   try {
     return resolveActivePoolForContext(
       {
         sessionPoolId: ctx.poolId,
+        sessionPoolAssignedBy: ctx.sessionPoolAssignedBy,
         agentId: ctx.agentId,
         projectId: ctx.projectId,
       },
@@ -1875,7 +1886,9 @@ function resolveEffectivePoolWithMeta(
       },
     );
   } catch {
-    const poolSource: ResolvedActivePool["source"] = explicitPoolId ? "session_explicit" : "default";
+    const sessionSource: ActivePoolSource =
+      ctx.sessionPoolAssignedBy === "inherited" ? "session_inherited" : "session_explicit";
+    const poolSource: ActivePoolSource = explicitPoolId ? sessionSource : "default";
     if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
       return {
         poolId: UNREADABLE_ACTIVE_POOL_ID,
@@ -2591,16 +2604,29 @@ function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context
     cfg,
     judge: facts.judge,
   });
+  // Which tier chose the pool and whether it exists, kept beside poolId so a caller can say why this pool is in force
+  // and tell a deleted pool from Default. Reported only: nothing here decides a route.
+  const poolMeta = {
+    poolSource: resolvedPool.source,
+    poolExists: resolvedPool.exists,
+    ...(resolvedPool.storeUnavailableFenced ? { poolStoreUnavailableFenced: true as const } : {}),
+  };
   if (!restored.primary) {
     return activePool
-      ? { ...restored, poolId: restored.poolId ?? activePool.id, poolName: restored.poolName ?? activePool.name }
-      : restored;
+      ? {
+          ...restored,
+          poolId: restored.poolId ?? activePool.id,
+          poolName: restored.poolName ?? activePool.name,
+          ...poolMeta,
+        }
+      : { ...restored, ...poolMeta };
   }
   const autoPick = autoPickFor(compiled, params.context, restored.source, activePool);
   const withPool: RoutedRoute = {
     ...restored,
     ...(autoPick ? { autoPick } : {}),
     ...(activePool ? { poolId: restored.poolId ?? activePool.id, poolName: restored.poolName ?? activePool.name } : {}),
+    ...poolMeta,
   };
   const routeDecision = buildRouteDecisionFromRoute({
     route: withPool,

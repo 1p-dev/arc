@@ -49,7 +49,7 @@ afterEach(() => cleanup());
 describe("This chat › Messages", () => {
   it("is This chat's last section, so the gear still opens on Compaction", () => {
     const thisChat = CHAT_SETTINGS_AREAS.find((area) => area.id === "chat");
-    expect(thisChat?.sections.map((section) => section.id)).toEqual(["compaction", "pinned", "messages", "organisation"]);
+    expect(thisChat?.sections.map((section) => section.id)).toEqual(["compaction", "account-pool", "pinned", "messages", "organisation"]);
     const messages = thisChat?.sections.find((section) => section.id === "messages");
     expect(messages?.label).toBe("Messages");
     expect(messages?.pages.map((page) => page.id)).toEqual(["agents"]);

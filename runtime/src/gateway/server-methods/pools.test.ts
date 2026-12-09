@@ -2,9 +2,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describePoolPayer } from "../../agents/routing/active-pool.js";
+import { setRouteEventSink } from "../../agents/routing/events.js";
 import {
+  type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   listAccountPools,
+  listAgentPools,
   readAgentPool,
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
@@ -84,6 +88,7 @@ describe("pools.* RPC handlers", () => {
   });
 
   afterEach(() => {
+    setRouteEventSink(null);
     setProviderExtensionInstalledResolver(undefined);
     closeRoutingStore();
     closePlayerOneDb();
@@ -247,5 +252,109 @@ describe("pools.* RPC handlers", () => {
     const clear = await invoke("pools.assignAgent", { agentId: "helper", poolId: null });
     expect(clear.ok).toBe(true);
     expect(readAgentPool("helper")).toBeUndefined();
+  });
+
+  function seedClientX() {
+    writeAccountPool({
+      id: "client-x",
+      name: "Client X",
+      isDefault: false,
+      accountOrder: ["anthropic:sub"],
+      strategy: { kind: "inherit" },
+    });
+  }
+
+  describe("what the pool chooser reads", () => {
+    it("gives every pool the payer summary the cross-payer card uses", async () => {
+      seedClientX();
+
+      const res = await invoke("pools.list");
+
+      expect(res.ok).toBe(true);
+      const pools = res.payload?.pools as Array<AccountPool & { payerSummary: string }>;
+      // Prove the arrangement: both a default and a named pool are listed, so the loop below compares two kinds.
+      expect(pools.map((pool) => pool.id)).toEqual(expect.arrayContaining(["default", "client-x"]));
+      for (const pool of pools) {
+        expect(pool.payerSummary).toBe(describePoolPayer(pool));
+      }
+      const summaryOf = (id: string) => pools.find((pool) => pool.id === id)?.payerSummary;
+      expect(summaryOf("client-x")).toBe("Client X (client-x)");
+      expect(summaryOf("default")).toBe("Default Pool (instance default accounts)");
+    });
+
+    it("lists every agent's own pool beside the pools", async () => {
+      seedClientX();
+      expect((await invoke("pools.list")).payload?.agentPools).toEqual({});
+
+      expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: "client-x" })).ok).toBe(true);
+      expect((await invoke("pools.assignAgent", { agentId: "designer", poolId: "default" })).ok).toBe(true);
+
+      const res = await invoke("pools.list");
+      expect(res.payload?.agentPools).toEqual({ coder: "client-x", designer: "default" });
+      expect(res.payload?.agentPools).toEqual(listAgentPools());
+
+      expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: null })).ok).toBe(true);
+      expect((await invoke("pools.list")).payload?.agentPools).toEqual({ designer: "default" });
+    });
+  });
+
+  describe("the routing event after an assignment", () => {
+    function captureRouteEvents(): string[] {
+      const types: string[] = [];
+      setRouteEventSink((event) => {
+        types.push(event.type);
+      });
+      return types;
+    }
+
+    it("is sent once after pools.assignAgent sets an agent's pool, and once after it clears it", async () => {
+      seedClientX();
+      const events = captureRouteEvents();
+
+      expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: "client-x" })).ok).toBe(true);
+      expect(events).toEqual(["route.table_updated"]);
+
+      expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: null })).ok).toBe(true);
+      expect(events).toEqual(["route.table_updated", "route.table_updated"]);
+    });
+
+    it("is not sent when pools.assignAgent is refused", async () => {
+      const events = captureRouteEvents();
+
+      expect((await invoke("pools.assignAgent", { agentId: "  ", poolId: "default" })).ok).toBe(false);
+      expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: "does-not-exist" })).ok).toBe(false);
+      expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: "not a pool id!" })).ok).toBe(false);
+
+      expect(events).toEqual([]);
+      expect(readAgentPool("coder")).toBeUndefined();
+    });
+
+    it("is sent once after pools.assignProject writes a project's pools", async () => {
+      seedClientX();
+      const project = createProject({ name: "Client X Work" });
+      const events = captureRouteEvents();
+
+      const res = await invoke("pools.assignProject", {
+        projectId: project.id,
+        allowedPools: ["default", "client-x"],
+        defaultPoolId: "client-x",
+      });
+
+      expect(res.ok).toBe(true);
+      expect(getProject(project.id)?.defaultPoolId).toBe("client-x");
+      expect(events).toEqual(["route.table_updated"]);
+    });
+
+    it("is not sent when pools.assignProject is refused", async () => {
+      const project = createProject({ name: "Alpha" });
+      const events = captureRouteEvents();
+
+      const unknownPool = await invoke("pools.assignProject", { projectId: project.id, allowedPools: ["nope"] });
+      const unknownProject = await invoke("pools.assignProject", { projectId: "no-such-project", defaultPoolId: null });
+      const noProject = await invoke("pools.assignProject", {});
+
+      expect([unknownPool.ok, unknownProject.ok, noProject.ok]).toEqual([false, false, false]);
+      expect(events).toEqual([]);
+    });
   });
 });
