@@ -1,0 +1,73 @@
+import { Loader2 } from "lucide-react";
+import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
+import { usePoolPick } from "@/components/pools/usePoolPick";
+import { useSessionPools } from "@/components/pools/useSessionPools";
+import { useAccountPools } from "@/gateway/accountPools";
+import type { PoolFallback } from "@/gateway/poolContext";
+import type { ChatSettingsPageProps } from "../contract";
+
+/** The ladder the runtime follows, first to last, so the page says why a pool is in force. */
+const PRECEDENCE = "This chat → Inherited parent → Agent default → Project default → Default Pool.";
+
+/**
+ * This chat › Account pool: which pool's accounts run this chat (Frank, 8 Dec 2026). The same chooser as the composer's
+ * chip, drawn inline, with the switch for whether helpers the chat starts run on its pool too. A pick writes at once,
+ * through the same pick as the chip: outside the project's allowed pools it asks first. A read-only chat shows its
+ * pool and changes nothing.
+ */
+export default function ThisChatAccountPoolPage({ sessionKey, readOnly }: ChatSettingsPageProps) {
+  const { pools, supported, loading: poolsLoading } = useAccountPools();
+  const { context, loading, apply, setCoversChildren } = useSessionPools(sessionKey);
+  const value = context.sessionPool?.poolId ?? null;
+  const coversChildren = context.sessionPool?.coversChildren ?? true;
+  const { pick, dialog, busy } = usePoolPick({
+    pools,
+    value,
+    context,
+    coversChildren,
+    apply: (poolId) => apply(poolId),
+  });
+
+  if (!supported && !poolsLoading) {
+    return (
+      <p data-this-chat-account-pool className="px-1 text-sm text-muted-foreground">
+        This runtime does not have account pools, so every chat runs on the one list of accounts.
+      </p>
+    );
+  }
+  if (loading || poolsLoading || !context.activePool) {
+    return (
+      <div data-this-chat-account-pool role="status" className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        Loading this chat's account pool…
+      </div>
+    );
+  }
+  const active = context.activePool;
+  const inheritTarget: PoolFallback | null =
+    value === null ? { id: active.id, name: active.name, source: active.source } : active.inheritedFallback;
+
+  return (
+    <div data-this-chat-account-pool className="space-y-3">
+      <div className="rounded-xl bg-card shadow-surface">
+        <AccountPoolChooser
+          variant="inline"
+          label="Account pool for this chat"
+          pools={pools}
+          value={value}
+          active={active}
+          policy={context.projectPoolPolicy}
+          allowInherit
+          inheritTarget={inheritTarget}
+          disabled={readOnly || busy}
+          onChange={pick}
+          coversChildren={{ value: coversChildren, onChange: (next) => void setCoversChildren(next) }}
+        />
+      </div>
+      <p data-settings-item="precedence" className="px-1 text-xs leading-[1.45] text-muted-foreground">
+        Precedence: {PRECEDENCE}
+      </p>
+      {dialog}
+    </div>
+  );
+}

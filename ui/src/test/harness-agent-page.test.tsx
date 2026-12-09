@@ -116,7 +116,7 @@ function renderPage(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <GatewayContext.Provider
-        value={{ status: "connected", request: state.request, onStatus: () => () => {}, onEvent: () => () => {} } as never}
+        value={{ status: "connected", request: state.request, on: () => () => {}, onStatus: () => () => {}, onEvent: () => () => {} } as never}
       >
         <Routes>
           <Route path="/agents/:name/*" element={<AgentDetail />} />

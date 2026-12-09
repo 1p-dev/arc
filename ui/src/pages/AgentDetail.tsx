@@ -37,6 +37,7 @@ import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { AgentAccountPoolRow } from "@/components/pools/AgentAccountPoolRow";
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects } from "@/lib/agent-project-policy";
@@ -745,6 +746,7 @@ function AgentDetailContent({
               // One section on the page: its header, the Auto pick switch and
               // the model list, each one surface, none inside another.
               <section aria-labelledby="agent-models-heading" data-testid="agent-models" className="space-y-5">
+                {agentId ? <AgentAccountPoolRow agentId={agentId} /> : null}
                 <ModelRoutingEditor
                   modelList={agentModelList}
                   onChange={setAgentModelList}

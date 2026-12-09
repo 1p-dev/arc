@@ -147,6 +147,21 @@ function poisonedSnapshot(): BackupStatusSnapshot {
           agents: [`Agent /__files__/${SERVE_TOKEN}/a`],
           memorySpaces: ["Notes"],
           workspaces: ["Home"],
+          chats: {
+            items: [
+              {
+                key: `chat:agent:main:aa:u1`,
+                title: `Chat ${MOVE_CODE}`,
+                kind: "user",
+                projectId: `proj-1`,
+                projectName: `Work /__files__/${SERVE_TOKEN}/p`,
+                ...smuggled,
+              } as never,
+            ],
+            nextCursor: null,
+            total: 1,
+            ...smuggled,
+          } as never,
           nextCursor: null,
           total: 4,
           totals: { projects: 1, agents: 1, memorySpaces: 1, workspaces: 1, ...smuggled },
@@ -221,6 +236,9 @@ describe("backup_status: who may call it", () => {
     expect(properties.toSorted()).toEqual([
       "auditLimit",
       "bringsCursor",
+      "chatKind",
+      "chatProject",
+      "chatsCursor",
       "importId",
       "limit",
       "unrestorableCursor",
@@ -292,12 +310,21 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     expect(Object.keys(output.imports[0].chatKindCounts ?? {}).toSorted()).toEqual(["cron", "helper", "user"]);
     expect(Object.keys(output.imports[0].brings ?? {}).toSorted()).toEqual([
       "agents",
+      "chats",
       "memorySpaces",
       "nextCursor",
       "projects",
       "total",
       "totals",
       "workspaces",
+    ]);
+    expect(Object.keys(output.imports[0].brings?.chats ?? {}).toSorted()).toEqual(["items", "nextCursor", "total"]);
+    expect(Object.keys(output.imports[0].brings?.chats.items[0] ?? {}).toSorted()).toEqual([
+      "key",
+      "kind",
+      "projectId",
+      "projectName",
+      "title",
     ]);
     expect(Object.keys(output.imports[0].brings?.totals ?? {}).toSorted()).toEqual([
       "agents",
@@ -692,11 +719,46 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       { type: "memorySystem", id: "ms-1", name: "Product Notes", action: "new" },
       { type: "workspace", id: "ws-1", name: "Default Home", action: "new" },
       { type: "workspace", id: "ws-2", name: "Code Repo", action: "collision" },
-      { type: "chat", id: "agent:main:aa:user-1", name: "Direct chat", action: "new" },
-      { type: "chat", id: "agent:main:cron:nightly:run:r1", name: "Nightly", action: "new" },
-      { type: "chat", id: "agent:main:cron:hourly", name: "Hourly", action: "new" },
-      { type: "chat", id: "agent:main:subagent:h1", name: "Helper 1", action: "new" },
-      { type: "chat", id: "agent:main:subagent:h1:subagent:h2", name: "Helper 2", action: "new" },
+      {
+        type: "chat",
+        id: "agent:main:aa:user-1",
+        name: "Direct chat",
+        chatTitle: "Direct chat",
+        projectId: "10000000-0000-0000-0000-000000000001",
+        action: "new",
+      },
+      {
+        type: "chat",
+        id: "agent:main:cron:nightly:run:r1",
+        name: "Nightly",
+        chatTitle: "Nightly",
+        projectId: "00000000-0000-0000-0000-000000000000",
+        action: "new",
+      },
+      {
+        type: "chat",
+        id: "agent:main:cron:hourly",
+        name: "first-line-secret-never-shown",
+        chatTitle: null,
+        projectId: "10000000-0000-0000-0000-000000000001",
+        action: "new",
+      },
+      // Legacy diff without chatTitle must fail closed to title: null rather than leaking entity.name (which can be firstText).
+      {
+        type: "chat",
+        id: "agent:main:subagent:h1",
+        name: "legacy-first-line-never-shown",
+        projectId: "00000000-0000-0000-0000-000000000000",
+        action: "new",
+      },
+      {
+        type: "chat",
+        id: "agent:main:subagent:h1:subagent:h2",
+        name: "Helper 2",
+        chatTitle: "Helper 2",
+        projectId: "00000000-0000-0000-0000-000000000000",
+        action: "new",
+      },
       { type: "scheduledTask", id: "task-1", name: "Morning", action: "new" },
       { type: "instance", id: "instance", name: "This instance", action: "new" },
     ];
@@ -745,6 +807,8 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     expectNoCanary(raw);
     expect(raw).not.toContain("/home/secret/path");
     expect(raw).not.toContain("secret-path/agent-x");
+    expect(raw).not.toContain("first-line-secret-never-shown");
+    expect(raw).not.toContain("legacy-first-line-never-shown");
     const output = JSON.parse(raw) as BackupStatusToolOutput;
     expect(output.imports[0].chatKindCounts).toEqual({ cron: 2, helper: 2, user: 1 });
     expect(output.imports[0].brings).toEqual({
@@ -752,10 +816,87 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       agents: ["Main", "Researcher"],
       memorySpaces: ["Product Notes"],
       workspaces: ["Default Home", "Code Repo"],
+      chats: {
+        items: [
+          {
+            key: "chat:agent:main:aa:user-1",
+            title: "Direct chat",
+            kind: "user",
+            projectId: "10000000-0000-0000-0000-000000000001",
+            projectName: "Work",
+          },
+          {
+            key: "chat:agent:main:cron:nightly:run:r1",
+            title: "Nightly",
+            kind: "cron",
+            projectId: "00000000-0000-0000-0000-000000000000",
+            projectName: "Default Project",
+          },
+          {
+            key: "chat:agent:main:cron:hourly",
+            title: null,
+            kind: "cron",
+            projectId: "10000000-0000-0000-0000-000000000001",
+            projectName: "Work",
+          },
+          {
+            key: "chat:agent:main:subagent:h1",
+            title: null,
+            kind: "helper",
+            projectId: "00000000-0000-0000-0000-000000000000",
+            projectName: "Default Project",
+          },
+          {
+            key: "chat:agent:main:subagent:h1:subagent:h2",
+            title: "Helper 2",
+            kind: "helper",
+            projectId: "00000000-0000-0000-0000-000000000000",
+            projectName: "Default Project",
+          },
+        ],
+        nextCursor: null,
+        total: 5,
+      },
       nextCursor: null,
       total: 7,
       totals: { projects: 2, agents: 2, memorySpaces: 1, workspaces: 2 },
     });
+
+    // Filtering chats by chatKind and chatProject (by project name or source id).
+    const onlyUser = (await call({ importId: "imp-mixed", chatKind: "user" })).imports[0].brings?.chats;
+    expect(onlyUser).toEqual({
+      items: [
+        {
+          key: "chat:agent:main:aa:user-1",
+          title: "Direct chat",
+          kind: "user",
+          projectId: "10000000-0000-0000-0000-000000000001",
+          projectName: "Work",
+        },
+      ],
+      nextCursor: null,
+      total: 1,
+    });
+    const inWorkByName = (await call({ importId: "imp-mixed", chatProject: "  work  " })).imports[0].brings?.chats;
+    expect(inWorkByName?.items.map((chat) => chat.key)).toEqual([
+      "chat:agent:main:aa:user-1",
+      "chat:agent:main:cron:hourly",
+    ]);
+    expect(inWorkByName?.total).toBe(2);
+    const inWorkById = (
+      await call({ importId: "imp-mixed", chatProject: "10000000-0000-0000-0000-000000000001", chatKind: "cron" })
+    ).imports[0].brings?.chats;
+    expect(inWorkById?.items.map((chat) => chat.key)).toEqual(["chat:agent:main:cron:hourly"]);
+    expect(inWorkById?.total).toBe(1);
+
+    const badKind = resultText(
+      (await createBackupStatusTool().execute("call-bad-kind", {
+        importId: "imp-mixed",
+        chatKind: "bogus",
+      })) as never,
+    );
+    expect(badKind).toContain('"status": "error"');
+    expect(badKind).toContain("chatKind");
 
     // Older previews without preview.chatKindCounts fall back to counting diffJson with chatKindOf.
     patchRestoreState("imp-mixed", (state) => ({
@@ -863,6 +1004,121 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     expect(recent?.brings?.projects).toHaveLength(20);
   });
 
+  it("caps and pages brings.chats with chatsCursor and rejects cross-import, cross-filter and pre-preview cursors", async () => {
+    const makePreview = (importId: string, count: number) => {
+      createImport(importId, "operator");
+      const diff = Array.from({ length: count }, (_, i) => ({
+        type: "chat",
+        id: i === 0 ? "agent:main:main" : `agent:main:aa:chat-${i}`,
+        name: `Chat ${i}`,
+        chatTitle: `Chat ${i}`,
+        projectId: i % 2 === 0 ? "proj-a" : "proj-b",
+        action: "new",
+      }));
+      updateImportStatus(importId, "previewed", { diffJson: JSON.stringify(diff) });
+      patchRestoreState(importId, {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: { chat: count },
+            restoredBytes: 0,
+            hasInstanceEntity: false,
+            includesSecrets: false,
+            encrypted: false,
+          },
+          fullRestore: false,
+          fresh: null,
+          blockers: [],
+          counts: { new: count, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [
+            { sourceId: "proj-a", name: "Alpha", description: null, isDefault: false, defaultWorkspaceSourceId: null },
+            { sourceId: "proj-b", name: "Beta", description: null, isDefault: false, defaultWorkspaceSourceId: null },
+          ],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+          chatKindCounts: { cron: 0, helper: 0, user: count },
+        },
+      });
+    };
+
+    makePreview("imp-chats-a", 65);
+    makePreview("imp-chats-b", 65);
+
+    const page1 = (await call({ importId: "imp-chats-a" })).imports[0].brings?.chats;
+    expect(page1?.total).toBe(65);
+    expect(page1?.items).toHaveLength(50);
+    expect(page1?.items[0]).toEqual({
+      key: "chat:agent:main:main",
+      title: "Chat 0",
+      kind: "user",
+      projectId: "proj-a",
+      projectName: "Alpha",
+    });
+    expect(page1?.nextCursor).toEqual(expect.any(String));
+
+    const page2 = (await call({ importId: "imp-chats-a", chatsCursor: page1!.nextCursor })).imports[0].brings?.chats;
+    expect(page2?.total).toBe(65);
+    expect(page2?.items).toHaveLength(15);
+    expect(page2?.nextCursor).toBeNull();
+    expect([...page1!.items, ...page2!.items].map((c) => c.title)).toEqual(
+      Array.from({ length: 65 }, (_, i) => `Chat ${i}`),
+    );
+
+    // Cross-import cursor is rejected even though both imports share identical session keys.
+    const crossImport = resultText(
+      (await createBackupStatusTool().execute("call-cross-import", {
+        importId: "imp-chats-b",
+        chatsCursor: page1!.nextCursor,
+      })) as never,
+    );
+    expect(crossImport).toContain('"status": "error"');
+    expect(crossImport).toContain("chatsCursor");
+    expect(crossImport).not.toContain("bringsCursor");
+
+    // Cross-filter cursor is rejected when chatKind or chatProject changes.
+    const crossFilter = resultText(
+      (await createBackupStatusTool().execute("call-cross-filter", {
+        importId: "imp-chats-a",
+        chatProject: "Alpha",
+        chatsCursor: page1!.nextCursor,
+      })) as never,
+    );
+    expect(crossFilter).toContain('"status": "error"');
+    expect(crossFilter).toContain("chatsCursor");
+
+    // Malformed cursor rejected cleanly.
+    const bad = resultText(
+      (await createBackupStatusTool().execute("call-bad-chats", {
+        importId: "imp-chats-a",
+        chatsCursor: "not-a-cursor",
+      })) as never,
+    );
+    expect(bad).toContain('"status": "error"');
+    expect(bad).toContain("chatsCursor");
+
+    // Without importId, chatsCursor is ignored and every import starts at page 1.
+    const recent = (await call({ chatsCursor: page1!.nextCursor })).imports.find(
+      (entry) => entry.importId === "imp-chats-a",
+    );
+    expect(recent?.brings?.chats.items[0]?.key).toBe("chat:agent:main:main");
+
+    // Pre-preview import still rejects a non-empty chatsCursor.
+    updateImportStatus("imp-chats-b", "previewing");
+    patchRestoreState("imp-chats-b", { preview: null });
+    const prePreview = resultText(
+      (await createBackupStatusTool().execute("call-pre-preview-chats", {
+        importId: "imp-chats-b",
+        chatsCursor: page1!.nextCursor,
+      })) as never,
+    );
+    expect(prePreview).toContain('"status": "error"');
+    expect(prePreview).toContain("chatsCursor");
+  });
+
   it("never exposes a Vault item's secret value while keeping its title as a name in the checklist", async () => {
     const VAULT_TITLE = "Stripe live key";
     const VAULT_SECRET = "sk_live_canary_vault_secret_9911"; // secret-scan-ok: a test canary, not a credential
@@ -926,10 +1182,13 @@ describe("backup_status: what an import waits for and what it cannot restore", (
         agents: [],
         memorySpaces: [],
         workspaces: ["Billing"],
+        chats: { items: [], nextCursor: null, total: 0 },
         nextCursor: null,
         total: 1,
         totals: { projects: 0, agents: 0, memorySpaces: 0, workspaces: 1 },
       });
+      // A Vault item title is never listed as a chat title.
+      expect(output.imports[0].brings?.chats.items.some((chat) => chat.title === VAULT_TITLE)).toBe(false);
     } finally {
       if (savedStateDir === undefined) {
         delete process.env.PLAYER_ONE_STATE_DIR;

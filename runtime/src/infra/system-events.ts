@@ -57,6 +57,10 @@ type SystemEventOptions = {
   origin?: MessageOrigin;
   scheduledJobs?: string[];
   scheduledJobMakers?: ScheduledJobMakers;
+  /** Bypass consecutive-duplicate suppression (used when moving events between queues). */
+  allowDuplicate?: boolean;
+  /** Preserve the event's original timestamp when re-enqueueing a moved event. */
+  ts?: number;
 };
 
 function requireSessionKey(key?: string | null): string {
@@ -136,15 +140,21 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
   const runAuthority = options.runAuthority ?? null;
   const originClass = resolveSystemEventOriginClass(options.origin);
   const last = entry.lastByClass[originClass];
-  if (last.text === cleaned && last.contextKey === normalizedContextKey && last.runAuthority === runAuthority) {
+  if (
+    !options.allowDuplicate &&
+    last.text === cleaned &&
+    last.contextKey === normalizedContextKey &&
+    last.runAuthority === runAuthority
+  ) {
     return false;
   } // skip consecutive duplicates within the same origin class
   last.text = cleaned;
   last.contextKey = normalizedContextKey;
   last.runAuthority = runAuthority;
+  const ts = typeof options.ts === "number" && Number.isFinite(options.ts) ? options.ts : Date.now();
   entry.queue.push({
     text: cleaned,
-    ts: Date.now(),
+    ts,
     contextKey: normalizedContextKey,
     ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
     ...(options.origin ? { origin: options.origin } : {}),

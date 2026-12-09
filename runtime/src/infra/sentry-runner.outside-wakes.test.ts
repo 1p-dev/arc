@@ -544,4 +544,185 @@ describe("sentry-runner outside-events isolation", () => {
       "Operator reminder on main",
     ]);
   });
+
+  it("restores moved outside events to main when an isolated reply throws before draining, so the next outside-events run drains them", async () => {
+    const { cfg, sessionKey } = await createConfig({
+      withSentryChecklist: true,
+      every: "30m",
+      isolatedSession: true,
+    });
+    expect(sessionKey).toBe("agent:main:main");
+    const isolatedKey = `${sessionKey}:sentry`;
+
+    enqueueSystemEvent("Failed run webhook", { sessionKey, origin: "hook" });
+    const originalTs = peekSystemEventEntries(sessionKey, { originClass: "outside" })[0]?.ts;
+    expect(typeof originalTs).toBe("number");
+
+    let attempt = 0;
+    let drainedText: string | undefined;
+    let drainedAt: number | undefined;
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Error("LLM unavailable");
+      }
+      const drained = await drainSystemEventsEntry({
+        cfg,
+        sessionKey: ctx.SessionKey!,
+        isMainSession: false,
+        isNewSession: false,
+        runAuthority: ctx.TrustedRunAuthority,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      drainedText = drained?.text;
+      drainedAt = (drained?.data as { events?: Array<{ at: number; text: string }> } | undefined)?.events?.[0]?.at;
+      return { text: "SENTRY_OK" };
+    });
+
+    const first = await runSentryOnce({ cfg, reason: "outside-events" });
+    expect(first).toEqual({ status: "failed", reason: "LLM unavailable" });
+    expect(peekSystemEventEntries(isolatedKey)).toEqual([]);
+    expect(peekSystemEventEntries(sessionKey, { originClass: "outside" }).map((event) => event.text)).toEqual([
+      "Failed run webhook",
+    ]);
+    expect(hasPendingSentryWake()).toBe(false);
+
+    // Next outside-events run sees and drains the restored event without any new event arriving.
+    const second = await runSentryOnce({ cfg, reason: "outside-events" });
+    expect(second.status).toBe("ran");
+    expect(drainedText).toContain("System (untrusted): ");
+    expect(drainedText).toContain("Failed run webhook");
+    expect(drainedAt).toBe(originalTs);
+    expect(peekSystemEventEntries(sessionKey)).toEqual([]);
+    expect(peekSystemEventEntries(isolatedKey)).toEqual([]);
+  });
+
+  it("restores moved outside events ahead of newer outside events on failure so an interval run drains them in order without touching inside events", async () => {
+    const { cfg, sessionKey } = await createConfig({
+      withSentryChecklist: false,
+      every: "30m",
+      isolatedSession: true,
+    });
+    const isolatedKey = `${sessionKey}:sentry`;
+
+    enqueueSystemEvent("Operator note stays on main", { sessionKey, origin: "operator" });
+    enqueueSystemEvent("First webhook", { sessionKey, origin: "hook" });
+
+    let attempt = 0;
+    let drainedText: string | undefined;
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      attempt += 1;
+      if (attempt === 1) {
+        enqueueSystemEvent("Second webhook", { sessionKey, origin: "api" });
+        throw new Error("Transient reply error");
+      }
+      const drained = await drainSystemEventsEntry({
+        cfg,
+        sessionKey: ctx.SessionKey!,
+        isMainSession: false,
+        isNewSession: false,
+        runAuthority: ctx.TrustedRunAuthority,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      drainedText = drained?.text;
+      return { text: "SENTRY_OK" };
+    });
+
+    const first = await runSentryOnce({ cfg, reason: "outside-events" });
+    expect(first).toEqual({ status: "failed", reason: "Transient reply error" });
+    expect(peekSystemEventEntries(isolatedKey)).toEqual([]);
+    expect(peekSystemEventEntries(sessionKey, { originClass: "outside" }).map((event) => event.text)).toEqual([
+      "First webhook",
+      "Second webhook",
+    ]);
+    expect(peekSystemEventEntries(sessionKey, { originClass: "inside" }).map((event) => event.text)).toEqual([
+      "Operator note stays on main",
+    ]);
+
+    const second = await runSentryOnce({ cfg, reason: "interval" });
+    expect(second.status).toBe("ran");
+    expect(drainedText).toBeDefined();
+    expect(drainedText!.indexOf("First webhook")).toBeGreaterThanOrEqual(0);
+    expect(drainedText!.indexOf("Second webhook")).toBeGreaterThan(drainedText!.indexOf("First webhook"));
+    expect(peekSystemEventEntries(sessionKey, { originClass: "outside" })).toEqual([]);
+    expect(peekSystemEventEntries(sessionKey, { originClass: "inside" }).map((event) => event.text)).toEqual([
+      "Operator note stays on main",
+    ]);
+  });
+
+  it("does not duplicate outside events when an isolated reply throws after draining :sentry", async () => {
+    const { cfg, sessionKey } = await createConfig({
+      withSentryChecklist: false,
+      every: "30m",
+      isolatedSession: true,
+    });
+    const isolatedKey = `${sessionKey}:sentry`;
+
+    enqueueSystemEvent("Already drained webhook", { sessionKey, origin: "hook" });
+
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      await drainSystemEventsEntry({
+        cfg,
+        sessionKey: ctx.SessionKey!,
+        isMainSession: false,
+        isNewSession: false,
+        runAuthority: ctx.TrustedRunAuthority,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      throw new Error("Post-drain failure");
+    });
+
+    const result = await runSentryOnce({ cfg, reason: "outside-events" });
+    expect(result).toEqual({ status: "failed", reason: "Post-drain failure" });
+    expect(peekSystemEventEntries(sessionKey, { originClass: "outside" })).toEqual([]);
+    expect(peekSystemEventEntries(isolatedKey, { originClass: "outside" })).toEqual([]);
+  });
+
+  it("does not drop a moved outside event whose text, context and authority match a leftover on :sentry", async () => {
+    const { cfg, sessionKey } = await createConfig({
+      withSentryChecklist: true,
+      every: "30m",
+      isolatedSession: true,
+    });
+    const isolatedKey = `${sessionKey}:sentry`;
+
+    enqueueSystemEvent("Duplicate webhook ping", {
+      sessionKey: isolatedKey,
+      contextKey: "hook:dup",
+      origin: "hook",
+    });
+    enqueueSystemEvent("Duplicate webhook ping", {
+      sessionKey,
+      contextKey: "hook:dup",
+      origin: "hook",
+    });
+
+    let drainedText: string | undefined;
+    let drainedEvents: Array<{ at: number; text: string }> | undefined;
+    vi.spyOn(replyModule, "getReplyFromConfig").mockImplementation(async (ctx) => {
+      const drained = await drainSystemEventsEntry({
+        cfg,
+        sessionKey: ctx.SessionKey!,
+        isMainSession: false,
+        isNewSession: false,
+        runAuthority: ctx.TrustedRunAuthority,
+        originClass: resolveSystemEventOriginClass(ctx.InputProvenance?.origin),
+      });
+      drainedText = drained?.text;
+      drainedEvents = (drained?.data as { events?: Array<{ at: number; text: string }> } | undefined)?.events;
+      return { text: "SENTRY_OK" };
+    });
+
+    const result = await runSentryOnce({ cfg, reason: "outside-events" });
+    expect(result.status).toBe("ran");
+    expect(drainedEvents).toHaveLength(2);
+    expect(drainedEvents?.map((event) => event.text)).toEqual(["Duplicate webhook ping", "Duplicate webhook ping"]);
+    const matchingLines = (drainedText ?? "").split("\n").filter((line) => line.includes("Duplicate webhook ping"));
+    expect(matchingLines).toHaveLength(2);
+    for (const line of matchingLines) {
+      expect(line.startsWith("System (untrusted): ")).toBe(true);
+    }
+    expect(peekSystemEventEntries(sessionKey)).toEqual([]);
+    expect(peekSystemEventEntries(isolatedKey)).toEqual([]);
+  });
 });

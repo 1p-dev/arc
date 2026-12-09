@@ -184,6 +184,9 @@ const buildFlags = (entry?: SessionEntry): string[] => {
 export function redactSensitiveStatusSummary(summary: StatusSummary): StatusSummary {
   return {
     ...summary,
+    // Queued main-session system events carry raw cron, hook, and compaction text; keep only the count.
+    queuedSystemEvents: [],
+    queuedSystemEventCount: summary.queuedSystemEventCount ?? summary.queuedSystemEvents.length,
     sessions: {
       ...summary.sessions,
       paths: [],
@@ -230,7 +233,7 @@ export async function getStatusSummary(
     ? await loadChannelSummaryModule().then(({ buildChannelSummary }) =>
         buildChannelSummary(cfg, {
           colorize: true,
-          includeAllowFrom: true,
+          includeAllowFrom: includeSensitive,
           sourceConfig: options.sourceConfig,
         }),
       )
@@ -359,6 +362,7 @@ export async function getStatusSummary(
     },
     channelSummary,
     queuedSystemEvents,
+    queuedSystemEventCount: queuedSystemEvents.length,
     sessions: {
       paths,
       count: totalSessions,

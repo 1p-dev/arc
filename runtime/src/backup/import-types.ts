@@ -18,10 +18,16 @@ export interface EntityDiff {
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
   chatKind?: ImportChatKind;
+  /** Explicit chat title read from `chat.json` at preview (`null` when untitled; never `firstText` or transcript lines). */
+  chatTitle?: string | null;
+  /** Source project id read from `chat.json` at preview. */
+  projectId?: string;
   /** Declared schedule triggers in a flow's `FLOW.md` (`parseFlow`), counted at preview. */
   flowScheduleCount?: number;
   /** True when a job's bundle has `status === "active"` (switched off on a merge). */
   activeJob?: boolean;
+  /** Explicit external delivery channel of a scheduled task (when announce delivery names a channel other than "last"). */
+  deliveryChannel?: string;
 }
 
 export interface ImportDiff {

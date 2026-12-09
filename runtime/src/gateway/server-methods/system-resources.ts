@@ -32,6 +32,12 @@ import {
 } from "../../infra/resource-store.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import { countActiveAgents } from "../active-session-runs.js";
+import {
+  isPlatformCallerClient,
+  redactExecReservationsForPlatformCaller,
+  redactResourceEventForPlatformCaller,
+  redactResourceSnapshotForPlatformCaller,
+} from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -55,12 +61,18 @@ function readTimeRange(params: Record<string, unknown>): { fromMs: number; toMs:
 }
 
 export const systemResourcesHandlers: GatewayRequestHandlers = {
-  "system.resources.status": async ({ params, respond, context }) => {
+  "system.resources.status": async ({ params, respond, context, client }) => {
     if (params.refresh === true) {
       await requestResourceDiskRefresh();
     }
-    const snapshot = getResourceMonitorSnapshot();
+    const rawSnapshot = getResourceMonitorSnapshot();
+    const isSoftware = isPlatformCallerClient(client);
+    const snapshot = isSoftware ? redactResourceSnapshotForPlatformCaller(rawSnapshot) : rawSnapshot;
     const browser = await readBrowserResourceDiagnosticsWithRuntime();
+    const rawExecReservations = getExecMemoryReservationDiagnostics();
+    const execReservations = isSoftware
+      ? redactExecReservationsForPlatformCaller(rawExecReservations)
+      : rawExecReservations;
     respond(
       true,
       {
@@ -78,7 +90,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         diskTestOverride: getDiskTestOverrideStatus(),
         // Operator-read diagnostic for protected exec admission. Reservation
         // records intentionally exclude command text, environment and credentials.
-        execReservations: getExecMemoryReservationDiagnostics(),
+        execReservations,
       },
       undefined,
     );
@@ -272,7 +284,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
     }));
     respond(true, { resolution, samples }, undefined);
   },
-  "system.resources.events": ({ params, respond }) => {
+  "system.resources.events": ({ params, respond, client }) => {
     const range = readTimeRange(params);
     if (!range) {
       respond(
@@ -287,6 +299,10 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
     }
     const limit =
       typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.floor(params.limit) : undefined;
-    respond(true, { events: queryResourceEvents({ ...range, limit }) }, undefined);
+    const rawEvents = queryResourceEvents({ ...range, limit });
+    const events = isPlatformCallerClient(client)
+      ? rawEvents.map((row) => redactResourceEventForPlatformCaller(row))
+      : rawEvents;
+    respond(true, { events }, undefined);
   },
 };

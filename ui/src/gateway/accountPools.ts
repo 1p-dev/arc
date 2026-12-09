@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
 import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
+import { subscribeModelCatalogRevision } from "./modelCatalogRevision";
 
 /**
  * Unified Account Pools gateway client (`pools.*`).
@@ -29,11 +30,18 @@ export type AccountPool = {
   strategy: AccountPoolStrategy;
   readyCount?: number;
   accountCount: number;
+  /**
+   * Who pays for this pool, in the runtime's own words (`describePoolPayer`): the one line the agent's `assign_pool`
+   * card shows too, so the operator's dialog and the agent's card read the same. Absent from an older runtime.
+   */
+  payerSummary?: string;
 };
 
 export type AccountPoolsListResult = {
   pools: AccountPool[];
   defaultPoolId: string;
+  /** Each agent's own default pool, by agent id (`agent_pools`); an agent with none is not in the map. */
+  agentPools: Record<string, string>;
   supported: boolean;
 };
 
@@ -56,6 +64,12 @@ export type AssignProjectAccountPoolsInput = {
   projectId: string;
   defaultPoolId?: string | null;
   allowedPools?: string[] | null;
+};
+
+export type AssignAgentAccountPoolInput = {
+  agentId: string;
+  /** `null` clears the agent's own pool, so its chats follow the project's, then the Default Pool. */
+  poolId: string | null;
 };
 
 export function createFallbackDefaultPool(accountOrder: readonly string[] = []): AccountPool {
@@ -116,6 +130,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
   const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
   const accountCount =
     typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
+  const payerSummary = typeof raw.payerSummary === "string" && raw.payerSummary.trim() ? raw.payerSummary.trim() : undefined;
   return {
     id,
     name,
@@ -125,7 +140,18 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     strategy,
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
+    ...(payerSummary ? { payerSummary } : {}),
   };
+}
+
+/** `agentPools` from `pools.list`: agent id to pool id, keeping only well-formed pairs. */
+export function parseAgentPools(raw: unknown): Record<string, string> {
+  if (!isRecord(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [agentId, poolId] of Object.entries(raw)) {
+    if (typeof poolId === "string" && poolId.trim()) out[agentId] = poolId.trim();
+  }
+  return out;
 }
 
 function isUnsupportedRpc(message: string | undefined): boolean {
@@ -141,13 +167,13 @@ export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsLi
     if (!res?.ok) {
       const msg = (res?.error as { message?: string } | undefined)?.message;
       if (!res || isUnsupportedRpc(msg)) {
-        return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, supported: false };
+        return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
       }
       throw new Error(msg ?? "pools.list failed");
     }
-    const payload = res.payload as { pools?: unknown; defaultPoolId?: unknown } | undefined;
+    const payload = res.payload as { pools?: unknown; defaultPoolId?: unknown; agentPools?: unknown } | undefined;
     if (!payload || !Array.isArray(payload.pools)) {
-      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, supported: false };
+      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
     }
     const pools = payload.pools
       .map((entry) => parseAccountPool(entry))
@@ -161,11 +187,11 @@ export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsLi
     }
     // Keep Default Pool first so selector tabs always lead with it.
     pools.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
-    return { pools, defaultPoolId, supported: true };
+    return { pools, defaultPoolId, agentPools: parseAgentPools(payload.agentPools), supported: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (isUnsupportedRpc(msg)) {
-      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, supported: false };
+      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
     }
     throw err;
   }
@@ -308,6 +334,14 @@ export async function assignProjectAccountPools(
   }
 }
 
+/** Set or clear an agent's own default pool (`agent_pools`); every chat of the agent follows it until the chat has its own. */
+export async function assignAgentAccountPool(gw: PoolsGateway, input: AssignAgentAccountPoolInput): Promise<void> {
+  const res = await gw.request("pools.assignAgent", { agentId: input.agentId, poolId: input.poolId });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update the agent's pool.");
+  }
+}
+
 /** Take an account out of one pool (and optionally others); refuses its last pool with `PoolOrphansError`. */
 export async function removeAccountFromPool(
   gw: PoolsGateway,
@@ -350,6 +384,8 @@ export async function setAccountAddTarget(
 export type UseAccountPoolsState = {
   pools: AccountPool[];
   defaultPoolId: string;
+  /** Each agent's own default pool, by agent id. */
+  agentPools: Record<string, string>;
   supported: boolean;
   loading: boolean;
   error: string | null;
@@ -363,6 +399,7 @@ export function useAccountPools(): UseAccountPoolsState {
   const connected = status === "connected";
   const [pools, setPools] = useState<AccountPool[]>(() => [createFallbackDefaultPool()]);
   const [defaultPoolId, setDefaultPoolId] = useState<string>(DEFAULT_POOL_ID);
+  const [agentPools, setAgentPools] = useState<Record<string, string>>({});
   const [supported, setSupported] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -376,6 +413,7 @@ export function useAccountPools(): UseAccountPoolsState {
       if (gen !== genRef.current) return result;
       setPools(result.pools);
       setDefaultPoolId(result.defaultPoolId);
+      setAgentPools(result.agentPools);
       setSupported(result.supported);
       setError(null);
       return result;
@@ -392,12 +430,15 @@ export function useAccountPools(): UseAccountPoolsState {
     if (!connected) return;
     void reload();
     const unsubConfig = gw.on("config.changed", () => void reload());
-    const unsubRouting = gw.on("routing.changed", () => void reload());
+    // A pool write (an agent's or a project's pool) is announced as a routing table change. It moves the model-choice
+    // revision, which gathers a burst of events into one bump: the lists follow it, not the raw event, so a busy
+    // instance is not asked for pools.list once per event per mounted list.
+    const unsubRouting = subscribeModelCatalogRevision(() => void reload());
     return () => {
       unsubConfig();
       unsubRouting();
     };
   }, [connected, gw, reload]);
 
-  return { pools, defaultPoolId, supported, loading, error, reload, setPools };
+  return { pools, defaultPoolId, agentPools, supported, loading, error, reload, setPools };
 }

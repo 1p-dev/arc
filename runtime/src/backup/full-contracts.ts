@@ -1744,11 +1744,27 @@ export interface PullConfirmResponse {
 // The agent tool
 // ---------------------------------------------------------------------------
 
+/** One chat in a previewed backup's holdings: title and exact `except` key only, never content or transcript lines. */
+export interface BackupStatusImportChat {
+  /** Exact `<type>:<id>` key to pass in `import_plan`'s `except` (always `chat:<sessionKey>`). */
+  key: string;
+  /** Scrubbed chat title (never message content, transcript lines or a Vault item title), or null when untitled. */
+  title: string | null;
+  /** Chat kind (`user`, `cron`, `helper`). */
+  kind: ImportChatKind;
+  /** Source project id in the backup, or null when unknown. */
+  projectId: string | null;
+  /** Scrubbed source project name in the backup, or null when unknown. */
+  projectName: string | null;
+}
+
 /**
  * What a previewed backup holds, by display name and grouped by type, for an
- * agent to report before planning (names only: never contents, secrets or
- * paths). Paged like `unrestorable`: pass `bringsCursor` with `importId` for
- * the next page.
+ * agent to report before planning (names and keys only: never contents,
+ * transcript lines, secrets or paths). Paged like `unrestorable`: pass
+ * `bringsCursor` with `importId` for the next page of projects, agents, memory
+ * spaces and workspaces, and `chatsCursor` (optionally with `chatKind` or
+ * `chatProject`) for the next page of chats.
  */
 export interface BackupStatusImportBrings {
   /** Backup projects on this page, by name. */
@@ -1759,11 +1775,17 @@ export interface BackupStatusImportBrings {
   memorySpaces: string[];
   /** Workspaces on this page, by name. */
   workspaces: string[];
-  /** Opaque cursor for the next page when `importId` is set, or null on the last page. */
+  /**
+   * Chats in this previewed backup (titles and `chat:<sessionKey>` keys only),
+   * paged independently (`chatsCursor` with `importId`) and optionally filtered
+   * by `chatKind` or `chatProject`.
+   */
+  chats: Page<BackupStatusImportChat>;
+  /** Opaque cursor for the next page of projects, agents, memory spaces and workspaces when `importId` is set, or null on the last page. */
   nextCursor: string | null;
-  /** Total named items across all four groups in this backup. */
+  /** Total named items across projects, agents, memory spaces and workspaces in this backup. */
   total: number;
-  /** Total count per group across the whole backup. */
+  /** Total count per named group across the whole backup. */
   totals: {
     projects: number;
     agents: number;
@@ -1857,7 +1879,7 @@ export interface BackupStatusToolOutput {
     unrestorable: Page<PreviewItemProblem>;
     /** Chats in this previewed backup counted by kind (`cron`, `helper`, `user`), or null before preview. */
     chatKindCounts: Record<ImportChatKind, number> | null;
-    /** Projects, agents, memory spaces and workspaces in this previewed backup by name, grouped by type and paged (`bringsCursor` with `importId`), or null before preview. */
+    /** Projects, agents, memory spaces, workspaces and chats (titles and `chat:<sessionKey>` keys) in this previewed backup, paged (`bringsCursor` and `chatsCursor` with `importId`, plus optional `chatKind` / `chatProject` filters), or null before preview. */
     brings: BackupStatusImportBrings | null;
     /** Items still held, and when Go live happened. */
     hold: { held: number; releasedAt: string | null } | null;

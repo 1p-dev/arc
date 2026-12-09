@@ -5,6 +5,8 @@ import { createOutboundSendDeps, type CliDeps } from "../../cli/outbound-send-de
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { sleepWithAbort } from "../../infra/backoff.js";
+import { resolveOutboundChannelPlugin } from "../../infra/outbound/channel-resolution.js";
+import { isMessageChannelConfigured } from "../../infra/outbound/channel-selection.js";
 import { deliverOutboundPayloads, type OutboundDeliveryResult } from "../../infra/outbound/deliver.js";
 import { resolveAgentOutboundIdentity } from "../../infra/outbound/identity.js";
 import { buildOutboundSessionContext } from "../../infra/outbound/session-context.js";
@@ -12,6 +14,7 @@ import { logWarn } from "../../logger.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunTelemetry } from "../types.js";
 import type { DeliveryTargetResolution } from "./delivery-target.js";
 import { pickSummaryFromOutput } from "./helpers.js";
+import { formatMissingDeliveryChannelError, sanitizeDeliveryChannelId } from "./missing-delivery-channel.js";
 import type { RunCronAgentTurnResult } from "./run.js";
 import {
   expectsSubagentFollowup,
@@ -148,7 +151,42 @@ const PERMANENT_DIRECT_CRON_DELIVERY_ERROR_PATTERNS: readonly RegExp[] = [
   /forbidden: bot was kicked/i,
   /recipient is not a valid/i,
   /outbound not configured for channel/i,
+  /is not loaded on this instance/i,
+  /isn't set up here/i,
+  /bot token missing/i,
+  /\bnot configured\b/i,
 ];
+
+const UNCONFIGURED_CHANNEL_DELIVERY_ERROR_PATTERNS: readonly RegExp[] = [
+  /is not loaded on this instance/i,
+  /outbound not configured for channel/i,
+  /channel is unavailable/i,
+  /isn't set up here/i,
+  /bot token missing/i,
+  /\bnot configured\b/i,
+  /no active whatsapp web listener/i,
+];
+
+function isUnconfiguredChannelDeliveryError(error: unknown): boolean {
+  const message = summarizeDirectCronDeliveryError(error);
+  return Boolean(message) && UNCONFIGURED_CHANNEL_DELIVERY_ERROR_PATTERNS.some((re) => re.test(message));
+}
+
+async function isMissingChannelSendError(cfg: PlayerOneConfig, channel: string, error: unknown): Promise<boolean> {
+  const pluginLoaded = Boolean(
+    resolveOutboundChannelPlugin({
+      channel,
+      cfg,
+    }),
+  );
+  if (!pluginLoaded) {
+    return true;
+  }
+  if (!isUnconfiguredChannelDeliveryError(error)) {
+    return false;
+  }
+  return !(await isMessageChannelConfigured(cfg, channel));
+}
 
 const STALE_CRON_DELIVERY_MAX_START_DELAY_MS = 3 * 60 * 60_000;
 
@@ -273,6 +311,7 @@ function resolveDirectCronRetryDelaysMs(): readonly number[] {
 async function retryTransientDirectCronDelivery<T>(params: {
   jobId: string;
   signal?: AbortSignal;
+  shouldStopRetry?: (error: unknown) => Promise<boolean>;
   run: () => Promise<T>;
 }): Promise<T> {
   const retryDelaysMs = resolveDirectCronRetryDelaysMs();
@@ -285,7 +324,12 @@ async function retryTransientDirectCronDelivery<T>(params: {
       return await params.run();
     } catch (err) {
       const delayMs = retryDelaysMs[retryIndex];
-      if (delayMs == null || !isTransientDirectCronDeliveryError(err) || params.signal?.aborted) {
+      if (
+        delayMs == null ||
+        !isTransientDirectCronDeliveryError(err) ||
+        params.signal?.aborted ||
+        (params.shouldStopRetry && (await params.shouldStopRetry(err)))
+      ) {
         throw err;
       }
       const nextAttempt = retryIndex + 2;
@@ -336,6 +380,31 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       summary,
       outputText,
       deliveryAttempted,
+      ...params.telemetry,
+    });
+  };
+
+  // When a scheduled task targets a channel that isn't set up on this Arc
+  // (e.g. an imported task from another Arc), keep the run itself green so
+  // the cron loop doesn't fail or back off, record the plain delivery notice
+  // on the run log and job state, and mark deliveryOutcome "missed" so the
+  // owner notice reports it instead of failing silently.
+  const reportMissingDeliveryChannel = (channel: string | undefined) => {
+    const safeChannel = sanitizeDeliveryChannelId(channel);
+    const message = formatMissingDeliveryChannelError(safeChannel);
+    logWarn(`[cron:${params.job.id}] ${message}`);
+    delivered = false;
+    deliveryAttempted = true;
+    deliveryOutcome = params.deliveryBestEffort ? "best-effort-missed" : "missed";
+    return params.withRunSession({
+      status: "ok",
+      summary,
+      outputText,
+      delivered: false,
+      deliveryAttempted: true,
+      deliveryOutcome,
+      deliveryError: message,
+      ...(safeChannel ? { missingDeliveryChannel: safeChannel } : {}),
       ...params.telemetry,
     });
   };
@@ -406,6 +475,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
         agentId: params.agentId,
         sessionKey: params.agentSessionKey,
       });
+      let bestEffortSendError: unknown;
       const runDelivery = async () =>
         await deliverOutboundPayloads({
           cfg: params.cfgWithAgentDefaults,
@@ -417,6 +487,13 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
           session: deliverySession,
           identity,
           bestEffort: params.deliveryBestEffort,
+          ...(params.deliveryBestEffort
+            ? {
+                onError: (err) => {
+                  bestEffortSendError ??= err;
+                },
+              }
+            : {}),
           deps: createOutboundSendDeps(params.deps),
           abortSignal: params.abortSignal,
           // Isolated cron direct delivery uses its own transient retry loop.
@@ -429,9 +506,17 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
         ? await retryTransientDirectCronDelivery({
             jobId: params.job.id,
             signal: params.abortSignal,
+            shouldStopRetry: (err) => isMissingChannelSendError(params.cfgWithAgentDefaults, delivery.channel, err),
             run: runDelivery,
           })
         : await runDelivery();
+      if (
+        deliveryResults.length === 0 &&
+        bestEffortSendError !== undefined &&
+        (await isMissingChannelSendError(params.cfgWithAgentDefaults, delivery.channel, bestEffortSendError))
+      ) {
+        return reportMissingDeliveryChannel(delivery.channel);
+      }
       delivered = deliveryResults.length > 0;
       deliveryOutcome = delivered ? "delivered" : params.deliveryBestEffort ? "best-effort-missed" : "missed";
       if (delivered) {
@@ -439,6 +524,9 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       }
       return null;
     } catch (err) {
+      if (await isMissingChannelSendError(params.cfgWithAgentDefaults, delivery.channel, err)) {
+        return reportMissingDeliveryChannel(delivery.channel);
+      }
       if (!params.deliveryBestEffort) {
         deliveryOutcome = "missed";
         return params.withRunSession({
@@ -589,6 +677,19 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
 
   if (params.deliveryRequested && !params.skipHeartbeatDelivery && !skipMessagingToolDelivery) {
     if (!params.resolvedDelivery.ok) {
+      if (params.resolvedDelivery.channelNotSetUp) {
+        const result = reportMissingDeliveryChannel(params.resolvedDelivery.channel);
+        return {
+          result,
+          delivered,
+          deliveryAttempted,
+          deliveryOutcome,
+          summary,
+          outputText,
+          synthesizedText,
+          deliveryPayloads,
+        };
+      }
       if (!params.deliveryBestEffort) {
         // Settled on its own line, not as the first property of the object
         // below: `failDeliveryTarget` also sets `deliveryOutcome`, and an

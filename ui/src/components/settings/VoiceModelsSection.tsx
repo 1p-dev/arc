@@ -6,6 +6,7 @@ import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelBu
 import { VoiceUsedFor } from "@/components/settings/model-lists/VoiceUses";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
 import { LiveCallSpeechNotes, PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
+import { VoiceServicePicker } from "@/components/settings/VoiceServicePicker";
 import { VoiceListScope, VoiceRightNowAgents } from "@/components/settings/VoiceListScope";
 import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { defineAssist } from "@/site-assist/schema";
@@ -220,6 +221,12 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           such as Whisper, takes Discord voice channels and the mention check on group voice notes first, and phone
           lines always listen with OpenAI.
         </ListScopeNote>
+        <VoiceServicePicker
+          transcription={answers?.transcription?.lists}
+          callListening={answers?.["realtime-transcription"]?.lists}
+          loading={loading && !purposes}
+          refresh={refresh}
+        />
         {answers?.transcription?.custom ? (
           <Notice>
             <NoticeText>

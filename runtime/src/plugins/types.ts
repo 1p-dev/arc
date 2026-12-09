@@ -750,6 +750,18 @@ export type ProviderMessagesBodyContext = {
   body: Readonly<Record<string, unknown>>;
 };
 
+export type ProviderMessagesBodyPreviewContext = {
+  model: ProviderRuntimeModel;
+  /** The account's credential for this attempt. Never logged. */
+  credential: string;
+  route: ProviderMessagesForwardRoute;
+  /**
+   * Lightweight top-level body preview scanned without parsing the full request payload
+   * (`system` is either its preview value, or for an array, a 1-element array containing only `system[0]`).
+   */
+  bodyPreview: Readonly<{ system?: unknown }>;
+};
+
 export type ProviderMessagesHeadersContext = {
   model: ProviderRuntimeModel;
   /** The account's credential for this attempt. Never logged. */
@@ -794,6 +806,12 @@ export type ProviderMessagesForward = {
    * differs from the row's `baseUrl` origin: the credential goes there and nowhere else.
    */
   upstreamUrl?: (ctx: ProviderMessagesForwardContext) => string;
+  /**
+   * Optional pre-check before `prepareBody`. Return `false` only when `prepareBody` is guaranteed
+   * to return `undefined` so the gateway can forward the caller's raw bytes without parsing the
+   * full request body. When omitted, `prepareBody` always receives the full parsed body.
+   */
+  mayPrepareBody?: (ctx: ProviderMessagesBodyPreviewContext) => boolean;
   /**
    * Optional per-attempt body edit (for example, prepending a subscription system preamble).
    * Return undefined when nothing needs changing so the caller's bytes go upstream untouched.

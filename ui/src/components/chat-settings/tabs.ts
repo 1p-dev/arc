@@ -1,3 +1,4 @@
+import { ACCOUNT_POOL_SECTION } from "./account-pool/account-pool-section";
 import { ALL_CHATS_SECTION, VOICE_SECTION } from "./all-chats/all-chats-section";
 import { COMPACTION_SECTION } from "./compaction/compaction-section";
 import type { ChatSettingsArea } from "./contract";
@@ -24,7 +25,7 @@ export const CHAT_SETTINGS_AREAS: readonly ChatSettingsArea[] = [
     label: "This chat",
     description: "These apply to this chat only.",
     needsChat: true,
-    sections: [COMPACTION_SECTION, PINNED_ITEMS_SECTION, MESSAGES_SECTION, ORGANISATION_SECTION],
+    sections: [COMPACTION_SECTION, ACCOUNT_POOL_SECTION, PINNED_ITEMS_SECTION, MESSAGES_SECTION, ORGANISATION_SECTION],
   },
   {
     id: "all",

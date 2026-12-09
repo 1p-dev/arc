@@ -52,7 +52,7 @@ import {
   type SessionScope,
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
-import { getSessionsDbWriteRevision } from "../config/sessions/sessions-db.js";
+import { getSessionsDbGroupRevision } from "../config/sessions/sessions-db.js";
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { withTimeout } from "../infra/timeout.js";
@@ -1024,6 +1024,12 @@ export function buildGatewaySessionRow(params: {
     // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider. The
     // account that served the last turn comes first, with the override beside it when a fallback or a limit moved it.
     providerAccount: resolveSessionAccount(entry),
+    // The chat's own pool, only when it has one: the row then says what was stored, never what is in force.
+    ...(entry?.poolId ? { poolId: entry.poolId } : {}),
+    ...(entry?.poolId && entry.poolAssignedBy ? { poolAssignedBy: entry.poolAssignedBy } : {}),
+    ...(entry?.poolId && entry.poolCoversChildren !== undefined
+      ? { poolCoversChildren: entry.poolCoversChildren }
+      : {}),
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
   };
@@ -1671,7 +1677,7 @@ function sessionGroupScopeKey(cfg: PlayerOneConfig): string {
 }
 
 function sessionGroupMutationStamp(): string {
-  return `${getSessionsDbWriteRevision()}:${getSubagentRegistryStateRevision()}:${trashStoreRevision()}`;
+  return `${getSessionsDbGroupRevision()}:${getSubagentRegistryStateRevision()}:${trashStoreRevision()}`;
 }
 
 function sessionGroupRootCacheKey(scopeKey: string, rootKey: string, includeTrashed: boolean): string {

@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Layers,
   PackageX,
-  Plus,
   Settings2,
   Snowflake,
   UserX,
@@ -23,13 +22,13 @@ import {
   type PoolSelectableAccount,
   type PoolSettingsPayload,
 } from "@/components/settings/pools/PoolSettingsModal";
+import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -76,7 +75,6 @@ import {
   standingOf,
 } from "./model";
 
-const CREATE_POOL_SENTINEL = "__create_new_pool__";
 const STATUS_CHIP = "inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium";
 
 function ReadyAccountStatusBadge({
@@ -462,11 +460,7 @@ export function HarnessPoolBindingSection({
   }, [byProfile, usageByProfile, now]);
 
   const handlePoolChange = async (nextValue: string) => {
-    if (nextValue === CREATE_POOL_SENTINEL) {
-      setPoolModal({ mode: "create" });
-      return;
-    }
-    if (nextValue === assignedPoolId) return;
+    if (nextValue === assignedPoolId && !isDanglingPool) return;
     setSavingBinding(true);
     try {
       await setHarnessPoolBinding(gw, view.harness, { poolId: nextValue });
@@ -576,33 +570,20 @@ export function HarnessPoolBindingSection({
           help="Which pool's accounts may run and pay for this harness."
           data-harness-pool-picker-row
           control={() => (
-            <Select
-              value={isDanglingPool ? "" : assignedPoolId}
+            <AccountPoolChooser
+              variant="dropdown"
+              label={`${name} account pool`}
+              triggerData={{ "data-harness-pool-select": true }}
+              className="w-56"
+              pools={pools}
+              value={isDanglingPool ? rawPoolId : assignedPoolId}
+              danglingPoolId={isDanglingPool ? rawPoolId : null}
               disabled={savingBinding}
-              onValueChange={(value) => void handlePoolChange(value)}
-            >
-              <SelectTrigger
-                aria-label={`${name} account pool`}
-                className="h-9 w-56 text-sm"
-                data-harness-pool-select
-              >
-                <SelectValue placeholder={isDanglingPool ? "Choose a pool…" : (assignedPool?.name ?? "Default Pool")} />
-              </SelectTrigger>
-              <SelectContent>
-                {pools.map((pool) => (
-                  <SelectItem key={pool.id} value={pool.id}>
-                    {pool.name}
-                  </SelectItem>
-                ))}
-                <SelectSeparator />
-                <SelectItem value={CREATE_POOL_SENTINEL}>
-                  <span className="inline-flex items-center gap-1.5 font-medium text-primary">
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Create pool…
-                  </span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
+              onChange={(next) => {
+                if (next !== null) void handlePoolChange(next);
+              }}
+              onCreatePool={() => setPoolModal({ mode: "create" })}
+            />
           )}
         />
 

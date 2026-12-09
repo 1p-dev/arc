@@ -34,10 +34,18 @@ export type AccountPoolsHarnessDescriptor = {
   gatewayToken: string;
   logPath: string;
   fakeOAuthUrl: string;
-  /** Loopback bridge exposing real gateway RPC reads (`GET /pools`, `GET /onboard-status`). */
+  /** Loopback bridge exposing real gateway RPC reads (`GET /pools`, `GET /onboard-status`) and a short list of set-up writes and one read (`POST /rpc`). */
   controlUrl: string;
   g1PoolId: string;
 };
+
+/** The gateway calls `POST /rpc` on the control server will make (set-up writes, and one read of a chat's row); anything else is refused. */
+const CONTROL_RPC_ALLOWLIST: ReadonlySet<string> = new Set([
+  "sessions.create",
+  "sessions.list",
+  "pools.assignProject",
+  "pools.assignAgent",
+]);
 
 async function startControlServer(instance: PlayerOneInstance): Promise<{
   baseUrl: string;
@@ -90,6 +98,24 @@ async function startControlServer(instance: PlayerOneInstance): Promise<{
             context?: Record<string, unknown>;
           };
           const data = await instance.rpc("routing.test", { context: body.context ?? {} });
+          send(200, data);
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/rpc") {
+          // A few writes a spec needs to set a scene (a chat in a project, a project's allowed pools), and no others.
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
+            method?: string;
+            params?: Record<string, unknown>;
+          };
+          if (!body.method || !CONTROL_RPC_ALLOWLIST.has(body.method)) {
+            send(403, { error: "method_not_allowed" });
+            return;
+          }
+          const data = await instance.rpc(body.method, body.params ?? {});
           send(200, data);
           return;
         }

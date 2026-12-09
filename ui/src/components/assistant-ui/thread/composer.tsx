@@ -25,6 +25,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { ChatPoolChip } from "@/components/pools/ChatPoolChip";
+import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
 import { ChatModelNotices } from "@/components/chat/model-picker/ChatModelNotices";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
 import { useIsHarnessChat } from "@/lib/harness-chat";
@@ -2076,6 +2078,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         <div data-composer-model className="flex min-w-0 shrink items-center">
                           <ModelEffortPicker harness={harnessModels} onOpen={refreshHarnessModels} />
                         </div>
+                        {/* A harness chat runs on its harness's own pool: named here, set on Admin > Harnesses. */}
+                        <div data-composer-pool className="flex min-w-0 shrink items-center">
+                          <HarnessPoolChip harness={harnessModels.harness} />
+                        </div>
                       </ComposerModelControlsReveal>
                     ) : null
                   ) : (
@@ -2085,6 +2091,12 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
                           onCompactRequest={() => setCompactConfirmOpen(true)}
                         />
+                      </div>
+                      {/* The account pool chip beside the model picker: which pool's accounts run this chat. Pass a
+                          session key only once the chat actually exists; a blank chat's client-minted key has no
+                          This chat › Account pool tab in Chat settings. */}
+                      <div data-composer-pool className="flex min-w-0 shrink items-center">
+                        <ChatPoolChip sessionKey={started || currentSessionRow ? (composerSessionKey ?? null) : null} />
                       </div>
                       <div data-composer-gauge className={isMobile ? "hidden" : "contents"}>
                         <ContextUsageIndicator

@@ -528,6 +528,21 @@ export function resolvePendingWakeOutsideOrigin(
   return wakeOutsideOrigin;
 }
 
+function enqueueMovedSystemEvents(targetSessionKey: string, events: readonly SystemEvent[]): void {
+  for (const event of events) {
+    enqueueSystemEvent(event.text, {
+      sessionKey: targetSessionKey,
+      contextKey: event.contextKey,
+      runAuthority: event.runAuthority,
+      origin: event.origin,
+      scheduledJobs: event.scheduledJobs,
+      scheduledJobMakers: event.scheduledJobMakers,
+      allowDuplicate: true,
+      ts: event.ts,
+    });
+  }
+}
+
 function shouldReRequestOutsideEvents(
   wasOutsideRun: boolean,
   before: readonly SystemEvent[],
@@ -780,6 +795,7 @@ export async function runSentryOnce(opts: {
   });
 
   let ranReply = false;
+  let movedOutsideToIsolated = false;
   try {
     if (runOutsideEvents) {
       recordOutsideEventsFollowupRun(sessionKey, startedAt);
@@ -810,15 +826,11 @@ export async function runSentryOnce(opts: {
       // Isolated outside runs execute on `<main>:sentry` while outside events queue on `sessionKey` (main).
       // Transfer main's pending outside events to the isolated session so get-reply-run drains them as untrusted,
       // leaving main's inside events untouched and preventing main's outside queue from ever sitting undrained.
-      for (const event of drainSystemEventEntries(sessionKey, { originClass: "outside" })) {
-        enqueueSystemEvent(event.text, {
-          sessionKey: runSessionKey,
-          contextKey: event.contextKey,
-          runAuthority: event.runAuthority,
-          origin: event.origin,
-          scheduledJobs: event.scheduledJobs,
-          scheduledJobMakers: event.scheduledJobMakers,
-        });
+      // Bypass consecutive-duplicate suppression and preserve original timestamps so moving never drops an event.
+      const movedOutside = drainSystemEventEntries(sessionKey, { originClass: "outside" });
+      if (movedOutside.length > 0) {
+        enqueueMovedSystemEvents(runSessionKey, movedOutside);
+        movedOutsideToIsolated = true;
       }
     }
     const replyResult = await getReplyFromConfig(ctx, replyOpts, cfg);
@@ -1027,6 +1039,16 @@ export async function runSentryOnce(opts: {
     });
     return ranResult();
   } catch (err) {
+    if (!ranReply && movedOutsideToIsolated) {
+      // If the reply failed before draining `<main>:sentry`, move any still-undrained outside events back
+      // onto main ahead of newer arrivals so the next outside-events or interval run drains them without
+      // needing a new event, and without duplicating events already drained before the failure.
+      const undrainedOnIsolated = drainSystemEventEntries(runSessionKey, { originClass: "outside" });
+      if (undrainedOnIsolated.length > 0) {
+        const newerOnMain = drainSystemEventEntries(sessionKey, { originClass: "outside" });
+        enqueueMovedSystemEvents(sessionKey, [...undrainedOnIsolated, ...newerOnMain]);
+      }
+    }
     const reason = formatErrorMessage(err);
     emitSentryEvent({
       status: "failed",

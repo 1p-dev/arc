@@ -73,6 +73,14 @@ export type GatewaySessionRow = {
    */
   providerAccount?: SessionAccount;
   /**
+   * The account pool bound to this chat itself (`SessionEntry.poolId`), with who assigned it and whether helpers
+   * started from it inherit it. Absent for a chat with no pool of its own, which then follows its agent, project or
+   * Default Pool: the pool in force comes from `routing.test`, not from here.
+   */
+  poolId?: string;
+  poolAssignedBy?: SessionEntry["poolAssignedBy"];
+  poolCoversChildren?: boolean;
+  /**
    * G1 fork extension: tools the agent has loaded via tools_load this
    * session, in load order. Surfaced through sessions.list so the UI
    * can render per-session tier state without a second RPC.

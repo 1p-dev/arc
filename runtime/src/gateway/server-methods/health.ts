@@ -1,4 +1,5 @@
 import { getStatusSummary } from "../../commands/status.js";
+import { isPlatformCallerClient, redactHealthSummaryForPlatformCaller } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { HEALTH_REFRESH_INTERVAL_MS } from "../server-constants.js";
 import { formatError } from "../server-utils.js";
@@ -8,8 +9,9 @@ import type { GatewayRequestHandlers } from "./types.js";
 const ADMIN_SCOPE = "operator.admin";
 
 export const healthHandlers: GatewayRequestHandlers = {
-  health: async ({ respond, context, params }) => {
+  health: async ({ respond, context, params, client }) => {
     const { getHealthCache, refreshHealthSnapshot, logHealth } = context;
+    const isSoftware = isPlatformCallerClient(client);
     const wantsProbe = params?.probe === true;
     const now = Date.now();
     const cached = getHealthCache();
@@ -18,7 +20,7 @@ export const healthHandlers: GatewayRequestHandlers = {
     // every connect starts a probed refresh, a call that waits joins it, and a
     // new connection's `health` call would then sit through every channel probe.
     if (!wantsProbe && cached && now - cached.ts < HEALTH_REFRESH_INTERVAL_MS) {
-      respond(true, cached, undefined, { cached: true });
+      respond(true, isSoftware ? redactHealthSummaryForPlatformCaller(cached) : cached, undefined, { cached: true });
       void refreshHealthSnapshot({ probe: false }).catch((err) =>
         logHealth.error(`background health refresh failed: ${formatError(err)}`),
       );
@@ -26,7 +28,7 @@ export const healthHandlers: GatewayRequestHandlers = {
     }
     try {
       const snap = await refreshHealthSnapshot({ probe: wantsProbe });
-      respond(true, snap, undefined);
+      respond(true, isSoftware ? redactHealthSummaryForPlatformCaller(snap) : snap, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
