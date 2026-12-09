@@ -259,13 +259,15 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     );
     expect(cb.handled).toBe(true);
     expect(cb.statusCode).toBe(303);
-    expect(cb.headers.location).toBe(`/oauth/brokered/finish?intent=${encodeURIComponent(intentId)}`);
+    expect(cb.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentId)}`);
+    expect(cb.headers.location).not.toContain("handle=");
+    expect(cb.headers.location).not.toContain(handle);
     expect(cb.headers["cache-control"]).toBe("no-store");
     expect(cb.headers["referrer-policy"]).toBe("no-referrer");
     expect(cb.headers["set-cookie"]).toMatch(/^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/);
     const cfinCookie = extractCookiePair(cb.headers["set-cookie"]);
 
-    const inspectRes = await invokeHttp(handler, cb.headers.location, {
+    const inspectRes = await invokeHttp(handler, `/oauth/brokered/finish?intent=${encodeURIComponent(intentId)}`, {
       headers: {
         accept: "application/json",
         cookie: cfinCookie,
@@ -552,11 +554,14 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       `/oauth/brokered/callback?intent=${encodeURIComponent(intentA)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
     );
     expect(cbA.statusCode).toBe(303);
+    expect(cbA.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentA)}`);
+    expect(cbA.headers.location).not.toContain("handle=");
     expect(client.collect).toHaveBeenCalledTimes(1); // collected immediately within 60s without session!
     expect(store.getById(intentA)?.options.pkceVerifier).toBeUndefined(); // PKCE verifier dropped!
     expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0); // not bound!
     expect(deliveries).toHaveLength(0); // nothing announced!
     const cfinA = extractCookiePair(cbA.headers["set-cookie"]);
+    const finishApiA = `/oauth/brokered/finish?intent=${encodeURIComponent(intentA)}`;
 
     // Verify pending Vault item has literally ZERO grants (initialAccess: "none")!
     const pendingItemId = String(store.getById(intentA)?.options.pendingVaultItemId);
@@ -567,14 +572,14 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(pendingGrants).toHaveLength(0);
 
     // GET finish with no session -> 401 sign-in prompt, NOT bound!
-    const noSessGet = await invokeHttp(handler, cbA.headers.location, { headers: { cookie: cfinA } });
+    const noSessGet = await invokeHttp(handler, finishApiA, { headers: { cookie: cfinA } });
     expect(noSessGet.statusCode).toBe(401);
     expect(noSessGet.body).toContain("Sign in to this install to finish connecting");
     expect(noSessGet.body).toContain(`/connections/finish?intent=${encodeURIComponent(intentA)}`);
     expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
 
     // Session for ANOTHER install -> 401 on GET and POST, NOT bound!
-    const otherInstallGet = await invokeHttp(handler, cbA.headers.location, {
+    const otherInstallGet = await invokeHttp(handler, finishApiA, {
       headers: { cookie: cfinA, authorization: `Bearer ${OTHER_INSTALL_TOKEN}` },
     });
     expect(otherInstallGet.statusCode).toBe(401);
@@ -593,7 +598,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
 
     // GET finish WITH owner session -> renders confirm page, NEVER binds on GET!
-    const ownerGetHtml = await invokeHttp(handler, cbA.headers.location, {
+    const ownerGetHtml = await invokeHttp(handler, finishApiA, {
       headers: { cookie: cfinA, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
     });
     expect(ownerGetHtml.statusCode).toBe(200);
@@ -602,7 +607,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
 
     // Fetch JSON to grab bound CSRF token
-    const ownerGetJson = await invokeHttp(handler, cbA.headers.location, {
+    const ownerGetJson = await invokeHttp(handler, finishApiA, {
       headers: { accept: "application/json", cookie: cfinA, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
     });
     const csrfA = (JSON.parse(ownerGetJson.body) as { csrfToken: string }).csrfToken;
@@ -695,16 +700,18 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       handler,
       `/oauth/brokered/callback?intent=${encodeURIComponent(intentB)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
     );
+    expect(cbB.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentB)}`);
     const cfinB = extractCookiePair(cbB.headers["set-cookie"]);
-    const forwardedGet = await invokeHttp(handler, cbB.headers.location, {
-      headers: { authorization: `Bearer ${OWNER_SESSION_TOKEN}` }, // NO __Host-cfin cookie!
+    const finishApiB = `/oauth/brokered/finish?intent=${encodeURIComponent(intentB)}`;
+    const forwardedGet = await invokeHttp(handler, finishApiB, {
+      headers: { accept: "application/json", authorization: `Bearer ${OWNER_SESSION_TOKEN}` }, // NO __Host-cfin cookie!
     });
     expect(forwardedGet.statusCode).toBe(403);
     expect(client.revoke).toHaveBeenCalledTimes(1);
     expect(store.getById(intentB)?.status).toBe("failed");
     // Original browser can no longer confirm because pending item was burned!
-    const afterBurn = await invokeHttp(handler, cbB.headers.location, {
-      headers: { cookie: cfinB, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    const afterBurn = await invokeHttp(handler, finishApiB, {
+      headers: { accept: "application/json", cookie: cfinB, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
     });
     expect(afterBurn.statusCode).toBe(404);
 
@@ -720,8 +727,9 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       handler,
       `/oauth/brokered/callback?intent=${encodeURIComponent(intentC)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
     );
+    expect(cbC.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentC)}`);
     const cfinC = extractCookiePair(cbC.headers["set-cookie"]);
-    const inspectC = await invokeHttp(handler, cbC.headers.location, {
+    const inspectC = await invokeHttp(handler, `/oauth/brokered/finish?intent=${encodeURIComponent(intentC)}`, {
       headers: { accept: "application/json", cookie: cfinC, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
     });
     const csrfC = (JSON.parse(inspectC.body) as { csrfToken: string }).csrfToken;
@@ -1226,5 +1234,44 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       .catch(() => ({ allowed: false }));
     expect(agentAccess.allowed).toBe(false);
     expect(client.accessToken).not.toHaveBeenCalled();
+  });
+
+  it("redirects /oauth/brokered/callback 303 straight to /connections/finish?intent=... with no handle", async () => {
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+    const { service, handler } = makeService();
+    const caller = { sessionKey: "agent:main:chat-spa-redirect", agentId: "main", projectId: "proj-1" };
+    const started = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["email.send"] },
+      caller,
+    });
+    const intentId = String(started.connectionId);
+
+    const cb = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    expect(cb.handled).toBe(true);
+    expect(cb.statusCode).toBe(303);
+    expect(cb.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentId)}`);
+    const redirectUrl = new URL(cb.headers.location, "https://tenant.example.test");
+    expect(redirectUrl.pathname).toBe("/connections/finish");
+    expect(redirectUrl.searchParams.get("intent")).toBe(intentId);
+    expect(redirectUrl.searchParams.has("handle")).toBe(false);
+    expect(cb.headers.location).not.toContain(SECRET_HANDLE);
+    expect(cb.headers["cache-control"]).toBe("no-store");
+    expect(cb.headers["referrer-policy"]).toBe("no-referrer");
+    expect(cb.headers["set-cookie"]).toMatch(/^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/);
+
+    // Idempotent repeat callback while pending also redirects straight to /connections/finish with no handle.
+    const repeat = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    expect(repeat.statusCode).toBe(303);
+    expect(repeat.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentId)}`);
+    expect(repeat.headers.location).not.toContain("handle");
+    expect(repeat.headers.location).not.toContain(SECRET_HANDLE);
   });
 });

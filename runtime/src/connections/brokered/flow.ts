@@ -796,7 +796,7 @@ export async function handleBrokeredOAuthCallback(
       await sweepExpiredPendingBrokeredConnections(deps);
       return { location: brokeredResultLocation("expired", adapter) };
     }
-    return { location: brokeredFinishLocation(existing.id) };
+    return { location: brokeredSpaFinishLocation(existing.id) };
   }
   if (existing.expiresAt <= now) {
     await finishBrokeredIntent(deps, existing, adapter, "expired", { errorCode: "expired" });
@@ -912,7 +912,7 @@ export async function handleBrokeredOAuthCallback(
     });
 
     return {
-      location: brokeredFinishLocation(claimed.id),
+      location: brokeredSpaFinishLocation(claimed.id),
       setCookie: formatBrokeredConfirmCookie(cfin, PENDING_CONFIRM_TTL_SECONDS),
     };
   } catch (error) {

@@ -11,6 +11,7 @@ import {
   type ConnectionStep,
 } from "@/components/connections/connection-model";
 import ExternalConnections from "@/pages/ExternalConnections";
+import BrokeredFinish from "@/pages/BrokeredFinish";
 
 const request = vi.fn();
 const captureVaultMaterial = vi.fn();
@@ -854,5 +855,73 @@ describe("the page's rules", () => {
     expect(safeIcon("data:image/svg+xml,x")).toBe("data:image/svg+xml,x");
     expect(safeIcon("data:text/html,x")).toBeNull();
   });
+});
 
+describe("BrokeredFinish SPA page", () => {
+  it("loads the confirm card immediately with the operator Bearer token and only binds on Connect click", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            kind: "confirm",
+            intentId: "intent-123",
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+            capabilities: ["email.send", "calendar"],
+            csrfToken: "csrf-bound-123", // secret-scan-ok: test fixture
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "connected",
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/connections/finish?intent=intent-123"]}>
+          <BrokeredFinish />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Connect ada@example.test to this install?")).toBeTruthy(); // pii-ok: test fixture
+      expect(screen.getByText("Send Gmail")).toBeTruthy();
+      expect(screen.getByText("Calendar")).toBeTruthy();
+
+      // Only the GET status call ran on mount — GET never binds.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [getUrl, getInit] = fetchMock.mock.calls[0]!;
+      expect(getUrl).toBe("http://runtime.test/oauth/brokered/finish?intent=intent-123");
+      expect(getInit?.method).toBe("GET");
+      expect(getInit?.credentials).toBe("same-origin");
+      expect((getInit?.headers as Record<string, string>)?.Authorization).toBe("Bearer operator-token");
+
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      expect(await screen.findByText("Google Workspace connected")).toBeTruthy();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [postUrl, postInit] = fetchMock.mock.calls[1]!;
+      expect(postUrl).toBe("http://runtime.test/oauth/brokered/finish");
+      expect(postInit?.method).toBe("POST");
+      expect(postInit?.credentials).toBe("same-origin");
+      expect((postInit?.headers as Record<string, string>)?.Authorization).toBe("Bearer operator-token");
+      expect(JSON.parse(String(postInit?.body))).toEqual({
+        intent: "intent-123",
+        action: "confirm",
+        csrfToken: "csrf-bound-123", // secret-scan-ok: test fixture
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
