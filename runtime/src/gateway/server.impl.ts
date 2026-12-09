@@ -1644,6 +1644,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       ...(typeof cfgAtStart.media?.ttlHours === "number"
         ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
         : {}),
+      ...(connectionService
+        ? { sweepExpiredPendingConnections: () => connectionService.sweepExpiredPendingBrokered() }
+        : {}),
     }));
   }
 

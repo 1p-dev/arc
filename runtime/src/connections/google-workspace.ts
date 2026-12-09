@@ -711,7 +711,11 @@ async function mailboxAccessToken(
     if (isBrokeredConnectionBundle(material)) {
       const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
       if (purpose !== "send") {
-        throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
+        throw new ConnectionFailure(
+          "needs_reconnect",
+          "Google Workspace connection needs to be reconnected with the inbox option on",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
       }
       if (!bundle.capabilities.includes("email.send") || !hasGmailSendScope(bundle.scopes)) {
         throw new ConnectionFailure(
@@ -734,7 +738,11 @@ async function mailboxAccessToken(
         }
       } else if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
         // Google would refuse the IMAP sign-in; reconnecting with the inbox option on is what fixes it.
-        throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
+        throw new ConnectionFailure(
+          "needs_reconnect",
+          "Google Workspace connection needs to be reconnected with the inbox option on",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
       }
       bundleAccountEmail = bundle.accountEmail;
       bundleScopes = [...bundle.scopes];

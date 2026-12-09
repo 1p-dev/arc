@@ -1933,8 +1933,6 @@ export type ConnectionClientStartInput = {
   returnHost: string;
   /** Runtime's opaque intent id (`[A-Za-z0-9_-]{32,128}`), returned on `/oauth/brokered/callback?intent=...`. */
   intentId: string;
-  /** Optional email hint for reconnect flows. */
-  loginHint?: string;
   signal?: AbortSignal;
 };
 

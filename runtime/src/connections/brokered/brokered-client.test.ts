@@ -7,6 +7,8 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConnectionsTool } from "../../agents/tools/connections-tool.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { startMaintenanceScheduler } from "../../gateway/maintenance-scheduler.js";
+import { PENDING_CONNECTIONS_SWEEP_INTERVAL_MS, pendingConnectionsSweepJob } from "../../gateway/server-maintenance.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createPluginRegistry, type PluginRecord } from "../../plugins/registry.js";
 import { getActivePluginRegistry, setActivePluginRegistry } from "../../plugins/runtime.js";
@@ -304,7 +306,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
         expect(input.returnHost).toBe("tenant.example.test");
         expect(input.intentId).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
         expect(input.capabilities).toEqual(["email.send", "calendar", "drive.picked"]);
-        expect(input.loginHint).toBeUndefined();
+        expect("loginHint" in input).toBe(false);
         return { authorizationUrl: "https://connect.example.test/go/tok123", expiresAt: Date.now() + 120_000 };
       }),
       collect: vi.fn(async (input) => {
@@ -440,10 +442,16 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
 
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: acct.connectionRef, purpose: "mailbox" }),
-    ).rejects.toThrow(/needs to be reconnected/i);
-    await expect(service.runtime.mailboxAccessToken({ connectionRef: acct.connectionRef })).rejects.toThrow(
-      /needs to be reconnected/i,
-    );
+    ).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "needs_reconnect",
+      message: "Google Workspace connection needs to be reconnected with the inbox option on",
+    });
+    await expect(service.runtime.mailboxAccessToken({ connectionRef: acct.connectionRef })).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "needs_reconnect",
+      message: "Google Workspace connection needs to be reconnected with the inbox option on",
+    });
 
     // 7. prepareUse + Vault broker projection works for Gmail and refuses mismatched consumer
     const prepared = await service.runtime.prepareUse({
@@ -844,6 +852,119 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: mAcct.connectionRef, purpose: "send" }),
     ).rejects.toMatchObject({ name: "ConnectionFailure", code: "missing_capability" });
+  });
+
+  it("refuses brokered send token as ConnectionFailure(missing_capability) when scope is present but email.send capability is absent", async () => {
+    const client = makeFakeClient({
+      collect: vi.fn(async ({ adapter }) => ({
+        connection: SECRET_BLOB_INITIAL,
+        accessToken: SECRET_ACCESS_INITIAL,
+        expiresAt: Date.now() + 3_600_000,
+        scopes:
+          adapter === "google-workspace"
+            ? ["openid", "email", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/calendar.events"]
+            : ["openid", "email", "Mail.Send"],
+        // Scopes contain send, but capabilities omit email.send!
+        capabilities: (adapter === "google-workspace" ? ["calendar"] : []) as ConnectionClientCapability[],
+        account: { email: TEST_EMAIL, id: "acct-no-cap" },
+      })),
+    });
+    registerClientInPluginRegistry(client);
+
+    const { service, handler } = makeService();
+    const caller = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
+
+    const gStart = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["calendar"] },
+      caller,
+    });
+    await completeViaConfirmPage(handler, String(gStart.connectionId));
+    const mStart = await service.runtime.start({
+      adapter: "microsoft-365",
+      options: { capabilities: ["email.send"] },
+      caller,
+    });
+    await completeViaConfirmPage(handler, String(mStart.connectionId));
+
+    const accounts = await service.runtime.list();
+    const gAcct = accounts.find((a) => a.adapter === "google-workspace")!;
+    const mAcct = accounts.find((a) => a.adapter === "microsoft-365")!;
+
+    await expect(
+      service.runtime.mailboxAccessToken({ connectionRef: gAcct.connectionRef, purpose: "send" }),
+    ).rejects.toMatchObject({ name: "ConnectionFailure", code: "missing_capability" });
+    await expect(
+      service.runtime.mailboxAccessToken({ connectionRef: mAcct.connectionRef, purpose: "send" }),
+    ).rejects.toMatchObject({ name: "ConnectionFailure", code: "missing_capability" });
+  });
+
+  it("sweeps expired pending brokered connections automatically on startup and every 2 minutes with no other activity", async () => {
+    vi.useFakeTimers();
+    const baseTime = 1_760_000_000_000;
+    vi.setSystemTime(baseTime);
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+    const { service, store, handler } = makeService({ now: () => Date.now() });
+    const caller = { sessionKey: "agent:main:chat-sweep", agentId: "main" };
+
+    // 1. Create an abandoned pending item and advance past its 10-minute TTL before scheduler starts (startup sweep)
+    const started1 = await service.runtime.start({
+      adapter: "dropbox",
+      options: { capabilities: ["storage"] },
+      caller,
+    });
+    const intent1 = String(started1.connectionId);
+    await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intent1)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    const pendingVaultId1 = String(store.getById(intent1)?.options.pendingVaultItemId);
+    vi.setSystemTime(baseTime + PENDING_CONNECTIONS_SWEEP_INTERVAL_MS * 6); // +12 min
+
+    const scheduler = startMaintenanceScheduler({
+      jobs: [pendingConnectionsSweepJob(() => service.sweepExpiredPendingBrokered())],
+    });
+    try {
+      // Startup tick runs immediately (initialDelayMs: 0) with ZERO list/callback/finish calls!
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(client.revoke).toHaveBeenCalledTimes(1);
+      expect(store.getById(intent1)?.status).toBe("expired");
+      await expect(
+        vault.getManagedItem(
+          { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+          pendingVaultId1,
+        ),
+      ).rejects.toThrow();
+
+      // 2. Create a second abandoned pending item while scheduler is running; periodic 2-minute tick sweeps it
+      (client.revoke as ReturnType<typeof vi.fn>).mockClear();
+      const started2 = await service.runtime.start({
+        adapter: "onedrive",
+        options: { capabilities: ["storage"] },
+        caller,
+      });
+      const intent2 = String(started2.connectionId);
+      await invokeHttp(
+        handler,
+        `/oauth/brokered/callback?intent=${encodeURIComponent(intent2)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+      );
+      const pendingVaultId2 = String(store.getById(intent2)?.options.pendingVaultItemId);
+
+      // Advance past 10 minutes + one 2-minute sweep interval with ZERO list/callback/finish calls
+      await vi.advanceTimersByTimeAsync(PENDING_CONFIRM_TTL_MS + PENDING_CONNECTIONS_SWEEP_INTERVAL_MS);
+      expect(client.revoke).toHaveBeenCalledTimes(1);
+      expect(store.getById(intent2)?.status).toBe("expired");
+      await expect(
+        vault.getManagedItem(
+          { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+          pendingVaultId2,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await scheduler.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("requires explicit local removal when no client plugin is registered for a brokered item", async () => {
