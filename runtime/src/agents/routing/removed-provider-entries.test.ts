@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearConfigCache } from "../../config/config.js";
 import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
@@ -251,5 +252,120 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
 
     expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5"] });
     expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
+  });
+
+  it("manual providers.delete of player-one-trial removes routing rows while preserving trial model switches (P2-1)", async () => {
+    upsertProvider(
+      {
+        id: "player-one-trial",
+        type: "player-one-trial",
+        baseUrl: "https://providers.1p.dev/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: false,
+      },
+      "operator",
+    );
+    writeAuthProfiles({
+      "player-one-trial:plan-t1": { type: "api_key", provider: "player-one-trial", key: "k" }, // secret-scan-ok
+    });
+    writeRoutingTable({
+      default: { models: ["player-one-trial/player-one-ai", "openai-codex/gpt-6-sol"] },
+    });
+    setModelSwitch("chat", "player-one-trial/player-one-ai", "never");
+    await writeKindOrder("image-generation", ["player-one-trial/player-one-ai", "openai/gpt-image-2"]);
+
+    const respond = vi.fn();
+    await providersHandlers["providers.delete"]({
+      params: { id: "player-one-trial", confirmPlayerOnePlanRemove: true },
+      respond: respond as never,
+      context: {} as never,
+      client: makeOperatorClient(),
+      req: { type: "req", id: "1", method: "providers.delete" },
+      isWebchatConnect: () => false,
+    });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+
+    expect(readRoutingTable().default).toEqual({ models: ["openai-codex/gpt-6-sol"] });
+    expect(readKindOrder("image-generation")).toEqual(["openai/gpt-image-2"]);
+    // Trial switches stay behind so "Use this plan" restores them (04-hosted-router.md).
+    expect(readModelSwitches("chat").blocked).toEqual(["player-one-trial/player-one-ai"]);
+  });
+
+  it("manual last-account onboard.auth.remove of player-one-trial removes routing rows while preserving trial switches (P2-1)", async () => {
+    writeAuthProfiles({
+      "player-one-trial:plan-t1": { type: "api_key", provider: "player-one-trial", key: "k" }, // secret-scan-ok
+    });
+    writeRoutingTable({
+      default: { models: ["player-one-trial/player-one-ai", "openai-codex/gpt-6-sol"] },
+    });
+    setModelSwitch("chat", "player-one-trial/player-one-ai", "never");
+
+    const respond = vi.fn();
+    await onboardHandlers["onboard.auth.remove"]({
+      params: { profileId: "player-one-trial:plan-t1", confirmPlayerOnePlanRemove: true },
+      respond: respond as never,
+      context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
+      client: makeOperatorClient(),
+      req: { type: "req", id: "1", method: "onboard.auth.remove" },
+      isWebchatConnect: () => false,
+    });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+
+    expect(readRoutingTable().default).toEqual({ models: ["openai-codex/gpt-6-sol"] });
+    expect(readModelSwitches("chat").blocked).toEqual(["player-one-trial/player-one-ai"]);
+  });
+
+  it("keeps routing rows and switches when a 1p.json models.providers entry still configures the provider (P3-2)", async () => {
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    const configPath = path.join(stateDir, "1p.json");
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        models: {
+          providers: {
+            anthropic: { baseUrl: "https://proxy.example.test/v1", api: "anthropic-messages", models: [] },
+          },
+        },
+      }),
+      "utf8",
+    );
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    clearConfigCache();
+    try {
+      writeAuthProfiles({
+        "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" }, // secret-scan-ok
+      });
+      writeRoutingTable({
+        default: { models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"] },
+      });
+      setModelSwitch("chat", "anthropic/claude-sonnet-5-5", "never");
+
+      const respond = vi.fn();
+      await onboardHandlers["onboard.auth.remove"]({
+        params: { profileId: "anthropic:default" },
+        respond: respond as never,
+        context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
+        client: makeOperatorClient(),
+        req: { type: "req", id: "1", method: "onboard.auth.remove" },
+        isWebchatConnect: () => false,
+      });
+      expect(respond.mock.calls[0]?.[2]).toBeUndefined();
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+
+      expect(readRoutingTable().default).toEqual({
+        models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"],
+      });
+      expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-sonnet-5-5"]);
+    } finally {
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      clearConfigCache();
+    }
   });
 });

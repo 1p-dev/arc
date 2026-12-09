@@ -14,6 +14,8 @@
  */
 
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
+import { loadConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.model-routing.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -388,9 +390,19 @@ export async function cleanRoutingOfRemovedProvider(
     }
     const flagsCleared =
       deadModels.size > 0 ? deps.clearFlags([...deadModels].filter((key) => !stillNamed.has(key))) : [];
-    const { switchesDeleted, kindOrderDeleted } = options?.preserveModelSwitches
-      ? { switchesDeleted: 0, kindOrderDeleted: 0 }
-      : await deps.deleteModelRows(removed);
+    // Preserve trial switches whenever the trial provider is removed (whether automatically on
+    // own-AI Allow or by hand via providers.delete / onboard.auth.remove) so "Use this plan"
+    // restores them (two-player-one-extensions/04-hosted-router.md). Player One Provider's own
+    // switches follow the ordinary provider rule.
+    const preserveModelSwitchesFor = new Set<string>();
+    for (const provider of removed) {
+      if (options?.preserveModelSwitches || isPlayerOneTrialProvider(provider)) {
+        preserveModelSwitchesFor.add(provider);
+      }
+    }
+    const { switchesDeleted, kindOrderDeleted } = await deps.deleteModelRows(removed, {
+      ...(preserveModelSwitchesFor.size > 0 ? { preserveModelSwitchesFor } : {}),
+    });
     if (chains === 0 && flagsCleared.length === 0 && switchesDeleted === 0 && kindOrderDeleted === 0) {
       return undefined;
     }
@@ -412,9 +424,22 @@ export async function cleanRoutingOfRemovedProvider(
   }
 }
 
+function hasConfiguredModelsProvider(normalizedProviderId: string): boolean {
+  try {
+    const providers = loadConfig().models?.providers;
+    if (!providers || typeof providers !== "object") {
+      return false;
+    }
+    return Object.keys(providers).some((key) => normalizeProviderId(key) === normalizedProviderId);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Operator-removal guard around {@link cleanRoutingOfRemovedProvider}: fails closed if the auth store cannot be read
- * or still holds any profile for a candidate provider id.
+ * Operator-removal guard around {@link cleanRoutingOfRemovedProvider}: fails closed if the auth store cannot be read,
+ * still holds any profile for a candidate provider id, or a `1p.json` `models.providers` entry still keeps the
+ * provider keyless-routable. (Env keys are never used to route traffic per `model-auth-env.ts`.)
  */
 export async function cleanRoutingAfterProviderRemoved(
   removedProviderIds: readonly string[],
@@ -423,6 +448,7 @@ export async function cleanRoutingAfterProviderRemoved(
     /** Caller already removed the last account across all agent dirs (e.g. `onboard.auth.remove` / `providers.delete`). */
     verifiedEmpty?: boolean;
     hasRemainingProfiles?: (normalizedProviderId: string) => boolean;
+    hasConfigProvider?: (normalizedProviderId: string) => boolean;
     deps?: RemovedProviderCleanupDeps;
   },
 ): Promise<RemovedProviderCleanup | undefined> {
@@ -459,6 +485,8 @@ export async function cleanRoutingAfterProviderRemoved(
       );
       gone = candidates.filter((provider) => !liveProviders.has(provider));
     }
+    const configCheck = options?.hasConfigProvider ?? hasConfiguredModelsProvider;
+    gone = gone.filter((provider) => !configCheck(provider));
     if (gone.length === 0) {
       return undefined;
     }

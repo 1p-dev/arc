@@ -500,8 +500,8 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             <Notice tone="warning" compact data-step-offered={actions.profileId}>
               <NoticeText>
                 {actions.stepOfferedChatOff !== false
-                  ? "Waiting for your OK — chat won't use this connection until you click Allow."
-                  : "Waiting for your OK — only used when you pick it until you click Allow."}
+                  ? "Waiting for your OK: chat won't use this connection until you click Allow."
+                  : "Waiting for your OK: only used when you pick it until you click Allow."}
               </NoticeText>
               <NoticeText>
                 <button type="button" onClick={actions.onChooseUsedFor} className={NOTICE_ACTION_BTN}>

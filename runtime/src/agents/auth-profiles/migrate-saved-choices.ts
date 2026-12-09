@@ -106,12 +106,7 @@ function parseProviderAndModel(ref: string): { provider: string; model: string }
   return provider && model ? { provider, model } : undefined;
 }
 
-function isVirtualAccountRoutableForChat(
-  store: AuthProfileStore,
-  profileId: string,
-  now: number,
-  coolingRefs?: ReadonlySet<string>,
-): boolean {
+function isVirtualAccountRoutableForChat(store: AuthProfileStore, profileId: string, now: number): boolean {
   if (readAccountPlace(store, profileId, "chat") === "not_routable") {
     return false;
   }
@@ -122,14 +117,9 @@ function isVirtualAccountRoutableForChat(
   if (opDisable && (opDisable.until == null || opDisable.until > now)) {
     return false;
   }
-  const stats = store.usageStats?.[profileId];
-  if (
-    stats &&
-    ((typeof stats.cooldownUntil === "number" && stats.cooldownUntil > now) ||
-      (typeof stats.disabledUntil === "number" && stats.disabledUntil > now))
-  ) {
-    return false;
-  }
+  // Transient cooldowns (`usageStats.cooldownUntil` / `disabledUntil`, router `nextRetryAt`)
+  // belong to runtime failover, not to saved routing order (router-accounts/plan.md, D-1201).
+  // Only durable non-routable states demote a virtual account in saved-choice plans.
   const cred = store.profiles?.[profileId];
   if (cred && isVirtualAccountCredential(cred)) {
     const status = cred.display?.status;
@@ -137,9 +127,6 @@ function isVirtualAccountRoutableForChat(
       return false;
     }
     if (!Array.isArray(cred.servedModels) || cred.servedModels.length === 0) {
-      return false;
-    }
-    if (coolingRefs?.has(cred.via.ref)) {
       return false;
     }
   }
@@ -206,8 +193,6 @@ export function buildMigratedModelRefPlan(params: {
    * source router connection (zero direct or other-router accounts on that upstream).
    */
   tightenBareV1Refs?: boolean;
-  /** Router-reported `via.ref` values currently in cooldown (`nextRetryAt > now`). */
-  coolingRefs?: ReadonlySet<string>;
   /** Evaluation timestamp in ms (defaults to `Date.now()`). */
   now?: number;
 }): MigratedModelRefPlan {
@@ -259,7 +244,7 @@ export function buildMigratedModelRefPlan(params: {
       connectionProfileId: connId,
       connectionProvider: connProvider,
       poolRank,
-      routable: isVirtualAccountRoutableForChat(store, profileId, now, params.coolingRefs),
+      routable: isVirtualAccountRoutableForChat(store, profileId, now),
     });
   }
 

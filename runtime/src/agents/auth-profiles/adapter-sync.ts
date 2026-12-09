@@ -806,12 +806,7 @@ export function applyAdapterAccountsToStore(
   return result;
 }
 
-function isNewlySyncedProfileUsable(
-  profileId: string,
-  store: AuthProfileStore,
-  coolingRefs: ReadonlySet<string>,
-  now: number,
-): boolean {
+function isNewlySyncedProfileUsable(profileId: string, store: AuthProfileStore, now: number): boolean {
   const cred = store.profiles?.[profileId];
   if (!cred) {
     return false;
@@ -823,14 +818,8 @@ function isNewlySyncedProfileUsable(
   if (opDisable && (opDisable.until == null || opDisable.until > now)) {
     return false;
   }
-  const stats = store.usageStats?.[profileId];
-  if (
-    stats &&
-    ((typeof stats.cooldownUntil === "number" && stats.cooldownUntil > now) ||
-      (typeof stats.disabledUntil === "number" && stats.disabledUntil > now))
-  ) {
-    return false;
-  }
+  // Transient cooldowns (`usageStats.cooldownUntil` / `disabledUntil`, router `nextRetryAt`)
+  // belong to runtime failover, never permanent Default Pool order (router-accounts/plan.md, D-1201).
   if (isVirtualAccountCredential(cred)) {
     const status = cred.display?.status;
     if (status === "sign_in_failed" || status === "disabled_upstream" || status === "not_serving") {
@@ -839,35 +828,26 @@ function isNewlySyncedProfileUsable(
     if (!Array.isArray(cred.servedModels) || cred.servedModels.length === 0) {
       return false;
     }
-    if (coolingRefs.has(cred.via.ref)) {
-      return false;
-    }
   }
   return true;
 }
 
 /**
- * Stable-partition newly synced accounts so usable accounts always precede unusable ones
- * (signed out, disabled upstream, not serving, cooling, or off) when appended to Default Pool
- * (D-1201, router-accounts plan, D-1207 account-pools-membership, T-1209). Existing entries
- * already in Default Pool are never reordered.
+ * Stable-partition newly synced accounts so usable accounts always precede durably unusable ones
+ * (signed out, disabled upstream, not serving, empty servedModels, or off) when appended to
+ * Default Pool (D-1201, router-accounts plan, D-1207 account-pools-membership, T-1209). Transient
+ * cooldowns are left to runtime failover, and existing entries in Default Pool are never reordered.
  */
 export function orderNewlySyncedForDefaultPool(
   profileIds: readonly string[],
   store: AuthProfileStore,
-  options?: { snapshots?: readonly VirtualAccountSnapshot[]; now?: number },
+  options?: { now?: number },
 ): string[] {
   const now = options?.now ?? Date.now();
-  const coolingRefs = new Set<string>();
-  for (const snap of options?.snapshots ?? []) {
-    if (typeof snap.nextRetryAt === "number" && snap.nextRetryAt > now) {
-      coolingRefs.add(snap.ref);
-    }
-  }
   const usable: string[] = [];
   const unusable: string[] = [];
   for (const id of profileIds) {
-    if (isNewlySyncedProfileUsable(id, store, coolingRefs, now)) {
+    if (isNewlySyncedProfileUsable(id, store, now)) {
       usable.push(id);
     } else {
       unusable.push(id);
@@ -1284,7 +1264,7 @@ export async function syncAdapterAccounts(
     const newToDefault = orderNewlySyncedForDefaultPool(
       syncResult.added.filter((id) => !restoredIds.has(id)),
       storeForSeed,
-      { snapshots, now },
+      { now },
     );
     if (newToDefault.length > 0) {
       const addedSet = new Set(syncResult.added);
@@ -1366,11 +1346,6 @@ export async function syncAdapterAccounts(
         defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
         ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
         existingModelRefs,
-        coolingRefs: new Set(
-          snapshots
-            .filter((snap) => typeof snap.nextRetryAt === "number" && snap.nextRetryAt > now)
-            .map((snap) => snap.ref),
-        ),
         now,
       });
       const newSingleRefs: Record<string, string> = {};

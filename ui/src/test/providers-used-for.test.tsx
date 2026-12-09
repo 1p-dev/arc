@@ -432,7 +432,7 @@ describe("an account whose last step was closed early", () => {
     expect(document.querySelector('[data-step-offered-chip="openai:default"]')).toHaveTextContent("Finish setup");
     await openAccount("openai:default");
     expect(document.querySelector('[data-step-offered="openai:default"]')).toHaveTextContent(
-      "Waiting for your OK — chat won't use this connection until you click Allow.",
+      "Waiting for your OK: chat won't use this connection until you click Allow.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     const dialog = await screen.findByRole("dialog");

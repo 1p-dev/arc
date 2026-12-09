@@ -82,15 +82,15 @@ function RouterCard({
   const locationLabel = routerLocationLabel(router.baseUrl);
   const syncedText = `${router.syncedCount} ${router.syncedCount === 1 ? "synced account" : "synced accounts"}`;
   const heldAccounts = extractHeldRouterAccounts(panelStatus);
-  const needsAllow = Boolean(
-    router.stepOffered &&
-      !router.needsAddress &&
-      !keyRejected &&
-      !router.unreachable &&
-      !router.notUsedInArc &&
-      !router.providerSwitchedOff &&
-      !router.operatorDisabled,
-  );
+  const routerHealthyAndOn =
+    !router.needsAddress &&
+    !keyRejected &&
+    !router.unreachable &&
+    !router.notUsedInArc &&
+    !router.providerSwitchedOff &&
+    !router.operatorDisabled;
+  const needsAllow = Boolean(router.stepOffered && routerHealthyAndOn);
+  const showChatOn = Boolean(router.syncedCount === 0 && router.chatOn === true && routerHealthyAndOn && !needsAllow);
 
   let statusChip: React.ReactNode = null;
   if (router.needsAddress) {
@@ -189,7 +189,7 @@ function RouterCard({
             <p className="truncate text-xs text-muted-foreground">
               {locationLabel} · {syncedText}
               {heldAccounts.length > 0 ? ` · ${heldAccounts.length} held by direct sign-in` : ""}
-              {router.syncedCount === 0 && router.chatOn === true ? (
+              {showChatOn ? (
                 <span data-router-chat-on={router.id}> · Chat on</span>
               ) : router.unpinnedPoolOn === false ? (
                 " · Unpinned pool off"
@@ -254,7 +254,7 @@ function RouterCard({
           <span className="text-foreground">
             {router.syncedCount === 0 || router.chatOn !== true
               ? "Chat won't use this connection until you click Allow."
-              : "Waiting for your OK — click Allow to finish setup."}
+              : "Waiting for your OK: click Allow to finish setup."}
           </span>
           <Button
             type="button"

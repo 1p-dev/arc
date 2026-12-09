@@ -100,7 +100,7 @@ describe("RoutersConnectionBlock: Allow wait visibility and post-Allow status", 
             id: "cliproxy:default",
             provider: "cliproxy",
             name: "CLIProxyAPI",
-            baseUrl: "https://providers.example.com/v1",
+            baseUrl: "https://router.example.test/v1",
             syncedCount: 0,
             unpinnedPoolOn: false,
             stepOffered: true,
@@ -132,7 +132,7 @@ describe("RoutersConnectionBlock: Allow wait visibility and post-Allow status", 
             id: "cliproxy:default",
             provider: "cliproxy",
             name: "CLIProxyAPI",
-            baseUrl: "https://providers.example.com/v1",
+            baseUrl: "https://router.example.test/v1",
             syncedCount: 0,
             unpinnedPoolOn: true,
             stepOffered: false,
@@ -148,6 +148,41 @@ describe("RoutersConnectionBlock: Allow wait visibility and post-Allow status", 
     expect(document.querySelector('[data-router-status="finish-setup"]')).toBeNull();
     expect(document.querySelector('[data-router-allow-wait="cliproxy:default"]')).toBeNull();
     expect(document.querySelector('[data-router-chat-on="cliproxy:default"]')).toHaveTextContent("Chat on");
+  });
+
+  it("hides Chat on whenever the router is off, unreachable, not used in Arc, missing address, or awaiting Allow (P3-1)", () => {
+    state.request.mockResolvedValue({ ok: false });
+
+    const cases = [
+      { id: "cliproxy:off", operatorDisabled: true },
+      { id: "cliproxy:switched-off", providerSwitchedOff: true },
+      { id: "cliproxy:down", unreachable: true },
+      { id: "cliproxy:not-arc", notUsedInArc: true },
+      { id: "cliproxy:no-addr", needsAddress: true },
+      { id: "cliproxy:held", stepOffered: true },
+    ];
+
+    render(
+      <RoutersConnectionBlock
+        routers={cases.map((overrides) => ({
+          id: overrides.id,
+          provider: "cliproxy",
+          name: "CLIProxyAPI",
+          baseUrl: "https://router.example.test/v1",
+          syncedCount: 0,
+          unpinnedPoolOn: true,
+          chatOn: true,
+          ...overrides,
+        }))}
+        onSync={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onFinishSetup={vi.fn()}
+      />,
+    );
+
+    for (const c of cases) {
+      expect(document.querySelector(`[data-router-chat-on="${c.id}"]`)).toBeNull();
+    }
   });
 });
 
@@ -167,7 +202,7 @@ describe("ProvidersSection: client-key-only CLIProxyAPI card Allow flow", () => 
                 provider: "cliproxy",
                 source: "profile",
                 type: "api_key",
-                baseUrl: "https://providers.example.com/v1",
+                baseUrl: "https://router.example.test/v1",
                 isRouterConnection: true,
                 routable: allowed,
                 place: allowed ? "routable" : "not_routable",

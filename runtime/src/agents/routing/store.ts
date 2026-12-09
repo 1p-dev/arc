@@ -1398,6 +1398,7 @@ function rowKeyMatchesRemovedProviders(rowKey: string, removedProviders: Readonl
  */
 export async function deleteProviderModelRows(
   providerIds: Iterable<string>,
+  options?: { preserveModelSwitchesFor?: ReadonlySet<string> },
 ): Promise<{ switchesDeleted: number; kindOrderDeleted: number }> {
   const removed = new Set(
     [...providerIds]
@@ -1408,6 +1409,7 @@ export async function deleteProviderModelRows(
   if (removed.size === 0) {
     return { switchesDeleted: 0, kindOrderDeleted: 0 };
   }
+  const switchProviders = new Set([...removed].filter((id) => !options?.preserveModelSwitchesFor?.has(id)));
   const s = open();
   if (!s) {
     return { switchesDeleted: 0, kindOrderDeleted: 0 };
@@ -1416,13 +1418,15 @@ export async function deleteProviderModelRows(
     db.exec("BEGIN IMMEDIATE");
     try {
       let switchesDeleted = 0;
-      const delSwitch = db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`);
-      for (const row of db.prepare(`SELECT kind, row_key FROM routing_model_switches`).all() as Array<{
-        kind: string;
-        row_key: string;
-      }>) {
-        if (rowKeyMatchesRemovedProviders(row.row_key, removed)) {
-          switchesDeleted += Number(delSwitch.run(row.kind, row.row_key).changes ?? 0);
+      if (switchProviders.size > 0) {
+        const delSwitch = db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`);
+        for (const row of db.prepare(`SELECT kind, row_key FROM routing_model_switches`).all() as Array<{
+          kind: string;
+          row_key: string;
+        }>) {
+          if (rowKeyMatchesRemovedProviders(row.row_key, switchProviders)) {
+            switchesDeleted += Number(delSwitch.run(row.kind, row.row_key).changes ?? 0);
+          }
         }
       }
       let kindOrderDeleted = 0;
