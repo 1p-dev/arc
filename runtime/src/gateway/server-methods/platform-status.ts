@@ -11,6 +11,8 @@ import {
   updateGateCurrentVersion,
   updateGateMainWorkspace,
 } from "../../infra/boot-state.js";
+import { setOperatorLanguageHint } from "../../infra/operator-language.js";
+import { setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneBuildInfo as getBuildInfo } from "../../platform/build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState, type GatewayWarmupHost } from "../../platform/gateway-warmup.js";
@@ -162,9 +164,25 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
       respond(true, { ensured: false, reason: "completed" });
       return;
     }
-    const retry = (params as { retry?: unknown } | undefined)?.retry === true;
+    const raw = params as { retry?: unknown; languageHint?: unknown; timezoneHint?: unknown } | undefined;
+    const retry = raw?.retry === true;
+    const languageCheck =
+      typeof raw?.languageHint === "string" && raw.languageHint.trim()
+        ? setOperatorLanguageHint(raw.languageHint)
+        : undefined;
+    const timezoneCheck =
+      typeof raw?.timezoneHint === "string" && raw.timezoneHint.trim()
+        ? setOperatorTimeZoneHint(raw.timezoneHint)
+        : undefined;
     try {
-      respond(true, await ensureOnboardingKickoff({ retry }));
+      respond(
+        true,
+        await ensureOnboardingKickoff({
+          retry,
+          ...(languageCheck?.ok ? { languageHint: languageCheck.language } : {}),
+          ...(timezoneCheck?.ok ? { timezoneHint: timezoneCheck.timeZone } : {}),
+        }),
+      );
     } catch (error) {
       log.warn(`onboarding kickoff failed: ${error instanceof Error ? error.message : String(error)}`);
       respond(false, {

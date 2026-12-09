@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  buildOnboardingKickoffText,
   ensureOnboardingKickoff,
   initialOnboardingKickoffKey,
   ONBOARDING_KICKOFF_TEXT,
@@ -258,11 +259,14 @@ describe("onboarding kickoff recovery", () => {
     }
   });
 
-  it("delivers the exact tool-capable typed system turn through the durable queue", async () => {
+  it("delivers the exact tool-free typed system turn with language and time-zone hints through the durable queue", async () => {
     const deliver = vi.fn(async () => ({ deliveryId: "delivery-1", status: "queued" as const }));
     const deliveryStatus = vi.fn(async () => ({ status: "missing" as const }));
     const result = await ensureOnboardingKickoff({
       retry: true,
+      languageHint: "it",
+      timezoneHint: "Europe/Rome",
+      readCardFacts: () => undefined,
       deliver: deliver as any,
       deliveryStatus,
       ensureSession: async () => ({
@@ -286,14 +290,33 @@ describe("onboarding kickoff recovery", () => {
       input: {
         kind: "system",
         type: "onboarding-kickoff",
-        text: ONBOARDING_KICKOFF_TEXT,
+        text: buildOnboardingKickoffText({ languageHint: "it", timezoneHint: "Europe/Rome" }),
         severity: "info",
         rollupKey: "onboarding:kickoff",
         modelContextLimit: 1,
-        data: { source: "onboarding", event: "kickoff", attempt: 2 },
+        data: {
+          source: "onboarding",
+          event: "kickoff",
+          attempt: 2,
+          languageHint: "it",
+          timezoneHint: "Europe/Rome",
+        },
       },
       steerMode: "defer",
     });
+  });
+
+  it("includes browser language/timezone hints and non-English translation guidance without warm-up steps", () => {
+    const italian = buildOnboardingKickoffText({ languageHint: "it", timezoneHint: "Europe/Rome" });
+    expect(italian).toContain("no tool calls or warm-up steps");
+    expect(italian).toContain("languageHint=it");
+    expect(italian).toContain("timezoneHint=Europe/Rome");
+    expect(italian).toContain('translated naturally into "it"');
+
+    const english = buildOnboardingKickoffText({ languageHint: "en", timezoneHint: "Europe/London" });
+    expect(english).toContain("languageHint=en");
+    expect(english).toContain("timezoneHint=Europe/London");
+    expect(english).not.toContain("translated naturally");
   });
 
   it("treats a dropped initial queue row as failed on reload and allows explicit retry", async () => {

@@ -190,7 +190,7 @@ describe("BootstrapGate bypass routes and explicit kickoff retry (T-1208)", () =
 
     expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
     expect(screen.queryByTestId("app")).not.toBeInTheDocument();
-    await waitFor(() => expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", {}));
+    await waitFor(() => expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", expect.any(Object)));
   });
 
   it("shows the error banner when reload reports a prior kickoff failure and retries explicitly on Try again", async () => {
@@ -204,9 +204,43 @@ describe("BootstrapGate bypass routes and explicit kickoff retry (T-1208)", () =
 
     expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
     expect(await screen.findByText("Your AI provider returned an error")).toBeInTheDocument();
-    expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", {});
+    expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", expect.any(Object));
 
     fireEvent.click(screen.getByRole("button", { name: /Try again/i }));
-    await waitFor(() => expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", { retry: true }));
+    await waitFor(() =>
+      expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", expect.objectContaining({ retry: true })),
+    );
+  });
+
+  it("passes the browser languageHint and timezoneHint on onboarding.kickoff", async () => {
+    const origLang = Object.getOwnPropertyDescriptor(navigator, "language");
+    const origLangs = Object.getOwnPropertyDescriptor(navigator, "languages");
+    Object.defineProperty(navigator, "language", { value: "it-IT", configurable: true });
+    Object.defineProperty(navigator, "languages", { value: ["it-IT", "en-US"], configurable: true });
+    try {
+      const { gw } = renderInAppRouter(
+        <BootstrapGate>
+          <div data-testid="app">app</div>
+        </BootstrapGate>,
+        false,
+        { initialEntries: ["/"] },
+      );
+
+      expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(gw.request).toHaveBeenCalledWith(
+          "onboarding.kickoff",
+          expect.objectContaining({
+            languageHint: "it-IT",
+            timezoneHint: expect.any(String),
+          }),
+        ),
+      );
+    } finally {
+      if (origLang) Object.defineProperty(navigator, "language", origLang);
+      else delete (navigator as { language?: unknown }).language;
+      if (origLangs) Object.defineProperty(navigator, "languages", origLangs);
+      else delete (navigator as { languages?: unknown }).languages;
+    }
   });
 });

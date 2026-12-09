@@ -15,6 +15,8 @@ import { useReadiness } from "@/components/setup/OnboardingGate";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { browserLanguage } from "@/components/BrowserLanguageHint";
+import { browserTimeZone } from "@/lib/timezones";
 import {
   ONBOARDING_SESSION_KEY,
   ONBOARDING_SESSION_PATH,
@@ -294,6 +296,16 @@ function BootstrapProvidersButton({
   );
 }
 
+function buildKickoffRequestParams(retry?: boolean): Record<string, unknown> {
+  const languageHint = browserLanguage();
+  const timezoneHint = browserTimeZone();
+  return {
+    ...(retry ? { retry: true } : {}),
+    ...(languageHint ? { languageHint } : {}),
+    ...(timezoneHint ? { timezoneHint } : {}),
+  };
+}
+
 function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }) {
   const gw = useContext(GatewayContext);
   const { status } = useGatewayStatus();
@@ -312,7 +324,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
     let retryCount = 0;
 
     const ensureKickoff = () => {
-      gw.request("onboarding.kickoff", {})
+      gw.request("onboarding.kickoff", buildKickoffRequestParams())
         .then((response) => {
           if (!response.ok) throw new Error("onboarding kickoff was not accepted");
           if (cancelled) return;
@@ -337,7 +349,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
 
   const handleRetryKickoff = useCallback(() => {
     setProviderError(null);
-    gw.request("onboarding.kickoff", { retry: true })
+    gw.request("onboarding.kickoff", buildKickoffRequestParams(true))
       .then((response) => {
         if (!response.ok) {
           setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);

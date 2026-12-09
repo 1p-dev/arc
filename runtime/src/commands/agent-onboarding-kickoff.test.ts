@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { resolveRoute } from "../agents/routing/router.js";
+import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY } from "../platform/onboarding-constants.js";
+import {
+  applyOnboardingKickoffRouting,
+  isOnboardingKickoffSystemEntry,
+  resolveOnboardingKickoffThinkingOnce,
+} from "./agent-onboarding-kickoff.js";
+
+function connectedConfig(provider: "anthropic" | "openai"): PlayerOneConfig {
+  return {
+    env: provider === "anthropic" ? { ANTHROPIC_API_KEY: "test-key" } : { OPENAI_API_KEY: "test-key" },
+    models: {
+      providers: {},
+    },
+  } as PlayerOneConfig;
+}
+
+describe("onboarding kickoff routing and effort (T-1208)", () => {
+  it("routes the onboarding-kickoff turn via need=cheap at low/minimal effort, and returns Turn 2 to the normal route", () => {
+    const cfg = connectedConfig("anthropic");
+    const baseContext = {
+      agentId: "main",
+      sessionId: ONBOARDING_SESSION_KEY,
+      surface: "ui",
+      messageChannel: "webchat",
+    };
+
+    // Turn 1: onboarding-kickoff gets need="cheap", attended=true -> Haiku at low effort.
+    const kickoffEntry = { type: ONBOARDING_KICKOFF_TYPE };
+    expect(isOnboardingKickoffSystemEntry(kickoffEntry)).toBe(true);
+    const turn1Context = applyOnboardingKickoffRouting(baseContext, kickoffEntry);
+    expect(turn1Context.need).toBe("cheap");
+    expect(turn1Context.attended).toBe(true);
+
+    const turn1Route = resolveRoute({ cfg, context: turn1Context });
+    expect(turn1Route.source).toBe("need");
+    expect(turn1Route.primary?.provider).toBe("anthropic");
+    expect(turn1Route.primary?.model).toBe("claude-haiku-5-5");
+
+    const turn1Once = resolveOnboardingKickoffThinkingOnce({
+      inputSystemEntry: kickoffEntry,
+      route: turn1Route,
+      provider: turn1Route.primary!.provider,
+      model: turn1Route.primary!.model,
+    });
+    const turn1Thinking = resolveAttemptThinking({
+      cfg,
+      provider: turn1Route.primary!.provider,
+      model: turn1Route.primary!.model,
+      route: turn1Route,
+      agentId: "main",
+      once: turn1Once,
+    });
+    expect(turn1Thinking.level).toBe("low");
+
+    // Turn 2: operator reply (no inputSystemEntry) returns to the normal flagship route at high effort.
+    const turn2Context = applyOnboardingKickoffRouting(baseContext, undefined);
+    expect(turn2Context.need).toBeUndefined();
+    expect(turn2Context.attended).toBeUndefined();
+
+    const turn2Route = resolveRoute({ cfg, context: turn2Context });
+    expect(turn2Route.source).not.toBe("need");
+    expect(turn2Route.primary?.provider).toBe("anthropic");
+    expect(turn2Route.primary?.model).not.toBe("claude-haiku-5-5");
+
+    const turn2Once = resolveOnboardingKickoffThinkingOnce({
+      inputSystemEntry: undefined,
+      route: turn2Route,
+      provider: turn2Route.primary!.provider,
+      model: turn2Route.primary!.model,
+    });
+    expect(turn2Once).toBeUndefined();
+    const turn2Thinking = resolveAttemptThinking({
+      cfg,
+      provider: turn2Route.primary!.provider,
+      model: turn2Route.primary!.model,
+      route: turn2Route,
+      agentId: "main",
+      once: turn2Once,
+    });
+    expect(turn2Thinking.level).toBe("high");
+  });
+
+  it("picks the cheap OpenAI model at minimal/low effort on Turn 1 and flagship on Turn 2", () => {
+    const cfg = connectedConfig("openai");
+    const baseContext = {
+      agentId: "main",
+      sessionId: ONBOARDING_SESSION_KEY,
+      surface: "ui",
+      messageChannel: "webchat",
+    };
+
+    const turn1Route = resolveRoute({
+      cfg,
+      context: applyOnboardingKickoffRouting(baseContext, { type: ONBOARDING_KICKOFF_TYPE }),
+    });
+    expect(turn1Route.source).toBe("need");
+    expect(turn1Route.primary?.provider).toBe("openai");
+    expect(turn1Route.primary?.model).not.toBe("gpt-6.2-sol");
+
+    const turn1Thinking = resolveAttemptThinking({
+      cfg,
+      provider: turn1Route.primary!.provider,
+      model: turn1Route.primary!.model,
+      route: turn1Route,
+      agentId: "main",
+      once: resolveOnboardingKickoffThinkingOnce({
+        inputSystemEntry: { type: ONBOARDING_KICKOFF_TYPE },
+        route: turn1Route,
+        provider: turn1Route.primary!.provider,
+        model: turn1Route.primary!.model,
+      }),
+    });
+    expect(["minimal", "low", "off"]).toContain(turn1Thinking.level);
+
+    const turn2Route = resolveRoute({
+      cfg,
+      context: applyOnboardingKickoffRouting(baseContext, undefined),
+    });
+    expect(turn2Route.source).not.toBe("need");
+    expect(turn2Route.primary?.provider).toBe("openai");
+    expect(turn2Route.primary?.model).not.toBe(turn1Route.primary?.model);
+  });
+
+  it("preserves pickEffort minimal when present and falls back to low when a single-model route carries no effort", () => {
+    const cfg = connectedConfig("anthropic");
+    const kickoff = { type: ONBOARDING_KICKOFF_TYPE };
+
+    // Preserve a route entry's minimal effort instead of raising it to low.
+    expect(
+      resolveOnboardingKickoffThinkingOnce({
+        inputSystemEntry: kickoff,
+        route: { source: "need", thinking: { "openai/gpt-6-luna": "minimal" } },
+        provider: "openai",
+        model: "gpt-6-luna",
+      }),
+    ).toBeUndefined();
+
+    // When a single-model fallback (e.g. Opus 5.5) has no route effort, drop from high to low.
+    const fallbackOnce = resolveOnboardingKickoffThinkingOnce({
+      inputSystemEntry: kickoff,
+      route: { source: "need" },
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+    });
+    expect(fallbackOnce).toBe("low");
+
+    const thinking = resolveAttemptThinking({
+      cfg,
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      route: { source: "need" },
+      agentId: "main",
+      once: fallbackOnce,
+    });
+    expect(thinking.level).toBe("low");
+  });
+
+  it("leaves non-kickoff system entries untouched", () => {
+    const base = { agentId: "main", sessionId: ONBOARDING_SESSION_KEY, surface: "ui" };
+    expect(applyOnboardingKickoffRouting(base, { type: "timer-callback" })).toBe(base);
+    expect(
+      resolveOnboardingKickoffThinkingOnce({
+        inputSystemEntry: { type: "timer-callback" },
+        route: { source: "default" },
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      }),
+    ).toBeUndefined();
+  });
+});
