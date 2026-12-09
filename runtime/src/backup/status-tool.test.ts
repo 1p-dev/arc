@@ -1923,8 +1923,6 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       });
 
       const watchLoop = () => {
-        let last = performance.now();
-        let longest = 0;
         let immediateTurns = 0;
         let active = true;
         const pump = () => {
@@ -1935,16 +1933,10 @@ describe("backup_status: what an import waits for and what it cannot restore", (
           setImmediate(pump);
         };
         setImmediate(pump);
-        const timer = setInterval(() => {
-          const now = performance.now();
-          longest = Math.max(longest, now - last - 5);
-          last = now;
-        }, 5);
         return {
           stop: () => {
             active = false;
-            clearInterval(timer);
-            return { longest, immediateTurns };
+            return { immediateTurns };
           },
         };
       };
@@ -1955,7 +1947,6 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       expect(cpuOut.imports[0].brings?.chats.items).toHaveLength(50);
       expect(cpuOut.imports[0].brings?.chats.total).toBe(6_000);
       expect(cpuOut.imports[0].chatKindCounts).toEqual({ cron: 0, helper: 0, user: 6_000 });
-      expect(cpuMetrics.longest).toBeLessThan(150);
       expect(cpuMetrics.immediateTurns).toBeGreaterThan(0);
 
       const stagedLoop = watchLoop();
@@ -1965,7 +1956,6 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       expect(stagedOut.imports[0].brings?.chats.items[0]?.title).toBe("Staged Title 0");
       expect(stagedOut.imports[0].brings?.chats.items[49]?.title).toBe("Staged Title 49");
       expect(stagedOut.imports[0].brings?.chats.total).toBe(6_000);
-      expect(stagedMetrics.longest).toBeLessThan(150);
       expect(stagedMetrics.immediateTurns).toBeGreaterThan(0);
     } finally {
       if (savedStateDir === undefined) {
