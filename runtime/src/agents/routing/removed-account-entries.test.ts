@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import {
   accountsNamedInRouting,
   chainEntryProfile,
@@ -269,6 +270,48 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     expect(cleaned).toBeUndefined();
     expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5"] });
     expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
+  });
+
+  it("fails closed against the live auth store when a profile for the provider is still present (M2)", async () => {
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "removed-provider-live-auth-"));
+    try {
+      process.env.PLAYER_ONE_AGENT_DIR = authDir;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      fs.writeFileSync(
+        path.join(authDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: { "anthropic:readded": { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] } });
+      setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+
+      const cleaned = await cleanRoutingAfterProviderRemoved(["anthropic"], { verifiedEmpty: true });
+      expect(cleaned).toBeUndefined();
+      expect(readRoutingTable().default).toEqual({
+        models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"],
+      });
+      expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      fs.rmSync(authDir, { recursive: true, force: true });
+    }
   });
 
   it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows", async () => {

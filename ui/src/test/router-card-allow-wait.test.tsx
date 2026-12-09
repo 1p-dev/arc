@@ -154,6 +154,7 @@ describe("RoutersConnectionBlock: Allow wait visibility and post-Allow status", 
     state.request.mockResolvedValue({ ok: false });
 
     const cases = [
+      { id: "cliproxy:chat-off", chatOn: false },
       { id: "cliproxy:off", operatorDisabled: true },
       { id: "cliproxy:switched-off", providerSwitchedOff: true },
       { id: "cliproxy:down", unreachable: true },

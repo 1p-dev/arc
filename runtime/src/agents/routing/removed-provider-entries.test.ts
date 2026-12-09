@@ -56,6 +56,7 @@ vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
   peekProviderUsageSnapshots: () => [],
 }));
 
+const { disconnectGate } = await import("../../gateway/server-methods/disconnect-references.js");
 const { onboardHandlers } = await import("../../gateway/server-methods/onboard.js");
 const { providersHandlers } = await import("../../gateway/server-methods/providers.js");
 
@@ -367,5 +368,41 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       }
       clearConfigCache();
     }
+  });
+
+  it("keeps routing rows and switches when a concurrent connect adds a profile before onboard.auth.remove finishes (M2/M6)", async () => {
+    writeAuthProfiles({
+      "anthropic:first": { type: "api_key", provider: "anthropic", key: "k1" }, // secret-scan-ok
+    });
+    writeRoutingTable({
+      default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] },
+    });
+    setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+
+    // Simulate a concurrent connect landing after lastAccountProvider() saw only one profile.
+    vi.mocked(disconnectGate).mockImplementationOnce(async () => {
+      writeAuthProfiles({
+        "anthropic:first": { type: "api_key", provider: "anthropic", key: "k1" }, // secret-scan-ok
+        "anthropic:readded": { type: "api_key", provider: "anthropic", key: "k2" }, // secret-scan-ok
+      });
+      return { go: true };
+    });
+
+    const respond = vi.fn();
+    await onboardHandlers["onboard.auth.remove"]({
+      params: { profileId: "anthropic:first" },
+      respond: respond as never,
+      context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
+      client: makeOperatorClient(),
+      req: { type: "req", id: "1", method: "onboard.auth.remove" },
+      isWebchatConnect: () => false,
+    });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+
+    expect(readRoutingTable().default).toEqual({
+      models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"],
+    });
+    expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
   });
 });
