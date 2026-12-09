@@ -3,40 +3,41 @@
 // `diffJson` predates PR #1136 (and therefore has no `chatTitle` / `projectId`
 // recorded on its chat rows).
 //
-// Strictly read-only and non-blocking by construction:
+// Strictly read-only, page-bounded and non-blocking by construction:
+//   - computes `chats/${stagedChatArchiveSegment(id)}/chat.json` straight from
+//     the session key (matching `pack-chats.ts` and `apply-chats.ts:184`), so it
+//     never reads or parses `manifest.json` or `.staging.json`
 //   - never calls `mkdir`, never writes to disk or SQLite, never re-previews
 //   - never opens `.zip` or `.zip.age` archive parts (stays free of `yauzl`)
-//   - uses async `fs/promises` I/O and yields with `yieldTurnIfDue` so it never
-//     stalls the gateway event loop
+//   - caps reads per call to `MAX_STAGED_CHAT_READS` (50), uses async
+//     `fs/promises` I/O and yields with `yieldTurnIfDue`
 //   - refuses symlinks at every level (staging dir, extracted dir, intermediate
-//     segments and leaf files via `O_NOFOLLOW`), path escapes, non-regular files
-//     and oversized files
+//     segments and leaf files via `O_NOFOLLOW`), path escapes, non-regular files,
+//     oversized files and missing or mismatched `sessionKey`
 //   - reads only `title` and `projectId` from `chat.json` — never `catalogue`,
 //     `firstText`, `runtime`, `attachments` or `transcript.jsonl`.
 
+import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat, open, readdir, type FileHandle } from "node:fs/promises";
+import fsPromises from "node:fs/promises";
 import { join, relative } from "node:path";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
-import { parsePartFileName } from "./full-contracts.js";
 import { importStagingPath } from "./import-staging-dir.js";
 import { resolveUnderRoot } from "./restore-roots.js";
 
 const EXTRACTED_DIRNAME = "extracted";
 const READ_CHUNK_BYTES = 64 * 1024;
-const MAX_STAGING_INDEX_BYTES = 1024 * 1024;
-const YIELD_CHECK_STRIDE = 64;
 
 /** Maximum size of a single staged `chat.json` read by the fallback (1 MiB). */
 export const MAX_STAGED_CHAT_JSON_BYTES = 1024 * 1024;
 
-/** Maximum size of a staged manifest read by the fallback (64 MiB, matching `MAX_MANIFEST_BYTES`). */
-export const MAX_STAGED_MANIFEST_BYTES = 64 * 1024 * 1024;
+/** Maximum number of staged `chat.json` files read in one call (matches `BRINGS_PAGE`). */
+export const MAX_STAGED_CHAT_READS = 50;
 
 const OPEN_READ_NOFOLLOW_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
 
 /** Only a chat's own primary bundle under `extracted/chats/<segment>/chat.json` may be read. */
-const STAGED_CHAT_BUNDLE_PATH_RE = /^chats\/[^/\\]+\/chat\.json$/;
+const STAGED_CHAT_BUNDLE_PATH_RE = /^chats\/[A-Za-z0-9._-]+\.[0-9a-f]{8}\/chat\.json$/;
 
 export interface StagedChatMeta {
   /** Explicit `title` from `chat.json`, or `null` when absent/empty. */
@@ -45,9 +46,20 @@ export interface StagedChatMeta {
   projectId?: string;
 }
 
+/**
+ * Deterministic archive directory segment for a chat session key, matching
+ * `flowArchiveSegment` (`pack-flows.ts`) used by `pack-chats.ts` and `apply-chats.ts`.
+ * Kept pure here so `staged-chat-meta.ts` never pulls in `pack-flows.ts`.
+ */
+export function stagedChatArchiveSegment(id: string): string {
+  const safe = id.replace(/[^A-Za-z0-9._-]/g, "_");
+  const suffix = createHash("sha256").update(id).digest("hex").slice(0, 8);
+  return `${safe}.${suffix}`;
+}
+
 async function isRealDirectory(dir: string): Promise<boolean> {
   try {
-    const st = await lstat(dir);
+    const st = await fsPromises.lstat(dir);
     return st.isDirectory() && !st.isSymbolicLink();
   } catch {
     return false;
@@ -62,7 +74,7 @@ async function assertNoSymlinkBelowAsync(dir: string, abs: string): Promise<void
     current = join(current, segment);
     let st;
     try {
-      st = await lstat(current);
+      st = await fsPromises.lstat(current);
     } catch {
       return;
     }
@@ -70,16 +82,6 @@ async function assertNoSymlinkBelowAsync(dir: string, abs: string): Promise<void
       throw new Error(`staged path passes through a non-directory or link: ${relative(dir, current)}`);
     }
   }
-}
-
-function isStagingOwnSegment(segment: string): boolean {
-  return (
-    segment.startsWith(".staging.json") ||
-    segment === ".incoming" ||
-    segment === EXTRACTED_DIRNAME ||
-    parsePartFileName(segment) !== null ||
-    /^export-[0-9a-z]{1,64}\.master-manifest/i.test(segment)
-  );
 }
 
 /**
@@ -92,6 +94,9 @@ async function readBoundedRegularFileUnderRoot(
   relPath: string,
   maxBytes: number,
 ): Promise<Buffer | null> {
+  if (!STAGED_CHAT_BUNDLE_PATH_RE.test(relPath)) {
+    return null;
+  }
   let abs: string;
   try {
     abs = resolveUnderRoot(rootDir, relPath);
@@ -99,9 +104,9 @@ async function readBoundedRegularFileUnderRoot(
   } catch {
     return null;
   }
-  let handle: FileHandle;
+  let handle: fsPromises.FileHandle;
   try {
-    handle = await open(abs, OPEN_READ_NOFOLLOW_FLAGS);
+    handle = await fsPromises.open(abs, OPEN_READ_NOFOLLOW_FLAGS);
   } catch {
     return null;
   }
@@ -150,75 +155,22 @@ function readJsonObject(buf: Buffer | null): Record<string, unknown> | null {
 }
 
 /**
- * True only when `.staging.json` explicitly records `encrypted: false`.
- * Mirrors `readMasterManifest`: an encrypted (or unknown) staging never trusts
- * a plaintext prepared-set sidecar manifest.
- */
-async function isStagingExplicitlyPlain(stagingDir: string): Promise<boolean> {
-  const index = readJsonObject(
-    await readBoundedRegularFileUnderRoot(stagingDir, ".staging.json", MAX_STAGING_INDEX_BYTES),
-  );
-  return index?.encrypted === false;
-}
-
-async function readStagedChatPaths(stagingDir: string, maxManifestBytes: number): Promise<Map<string, string>> {
-  const paths = new Map<string, string>();
-  let manifestBuf: Buffer | null = null;
-  if (await isStagingExplicitlyPlain(stagingDir)) {
-    try {
-      const sidecar = (await readdir(stagingDir)).find(
-        (name) => name.endsWith(".master-manifest.json") && !name.includes("/") && !name.includes("\\"),
-      );
-      if (sidecar) {
-        manifestBuf = await readBoundedRegularFileUnderRoot(stagingDir, sidecar, maxManifestBytes);
-      }
-    } catch {
-      manifestBuf = null;
-    }
-  }
-  if (!manifestBuf) {
-    manifestBuf = await readBoundedRegularFileUnderRoot(stagingDir, "manifest.json", maxManifestBytes);
-  }
-  const manifest = readJsonObject(manifestBuf);
-  if (!manifest || !Array.isArray(manifest.entities)) {
-    return paths;
-  }
-  for (let i = 0; i < manifest.entities.length; i += 1) {
-    if (i > 0 && i % YIELD_CHECK_STRIDE === 0) {
-      await yieldTurnIfDue();
-    }
-    const rawEntity = manifest.entities[i];
-    if (!rawEntity || typeof rawEntity !== "object" || Array.isArray(rawEntity)) {
-      continue;
-    }
-    const entity = rawEntity as Record<string, unknown>;
-    if (entity.type !== "chat" || typeof entity.id !== "string" || typeof entity.path !== "string") {
-      continue;
-    }
-    if (!STAGED_CHAT_BUNDLE_PATH_RE.test(entity.path)) {
-      continue;
-    }
-    const firstSegment = entity.path.split("/")[0] ?? "";
-    if (!firstSegment || isStagingOwnSegment(firstSegment)) {
-      continue;
-    }
-    paths.set(entity.id, entity.path);
-  }
-  return paths;
-}
-
-/**
  * Read explicit `title` and source `projectId` from already-extracted staged
- * `chat.json` files for the requested chat session keys. Returns an empty map
- * when staging is absent, invalid or unreadable. Never mutates disk or DB.
+ * `chat.json` files for up to `maxReads` (default 50) requested chat session
+ * keys. Returns an empty map when staging is absent, invalid or unreadable.
+ * Never mutates disk or DB.
  */
 export async function readStagedChatMetaForImport(
   importId: string,
   chatIds: readonly string[],
-  options: { maxChatBytes?: number; maxManifestBytes?: number } = {},
+  options: { maxChatBytes?: number; maxReads?: number } = {},
 ): Promise<Map<string, StagedChatMeta>> {
   const result = new Map<string, StagedChatMeta>();
   if (chatIds.length === 0) {
+    return result;
+  }
+  const maxReads = Math.max(0, Math.min(MAX_STAGED_CHAT_READS, options.maxReads ?? MAX_STAGED_CHAT_READS));
+  if (maxReads === 0) {
     return result;
   }
   let stagingDir: string;
@@ -232,27 +184,21 @@ export async function readStagedChatMetaForImport(
     return result;
   }
   const maxChatBytes = options.maxChatBytes ?? MAX_STAGED_CHAT_JSON_BYTES;
-  const maxManifestBytes = options.maxManifestBytes ?? MAX_STAGED_MANIFEST_BYTES;
-  const chatPaths = await readStagedChatPaths(stagingDir, maxManifestBytes);
-  if (chatPaths.size === 0) {
-    return result;
-  }
   const seen = new Set<string>();
+  let attempted = 0;
   for (const chatId of chatIds) {
     if (seen.has(chatId)) {
       continue;
     }
+    if (attempted >= maxReads) {
+      break;
+    }
     seen.add(chatId);
+    attempted += 1;
     await yieldTurnIfDue();
-    const relPath = chatPaths.get(chatId);
-    if (!relPath) {
-      continue;
-    }
+    const relPath = `chats/${stagedChatArchiveSegment(chatId)}/chat.json`;
     const record = readJsonObject(await readBoundedRegularFileUnderRoot(extractDir, relPath, maxChatBytes));
-    if (!record) {
-      continue;
-    }
-    if (typeof record.sessionKey === "string" && record.sessionKey !== chatId) {
+    if (!record || record.sessionKey !== chatId) {
       continue;
     }
     const chatTitle = typeof record.title === "string" && record.title.trim().length > 0 ? record.title : null;

@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COORDINATOR_TOOLS,
   MAIN_EXTRA_TOOLS,
@@ -15,7 +16,9 @@ import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
 import { importStagingPath } from "./import-staging-dir.js";
+import { flowArchiveSegment } from "./pack-flows.js";
 import { preparedSetDir } from "./prepared-set.js";
+import { SECRET_SENTINEL } from "./redact.js";
 import {
   addExportPart,
   createExport,
@@ -25,6 +28,7 @@ import {
   updateImportStatus,
 } from "./registry.js";
 import { patchRestoreState } from "./restore-state.js";
+import { MAX_STAGED_CHAT_READS, readStagedChatMetaForImport, stagedChatArchiveSegment } from "./staged-chat-meta.js";
 import {
   BACKUP_STATUS_READ_PATHS,
   BACKUP_STATUS_TOOL_NAME,
@@ -1382,69 +1386,47 @@ describe("backup_status: what an import waits for and what it cannot restore", (
         chatKindCounts: { cron: 0, helper: 0, user: 3 },
       };
 
-      // 1. Pre-#1136 import with staging still on disk (no zip parts, only manifest.json + extracted chat.json).
+      // Segment helper matches flowArchiveSegment verbatim across special characters.
+      for (const sampleId of [
+        "agent:main:aa:legacy-auto",
+        "agent:main:webchat:with spaces/and:colons",
+        "agent:worker:cron:job-123",
+      ]) {
+        expect(stagedChatArchiveSegment(sampleId)).toBe(flowArchiveSegment(sampleId));
+      }
+
+      // 1. Pre-#1136 import with staging still on disk (no zip parts, no manifest.json needed: only extracted chat.json).
       const oldId = "impoldstaged1";
       createImport(oldId, "operator");
       const stagingDir = importStagingPath(oldId);
       const extractDir = join(stagingDir, "extracted");
-      mkdirSync(join(extractDir, "chats", "c1"), { recursive: true });
-      mkdirSync(join(extractDir, "chats", "c2"), { recursive: true });
-      mkdirSync(join(extractDir, "chats", "c3"), { recursive: true });
-      writeFileSync(
-        join(stagingDir, "manifest.json"),
-        JSON.stringify({
-          schemaVersion: 7,
-          exportId: "exp-old",
-          partNumber: 1,
-          partCount: 1,
-          entities: [
-            { type: "chat", id: "agent:main:aa:legacy-auto", name: "x", path: "chats/c1/chat.json" },
-            {
-              type: "chat",
-              id: "agent:main:aa:legacy-untitled",
-              name: "CANARY_MANIFEST_NAME",
-              path: "chats/c2/chat.json",
-            },
-            {
-              type: "chat",
-              id: "agent:main:aa:new-explicit-null",
-              name: "Should Not Show",
-              path: "chats/c3/chat.json",
-            },
-          ],
-        }),
-      );
-      writeFileSync(
-        join(extractDir, "chats", "c1", "chat.json"),
-        JSON.stringify({
-          bundleVersion: 2,
-          sessionKey: "agent:main:aa:legacy-auto",
-          projectId: workProjectId,
-          title: "Q4 Budget (auto)",
-          titleSource: "auto",
-          catalogue: { firstText: "CANARY_FIRST_TEXT_FALLBACK" },
-        }),
-      );
-      writeFileSync(
-        join(extractDir, "chats", "c2", "chat.json"),
-        JSON.stringify({
-          bundleVersion: 2,
-          sessionKey: "agent:main:aa:legacy-untitled",
-          projectId: DEFAULT_PROJECT_ID,
-          title: null,
-          catalogue: { firstText: "CANARY_UNTITLED_FIRST_TEXT" },
-        }),
-      );
+      const writeStagedChat = (sessionKey: string, payload: Record<string, unknown>) => {
+        const dir = join(extractDir, "chats", stagedChatArchiveSegment(sessionKey));
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "chat.json"), JSON.stringify(payload));
+      };
+      writeStagedChat("agent:main:aa:legacy-auto", {
+        bundleVersion: 2,
+        sessionKey: "agent:main:aa:legacy-auto",
+        projectId: workProjectId,
+        title: "Q4 Budget (auto)",
+        titleSource: "auto",
+        catalogue: { firstText: "CANARY_FIRST_TEXT_FALLBACK" },
+      });
+      writeStagedChat("agent:main:aa:legacy-untitled", {
+        bundleVersion: 2,
+        sessionKey: "agent:main:aa:legacy-untitled",
+        projectId: DEFAULT_PROJECT_ID,
+        title: null,
+        catalogue: { firstText: "CANARY_UNTITLED_FIRST_TEXT" },
+      });
       // Even if staged chat.json has a title, an explicit chatTitle: null on a new-shape diff row must stay null.
-      writeFileSync(
-        join(extractDir, "chats", "c3", "chat.json"),
-        JSON.stringify({
-          bundleVersion: 2,
-          sessionKey: "agent:main:aa:new-explicit-null",
-          projectId: DEFAULT_PROJECT_ID,
-          title: "SHOULD_NOT_OVERRIDE_EXPLICIT_NULL",
-        }),
-      );
+      writeStagedChat("agent:main:aa:new-explicit-null", {
+        bundleVersion: 2,
+        sessionKey: "agent:main:aa:new-explicit-null",
+        projectId: DEFAULT_PROJECT_ID,
+        title: "SHOULD_NOT_OVERRIDE_EXPLICIT_NULL",
+      });
 
       const diff = [
         // Old-shape rows: no chatTitle and no projectId keys.
@@ -1500,10 +1482,14 @@ describe("backup_status: what an import waits for and what it cannot restore", (
         total: 3,
       });
 
-      // Filtering by chatProject also works on legacy diff rows via staged projectId.
+      // Filtering by chatProject on legacy rows (no projectId in diffJson) fails closed
+      // without unbounded pre-paging disk scans; new-shape rows with recorded projectId match normally.
       const filtered = (await call({ importId: oldId, chatProject: "Work" })).imports[0].brings?.chats;
-      expect(filtered?.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:legacy-auto"]);
-      expect(filtered?.total).toBe(1);
+      expect(filtered).toEqual({ items: [], nextCursor: null, total: 0 });
+      const filteredDefault = (await call({ importId: oldId, chatProject: "Default Project" })).imports[0].brings
+        ?.chats;
+      expect(filteredDefault?.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:new-explicit-null"]);
+      expect(filteredDefault?.total).toBe(1);
 
       // Strictly read-only: DB row untouched.
       expect(getImport(oldId)!.diffJson).toBe(beforeDiffJson);
@@ -1540,82 +1526,82 @@ describe("backup_status: what an import waits for and what it cannot restore", (
     }
   });
 
-  it("refuses hostile symlinks, path escapes, oversized chat.json and untrusted sidecars in staged fallback", async () => {
+  it("refuses hostile symlinks, path escapes, oversized chat.json and sessionKey mismatches in staged fallback", async () => {
     const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
     process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
     try {
       const outsideDir = join(directory, "outside-secret");
       mkdirSync(outsideDir, { recursive: true });
       const outsideFile = join(outsideDir, "secret.json");
-      writeFileSync(outsideFile, JSON.stringify({ title: "SECRET_OUTSIDE_FILE", projectId: "proj-evil" }));
-      writeFileSync(join(outsideDir, "chat.json"), JSON.stringify({ title: "SECRET_OUTSIDE_DIR" }));
+      writeFileSync(
+        outsideFile,
+        JSON.stringify({ sessionKey: "agent:main:aa:symfile", title: "SECRET_OUTSIDE_FILE", projectId: "proj-evil" }),
+      );
+      writeFileSync(
+        join(outsideDir, "chat.json"),
+        JSON.stringify({ sessionKey: "agent:main:aa:symdir", title: "SECRET_OUTSIDE_DIR" }),
+      );
 
       const importId = "imphostile1";
       createImport(importId, "operator");
       const stagingDir = importStagingPath(importId);
       const extractDir = join(stagingDir, "extracted");
-      mkdirSync(join(extractDir, "chats", "good"), { recursive: true });
-      mkdirSync(join(extractDir, "chats", "symfile"), { recursive: true });
-      mkdirSync(join(extractDir, "chats", "big"), { recursive: true });
-      mkdirSync(join(extractDir, "chats", "wrongkey"), { recursive: true });
-      mkdirSync(join(extractDir, "instance", "vault"), { recursive: true });
-      symlinkSync(outsideFile, join(extractDir, "chats", "symfile", "chat.json"));
-      symlinkSync(outsideDir, join(extractDir, "chats", "symdir"));
+      const goodId = "agent:main:aa:good";
+      const symfileId = "agent:main:aa:symfile";
+      const symdirId = "agent:main:aa:symdir";
+      const escapeId = "../../../outside-secret/secret";
+      const bigId = "agent:main:aa:big";
+      const wrongKeyId = "agent:main:aa:wrongkey";
+      const missingKeyId = "agent:main:aa:missingkey";
+      const collideA = `agent:main:aa:${MOVE_CODE_PREFIX}firstsecret`;
+      const collideB = `agent:main:aa:${MOVE_CODE_PREFIX}secondsecret`;
+
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(goodId)), { recursive: true });
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(symfileId)), { recursive: true });
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(bigId)), { recursive: true });
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(wrongKeyId)), { recursive: true });
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(missingKeyId)), { recursive: true });
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(collideA)), { recursive: true });
+      mkdirSync(join(extractDir, "chats", stagedChatArchiveSegment(collideB)), { recursive: true });
+      symlinkSync(outsideFile, join(extractDir, "chats", stagedChatArchiveSegment(symfileId), "chat.json"));
+      symlinkSync(outsideDir, join(extractDir, "chats", stagedChatArchiveSegment(symdirId)));
       writeFileSync(
-        join(extractDir, "chats", "good", "chat.json"),
-        JSON.stringify({ sessionKey: "agent:main:aa:good", title: "Good Chat", projectId: DEFAULT_PROJECT_ID }),
+        join(extractDir, "chats", stagedChatArchiveSegment(goodId), "chat.json"),
+        JSON.stringify({ sessionKey: goodId, title: "Good Chat", projectId: DEFAULT_PROJECT_ID }),
       );
       writeFileSync(
-        join(extractDir, "chats", "wrongkey", "chat.json"),
+        join(extractDir, "chats", stagedChatArchiveSegment(wrongKeyId), "chat.json"),
         JSON.stringify({ sessionKey: "agent:main:aa:other", title: "SECRET_MISMATCHED_KEY" }),
       );
       writeFileSync(
-        join(extractDir, "instance", "vault", "items.json"),
-        JSON.stringify({ title: "SECRET_VAULT_REDIRECT" }),
+        join(extractDir, "chats", stagedChatArchiveSegment(missingKeyId), "chat.json"),
+        JSON.stringify({ title: "SECRET_MISSING_KEY" }),
       );
       // Oversized chat.json (> 1 MiB) must be refused before reading.
       writeFileSync(
-        join(extractDir, "chats", "big", "chat.json"),
-        JSON.stringify({ title: "SECRET_OVERSIZED_TITLE", pad: "x".repeat(1024 * 1024 + 128) }),
+        join(extractDir, "chats", stagedChatArchiveSegment(bigId), "chat.json"),
+        JSON.stringify({ sessionKey: bigId, title: "SECRET_OVERSIZED_TITLE", pad: "x".repeat(1024 * 1024 + 128) }),
       );
-      // Encrypted staging ignores any planted plaintext sidecar manifest.
-      writeFileSync(join(stagingDir, ".staging.json"), JSON.stringify({ encrypted: true }));
+      // Two distinct chat ids whose scrubbed keys collide must keep their own titles.
       writeFileSync(
-        join(stagingDir, "export-evil.master-manifest.json"),
-        JSON.stringify({
-          schemaVersion: 7,
-          entities: [{ type: "chat", id: "agent:main:aa:good", name: "x", path: "chats/symfile/chat.json" }],
-        }),
+        join(extractDir, "chats", stagedChatArchiveSegment(collideA), "chat.json"),
+        JSON.stringify({ sessionKey: collideA, title: "First Colliding Title", projectId: DEFAULT_PROJECT_ID }),
       );
       writeFileSync(
-        join(stagingDir, "manifest.json"),
-        JSON.stringify({
-          schemaVersion: 7,
-          exportId: "exp-hostile",
-          partNumber: 1,
-          partCount: 1,
-          entities: [
-            { type: "chat", id: "agent:main:aa:good", name: "x", path: "chats/good/chat.json" },
-            { type: "chat", id: "agent:main:aa:symfile", name: "x", path: "chats/symfile/chat.json" },
-            { type: "chat", id: "agent:main:aa:symdir", name: "x", path: "chats/symdir/chat.json" },
-            { type: "chat", id: "agent:main:aa:escape", name: "x", path: "../../../outside-secret/secret.json" },
-            { type: "chat", id: "agent:main:aa:abs", name: "x", path: outsideFile },
-            { type: "chat", id: "agent:main:aa:big", name: "x", path: "chats/big/chat.json" },
-            { type: "chat", id: "agent:main:aa:nonchat", name: "x", path: "instance/vault/items.json" },
-            { type: "chat", id: "agent:main:aa:wrongkey", name: "x", path: "chats/wrongkey/chat.json" },
-          ],
-        }),
+        join(extractDir, "chats", stagedChatArchiveSegment(collideB), "chat.json"),
+        JSON.stringify({ sessionKey: collideB, title: "Second Colliding Title", projectId: DEFAULT_PROJECT_ID }),
       );
 
       const diff = [
-        { type: "chat", id: "agent:main:aa:good", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:symfile", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:symdir", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:escape", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:abs", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:big", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:nonchat", name: "x", action: "new" },
-        { type: "chat", id: "agent:main:aa:wrongkey", name: "x", action: "new" },
+        { type: "chat", id: goodId, name: "x", action: "new" },
+        { type: "chat", id: symfileId, name: "x", action: "new" },
+        { type: "chat", id: symdirId, name: "x", action: "new" },
+        { type: "chat", id: escapeId, name: "x", action: "new" },
+        { type: "chat", id: bigId, name: "x", action: "new" },
+        { type: "chat", id: wrongKeyId, name: "x", action: "new" },
+        { type: "chat", id: missingKeyId, name: "x", action: "new" },
+        { type: "chat", id: collideA, name: "x", action: "new" },
+        { type: "chat", id: collideB, name: "x", action: "new" },
       ];
       updateImportStatus(importId, "previewed", { diffJson: JSON.stringify(diff) });
       patchRestoreState(importId, {
@@ -1623,7 +1609,7 @@ describe("backup_status: what an import waits for and what it cannot restore", (
           summary: {
             sourceRuntimeVersion: "4.0.0",
             sourceInstanceLabel: null,
-            counts: { chat: 6 },
+            counts: { chat: diff.length },
             restoredBytes: 100,
             hasInstanceEntity: false,
             includesSecrets: false,
@@ -1632,7 +1618,7 @@ describe("backup_status: what an import waits for and what it cannot restore", (
           fullRestore: false,
           fresh: null,
           blockers: [],
-          counts: { new: 6, collision: 0, missingDep: 0 },
+          counts: { new: diff.length, collision: 0, missingDep: 0 },
           projectMappings: [],
           requiresTargetProject: false,
           projects: [
@@ -1647,7 +1633,7 @@ describe("backup_status: what an import waits for and what it cannot restore", (
           brings: [],
           leftBehind: [],
           leftBehindCount: 0,
-          chatKindCounts: { cron: 0, helper: 0, user: 6 },
+          chatKindCounts: { cron: 0, helper: 0, user: diff.length },
         },
       });
 
@@ -1656,52 +1642,137 @@ describe("backup_status: what an import waits for and what it cannot restore", (
         "SECRET_OUTSIDE_FILE",
         "SECRET_OUTSIDE_DIR",
         "SECRET_OVERSIZED_TITLE",
-        "SECRET_VAULT_REDIRECT",
         "SECRET_MISMATCHED_KEY",
+        "SECRET_MISSING_KEY",
         "proj-evil",
       ]) {
         expect(raw, secret).not.toContain(secret);
       }
       const output = JSON.parse(raw) as BackupStatusToolOutput;
       expect(output.imports[0].brings?.chats.items.map((c) => [c.key, c.title])).toEqual([
-        ["chat:agent:main:aa:good", "Good Chat"],
-        ["chat:agent:main:aa:symfile", null],
-        ["chat:agent:main:aa:symdir", null],
-        ["chat:agent:main:aa:escape", null],
-        ["chat:agent:main:aa:abs", null],
-        ["chat:agent:main:aa:big", null],
-        ["chat:agent:main:aa:nonchat", null],
-        ["chat:agent:main:aa:wrongkey", null],
+        [`chat:${goodId}`, "Good Chat"],
+        [`chat:${symfileId}`, null],
+        [`chat:${symdirId}`, null],
+        [`chat:${escapeId}`, null],
+        [`chat:${bigId}`, null],
+        [`chat:${wrongKeyId}`, null],
+        [`chat:${missingKeyId}`, null],
+        [`chat:agent:main:aa:${SECRET_SENTINEL}`, "First Colliding Title"],
+        [`chat:agent:main:aa:${SECRET_SENTINEL}`, "Second Colliding Title"],
       ]);
 
-      // Symlinked manifest.json must also fail closed for every chat.
-      rmSync(join(stagingDir, "manifest.json"));
-      symlinkSync(outsideFile, join(stagingDir, "manifest.json"));
-      const symManifestOut = (await call({ importId })).imports[0].brings?.chats.items;
-      expect(symManifestOut?.every((c) => c.title === null)).toBe(true);
+      // Symlinked chats/ intermediate directory must fail closed for every chat.
+      mkdirSync(join(outsideDir, "chats", stagedChatArchiveSegment(goodId)), { recursive: true });
+      writeFileSync(
+        join(outsideDir, "chats", stagedChatArchiveSegment(goodId), "chat.json"),
+        JSON.stringify({ sessionKey: goodId, title: "SECRET_OUTSIDE_CHATS_DIR" }),
+      );
+      rmSync(join(extractDir, "chats"), { recursive: true, force: true });
+      symlinkSync(join(outsideDir, "chats"), join(extractDir, "chats"));
+      const symChatsRaw = resultText((await createBackupStatusTool().execute("call-sym-chats", { importId })) as never);
+      expect(symChatsRaw).not.toContain("SECRET_OUTSIDE_CHATS_DIR");
+      expect(
+        (JSON.parse(symChatsRaw) as BackupStatusToolOutput).imports[0].brings?.chats.items.every(
+          (c) => c.title === null,
+        ),
+      ).toBe(true);
 
       // Symlinked extracted directory must also fail closed for every chat.
-      rmSync(join(stagingDir, "manifest.json"));
-      mkdirSync(join(outsideDir, "chats", "good"), { recursive: true });
-      writeFileSync(join(outsideDir, "chats", "good", "chat.json"), JSON.stringify({ title: "SECRET_OUTSIDE_DIR" }));
-      writeFileSync(
-        join(stagingDir, "manifest.json"),
-        JSON.stringify({
-          schemaVersion: 7,
-          exportId: "exp-hostile",
-          partNumber: 1,
-          partCount: 1,
-          entities: [{ type: "chat", id: "agent:main:aa:good", name: "x", path: "chats/good/chat.json" }],
-        }),
-      );
       rmSync(extractDir, { recursive: true, force: true });
       symlinkSync(outsideDir, extractDir);
       const symExtractRaw = resultText(
         (await createBackupStatusTool().execute("call-sym-extract", { importId })) as never,
       );
-      expect(symExtractRaw).not.toContain("SECRET_OUTSIDE_DIR");
+      expect(symExtractRaw).not.toContain("SECRET_OUTSIDE_CHATS_DIR");
       const symExtractOut = (JSON.parse(symExtractRaw) as BackupStatusToolOutput).imports[0].brings?.chats.items;
       expect(symExtractOut?.every((c) => c.title === null)).toBe(true);
+    } finally {
+      if (savedStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+      }
+    }
+  });
+
+  it("caps staged fallback reads to one page (<= 50) and reads 0 files for chatProject on legacy rows", async () => {
+    const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+    try {
+      const importId = "imppagecap1";
+      const workProjectId = "proj-work";
+      createImport(importId, "operator");
+      const extractDir = join(importStagingPath(importId), "extracted");
+      const diff: Array<Record<string, unknown>> = [];
+      const allChatIds: string[] = [];
+      for (let i = 0; i < 120; i += 1) {
+        const key = `agent:main:aa:cap-${String(i).padStart(3, "0")}`;
+        allChatIds.push(key);
+        diff.push({ type: "chat", id: key, name: `legacy-${i}`, action: "new" });
+        const dir = join(extractDir, "chats", stagedChatArchiveSegment(key));
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, "chat.json"),
+          JSON.stringify({ sessionKey: key, title: `Capped Title ${i}`, projectId: workProjectId }),
+        );
+      }
+      updateImportStatus(importId, "previewed", { diffJson: JSON.stringify(diff) });
+      patchRestoreState(importId, {
+        preview: {
+          summary: {
+            sourceRuntimeVersion: "4.0.0",
+            sourceInstanceLabel: null,
+            counts: { chat: 120 },
+            restoredBytes: 1_000,
+            hasInstanceEntity: false,
+            includesSecrets: false,
+            encrypted: false,
+          },
+          fullRestore: false,
+          fresh: null,
+          blockers: [],
+          counts: { new: 120, collision: 0, missingDep: 0 },
+          projectMappings: [],
+          requiresTargetProject: false,
+          projects: [
+            {
+              sourceId: workProjectId,
+              name: "Work",
+              description: null,
+              isDefault: false,
+              defaultWorkspaceSourceId: null,
+            },
+          ],
+          brings: [],
+          leftBehind: [],
+          leftBehindCount: 0,
+          chatKindCounts: { cron: 0, helper: 0, user: 120 },
+        },
+      });
+
+      const openSpy = vi.spyOn(fsPromises, "open");
+      try {
+        // chatProject on legacy rows without projectId in diffJson fails closed with 0 file opens.
+        const filtered = await call({ importId, chatProject: "Work" });
+        expect(filtered.imports[0].brings?.chats).toEqual({ items: [], nextCursor: null, total: 0 });
+        expect(openSpy).toHaveBeenCalledTimes(0);
+
+        // Unfiltered page 1 opens at most 50 staged chat.json files (never all 120).
+        const page1 = await call({ importId });
+        expect(page1.imports[0].brings?.chats.items).toHaveLength(50);
+        expect(page1.imports[0].brings?.chats.items[0]?.title).toBe("Capped Title 0");
+        expect(page1.imports[0].brings?.chats.items[49]?.title).toBe("Capped Title 49");
+        expect(page1.imports[0].brings?.chats.total).toBe(120);
+        expect(openSpy).toHaveBeenCalledTimes(50);
+
+        // Direct call to readStagedChatMetaForImport also enforces MAX_STAGED_CHAT_READS (50).
+        openSpy.mockClear();
+        const direct = await readStagedChatMetaForImport(importId, allChatIds);
+        expect(direct.size).toBe(MAX_STAGED_CHAT_READS);
+        expect(openSpy).toHaveBeenCalledTimes(MAX_STAGED_CHAT_READS);
+      } finally {
+        openSpy.mockRestore();
+      }
     } finally {
       if (savedStateDir === undefined) {
         delete process.env.PLAYER_ONE_STATE_DIR;
@@ -1753,7 +1824,6 @@ describe("backup_status: what an import waits for and what it cannot restore", (
       mkdirSync(extractDir, { recursive: true });
       const longLabel = "Workspace Holding Name ".repeat(8);
       const diff: Array<Record<string, unknown>> = [];
-      const manifestEntities: Array<Record<string, unknown>> = [];
       for (let i = 0; i < 6_000; i += 1) {
         diff.push({
           type: i % 3 === 0 ? "workspace" : i % 3 === 1 ? "agent" : "memorySystem",
@@ -1770,11 +1840,9 @@ describe("backup_status: what an import waits for and what it cannot restore", (
           name: `manifest-${i}`,
           action: "new",
         });
-        const relPath = `chats/c-${i}/chat.json`;
-        manifestEntities.push({ type: "chat", id: key, name: `manifest-${i}`, path: relPath });
         // Only write chat.json for the first 60 chats so reading beyond the 50-item page would also show up.
         if (i < 60) {
-          const dir = join(extractDir, "chats", `c-${i}`);
+          const dir = join(extractDir, "chats", stagedChatArchiveSegment(key));
           mkdirSync(dir, { recursive: true });
           writeFileSync(
             join(dir, "chat.json"),
@@ -1782,16 +1850,6 @@ describe("backup_status: what an import waits for and what it cannot restore", (
           );
         }
       }
-      writeFileSync(
-        join(stagingDir, "manifest.json"),
-        JSON.stringify({
-          schemaVersion: 7,
-          exportId: "exp-large",
-          partNumber: 1,
-          partCount: 1,
-          entities: manifestEntities,
-        }),
-      );
       updateImportStatus(largeId, "previewed", { diffJson: JSON.stringify(diff) });
       patchRestoreState(largeId, {
         preview: {

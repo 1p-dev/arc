@@ -398,28 +398,19 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       totals[group] += 1;
       grouped[group].push({ id: entity.id, name });
     }
-    // Pre-#1136 previews lack `chatTitle` / `projectId` on diff rows. When
-    // filtering by project, hydrate missing `projectId`s before filtering so
-    // `chatProject` matches legacy chats too; otherwise wait until after paging
-    // so we read at most one page (<= 50) of staged `chat.json` files.
-    let stagedByChatId: Map<string, { chatTitle: string | null; projectId?: string }> | null = null;
-    if (rawChatProject && chatProjectKey) {
-      const needProjectIds = kindMatchedChats.filter((chat) => !chat.hasProjectId).map((chat) => chat.id);
-      if (needProjectIds.length > 0) {
-        const { readStagedChatMetaForImport } = await import("./staged-chat-meta.js");
-        stagedByChatId = await readStagedChatMetaForImport(record.id, needProjectIds);
-      }
-    }
+    // Pre-#1136 previews lack `chatTitle` / `projectId` on diff rows. Filter
+    // strictly on the `projectId` recorded in `diffJson` (failing closed for
+    // legacy rows with no `projectId` key) so staged fallback stays strictly
+    // page-bounded (<= BRINGS_PAGE files) on every call, including `chatProject`.
     const chatEntries: BringsChatEntry[] = [];
-    const candidateByKey = new Map<string, (typeof kindMatchedChats)[number]>();
+    const candidateByEntry = new WeakMap<BringsChatEntry, (typeof kindMatchedChats)[number]>();
     for (let i = 0; i < kindMatchedChats.length; i += 1) {
       if (i > 0 && i % DIFF_YIELD_STRIDE === 0) {
         await yieldTurnIfDue();
       }
       const chat = kindMatchedChats[i];
       if (rawChatProject && chatProjectKey) {
-        const staged = stagedByChatId?.get(chat.id);
-        const effectiveProjectId = chat.hasProjectId ? chat.rawProjectId : (staged?.projectId ?? null);
+        const effectiveProjectId = chat.hasProjectId ? chat.rawProjectId : null;
         const projectName = effectiveProjectId ? (projectNameById.get(effectiveProjectId) ?? null) : null;
         const idMatches = effectiveProjectId !== null && effectiveProjectId === rawChatProject;
         const nameMatches = projectName !== null && projectNameKey(projectName) === chatProjectKey;
@@ -429,15 +420,15 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       }
       // Defer title/project scrubbing and staged chat.json fallback until after
       // paging so per-chat formatting only runs on the <= 50 items shown.
-      const key = scrubBackupStatusText(`chat:${chat.id}`);
-      candidateByKey.set(key, chat);
-      chatEntries.push({
-        key,
+      const entry: BringsChatEntry = {
+        key: scrubBackupStatusText(`chat:${chat.id}`),
         title: null,
         kind: chat.kind,
         projectId: null,
         projectName: null,
-      });
+      };
+      candidateByEntry.set(entry, chat);
+      chatEntries.push(entry);
     }
     for (const group of ["agents", "memorySpaces", "workspaces"] as const) {
       const groupItems = grouped[group];
@@ -463,8 +454,8 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     );
     const pageNeedHydrateIds: string[] = [];
     for (const item of chatsPage.items) {
-      const candidate = candidateByKey.get(item.key);
-      if (!candidate || stagedByChatId?.has(candidate.id)) {
+      const candidate = candidateByEntry.get(item);
+      if (!candidate) {
         continue;
       }
       if (!candidate.hasChatTitle || !candidate.hasProjectId) {
@@ -477,11 +468,11 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       pageHydrated = await readStagedChatMetaForImport(record.id, pageNeedHydrateIds);
     }
     for (const item of chatsPage.items) {
-      const candidate = candidateByKey.get(item.key);
+      const candidate = candidateByEntry.get(item);
       if (!candidate) {
         continue;
       }
-      const staged = stagedByChatId?.get(candidate.id) ?? pageHydrated?.get(candidate.id);
+      const staged = pageHydrated?.get(candidate.id);
       // Fail closed: only an explicit title recorded in `diffJson` or read
       // from staged `chat.json` is shown; never fall back to `entity.name`.
       const rawTitle = candidate.hasChatTitle ? candidate.rawChatTitle : (staged?.chatTitle ?? null);
