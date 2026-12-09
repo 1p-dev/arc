@@ -25,6 +25,7 @@ import {
   loadAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -733,6 +734,8 @@ export type ProviderRemoval = {
   vaultCleanupPending: boolean;
   routerClientKeyLeftovers?: RouterClientKeyLeftover[];
   removedConfigEntries?: string[];
+  skippedConfigEntries?: string[];
+  configCleanupFailed?: boolean;
 };
 
 /**
@@ -743,7 +746,7 @@ export type ProviderRemoval = {
  */
 export async function removeProviderAfterGates(
   id: string,
-  plan: { isPlanProvider: boolean; planProfiles: string[] },
+  plan: { isPlanProvider: boolean; planProfiles: string[]; allowedConfigEntries?: readonly string[] },
 ): Promise<ProviderRemoval> {
   const { isPlanProvider, planProfiles } = plan;
   // "Remove a provider" removes every runtime credential binding, not just
@@ -835,22 +838,32 @@ export async function removeProviderAfterGates(
   // models.json so a concurrent rebuild cannot resurrect the removed provider (T-1209). Re-check auth-profiles.json
   // synchronously so a concurrent connect that landed during the awaits keeps its 1p.json and models.json entries.
   const normalizedAuthId = normalizeProviderIdForAuth(id);
+  const postAuthStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
   const hasNoStoredProfile =
     !getAuthStoreLoadError() &&
-    listProfilesForProvider(loadAuthProfileStore({ mode: "canonical-no-external-sync" }), id).length === 0;
+    listProfilesForProvider(postAuthStore, id).filter(
+      (profileId) => !isVirtualAccountCredential(postAuthStore.profiles[profileId]),
+    ).length === 0;
   let removedConfigEntries: string[] = [];
+  let skippedConfigEntries: string[] = [];
   let removedModelsProvider = false;
+  let configCleanupFailed = false;
   try {
     const cleaned = await removeProviderConfigEntries({
-      providerIds: [id, normalizedId, normalizedAuthId],
+      providerIds: [id, normalizedId],
       profileIds: removedProfiles,
       removeProviderWide: hasNoStoredProfile,
+      storedProfiles: postAuthStore.profiles,
+      ...(plan.allowedConfigEntries !== undefined ? { allowedEntries: plan.allowedConfigEntries } : {}),
       stateDir: resolvePlayerOneStateDir(),
     });
     removedConfigEntries = cleaned.removedEntries;
+    skippedConfigEntries = cleaned.skippedEntries;
     removedModelsProvider = cleaned.removedModelsProvider;
+    configCleanupFailed = cleaned.failed;
   } catch {
-    // Best-effort 1p.json cleanup; never fail an already-completed provider delete.
+    // Best-effort 1p.json cleanup; never fail an already-completed provider delete, but surface the failure.
+    configCleanupFailed = true;
   }
   // Remove the provider's block from agent models.json files so a disconnected custom endpoint's
   // declared models and plaintext keys do not linger after delete (T-1208 / T-1209). Keep curated
@@ -861,7 +874,7 @@ export async function removeProviderAfterGates(
   if (canDropModelsJsonBlock) {
     try {
       await removeProviderFromModelsJson({
-        providerIds: [id, normalizedId, normalizedAuthId],
+        providerIds: [id, normalizedId],
         stateDir: resolvePlayerOneStateDir(),
       });
     } catch {
@@ -899,6 +912,8 @@ export async function removeProviderAfterGates(
     vaultCleanupPending,
     ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
     ...(removedConfigEntries.length > 0 ? { removedConfigEntries } : {}),
+    ...(skippedConfigEntries.length > 0 ? { skippedConfigEntries } : {}),
+    ...(configCleanupFailed ? { configCleanupFailed: true } : {}),
   };
 }
 
@@ -1104,7 +1119,6 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const normalizedId = normalizeProviderId(id);
-    const normalizedAuthId = normalizeProviderIdForAuth(id);
     const isPlanProvider = isPlayerOnePlanProvider(normalizedId);
     const readDeleteState = async () => {
       const currentRow = getProvider(id);
@@ -1115,7 +1129,9 @@ export const providersHandlers: GatewayRequestHandlers = {
           )
         : [];
       const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
-      const ownProfiles = listProfilesForProvider(authStore, id);
+      const ownProfiles = listProfilesForProvider(authStore, id).filter(
+        (profileId) => !isVirtualAccountCredential(authStore.profiles[profileId]),
+      );
       const derivedProfiles = ownProfiles.flatMap((profileId) => virtualAccountProfilesOf(authStore, profileId));
       const livePools = poolsContainingProfiles([
         ...ownProfiles,
@@ -1125,13 +1141,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       ]);
       const poolsPending = livePools.length > 0 && !matchesConfirmedPools(livePools, confirmPoolIds);
       const configScan = await readProviderConfigEntries({
-        providerIds: [id, normalizedId, normalizedAuthId],
+        providerIds: [id, normalizedId],
         profileIds: [...ownProfiles, ...derivedProfiles],
         includeProviderWide: true,
+        storedProfiles: authStore.profiles,
       });
       const existsAnywhere = Boolean(currentRow) || ownProfiles.length > 0 || configScan.entries.length > 0;
-      const isOrphanConfigOnly = !currentRow && ownProfiles.length === 0 && configScan.entries.length > 0;
-      const needsConfigConfirm = configScan.modelsProviderKeys.length > 0 || isOrphanConfigOnly;
+      const needsConfigConfirm = configScan.entries.length > 0;
       const configEntriesPending =
         needsConfigConfirm && !matchesConfirmedConfigEntries(configScan.entries, confirmConfigEntries);
       return {
@@ -1215,7 +1231,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, configEntriesRemoveConfirmError(id, configEntries));
         return;
       }
-      respond(true, await removeProviderAfterGates(id, { isPlanProvider, planProfiles }), undefined);
+      respond(
+        true,
+        await removeProviderAfterGates(id, { isPlanProvider, planProfiles, allowedConfigEntries: configEntries }),
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

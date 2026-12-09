@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
-import { configEntriesConfirmOf } from "@/gateway/disconnectConfigEntries";
+import { configCleanupNoticeOf, configEntriesConfirmOf } from "@/gateway/disconnectConfigEntries";
 
 type ModalProps = {
   profileId?: string;
@@ -223,5 +223,19 @@ describe("ProvidersSection 1p.json disconnect confirm", () => {
         confirmConfigEntries: entries,
       });
     });
+  });
+
+  it("configCleanupNoticeOf surfaces failed 1p.json cleanup and skipped entries", () => {
+    expect(configCleanupNoticeOf({ ok: true, payload: { configCleanupFailed: true } }, "Custom EP")).toMatchObject({
+      kind: "error",
+      message: expect.stringContaining("1p.json could not be updated"),
+    });
+    expect(
+      configCleanupNoticeOf({ ok: true, payload: { skippedConfigEntries: ["models.providers.custom-ep"] } }, "Custom EP"),
+    ).toMatchObject({
+      kind: "info",
+      message: expect.stringContaining("models.providers.custom-ep"),
+    });
+    expect(configCleanupNoticeOf({ ok: true, payload: {} }, "Custom EP")).toBeUndefined();
   });
 });

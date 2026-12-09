@@ -402,4 +402,26 @@ describe("providers action=disconnect 1p.json confirm and orphan cleanup (T-1209
     expect(String(moved.message)).toContain("Nothing was removed");
     expect(record.recordConfirmedCall).not.toHaveBeenCalled();
   });
+
+  it("surfaces configCleanupFailed and skippedConfigEntries in the result and note (P2-2 / P3-3)", async () => {
+    const gwFail = gateway(() => ({ ok: true, configCleanupFailed: true }));
+    const failed = (await executeDisconnect(
+      { action: "disconnect", provider: "cliproxy" },
+      CTX,
+      gwFail.client,
+    )) as Record<string, unknown>;
+    expect(failed.status).toBe("ok");
+    expect(failed.configCleanupFailed).toBe(true);
+    expect(String(failed.note)).toContain("1p.json could not be updated");
+
+    const gwSkip = gateway(() => ({ ok: true, skippedConfigEntries: ["models.providers.cliproxy"] }));
+    const skipped = (await executeDisconnect(
+      { action: "disconnect", provider: "cliproxy" },
+      CTX,
+      gwSkip.client,
+    )) as Record<string, unknown>;
+    expect(skipped.status).toBe("ok");
+    expect(skipped.skippedConfigEntries).toEqual(["models.providers.cliproxy"]);
+    expect(String(skipped.note)).toContain("models.providers.cliproxy");
+  });
 });

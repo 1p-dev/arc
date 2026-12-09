@@ -29,7 +29,9 @@ const remove = vi.hoisted(() => ({
   })),
   removeProviderConfigEntries: vi.fn(async () => ({
     removedEntries: [] as string[],
+    skippedEntries: [] as string[],
     removedModelsProvider: false,
+    failed: false,
   })),
 }));
 const refs = vi.hoisted(() => ({
@@ -211,6 +213,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     expect(res.call[0]).toBe(true);
     expect(res.broadcast).toHaveBeenCalledTimes(1);
     expect(getProvider("cliproxy")).toBeDefined();
+    expect(remove.removeProviderConfigEntries).not.toHaveBeenCalled();
   });
 
   it("still broadcasts and answers ok if router row cleanup throws after the account is removed (P3-3)", async () => {

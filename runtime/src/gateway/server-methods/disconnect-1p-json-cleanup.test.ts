@@ -26,6 +26,11 @@ import {
   setProvidersDbPathForTests,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "../../agents/providers/virtual-account-adapter.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
@@ -283,6 +288,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   __setModelCatalogAugmentForTest(undefined);
   clearConfirmTokensForTest();
   clearModelsListCacheForTests();
@@ -452,7 +458,7 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
     expect(readModelsJsonProviders(mainAgentDir)["multi-ep"]).toBeDefined();
   });
 
-  it("providers.delete cleans 1p.json auth.profiles even when no models.providers.<id> exists", async () => {
+  it("providers.delete confirms before cleaning 1p.json auth.profiles/auth.order even when no models.providers.<id> exists (P2-1)", async () => {
     const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
     writeRawConfig({
       auth: {
@@ -483,7 +489,24 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
     );
     writeModelsJson({ "fresh-ep": providerBlock("m-fresh", "http://127.0.0.1:9/v1") }, mainAgentDir);
 
-    const [ok, payload] = await callProvidersDelete({ id: "fresh-ep" });
+    // Unconfirmed: refuses naming the auth.* entries and leaves all stores untouched.
+    const [askOk, , askErr] = await callProvidersDelete({ id: "fresh-ep" });
+    expect(askOk).toBe(false);
+    expect(askErr?.code).toBe("config_entries_remove_confirm");
+    expect(askErr?.details).toMatchObject({
+      provider: "fresh-ep",
+      configEntries: ["auth.profiles.fresh-ep:default", "auth.order.fresh-ep"],
+    });
+    expect(getProvider("fresh-ep")).toBeDefined();
+    expect(
+      (readRawConfig().auth as { profiles?: Record<string, unknown> })?.profiles?.["fresh-ep:default"],
+    ).toBeDefined();
+
+    // Confirmed: removes auth.profiles, auth.order, providers.db, and models.json.
+    const [ok, payload] = await callProvidersDelete({
+      id: "fresh-ep",
+      confirmConfigEntries: ["auth.profiles.fresh-ep:default", "auth.order.fresh-ep"],
+    });
     expect(ok).toBe(true);
     expect((payload as { removedConfigEntries?: string[] })?.removedConfigEntries).toEqual([
       "auth.profiles.fresh-ep:default",
@@ -496,6 +519,47 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
     expect(cfgAfter.auth?.order).toBeUndefined();
     expect(getProvider("fresh-ep")).toBeUndefined();
     expect(readModelsJsonProviders(mainAgentDir)["fresh-ep"]).toBeUndefined();
+  });
+
+  it("onboard.auth.remove (last account) confirms before cleaning 1p.json auth.* entries even without models.providers.<id> (P2-1)", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      auth: {
+        profiles: {
+          "fresh-ep:default": { provider: "fresh-ep", mode: "api_key" },
+          "fresh-ep:stale": { provider: "fresh-ep", mode: "api_key" },
+        },
+        order: {
+          "fresh-ep": ["fresh-ep:default", "fresh-ep:stale"],
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "fresh-ep:default": { type: "api_key", provider: "fresh-ep", key: "fixture-fresh" }, // secret-scan-ok -- inert fixture
+      },
+      canonicalAuthDir,
+    );
+
+    const [askOk, , askErr] = await callOnboardAuthRemove({ profileId: "fresh-ep:default" });
+    expect(askOk).toBe(false);
+    expect(askErr?.code).toBe("config_entries_remove_confirm");
+    expect(askErr?.details).toMatchObject({
+      provider: "fresh-ep",
+      configEntries: ["auth.profiles.fresh-ep:default", "auth.profiles.fresh-ep:stale", "auth.order.fresh-ep"],
+    });
+
+    const [ok] = await callOnboardAuthRemove({
+      profileId: "fresh-ep:default",
+      confirmConfigEntries: ["auth.profiles.fresh-ep:default", "auth.profiles.fresh-ep:stale", "auth.order.fresh-ep"],
+    });
+    expect(ok).toBe(true);
+    const cfgAfter = readRawConfig() as {
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, unknown> };
+    };
+    expect(cfgAfter.auth?.profiles?.["fresh-ep:default"]).toBeUndefined();
+    expect(cfgAfter.auth?.profiles?.["fresh-ep:stale"]).toBeUndefined();
+    expect(cfgAfter.auth?.order).toBeUndefined();
   });
 
   it("orphan 1p.json-only provider (mai 1p-provider case) is found and cleaned through providers tool confirm, then returns not_found", async () => {
@@ -700,5 +764,556 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
     expect(cfgAfter.auth?.profiles?.["anthropic:default"]).toBeUndefined();
     expect(getProvider("anthropic")).toBeUndefined();
     expect(readModelsJsonProviders(mainAgentDir).anthropic).toBeUndefined();
+  });
+
+  it("S1 PROBE-A: disconnecting one cliproxy-type router never touches another live cliproxy-type router's :via: profiles or auth.order", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      auth: {
+        profiles: {
+          "anthropic:via:cliproxy:a1": { provider: "anthropic", mode: "api_key" },
+          "anthropic:via:cliproxy:b1": { provider: "anthropic", mode: "api_key" },
+        },
+        order: {
+          anthropic: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:b1"],
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fixture-r1" }, // secret-scan-ok -- inert fixture
+        "work-router:default": { type: "api_key", provider: "work-router", key: "fixture-r2" }, // secret-scan-ok -- inert fixture
+        "anthropic:via:cliproxy:a1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture-r1", // secret-scan-ok -- inert fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "ref-a1",
+            label: "CLIProxyAPI",
+          },
+        },
+        "anthropic:via:cliproxy:b1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture-r2", // secret-scan-ok -- inert fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "work-router:default",
+            prefix: "b1",
+            ref: "ref-b1",
+            label: "Work Router",
+          },
+        },
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
+      "operator",
+    );
+    upsertProvider(
+      { id: "work-router", type: "cliproxy", baseUrl: "http://127.0.0.1:8318/v1", enabled: true, discovery: true },
+      "operator",
+    );
+
+    // Ask confirms ONLY cliproxy's own derived a1 + auth.order.anthropic, NEVER work-router's b1.
+    const [askOk, , askErr] = await callProvidersDelete({ id: "cliproxy" });
+    expect(askOk).toBe(false);
+    expect(askErr?.code).toBe("config_entries_remove_confirm");
+    expect(askErr?.details).toMatchObject({
+      provider: "cliproxy",
+      configEntries: ["auth.profiles.anthropic:via:cliproxy:a1", "auth.order.anthropic"],
+    });
+
+    const [ok] = await callProvidersDelete({
+      id: "cliproxy",
+      confirmConfigEntries: ["auth.profiles.anthropic:via:cliproxy:a1", "auth.order.anthropic"],
+    });
+    expect(ok).toBe(true);
+
+    const cfgAfter = readRawConfig() as {
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, string[]> };
+    };
+    expect(cfgAfter.auth?.profiles?.["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(cfgAfter.auth?.profiles?.["anthropic:via:cliproxy:b1"]).toBeDefined();
+    expect(cfgAfter.auth?.order?.anthropic).toEqual(["anthropic:via:cliproxy:b1"]);
+    expect(getProvider("cliproxy")).toBeUndefined();
+    expect(getProvider("work-router")).toBeDefined();
+
+    // Also test exact PROBE-A where cliproxy owns zero :via: profiles and only work-router owns b1:
+    // re-add cliproxy alone and disconnect it with no confirm needed and zero impact on b1.
+    writeAuthProfiles(
+      {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fixture-r1" }, // secret-scan-ok -- inert fixture
+        "work-router:default": { type: "api_key", provider: "work-router", key: "fixture-r2" }, // secret-scan-ok -- inert fixture
+        "anthropic:via:cliproxy:b1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture-r2", // secret-scan-ok -- inert fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "work-router:default",
+            prefix: "b1",
+            ref: "ref-b1",
+            label: "Work Router",
+          },
+        },
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
+      "operator",
+    );
+    const [ok2] = await callProvidersDelete({ id: "cliproxy" });
+    expect(ok2).toBe(true);
+    const cfgAfter2 = readRawConfig() as {
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, string[]> };
+    };
+    expect(cfgAfter2.auth?.profiles?.["anthropic:via:cliproxy:b1"]).toBeDefined();
+    expect(cfgAfter2.auth?.order?.anthropic).toEqual(["anthropic:via:cliproxy:b1"]);
+  });
+
+  it("S1 PROBE-C: orphan providers.delete for an absent id ('cliproxy') refuses not_found while work-router (type cliproxy) is connected", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      auth: {
+        profiles: {
+          "anthropic:via:cliproxy:b1": { provider: "anthropic", mode: "api_key" },
+          "anthropic:via:cliproxy:stale": { provider: "anthropic", mode: "api_key" },
+        },
+        order: {
+          anthropic: ["anthropic:via:cliproxy:b1"],
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "work-router:default": { type: "api_key", provider: "work-router", key: "fixture-r2" }, // secret-scan-ok -- inert fixture
+        "anthropic:via:cliproxy:b1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture-r2", // secret-scan-ok -- inert fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "work-router:default",
+            prefix: "b1",
+            ref: "ref-b1",
+            label: "Work Router",
+          },
+        },
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "work-router", type: "cliproxy", baseUrl: "http://127.0.0.1:8318/v1", enabled: true, discovery: true },
+      "operator",
+    );
+
+    const [rpcOk, , rpcErr] = await callProvidersDelete({ id: "cliproxy" });
+    expect(rpcOk).toBe(false);
+    expect(rpcErr?.code).toBe("not_found");
+
+    const gwClient = makeInProcessGatewayClient();
+    const ctx = { sessionKey: "agent:main:main", runId: "run-probe-c", agentId: "main" };
+    const toolRes = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, ctx, gwClient)) as Record<
+      string,
+      unknown
+    >;
+    expect(toolRes.error).toBe("not_found");
+
+    const cfgAfter = readRawConfig() as {
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, string[]> };
+    };
+    expect(cfgAfter.auth?.profiles?.["anthropic:via:cliproxy:b1"]).toBeDefined();
+    expect(cfgAfter.auth?.profiles?.["anthropic:via:cliproxy:stale"]).toBeDefined();
+    expect(cfgAfter.auth?.order?.anthropic).toEqual(["anthropic:via:cliproxy:b1"]);
+  });
+
+  it("P3-1 PROBE-B: volcengine/volcengine-plan and byteplus/byteplus-plan models.providers keys never cross-match", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      models: {
+        providers: {
+          "volcengine-plan": providerBlock(
+            "ark-code-latest",
+            "https://ark.cn-beijing.volces.com/api/coding/v3",
+          ) as never,
+          "byteplus-plan": providerBlock(
+            "bp-code-latest",
+            "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+          ) as never,
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "volcengine:default": { type: "api_key", provider: "volcengine", key: "fixture-volc" }, // secret-scan-ok -- inert fixture
+        "byteplus:default": { type: "api_key", provider: "byteplus", key: "fixture-bp" }, // secret-scan-ok -- inert fixture
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      {
+        id: "volcengine",
+        type: "openai_compat",
+        baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+        enabled: true,
+        discovery: false,
+      },
+      "connect",
+    );
+    upsertProvider(
+      {
+        id: "volcengine-plan",
+        type: "openai_compat",
+        baseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
+        enabled: true,
+        discovery: false,
+      },
+      "connect",
+    );
+    upsertProvider(
+      {
+        id: "byteplus",
+        type: "openai_compat",
+        baseUrl: "https://ark.ap-southeast.bytepluses.com/api/v3",
+        enabled: true,
+        discovery: false,
+      },
+      "connect",
+    );
+    upsertProvider(
+      {
+        id: "byteplus-plan",
+        type: "openai_compat",
+        baseUrl: "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+        enabled: true,
+        discovery: false,
+      },
+      "connect",
+    );
+    writeModelsJson(
+      {
+        "volcengine-plan": providerBlock("ark-code-latest"),
+        "byteplus-plan": providerBlock("bp-code-latest"),
+      },
+      mainAgentDir,
+    );
+
+    const [volcOk] = await callProvidersDelete({ id: "volcengine" });
+    expect(volcOk).toBe(true);
+    const [bpOk] = await callProvidersDelete({ id: "byteplus" });
+    expect(bpOk).toBe(true);
+
+    const cfgAfter = readRawConfig() as { models?: { providers?: Record<string, unknown> } };
+    expect(cfgAfter.models?.providers?.["volcengine-plan"]).toBeDefined();
+    expect(cfgAfter.models?.providers?.["byteplus-plan"]).toBeDefined();
+    expect(getProvider("volcengine-plan")).toBeDefined();
+    expect(getProvider("byteplus-plan")).toBeDefined();
+    expect(readModelsJsonProviders(mainAgentDir)["volcengine-plan"]).toBeDefined();
+    expect(readModelsJsonProviders(mainAgentDir)["byteplus-plan"]).toBeDefined();
+  });
+
+  it("P3-2 M4: disconnecting direct anthropic (providers.delete or last-account onboard.auth.remove) never touches anthropic:via:cliproxy:* in 1p.json", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      models: {
+        providers: {
+          anthropic: providerBlock("claude-sonnet-5-5", "https://api.anthropic.com") as never,
+        },
+      },
+      auth: {
+        profiles: {
+          "anthropic:default": { provider: "anthropic", mode: "api_key" },
+          "anthropic:via:cliproxy:a1": { provider: "anthropic", mode: "api_key" },
+        },
+        order: {
+          anthropic: ["anthropic:default", "anthropic:via:cliproxy:a1"],
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "anthropic:default": { type: "api_key", provider: "anthropic", key: "fixture-anth" }, // secret-scan-ok -- inert fixture
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fixture-router" }, // secret-scan-ok -- inert fixture
+        "anthropic:via:cliproxy:a1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture-router", // secret-scan-ok -- inert fixture
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "ref-a1",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "anthropic", type: "anthropic", baseUrl: "https://api.anthropic.com", enabled: true, discovery: false },
+      "connect",
+    );
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
+      "operator",
+    );
+
+    const [askOk, , askErr] = await callProvidersDelete({ id: "anthropic" });
+    expect(askOk).toBe(false);
+    expect(askErr?.code).toBe("config_entries_remove_confirm");
+    expect(askErr?.details).toMatchObject({
+      provider: "anthropic",
+      configEntries: ["models.providers.anthropic", "auth.profiles.anthropic:default", "auth.order.anthropic"],
+    });
+
+    const [delOk] = await callProvidersDelete({
+      id: "anthropic",
+      confirmConfigEntries: ["models.providers.anthropic", "auth.profiles.anthropic:default", "auth.order.anthropic"],
+    });
+    expect(delOk).toBe(true);
+    const cfgMid = readRawConfig() as {
+      models?: { providers?: Record<string, unknown> };
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, string[]> };
+    };
+    expect(cfgMid.models?.providers?.anthropic).toBeUndefined();
+    expect(cfgMid.auth?.profiles?.["anthropic:default"]).toBeUndefined();
+    expect(cfgMid.auth?.profiles?.["anthropic:via:cliproxy:a1"]).toBeDefined();
+    expect(cfgMid.auth?.order?.anthropic).toEqual(["anthropic:via:cliproxy:a1"]);
+
+    // Also test last-account onboard.auth.remove with a 1p.json-only :via: entry (no cliproxy in providers.db or auth store):
+    // directly exercises the via.adapter fallback and kills mutant M4 (via.adapter -> via.provider).
+    writeRawConfig({
+      auth: {
+        profiles: {
+          "anthropic:default": { provider: "anthropic", mode: "api_key" },
+          "anthropic:via:cliproxy:a1": { provider: "anthropic", mode: "api_key" },
+        },
+        order: {
+          anthropic: ["anthropic:default", "anthropic:via:cliproxy:a1"],
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "anthropic:default": { type: "api_key", provider: "anthropic", key: "fixture-anth" }, // secret-scan-ok -- inert fixture
+      },
+      canonicalAuthDir,
+    );
+    const [ask2Ok, , ask2Err] = await callOnboardAuthRemove({ profileId: "anthropic:default" });
+    expect(ask2Ok).toBe(false);
+    expect(ask2Err?.code).toBe("config_entries_remove_confirm");
+    expect(ask2Err?.details).toMatchObject({
+      provider: "anthropic",
+      configEntries: ["auth.profiles.anthropic:default", "auth.order.anthropic"],
+    });
+    const [remOk] = await callOnboardAuthRemove({
+      profileId: "anthropic:default",
+      confirmConfigEntries: ["auth.profiles.anthropic:default", "auth.order.anthropic"],
+    });
+    expect(remOk).toBe(true);
+    const cfgEnd = readRawConfig() as {
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, string[]> };
+    };
+    expect(cfgEnd.auth?.profiles?.["anthropic:default"]).toBeUndefined();
+    expect(cfgEnd.auth?.profiles?.["anthropic:via:cliproxy:a1"]).toBeDefined();
+    expect(cfgEnd.auth?.order?.anthropic).toEqual(["anthropic:via:cliproxy:a1"]);
+  });
+
+  it("P3-2 M5: concurrent connect landing during providers.delete awaits keeps the provider's 1p.json models.providers entry", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      models: {
+        providers: {
+          "race-router": providerBlock("r-model", "http://127.0.0.1:8317/v1") as never,
+        },
+      },
+      auth: {
+        profiles: {
+          "race-router:default": { provider: "race-router", mode: "api_key" },
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "race-router:default": { type: "api_key", provider: "race-router", key: "fixture-old" }, // secret-scan-ok -- inert fixture
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "race-router", type: "race-adapter", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
+      "operator",
+    );
+    registerVirtualAccountAdapter({
+      id: "race-adapter",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "race-router", updatedAt: 0 }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "race-router:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      onDisconnect: async () => {
+        // Simulate a concurrent connect writing a new profile while providers.delete is awaiting disconnect hooks.
+        writeAuthProfiles(
+          {
+            "race-router:reconnected": { type: "api_key", provider: "race-router", key: "fixture-new" }, // secret-scan-ok -- inert fixture
+          },
+          canonicalAuthDir,
+        );
+      },
+    } as VirtualAccountAdapter);
+
+    const [ok] = await callProvidersDelete({
+      id: "race-router",
+      confirmConfigEntries: ["models.providers.race-router", "auth.profiles.race-router:default"],
+    });
+    expect(ok).toBe(true);
+    const cfgAfter = readRawConfig() as {
+      models?: { providers?: Record<string, unknown> };
+      auth?: { profiles?: Record<string, unknown> };
+    };
+    // Provider-wide entry stays because a concurrent connect wrote race-router:reconnected; old deleted profile goes.
+    expect(cfgAfter.models?.providers?.["race-router"]).toBeDefined();
+    expect(cfgAfter.auth?.profiles?.["race-router:default"]).toBeUndefined();
+  });
+
+  it("P2-2: new 1p.json entries appearing after confirm are left untouched and reported in skippedConfigEntries", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      auth: {
+        profiles: {
+          "late-router:default": { provider: "late-router", mode: "api_key" },
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "late-router:default": { type: "api_key", provider: "late-router", key: "fixture-old" }, // secret-scan-ok -- inert fixture
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "late-router", type: "late-adapter", baseUrl: "http://127.0.0.1:8317/v1", enabled: true, discovery: true },
+      "operator",
+    );
+    registerVirtualAccountAdapter({
+      id: "late-adapter",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "late-router", updatedAt: 0 }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "late-router:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      onDisconnect: async () => {
+        // New unconfirmed entries appear in 1p.json after the confirm gate passed.
+        writeRawConfig({
+          models: {
+            providers: {
+              "late-router": providerBlock("late-model", "http://127.0.0.1:8317/v1") as never,
+            },
+          },
+          auth: {
+            profiles: {
+              "late-router:default": { provider: "late-router", mode: "api_key" },
+              "late-router:extra": { provider: "late-router", mode: "api_key" },
+            },
+          },
+        });
+      },
+    } as VirtualAccountAdapter);
+
+    const [ok, payload] = await callProvidersDelete({
+      id: "late-router",
+      confirmConfigEntries: ["auth.profiles.late-router:default"],
+    });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      removedConfigEntries: ["auth.profiles.late-router:default"],
+      skippedConfigEntries: ["models.providers.late-router", "auth.profiles.late-router:extra"],
+    });
+    const cfgAfter = readRawConfig() as {
+      models?: { providers?: Record<string, unknown> };
+      auth?: { profiles?: Record<string, unknown> };
+    };
+    expect(cfgAfter.auth?.profiles?.["late-router:default"]).toBeUndefined();
+    expect(cfgAfter.models?.providers?.["late-router"]).toBeDefined();
+    expect(cfgAfter.auth?.profiles?.["late-router:extra"]).toBeDefined();
+  });
+
+  it("P3-3: failed 1p.json write surfaces configCleanupFailed: true on providers.delete", async () => {
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
+    writeRawConfig({
+      models: {
+        providers: {
+          "bad-cfg": providerBlock("m1", "http://127.0.0.1:9/v1") as never,
+        },
+      },
+    });
+    writeAuthProfiles(
+      {
+        "bad-cfg:default": { type: "api_key", provider: "bad-cfg", key: "fixture-bad" }, // secret-scan-ok -- inert fixture
+      },
+      canonicalAuthDir,
+    );
+    upsertProvider(
+      { id: "bad-cfg", type: "bad-adapter", baseUrl: "http://127.0.0.1:9/v1", enabled: true, discovery: true },
+      "operator",
+    );
+    registerVirtualAccountAdapter({
+      id: "bad-adapter",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "bad-cfg", updatedAt: 0 }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "test",
+        trace: { connectionProfileId: "bad-cfg:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      onDisconnect: async () => {
+        // Corrupt 1p.json right before mutateConfigFile so the write fails deterministically regardless of UID.
+        fs.writeFileSync(configPath, "{not valid json", "utf8");
+        clearConfigCache();
+      },
+    } as VirtualAccountAdapter);
+
+    const [ok, payload] = await callProvidersDelete({
+      id: "bad-cfg",
+      confirmConfigEntries: ["models.providers.bad-cfg"],
+    });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ configCleanupFailed: true });
   });
 });

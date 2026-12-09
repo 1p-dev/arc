@@ -13,7 +13,9 @@ const remove = vi.hoisted(() => ({
   })),
   removeProviderConfigEntries: vi.fn(async () => ({
     removedEntries: [] as string[],
+    skippedEntries: [] as string[],
     removedModelsProvider: false,
+    failed: false,
   })),
 }));
 const refs = vi.hoisted(() => ({

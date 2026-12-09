@@ -5,7 +5,11 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
 import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
-import { configEntriesConfirmOf, type DisconnectConfigEntriesAsk } from "@/gateway/disconnectConfigEntries";
+import {
+  configCleanupNoticeOf,
+  configEntriesConfirmOf,
+  type DisconnectConfigEntriesAsk,
+} from "@/gateway/disconnectConfigEntries";
 import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
 import {
   AlertDialog,
@@ -799,6 +803,11 @@ export function ConnectedProviderDetailModal({
           return;
         }
         if (res.ok) {
+          const cleanupNotice = configCleanupNoticeOf(res, displayName);
+          if (cleanupNotice) {
+            if (cleanupNotice.kind === "error") toast.error(cleanupNotice.message);
+            else toast.info(cleanupNotice.message);
+          }
           setMembershipAsk(null);
           setMembershipNote(null);
           onOpenChange(false);

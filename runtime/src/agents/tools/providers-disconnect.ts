@@ -23,6 +23,7 @@ import {
 } from "../auth-profiles/config-profile-references.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { factsConfirm } from "../confirm/facts-confirm.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { POOL_DISCONNECT_CONFIRM_CODE, type AccountPoolRef } from "../routing/pool-membership.js";
 
 export const PROVIDERS_DISCONNECT_CONFIRM_KIND = "providers:disconnect";
@@ -202,29 +203,46 @@ async function removeIt(
     confirmPoolIds?: string[];
     confirmConfigEntries?: string[];
   } = {},
-): Promise<{ routerClientKeyLeftovers: RouterKeyLeftover[]; removedConfigEntries: string[] }> {
-  const answer = await client.request<{ routerClientKeyLeftovers?: unknown; removedConfigEntries?: unknown }>(
-    "providers.delete",
-    {
-      id,
-      ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
-      ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
-      ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
-      ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
-        ? { confirmConfigEntries: opts.confirmConfigEntries }
-        : {}),
-    },
-  );
+): Promise<{
+  routerClientKeyLeftovers: RouterKeyLeftover[];
+  removedConfigEntries: string[];
+  skippedConfigEntries: string[];
+  configCleanupFailed: boolean;
+}> {
+  const answer = await client.request<{
+    routerClientKeyLeftovers?: unknown;
+    removedConfigEntries?: unknown;
+    skippedConfigEntries?: unknown;
+    configCleanupFailed?: unknown;
+  }>("providers.delete", {
+    id,
+    ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+    ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+    ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+    ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+      ? { confirmConfigEntries: opts.confirmConfigEntries }
+      : {}),
+  });
   // Flush so the provider drops out of the catalogue and pickers (the image-model list too) at once.
   await client.request("models.flushCaches", {}).catch(() => {});
   return {
     routerClientKeyLeftovers: leftoversOf(answer?.routerClientKeyLeftovers),
     removedConfigEntries: normalizeConfigEntryPaths(answer?.removedConfigEntries),
+    skippedConfigEntries: normalizeConfigEntryPaths(answer?.skippedConfigEntries),
+    configCleanupFailed: answer?.configCleanupFailed === true,
   };
 }
 
 function removedConfigNote(entries: readonly string[]): string {
   return `Also removed from 1p.json: ${entries.join(", ")}.`;
+}
+
+function skippedConfigNote(entries: readonly string[]): string {
+  return `Unconfirmed 1p.json entries appeared during disconnect and were left untouched: ${entries.join(", ")}. Run disconnect again to confirm and remove them.`;
+}
+
+function configCleanupFailedNote(provider: string): string {
+  return `Warning: 1p.json could not be updated, so entries for ${provider} may still remain in 1p.json. Run disconnect again once 1p.json is writable to finish cleanup.`;
 }
 
 export async function executeDisconnect(
@@ -240,10 +258,31 @@ export async function executeDisconnect(
     return err("invalid_params", "disconnect needs `provider` -- the id of the provider to remove (see action=list).");
   }
   const listed = await client.request<{ providers?: Array<Record<string, unknown>> }>("providers.list", {});
-  const inProvidersList = (listed?.providers ?? []).some((p) => String(p.id) === targetId);
+  const listedProviders = listed?.providers ?? [];
+  const inProvidersList = listedProviders.some((p) => String(p.id) === targetId);
   if (!inProvidersList) {
     // Also find providers that exist only in 1p.json (absent from providers.db, e.g. leftover entries after a prior
     // disconnect) so the tool can clean them through the same confirm (T-1209).
+    const activeAdapterIds = new Set<string>();
+    const targetLower = targetId.toLowerCase();
+    const targetNorm = normalizeProviderId(targetId);
+    for (const row of listedProviders) {
+      const rowId = typeof row.id === "string" ? row.id.trim() : "";
+      if (!rowId) {
+        continue;
+      }
+      const rowLower = rowId.toLowerCase();
+      const rowNorm = normalizeProviderId(rowId);
+      if (rowLower === targetLower || rowNorm === targetNorm) {
+        continue;
+      }
+      activeAdapterIds.add(rowLower);
+      activeAdapterIds.add(rowNorm);
+      const rowType = typeof row.type === "string" ? row.type.trim().toLowerCase() : "";
+      if (rowType) {
+        activeAdapterIds.add(rowType);
+      }
+    }
     const cfgSnap = await client
       .request<{ parsed?: Record<string, unknown>; config?: Record<string, unknown> }>("config.get", {})
       .catch(() => undefined);
@@ -251,6 +290,7 @@ export async function executeDisconnect(
     const configMatch = findProviderConfigEntries(rawConfig, {
       providerIds: [targetId],
       includeProviderWide: true,
+      activeAdapterIds,
     });
     if (configMatch.entries.length === 0) {
       return err(
@@ -275,14 +315,19 @@ export async function executeDisconnect(
     const removed = await removeIt(client, targetId);
     const leftovers = removed.routerClientKeyLeftovers;
     const removedCfg = removed.removedConfigEntries;
+    const skippedCfg = removed.skippedConfigEntries;
     return {
       status: "ok",
       id: targetId,
       ...(leftovers.length > 0 ? { routerClientKeyLeftovers: leftovers } : {}),
       ...(removedCfg.length > 0 ? { removedConfigEntries: removedCfg } : {}),
+      ...(skippedCfg.length > 0 ? { skippedConfigEntries: skippedCfg } : {}),
+      ...(removed.configCleanupFailed ? { configCleanupFailed: true } : {}),
       note: [
         REMOVED_NOTE,
         ...(removedCfg.length > 0 ? [removedConfigNote(removedCfg)] : []),
+        ...(skippedCfg.length > 0 ? [skippedConfigNote(skippedCfg)] : []),
+        ...(removed.configCleanupFailed ? [configCleanupFailedNote(targetId)] : []),
         ...(leftovers.length > 0 ? [leftoverNote(targetId, leftovers)] : []),
       ].join(" "),
     };
@@ -378,7 +423,7 @@ export async function executeDisconnect(
       ...(configEntries ? { configEntries } : {}),
     });
   }
-  let removed: { routerClientKeyLeftovers: RouterKeyLeftover[]; removedConfigEntries: string[] };
+  let removed: Awaited<ReturnType<typeof removeIt>>;
   try {
     removed = await removeIt(client, targetId, {
       ...(check ? { acknowledgeReferences: check.fingerprint } : {}),
@@ -430,15 +475,20 @@ export async function executeDisconnect(
   verdict.recordConfirmed();
   const leftovers = removed.routerClientKeyLeftovers;
   const removedCfg = removed.removedConfigEntries;
+  const skippedCfg = removed.skippedConfigEntries;
   return {
     status: "ok",
     id: targetId,
     ...(check ? { referencesLeft: check.counts } : {}),
     ...(leftovers.length > 0 ? { routerClientKeyLeftovers: leftovers } : {}),
     ...(removedCfg.length > 0 ? { removedConfigEntries: removedCfg } : {}),
+    ...(skippedCfg.length > 0 ? { skippedConfigEntries: skippedCfg } : {}),
+    ...(removed.configCleanupFailed ? { configCleanupFailed: true } : {}),
     note: [
       REMOVED_NOTE,
       ...(removedCfg.length > 0 ? [removedConfigNote(removedCfg)] : []),
+      ...(skippedCfg.length > 0 ? [skippedConfigNote(skippedCfg)] : []),
+      ...(removed.configCleanupFailed ? [configCleanupFailedNote(targetId)] : []),
       ...(leftovers.length > 0 ? [leftoverNote(targetId, leftovers)] : []),
       ...(check
         ? [

@@ -379,9 +379,11 @@ export const onboardHandlers: GatewayRequestHandlers = {
       // Server guard (D-1207 / T-1208 P2-2 & P3-1): read live pools right before removal (after every async ask) for
       // both the account itself and any router-derived copies that disconnecting a router connection removes with it.
       let derivedProfiles: string[] = [];
+      let preAuthProfiles: Record<string, unknown> | undefined;
       if (requestedProfileId) {
         try {
           const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+          preAuthProfiles = authStore.profiles;
           derivedProfiles = virtualAccountProfilesOf(authStore, requestedProfileId);
         } catch {
           derivedProfiles = [];
@@ -392,11 +394,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
           return;
         }
       }
+      let confirmedConfigEntries: string[] | undefined;
       if (last) {
         const normalizedLast = normalizeProviderIdForAuth(last);
         const normalizedProviderLast = normalizeProviderId(last);
         const currentProvider =
-          getProvider(last) ?? (normalizedLast !== last ? getProvider(normalizedLast) : undefined);
+          getProvider(last) ?? (normalizedProviderLast !== last ? getProvider(normalizedProviderLast) : undefined);
         const targetId = currentProvider?.id;
         const linkedRouterAllowed =
           !currentProvider || !isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client);
@@ -405,17 +408,19 @@ export const onboardHandlers: GatewayRequestHandlers = {
           (targetId !== undefined && isPlayerOnePlanProvider(normalizeProviderIdForAuth(targetId)));
         if (linkedRouterAllowed && !isPlanMarker) {
           const configScan = await readProviderConfigEntries({
-            providerIds: [last, normalizedLast, normalizedProviderLast, ...(targetId ? [targetId] : [])],
+            providerIds: [last, normalizedProviderLast, ...(targetId ? [targetId] : [])],
             profileIds: [requestedProfileId, ...derivedProfiles],
             includeProviderWide: true,
+            ...(preAuthProfiles ? { storedProfiles: preAuthProfiles as never } : {}),
           });
           if (
-            configScan.modelsProviderKeys.length > 0 &&
+            configScan.entries.length > 0 &&
             !matchesConfirmedConfigEntries(configScan.entries, input?.confirmConfigEntries)
           ) {
             respond(false, undefined, configEntriesRemoveConfirmError(last, configScan.entries));
             return;
           }
+          confirmedConfigEntries = configScan.entries;
         }
       }
       const result = await handleOnboardAuthRemove({
@@ -430,6 +435,8 @@ export const onboardHandlers: GatewayRequestHandlers = {
           recordRemovedPlayerOnePlan(planProfileId);
         }
         let removedConfigEntries: string[] = [];
+        let skippedConfigEntries: string[] = [];
+        let configCleanupFailed = result.configCleanupFailed === true;
         // Removing a provider's last account disconnects its providers.db row, 1p.json entries, and models.json block
         // so no leftover `<provider>:config` row or config declaration comes back on the next status read, pool
         // reconcile, or models.json rebuild (D-1207 / T-1208 / T-1209). Re-check synchronously right before deleting:
@@ -443,7 +450,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
             const normalizedLast = normalizeProviderIdForAuth(last);
             const normalizedProviderLast = normalizeProviderId(last);
             const currentProvider =
-              getProvider(last) ?? (normalizedLast !== last ? getProvider(normalizedLast) : undefined);
+              getProvider(last) ?? (normalizedProviderLast !== last ? getProvider(normalizedProviderLast) : undefined);
             const targetId = currentProvider?.id;
             const hasNoStoredProfile =
               !getAuthStoreLoadError() &&
@@ -462,7 +469,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
                 (isCuratedProvider(targetId) ||
                   isCuratedProvider(normalizeProviderIdForAuth(targetId)) ||
                   isCuratedProvider(normalizeProviderId(targetId))));
-            const providerIds = [last, normalizedLast, normalizedProviderLast, ...(targetId ? [targetId] : [])];
+            const providerIds = [last, normalizedProviderLast, ...(targetId ? [targetId] : [])];
             const canDropProviderRow =
               currentProvider !== undefined && !isPlanMarker && linkedRouterAllowed && hasNoStoredProfile;
             let droppedAny = false;
@@ -486,11 +493,17 @@ export const onboardHandlers: GatewayRequestHandlers = {
                 providerIds,
                 profileIds: [requestedProfileId, ...derivedProfiles],
                 removeProviderWide: true,
+                storedProfiles: authStore.profiles,
+                ...(confirmedConfigEntries !== undefined ? { allowedEntries: confirmedConfigEntries } : {}),
                 stateDir: resolvePlayerOneStateDir(),
                 log: context.logGateway,
               });
               removedConfigEntries = cleaned.removedEntries;
+              skippedConfigEntries = cleaned.skippedEntries;
               removedModelsProvider = cleaned.removedModelsProvider;
+              if (cleaned.failed) {
+                configCleanupFailed = true;
+              }
               if (removedConfigEntries.length > 0) {
                 droppedAny = true;
               }
@@ -526,6 +539,8 @@ export const onboardHandlers: GatewayRequestHandlers = {
             ? { routerClientKeyLeftovers: result.routerClientKeyLeftovers }
             : {}),
           ...(removedConfigEntries.length > 0 ? { removedConfigEntries } : {}),
+          ...(skippedConfigEntries.length > 0 ? { skippedConfigEntries } : {}),
+          ...(configCleanupFailed ? { configCleanupFailed: true } : {}),
         });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.

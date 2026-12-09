@@ -102,6 +102,37 @@ export function configEntriesRemoveConfirmError(
   };
 }
 
+export type StoredProfileOwnershipView = {
+  provider?: unknown;
+  via?: {
+    adapter?: unknown;
+    connectionProfileId?: unknown;
+  };
+};
+
+export type ProviderConfigEntriesOptions = {
+  providerIds: readonly string[];
+  profileIds?: readonly string[];
+  includeProviderWide: boolean;
+  /**
+   * Current `auth-profiles.json` profiles map when available. A live `:via:` profile present in
+   * `storedProfiles` is matched strictly by its parent `via.connectionProfileId` (never by shared
+   * adapter id across multiple router connections sharing one adapter, T-1209 review S1).
+   */
+  storedProfiles?: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+  /**
+   * Virtual-account adapter ids still owned by OTHER connected `providers.db` rows or remaining
+   * live virtual accounts (lowercased). A `1p.json`-only `:via:` entry absent from `storedProfiles`
+   * falls back to matching `via.adapter` ONLY when that adapter is not in `activeAdapterIds`.
+   */
+  activeAdapterIds?: ReadonlySet<string>;
+};
+
+export type RemoveProviderConfigEntriesResult = {
+  removedEntries: string[];
+  skippedEntries: string[];
+};
+
 function buildProviderTargets(providerIds: readonly string[]): Set<string> {
   const targets = new Set<string>();
   for (const raw of providerIds) {
@@ -111,12 +142,33 @@ function buildProviderTargets(providerIds: readonly string[]): Set<string> {
     }
     targets.add(trimmed.toLowerCase());
     targets.add(normalizeProviderId(trimmed));
+  }
+  return targets;
+}
+
+function buildAuthProviderTargets(providerIds: readonly string[]): Set<string> {
+  const targets = buildProviderTargets(providerIds);
+  for (const raw of providerIds) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
     targets.add(normalizeProviderIdForAuth(trimmed));
   }
   return targets;
 }
 
+/** Exact / `normalizeProviderId` match only (never collapses `volcengine-plan` into `volcengine`). */
 function matchesProviderTarget(candidate: string, targets: ReadonlySet<string>): boolean {
+  const trimmed = candidate.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return targets.has(trimmed.toLowerCase()) || targets.has(normalizeProviderId(trimmed));
+}
+
+/** Auth-profile match (allows coding-plan auth aliases such as `volcengine-plan` <-> `volcengine`). */
+function matchesAuthProviderTarget(candidate: string, targets: ReadonlySet<string>): boolean {
   const trimmed = candidate.trim();
   if (!trimmed) {
     return false;
@@ -128,27 +180,50 @@ function matchesProviderTarget(candidate: string, targets: ReadonlySet<string>):
   );
 }
 
+type ProfileOwnershipContext = {
+  providerTargets: ReadonlySet<string>;
+  authTargets: ReadonlySet<string>;
+  explicitProfiles: ReadonlySet<string>;
+  storedProfiles?: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+  activeAdapterIds?: ReadonlySet<string>;
+};
+
 /**
- * True when an `auth.profiles` key belongs to one of `targets` as an owned or router-derived profile.
- * Virtual `:via:` profile ids (`<upstream>:via:<adapter>:<prefix>`) match ONLY their parent adapter
- * (never their upstream provider), so disconnecting direct `anthropic` never deletes `anthropic:via:cliproxy:a1`.
+ * True when an `auth.profiles` key belongs to the disconnecting provider as an owned or router-derived profile.
+ * - Virtual `:via:` profile ids (`<upstream>:via:<adapter>:<prefix>`) NEVER match their upstream provider
+ *   (disconnecting direct `anthropic` never touches `anthropic:via:cliproxy:a1`).
+ * - When the `:via:` profile exists in `storedProfiles`, it matches ONLY when its `via.connectionProfileId`
+ *   belongs to `explicitProfiles` (multiple router connections can share one adapter, T-1209 review S1).
+ * - Only for a `1p.json`-only `:via:` entry absent from `storedProfiles` do we fall back to matching
+ *   `via.adapter` against `providerTargets`, and ONLY when no remaining `providers.db` row or live virtual
+ *   account uses that adapter (`activeAdapterIds`).
  */
-function isProfileOwnedByProvider(profileId: string, entry: unknown, targets: ReadonlySet<string>): boolean {
-  if (targets.size === 0) {
+function isProfileOwnedByProvider(profileId: string, entry: unknown, ctx: ProfileOwnershipContext): boolean {
+  if (ctx.providerTargets.size === 0 && ctx.authTargets.size === 0) {
     return false;
   }
   const via = parseVirtualAccountProfileId(profileId);
   if (via) {
-    return matchesProviderTarget(via.adapter, targets);
+    if (ctx.storedProfiles && Object.hasOwn(ctx.storedProfiles, profileId)) {
+      const stored = ctx.storedProfiles[profileId];
+      const parentConn =
+        stored?.via && typeof stored.via.connectionProfileId === "string" ? stored.via.connectionProfileId.trim() : "";
+      return parentConn.length > 0 && ctx.explicitProfiles.has(parentConn);
+    }
+    const adapterLower = via.adapter.trim().toLowerCase();
+    if (ctx.activeAdapterIds?.has(adapterLower)) {
+      return false;
+    }
+    return matchesProviderTarget(via.adapter, ctx.providerTargets);
   }
   if (isPlainRecord(entry) && typeof entry.provider === "string" && entry.provider.trim()) {
-    if (matchesProviderTarget(entry.provider, targets)) {
+    if (matchesAuthProviderTarget(entry.provider, ctx.authTargets)) {
       return true;
     }
   }
   const colon = profileId.indexOf(":");
   if (colon > 0) {
-    return matchesProviderTarget(profileId.slice(0, colon), targets);
+    return matchesAuthProviderTarget(profileId.slice(0, colon), ctx.authTargets);
   }
   return false;
 }
@@ -159,11 +234,7 @@ function isProfileOwnedByProvider(profileId: string, entry: unknown, targets: Re
  */
 export function findProviderConfigEntries(
   config: PlayerOneConfig | Record<string, unknown> | null | undefined,
-  params: {
-    providerIds: readonly string[];
-    profileIds?: readonly string[];
-    includeProviderWide: boolean;
-  },
+  params: ProviderConfigEntriesOptions,
 ): ProviderConfigEntriesMatch {
   const empty: ProviderConfigEntriesMatch = {
     entries: [],
@@ -174,15 +245,23 @@ export function findProviderConfigEntries(
   if (!isPlainRecord(config)) {
     return empty;
   }
-  const targets = buildProviderTargets(params.providerIds);
+  const providerTargets = buildProviderTargets(params.providerIds);
+  const authTargets = buildAuthProviderTargets(params.providerIds);
   const explicitProfiles = new Set((params.profileIds ?? []).map((id) => id.trim()).filter((id) => id.length > 0));
+  const ownershipCtx: ProfileOwnershipContext = {
+    providerTargets,
+    authTargets,
+    explicitProfiles,
+    storedProfiles: params.storedProfiles,
+    activeAdapterIds: params.activeAdapterIds,
+  };
 
   const modelsProviderKeys: string[] = [];
   const models = isPlainRecord(config.models) ? config.models : undefined;
   const modelsProviders = isPlainRecord(models?.providers) ? models.providers : undefined;
   if (params.includeProviderWide && modelsProviders) {
     for (const key of Object.keys(modelsProviders)) {
-      if (matchesProviderTarget(key, targets)) {
+      if (matchesProviderTarget(key, providerTargets)) {
         modelsProviderKeys.push(key);
       }
     }
@@ -194,7 +273,10 @@ export function findProviderConfigEntries(
   const matchedProfileIds = new Set<string>(explicitProfiles);
   if (authProfiles) {
     for (const [key, entry] of Object.entries(authProfiles)) {
-      if (explicitProfiles.has(key) || (params.includeProviderWide && isProfileOwnedByProvider(key, entry, targets))) {
+      if (
+        explicitProfiles.has(key) ||
+        (params.includeProviderWide && isProfileOwnedByProvider(key, entry, ownershipCtx))
+      ) {
         authProfileKeys.push(key);
         matchedProfileIds.add(key);
       }
@@ -212,10 +294,10 @@ export function findProviderConfigEntries(
         (id) =>
           typeof id === "string" &&
           (matchedProfileIds.has(id) ||
-            (params.includeProviderWide && isProfileOwnedByProvider(id, undefined, targets))),
+            (params.includeProviderWide && isProfileOwnedByProvider(id, undefined, ownershipCtx))),
       );
       const emptyOwnedOrder =
-        params.includeProviderWide && ids.length === 0 && matchesProviderTarget(orderKey, targets);
+        params.includeProviderWide && ids.length === 0 && matchesAuthProviderTarget(orderKey, authTargets);
       if (touchesProfile || emptyOwnedOrder) {
         authOrderKeys.push(orderKey);
       }
@@ -237,7 +319,8 @@ export function findProviderConfigEntries(
 
 /**
  * Remove the provider/account entries matched by `findProviderConfigEntries` from a config object in place.
- * Returns the canonical dotted paths that were removed or edited (empty when nothing changed).
+ * When `allowedEntries` is supplied, only entries in that confirmed set are removed or edited; any newly
+ * matched entries outside `allowedEntries` are left untouched and returned in `skippedEntries`.
  */
 export function removeProviderEntriesFromConfig(
   config: PlayerOneConfig,
@@ -245,64 +328,112 @@ export function removeProviderEntriesFromConfig(
     providerIds: readonly string[];
     profileIds?: readonly string[];
     removeProviderWide: boolean;
+    storedProfiles?: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+    activeAdapterIds?: ReadonlySet<string>;
+    allowedEntries?: readonly string[];
   },
-): string[] {
+): RemoveProviderConfigEntriesResult {
   const matched = findProviderConfigEntries(config, {
     providerIds: params.providerIds,
     profileIds: params.profileIds,
     includeProviderWide: params.removeProviderWide,
+    storedProfiles: params.storedProfiles,
+    activeAdapterIds: params.activeAdapterIds,
   });
   if (matched.entries.length === 0) {
-    return [];
+    return { removedEntries: [], skippedEntries: [] };
   }
 
-  const targets = buildProviderTargets(params.providerIds);
-  const removeProfileSet = new Set<string>([
-    ...(params.profileIds ?? []).map((id) => id.trim()).filter(Boolean),
-    ...matched.authProfileKeys,
-  ]);
+  const providerTargets = buildProviderTargets(params.providerIds);
+  const authTargets = buildAuthProviderTargets(params.providerIds);
+  const explicitProfiles = new Set((params.profileIds ?? []).map((id) => id.trim()).filter((id) => id.length > 0));
+  const ownershipCtx: ProfileOwnershipContext = {
+    providerTargets,
+    authTargets,
+    explicitProfiles,
+    storedProfiles: params.storedProfiles,
+    activeAdapterIds: params.activeAdapterIds,
+  };
+  const allowedSet =
+    params.allowedEntries !== undefined ? new Set(normalizeConfigEntryPaths(params.allowedEntries)) : undefined;
+  const isAllowed = (entryPath: string): boolean => allowedSet === undefined || allowedSet.has(entryPath);
+
   const removedEntries: string[] = [];
+  const skippedEntries: string[] = [];
 
   if (params.removeProviderWide && config.models?.providers && typeof config.models.providers === "object") {
     for (const key of matched.modelsProviderKeys) {
+      const entryPath = `models.providers.${key}`;
+      if (!isAllowed(entryPath)) {
+        skippedEntries.push(entryPath);
+        continue;
+      }
       if (key in config.models.providers) {
         delete config.models.providers[key];
-        removedEntries.push(`models.providers.${key}`);
+        removedEntries.push(entryPath);
       }
     }
   }
 
+  const skippedAuthProfileKeys = new Set<string>();
+  const allowedAuthProfileKeys = new Set<string>();
   if (config.auth?.profiles && typeof config.auth.profiles === "object") {
     for (const key of matched.authProfileKeys) {
+      const entryPath = `auth.profiles.${key}`;
+      if (!isAllowed(entryPath)) {
+        skippedEntries.push(entryPath);
+        skippedAuthProfileKeys.add(key);
+        continue;
+      }
       if (key in config.auth.profiles) {
         delete config.auth.profiles[key];
-        removedEntries.push(`auth.profiles.${key}`);
+        removedEntries.push(entryPath);
+        allowedAuthProfileKeys.add(key);
       }
     }
   }
+
+  const removeProfileSet = new Set<string>([
+    ...[...explicitProfiles].filter((id) => !skippedAuthProfileKeys.has(id)),
+    ...allowedAuthProfileKeys,
+  ]);
 
   if (config.auth?.order && typeof config.auth.order === "object") {
     for (const orderKey of matched.authOrderKeys) {
+      const entryPath = `auth.order.${orderKey}`;
+      if (!isAllowed(entryPath)) {
+        skippedEntries.push(entryPath);
+        continue;
+      }
       const ids = config.auth.order[orderKey];
       if (!Array.isArray(ids)) {
         continue;
       }
-      const filtered = ids.filter(
-        (id): id is string =>
-          typeof id === "string" &&
-          !removeProfileSet.has(id) &&
-          !(params.removeProviderWide && isProfileOwnedByProvider(id, undefined, targets)),
-      );
+      const filtered = ids.filter((id): id is string => {
+        if (typeof id !== "string") {
+          return true;
+        }
+        if (skippedAuthProfileKeys.has(id)) {
+          return true;
+        }
+        if (removeProfileSet.has(id)) {
+          return false;
+        }
+        if (params.removeProviderWide && isProfileOwnedByProvider(id, undefined, ownershipCtx)) {
+          return false;
+        }
+        return true;
+      });
       if (filtered.length !== ids.length) {
-        removedEntries.push(`auth.order.${orderKey}`);
+        removedEntries.push(entryPath);
         if (filtered.length > 0) {
           config.auth.order[orderKey] = filtered;
         } else {
           delete config.auth.order[orderKey];
         }
-      } else if (params.removeProviderWide && ids.length === 0 && matchesProviderTarget(orderKey, targets)) {
+      } else if (params.removeProviderWide && ids.length === 0 && matchesAuthProviderTarget(orderKey, authTargets)) {
         delete config.auth.order[orderKey];
-        removedEntries.push(`auth.order.${orderKey}`);
+        removedEntries.push(entryPath);
       }
     }
     if (Object.keys(config.auth.order).length === 0) {
@@ -310,7 +441,10 @@ export function removeProviderEntriesFromConfig(
     }
   }
 
-  return normalizeConfigEntryPaths(removedEntries);
+  return {
+    removedEntries: normalizeConfigEntryPaths(removedEntries),
+    skippedEntries: normalizeConfigEntryPaths(skippedEntries),
+  };
 }
 
 /**

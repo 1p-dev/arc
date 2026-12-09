@@ -25,7 +25,9 @@ vi.mock("../../runtime/src/agents/auth-profiles/auth-remove.js", () => ({
   })),
   removeProviderConfigEntries: vi.fn(async () => ({
     removedEntries: [],
+    skippedEntries: [],
     removedModelsProvider: false,
+    failed: false,
   })),
 }));
 vi.mock("../../runtime/src/agents/auth-profiles/auth-refresh.js", () => ({

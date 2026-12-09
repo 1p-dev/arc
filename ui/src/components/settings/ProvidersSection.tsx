@@ -58,7 +58,11 @@ import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
 import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
-import { configEntriesConfirmOf, type DisconnectConfigEntriesAsk } from "@/gateway/disconnectConfigEntries";
+import {
+  configCleanupNoticeOf,
+  configEntriesConfirmOf,
+  type DisconnectConfigEntriesAsk,
+} from "@/gateway/disconnectConfigEntries";
 import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
@@ -1575,6 +1579,11 @@ export function ProvidersSection({
             return;
           }
           if (res.ok) {
+            const cleanupNotice = configCleanupNoticeOf(res, provider ? accountName(provider) : profileId);
+            if (cleanupNotice) {
+              if (cleanupNotice.kind === "error") toast.error(cleanupNotice.message);
+              else toast.info(cleanupNotice.message);
+            }
             // The router's own account takes the accounts derived from it; the next read confirms.
             if (opts.removeDerivedCount !== undefined) void loadProviders();
             setProviders(prev => prev.filter(p => p.id !== profileId));
