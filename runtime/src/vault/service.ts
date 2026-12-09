@@ -25,8 +25,10 @@ import {
   hasBackupCodeSourceType,
   isBackupCodeVaultItem,
   isUserPromptCapturedVaultItem,
+  normalizeRevealRefusalDetailCode,
   operatorOnlyMetadataChange,
   ROUTER_MINTED_SOURCE_TYPE,
+  sanitizeRevealAuditItemId,
   stripBackupCodeProvenance,
 } from "./provenance.js";
 import { routerMintedEndpoint } from "./provider-credential-destination.js";
@@ -2187,6 +2189,22 @@ export class VaultService {
     const value = await this.#store.getMaterial(item.id);
     this.#audit(context, "backup_code_reveal", "allowed", item.id);
     return value;
+  }
+
+  /**
+   * Records a refused `backup.export.revealCode` call that stopped before
+   * reaching `readBackupCodeForOperator` (missing admin scope, non-browser or
+   * internal connection, missing sign-in, missing item id, or gateway refusal).
+   * Writes to `vault_audit` beside the allowed and Vault-denied reveal rows,
+   * validating the item id so hostile or secret-like inputs are never echoed.
+   */
+  recordBackupCodeRevealRefusal(
+    context: VaultAuthorizationContext,
+    input: { detailCode: string; itemId?: string },
+  ): void {
+    const detailCode = normalizeRevealRefusalDetailCode(input.detailCode);
+    const itemId = sanitizeRevealAuditItemId(input.itemId, (candidate) => this.#store.resolveItemId(candidate));
+    this.#audit(context, "backup_code_reveal", "denied", itemId, detailCode);
   }
 
   /**
