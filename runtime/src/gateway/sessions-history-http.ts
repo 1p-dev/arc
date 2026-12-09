@@ -497,7 +497,10 @@ async function authorizeSessionReaderRequest(params: {
       : {}),
   });
   if (authResult.ok) {
-    return { ok: true, ...(authResult.platformCaller ? { platformCaller: authResult.platformCaller } : {}) };
+    return {
+      ok: true,
+      ...(authResult.method === "platform-caller" ? { platformCaller: { actor: authResult.user ?? "" } } : {}),
+    };
   }
   sendGatewayAuthFailure(params.res, authResult);
   return { ok: false };

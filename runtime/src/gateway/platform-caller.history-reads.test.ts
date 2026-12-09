@@ -9,7 +9,12 @@ import { appendAssistantMessageToSessionTranscript } from "../config/sessions/tr
 import { createUiCardsHandlers } from "../ui-cards/rpc.js";
 import type { CardRecord } from "../ui-cards/types.js";
 import { eventProjectScopeOf, listDeclaredEvents } from "./event-project-scope.js";
-import { listClassifiedGatewayMethods, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import {
+  listClassifiedGatewayMethods,
+  READ_SCOPE,
+  resolveRequiredOperatorScopeForMethod,
+  WRITE_SCOPE,
+} from "./method-scopes.js";
 import {
   clearPlatformCallerCheckerForTest,
   openPlatformCallerConnection,
@@ -241,19 +246,19 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
 
-    await SessionStore.update(storePath, MAIN_KEY, () => ({
+    await SessionStore.update(storePath, MAIN_KEY, async () => ({
       sessionId: "sess-main-operator",
       updatedAt: Date.now(),
       messageOrigin: "webchat",
       startedBy: "operator",
     }));
-    await SessionStore.update(storePath, OWN_KEY, () => ({
+    await SessionStore.update(storePath, OWN_KEY, async () => ({
       sessionId: "sess-software-own",
       updatedAt: Date.now(),
       messageOrigin: "api",
       startedBy: `software:${ACTOR_A}`,
     }));
-    await SessionStore.update(storePath, OTHER_ACTOR_KEY, () => ({
+    await SessionStore.update(storePath, OTHER_ACTOR_KEY, async () => ({
       sessionId: "sess-software-other",
       updatedAt: Date.now(),
       messageOrigin: "api",
@@ -645,6 +650,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
       const send = vi.fn();
       const wsClient: GatewayWsClient = {
         ...base,
+        connId: base.connId ?? "conn-test",
         socket: {
           bufferedAmount: 0,
           send,
@@ -777,10 +783,11 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
   describe("exhaustive classification table tests (every READ method and every gateway event)", () => {
     test("classifies every READ_SCOPE method in method-scopes.ts with no omissions or stale entries", () => {
       const readScopeMethods = listClassifiedGatewayMethods()
-        .filter((entry) => entry.scope === READ_SCOPE)
-        .map((entry) => entry.method)
-        .toSorted();
-      const classifiedReadMethods = Object.keys(PLATFORM_CALLER_READ_METHOD_POLICY).toSorted();
+        .filter((method) => resolveRequiredOperatorScopeForMethod(method) === READ_SCOPE)
+        .toSorted((a, b) => a.localeCompare(b));
+      const classifiedReadMethods = Object.keys(PLATFORM_CALLER_READ_METHOD_POLICY).toSorted((a, b) =>
+        a.localeCompare(b),
+      );
 
       expect(classifiedReadMethods).toEqual(readScopeMethods);
 
@@ -803,8 +810,8 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     test("classifies every advertised, project-scoped, and scope-guarded gateway event and exercises every one against createGatewayBroadcaster", () => {
       const allKnownEvents = Array.from(
         new Set([...GATEWAY_EVENTS, ...listDeclaredEvents(), ...Object.keys(EVENT_SCOPE_GUARDS)]),
-      ).toSorted();
-      const classifiedEvents = Object.keys(PLATFORM_CALLER_EVENT_POLICY).toSorted();
+      ).toSorted((a, b) => a.localeCompare(b));
+      const classifiedEvents = Object.keys(PLATFORM_CALLER_EVENT_POLICY).toSorted((a, b) => a.localeCompare(b));
 
       expect(classifiedEvents).toEqual(allKnownEvents);
 
@@ -820,6 +827,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
       const send = vi.fn();
       const swWs: GatewayWsClient = {
         ...swBase,
+        connId: swBase.connId ?? "conn-sw-test",
         socket: {
           bufferedAmount: 0,
           send,

@@ -1344,7 +1344,8 @@ export function platformCallerReadRefusal(
   client: PlatformCallerMarkedClient,
   lookup: PlatformCallerSessionLookup = loadSessionEntry,
 ): ErrorShape | null {
-  if (!isPlatformCallerClient(client)) {
+  const platformCaller = client?.internal?.platformCaller;
+  if (!platformCaller) {
     return null;
   }
   if (resolveRequiredOperatorScopeForMethod(method) !== READ_SCOPE) {
@@ -1396,7 +1397,7 @@ export function platformCallerReadRefusal(
   if (keysToCheck.length === 0) {
     return uniformRefusal();
   }
-  const actor = client.internal.platformCaller.actor;
+  const actor = platformCaller.actor;
   for (const key of keysToCheck) {
     if (!isPlatformCallerOwnedSessionKey(actor, key, lookup)) {
       return uniformRefusal();
@@ -1420,7 +1421,8 @@ export function platformCallerHearsEvent(
   payload: unknown,
   lookup: PlatformCallerSessionLookup = loadSessionEntry,
 ): boolean {
-  if (!isPlatformCallerClient(client)) {
+  const platformCaller = client?.internal?.platformCaller;
+  if (!platformCaller) {
     return true;
   }
   const decision = Object.hasOwn(PLATFORM_CALLER_EVENT_POLICY, event) ? PLATFORM_CALLER_EVENT_POLICY[event] : undefined;
@@ -1437,7 +1439,7 @@ export function platformCallerHearsEvent(
   if (typeof sessionKey !== "string" || !sessionKey.trim()) {
     return false;
   }
-  return isPlatformCallerOwnedSessionKey(client.internal.platformCaller.actor, sessionKey, lookup);
+  return isPlatformCallerOwnedSessionKey(platformCaller.actor, sessionKey, lookup);
 }
 
 /**

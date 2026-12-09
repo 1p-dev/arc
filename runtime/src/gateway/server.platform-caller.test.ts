@@ -535,13 +535,13 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     const missingKey = "agent:main:software:live-missing-1";
     const cfg = loadConfig();
     const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
-    await SessionStore.update(storePath, mainKey, () => ({
+    await SessionStore.update(storePath, mainKey, async () => ({
       sessionId: "sess-live-main",
       updatedAt: Date.now(),
       messageOrigin: "webchat",
       startedBy: "operator",
     }));
-    await SessionStore.update(storePath, ownKey, () => ({
+    await SessionStore.update(storePath, ownKey, async () => ({
       sessionId: "sess-live-own",
       updatedAt: Date.now(),
       messageOrigin: "api",
