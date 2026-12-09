@@ -318,6 +318,15 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
       },
     });
     expect(historySpy).not.toHaveBeenCalled();
+    expect(mockOpenAgentToolDoor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:pubbot:software:probe",
+        turn: {
+          senderIsOwner: false,
+          operatorDeviceTurn: { origin: { origin: "api", passedOn: false } },
+        },
+      }),
+    );
 
     // Control: operator gateway token still succeeds.
     const gwSink = makeRes();

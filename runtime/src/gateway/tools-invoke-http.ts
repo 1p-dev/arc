@@ -10,6 +10,7 @@ import {
 import { loadConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { classifySessionKeyShape } from "../routing/session-key.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import { isWellFormedSessionKey } from "../sessions/session-key-utils.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import { invokeAgentDoorTool } from "./agent-tool-door-invoke.js";
@@ -175,6 +176,8 @@ export async function handleToolsInvokeHttpRequest(
 
   // Resolve message channel/account hints (optional headers) for policy
   // inheritance. Names come from `canon/wire-headers`.
+  const apiTurnOrigin: TurnOrigin | undefined =
+    authResult.method === "platform-caller" ? { origin: "api", passedOn: false } : undefined;
   const readHeader = wireHeaderReader(req);
   const door = openAgentToolDoor({
     cfg,
@@ -186,6 +189,14 @@ export async function handleToolsInvokeHttpRequest(
     agentThreadId: readWireHeader(readHeader, THREAD_ID_HEADER),
     // HTTP callers consume tool output directly; preserve raw media invoke payloads.
     allowMediaInvokeCommands: true,
+    ...(apiTurnOrigin
+      ? {
+          turn: {
+            senderIsOwner: false,
+            operatorDeviceTurn: { origin: apiTurnOrigin },
+          },
+        }
+      : {}),
   });
   if (!door.ok) {
     sendJson(res, door.status, { ok: false, error: door.error });
@@ -212,6 +223,7 @@ export async function handleToolsInvokeHttpRequest(
     toolCallId: `http-${Date.now()}`,
     // Gateway token or password auth belongs to the operator's own setup (Design Gate item 6).
     ...(ownerAuthorized ? { ownerAuthorized: true } : {}),
+    ...(apiTurnOrigin ? { turnOrigin: apiTurnOrigin } : {}),
   });
   if (!outcome.ok) {
     sendJson(res, outcome.status, { ok: false, error: outcome.error });

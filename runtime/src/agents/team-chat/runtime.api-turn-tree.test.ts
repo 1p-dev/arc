@@ -10,6 +10,7 @@ import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
 import { resolveAgentChatToolContext } from "./target.js";
@@ -352,7 +353,10 @@ describe("team-chat targets on api turns (T-b491e53fd0ad)", () => {
       args: { agentId: "remote-peer", message: "cross instance" },
       context,
     });
-    expect(answer.kind).toBe("refused");
+    expect(answer).toEqual({
+      kind: "refused",
+      error: API_TURN_TEAM_CHAT_TREE_REFUSAL,
+    });
   });
 
   it("keeps non-api outside turns (e.g. direct contact DM per D-1127) able to message an inside session", async () => {
