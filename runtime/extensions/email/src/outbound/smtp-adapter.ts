@@ -192,8 +192,9 @@ export function createNodemailerTransport(
     greetingTimeout: GREETING_TIMEOUT_MS,
     socketTimeout: SOCKET_TIMEOUT_MS,
   };
-  const primaryOptions: SMTPTransport.Options = { ...baseOptions, port: smtp.port, secure: smtp.secure };
-  const fallbackEligible = smtp.port === 465 && smtp.secure === true;
+  const primaryPort = smtp.port;
+  const primaryOptions: SMTPTransport.Options = { ...baseOptions, port: primaryPort, secure: smtp.secure };
+  const fallbackEligible = primaryPort === 465 && smtp.secure === true;
   const fallbackOptions: SMTPTransport.Options = {
     ...baseOptions,
     port: 587,
@@ -211,7 +212,7 @@ export function createNodemailerTransport(
       if (usingFallback || !fallbackEligible || !isConnectClassError(err) || isAuthError(err) || isDnsError(err)) {
         throw describeSmtpError(err, {
           ...errorContext,
-          port: usingFallback ? 587 : smtp.port,
+          port: usingFallback ? 587 : primaryPort,
           triedStartTlsFallback: usingFallback,
         });
       }
@@ -228,7 +229,7 @@ export function createNodemailerTransport(
         fallbackTransporter.close();
         throw describeSmtpError(isConnectClassError(fallbackErr) ? err : fallbackErr, {
           ...errorContext,
-          port: smtp.port,
+          port: primaryPort,
           triedStartTlsFallback: true,
         });
       }
