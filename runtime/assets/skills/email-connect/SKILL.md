@@ -48,7 +48,7 @@ Always set `filters.allowFrom` to the user's own address plus any addresses they
 
 Pick the matching section below.
 
-On a hosted install the mail ports are blocked, and a send fails with "The mail ports are blocked on this hosting; use Google sign-in instead." An app password still reads mail there. For sending from Gmail, connect it through `google-workspace` (Personal mode), and mail goes out through the Gmail API as `email-send` describes.
+On a hosted install the mail ports are blocked, and a password inbox's send fails with "The mail ports are blocked on this hosting; use Google sign-in instead." An app password still reads mail there. For Gmail that sends, sign the inbox in with Google instead (*Gmail with the Google connection* below).
 
 ### Step 2: Tell them where to get the app password, then prompt
 
@@ -189,18 +189,18 @@ If the connection later needs redoing (the account reports *sign-in refused: the
 
 #### Gmail with the Google connection (agent-facing)
 
-A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It signs in to the same mail servers, so on a hosted install it reads but cannot send. It needs the connection's inbox option on, which gives Arc full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. For reading, an app password stays a fine answer.
+A Gmail inbox can sign in through the Google Workspace connection instead of an app password. It sends through the Gmail API on every install, hosted ones included, and sending needs only Gmail with read and write access. Reading the inbox as well needs the connection's inbox option, which gives Arc full access to that mailbox, deleting included, so say so and let them choose. The option is refused on a connection made read only. For reading alone, an app password stays a fine answer.
 
-1. Connect Google Workspace with Gmail selected and `options: { gmailMailbox: true }`; they can do it on the [Connections page](/admin/connections). A connection made without it has to be reconnected with it on.
-2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
+1. Connect Google Workspace with Gmail read and write (`google-workspace`), adding `options: { gmailMailbox: true }` only when Arc should read the inbox too. A connection made without it has to be reconnected with it on before it can read.
+2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots and no `outbound.smtp`. Leave `inbound` out for an inbox that only sends:
 
 ```
 auth: { mode: "oauth2", provider: "google-workspace", connectionRef: <connectionRef from status> },
 inbound: { mode: "imap", imap: { host: "imap.gmail.com", port: 993, secure: true, user: "<address>", useIdle: true, folder: "INBOX", processExisting: false } },
-outbound: { smtp: { host: "smtp.gmail.com", port: 465, secure: true, user: "<address>" }, replyToMode: "thread", from: "<name> <<address>>" }
+outbound: { replyToMode: "thread", from: "<name> <<address>>" }
 ```
 
-`user` is the mailbox address on both sides. Then Step 4 and Step 5 as usual.
+`user` is the mailbox address. Then Step 4 and Step 5 as usual.
 
 ### Step 4: Check it connected (silent)
 
@@ -414,7 +414,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | Field | Type | Description |
 |---|---|---|
 | `address` | email | The account's email address |
-| `auth.mode` | `"password"` \| `"oauth2"` | How the account signs in. `password` (the default) uses the `pass` slots; `oauth2` uses a `connectionRef` from the `connections` tool (Microsoft 365) and has no `pass` slots |
+| `auth.mode` | `"password"` \| `"oauth2"` | How the account signs in. `password` (the default) uses the `pass` slots; `oauth2` uses a `connectionRef` from the `connections` tool (Microsoft 365 or Google Workspace) and has no `pass` slots. A Google account sends through the Gmail API and needs no `outbound.smtp` |
 | `inbound.mode` | `"imap"` \| `"webhook"` | `imap` is v1; `webhook` is later |
 | `inbound.unclaimed` | `"agent"` \| `"none"` | What happens to mail no flow claimed. `agent` (the default) makes an agent turn in the sender's chat; `none` makes none, and observing flows still run. `channels.email.inbound.unclaimed` is the channel-wide fallback |
 | `inbound.imap.useIdle` | bool | Prefer IDLE push, fall back to poll |
@@ -449,7 +449,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `SMTP sign-in with the mailbox connection was refused` | Authenticated SMTP is off for the mailbox in Exchange Online | *"Your mailbox isn't allowed to send through apps yet. Your Microsoft 365 admin can turn on Authenticated SMTP for it."* |
 | `Email credentials could not be resolved` | The saved password is gone, disabled, or this account's access to it was revoked. One account only; the others keep running | *"I can't get at the saved password for that inbox any more. Want to enter it again?"* |
 | `Email account configuration is invalid` | That one account's settings are malformed. The rest of the channel is unaffected | *"That inbox's settings got into a bad state. Want me to set it up again?"* |
-| "The mail ports are blocked on this hosting; use Google sign-in instead." | A hosted install, whose mail ports are blocked | Say it as it is. Reading with the app password still works; for Gmail sending, connect Google (`google-workspace`, Personal mode) |
+| "The mail ports are blocked on this hosting; use Google sign-in instead." | A hosted install, whose mail ports are blocked | Say it as it is. Reading with the app password still works; for Gmail that sends, sign the inbox in with Google instead (*Gmail with the Google connection*) |
 | A timeout (self-hosted: "outbound SMTP may be blocked by your network"), "network unreachable", `ENETUNREACH` or `EHOSTUNREACH` | The install's network does not reach the mail server | *"This install can't reach your mail server."* Give the exact error and stop; on a self-hosted install, whoever runs its network can open the port. It is not a wrong password, and not a reason to call any route impossible |
 | Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, then flip back once the backlog is in |
 | Sends succeed but replies go to spam | Missing SPF/DKIM on `from` address | *"Your replies are landing in spam. Your domain needs a couple of email-authentication records — want me to walk you through that?"* |
