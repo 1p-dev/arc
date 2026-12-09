@@ -68,7 +68,12 @@ export type A2aCancelSummary = {
  * The same three fields `canRequesterAbortChatRun` reads, so the two rules
  * cannot drift into disagreeing about one person.
  */
-export type A2aCancelRequester = { deviceId?: string; connId?: string; isAdmin?: boolean };
+export type A2aCancelRequester = {
+  deviceId?: string;
+  connId?: string;
+  isAdmin?: boolean;
+  isSoftware?: boolean;
+};
 
 /**
  * May this requester stop this task? The local rule, against the stamped row.
@@ -87,6 +92,9 @@ export function mayRequesterCancelA2aTask(params: {
     // No requester means no connection behind the call: the platform's own
     // paths, which are not a second person.
     return true;
+  }
+  if (requester.isSoftware) {
+    return false;
   }
   if (requester.isAdmin) {
     return true;

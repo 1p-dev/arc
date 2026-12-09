@@ -306,6 +306,8 @@ async function initSessionStateInner(params: {
   const lastThreadId = deliveryFields.lastThreadId ?? lastThreadIdRaw;
   sessionEntry = {
     ...baseEntry,
+    ...(entry?.messageOrigin !== undefined ? { messageOrigin: entry.messageOrigin } : {}),
+    ...(entry?.startedBy !== undefined ? { startedBy: entry.startedBy } : {}),
     sessionId,
     // A legacy chat starting a turn is upgraded to the current version with this
     // turn's own write; a versioned one keeps its version
