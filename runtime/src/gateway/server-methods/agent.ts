@@ -107,6 +107,7 @@ import {
   checkPlatformCallerSessionAccess,
   consumePlatformCallerAgentTurnBudget,
   isPlatformCallerClient,
+  peekPlatformCallerAgentTurnBudget,
   platformCallerManageWsError,
   platformCallerProvenanceMayCommand,
   platformCallerRateLimitWsError,
@@ -1131,7 +1132,9 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        platformCallerManageWsError("Software callers must specify a software-owned sessionKey rather than a bare sessionId."),
+        platformCallerManageWsError(
+          "Software callers must specify a software-owned sessionKey rather than a bare sessionId.",
+        ),
       );
       return;
     }
@@ -1185,6 +1188,28 @@ export const agentHandlers: GatewayRequestHandlers = {
         errorShape(ErrorCodes.INVALID_REQUEST, error instanceof Error ? error.message : String(error)),
       );
       return;
+    }
+
+    // Fail fast for software callers BEFORE paid audio transcription / attachment parsing when
+    // targeting a disallowed session or already over the per-actor turn cap (T-b491e53fd0ad).
+    if (isSoftwareCaller && requestedSessionKey) {
+      const preflightLoaded = loadSessionEntry(requestedSessionKey);
+      const preflightAccess = checkPlatformCallerSessionAccess({
+        cfg: preflightLoaded.cfg,
+        actor: softwareActor,
+        sessionKey: requestedSessionKey,
+        canonicalKey: preflightLoaded.canonicalKey,
+        entry: preflightLoaded.entry,
+      });
+      if (!preflightAccess.ok) {
+        respond(false, undefined, platformCallerManageWsError(preflightAccess.message));
+        return;
+      }
+      const preflightBudget = peekPlatformCallerAgentTurnBudget(softwareActor);
+      if (!preflightBudget.allowed) {
+        respond(false, undefined, platformCallerRateLimitWsError(preflightBudget));
+        return;
+      }
     }
 
     // Webchat recordings arrive as base64 RPC attachments. Route them through

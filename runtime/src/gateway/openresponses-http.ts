@@ -619,11 +619,16 @@ export async function handleOpenResponsesHttpRequest(
     });
     return true;
   }
+  // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
+  // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
+  const platformCaller = handled.platformCaller;
   const resolved = resolveGatewayRequestContext({
     req,
     model,
     user,
-    sessionPrefix: "openresponses",
+    // Keep software default sessions in the dedicated `software:` namespace so software cannot
+    // pre-claim operator `openresponses-user:<user>` keys before the operator uses them (T-b491e53fd0ad).
+    sessionPrefix: platformCaller ? "software:openresponses" : "openresponses",
     defaultMessageChannel: "webchat",
     useMessageChannelHeader: false,
   });
@@ -637,9 +642,6 @@ export async function handleOpenResponsesHttpRequest(
   const previousSessionKey = lookupResponseSession(payload.previous_response_id, responseSessionScope);
   const sessionKey = previousSessionKey ?? resolved.sessionKey;
   const messageChannel = resolved.messageChannel;
-  // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
-  // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
-  const platformCaller = handled.platformCaller;
   const senderIsOwner = platformCaller === undefined;
   const inputProvenance = platformCaller
     ? resolvePlatformCallerHttpInputProvenance({
@@ -704,9 +706,7 @@ export async function handleOpenResponsesHttpRequest(
   // platform callers, fold them into the turn as untrusted external text with no `extraSystemPrompt`.
   const extraSystemPrompt = platformCaller
     ? ""
-    : [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext]
-        .filter(Boolean)
-        .join("\n\n");
+    : [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext].filter(Boolean).join("\n\n");
   const effectiveMessage = platformCaller
     ? foldPlatformCallerUntrustedSystemText({
         actor: platformCaller.actor,

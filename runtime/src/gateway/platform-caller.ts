@@ -32,6 +32,7 @@ import {
 } from "../config/sessions.js";
 import {
   consumeOutsideAgentTurnBudget,
+  peekOutsideAgentTurnBudget,
   type OutsideAgentTurnBudgetResult,
 } from "../infra/outside-turn-limit.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -43,7 +44,7 @@ import type {
   PlatformCallerRefusalCode,
   PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
-import { buildAgentMainSessionKey, normalizeMainKey } from "../routing/session-key.js";
+import { buildAgentMainSessionKey, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { wrapExternalContent } from "../security/external-content.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { type HttpApiSourceChannel, sanitizeHttpApiAppName } from "../sessions/remote-author.js";
@@ -861,6 +862,19 @@ export function buildPlatformCallerSessionKey(agentId: string): string {
   });
 }
 
+/** True when a session key sits in the dedicated software namespace (`agent:<agentId>:software:<id>`). */
+export function isPlatformCallerSessionKeyNamespace(sessionKey: string | undefined): boolean {
+  if (typeof sessionKey !== "string") {
+    return false;
+  }
+  const parsed = parseAgentSessionKey(sessionKey.trim());
+  if (!parsed) {
+    return false;
+  }
+  const rest = parsed.rest.trim().toLowerCase();
+  return rest.startsWith("software:") && rest.length > "software:".length;
+}
+
 /** True when a raw or canonical session key targets an agent's main/global/sentry session. */
 export function isPlatformCallerForbiddenMainSessionKey(params: {
   cfg: PlayerOneConfig;
@@ -895,7 +909,10 @@ export type PlatformCallerSessionAccessResult =
 /**
  * Enforce software session ownership (D-1126, T-b491e53fd0ad):
  * - Main, global, and isolated sentry sessions are always refused (`manage-is-a-persons`), even if no row exists yet.
- * - A brand-new non-main session key is allowed and stamped at creation (`messageOrigin: "api"`, `startedBy: "software:<actor>"`).
+ * - Software may only create or target keys in its dedicated namespace (`agent:<agentId>:software:<id>`),
+ *   preventing pre-squatting on operator, channel, hook, or `openai-user:*` keys before the operator uses them.
+ * - A brand-new key in `agent:<agentId>:software:<id>` is allowed and stamped at creation (`messageOrigin: "api"`,
+ *   `startedBy: "software:<actor>"`).
  * - An existing session entry is allowed ONLY when both `messageOrigin === "api"` and `startedBy === "software:<actor>"`
  *   match this caller (and `ownerAuthority !== true`). Every other session is refused `manage-is-a-persons`.
  */
@@ -919,7 +936,15 @@ export function checkPlatformCallerSessionAccess(params: {
   ) {
     return {
       ok: false,
-      message: "Software callers cannot target an agent's main session. Start or target a software-owned session instead.",
+      message:
+        "Software callers cannot target an agent's main session. Start or target a software-owned session instead.",
+    };
+  }
+  const effectiveKey = params.canonicalKey?.trim() || params.sessionKey.trim();
+  if (!isPlatformCallerSessionKeyNamespace(effectiveKey)) {
+    return {
+      ok: false,
+      message: "Software callers may only use sessions in the software namespace (agent:<agentId>:software:<id>).",
     };
   }
   if (!params.entry) {
@@ -1008,6 +1033,17 @@ export function sendPlatformCallerManageHttpError(res: ServerResponse, message =
 
 export const PLATFORM_CALLER_RATE_LIMIT_WS_CODE = "rate-limited" as const;
 export const PLATFORM_CALLER_RATE_LIMIT_HTTP_CODE = "rate_limit_exceeded" as const;
+
+/** Read-only check of the verified software actor's agent-turn rate limit without consuming a turn. */
+export function peekPlatformCallerAgentTurnBudget(
+  actor: string | undefined,
+  nowMs?: number,
+): OutsideAgentTurnBudgetResult {
+  return peekOutsideAgentTurnBudget({
+    callerKey: platformCallerSessionStarter(actor),
+    nowMs,
+  });
+}
 
 /** Consume one turn from the verified software actor's per-caller agent-turn rate limit. */
 export function consumePlatformCallerAgentTurnBudget(

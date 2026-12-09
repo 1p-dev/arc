@@ -116,9 +116,11 @@ import {
   consumePlatformCallerAgentTurnBudget,
   ensurePlatformCallerNewSessionEntry,
   isPlatformCallerClient,
+  peekPlatformCallerAgentTurnBudget,
   platformCallerManageWsError,
   platformCallerRateLimitWsError,
   platformCallerSenderFields,
+  platformCallerSessionStarter,
 } from "../platform-caller.js";
 import {
   GATEWAY_CLIENT_CAPS,
@@ -1621,6 +1623,21 @@ export const chatHandlers: GatewayRequestHandlers = {
           respond(false, undefined, platformCallerRateLimitWsError(turnBudget));
           return;
         }
+        if (softwareNewSession) {
+          const ensured = await ensurePlatformCallerNewSessionEntry({
+            cfg,
+            storePath,
+            rawSessionKey,
+            actor: softwareActor,
+          });
+          if (!ensured.ok) {
+            respond(false, undefined, platformCallerManageWsError(ensured.message));
+            return;
+          }
+          if (ensured.entry) {
+            entry = ensured.entry;
+          }
+        }
       }
       // FILES, BY STRUCTURE. A message's attachments are the `<chat-attachments>`
       // manifest of workspace references the browser put in it, exactly as in a
@@ -1765,9 +1782,13 @@ export const chatHandlers: GatewayRequestHandlers = {
               store,
             });
             const existing = store[primaryKey];
+            const softwareStarter = isSoftwareCaller ? platformCallerSessionStarter(softwareActor) : "";
             const merged = mergeSessionEntry(existing, {
               sessionId: existing?.sessionId ?? randomUUID(),
               updatedAt: Date.now(),
+              ...(isSoftwareCaller && !existing && softwareStarter
+                ? { messageOrigin: "api" as const, startedBy: softwareStarter }
+                : {}),
             });
             store[primaryKey] = merged;
             return merged;
@@ -1879,6 +1900,15 @@ export const chatHandlers: GatewayRequestHandlers = {
     const hasAudioAttachment = (p.attachments ?? []).some(
       (att) => typeof att?.mimeType === "string" && att.mimeType.startsWith("audio/"),
     );
+    // Check software turn budget (without consuming a slot) before paid audio transcription,
+    // leaving `/stop` commands unaffected.
+    if (hasAudioAttachment && isSoftwareCaller && !stopCommand) {
+      const preflightBudget = peekPlatformCallerAgentTurnBudget(softwareActor);
+      if (!preflightBudget.allowed) {
+        respond(false, undefined, platformCallerRateLimitWsError(preflightBudget));
+        return;
+      }
+    }
     if (hasAudioAttachment) {
       let voiceWorkspaceRoot: string | undefined;
       try {

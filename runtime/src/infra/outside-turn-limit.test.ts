@@ -3,6 +3,7 @@ import {
   OUTSIDE_AGENT_TURN_MAX,
   OUTSIDE_AGENT_TURN_WINDOW_MS,
   consumeOutsideAgentTurnBudget,
+  peekOutsideAgentTurnBudget,
   resetOutsideAgentTurnLimitForTests,
 } from "./outside-turn-limit.js";
 
@@ -54,5 +55,21 @@ describe("outside-turn-limit", () => {
 
     const blank = consumeOutsideAgentTurnBudget({ callerKey: "   ", nowMs: now });
     expect(blank.allowed).toBe(false);
+  });
+
+  it("peekOutsideAgentTurnBudget checks without consuming a slot", () => {
+    const now = 1_700_000_200_000;
+    expect(peekOutsideAgentTurnBudget({ callerKey: "software:peek-a", nowMs: now })).toMatchObject({
+      allowed: true,
+      remaining: OUTSIDE_AGENT_TURN_MAX,
+    });
+    for (let i = 0; i < OUTSIDE_AGENT_TURN_MAX; i += 1) {
+      expect(consumeOutsideAgentTurnBudget({ callerKey: "software:peek-a", nowMs: now }).allowed).toBe(true);
+    }
+    expect(peekOutsideAgentTurnBudget({ callerKey: "software:peek-a", nowMs: now })).toMatchObject({
+      allowed: false,
+      retryAfterSeconds: 60,
+    });
+    expect(peekOutsideAgentTurnBudget({ callerKey: " ", nowMs: now }).allowed).toBe(false);
   });
 });

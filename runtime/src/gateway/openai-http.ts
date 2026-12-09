@@ -538,18 +538,20 @@ export function resolveOpenAiRequestExecutionContext(params: {
     };
   }
 
+  const platformCaller = params.platformCaller;
   const context = resolveGatewayRequestContext({
     req: params.req,
     model: routingModel,
     user: params.user,
-    sessionPrefix: "openai",
+    // Keep software default sessions in the dedicated `software:` namespace so software cannot
+    // pre-claim operator `openai-user:<user>` keys before the operator uses them (T-b491e53fd0ad).
+    sessionPrefix: platformCaller ? "software:openai" : "openai",
     defaultMessageChannel: "webchat",
     useMessageChannelHeader: true,
   });
   const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
   // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
   // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
-  const platformCaller = params.platformCaller;
   const inputProvenance = platformCaller
     ? resolvePlatformCallerHttpInputProvenance({
         surface: OPENAI_HTTP_SOURCE_CHANNEL,
