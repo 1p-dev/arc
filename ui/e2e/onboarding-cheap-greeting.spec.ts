@@ -198,8 +198,9 @@ async function readProxyCaptures(controlUrl: string): Promise<HarnessCapture[]> 
 
 async function readUsage(controlUrl: string): Promise<SessionsUsageResponse> {
   const res = await fetch(`${controlUrl}/usage`, { method: "GET" });
-  expect(res.ok, `GET /usage failed (${res.status}): ${await res.text()}`).toBe(true);
-  return (await res.json()) as SessionsUsageResponse;
+  const raw = await res.text();
+  expect(res.ok, `GET /usage failed (${res.status}): ${raw}`).toBe(true);
+  return JSON.parse(raw) as SessionsUsageResponse;
 }
 
 async function authenticateContext(context: BrowserContext, info: HarnessDescriptor): Promise<void> {
