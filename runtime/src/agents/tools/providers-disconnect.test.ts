@@ -367,11 +367,9 @@ describe("providers action=disconnect 1p.json confirm and orphan cleanup (T-1209
       return {};
     });
 
-    const asked = (await executeDisconnect(
-      { action: "disconnect", provider: "1p-provider" },
-      CTX,
-      { request } as never,
-    )) as Record<string, unknown>;
+    const asked = (await executeDisconnect({ action: "disconnect", provider: "1p-provider" }, CTX, {
+      request,
+    } as never)) as Record<string, unknown>;
     expect(asked.error).toBe("confirm_required");
     expect(asked.configEntries).toEqual(entries);
 

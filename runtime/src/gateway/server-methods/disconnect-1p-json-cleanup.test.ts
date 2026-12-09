@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
+import { clearConfirmTokensForTest } from "../../agents/confirm/tokens.js";
 import {
   __setModelCatalogAugmentForTest,
   loadModelCatalog,
@@ -26,7 +27,6 @@ import {
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
-import { clearConfirmTokensForTest } from "../../agents/confirm/tokens.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { clearConfigCache, loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -198,11 +198,32 @@ function makeInProcessGatewayClient() {
     const ctx = { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never;
     const req = { type: "req" as const, id: "1", method };
     if (method === "providers.list") {
-      await providersHandlers["providers.list"]({ params, respond: respond as never, context: ctx, client, req, isWebchatConnect: () => false });
+      await providersHandlers["providers.list"]({
+        params,
+        respond: respond as never,
+        context: ctx,
+        client,
+        req,
+        isWebchatConnect: () => false,
+      });
     } else if (method === "providers.delete") {
-      await providersHandlers["providers.delete"]({ params, respond: respond as never, context: ctx, client, req, isWebchatConnect: () => false });
+      await providersHandlers["providers.delete"]({
+        params,
+        respond: respond as never,
+        context: ctx,
+        client,
+        req,
+        isWebchatConnect: () => false,
+      });
     } else if (method === "config.get") {
-      await configHandlers["config.get"]({ params, respond: respond as never, context: ctx, client, req, isWebchatConnect: () => false });
+      await configHandlers["config.get"]({
+        params,
+        respond: respond as never,
+        context: ctx,
+        client,
+        req,
+        isWebchatConnect: () => false,
+      });
     } else if (method === "models.flushCaches") {
       return { ok: true };
     } else {
@@ -215,7 +236,8 @@ function makeInProcessGatewayClient() {
     ];
     if (!ok) {
       if (payload && typeof payload.error === "string") {
-        throw Object.assign(new Error(String(payload.message ?? payload.error)), {
+        const msg = typeof payload.message === "string" ? payload.message : payload.error;
+        throw Object.assign(new Error(msg), {
           gatewayCode: payload.error,
           details: payload,
         });
@@ -322,7 +344,10 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       },
       "connect",
     );
-    writeModelsJson({ "1p-provider": providerBlock("claude-opus-5-5"), keepme: providerBlock("keep-model") }, mainAgentDir);
+    writeModelsJson(
+      { "1p-provider": providerBlock("claude-opus-5-5"), keepme: providerBlock("keep-model") },
+      mainAgentDir,
+    );
     writeModelsJson({ "1p-provider": providerBlock("claude-opus-5-5") }, secondAgentDir);
 
     // Unconfirmed: refuses naming every 1p.json entry and leaves all stores untouched.
@@ -331,14 +356,12 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
     expect(err1?.code).toBe("config_entries_remove_confirm");
     expect(err1?.details).toMatchObject({
       provider: "1p-provider",
-      configEntries: [
-        "models.providers.1p-provider",
-        "auth.profiles.1p-provider:default",
-        "auth.order.1p-provider",
-      ],
+      configEntries: ["models.providers.1p-provider", "auth.profiles.1p-provider:default", "auth.order.1p-provider"],
     });
     expect(getProvider("1p-provider")).toBeDefined();
-    expect((readRawConfig().models as { providers?: Record<string, unknown> })?.providers?.["1p-provider"]).toBeDefined();
+    expect(
+      (readRawConfig().models as { providers?: Record<string, unknown> })?.providers?.["1p-provider"],
+    ).toBeDefined();
     expect(readModelsJsonProviders(mainAgentDir)["1p-provider"]).toBeDefined();
 
     // Partial confirm fails closed.
@@ -465,7 +488,9 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       "auth.profiles.fresh-ep:default",
       "auth.order.fresh-ep",
     ]);
-    const cfgAfter = readRawConfig() as { auth?: { profiles?: Record<string, unknown>; order?: Record<string, unknown> } };
+    const cfgAfter = readRawConfig() as {
+      auth?: { profiles?: Record<string, unknown>; order?: Record<string, unknown> };
+    };
     expect(cfgAfter.auth?.profiles?.["fresh-ep:default"]).toBeUndefined();
     expect(cfgAfter.auth?.order).toBeUndefined();
     expect(getProvider("fresh-ep")).toBeUndefined();
@@ -498,14 +523,13 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       unknown
     >;
     expect(asked.error).toBe("confirm_required");
-    expect(asked.configEntries).toEqual([
-      "models.providers.1p-provider",
-      "auth.profiles.1p-provider:default",
-    ]);
+    expect(asked.configEntries).toEqual(["models.providers.1p-provider", "auth.profiles.1p-provider:default"]);
     expect(String(asked.message)).toContain("models.providers.1p-provider");
     expect(String(asked.message)).toContain("auth.profiles.1p-provider:default");
     // Nothing removed before confirm.
-    expect((readRawConfig().models as { providers?: Record<string, unknown> })?.providers?.["1p-provider"]).toBeDefined();
+    expect(
+      (readRawConfig().models as { providers?: Record<string, unknown> })?.providers?.["1p-provider"],
+    ).toBeDefined();
     expect(readModelsJsonProviders(mainAgentDir)["1p-provider"]).toBeDefined();
 
     // Step 2: confirmed call removes 1p.json entries and prunes every agent's models.json.
@@ -517,10 +541,7 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
       gwClient,
     )) as Record<string, unknown>;
     expect(done.status).toBe("ok");
-    expect(done.removedConfigEntries).toEqual([
-      "models.providers.1p-provider",
-      "auth.profiles.1p-provider:default",
-    ]);
+    expect(done.removedConfigEntries).toEqual(["models.providers.1p-provider", "auth.profiles.1p-provider:default"]);
     expect(String(done.note)).toContain("models.providers.1p-provider");
 
     const cfgAfter = readRawConfig() as {

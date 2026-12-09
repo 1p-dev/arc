@@ -371,9 +371,7 @@ export async function handleOnboardAuthRemove(params: {
       { label: "auth-profile-remove" },
     );
     if (outcome !== SKIP_WRITE) {
-      log.info(
-        `Removed profile ${profileIdsToRemoveFromConfig.join(", ")} from ${path.basename(canonicalConfigPath)}`,
-      );
+      log.info(`Removed profile ${profileIdsToRemoveFromConfig.join(", ")} from ${path.basename(canonicalConfigPath)}`);
     }
   } catch (err) {
     log.warn(`Failed to patch ${path.basename(canonicalConfigPath)}: ${textFromUnknown(err)}`);

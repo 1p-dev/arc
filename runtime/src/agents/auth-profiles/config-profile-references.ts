@@ -55,10 +55,7 @@ export function normalizeConfigEntryPaths(entries: unknown): string[] {
  * True when `confirmConfigEntries` names the exact set of live `1p.json` entries in `liveEntries`
  * (order-insensitive). Missing, extra, stale, or malformed entries fail closed.
  */
-export function matchesConfirmedConfigEntries(
-  liveEntries: readonly string[],
-  confirmConfigEntries: unknown,
-): boolean {
+export function matchesConfirmedConfigEntries(liveEntries: readonly string[], confirmConfigEntries: unknown): boolean {
   const live = normalizeConfigEntryPaths(liveEntries);
   if (live.length === 0) {
     return true;
@@ -178,9 +175,7 @@ export function findProviderConfigEntries(
     return empty;
   }
   const targets = buildProviderTargets(params.providerIds);
-  const explicitProfiles = new Set(
-    (params.profileIds ?? []).map((id) => id.trim()).filter((id) => id.length > 0),
-  );
+  const explicitProfiles = new Set((params.profileIds ?? []).map((id) => id.trim()).filter((id) => id.length > 0));
 
   const modelsProviderKeys: string[] = [];
   const models = isPlainRecord(config.models) ? config.models : undefined;
@@ -199,10 +194,7 @@ export function findProviderConfigEntries(
   const matchedProfileIds = new Set<string>(explicitProfiles);
   if (authProfiles) {
     for (const [key, entry] of Object.entries(authProfiles)) {
-      if (
-        explicitProfiles.has(key) ||
-        (params.includeProviderWide && isProfileOwnedByProvider(key, entry, targets))
-      ) {
+      if (explicitProfiles.has(key) || (params.includeProviderWide && isProfileOwnedByProvider(key, entry, targets))) {
         authProfileKeys.push(key);
         matchedProfileIds.add(key);
       }

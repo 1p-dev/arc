@@ -49,9 +49,7 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 }
 
 /** The `references_left` answer a refused `providers.delete` carried, or undefined for any other failure. */
-function referencesLeftOf(
-  error: unknown,
-):
+function referencesLeftOf(error: unknown):
   | {
       message: string;
       check: ReferencesCheck;
@@ -119,9 +117,7 @@ function poolConfirmOf(
   if (refusal?.gatewayCode !== POOL_DISCONNECT_CONFIRM_CODE) {
     return undefined;
   }
-  const details = refusal.details as
-    | { pools?: unknown; planProfiles?: unknown; configEntries?: unknown }
-    | undefined;
+  const details = refusal.details as { pools?: unknown; planProfiles?: unknown; configEntries?: unknown } | undefined;
   const pools = poolList(details?.pools);
   if (pools.length === 0) {
     return undefined;
@@ -157,9 +153,7 @@ function planConfirmOf(
 }
 
 /** The 1p.json confirm a refused `providers.delete` asked for (T-1209), or undefined for any other failure. */
-function configEntriesConfirmOf(
-  error: unknown,
-): { message: string; configEntries: string[] } | undefined {
+function configEntriesConfirmOf(error: unknown): { message: string; configEntries: string[] } | undefined {
   const refusal = error as { gatewayCode?: unknown; details?: unknown; message?: unknown } | null;
   if (refusal?.gatewayCode !== CONFIG_ENTRIES_REMOVE_CONFIRM_CODE) {
     return undefined;
