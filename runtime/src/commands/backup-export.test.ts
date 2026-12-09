@@ -40,9 +40,15 @@ import {
   hostStartExport,
   waitForAgentExportDelivery,
 } from "../backup/agent-tools/export-run.js";
+import type { ManifestSummaryV7 } from "../backup/full-contracts.js";
 import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
 import { beginPreparedSet, finishPreparedSet, preparedSetDir, registerFinalizedPart } from "../backup/prepared-set.js";
-import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
+import {
+  NO_SIGN_IN_REVEAL_MESSAGE,
+  SIGN_IN_REQUIRED_REVEAL_MESSAGE,
+  verifySignedInAdminBrowser,
+  type BrowserRevealClient,
+} from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
@@ -54,6 +60,7 @@ import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import * as vaultRuntime from "../vault/runtime.js";
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
+import { VERSION } from "../version.js";
 import { backupExportCommand, backupExportStatusCommand, backupMoveCodeCommand } from "./backup-export.js";
 
 const PASSPHRASE_SENTINEL = "CLI_CANARY_PASSPHRASE_7766554433"; // secret-scan-ok: deterministic test canary
@@ -72,7 +79,7 @@ function makeRuntimeCapture(): { runtime: RuntimeEnv; stdout: string[]; stderr: 
   return { runtime, stdout, stderr };
 }
 
-async function seedReadyEncryptedExport(exportId: string): Promise<void> {
+async function seedReadyEncryptedExport(exportId: string, packedOn: string | null = VERSION): Promise<void> {
   createExport({
     id: exportId,
     createdBy: "client:cli",
@@ -85,7 +92,7 @@ async function seedReadyEncryptedExport(exportId: string): Promise<void> {
     mode: "wholeSet",
     encrypted: true,
     ttlMs: 24 * 60 * 60 * 1000,
-    summary: null,
+    summary: packedOn === null ? null : ({ sourceRuntimeVersion: packedOn } as ManifestSummaryV7),
   });
   const dir = preparedSetDir(exportId);
   mkdirSync(dir, { recursive: true });
@@ -352,6 +359,26 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     );
     expect(r2).toMatchObject({ ok: false, code: "vault_unavailable" });
     expect(JSON.stringify(r2)).not.toContain(MOVE_CODE_SENTINEL);
+  });
+
+  it("mints no move code for an export packed on another build, or with none recorded", async () => {
+    await seedReadyEncryptedExport("expoldbuild1234567890", "0.0.0-a2a.b42ba742a");
+    await seedReadyEncryptedExport("expnobuild12345678901", null);
+    const issueForActor = vi.fn();
+    for (const exportId of ["expoldbuild1234567890", "expnobuild12345678901"]) {
+      const refused = await hostIssueMoveCodeToVault(
+        { actor: "client:cli", exportId },
+        {
+          moveSource: () => ({
+            availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
+            issueForActor,
+            revoke: vi.fn(),
+          }),
+        },
+      );
+      expect(refused).toMatchObject({ ok: false, code: "built_on_other_version" });
+    }
+    expect(issueForActor).not.toHaveBeenCalled();
   });
 
   it("enforces 0700 dir, no symlinks, O_EXCL existing-file refusal and 0600 file modes on --out", async () => {
@@ -653,13 +680,13 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       // 3) No device on connection (token-only), device with no session, and non-admin user all refused.
       const noDevice = await invokeReveal(unlockItemId, { connect: { scopes: ["operator.admin"] } });
       expect(noDevice.ok).toBe(false);
-      expect(noDevice.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+      expect(noDevice.error).toEqual({ code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE });
 
       const unknownDevice = await invokeReveal(unlockItemId, {
         connect: { scopes: ["operator.admin"], device: { id: "unpaired-device" } },
       });
       expect(unknownDevice.ok).toBe(false);
-      expect(unknownDevice.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+      expect(unknownDevice.error).toEqual({ code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE });
 
       const nonAdmin = await invokeReveal(unlockItemId, {
         connect: { scopes: ["operator.admin"], device: { id: "browser-member-dev" } },
@@ -746,6 +773,49 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     } finally {
       setProcessPlayerOneAuthServiceForTest(undefined);
     }
+  });
+
+  it("distinguishes no-sign-in Arc from missing device id and unsigned-in device in verifySignedInAdminBrowser", () => {
+    const authService = {
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "signed-in-admin" ? { id: "u-admin", username: "admin", role: "admin", isSeedUser: false } : null,
+    } as unknown as PlayerOneAuthService;
+
+    // 1) No auth service on this Arc -> NO_SIGN_IN_REVEAL_MESSAGE.
+    expect(
+      verifySignedInAdminBrowser({
+        client: { connect: { scopes: ["operator.admin"], device: { id: "any-device" } } },
+        service: null,
+      }),
+    ).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: NO_SIGN_IN_REVEAL_MESSAGE,
+    });
+
+    // 2) Auth service exists, but connection has no device id -> browser sign-in prompt.
+    expect(
+      verifySignedInAdminBrowser({
+        client: { connect: { scopes: ["operator.admin"] } },
+        service: authService,
+      }),
+    ).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: "Sign in as an administrator in the browser to view this backup code.",
+    });
+
+    // 3) Auth service exists, device id present, but no signed-in user for that device -> browser sign-in prompt.
+    expect(
+      verifySignedInAdminBrowser({
+        client: { connect: { scopes: ["operator.admin"], device: { id: "unsigned-device" } } },
+        service: authService,
+      }),
+    ).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: "Sign in as an administrator in the browser to view this backup code.",
+    });
   });
 
   it("keeps readBackupCodeForOperator and backup.export.revealCode unreachable from agent tools and plugin-sdk", () => {

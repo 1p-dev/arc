@@ -265,6 +265,46 @@ describe("system events (session routing)", () => {
     expect(isSystemEventContextChanged(key, "hook:9", { originClass: "outside" })).toBe(false);
   });
 
+  it("supports allowDuplicate and explicit ts when moving events without dropping consecutive matches", () => {
+    const key = "agent:main:test-allow-duplicate";
+    const firstTs = 1_700_000_001_000;
+    const secondTs = 1_700_000_002_000;
+
+    expect(
+      enqueueSystemEvent("Repeated alert", {
+        sessionKey: key,
+        contextKey: "hook:dup",
+        origin: "hook",
+        ts: firstTs,
+      }),
+    ).toBe(true);
+    // Default behavior still skips consecutive duplicates within the same class/context/authority.
+    expect(
+      enqueueSystemEvent("Repeated alert", {
+        sessionKey: key,
+        contextKey: "hook:dup",
+        origin: "hook",
+      }),
+    ).toBe(false);
+    // allowDuplicate bypasses consecutive-duplicate suppression and preserves the supplied timestamp.
+    expect(
+      enqueueSystemEvent("Repeated alert", {
+        sessionKey: key,
+        contextKey: "hook:dup",
+        origin: "hook",
+        allowDuplicate: true,
+        ts: secondTs,
+      }),
+    ).toBe(true);
+
+    const entries = peekSystemEventEntries(key, { originClass: "outside" });
+    expect(entries).toHaveLength(2);
+    expect(entries.map((entry) => ({ text: entry.text, ts: entry.ts, origin: entry.origin }))).toEqual([
+      { text: "Repeated alert", ts: firstTs, origin: "hook" },
+      { text: "Repeated alert", ts: secondTs, origin: "hook" },
+    ]);
+  });
+
   it("drains inside and outside events separately without mixing classes", async () => {
     const key = "agent:main:test-class-drain";
     enqueueSystemEvent("Operator exec done", { sessionKey: key, origin: "operator" });

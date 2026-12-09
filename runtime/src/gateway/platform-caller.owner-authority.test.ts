@@ -16,6 +16,7 @@ import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resetOutsideAgentTurnLimitForTests } from "../infra/outside-turn-limit.js";
 import { resetOutsideWakeLimitForTests } from "../infra/outside-wake-limit.js";
 import { resolvePendingWakeOutsideOrigin } from "../infra/sentry-runner.js";
 import { enqueueSystemEvent, peekSystemEventEntries, resetSystemEventsForTest } from "../infra/system-events.js";
@@ -91,8 +92,9 @@ vi.mock("../chat-catalog/store.js", async (importOriginal) => ({
   recordExternalUserActivity: vi.fn(),
 }));
 
-// Every session entry loaded here is ALREADY owner-stamped (`ownerAuthority: true`) and has
-// `sessionOrigin: "operator"`, proving software never borrows the session's owner stamp or origin.
+// Software-started sessions carry `messageOrigin: "api"` and `startedBy: "software:product:fold"`.
+// `OWNER_SESSION` stays owner-stamped (`ownerAuthority: true`) so both session-ownership refusal
+// and defence-in-depth non-owner resolution stay tested.
 vi.mock("./session-utils.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("./session-utils.js")>();
   return {
@@ -101,14 +103,25 @@ vi.mock("./session-utils.js", async (importOriginal) => {
       cfg: { session: { mainKey: "main" } },
       storePath: state.storePath,
       store: {},
-      entry: {
-        sessionId: "sess-owner-1",
-        sessionFile: state.transcriptPath,
-        ownerAuthority: true,
-        modelProvider: "anthropic",
-        model: "claude-x",
-        updatedAt: 1,
-      },
+      entry:
+        rawKey === "agent:main:software:owner-auth-test"
+          ? {
+              sessionId: "sess-software-1",
+              sessionFile: state.transcriptPath,
+              messageOrigin: "api" as const,
+              startedBy: "software:product:fold",
+              modelProvider: "anthropic",
+              model: "claude-x",
+              updatedAt: 1,
+            }
+          : {
+              sessionId: "sess-owner-1",
+              sessionFile: state.transcriptPath,
+              ownerAuthority: true,
+              modelProvider: "anthropic",
+              model: "claude-x",
+              updatedAt: 1,
+            },
       canonicalKey: rawKey,
       legacyKey: undefined,
     }),
@@ -410,12 +423,15 @@ afterEach(() => {
   resetRunTurnOriginsForTest();
   resetSystemEventsForTest();
   resetOutsideWakeLimitForTests();
+  resetOutsideAgentTurnLimitForTests();
   setPlayerOneDbPathForTests(null);
   if (state.tmpDir) {
     fs.rmSync(state.tmpDir, { recursive: true, force: true });
     state.tmpDir = "";
   }
 });
+
+const SOFTWARE_SESSION = "agent:main:software:owner-auth-test";
 
 describe("software platform caller owner authority through #1081 dispatch gate", () => {
   it("POST /v1/chat/completions runs non-owner with origin=api (even during an active voice call) and #1081 refuses owner tools", async () => {
@@ -425,7 +441,7 @@ describe("software platform caller owner authority through #1081 dispatch gate",
         "/v1/chat/completions",
         EXCHANGED_JWT,
         { model: "agent:main", messages: [{ role: "user", content: "change gateway config" }] },
-        { "x-player-one-session-key": OWNER_SESSION },
+        { "x-player-one-session-key": SOFTWARE_SESSION },
       ),
       sink.res,
       { auth: GATEWAY_AUTH },
@@ -461,7 +477,7 @@ describe("software platform caller owner authority through #1081 dispatch gate",
         "/v1/responses",
         EXCHANGED_JWT,
         { model: "agent:main", input: "change gateway config" },
-        { "x-player-one-session-key": OWNER_SESSION },
+        { "x-player-one-session-key": SOFTWARE_SESSION },
       ),
       sink.res,
       { auth: GATEWAY_AUTH },
@@ -490,13 +506,13 @@ describe("software platform caller owner authority through #1081 dispatch gate",
     expect(dispatched.details?.error).toBe(OUTSIDE_TURN_REFUSAL_MESSAGE);
   });
 
-  it("WS agent into an owner-stamped session resolves non-owner with origin=api and #1081 refuses owner tools", async () => {
+  it("WS agent into a software-started session resolves non-owner with origin=api and #1081 refuses owner tools", async () => {
     const client = makeSoftwareWsClient();
     const respond = vi.fn();
     await agentHandlers.agent({
       params: {
         message: "configure gateway",
-        sessionKey: OWNER_SESSION,
+        sessionKey: SOFTWARE_SESSION,
         idempotencyKey: "sw-agent-1",
       },
       respond: respond as unknown as RespondFn,
@@ -519,8 +535,17 @@ describe("software platform caller owner authority through #1081 dispatch gate",
       origin: "api",
     });
 
+    // Defence in depth: even if resolveSessionOwnerAuthority is asked about an owner-stamped row,
+    // `fromSoftware: true` still returns non-owner.
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [READ_SCOPE, WRITE_SCOPE], fromSoftware: true },
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+
     const dispatched = await dispatchOwnerToolForTurn("providers", {
-      sessionKey: OWNER_SESSION,
+      sessionKey: SOFTWARE_SESSION,
       senderIsOwner: Boolean(call.senderIsOwner),
       ownerAuthoritySource: call.ownerAuthoritySource as string | undefined,
       inputProvenance: call.inputProvenance as InputProvenance,
@@ -531,12 +556,12 @@ describe("software platform caller owner authority through #1081 dispatch gate",
     expect(dispatched.details?.error).toBe(OUTSIDE_TURN_REFUSAL_MESSAGE);
   });
 
-  it("WS chat.send (and slash commands) into an owner-stamped session stays non-owner with origin=api and #1081 refuses owner tools", async () => {
+  it("WS chat.send (and slash commands) into a software-started session stays non-owner with origin=api and #1081 refuses owner tools", async () => {
     const client = makeSoftwareWsClient();
     const respond = vi.fn();
     await chatHandlers["chat.send"]({
       params: {
-        sessionKey: OWNER_SESSION,
+        sessionKey: SOFTWARE_SESSION,
         message: "/status check",
         idempotencyKey: "sw-chat-send-1",
       },

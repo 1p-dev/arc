@@ -30,6 +30,12 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential, ProfileUsageStats } from "../agents/auth-profiles/types.js";
+import {
+  readSkillNoteWriters,
+  sha256Hex,
+  UNKNOWN_NOTE_WRITER,
+  type SkillNoteWriterRow,
+} from "../agents/memory/skill-note-writers.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "../agents/routing/pools-store.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
@@ -45,10 +51,12 @@ import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
 import { listTeamRecords } from "../teams/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
+import { isBackupCodeVaultItem } from "../vault/provenance.js";
 import type { VaultItemMetadata } from "../vault/types.js";
 import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION, bootDefaultKey, type WorkspaceFacts } from "./census.js";
 import { censusKey, type FreshCheckFinding, type FreshCheckResult, type FreshCheckStore } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
+import { findSkillDir } from "./pack-skills.js";
 import type { ListedEntity } from "./pack-types.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
 
@@ -159,6 +167,16 @@ export interface FreshCheckSources {
   providerVaultItemIds?: () => Promise<ReadonlySet<string>>;
   apiKeys: () => Array<{ name: string; revokedAt: number | null }>;
   vaultItems: () => Promise<Array<{ id?: string; title: string; metadata: VaultItemMetadata }>>;
+  /**
+   * The stamp rows of who wrote each shared skill's NOTES.md (`skill_note_writers`). Throws when the table cannot
+   * be read, and then no note is exempt.
+   */
+  noteWriters: () => SkillNoteWriterRow[];
+  /**
+   * What a shared skill's folder holds: its file names, and the sha-256 of its NOTES.md when it has one. Null when
+   * the folder cannot be read.
+   */
+  skillFolder: (id: string) => { files: string[]; notesSha256: string | null } | null;
   /** Hosted sites and apps, by name. */
   hostedSites: () => string[];
   /** Agent-built tools, by name. */
@@ -217,6 +235,39 @@ function finding(area: FreshCheckFinding["area"], names: string[]): FreshCheckFi
   return { area, count: names.length, examples: names.slice(0, MAX_EXAMPLES) };
 }
 
+/**
+ * True when a shared skill candidate is nothing but notes the asking chat saved (T-1207): its folder holds only
+ * NOTES.md, the stamp rows are all that chat's (none unknown), and the file is still what the newest stamped write
+ * left. No stamp, another chat, an unknown writer, a changed file, an unreadable table or folder: not exempt.
+ */
+function isOwnSkillNotes(
+  read: FreshCheckSources,
+  id: string,
+  askingChatKey: string,
+  canonicalize: (k: string) => string,
+) {
+  try {
+    const rows = read.noteWriters().filter((row) => row.skill === id);
+    const newest = rows.at(-1);
+    if (!newest || rows.some((row) => row.sessionKey === UNKNOWN_NOTE_WRITER)) {
+      return false;
+    }
+    if (rows.some((row) => canonicalize(row.sessionKey) !== askingChatKey)) {
+      return false;
+    }
+    const folder = read.skillFolder(id);
+    return (
+      folder !== null &&
+      folder.files.length === 1 &&
+      folder.files[0] === "NOTES.md" &&
+      folder.notesSha256 !== null &&
+      folder.notesSha256 === newest.sha256
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runs the fresh check. */
 export async function checkFresh(
   sources: Partial<FreshCheckSources> = {},
@@ -229,11 +280,13 @@ export async function checkFresh(
   const rawExemptChat = ownTraces?.chatSessionKey?.trim() || null;
   let canonicalizeChat: ((key: string) => string) | null = null;
   const exemptChatKeys = new Set<string>();
+  let askingChatKey: string | null = null;
   if (rawExemptChat || allowSetup) {
     const { canonicalSessionKey } = await import("../ui-cards/index.js");
     canonicalizeChat = (key: string) => canonicalSessionKey(key);
     if (rawExemptChat) {
       exemptChatKeys.add(canonicalizeChat(rawExemptChat));
+      askingChatKey = canonicalizeChat(rawExemptChat);
     }
     if (allowSetup) {
       exemptChatKeys.add(canonicalizeChat(ONBOARDING_SESSION_KEY));
@@ -279,7 +332,13 @@ export async function checkFresh(
     const beyond = candidates.filter(
       (candidate) =>
         !isBootDefault(type, candidate, workspaceFacts) &&
-        !(type === "chat" && canonicalizeChat && exemptChatKeys.has(canonicalizeChat(candidate.id))),
+        !(type === "chat" && canonicalizeChat && exemptChatKeys.has(canonicalizeChat(candidate.id))) &&
+        !(
+          type === "skill" &&
+          canonicalizeChat &&
+          askingChatKey !== null &&
+          isOwnSkillNotes(read, candidate.id, askingChatKey, canonicalizeChat)
+        ),
     );
     if (beyond.length > 0) {
       findings.push(
@@ -320,7 +379,12 @@ export async function checkFresh(
   try {
     vaultItems = (await read.vaultItems())
       .filter(
-        (item) => !isPlatformManagedVaultItem(item.metadata) && !(item.id ? exemptVaultItemIds.has(item.id) : false),
+        (item) =>
+          !isPlatformManagedVaultItem(item.metadata) &&
+          !(item.id ? exemptVaultItemIds.has(item.id) : false) &&
+          // Agent path only: a backup code an earlier export or move minted (a retried move leaves them behind).
+          // Both the locked sourceType and its matching tag are needed, and only the mint writes them.
+          !(ownTraces && isBackupCodeVaultItem(item.metadata)),
       )
       .map((item) => item.title);
   } catch (error) {
@@ -411,6 +475,20 @@ function defaultSources(): FreshCheckSources {
         operator: true,
       });
       return items.map((item) => ({ id: item.id, title: item.metadata.title, metadata: item.metadata }));
+    },
+    noteWriters: () => readSkillNoteWriters(),
+    skillFolder: (id) => {
+      const dir = findSkillDir(id);
+      if (!dir) {
+        return null;
+      }
+      try {
+        const files = readdirSync(dir);
+        const notes = files.includes("NOTES.md") ? readFileSync(join(dir, "NOTES.md")) : null;
+        return { files, notesSha256: notes ? sha256Hex(notes) : null };
+      } catch {
+        return null;
+      }
     },
     hostedSites: () => {
       let registry: unknown;

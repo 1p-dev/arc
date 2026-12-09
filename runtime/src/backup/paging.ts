@@ -540,6 +540,51 @@ export function pageBringsItems(
   };
 }
 
+/** One chat holding entry before paging into `BackupStatusImportBrings.chats`. */
+export interface BringsChatEntry {
+  key: string;
+  title: string | null;
+  kind: ImportChatKind;
+  projectId: string | null;
+  projectName: string | null;
+}
+
+/**
+ * One page of a previewed backup's chat holdings (titles and keys), using the
+ * same keyset cursor and preview-drift check as `pageBringsItems`. `cursorScope`
+ * is JSON-encoded beside the chat key so a cursor from another import or a
+ * different filter cannot match or collide on delimiters.
+ */
+export function pageBringsChats(
+  entries: readonly BringsChatEntry[],
+  request: { cursor?: unknown; limit?: unknown; cursorScope?: readonly (string | null)[] } = {},
+): Page<BringsChatEntry> {
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  const scope = request.cursorScope ?? [];
+  const cursorKeyOf = (entry: BringsChatEntry | undefined) => (entry ? JSON.stringify([...scope, entry.key]) : null);
+  let start = 0;
+  if (after) {
+    const position =
+      cursorKeyOf(entries[after.id]) === after.key
+        ? after.id
+        : entries.findIndex((entry) => cursorKeyOf(entry) === after.key);
+    if (position < 0) {
+      throw new InvalidCursorError("cursor names a chat this preview or filter no longer has");
+    }
+    start = position + 1;
+  }
+  const page = entries.slice(start, start + limit);
+  const lastIndex = start + page.length - 1;
+  const last = entries[lastIndex];
+  return {
+    items: page,
+    nextCursor:
+      lastIndex < entries.length - 1 && last ? encodeCursor({ key: cursorKeyOf(last)!, id: lastIndex }) : null,
+    total: entries.length,
+  };
+}
+
 function toImportItem(entity: EntityDiff): ImportItem {
   return {
     type: entity.type,

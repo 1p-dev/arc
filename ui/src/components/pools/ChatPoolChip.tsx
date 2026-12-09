@@ -118,6 +118,13 @@ function ChatPoolChipInner({
     </ComposerActionTooltip>
   );
 
+  const canOpenPoolSettings =
+    Boolean(sessionKey && settings.available) &&
+    (!settings.areas ||
+      settings.areas.some((area) =>
+        area.sections.some((section) => section.id === CHAT_POOL_SETTINGS_ADDRESS),
+      ));
+
   return (
     <>
       {/* A hairline between the model picker and this chip, as in the approved picture. */}
@@ -135,10 +142,12 @@ function ChatPoolChipInner({
           sideOffset: 10,
           collisionPadding: 12,
           "aria-label": "Account pool",
-          className: "w-[min(24rem,calc(100vw-24px))] overflow-hidden rounded-[14px] p-0",
+          // Cap to the room Radix leaves above/below the trigger so long pool lists fit any window and scroll inside.
+          className:
+            "flex max-h-[min(32rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))] w-[min(24rem,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] p-0",
         }}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-pool-popover>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-pool-popover>
           <AccountPoolChooser
             variant="popover"
             label="Account pool for this chat"
@@ -154,7 +163,7 @@ function ChatPoolChipInner({
             }}
             footer={
               <>
-                {sessionKey && settings.available ? (
+                {canOpenPoolSettings ? (
                   <Link
                     to={settings.linkTo(CHAT_POOL_SETTINGS_ADDRESS)}
                     state={settings.linkState}

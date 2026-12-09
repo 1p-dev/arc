@@ -7,6 +7,7 @@ import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import type { AgentToolDoorRefusal } from "./agent-tool-door.js";
 
@@ -31,6 +32,8 @@ export type AgentToolDoorCall = {
   toolCallId: string;
   /** The run the call acts in, for the before-tool-call hook (the MCP door's current ACP turn). */
   runId?: string;
+  /** Resolved turn origin when no runId is held (e.g. a software platform caller on `/tools/invoke`). */
+  turnOrigin?: TurnOrigin;
   /** The turn the session holds when no run is held here (the MCP door's `sessionTurnUseContext`, T-1207). */
   useContext?: TurnUseContext;
   /** Explicit owner authorization from the external door (gateway token/password on `/tools/invoke`). */
@@ -167,6 +170,7 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
         agentId,
         sessionKey,
         ...(call.runId ? { runId: call.runId } : {}),
+        ...(call.turnOrigin ? { turnOrigin: call.turnOrigin } : {}),
         ...(call.useContext ? { useContext: call.useContext } : {}),
         ...(call.ownerAuthorized ? { ownerAuthorized: true } : {}),
         ...(call.sandboxed !== undefined ? { sandboxed: call.sandboxed } : {}),

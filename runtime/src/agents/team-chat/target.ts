@@ -33,6 +33,7 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL, isWithinApiTurnSessionTree } from "./api-turn-tree.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import { hasTeamChatThreadOpenedBy } from "./thread-store.js";
 
@@ -309,6 +310,19 @@ export async function checkAgentChatTargetAccess(params: {
       error: `Target agent "${sandbox.agentId}" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.`,
     };
   }
+  const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
+  if (
+    isOutsideSender &&
+    params.context.senderOrigin?.origin === "api" &&
+    !params.isProspectiveNewChild &&
+    !isWithinApiTurnSessionTree({
+      requesterSessionKey: params.context.requesterSessionKey,
+      targetSessionKey: params.targetSessionKey,
+      loadSessionEntry: params.context.loadSessionEntry,
+    })
+  ) {
+    return { ok: false, status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
+  }
   const guard = await createSessionVisibilityGuard({
     action: "send",
     requesterSessionKey: params.context.requesterSessionKey,
@@ -320,8 +334,9 @@ export async function checkAgentChatTargetAccess(params: {
     return { ok: false, status: access.status, error: access.error };
   }
   if (
+    params.context.senderOrigin?.origin !== "api" &&
     params.context.outsideTurn &&
-    isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin }) &&
+    isOutsideSender &&
     !isAllowedOutsideTeamChatTarget({
       context: params.context,
       targetSessionKey: params.targetSessionKey,
@@ -407,6 +422,8 @@ export async function resolveAgentChatTarget(params: {
     isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin }) &&
     !sessionKeyParam &&
     Boolean(labelParam);
+  const outsideLabelRefusal =
+    params.context.senderOrigin?.origin === "api" ? API_TURN_TEAM_CHAT_TREE_REFUSAL : OUTSIDE_TEAM_CHAT_TARGET_REFUSAL;
 
   let requestedKey = sessionKeyParam;
   if (!requestedKey && labelParam) {
@@ -423,7 +440,7 @@ export async function resolveAgentChatTarget(params: {
       requestedKey = resolved?.key?.trim();
     } catch (error) {
       if (labelOnlyOutsideLookup) {
-        return { ok: false, status: "forbidden", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
+        return { ok: false, status: "forbidden", error: outsideLabelRefusal };
       }
       return {
         ok: false,
@@ -438,7 +455,7 @@ export async function resolveAgentChatTarget(params: {
   }
   if (!requestedKey) {
     if (labelOnlyOutsideLookup) {
-      return { ok: false, status: "forbidden", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
     }
     return {
       ok: false,
@@ -457,7 +474,7 @@ export async function resolveAgentChatTarget(params: {
   });
   if (!resolved.ok) {
     if (labelOnlyOutsideLookup) {
-      return { ok: false, status: "forbidden", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
     }
     return { ok: false, status: resolved.status, error: resolved.error };
   }
@@ -469,7 +486,7 @@ export async function resolveAgentChatTarget(params: {
   });
   if (!visible.ok) {
     if (labelOnlyOutsideLookup) {
-      return { ok: false, status: "forbidden", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
     }
     return {
       ok: false,
@@ -493,7 +510,7 @@ export async function resolveAgentChatTarget(params: {
   });
   if (!access.ok) {
     if (labelOnlyOutsideLookup) {
-      return { ok: false, status: "forbidden", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
     }
     return { ...access, sessionKey: visible.displayKey };
   }

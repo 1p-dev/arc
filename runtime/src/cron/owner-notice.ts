@@ -33,6 +33,7 @@
  */
 
 import type { FailoverReason } from "../canon/reason-policy.js";
+import { sanitizeDeliveryChannelId } from "./isolated-agent/missing-delivery-channel.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunErrorKind, CronRunStatus } from "./types.js";
 
 /** What the owner is being told, in the runtime's own vocabulary. */
@@ -50,6 +51,8 @@ export type CronOwnerNotice = {
   timeoutSeconds?: number;
   /** The runtime's classification of the error. An enum, never the error text. */
   reason?: FailoverReason;
+  /** Safe channel id when delivery failed because that channel isn't set up on this Arc. */
+  missingChannel?: string;
 };
 
 /**
@@ -123,6 +126,8 @@ export type CronOwnerNoticeDecision = {
   errorKind?: CronRunErrorKind;
   reason?: FailoverReason;
   deliveryOutcome?: CronRunDeliveryOutcome;
+  /** Safe channel id when delivery failed because that channel isn't set up on this Arc. */
+  missingDeliveryChannel?: string;
   /** The ceiling that fired, in ms, when the timeout policy is what stopped the run. */
   timeoutMs?: number;
   runAtMs: number;
@@ -217,6 +222,9 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
         ? "delivery-failed"
         : "failed";
 
+  const missingChannel =
+    outcome === "delivery-failed" ? sanitizeDeliveryChannelId(params.missingDeliveryChannel) : undefined;
+
   return {
     incident: next,
     notice: {
@@ -227,6 +235,7 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
         ? { timeoutSeconds: Math.round(params.timeoutMs / 1000) }
         : {}),
       ...(params.reason ? { reason: params.reason } : {}),
+      ...(missingChannel ? { missingChannel } : {}),
     },
   };
 }
@@ -238,7 +247,9 @@ function describeOutcome(notice: CronOwnerNotice): string {
         ? `ran out of time and was stopped at its ${notice.timeoutSeconds}s ceiling`
         : "ran out of time and was stopped";
     case "delivery-failed":
-      return "produced its result and could not deliver it";
+      return notice.missingChannel
+        ? `produced its result, but delivery channel ${notice.missingChannel} isn't set up here`
+        : "produced its result and could not deliver it";
     case "failed":
       return "did not finish";
     case "recovered":

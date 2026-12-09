@@ -73,6 +73,7 @@ import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contex
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import { resolveOwnAgentName } from "../agent-name.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
 import type { AgentChatToolContext } from "./target.js";
 
 /**
@@ -227,6 +228,9 @@ export async function answerRemoteTeammateAction(params: {
   const decision = resolveA2aExecution(agentId);
   if (decision.kind === "local") {
     return { kind: "local" };
+  }
+  if (params.context.senderOrigin?.origin === "api") {
+    return { kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
   }
   if (decision.kind === "refused") {
     // The connection's real reason, not this module's: a revoked grant and an

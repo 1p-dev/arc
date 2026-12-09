@@ -11,6 +11,7 @@ import { __testing as resolutionTesting } from "../tools/sessions-resolution.js"
 import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
 
@@ -504,6 +505,65 @@ describe("T-1209 contact relay fence on outside turns", () => {
     const toMainByThread = (await contactRuntime({ action: "send", threadId: mainThreadId, message: "escape" }))
       .details as Record<string, unknown>;
     expect(toMainByThread.status).toBe("forbidden");
+    expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses api turns from using thread-opener, outsideRelayTargets, or :subagent: lead bypasses", async () => {
+    const apiSession = `agent:${CONTACT_AGENT}:software:1`;
+    rows.set(apiSession, { sessionId: "s-api-session", updatedAt: 1, messageOrigin: "api" });
+    rows.set(RELAY_TARGET, {
+      sessionId: "s-relay-target",
+      updatedAt: 1,
+      spawnedBy: OPERATOR_MAIN,
+      messageOrigin: "operator",
+    });
+
+    const cfg = baseConfig({ contactTargets: [RELAY_TARGET] });
+    holdRunTurnOrigin("run-inside-to-api", { origin: "operator", passedOn: false }, RELAY_TARGET);
+    holdRunTurnOrigin("run-api-reply", { origin: "api", passedOn: false }, apiSession);
+    holdRunTurnOrigin("run-api-under-sub", { origin: "api", passedOn: true }, WORKER_UNDER_SUBAGENT);
+
+    // Inside :subagent: opens a thread to the api session.
+    const insideRuntime = createAgentChatRuntime({
+      agentSessionKey: RELAY_TARGET,
+      runId: "run-inside-to-api",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const opened = (await insideRuntime({ action: "send", sessionKey: apiSession, message: "Ping from inside." }))
+      .details as Record<string, unknown>;
+    expect(opened.status, JSON.stringify(opened)).toBe("accepted");
+    const threadId = (opened.thread as { threadId?: string } | undefined)?.threadId ?? "";
+    expect(threadId).toBeTruthy();
+    deliverMock.mockClear();
+
+    // API turn replying by threadId or sessionKey (despite opened thread + outsideRelayTargets) must be refused by #1153's api block.
+    const apiRuntime = createAgentChatRuntime({
+      agentSessionKey: apiSession,
+      runId: "run-api-reply",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const replyByThread = (await apiRuntime({ action: "send", threadId, message: "API reply via thread" }))
+      .details as Record<string, unknown>;
+    expect(replyByThread).toMatchObject({ status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
+
+    const { teammateSend } = toolsFor(apiSession, "run-api-reply", cfg);
+    const replyByKey = (await teammateSend.execute("api-1", { sessionKey: RELAY_TARGET, message: "API reply via key" }))
+      .details as Record<string, unknown>;
+    expect(replyByKey).toMatchObject({ status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
+
+    // API turn inside a worker whose :subagent: lead is operator-origin cannot reach its lead either.
+    const underSubTools = toolsFor(WORKER_UNDER_SUBAGENT, "run-api-under-sub", cfg);
+    const replyToLead = (
+      await underSubTools.teammateSend.execute("api-2", { sessionKey: RELAY_TARGET, message: "API reply to lead" })
+    ).details as Record<string, unknown>;
+    expect(replyToLead).toMatchObject({ status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
+
     expect(deliverMock).not.toHaveBeenCalled();
   });
 });

@@ -135,6 +135,8 @@ export type CronRunOutcome = {
   deliveryOutcome?: CronRunDeliveryOutcome;
   /** Why the delivery was not made, when the step that decided it knows (a chat in the Trash, say). */
   deliveryError?: string;
+  /** Safe delivery channel id when a run could not deliver because that channel isn't set up on this Arc. */
+  missingDeliveryChannel?: string;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;

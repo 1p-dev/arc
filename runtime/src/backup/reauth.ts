@@ -159,9 +159,12 @@ function isAdministrator(user: Pick<PlayerOneAuthUser, "role" | "isSeedUser">): 
   return user.role === "admin" || user.isSeedUser;
 }
 
-/** Plain refusal when an Arc has no sign-in or the connection has no signed-in device session. */
+/** Plain refusal when an Arc has no sign-in configured at all. */
 export const NO_SIGN_IN_REVEAL_MESSAGE =
   "This Arc has no sign-in, so backup codes can't be shown here; paste them from where you saved them, or set up sign-in.";
+
+/** Plain refusal when an Arc has sign-in, but the calling connection has no signed-in user session. */
+export const SIGN_IN_REQUIRED_REVEAL_MESSAGE = "Sign in as an administrator in the browser to view this backup code.";
 
 /** Plain refusal when a non-browser, non-admin, or marked internal connection asks to reveal a backup code. */
 export const BROWSER_OPERATOR_REQUIRED_MESSAGE =
@@ -209,11 +212,11 @@ export function verifySignedInAdminBrowser(params: {
   }
   const deviceId = params.client?.connect?.device?.id?.trim();
   if (!deviceId) {
-    return { ok: false, code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE };
+    return { ok: false, code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE };
   }
   const user = service.getUserByDeviceId(deviceId);
   if (!user) {
-    return { ok: false, code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE };
+    return { ok: false, code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE };
   }
   if (!isAdministrator(user)) {
     return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };

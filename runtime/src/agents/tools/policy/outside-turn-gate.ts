@@ -258,6 +258,14 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
   if (isToolAllowedOnOutsideTurn(ctx.toolName)) {
     return { allowed: true };
   }
+  const apiCheckTurn =
+    ctx.turnOrigin !== undefined ? ctx.turnOrigin : ctx.runId !== undefined ? readRunTurnOrigin(ctx.runId) : undefined;
+  if (apiCheckTurn?.origin === "api") {
+    if (isAllowedInboundAttachmentRead(ctx)) {
+      return { allowed: true };
+    }
+    return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
+  }
   if (isSandboxedAgent(ctx)) {
     return { allowed: true };
   }

@@ -12,6 +12,8 @@ export type ChatAbortControllerEntry = {
   expiresAtMs: number;
   ownerConnId?: string;
   ownerDeviceId?: string;
+  /** Verified software platform-caller actor (`act.sub`) when a software caller started this run. */
+  ownerSoftwareActor?: string;
   /** Which RPC registered this run. Agent RPC runs share this map so
    *  chat.abort can stop them, but agent.wait must tell the two apart:
    *  an in-flight AGENT run must not read as "a chat run is active" (that

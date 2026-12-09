@@ -451,7 +451,37 @@ describe("a call to one of them", () => {
       runId: "run-1",
       sessionKey: HARNESS,
       agentId: "claude",
+      sandboxed: false,
     });
+    expect(calls[0].turnOrigin).toBeUndefined();
+  });
+
+  it("forwards actor.betweenTurnsOrigin and sandboxed to invoke between turns (no runId)", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const actor: McpSessionActor = {
+      ...actorFor({ origin: { passedOn: true } }),
+      betweenTurnsOrigin: () => ({ origin: "api", passedOn: true }),
+    };
+    const tools = buildSessionAgentTools(
+      actor,
+      RESERVED,
+      depsWith([agentTool("agents_list")], {
+        sandboxed: () => true,
+        invoke: async (call) => {
+          calls.push(call as never);
+          return { ok: true, result: { content: [{ type: "text", text: "ok" }] } };
+        },
+      }).deps,
+    );
+    await callTool(tools, "agents_list", { note: "between turns" }, actor);
+    expect(calls[0]).toMatchObject({
+      refusalsBySentence: true,
+      sessionKey: HARNESS,
+      agentId: "claude",
+      sandboxed: true,
+      turnOrigin: { origin: "api", passedOn: true },
+    });
+    expect(calls[0].runId).toBeUndefined();
   });
 
   it("returns the full usable URL to a coding harness calling run_notice over MCP while scrubbing later prose", async () => {

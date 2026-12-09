@@ -133,6 +133,34 @@ describe("countsByKind", () => {
   });
 });
 
+describe("countsByKind for cron-run chats", () => {
+  it("counts the scheduled runs among the chats a plan adds or replaces", () => {
+    const counts = countsByKind([
+      { sourceKey: "chat:agent:main:chat:1", operation: "create" },
+      { sourceKey: "chat:agent:main:cron:job-1:run:a", operation: "create" },
+      { sourceKey: "chat:agent:main:cron:job-1:run:b", operation: "create" },
+      { sourceKey: "chat:agent:main:cron:job-1:run:c", operation: "overwrite" },
+    ]);
+    expect(counts.chat).toEqual({
+      create: 3,
+      overwrite: 1,
+      cron: { create: 2, overwrite: 1 },
+    });
+  });
+
+  it("splits them out on the card, and leaves a plan without any unchanged", () => {
+    const card = (kinds: Parameters<typeof importConfirmCard>[0]["kinds"]) =>
+      importConfirmCard({ importId: "imp-1", planDigest: "d", kinds, untouched: 0, includesSecrets: false }).summary;
+    expect(card({ chat: { create: 202, overwrite: 0, cron: { create: 81, overwrite: 0 } } })).toBe(
+      "Adds **202 chats, of which 81 scheduled runs**.",
+    );
+    expect(card({ chat: { create: 2, overwrite: 0, cron: { create: 1, overwrite: 0 } } })).toBe(
+      "Adds **2 chats, of which 1 scheduled run**.",
+    );
+    expect(card({ chat: { create: 12, overwrite: 0 } })).toBe("Adds **12 chats**.");
+  });
+});
+
 describe("checkImportConfirmation", () => {
   it("confirms the card it handed out, answered in this chat", () => {
     expect(check(stored())).toEqual({ ok: true });
@@ -453,6 +481,95 @@ describe("importConfirmCard switched-off automations line on merge", () => {
       switchedOff: { flowSchedules: 1, activeJobs: 1 },
     });
     expect(fullByInstance.summary).not.toContain("switched off");
+  });
+
+  it("counts imported scheduled tasks whose delivery channel this Arc lacks on a merge", () => {
+    const one = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 1, overwrite: 0 } },
+      missingDeliveryChannelTasks: 1,
+    });
+    expect(one.summary).toContain("1 imported scheduled task delivers to a channel this Arc doesn't have.");
+
+    const many = importConfirmCard({
+      ...base,
+      includesSecrets: true,
+      kinds: { scheduledTask: { create: 3, overwrite: 0 } },
+      missingDeliveryChannelTasks: 3,
+    });
+    expect(many.summary).toContain("3 imported scheduled tasks deliver to a channel this Arc doesn't have.");
+    expect(
+      many.summary.endsWith("**Includes secrets**: connected accounts, keys and vault items are written too."),
+    ).toBe(true);
+
+    const none = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 0,
+    });
+    expect(none.summary).not.toContain("channel this Arc doesn't have");
+
+    const fullRestore = importConfirmCard({
+      ...base,
+      fullRestore: true,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 2,
+    });
+    expect(fullRestore.summary).not.toContain("channel this Arc doesn't have");
+  });
+
+  it("refuses confirmation when a stored card omits or has a stale missing-delivery-channel count", () => {
+    const liveExpected = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 2,
+    });
+    const staleNone = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 0,
+    });
+    const staleOne = importConfirmCard({
+      ...base,
+      kinds: { scheduledTask: { create: 2, overwrite: 0 } },
+      missingDeliveryChannelTasks: 1,
+    });
+    const cardFrom = (c: typeof liveExpected) =>
+      stored({
+        title: c.title,
+        summary: c.summary,
+        data: c.data,
+        spec: { components: asShown(c.components) },
+        finalActions: c.finalActions,
+      });
+
+    expect(
+      checkImportConfirmation({
+        card: cardFrom(liveExpected),
+        sessionKey: SESSION,
+        expected: liveExpected,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      checkImportConfirmation({
+        card: cardFrom(staleNone),
+        sessionKey: SESSION,
+        expected: liveExpected,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
+    expect(
+      checkImportConfirmation({
+        card: cardFrom(staleOne),
+        sessionKey: SESSION,
+        expected: liveExpected,
+        sameSession: (a, b) => a === b,
+        normalize,
+      }),
+    ).toEqual({ ok: false, reason: "not_this_card" });
   });
 });
 
