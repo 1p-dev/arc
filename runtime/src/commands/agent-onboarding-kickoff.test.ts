@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { resolveRoute } from "../agents/routing/router.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
-import type { PlayerOneConfig } from "../config/config.js";
+import { toModelEntry } from "../catalog/curated-models.js";
+import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY } from "../platform/onboarding-constants.js";
 import {
   applyOnboardingKickoffRouting,
@@ -9,18 +15,45 @@ import {
   resolveOnboardingKickoffThinkingOnce,
 } from "./agent-onboarding-kickoff.js";
 
-function connectedConfig(provider: "anthropic" | "openai"): PlayerOneConfig {
-  return {
-    env: provider === "anthropic" ? { ANTHROPIC_API_KEY: "test-key" } : { OPENAI_API_KEY: "test-key" },
-    models: {
-      providers: {},
-    },
-  } as PlayerOneConfig;
-}
+const loadModelCatalog = vi.fn();
+
+vi.mock("../agents/model-catalog.runtime.js", () => ({
+  loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args),
+}));
+
+const { _routerInternals, flushRouterCaches, primeRouterCatalog, resolveRoute } =
+  await import("../agents/routing/router.js");
 
 describe("onboarding kickoff routing and effort (T-1208)", () => {
+  let tempDir = "";
+
+  beforeEach(async () => {
+    setLoggerOverride({ level: "silent" });
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-onboarding-kickoff-"));
+    setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
+    setProvidersDbPathForTests(path.join(tempDir, "providers.db"));
+    flushRouterCaches();
+    loadModelCatalog.mockReset();
+    loadModelCatalog.mockResolvedValue(realCatalogue.all().map((handle) => toModelEntry(handle.row)));
+    await primeRouterCatalog();
+  });
+
+  afterEach(() => {
+    _routerInternals.primedCatalogForTests = null;
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
+    setLoggerOverride(null);
+    resetLogger();
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      tempDir = "";
+    }
+  });
+
   it("routes the onboarding-kickoff turn via need=cheap at low/minimal effort, and returns Turn 2 to the normal route", () => {
-    const cfg = connectedConfig("anthropic");
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    const cfg = {};
     const baseContext = {
       agentId: "main",
       sessionId: ONBOARDING_SESSION_KEY,
@@ -64,7 +97,7 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
     const turn2Route = resolveRoute({ cfg, context: turn2Context });
     expect(turn2Route.source).not.toBe("need");
     expect(turn2Route.primary?.provider).toBe("anthropic");
-    expect(turn2Route.primary?.model).not.toBe("claude-haiku-5-5");
+    expect(turn2Route.primary?.model).toBe(realCatalogue.recommended("anthropic").id);
 
     const turn2Once = resolveOnboardingKickoffThinkingOnce({
       inputSystemEntry: undefined,
@@ -85,7 +118,8 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
   });
 
   it("picks the cheap OpenAI model at minimal/low effort on Turn 1 and flagship on Turn 2", () => {
-    const cfg = connectedConfig("openai");
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
+    const cfg = {};
     const baseContext = {
       agentId: "main",
       sessionId: ONBOARDING_SESSION_KEY,
@@ -99,7 +133,7 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
     });
     expect(turn1Route.source).toBe("need");
     expect(turn1Route.primary?.provider).toBe("openai");
-    expect(turn1Route.primary?.model).not.toBe("gpt-6.2-sol");
+    expect(turn1Route.primary?.model).not.toBe(realCatalogue.recommended("openai").id);
 
     const turn1Thinking = resolveAttemptThinking({
       cfg,
@@ -122,11 +156,11 @@ describe("onboarding kickoff routing and effort (T-1208)", () => {
     });
     expect(turn2Route.source).not.toBe("need");
     expect(turn2Route.primary?.provider).toBe("openai");
-    expect(turn2Route.primary?.model).not.toBe(turn1Route.primary?.model);
+    expect(turn2Route.primary?.model).toBe(realCatalogue.recommended("openai").id);
   });
 
   it("preserves pickEffort minimal when present and falls back to low when a single-model route carries no effort", () => {
-    const cfg = connectedConfig("anthropic");
+    const cfg = {};
     const kickoff = { type: ONBOARDING_KICKOFF_TYPE };
 
     // Preserve a route entry's minimal effort instead of raising it to low.
