@@ -19,7 +19,21 @@ import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
 
-const remove = vi.hoisted(() => ({ handleOnboardAuthRemove: vi.fn(async () => ({ ok: true as const })) }));
+const remove = vi.hoisted(() => ({
+  handleOnboardAuthRemove: vi.fn(async () => ({ ok: true as const })),
+  readProviderConfigEntries: vi.fn(async () => ({
+    entries: [] as string[],
+    modelsProviderKeys: [] as string[],
+    authProfileKeys: [] as string[],
+    authOrderKeys: [] as string[],
+  })),
+  removeProviderConfigEntries: vi.fn(async () => ({
+    removedEntries: [] as string[],
+    skippedEntries: [] as string[],
+    removedModelsProvider: false,
+    failed: false,
+  })),
+}));
 const refs = vi.hoisted(() => ({
   lastAccountProvider: vi.fn((_profileId: string): string | undefined => undefined),
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
@@ -92,6 +106,8 @@ beforeEach(() => {
   setProvidersDbPathForTests(path.join(tmpDir, "providers.db"));
   setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
   remove.handleOnboardAuthRemove.mockReset().mockResolvedValue({ ok: true as const });
+  remove.readProviderConfigEntries.mockClear();
+  remove.removeProviderConfigEntries.mockClear();
   refs.lastAccountProvider.mockReset().mockReturnValue(undefined);
   refs.disconnectGate.mockReset().mockResolvedValue({ go: true });
   authStoreMock.store = { version: 1, profiles: {} };
@@ -199,6 +215,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     expect(res.call[0]).toBe(true);
     expect(res.broadcast).toHaveBeenCalledTimes(1);
     expect(getProvider("cliproxy")).toBeDefined();
+    expect(remove.removeProviderConfigEntries).not.toHaveBeenCalled();
   });
 
   it("still broadcasts and answers ok if router row cleanup throws after the account is removed (P3-3)", async () => {
