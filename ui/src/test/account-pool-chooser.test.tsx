@@ -237,6 +237,20 @@ describe("AccountPoolChooser, dropdown", () => {
     fireEvent.click(trigger);
     expect(document.querySelector("[data-pool-dangling]")).toBeTruthy();
   });
+
+  it("renders a block-level flex trigger and caps its open list to available viewport height", () => {
+    renderChooser({ variant: "dropdown", value: "default", allowInherit: true });
+    const trigger = screen.getByRole("button", { name: /Account pool for this chat: Default Pool/ });
+    expect(trigger.className.split(/\s+/)).toContain("flex");
+    expect(trigger.className.split(/\s+/)).not.toContain("inline-flex");
+    fireEvent.click(trigger);
+    const list = screen.getByRole("listbox", { name: "Account pool for this chat" });
+    const popover = list.parentElement?.closest<HTMLElement>('[aria-label="Account pool for this chat"]');
+    expect(popover?.className).toContain("--radix-popover-content-available-height");
+    const scroll = popover?.querySelector<HTMLElement>("[data-pool-scroll]");
+    expect(scroll?.className).toContain("overflow-y-auto");
+    expect(scroll?.contains(list)).toBe(true);
+  });
 });
 
 describe("AccountPoolChooser, read-only link", () => {

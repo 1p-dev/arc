@@ -12,6 +12,7 @@ const state = vi.hoisted(() => {
     gateway: { status: "connected", request, on: vi.fn(() => () => {}) },
     chat: null as null | Record<string, unknown>,
     selectPool: vi.fn(async () => true),
+    settingsAreas: [{ id: "chat", sections: [{ id: "account-pool" }] }] as Array<{ id: string; sections: Array<{ id: string }> }>,
   };
 });
 
@@ -23,6 +24,7 @@ vi.mock("@/contexts/ChatModelContext", () => ({ useChatModelOptional: () => stat
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
   useChatSettingsRoute: () => ({
+    areas: state.settingsAreas,
     available: true,
     linkTo: (address: string) => `/chat?settings=${address}`,
     linkState: {},
@@ -85,6 +87,7 @@ function renderChip(sessionKey: string | null = "agent:main:aa:1") {
 beforeEach(() => {
   state.selectPool.mockClear();
   state.request.mockReset();
+  state.settingsAreas = [{ id: "chat", sections: [{ id: "account-pool" }] }];
   state.request.mockImplementation(async (method: string) =>
     method === "pools.list"
       ? { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } }
@@ -140,6 +143,32 @@ describe("the composer's account pool chip", () => {
     fireEvent.click(await trigger(container));
     await screen.findByRole("listbox");
     expect(screen.queryByRole("link", { name: "Chat settings…" })).toBeNull();
+  });
+
+  it("offers no Chat settings link when the Account pool tab does not apply to this chat", async () => {
+    state.settingsAreas = [{ id: "all", sections: [{ id: "all" }] }];
+    const { container } = renderChip("agent:main:aa:1");
+    fireEvent.click(await trigger(container));
+    await screen.findByRole("listbox");
+    expect(screen.queryByRole("link", { name: "Chat settings…" })).toBeNull();
+  });
+
+  it("caps the desktop popover to available height and scrolls the pool list inside it", async () => {
+    setChat(G1_CONTEXT);
+    const { container } = renderChip();
+    fireEvent.click(await trigger(container));
+    const list = await screen.findByRole("listbox", { name: "Account pool for this chat" });
+    const popoverContent = list.closest<HTMLElement>('[aria-label="Account pool"]');
+    expect(popoverContent).toBeTruthy();
+    expect(popoverContent?.className).toContain("--radix-popover-content-available-height");
+    expect(popoverContent?.className).toContain("flex-col");
+    const scroll = popoverContent?.querySelector<HTMLElement>("[data-pool-scroll]");
+    expect(scroll).toBeTruthy();
+    expect(scroll?.className).toContain("overflow-y-auto");
+    expect(scroll?.contains(list)).toBe(true);
+    // Summary heading and footer stay pinned outside the scrollable list so neither clips out of reach.
+    expect(scroll?.contains(popoverContent?.querySelector("[data-pool-summary]") ?? null)).toBe(false);
+    expect(scroll?.contains(screen.getByRole("link", { name: /Accounts & Pools/ }))).toBe(false);
   });
 
   it("writes a pick inside the project's allowed pools at once, with no question", async () => {

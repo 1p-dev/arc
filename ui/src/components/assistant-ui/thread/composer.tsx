@@ -2092,9 +2092,11 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           onCompactRequest={() => setCompactConfirmOpen(true)}
                         />
                       </div>
-                      {/* The account pool chip beside the model picker: which pool's accounts run this chat. */}
+                      {/* The account pool chip beside the model picker: which pool's accounts run this chat. Pass a
+                          session key only once the chat actually exists; a blank chat's client-minted key has no
+                          This chat › Account pool tab in Chat settings. */}
                       <div data-composer-pool className="flex min-w-0 shrink items-center">
-                        <ChatPoolChip sessionKey={composerSessionKey ?? null} />
+                        <ChatPoolChip sessionKey={started || currentSessionRow ? (composerSessionKey ?? null) : null} />
                       </div>
                       <div data-composer-gauge className={isMobile ? "hidden" : "contents"}>
                         <ContextUsageIndicator

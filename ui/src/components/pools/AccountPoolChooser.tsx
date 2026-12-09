@@ -479,18 +479,31 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
   }
 
   const inline = variant === "inline";
+  const popover = variant === "popover";
   return (
-    <div data-pool-chooser={variant} className={cn("min-w-0", className)}>
+    <div
+      data-pool-chooser={variant}
+      className={cn("min-w-0", popover && "flex min-h-0 flex-1 flex-col", className)}
+    >
       {active ? (
-        <>
+        <div className={popover ? "shrink-0" : undefined}>
           <ActiveSummary active={active} policy={policy} outsideProject={activeOutside} pool={activePool} manage={inline} />
           <div aria-hidden className="mx-3 h-px bg-border" />
-        </>
+        </div>
       ) : null}
-      {dangling ? <DanglingNotice poolId={dangling} /> : null}
-      {list}
-      {coversChildren ? (
+      {popover ? (
+        <div data-pool-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {dangling ? <DanglingNotice poolId={dangling} /> : null}
+          {list}
+        </div>
+      ) : (
         <>
+          {dangling ? <DanglingNotice poolId={dangling} /> : null}
+          {list}
+        </>
+      )}
+      {coversChildren ? (
+        <div className={popover ? "shrink-0" : undefined}>
           <div aria-hidden className="mx-3 h-px bg-border" />
           <CoversChildrenRow
             poolName={active?.name ?? pools.find((pool) => pool.id === value)?.name ?? DEFAULT_POOL_NAME}
@@ -498,13 +511,13 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
             onChange={coversChildren.onChange}
             disabled={disabled || value === null}
           />
-        </>
+        </div>
       ) : null}
       {footer ? (
-        <>
+        <div className={popover ? "shrink-0" : undefined}>
           <div aria-hidden className="mx-3 h-px bg-border" />
           <div className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-muted-foreground">{footer}</div>
-        </>
+        </div>
       ) : null}
     </div>
   );
@@ -565,7 +578,8 @@ function DropdownChooser({
         sideOffset: 6,
         collisionPadding: 12,
         "aria-label": label,
-        className: "w-[min(22rem,calc(100vw-24px))] overflow-hidden rounded-[14px] p-0",
+        // Cap to the room Radix leaves on the chosen side so long pool lists scroll inside any viewport.
+        className: "flex max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))] w-[min(22rem,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] p-0",
       }}
       trigger={
         <button
@@ -577,7 +591,7 @@ function DropdownChooser({
           data-pool-dropdown
           {...triggerData}
           className={cn(
-            "group inline-flex h-9 w-full min-w-0 max-w-sm items-center gap-2 rounded-[10px] bg-card px-3 text-left text-sm text-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))] transition-colors hover:bg-accent aria-expanded:bg-accent disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11",
+            "group flex h-9 w-full min-w-0 max-w-sm items-center gap-2 rounded-[10px] bg-card px-3 text-left text-sm text-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))] transition-colors hover:bg-accent aria-expanded:bg-accent disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11",
             dangling && "shadow-[inset_0_0_0_1px_hsl(var(--tone-warning))]",
             className,
           )}
@@ -590,11 +604,13 @@ function DropdownChooser({
       }
     >
       {() => (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {dangleNotice}
-          {list(() => setOpen(false))}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div data-pool-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {dangleNotice}
+            {list(() => setOpen(false))}
+          </div>
           {footer ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
               {footer}
             </div>
           ) : null}
