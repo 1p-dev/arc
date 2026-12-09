@@ -294,14 +294,23 @@ export type CloudDriveAccessToken = {
 };
 
 /**
- * A short-lived access token for signing in to a connected mailbox with
- * XOAUTH2. Trusted in-process projection for the email channel: never
+ * What a mailbox access token will be used for.
+ * - `"mailbox"` (default): full mailbox sign-in (IMAP/SMTP XOAUTH2).
+ * - `"send"`: sending mail over the provider's HTTPS API (accepts send-only scopes).
+ */
+export type ConnectionMailboxTokenPurpose = "mailbox" | "send";
+
+/**
+ * A short-lived access token for signing in to a connected mailbox (XOAUTH2 or
+ * HTTPS API send). Trusted in-process projection for the email channel: never
  * persisted, never returned to a UI or an agent.
  */
 export type ConnectionMailboxAccessToken = {
   accessToken: string; // secret-scan-ok: short-lived mailbox sign-in token
   expiresAt: number;
   accountEmail?: string;
+  /** Granted OAuth scopes on the connection, non-secret metadata (e.g. so Gmail API send knows if metadata reads are permitted). */
+  scopes?: string[];
 };
 
 /** A connected account as the page and any agent see it: no credential material. */
@@ -380,14 +389,17 @@ export type ConnectionRuntime = {
     forceRefresh?: boolean;
   }): Promise<CloudDriveAccessToken>;
   /**
-   * An access token for a mailbox connection (XOAUTH2 for IMAP and SMTP).
-   * Background path with no chat caller: the email account configuration that
-   * names the connection is the authority. Adapters without mailboxes refuse.
+   * An access token for a mailbox connection (XOAUTH2 for IMAP/SMTP, or
+   * HTTPS API send when `purpose: "send"`). Background path with no chat
+   * caller: the email account configuration that names the connection is the
+   * authority. Adapters without mailboxes refuse.
    */
   mailboxAccessToken(params: {
     connectionRef: ConnectionRef;
     /** The last token was refused: refresh rather than serve the cached one. */
     forceRefresh?: boolean;
+    /** Mailbox operation needing the token. Defaults to `"mailbox"`. */
+    purpose?: ConnectionMailboxTokenPurpose;
   }): Promise<ConnectionMailboxAccessToken>;
 };
 
@@ -447,7 +459,11 @@ export type ConnectionAdapter = {
   }): Promise<void>;
   oauthCallback(input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult>;
   /** Present on adapters whose connection is a mailbox the email channel signs in to. */
-  mailboxAccessToken?(input: { connectionId: string; forceRefresh?: boolean }): Promise<ConnectionMailboxAccessToken>;
+  mailboxAccessToken?(input: {
+    connectionId: string;
+    forceRefresh?: boolean;
+    purpose?: ConnectionMailboxTokenPurpose;
+  }): Promise<ConnectionMailboxAccessToken>;
 };
 
 export type ConnectionDelivery = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;

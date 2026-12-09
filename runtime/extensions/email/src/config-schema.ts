@@ -203,19 +203,24 @@ const WebhookInboundSchema = z.object({
 export const EmailInboundConfigSchema = z.discriminatedUnion("mode", [ImapInboundSchema, WebhookInboundSchema]);
 
 export const EmailOutboundConfigSchema = z.object({
-  smtp: z.object({
-    host: z.string().min(1),
-    port: z.number().int().positive().default(465),
-    secure: z.boolean().default(true),
-    user: z.string().min(1),
-    // Required in password mode (enforced on the account), unused in oauth2 mode.
-    pass: SecretInputSchema.optional(),
-  }),
+  // Required for SMTP accounts (enforced on the account below); optional for
+  // Google Workspace oauth2 accounts, which send through the Gmail HTTPS API.
+  smtp: z
+    .object({
+      host: z.string().min(1),
+      port: z.number().int().positive().default(465),
+      secure: z.boolean().default(true),
+      user: z.string().min(1),
+      // Required in password mode (enforced on the account), unused in oauth2 mode.
+      pass: SecretInputSchema.optional(),
+    })
+    .optional(),
   replyToMode: z.enum(["thread", "new", "inbound-from"]).default("thread"),
   from: z.string().min(1),
 });
 
 const PASSWORD_REQUIRED = "pass is required when auth.mode is password";
+const SMTP_REQUIRED = "smtp is required unless auth uses a Google Workspace connection";
 
 export const EmailAccountConfigSchema = z
   .object({
@@ -236,13 +241,17 @@ export const EmailAccountConfigSchema = z
     preserveSubaddress: z.boolean().default(false),
   })
   .superRefine((account, ctx) => {
+    const usesGmailApi = account.auth.mode === "oauth2" && account.auth.provider === "google-workspace";
+    if (!usesGmailApi && account.outbound.smtp === undefined) {
+      ctx.addIssue({ code: "custom", path: ["outbound", "smtp"], message: SMTP_REQUIRED });
+    }
     if (account.auth.mode !== "password") {
       return;
     }
     if (account.inbound?.mode === "imap" && account.inbound.imap.pass === undefined) {
       ctx.addIssue({ code: "custom", path: ["inbound", "imap", "pass"], message: PASSWORD_REQUIRED });
     }
-    if (account.outbound.smtp.pass === undefined) {
+    if (account.outbound.smtp !== undefined && account.outbound.smtp.pass === undefined) {
       ctx.addIssue({ code: "custom", path: ["outbound", "smtp", "pass"], message: PASSWORD_REQUIRED });
     }
   });

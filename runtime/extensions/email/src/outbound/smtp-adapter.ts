@@ -1,6 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import net from "node:net";
 import nodemailer, { type Transporter } from "nodemailer";
+import type Mail from "nodemailer/lib/mailer/index.js";
 // The gateway resolves under NodeNext, which takes no directory imports: the
 // explicit index.js maps onto @types/nodemailer's lib/smtp-transport/index.d.ts.
 import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
@@ -40,6 +41,8 @@ export type SmtpSendInput = {
   text: string;
   html: string;
   headers: Record<string, string>;
+  /** Provider-side thread ID (used by Gmail API transport; ignored by SMTP). */
+  threadId?: string;
   attachments?: Array<{
     filename: string;
     contentType: string;
@@ -54,12 +57,38 @@ export type SmtpSendResult = {
   accepted: string[];
   rejected: string[];
   response: string;
+  /** Provider-side thread ID returned by the transport (Gmail API), when available. */
+  threadId?: string;
 };
 
 export interface SmtpTransport {
   send(input: SmtpSendInput): Promise<SmtpSendResult>;
   probe(): Promise<void>;
   close(): Promise<void>;
+}
+
+export type OutboundTransportSendInput = SmtpSendInput;
+export type OutboundTransportSendResult = SmtpSendResult;
+export type OutboundTransport = SmtpTransport;
+
+/** Build nodemailer Mail.Options shared by both the SMTP and Gmail API transports. */
+export function buildMailOptions(input: SmtpSendInput): Mail.Options {
+  return {
+    from: input.from,
+    to: addressList(input.to),
+    cc: input.cc ? addressList(input.cc) : undefined,
+    bcc: input.bcc ? addressList(input.bcc) : undefined,
+    subject: input.subject,
+    text: input.text,
+    html: input.html,
+    headers: input.headers,
+    attachments: input.attachments?.map((a) => ({
+      filename: a.filename,
+      contentType: a.contentType,
+      content: a.content,
+      ...(a.cid ? { cid: a.cid, contentDisposition: "inline" as const } : {}),
+    })),
+  };
 }
 
 // Bounded waits so a blocked egress path fails in seconds with a classifiable
@@ -603,14 +632,19 @@ export function createNodemailerTransport(
   const connectionTimeoutMs = deps?.connectionTimeoutMs ?? CONNECTION_TIMEOUT_MS;
   const now = deps?.now ?? Date.now;
   const smtp = account.outbound.smtp;
+  if (!smtp) {
+    throw new Error("Email (SMTP) send failed: SMTP settings are not configured for this account.");
+  }
+  const primaryHost = smtp.host;
+  const primaryPort = smtp.port;
   const oauth = account.auth?.mode === "oauth2";
   const auth = oauth
     ? smtpOAuth2Auth(smtp.user, account.address, deps?.accessToken)
     : { user: smtp.user, pass: account.resolvedSecrets.outboundPass };
-  const errorContext = { host: smtp.host, user: smtp.user, oauth, hosted: deps?.hosted };
+  const errorContext = { host: primaryHost, user: smtp.user, oauth, hosted: deps?.hosted };
   const getSocket: NonNullable<SMTPTransport.Options["getSocket"]> = (options, callback) => {
-    const targetHost = options.host ?? smtp.host;
-    const targetPort = options.port ?? smtp.port;
+    const targetHost = options.host ?? primaryHost;
+    const targetPort = options.port ?? primaryPort;
     const timeoutMs = options.connectionTimeout ?? connectionTimeoutMs;
     connectWithAttemptRecord({
       host: targetHost,
@@ -625,15 +659,15 @@ export function createNodemailerTransport(
     );
   };
   const baseOptions: SMTPTransport.Options = {
-    host: smtp.host,
+    host: primaryHost,
     auth,
     connectionTimeout: connectionTimeoutMs,
     greetingTimeout: GREETING_TIMEOUT_MS,
     socketTimeout: SOCKET_TIMEOUT_MS,
     getSocket,
   };
-  const primaryOptions: SMTPTransport.Options = { ...baseOptions, port: smtp.port, secure: smtp.secure };
-  const fallbackEligible = smtp.port === 465 && smtp.secure === true;
+  const primaryOptions: SMTPTransport.Options = { ...baseOptions, port: primaryPort, secure: smtp.secure };
+  const fallbackEligible = primaryPort === 465 && smtp.secure === true;
   const fallbackOptions: SMTPTransport.Options = {
     ...baseOptions,
     port: 587,
@@ -659,7 +693,7 @@ export function createNodemailerTransport(
       ) {
         throw describeSmtpError(err, {
           ...errorContext,
-          port: usingFallback ? 587 : smtp.port,
+          port: usingFallback ? 587 : primaryPort,
           triedStartTlsFallback: usingFallback,
         });
       }
@@ -677,7 +711,7 @@ export function createNodemailerTransport(
         if (isConnectClassError(fallbackErr)) {
           throw describeSmtpError(err, {
             ...errorContext,
-            port: smtp.port,
+            port: primaryPort,
             triedStartTlsFallback: true,
             fallbackError: fallbackErr,
             fallbackPort: 587,
@@ -694,24 +728,7 @@ export function createNodemailerTransport(
 
   return {
     async send(input) {
-      const info = await withFallback((t) =>
-        t.sendMail({
-          from: input.from,
-          to: addressList(input.to),
-          cc: input.cc ? addressList(input.cc) : undefined,
-          bcc: input.bcc ? addressList(input.bcc) : undefined,
-          subject: input.subject,
-          text: input.text,
-          html: input.html,
-          headers: input.headers,
-          attachments: input.attachments?.map((a) => ({
-            filename: a.filename,
-            contentType: a.contentType,
-            content: a.content,
-            ...(a.cid ? { cid: a.cid, contentDisposition: "inline" as const } : {}),
-          })),
-        }),
-      );
+      const info = await withFallback((t) => t.sendMail(buildMailOptions(input)));
       return {
         messageId: info.messageId ?? "",
         accepted: info.accepted.map(addrToString),
