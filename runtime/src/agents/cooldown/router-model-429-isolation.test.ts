@@ -211,9 +211,7 @@ async function callFakeRouter(params: {
   const verdict = await reporter.report(wireErr);
   const nowMs = params.now?.() ?? Date.now();
   const retryAfterMs =
-    verdict.cooldownUntil !== undefined && verdict.cooldownUntil > nowMs
-      ? verdict.cooldownUntil - nowMs
-      : undefined;
+    verdict.cooldownUntil !== undefined && verdict.cooldownUntil > nowMs ? verdict.cooldownUntil - nowMs : undefined;
   throw new FailoverError(formattedError, {
     reason: verdict.failoverReason ?? "unknown",
     provider: params.provider,
@@ -224,7 +222,10 @@ async function callFakeRouter(params: {
   });
 }
 
-function makeClientKeyRouterStore(provider: "cliproxy" | "player-one-provider", profileSuffix = "default"): AuthProfileStore {
+function makeClientKeyRouterStore(
+  provider: "cliproxy" | "player-one-provider",
+  profileSuffix = "default",
+): AuthProfileStore {
   const profileId = `${provider}:${profileSuffix}`;
   return {
     version: 1,
@@ -786,6 +787,7 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
           model: "gpt-6.2-astra",
           agentDir: tempDir,
           fallbacksOverride: [],
+          turnContext: { unattended: false, outside: false },
           run: async (prov, model) =>
             await callFakeRouter({
               provider: prov,
@@ -815,6 +817,7 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
         profileIds: [profileId],
         providerLabel: provider === "player-one-provider" ? "Player One Provider" : "CLIProxyAPI",
         modelId: "gpt-6.2-astra",
+        turn: { unattended: false, outside: false },
       });
       expect(unavailable.message).toContain("gpt-6.2-astra");
       expect(unavailable.message).toContain("(default)");

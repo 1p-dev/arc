@@ -183,9 +183,8 @@ function tryParseEmbeddedJson(message: string): unknown {
 }
 
 function parseRetryAfterFromText(message: string, now: number): number | undefined {
-  const jsonFieldSec = /"(?:resets?_in_seconds|reset_seconds|cooldown_seconds|retry_after)"\s*:\s*(\d+(?:\.\d+)?)/iu.exec(
-    message,
-  );
+  const jsonFieldSec =
+    /"(?:resets?_in_seconds|reset_seconds|cooldown_seconds|retry_after)"\s*:\s*(\d+(?:\.\d+)?)/iu.exec(message);
   if (jsonFieldSec?.[1]) {
     const parsed = parseTimestampOrDurationValue(Number(jsonFieldSec[1]), now, "sec");
     if (parsed !== undefined) {
@@ -217,9 +216,10 @@ function parseRetryAfterFromText(message: string, now: number): number | undefin
       return fromPlain;
     }
   }
-  const isoMatch = /(?:quota\s+resets?\s+at|resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
-    message,
-  );
+  const isoMatch =
+    /(?:quota\s+resets?\s+at|resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
+      message,
+    );
   if (isoMatch?.[1]) {
     const parsedDate = Date.parse(isoMatch[1]);
     if (Number.isFinite(parsedDate) && parsedDate > now) {
