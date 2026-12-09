@@ -503,8 +503,24 @@ export function createConnectionsTool(
         }
 
         if (action === "start") {
+          const invalidSuppliedRef = params.credentialRef !== undefined && !credentialRef;
+          if (invalidSuppliedRef) {
+            return failure(
+              "credential_ref_required",
+              "A native Vault reference is required to start a connection.",
+              "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
+              "config",
+            );
+          }
           if (!credentialRef && adapter !== CUSTOM_OAUTH_ADAPTER_ID) {
-            const manifest = (await runtime.catalogue({ adapter, ...(context.projectId ? { projectId: context.projectId } : {}) }))[0];
+            const manifest =
+              typeof runtime.catalogue === "function"
+                ? (
+                    await runtime
+                      .catalogue({ adapter, ...(context.projectId ? { projectId: context.projectId } : {}) })
+                      .catch(() => [])
+                  )[0]
+                : undefined;
             if (!manifest?.brokered?.offered) {
               return failure(
                 "credential_ref_required",
