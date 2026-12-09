@@ -579,9 +579,9 @@ describe("persisting pending requests across restarts", () => {
       throw new Error(raised.reason);
     }
 
-    // Gateway stays down past the 30-minute window.
-    await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 5 * 60 * 1000);
+    // Gateway shuts down before expiry and stays down past the 30-minute window.
     resetPermissionRequestsForTests();
+    await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 5 * 60 * 1000);
 
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
@@ -628,8 +628,9 @@ describe("persisting pending requests across restarts", () => {
       throw new Error(raised.reason);
     }
 
-    await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 1000);
+    // Gateway shuts down before expiry and restarts after the window closed.
     resetPermissionRequestsForTests();
+    await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 1000);
 
     const hostAfter = makePersistentHost(store);
     configurePermissionRequests(hostAfter);
