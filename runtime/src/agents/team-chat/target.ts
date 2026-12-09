@@ -2,6 +2,7 @@ import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/disp
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -36,6 +37,8 @@ import {
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL, isWithinApiTurnSessionTree } from "./api-turn-tree.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import { hasTeamChatThreadOpenedBy } from "./thread-store.js";
+
+const log = createSubsystemLogger("agents/team-chat");
 
 export type AgentChatTarget = {
   kind: "pair" | "explicit";
@@ -344,6 +347,11 @@ export async function checkAgentChatTargetAccess(params: {
       harnessTakeOverPassed,
     })
   ) {
+    if (params.context.senderOrigin?.origin === undefined) {
+      log.warn(
+        `outside team-chat fence refused send (no origin stamp, treated as outside): session=${params.context.requesterSessionKey} target=${params.targetSessionKey}`,
+      );
+    }
     return {
       ok: false,
       status: "forbidden",

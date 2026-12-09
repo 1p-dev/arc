@@ -7,13 +7,32 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
-import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
-import { createTeammateTool } from "../tools/teammate-tool.js";
-import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
-import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
-import { __testing, createAgentChatRuntime } from "./runtime.js";
-import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
+
+const hoisted = vi.hoisted(() => ({
+  warns: [] as string[],
+}));
+
+vi.mock("../../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (name: string) => {
+      const logger = actual.createSubsystemLogger(name);
+      return name === "agents/team-chat"
+        ? { ...logger, warn: (line: string) => void hoisted.warns.push(line) }
+        : logger;
+    },
+  };
+});
+
+const { createTeammateSendTool } = await import("../tools/teammate-send-tool.js");
+const { createTeammateTool } = await import("../tools/teammate-tool.js");
+const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
+const { API_TURN_TEAM_CHAT_TREE_REFUSAL } = await import("./api-turn-tree.js");
+const { __testing, createAgentChatRuntime } = await import("./runtime.js");
+const { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } = await import("./thread-store.js");
 
 const CONTACT_AGENT = "public-intake";
 const STRICT_AGENT = "strict-intake";
@@ -108,6 +127,7 @@ beforeEach(() => {
 
   rows.clear();
   labels.clear();
+  hoisted.warns.length = 0;
   rows.set(CONTACT_DM, { sessionId: "s-contact-dm", updatedAt: 1 });
   rows.set(STRICT_DM, { sessionId: "s-strict-dm", updatedAt: 1 });
   rows.set(OWN_CHILD, { sessionId: "s-own-child", updatedAt: 1, spawnedBy: CONTACT_DM });
@@ -154,6 +174,7 @@ afterEach(() => {
   resetRunTurnOriginsForTest();
   rows.clear();
   labels.clear();
+  hoisted.warns.length = 0;
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -565,5 +586,95 @@ describe("T-1209 contact relay fence on outside turns", () => {
     expect(replyToLead).toMatchObject({ status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
 
     expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("logs a warning with session, target, and 'no origin stamp, treated as outside' when refusing a missing-origin run", async () => {
+    const cfg = baseConfig();
+
+    // Run has a runId but no held origin (and row has no messageOrigin) -> fails closed as outside AND logs loudly.
+    const { teammate, teammateSend } = toolsFor(LEAD_SUBAGENT, "run-missing-origin-stamp", cfg);
+    const viaTeammate = (
+      await teammate.execute("mo-1", { action: "send", sessionKey: OPS_UNRELATED, message: "cross-tree" })
+    ).details as Record<string, unknown>;
+    expect(viaTeammate.status).toBe("forbidden");
+
+    const viaSend = (await teammateSend.execute("mo-2", { sessionKey: OPS_UNRELATED, message: "cross-tree" }))
+      .details as Record<string, unknown>;
+    expect(viaSend.status).toBe("forbidden");
+    expect(deliverMock).not.toHaveBeenCalled();
+
+    const missingOriginWarns = hoisted.warns.filter((line) => line.includes("no origin stamp, treated as outside"));
+    expect(missingOriginWarns.length).toBeGreaterThanOrEqual(2);
+    for (const line of missingOriginWarns) {
+      expect(line).toContain(LEAD_SUBAGENT);
+      expect(line).toContain(OPS_UNRELATED);
+    }
+
+    // Control: a normal outside turn that DOES carry an origin stamp (direct) does not emit the missing-origin warning.
+    hoisted.warns.length = 0;
+    holdRunTurnOrigin("run-stamped-outside", { origin: "direct", passedOn: false }, CONTACT_DM);
+    const stamped = toolsFor(CONTACT_DM, "run-stamped-outside", cfg);
+    const refused = (await stamped.teammateSend.execute("mo-3", { sessionKey: OPS_UNRELATED, message: "probe" }))
+      .details as Record<string, unknown>;
+    expect(refused.status).toBe("forbidden");
+    expect(hoisted.warns.filter((line) => line.includes("no origin stamp, treated as outside"))).toHaveLength(0);
+  });
+
+  it("pins operator-turn team-chat deliveries (send and start) as carrying origin='operator' across cross-tree hops", async () => {
+    const cfg = baseConfig();
+    holdRunTurnOrigin("run-op-lead", { origin: "operator", passedOn: false }, LEAD_SUBAGENT);
+    const leadTools = toolsFor(LEAD_SUBAGENT, "run-op-lead", cfg);
+
+    // 1. Cross-tree teammate send from lead -> unconfigured worker carries origin="operator".
+    const sent = (
+      await leadTools.teammate.execute("op-1", {
+        action: "send",
+        sessionKey: OPS_UNRELATED,
+        message: "Gate PR #1160",
+      })
+    ).details as Record<string, unknown>;
+    expect(sent.status, JSON.stringify(sent)).toBe("accepted");
+
+    // 2. Cross-tree teammate_send carries origin="operator".
+    const sent2 = (await leadTools.teammateSend.execute("op-2", { sessionKey: RELAY_TARGET, message: "Status check" }))
+      .details as Record<string, unknown>;
+    expect(sent2.status, JSON.stringify(sent2)).toBe("accepted");
+
+    // 3. teammate(action="start") from operator turn delivers with origin="operator".
+    const started = (
+      await leadTools.teammate.execute("op-3", {
+        action: "start",
+        agentId: "ops",
+        title: "Ops helper",
+        message: "Run audit",
+      })
+    ).details as Record<string, unknown>;
+    expect(started.status, JSON.stringify(started)).toBe("accepted");
+
+    expect(deliverMock).toHaveBeenCalledTimes(3);
+    for (const [call] of deliverMock.mock.calls) {
+      expect(call.input.kind).toBe("user");
+      if (call.input.kind === "user") {
+        expect(call.input.inputProvenance?.origin).toBe("operator");
+      }
+    }
+
+    // 4. The delivered origin on hop 1 keeps the worker's next cross-tree hop inside (not treated as outside).
+    const firstDelivery = deliverMock.mock.calls[0]?.[0];
+    const deliveredOrigin =
+      firstDelivery?.input.kind === "user" ? firstDelivery.input.inputProvenance?.origin : undefined;
+    expect(deliveredOrigin).toBe("operator");
+    const workerTurnOrigin = { origin: deliveredOrigin, passedOn: true } as const;
+    expect(isOutsideTurnForGate({ turnOrigin: workerTurnOrigin })).toBe(false);
+
+    holdRunTurnOrigin("run-op-worker-hop", workerTurnOrigin, OPS_UNRELATED);
+    const workerTools = toolsFor(OPS_UNRELATED, "run-op-worker-hop", cfg);
+    const hop2 = (await workerTools.teammateSend.execute("op-4", { sessionKey: RELAY_TARGET, message: "Handover" }))
+      .details as Record<string, unknown>;
+    expect(hop2.status, JSON.stringify(hop2)).toBe("accepted");
+    const hop2Delivery = deliverMock.mock.calls[3]?.[0];
+    expect(hop2Delivery?.input.kind === "user" ? hop2Delivery.input.inputProvenance?.origin : undefined).toBe(
+      "operator",
+    );
   });
 });
