@@ -480,7 +480,22 @@ describe("T-1209 contact relay fence on outside turns", () => {
     expect(replyByKey.status, JSON.stringify(replyByKey)).toBe("accepted");
     expect(deliverMock).toHaveBeenCalledTimes(2);
 
-    // 3. Same contact reply sent to a DIFFERENT :subagent: (which did not open a thread to CONTACT_DM) is refused.
+    // 3. Same contact reply sent to a DIFFERENT :subagent: (even one that opened a thread to a *different* contact) is refused.
+    holdRunTurnOrigin("run-ops-other-contact", { origin: "operator", passedOn: false }, OPS_UNRELATED);
+    const otherInsideRuntime = createAgentChatRuntime({
+      agentSessionKey: OPS_UNRELATED,
+      runId: "run-ops-other-contact",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const otherContactOpened = (
+      await otherInsideRuntime({ action: "send", sessionKey: STRICT_DM, message: "Checking in on another contact." })
+    ).details as Record<string, unknown>;
+    expect(otherContactOpened.status).toBe("accepted");
+    deliverMock.mockClear();
+
     const toOtherSubagent = (await teammateSend.execute("r2", { sessionKey: OPS_UNRELATED, message: "pivot" }))
       .details as Record<string, unknown>;
     expect(toOtherSubagent.status).toBe("forbidden");
@@ -489,6 +504,6 @@ describe("T-1209 contact relay fence on outside turns", () => {
     const toMainByThread = (await contactRuntime({ action: "send", threadId: mainThreadId, message: "escape" }))
       .details as Record<string, unknown>;
     expect(toMainByThread.status).toBe("forbidden");
-    expect(deliverMock).toHaveBeenCalledTimes(2);
+    expect(deliverMock).not.toHaveBeenCalled();
   });
 });
