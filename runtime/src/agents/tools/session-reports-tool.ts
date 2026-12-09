@@ -10,6 +10,7 @@ import { jsonResult, readStringParam } from "./common.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
+  isOutsideSessionToolTurn,
   resolveEffectiveSessionToolsVisibility,
   resolveSandboxedSessionToolContext,
   resolveSessionReference,
@@ -86,6 +87,7 @@ function capReports(reports: SessionReport[]): {
 export function createSessionReportsTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
+  runId?: string;
   config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
 }): AnyAgentTool {
@@ -125,12 +127,15 @@ export function createSessionReportsTool(opts?: {
       if (!visibleSession.ok) {
         return jsonResult({ status: visibleSession.status, error: visibleSession.error });
       }
+      const outsideTurn = isOutsideSessionToolTurn(opts?.runId);
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const visibility = resolveEffectiveSessionToolsVisibility({
         cfg,
         sandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const visibilityGuard = await createSessionVisibilityGuard({
         action: "history",

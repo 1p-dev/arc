@@ -1,0 +1,387 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { claimGatewayProcessOwnership } from "../../infra/gateway-process-context.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
+import { markPublicAgent, resetPublicChatMarksForTests } from "../../sessions/public-chat-marks.js";
+import { runBeforeToolCallHook } from "../pi-tools.before-tool-call.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
+import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { __testing as teamChatTesting } from "../team-chat/runtime.js";
+import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "../team-chat/thread-store.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+import { createOperatorAskTool } from "./operator/ask.js";
+import { createOperatorNotifyTool } from "./operator/notify.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "./policy/outside-turn-gate.js";
+import { createSessionReportsTool } from "./session-reports-tool.js";
+import { createSessionsHistoryTool } from "./sessions-history-tool.js";
+import { createSessionsListTool } from "./sessions-list-tool.js";
+import { __testing as resolutionTesting } from "./sessions-resolution.js";
+import { createSessionsSendTool } from "./sessions-send-tool.js";
+import { createSessionsSpawnTool } from "./sessions-spawn-tool.js";
+import { createTeammateSendTool } from "./teammate-send-tool.js";
+import { createTeammateTool } from "./teammate-tool.js";
+
+const hoisted = vi.hoisted(() => ({
+  spawnSubagentDirectMock: vi.fn(),
+  notifyOperatorMock: vi.fn(),
+  askOperatorMock: vi.fn(),
+  getOperatorRequestMock: vi.fn(),
+}));
+
+vi.mock("../subagent-spawn.js", () => ({
+  SUBAGENT_SPAWN_MODES: ["run", "session"],
+  spawnSubagentDirect: (...args: unknown[]) => hoisted.spawnSubagentDirectMock(...args),
+}));
+
+vi.mock("../../channels/operator/registry.js", () => ({
+  notifyOperator: (...args: unknown[]) => hoisted.notifyOperatorMock(...args),
+  askOperator: (...args: unknown[]) => hoisted.askOperatorMock(...args),
+  getOperatorRequest: (...args: unknown[]) => hoisted.getOperatorRequestMock(...args),
+  endOperatorInlineWait: () => undefined,
+}));
+
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
+
+const UNJAILED_PUBLIC_AGENT = "unjailed-public";
+const JAILED_PUBLIC_AGENT = "jailed-public";
+const VISITOR_SESSION = `agent:${UNJAILED_PUBLIC_AGENT}:telegram:direct:77`;
+const OWN_CHILD_SESSION = `agent:${UNJAILED_PUBLIC_AGENT}:subagent:child-1`;
+const OPERATOR_MAIN = "agent:main:main";
+const OPERATOR_DASHBOARD = "agent:main:aa:00000000-0000-4000-8000-000000000001";
+const OPERATOR_WEBCHAT = "agent:main:webchat:00000000-0000-4000-8000-000000000002";
+
+const config = {
+  agents: {
+    list: [
+      { id: "main" },
+      { id: UNJAILED_PUBLIC_AGENT, sandbox: { mode: "off" } },
+      { id: JAILED_PUBLIC_AGENT, sandbox: { mode: "all" } },
+    ],
+  },
+  tools: {
+    sessions: { visibility: "all" },
+    agentToAgent: { enabled: true },
+  },
+} as PlayerOneConfig;
+
+let tempDir = "";
+let prevStateDir: string | undefined;
+let prevConfigPath: string | undefined;
+const deliverMock = vi.fn(async (_params: DeliverSessionInputParams) => ({
+  deliveryId: "delivery-1",
+  status: "queued" as const,
+}));
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "t1209-outside-fence-"));
+  prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  const configPath = path.join(tempDir, "1p.json");
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  invalidateAgentLocalResourcePrincipalCache();
+  claimGatewayProcessOwnership();
+  closePlayerOneDb();
+  resetPublicChatMarksForTests();
+  markPublicAgent({ agentId: UNJAILED_PUBLIC_AGENT });
+  markPublicAgent({ agentId: JAILED_PUBLIC_AGENT });
+
+  setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
+  teamChatTesting.setAgentProjectScopeResolver(({ cfg, requesterAgentId }) => ({
+    projectId: "harness-testing",
+    agentIds: new Set([requesterAgentId, ...(cfg.agents?.list ?? []).map((entry) => entry.id)]),
+  }));
+
+  deliverMock.mockReset().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
+  const unused = async () => {
+    throw new Error("unexpected");
+  };
+  setGatewaySessionInputRuntime({
+    deliver: deliverMock,
+    ensureTarget: unused,
+    cancel: unused,
+    deliveryStatus: unused,
+  });
+
+  hoisted.spawnSubagentDirectMock.mockReset().mockResolvedValue({
+    status: "accepted",
+    childSessionKey: OWN_CHILD_SESSION,
+    runId: "run-child",
+  });
+  hoisted.notifyOperatorMock.mockReset().mockResolvedValue({
+    notifiedChannels: ["inbox"],
+    failedChannels: [],
+  });
+  hoisted.askOperatorMock.mockReset().mockResolvedValue({
+    requestId: "req-1",
+    token: "tok-1",
+    notifiedChannels: ["inbox"],
+    failedChannels: [],
+  });
+  hoisted.getOperatorRequestMock.mockReset().mockReturnValue({
+    id: "req-1",
+    status: "answered",
+    answer: "approved",
+    answeredVia: "inbox",
+  });
+
+  resolutionTesting.setDepsForTest({
+    callGateway: (async (request: { method: string; params?: Record<string, unknown> }) => {
+      if (request.method === "sessions.list" && request.params?.spawnedBy === VISITOR_SESSION) {
+        return { sessions: [{ key: OWN_CHILD_SESSION }] };
+      }
+      return { sessions: [] };
+    }) as never,
+  });
+});
+
+afterEach(() => {
+  clearGatewaySessionInputRuntime();
+  closeTeamChatThreadStore();
+  setTeamChatDbPathForTests(null);
+  teamChatTesting.setAgentProjectScopeResolver();
+  resolutionTesting.setDepsForTest();
+  resetRunTurnOriginsForTest();
+  closePlayerOneDb();
+  resetPublicChatMarksForTests();
+  delete (globalThis as Record<symbol, unknown>)[ownershipKey];
+  if (prevStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+  }
+  if (prevConfigPath === undefined) {
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+  } else {
+    process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+  }
+  invalidateAgentLocalResourcePrincipalCache();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe("T-1209: outside turns on unjailed once-public agent cannot read or post into operator chats", () => {
+  it("blocks oc_sessions_history and oc_sessions_send at the dispatch gate for an unjailed once-public agent", async () => {
+    holdRunTurnOrigin("run-visitor-1", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    for (const toolName of ["oc_sessions_history", "oc_sessions_list", "oc_sessions_send", "oc_sessions_spawn"]) {
+      const outcome = await runBeforeToolCallHook({
+        toolName,
+        params: { sessionKey: OPERATOR_MAIN },
+        ctx: {
+          agentId: UNJAILED_PUBLIC_AGENT,
+          sessionKey: VISITOR_SESSION,
+          runId: "run-visitor-1",
+          sandboxed: false,
+        },
+      });
+      expect(outcome, toolName).toEqual({
+        blocked: true,
+        code: OUTSIDE_TURN_ERROR_CODE,
+        reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+    }
+  });
+
+  it("fences sessions_history on an outside turn to the requester's own session tree (defence in depth)", async () => {
+    holdRunTurnOrigin("run-hist-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    const gatewaySpy = vi.fn(async () => ({
+      found: true,
+      messages: [{ role: "user", content: "operator private note" }],
+    }));
+    const tool = createSessionsHistoryTool({
+      agentSessionKey: VISITOR_SESSION,
+      runId: "run-hist-outside",
+      sandboxed: false,
+      config,
+      callGateway: gatewaySpy as never,
+    });
+
+    const denied = (await tool.execute("c1", { sessionKey: OPERATOR_MAIN })).details as Record<string, unknown>;
+    expect(denied.status).toBe("forbidden");
+    expect(gatewaySpy).not.toHaveBeenCalled();
+
+    // Own spawned child remains readable.
+    const ownChild = (await tool.execute("c2", { sessionKey: OWN_CHILD_SESSION })).details as Record<string, unknown>;
+    expect(ownChild.status).toBeUndefined();
+    expect(gatewaySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("fences sessions_list on an outside turn so scope=instance is refused and tree excludes operator chats", async () => {
+    holdRunTurnOrigin("run-list-outside", { origin: "contact", passedOn: false }, VISITOR_SESSION);
+    const gatewaySpy = vi.fn(async () => ({
+      sessions: [{ key: OPERATOR_MAIN }, { key: OWN_CHILD_SESSION }],
+      total: 2,
+    }));
+    const tool = createSessionsListTool({
+      agentSessionKey: VISITOR_SESSION,
+      runId: "run-list-outside",
+      sandboxed: false,
+      config,
+      callGateway: gatewaySpy as never,
+      readTree: () => ({
+        sessionKey: VISITOR_SESSION,
+        nodes: [
+          {
+            key: OWN_CHILD_SESSION,
+            parentKey: VISITOR_SESSION,
+            depth: 1,
+            agentId: UNJAILED_PUBLIC_AGENT,
+            kind: "subagent",
+            state: "idle",
+          },
+        ],
+        truncated: false,
+      }),
+    });
+
+    const denied = (await tool.execute("c1", { scope: "instance" })).details as Record<string, unknown>;
+    expect(denied.status).toBe("forbidden");
+    expect(gatewaySpy).not.toHaveBeenCalled();
+
+    const treeRes = (await tool.execute("c2", { scope: "tree", full: true })).details as {
+      sessions?: Array<{ key: string }>;
+    };
+    expect(treeRes.sessions?.map((s) => s.key)).toEqual([OWN_CHILD_SESSION]);
+  });
+
+  it("fences session_reports on an outside turn from reading agent:main:main", async () => {
+    holdRunTurnOrigin("run-reports-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    const gatewaySpy = vi.fn(async () => ({ reports: [] }));
+    const tool = createSessionReportsTool({
+      agentSessionKey: VISITOR_SESSION,
+      runId: "run-reports-outside",
+      sandboxed: false,
+      config,
+      callGateway: gatewaySpy as never,
+    });
+
+    const denied = (await tool.execute("c1", { sessionKey: OPERATOR_MAIN })).details as Record<string, unknown>;
+    expect(denied.status).toBe("forbidden");
+    expect(gatewaySpy).not.toHaveBeenCalled();
+  });
+
+  it("fences sessions_send on an outside turn from posting into agent:main:main while allowing own child", async () => {
+    holdRunTurnOrigin("run-send-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    const tool = createSessionsSendTool({
+      agentSessionKey: VISITOR_SESSION,
+      runId: "run-send-outside",
+      sandboxed: false,
+      config,
+      callGateway: vi.fn(async () => ({ ok: true })) as never,
+      loadSessionEntry: ((key: string) => ({
+        cfg: {},
+        storePath: "",
+        store: {},
+        entry: { sessionId: `s-${key}`, updatedAt: 1 },
+        canonicalKey: key,
+      })) as never,
+    });
+
+    const denied = (await tool.execute("c1", { sessionKey: OPERATOR_MAIN, message: "leak" })).details as Record<
+      string,
+      unknown
+    >;
+    expect(denied.status).toBe("forbidden");
+    expect(deliverMock).not.toHaveBeenCalled();
+
+    const ownChild = (await tool.execute("c2", { sessionKey: OWN_CHILD_SESSION, message: "status" })).details as Record<
+      string,
+      unknown
+    >;
+    expect(ownChild.status).toBe("accepted");
+    expect(deliverMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("fences sessions_spawn on an outside turn from spawning under another agent (main)", async () => {
+    holdRunTurnOrigin("run-spawn-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    const tool = createSessionsSpawnTool({
+      agentSessionKey: VISITOR_SESSION,
+      runId: "run-spawn-outside",
+      sandboxed: false,
+    });
+
+    const denied = (await tool.execute("c1", { task: "read main", taskType: "general", agentId: "main" }))
+      .details as Record<string, unknown>;
+    expect(denied.status).toBe("forbidden");
+    expect(hoisted.spawnSubagentDirectMock).not.toHaveBeenCalled();
+
+    // Spawning under the requester's own agent remains allowed inside its tree.
+    const own = (await tool.execute("c2", { task: "helper", taskType: "general" })).details as Record<string, unknown>;
+    expect(own.status).toBe("accepted");
+    expect(hoisted.spawnSubagentDirectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses teammate and teammate_send from an outside turn targeting arbitrary operator chats (agent:main:main, aa:*, webchat:*)", async () => {
+    holdRunTurnOrigin("run-teammate-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    const commonOpts = {
+      agentSessionKey: VISITOR_SESSION,
+      runId: "run-teammate-outside",
+      sandboxed: false,
+      config,
+      callGateway: vi.fn(async () => ({ ok: true })) as never,
+      loadSessionEntry: ((key: string) => ({
+        cfg: {},
+        storePath: "",
+        store: {},
+        entry: { sessionId: `s-${key}`, updatedAt: 1 },
+        canonicalKey: key,
+      })) as never,
+    };
+    const teammate = createTeammateTool(commonOpts);
+    const teammateSend = createTeammateSendTool(commonOpts);
+
+    for (const target of [OPERATOR_MAIN, OPERATOR_DASHBOARD, OPERATOR_WEBCHAT]) {
+      const tRes = (await teammate.execute("t1", { action: "send", sessionKey: target, message: "hi" }))
+        .details as Record<string, unknown>;
+      expect(tRes.status, `teammate->${target}`).toBe("forbidden");
+
+      const sRes = (await teammateSend.execute("s1", { sessionKey: target, message: "hi" })).details as Record<
+        string,
+        unknown
+      >;
+      expect(sRes.status, `teammate_send->${target}`).toBe("forbidden");
+    }
+    expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps operator_notify and operator_ask working on outside turns of an unjailed once-public agent, while jailed agent still refuses operator_notify", async () => {
+    holdRunTurnOrigin("run-route-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+
+    for (const toolName of ["operator_notify", "operator_ask"]) {
+      const hook = await runBeforeToolCallHook({
+        toolName,
+        params: {},
+        ctx: {
+          agentId: UNJAILED_PUBLIC_AGENT,
+          sessionKey: VISITOR_SESSION,
+          runId: "run-route-outside",
+          sandboxed: false,
+        },
+      });
+      expect(hook.blocked, toolName).toBe(false);
+    }
+
+    const notify = createOperatorNotifyTool(UNJAILED_PUBLIC_AGENT, VISITOR_SESSION);
+    const notifyRes = await notify.execute("n1", { message: "Visitor asked for pricing", urgency: "normal" });
+    expect(JSON.parse(notifyRes.content[0].text)).toMatchObject({ notified: true, channels: ["inbox"] });
+    expect(hoisted.notifyOperatorMock).toHaveBeenCalledTimes(1);
+
+    const ask = createOperatorAskTool(UNJAILED_PUBLIC_AGENT, VISITOR_SESSION);
+    const askRes = await ask.execute("a1", { question: "Approve visitor discount?" });
+    expect(JSON.parse(askRes.content[0].text)).toMatchObject({ status: "answered", answer: "approved" });
+    expect(hoisted.askOperatorMock).toHaveBeenCalledTimes(1);
+
+    // Currently jailed public agent's behaviour is unchanged: operator_notify stays refused.
+    const jailedNotify = createOperatorNotifyTool(
+      JAILED_PUBLIC_AGENT,
+      `agent:${JAILED_PUBLIC_AGENT}:telegram:direct:9`,
+    );
+    await expect(jailedNotify.execute("n2", { message: "hello", urgency: "normal" })).rejects.toThrow(
+      /not available to a sandboxed agent/,
+    );
+  });
+});

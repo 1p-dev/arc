@@ -11,6 +11,7 @@ import { UNKNOWN_TURN_USE_CONTEXT } from "../../../sessions/turn-use-context.js"
 import { splitSdkTools } from "../../pi-embedded-runner/tool-split.js";
 import { toToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { runBeforeToolCallHook, wrapToolWithBeforeToolCallHook } from "../../pi-tools.before-tool-call.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../../policy/local-resource-principal.js";
 import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import type { AnyAgentTool } from "../common.js";
 import { createOperatorNotesTool } from "../operator-notes.js";
@@ -123,19 +124,47 @@ describe("outside-turn-gate policy", () => {
     expect(turnOriginHasOwnerFlag({ passedOn: true })).toBe(false);
   });
 
-  it("leaves sandboxed and public agents (public_agent_marks) outside this gate so they keep read and memory_search", () => {
+  it("bypasses the gate only while an agent is sandboxed now, never from a sticky public_agent_marks row alone (T-1209)", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "public-agent-gate-"));
     const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     try {
+      const configPath = path.join(tmpDir, "1p.json");
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          agents: {
+            list: [
+              { id: "main" },
+              { id: "jailed-support", sandbox: { mode: "all" } },
+              { id: "unjailed-support", sandbox: { mode: "off" } },
+              { id: "non-main-agent", sandbox: { mode: "non-main" } },
+            ],
+          },
+        }),
+      );
       process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+      invalidateAgentLocalResourcePrincipalCache();
       claimGatewayProcessOwnership();
       closePlayerOneDb();
       resetPublicChatMarksForTests();
-      markPublicAgent({ agentId: "Example Org" });
+      // Both agents were once public/jailed and retain sticky public_agent_marks rows.
+      markPublicAgent({ agentId: "jailed-support" });
+      markPublicAgent({ agentId: "unjailed-support" });
 
       holdRunTurnOrigin("run-sandboxed-outside", { origin: "contact", passedOn: false });
-      for (const toolName of ["read", "memory_search", "memory_get", "context_search"]) {
-        // Sandboxed agent keeps its own jail unchanged.
+      for (const toolName of [
+        "read",
+        "memory_search",
+        "memory_get",
+        "context_search",
+        "oc_sessions_history",
+        "oc_sessions_list",
+        "oc_sessions_send",
+        "oc_sessions_spawn",
+      ]) {
+        // Currently sandboxed run (explicit sandboxed=true) keeps its jail unchanged.
         expect(
           checkOutsideTurnToolCall({
             toolName,
@@ -143,18 +172,47 @@ describe("outside-turn-gate policy", () => {
             runId: "run-sandboxed-outside",
             sandboxed: true,
           }),
-          `sandboxed:${toolName}`,
+          `sandboxed-flag:${toolName}`,
         ).toEqual({ allowed: true });
 
-        // Public agent in public_agent_marks keeps its own workspace/memory tools.
+        // Currently jailed public agent (sandbox.mode="all", even when sandboxed flag omitted) keeps its jail unchanged.
         expect(
           checkOutsideTurnToolCall({
             toolName,
-            agentId: "Example Org",
+            agentId: "jailed-support",
             runId: "run-sandboxed-outside",
           }),
-          `public:${toolName}`,
+          `jailed-public:${toolName}`,
         ).toEqual({ allowed: true });
+
+        // Once-public agent that is now unjailed gets the outside allowlist: sticky mark does NOT bypass the gate.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "unjailed-support",
+            runId: "run-sandboxed-outside",
+          }),
+          `unjailed-public:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+
+        // Explicit sandboxed=false (e.g. an unsandboxed main session of a non-main agent) never bypasses the gate.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "non-main-agent",
+            runId: "run-sandboxed-outside",
+            sandboxed: false,
+          }),
+          `explicit-unsandboxed:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
 
         // Unmarked main agent is still refused on an outside turn.
         expect(
@@ -170,6 +228,18 @@ describe("outside-turn-gate policy", () => {
           reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
         });
       }
+
+      // operator_notify and operator_ask stay allowed on outside turns of an unjailed, once-public agent.
+      for (const routeTool of ["operator_notify", "operator_ask"]) {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName: routeTool,
+            agentId: "unjailed-support",
+            runId: "run-sandboxed-outside",
+          }),
+          `unjailed-public:${routeTool}`,
+        ).toEqual({ allowed: true });
+      }
     } finally {
       closePlayerOneDb();
       resetPublicChatMarksForTests();
@@ -179,6 +249,12 @@ describe("outside-turn-gate policy", () => {
       } else {
         process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
       }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      invalidateAgentLocalResourcePrincipalCache();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
