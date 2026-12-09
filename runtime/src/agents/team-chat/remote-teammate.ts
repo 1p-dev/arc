@@ -229,7 +229,7 @@ export async function answerRemoteTeammateAction(params: {
   if (decision.kind === "local") {
     return { kind: "local" };
   }
-  if (params.context.senderOrigin.origin === "api") {
+  if (params.context.senderOrigin?.origin === "api") {
     return { kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
   }
   if (decision.kind === "refused") {

@@ -17,9 +17,11 @@ import {
   isExportListKind,
   isExportSection,
   listPageFromAll,
+  pageBringsChats,
   pageFromListed,
   pageImportItems,
   readCursor,
+  type BringsChatEntry,
 } from "./paging.js";
 
 function base64url(text: string): string {
@@ -544,5 +546,53 @@ describe("pageImportItems", () => {
       filter: { type: "chat", excludeChatKinds: ["cron", "helper", "user"] },
     });
     expect(onlyChatsAllLeftOut).toEqual({ items: [], nextCursor: null, total: 0 });
+  });
+});
+
+describe("pageBringsChats", () => {
+  const chats: BringsChatEntry[] = Array.from({ length: 5 }, (_, index) => ({
+    key: `chat:agent:main:aa:chat-${index}`,
+    title: `Chat ${index}`,
+    kind: "user",
+    projectId: "proj-1",
+    projectName: "Work",
+  }));
+
+  it("pages chat holdings and rejects cursors from another import, filter or delimiter collision", () => {
+    const scopeA = ["imp-a", "user", "work"] as const;
+    const page1 = pageBringsChats(chats, { limit: 2, cursorScope: scopeA });
+    expect(page1.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:chat-0", "chat:agent:main:aa:chat-1"]);
+    expect(page1.total).toBe(5);
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    const page2 = pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: scopeA });
+    expect(page2.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:chat-2", "chat:agent:main:aa:chat-3"]);
+    expect(page2.nextCursor).toEqual(expect.any(String));
+
+    const page3 = pageBringsChats(chats, { limit: 2, cursor: page2.nextCursor, cursorScope: scopeA });
+    expect(page3.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:chat-4"]);
+    expect(page3.nextCursor).toBeNull();
+
+    // Same session keys in another import or under another filter must reject the cursor.
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: ["imp-b", "user", "work"] }),
+    ).toThrow(InvalidCursorError);
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: ["imp-a", "cron", "work"] }),
+    ).toThrow(InvalidCursorError);
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: ["imp-a", null, "work"] }),
+    ).toThrow(InvalidCursorError);
+
+    // Arbitrary delimiter characters in scope parts cannot collide.
+    const trickyA = pageBringsChats(chats, { limit: 2, cursorScope: ["imp-a", null, "a\0b"] });
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: trickyA.nextCursor, cursorScope: ["imp-a\0", "a", "b"] }),
+    ).toThrow(InvalidCursorError);
+
+    // Cursor naming a chat that disappeared after a re-preview is refused.
+    expect(() => pageBringsChats(chats.slice(2), { limit: 2, cursor: page1.nextCursor, cursorScope: scopeA })).toThrow(
+      InvalidCursorError,
+    );
   });
 });

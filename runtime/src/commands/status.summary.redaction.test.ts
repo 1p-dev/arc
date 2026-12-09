@@ -46,6 +46,8 @@ describe("redactSensitiveStatusSummary", () => {
     };
 
     const redacted = redactSensitiveStatusSummary(input);
+    expect(redacted.queuedSystemEvents).toEqual([]);
+    expect(redacted.queuedSystemEventCount).toBe(1);
     expect(redacted.sessions.paths).toEqual([]);
     expect(redacted.sessions.defaults).toEqual({ model: null, contextTokens: null });
     expect(redacted.sessions.recent).toEqual([]);

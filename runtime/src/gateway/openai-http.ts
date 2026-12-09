@@ -77,8 +77,17 @@ import {
 } from "./local-runtime-capability.js";
 import { WRITE_SCOPE } from "./method-scopes.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
-import { resolvePlatformCallerHttpInputProvenance } from "./platform-caller.js";
+import { ensurePlatformCallerNewSessionEntry } from "./platform-caller-session.js";
+import {
+  checkPlatformCallerSessionAccess,
+  consumePlatformCallerAgentTurnBudget,
+  foldPlatformCallerUntrustedSystemText,
+  resolvePlatformCallerHttpInputProvenance,
+  sendPlatformCallerManageHttpError,
+  sendPlatformCallerRateLimitHttpError,
+} from "./platform-caller.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
+import { loadSessionEntry } from "./session-utils.js";
 
 type OpenAiHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -529,18 +538,20 @@ export function resolveOpenAiRequestExecutionContext(params: {
     };
   }
 
+  const platformCaller = params.platformCaller;
   const context = resolveGatewayRequestContext({
     req: params.req,
     model: routingModel,
     user: params.user,
-    sessionPrefix: "openai",
+    // Keep software default sessions in the dedicated `software:` namespace so software cannot
+    // pre-claim operator `openai-user:<user>` keys before the operator uses them (T-b491e53fd0ad).
+    sessionPrefix: platformCaller ? "software:openai" : "openai",
     defaultMessageChannel: "webchat",
     useMessageChannelHeader: true,
   });
   const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
   // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
   // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
-  const platformCaller = params.platformCaller;
   const inputProvenance = platformCaller
     ? resolvePlatformCallerHttpInputProvenance({
         surface: OPENAI_HTTP_SOURCE_CHANNEL,
@@ -1100,6 +1111,39 @@ export async function handleOpenAiHttpRequest(
     return true;
   }
 
+  const softwareCaller = handled.platformCaller;
+  if (softwareCaller) {
+    const loaded = loadSessionEntry(sessionKey);
+    const sessionAccess = checkPlatformCallerSessionAccess({
+      cfg: loaded.cfg,
+      actor: softwareCaller.actor,
+      sessionKey,
+      canonicalKey: loaded.canonicalKey,
+      entry: loaded.entry,
+    });
+    if (!sessionAccess.ok) {
+      sendPlatformCallerManageHttpError(res, sessionAccess.message);
+      return true;
+    }
+    const turnBudget = consumePlatformCallerAgentTurnBudget(softwareCaller.actor);
+    if (!turnBudget.allowed) {
+      sendPlatformCallerRateLimitHttpError(res, turnBudget);
+      return true;
+    }
+    if (sessionAccess.isNewSession) {
+      const ensured = await ensurePlatformCallerNewSessionEntry({
+        cfg: loaded.cfg,
+        storePath: loaded.storePath,
+        rawSessionKey: sessionKey,
+        actor: softwareCaller.actor,
+      });
+      if (!ensured.ok) {
+        sendPlatformCallerManageHttpError(res, ensured.message);
+        return true;
+      }
+    }
+  }
+
   const runId = `chatcmpl_${randomUUID()}`;
   const deps = createDefaultDeps();
 
@@ -1201,13 +1245,23 @@ export async function handleOpenAiHttpRequest(
     }
   };
 
-  const mergedExtraSystemPrompt =
-    [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
+  // Software platform callers never pass `extraSystemPrompt`; fold caller system/developer text
+  // into the turn as untrusted external content instead (D-1126, T-b491e53fd0ad).
+  const mergedExtraSystemPrompt = softwareCaller
+    ? undefined
+    : [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
+  const effectiveMessage = softwareCaller
+    ? foldPlatformCallerUntrustedSystemText({
+        actor: softwareCaller.actor,
+        message: prompt.message,
+        systemTexts: [prompt.extraSystemPrompt, proxyExtraSystemPrompt],
+      })
+    : prompt.message;
   const commandInput = buildAgentCommandInput({
     prompt: voiceResume
       ? { message: voiceResume.message }
       : {
-          message: prompt.message,
+          message: effectiveMessage,
           extraSystemPrompt: mergedExtraSystemPrompt,
           images: images.length > 0 ? images : undefined,
         },

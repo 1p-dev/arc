@@ -794,6 +794,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "leave" },
     "Per-sender send watermarks for in-flight session input queue lateness.",
   ),
+  table(
+    "1p.db",
+    "skill_note_writers",
+    { owner: "leave" },
+    "Which chat wrote each shared skill's NOTES.md (T-1207, the fresh check). The rows name the source's sessions, and session keys are not unique across Arcs, so they never travel and no importer writes them.",
+  ),
   table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
   table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
   table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),

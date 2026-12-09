@@ -31,6 +31,7 @@ import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
+import { ensureSkillNoteWritersSchema } from "./skill-note-writers-schema.js";
 import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
@@ -277,7 +278,15 @@ const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX
  * compaction report attribution, never a literal.
  */
 const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION;
+/**
+ * Skill note writers (T-1207, the fresh check of a full restore): the
+ * `skill_note_writers` table, owned by `ensureSkillNoteWritersSchema` in
+ * `skill-note-writers-schema.ts`. A new table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * the session input sender watermarks, never a literal.
+ */
+const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2838,6 +2847,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureSeatKeysSchema(db);
   ensureMemoryAccountsSchema(db);
   ensureMemoryCopiesSchema(db);
+  ensureSkillNoteWritersSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureCompactionReportColumns(db);

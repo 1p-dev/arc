@@ -163,6 +163,25 @@ describe("ProjectAccountPoolsCard", () => {
     expect(screen.queryByText(/Unrestricted/i)).toBeNull();
   });
 
+  it("stacks the Default pool label above its dropdown rather than sitting flush inline", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+
+    const dropdown = await waitFor(() => {
+      const el = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const label = document.querySelector<HTMLLabelElement>('label[for="project-default-pool-select"]');
+    expect(label).toBeTruthy();
+    expect(label?.className.split(/\s+/)).toContain("block");
+    expect(dropdown.className.split(/\s+/)).toContain("flex");
+    expect(dropdown.className.split(/\s+/)).not.toContain("inline-flex");
+  });
+
   it("hides cleanly when pools.list is unsupported", async () => {
     state.request.mockResolvedValue({ ok: false, error: { message: "unknown method: pools.list" } });
 

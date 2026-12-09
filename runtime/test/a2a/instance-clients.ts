@@ -12,7 +12,12 @@ import { GatewayClient } from "../../src/gateway/client.js";
 import { connectGatewayClient } from "../../src/gateway/test-helpers.e2e.js";
 import { loadOrCreateDeviceIdentity } from "../../src/infra/device-identity.js";
 import { sleep } from "../../src/utils.js";
-import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/message-channel.js";
+import {
+  GATEWAY_CLIENT_MODES,
+  GATEWAY_CLIENT_NAMES,
+  type GatewayClientMode,
+  type GatewayClientName,
+} from "../../src/utils/message-channel.js";
 import { POLL_MS } from "./instance-process.js";
 
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -42,6 +47,8 @@ export async function connectOperatorClient(params: {
   target: ConnectTarget;
   token: string;
   label?: string;
+  clientName?: GatewayClientName;
+  mode?: GatewayClientMode;
 }): Promise<GatewayClient> {
   const label = params.label ?? "operator";
   const { target } = params;
@@ -52,11 +59,11 @@ export async function connectOperatorClient(params: {
       return await connectGatewayClient({
         url: target.wsUrl,
         token: params.token,
-        clientName: GATEWAY_CLIENT_NAMES.CLI,
+        clientName: params.clientName ?? GATEWAY_CLIENT_NAMES.CLI,
         clientDisplayName: `${target.name}-${label}`,
         clientVersion: "1.0.0",
         platform: "test",
-        mode: GATEWAY_CLIENT_MODES.CLI,
+        mode: params.mode ?? GATEWAY_CLIENT_MODES.CLI,
         role: "operator",
         deviceIdentity,
         timeoutMs: CONNECT_TIMEOUT_MS,
@@ -251,5 +258,13 @@ export async function connectSignedInOperator(params: {
   if (!response.ok) {
     throw new Error(`instance "${params.target.name}" refused the sign-in: HTTP ${response.status}`);
   }
-  return await connectOperatorClient({ target: params.target, token: params.token, label }); // secret-scan-ok: test credential plumbing
+  // Declare the browser/UI mode this helper stands in for; CLI mode on
+  // loopback is marked `localHostOperator` and has download links withheld.
+  return await connectOperatorClient({
+    target: params.target,
+    token: params.token, // secret-scan-ok: test credential plumbing
+    label,
+    clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
+    mode: GATEWAY_CLIENT_MODES.UI,
+  });
 }

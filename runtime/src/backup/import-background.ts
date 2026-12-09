@@ -532,6 +532,7 @@ export function planImportV7WithOperations(
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
+  scheduledTaskDeliveryChannels: Record<string, number>;
 } {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
@@ -578,6 +579,7 @@ export function planImportV7WithOperations(
     fullRestore,
     flowScheduleCount: plan?.flowScheduleCount ?? 0,
     activeJobCount: plan?.activeJobCount ?? 0,
+    scheduledTaskDeliveryChannels: plan?.scheduledTaskDeliveryChannels ?? {},
   };
 }
 

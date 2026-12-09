@@ -235,16 +235,41 @@ async function buildArchivePartBuffer(options: {
   }
 }
 
-async function until(label: string, check: () => boolean, step: () => Promise<void>, limitMs = 8_000): Promise<void> {
+async function until(
+  label: string,
+  check: () => boolean | Promise<boolean>,
+  step: () => Promise<void>,
+  limitMs = 8_000,
+): Promise<void> {
   const deadline = Date.now() + limitMs;
   while (Date.now() < deadline) {
-    if (check()) {
+    if (await check()) {
       return;
     }
     await step();
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
   throw new Error(`timed out waiting for ${label}`);
+}
+
+async function waitForPullDone(
+  label: string,
+  pair: {
+    old: { move: BackupMove };
+    next: { move: BackupMove };
+    confirmed: number[];
+  },
+  importId: string,
+  expectedConfirmed = 1,
+): Promise<void> {
+  await until(
+    label,
+    async () =>
+      pair.next.move.puller.status(importId)?.state === "pulled" &&
+      pair.confirmed.length === expectedConfirmed &&
+      (await pair.old.move.source.status(EXPORT_ID))?.state === "done",
+    pair.next.move.tick,
+  );
 }
 
 describe("step 5 agent import_pull", () => {
@@ -723,11 +748,7 @@ describe("step 5 agent import_pull", () => {
     // Typed move code writes no moveCodeVaultItemId.
     expect(readRestoreState(getImport(importId1)!).moveCodeVaultItemId).toBeUndefined();
 
-    await until(
-      "pull 1 to finish and confirm",
-      () => pair1.next.move.puller.status(importId1)?.state === "pulled" && pair1.confirmed.length === 1,
-      pair1.next.move.tick,
-    );
+    await waitForPullDone("pull 1 to finish and confirm", pair1, importId1);
     expect(pair1.confirmed).toEqual([1]);
     // Old Arc keeps every part on disk (wholeSet, not deleted on delivery).
     expect(pair1.onDisk()).toEqual([formatPartFileName(EXPORT_ID, 1, true)]);
@@ -759,11 +780,8 @@ describe("step 5 agent import_pull", () => {
     // Vault move-code pull records the exact Vault item id server-side on the import row.
     expect(readRestoreState(getImport(importId2)!).moveCodeVaultItemId).toBe(moveItemId);
 
-    await until(
-      "pull 2 to finish",
-      () => pair2.next.move.puller.status(importId2)?.state === "pulled",
-      pair2.next.move.tick,
-    );
+    await waitForPullDone("pull 2 to finish and confirm", pair2, importId2);
+    expect(pair2.confirmed).toEqual([1]);
     expect(getImport(importId2)?.status).toBe("staged");
 
     // Grep BOTH move codes and unlock canary out of tool results, logs, backup audit, and Vault audit!
@@ -781,7 +799,8 @@ describe("step 5 agent import_pull", () => {
 
   it("refuses a second puller with already_claimed and leaves no import row or staging dir on pre-claim refusals", async () => {
     const part = await buildArchivePartBuffer({ exportId: EXPORT_ID });
-    const { old, next } = await createMovePair({ parts: [part.buffer], manifest: part.manifest, fresh: false });
+    const pair = await createMovePair({ parts: [part.buffer], manifest: part.manifest, fresh: false });
+    const { old, next } = pair;
     const issued = await old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
 
     // Pre-claim refusals: invalid_code, own_code -> zero import rows created
@@ -807,6 +826,9 @@ describe("step 5 agent import_pull", () => {
     expect(JSON.stringify(second)).toContain("already_claimed");
     expect(JSON.stringify(second)).not.toContain(issued.code);
     expect(listImports().length).toBe(countAfterFirst);
+
+    // Let the first pull finish and deliver its source receipts before afterEach tears down servers and DBs.
+    await waitForPullDone("claimed pull to finish and confirm", pair, firstId);
   });
 
   it("refuses an instance-only archive on a used Arc with not_fresh and cleans up via discardImport, and blocks a spoofed listing at plan/apply", async () => {
@@ -847,11 +869,8 @@ describe("step 5 agent import_pull", () => {
       code: issued2.code,
     });
     const spoofedId = String((pulled.details as Record<string, unknown>).importId);
-    await until(
-      "spoofed pull to finish",
-      () => pair2.next.move.puller.status(spoofedId)?.state === "pulled",
-      pair2.next.move.tick,
-    );
+    await waitForPullDone("spoofed pull to finish and confirm", pair2, spoofedId);
+    expect(pair2.confirmed).toEqual([1]);
 
     // Run real preview on the verified staged zip against a used Arc (`fresh: false`)
     const usedArcFreshSources = {
@@ -914,7 +933,8 @@ describe("step 5 agent import_pull", () => {
 
   it("handles passphrase_required without wasting the claim, enforces pullTurnRefusal on import_unlock for awaiting pulls, counts wrong tries, and cleans up on hard failure or cancel", async () => {
     const encPart = await buildArchivePartBuffer({ exportId: EXPORT_ID, passphrase: UNLOCK_CANARY });
-    const { old, next, confirmed } = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
+    const pair = await createMovePair({ parts: [encPart.buffer], encrypted: true, fresh: false });
+    const { old, next, confirmed } = pair;
     const issued = await old.move.source.issueForActor({ exportId: EXPORT_ID, actor: "agent:main" });
 
     // 1) Missing unlock -> stays awaitingConfirmation, zero parts fetched, tells user about spent claim
@@ -962,11 +982,7 @@ describe("step 5 agent import_pull", () => {
     const unlockedDetails = (unlocked.details ?? {}) as Record<string, unknown>;
     expect(unlockedDetails.importId).toBe(importId);
     expect(JSON.stringify(unlocked)).not.toContain(UNLOCK_CANARY);
-    await until(
-      "unlocked pull to finish and confirm",
-      () => next.move.puller.status(importId)?.state === "pulled" && confirmed.length === 1,
-      next.move.tick,
-    );
+    await waitForPullDone("unlocked pull to finish and confirm", pair, importId);
     expect(confirmed).toEqual([1]);
     forgetImportUnlock(importId);
 

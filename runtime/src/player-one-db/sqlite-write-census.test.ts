@@ -663,6 +663,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "slot",
     note: "which harness each harness agent runs on (agent_harness): one upsert through the slot when a harness agent is made, or when a seeded one's missing row is put back at boot. A deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
   },
+  "player-one-db/skill-note-writers-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "CREATE TABLE IF NOT EXISTS skill_note_writers, from the one migration owner at boot.",
+  },
+  "agents/memory/skill-note-writers.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "which chat wrote a shared skill's NOTES.md (skill_note_writers): one short transaction per save_memory shared-scope skill note, which the agent makes by hand, a few a session at most. Stamps are read only by the restore's fresh check.",
+  },
   "agents/harness-mcp-own-store.ts": {
     store: "1p.db",
     route: "slot",

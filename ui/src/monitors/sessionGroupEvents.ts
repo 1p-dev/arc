@@ -38,13 +38,44 @@ function payloadText(event: OrchestrationEvent, field: string): string {
 }
 
 /**
- * - `refetch`: about the open chat, the group's root or a member (a message
- *   moves its count and status), a bulk rewrite (no key, or `*`), or a chat
- *   whose lead or root is in the group (a helper just spawned for it);
- * - `unknown-lineage`: a helper-shaped key whose event carries no lineage at
- *   all (an older row, about 1 in 400 on mai): it might be a new member, so it
- *   is read on a slow gate;
- * - `ignore`: everything else, every message of every unrelated chat.
+ * Session-index actions that can change a group's membership, parent/child
+ * links, or liveness (mirroring `STRUCTURAL_ACTIONS` in `useSessionTeam.ts`).
+ * Per-turn chatter (`message`, `append_message`, `after_compaction`, `title`,
+ * `pin`, `unpin`, `project`, `message_delete`, `message_redact`, `rewind`)
+ * never changes the group tree for already-known members.
+ */
+export const SESSION_GROUP_STRUCTURAL_ACTIONS: ReadonlySet<string> = new Set([
+  "session_start",
+  "session_end",
+  "delete",
+  "adopt",
+  "restore",
+  "trash_bulk",
+  "restore_bulk",
+  "archive",
+  "unarchive",
+  "archive_bulk",
+  "reindex",
+  "reconcile",
+  "kind",
+  "fork",
+]);
+
+/**
+ * - `refetch`:
+ *   - a structural bulk rewrite (`*` or no entityId with a structural or unspecified action);
+ *   - a chat NOT yet in `group.members` whose lineage (`leadKey` or `rootKey`)
+ *     points into this group (a newly spawned child, even if its first observed
+ *     event is `message` rather than `session_start`);
+ *   - a structural event (`session_start`, `session_end`, `delete`, `restore`,
+ *     `trash_bulk`, `archive`, etc., or an event without an `action` field)
+ *     about the open chat, the group's root, a member, or a lineage-matched key;
+ * - `unknown-lineage`: a structural event for a helper-shaped key carrying no
+ *   lineage at all (an older row, about 1 in 400 on mai): it might be a new
+ *   member, so it is read on a slow gate;
+ * - `ignore`: non-structural chatter (`message`, `append_message`, `title`,
+ *   `pin`, `after_compaction`, ...) for already-known members or unrelated
+ *   chats, and every event for unrelated chats.
  */
 export function sessionGroupEventVerdict(
   event: OrchestrationEvent,
@@ -52,13 +83,31 @@ export function sessionGroupEventVerdict(
   group: SessionGroupShape | null,
 ): SessionGroupEventVerdict {
   if (event.type !== "session_index.updated") return "ignore";
+  const action = payloadText(event, "action");
+  const isStructural = action === "" || SESSION_GROUP_STRUCTURAL_ACTIONS.has(action);
   const id = event.entityId;
-  if (!id || id === "*") return "refetch";
+  if (!id || id === "*") return isStructural ? "refetch" : "ignore";
+
   const keys = groupKeys(sessionKey, group);
-  if (keys.has(id)) return "refetch";
   const leadKey = payloadText(event, "leadKey");
   const rootKey = payloadText(event, "rootKey");
-  if ((leadKey && keys.has(leadKey)) || (rootKey && keys.has(rootKey))) return "refetch";
+  const belongsToGroupByLineage = Boolean(
+    (leadKey && keys.has(leadKey)) || (rootKey && keys.has(rootKey)),
+  );
+
+  // A child not yet in the cached group whose lineage points into it is always
+  // structural (newly spawned), even when its first event is `message`. Once
+  // the refetch adds it to `group.members`, subsequent `message` events hit
+  // `keys.has(id)` and are ignored.
+  if (!keys.has(id) && belongsToGroupByLineage) {
+    return "refetch";
+  }
+
+  if (!isStructural) {
+    return "ignore";
+  }
+
+  if (keys.has(id) || belongsToGroupByLineage) return "refetch";
   if (!leadKey && !rootKey && (id.includes(":subagent:") || id.includes(":acp:"))) return "unknown-lineage";
   return "ignore";
 }

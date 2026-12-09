@@ -115,7 +115,7 @@ function renderSection(options: { harness?: Partial<AgentHarness>; choices?: Rec
   );
   render(
     <MemoryRouter>
-      <GatewayContext.Provider value={{ request } as never}>
+      <GatewayContext.Provider value={{ request, status: "disconnected", error: null, on: () => () => {}, onStatus: () => () => {} } as never}>
         <HarnessModelSection agentId="robin" harness={{ ...HARNESS, ...options.harness }} />
       </GatewayContext.Provider>
     </MemoryRouter>,

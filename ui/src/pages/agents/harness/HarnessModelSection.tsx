@@ -18,6 +18,7 @@ import { modelChoiceOf, offeredRefs } from "@/lib/harness-model-choices";
 import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { useConnectedModels } from "@/monitors/hooks";
 import { agentsMonitor } from "@/monitors/instances";
+import { HarnessAgentPoolRow } from "./HarnessAgentPoolRow";
 import { HarnessProfileRow } from "./HarnessProfileRow";
 import { useHarnessChoices } from "./use-harness-choices";
 
@@ -141,6 +142,8 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             modelLabel={label}
           />
         )}
+
+        <HarnessAgentPoolRow harness={harness} />
 
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Default model</span>

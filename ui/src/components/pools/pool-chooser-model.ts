@@ -1,0 +1,207 @@
+import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME, type AccountPool } from "@/gateway/accountPools";
+import type {
+  ActivePoolInfo,
+  ActivePoolSource,
+  PoolContext,
+  PoolFallback,
+  ProjectPoolPolicy,
+} from "@/gateway/poolContext";
+
+/**
+ * The words and the small decisions behind the account pool chooser, kept out of the components so the rows, the chip
+ * and the confirmation dialog say the same thing and a test can read them without rendering. The runtime owns the
+ * rules (which tier chose the pool, which pools a project allows without asking); this file only names them.
+ */
+
+/** "In force": the one word for the pool a setting runs on now, on every surface (Frank, 8 Dec 2026). */
+export const IN_FORCE_LABEL = "In force";
+
+/** The long name of a tier, as the popover's and Chat settings' summary pill reads it. */
+export function sourceLabel(source: ActivePoolSource): string {
+  switch (source) {
+    case "session_explicit":
+      return "This chat";
+    case "session_inherited":
+      return "Inherited";
+    case "agent":
+      return "Agent";
+    case "project":
+      return "Project";
+    case "default":
+      return "Default";
+  }
+}
+
+/** The short tag after the pool's name on the composer chip ("G1 · Chat"); the Default tier has none, so it stays quiet. */
+export function chipSourceTag(source: ActivePoolSource): string | null {
+  switch (source) {
+    case "session_explicit":
+      return "Chat";
+    case "session_inherited":
+      return "Inherited";
+    case "agent":
+      return "Agent";
+    case "project":
+      return "Project";
+    case "default":
+      return null;
+  }
+}
+
+/** The chip's words and its tone: quiet while nothing chose a pool but the Default tier, full strength otherwise. */
+export function chipPresentation(active: ActivePoolInfo | null): { name: string; tag: string | null; quiet: boolean } {
+  if (!active) return { name: "Default", tag: null, quiet: true };
+  if (!active.exists) return { name: active.name, tag: "Deleted", quiet: false };
+  if (active.source === "default") return { name: "Default", tag: null, quiet: true };
+  return { name: active.name, tag: chipSourceTag(active.source), quiet: false };
+}
+
+/** Why a pool is in force, in a sentence for the chip's tooltip. */
+export function inForceSentence(active: ActivePoolInfo): string {
+  if (!active.exists) return `The account pool set here (${active.id}) was deleted, so nothing runs on it.`;
+  switch (active.source) {
+    case "session_explicit":
+      return `${active.name} is in force: set on this chat.`;
+    case "session_inherited":
+      return `${active.name} is in force: inherited from the chat that started this one.`;
+    case "agent":
+      return `${active.name} is in force: this agent's own pool.`;
+    case "project":
+      return `${active.name} is in force: this project's default pool.`;
+    case "default":
+      return `${active.name} is in force: no chat, agent or project pool is set.`;
+  }
+}
+
+/**
+ * Whether `poolId` is outside the pools the project lets agents use without asking. With no project, or a runtime that
+ * sent no list, nothing is outside: a pick is never gated on a guess.
+ */
+export function isOutsideProject(policy: ProjectPoolPolicy | null | undefined, poolId: string): boolean {
+  if (!policy || policy.effectiveAllowedPools.length === 0) return false;
+  return !policy.effectiveAllowedPools.includes(poolId.trim().toLowerCase());
+}
+
+/** The pool a pick would run on: the pool itself, or what clearing the chat's own pool falls back to. */
+export function pickTarget(
+  pick: string | null,
+  fallback: PoolFallback | null | undefined,
+): { id: string } | null {
+  if (pick !== null) return { id: pick };
+  return fallback ? { id: fallback.id } : null;
+}
+
+export type PoolRow = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  accountCount: number;
+  /** Accounts that can serve right now; undefined when the runtime did not count them. */
+  readyCount: number | undefined;
+  /** The pool this setting runs on now. */
+  inForce: boolean;
+  /** Outside the project's allowed pools: choosing it asks first. */
+  outsideProject: boolean;
+  /** Chat is switched off in this pool, so a chat on it could not run: shown, not offered. */
+  chatOff: boolean;
+  /** Nothing in it to serve. */
+  empty: boolean;
+  /** The line under the name. */
+  detail: string;
+};
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** "19 ready", "3 accounts" when the runtime did not count the ready ones, "No accounts yet". */
+export function poolCountWords(pool: Pick<AccountPool, "accountCount" | "readyCount">): string {
+  if (pool.accountCount === 0) return "No accounts yet";
+  if (typeof pool.readyCount === "number") {
+    return pool.readyCount === 0 ? "None ready" : `${pool.readyCount} ready`;
+  }
+  return plural(pool.accountCount, "account", "accounts");
+}
+
+/**
+ * The pool rows of a chooser, Default first as `useAccountPools` sorts them, each with what to say about it.
+ *
+ * A pool with Chat switched off is not offered: every place a pool is chosen here covers chat (a chat, an agent's
+ * default, a project's default, a harness), so a pool that cannot run chat is left out of the list, not shown greyed
+ * (Frank, 6 Dec 2026: off must mean not offered). The one exception is a pool the setting holds or runs on now
+ * (`keepIds`), which stays listed with a plain warning so the person can see why the chat cannot run and move off it.
+ */
+export function buildPoolRows(params: {
+  pools: readonly AccountPool[];
+  /** The pool id this setting runs on now, if known. */
+  inForceId?: string | null;
+  policy?: ProjectPoolPolicy | null;
+  /** Pool ids to list even with Chat off: the one the setting holds and the one in force. */
+  keepIds?: ReadonlyArray<string | null | undefined>;
+}): PoolRow[] {
+  const keep = new Set((params.keepIds ?? []).filter((id): id is string => typeof id === "string"));
+  const offered = params.pools.filter((pool) => pool.disabledKinds?.chat !== true || keep.has(pool.id));
+  return offered.map((pool) => {
+    const outsideProject = isOutsideProject(params.policy, pool.id);
+    const chatOff = pool.disabledKinds?.chat === true;
+    const empty = pool.accountCount === 0;
+    const parts = [chatOff ? "Chat is off in this pool" : poolCountWords(pool)];
+    if (params.policy && !chatOff) parts.push(outsideProject ? "Outside project" : "Allowed by project");
+    return {
+      id: pool.id,
+      name: pool.name,
+      isDefault: pool.isDefault || pool.id === DEFAULT_POOL_ID,
+      accountCount: pool.accountCount,
+      readyCount: pool.readyCount,
+      inForce: params.inForceId === pool.id,
+      outsideProject,
+      chatOff,
+      empty,
+      detail: parts.join(" · "),
+    };
+  });
+}
+
+/**
+ * What the chat's pool facts read as while a pool picked before its first message is still on its way: the draft in
+ * force as the chat's own pool, with what the chat followed before as what clearing it would fall back to.
+ */
+export function withPoolDraft(
+  context: PoolContext,
+  draft: { poolId: string; coversChildren: boolean } | null,
+  pools: readonly AccountPool[],
+): PoolContext {
+  if (!draft) return context;
+  const pool = pools.find((entry) => entry.id === draft.poolId);
+  const before = context.activePool;
+  const fallback: PoolFallback | null = before
+    ? before.source === "session_explicit"
+      ? before.inheritedFallback
+      : { id: before.id, name: before.name, source: before.source }
+    : null;
+  return {
+    ...context,
+    activePool: {
+      id: draft.poolId,
+      name: pool?.name ?? draft.poolId,
+      source: "session_explicit",
+      exists: pool !== undefined,
+      payerSummary: pool?.payerSummary ?? null,
+      inheritedFallback: fallback,
+    },
+    sessionPool: { poolId: draft.poolId, assignedBy: "operator", coversChildren: draft.coversChildren },
+  };
+}
+
+/** What the Inherit row names: where clearing the setting lands, so clearing is never blind. */
+export function inheritTargetName(fallback: PoolFallback | null | undefined): string {
+  return fallback?.name ?? DEFAULT_POOL_NAME;
+}
+
+/** What an agent's pool covers, for the confirmation dialog's "Applies to" row. */
+export const AGENT_APPLIES_TO = "Every chat of this agent that has no pool of its own";
+
+/** One line of what the pick changes, for the confirmation dialog's "Applies to" row. */
+export function appliesToWords(coversChildren: boolean): string {
+  return coversChildren ? "This chat and helpers it starts" : "This chat only";
+}

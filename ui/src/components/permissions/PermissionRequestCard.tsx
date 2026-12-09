@@ -34,6 +34,7 @@ import {
   FileText,
   FolderOpen,
   KeyRound,
+  Layers,
   Shield,
   Trash2,
   Wrench,
@@ -72,6 +73,8 @@ import {
   type HarnessPoolChange,
 } from "./harness-pool-change";
 import { HarnessPoolTerms } from "./HarnessPoolTerms";
+import { readPoolAssignChange, type PoolAssignChange } from "./pool-assign-change";
+import { PoolAssignTerms } from "./PoolAssignTerms";
 import { InstructionsEditText } from "./InstructionsEditText";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
@@ -117,6 +120,8 @@ type Change =
   | { kind: "share"; share: ShareChange }
   | AccountPlaceChange
   | HarnessPoolChange
+  /** An agent's ask to use or assign an account pool outside its project's allowed pools (`pool-assign`). */
+  | PoolAssignChange
   /** Chats deleted for good from the Trash; the question names the scope and the exact count. */
   | { kind: "trash-purge"; count: number }
   /**
@@ -198,6 +203,8 @@ function readChange(value: unknown): Change {
       return readAccountPlaceChange(raw) ?? { kind: "unknown" };
     case "harness-pool":
       return readHarnessPoolChange(raw) ?? { kind: "unknown" };
+    case "pool-assign":
+      return readPoolAssignChange(raw) ?? { kind: "unknown" };
     case "account-billing":
       return typeof raw.provider === "string" && raw.provider
         ? {
@@ -285,7 +292,9 @@ function ChangeIcon({ change }: { change: Change }) {
             ? Trash2
             : change.kind === "instructions-edit"
               ? FileText
-              : Shield;
+              : change.kind === "pool-assign"
+                ? Layers
+                : Shield;
   return <Icon aria-hidden className="h-4 w-4 shrink-0" />;
 }
 
@@ -316,6 +325,9 @@ function ChangeDetail({ change }: { change: Change }) {
   if (change.kind === "harness-pool") {
     // Named as Accounts names the provider (or "<Service> via <Router>" for router-derived accounts), matching the dialog.
     return <HarnessPoolTerms change={change} biller={harnessPoolChangeBiller(change)} />;
+  }
+  if (change.kind === "pool-assign") {
+    return <PoolAssignTerms change={change} />;
   }
   if (change.kind === "account-billing") {
     return (
@@ -684,6 +696,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           change.kind !== "model-pin" &&
           change.kind !== "share" &&
           change.kind !== "instructions-edit" &&
+          change.kind !== "pool-assign" &&
           !deletes &&
           !asksForYes ? (
             <Link

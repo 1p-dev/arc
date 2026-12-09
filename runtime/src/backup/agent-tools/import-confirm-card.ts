@@ -16,6 +16,7 @@
 // them could put "Allow notifications?" on a card that restores agents and
 // skills, and the operator's press would mean nothing. Pure.
 
+import { chatKindOf } from "../../sessions/session-key-utils.js";
 import type { CardRecord } from "../../ui-cards/types.js";
 import type { ImportChatKind } from "../full-contracts.js";
 
@@ -24,7 +25,15 @@ const IMPORT_CONFIRM_LABEL = "Import";
 const FULL_RESTORE_CONFIRM_LABEL = "Restore";
 
 /** Per kind of item (`chat`, `agent`, `skill`, ...): how many the plan adds and replaces. */
-export type KindCounts = Record<string, { create: number; overwrite: number }>;
+export type KindCounts = Record<
+  string,
+  {
+    create: number;
+    overwrite: number;
+    /** Chats only: how many of those are cron runs (scheduled runs), so the card can split them out. */
+    cron?: { create: number; overwrite: number };
+  }
+>;
 
 /** Where the incoming items go and what happens on a clash: the choices the one yes covers. */
 export type ImportOrganisation = {
@@ -68,6 +77,8 @@ export type ImportConfirmFacts = {
   skippedCollidingChats?: ReadonlyArray<{ sessionKey: string; name: string }>;
   /** Additional automations switched off on a merge (flow schedules and active jobs). */
   switchedOff?: { flowSchedules?: number; activeJobs?: number };
+  /** Imported scheduled tasks on a merge whose delivery channel isn't set up on this Arc. */
+  missingDeliveryChannelTasks?: number;
   includesSecrets: boolean;
   organisation?: ImportOrganisation;
 };
@@ -209,6 +220,10 @@ export function countsByKind(operations: ReadonlyArray<{ sourceKey: string; oper
     const kind = sourceKey.slice(0, Math.max(0, sourceKey.indexOf(":"))) || sourceKey;
     kinds[kind] ??= { create: 0, overwrite: 0 };
     kinds[kind][operation] += 1;
+    if (kind === "chat" && chatKindOf(sourceKey.slice("chat:".length)) === "cron") {
+      kinds[kind].cron ??= { create: 0, overwrite: 0 };
+      kinds[kind].cron[operation] += 1;
+    }
   }
   return kinds;
 }
@@ -222,7 +237,11 @@ function listed(kinds: KindCounts, operation: "create" | "overwrite"): string {
   return Object.keys(kinds)
     .toSorted()
     .filter((kind) => kinds[kind][operation] > 0)
-    .map((kind) => named(kind, kinds[kind][operation]))
+    .map((kind) => {
+      const text = named(kind, kinds[kind][operation]);
+      const cron = kind === "chat" ? (kinds[kind].cron?.[operation] ?? 0) : 0;
+      return cron > 0 ? `${text}, of which ${cron} ${cron === 1 ? "scheduled run" : "scheduled runs"}` : text;
+    })
     .join(", ");
 }
 
@@ -355,6 +374,25 @@ function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
 }
 
 /**
+ * One sentence on a merge when imported scheduled tasks deliver to a channel
+ * this Arc doesn't have set up. Absent on a full restore or when none do.
+ */
+function missingDeliveryChannelMergeLine(facts: ImportConfirmFacts): string | null {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  if (isFullRestore) {
+    return null;
+  }
+  const count = facts.missingDeliveryChannelTasks ?? 0;
+  if (count <= 0) {
+    return null;
+  }
+  return count === 1
+    ? "1 imported scheduled task delivers to a channel this Arc doesn't have."
+    : `${count} imported scheduled tasks deliver to a channel this Arc doesn't have.`;
+}
+
+/**
  * A proven pull host (`new URL(origin).host`, e.g. `www.example.com:8443`),
  * safe for card markdown without stripping a `www.` hostname prefix.
  */
@@ -422,6 +460,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
   const leftOut = formatLeftOutItems(facts.leftOutChatKinds, facts.leftOutByKind);
   const orphanLine = formatOrphanAgentItemsLine(facts.orphanAgentByKind);
   const switchedOffLine = switchedOffMergeLine(facts);
+  const missingDeliveryLine = missingDeliveryChannelMergeLine(facts);
   const lines = [
     ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
     ...(isMergeOfFullBackup ? ["Merge: this Arc keeps its own settings."] : []),
@@ -432,6 +471,7 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
     ...(orphanLine ? [orphanLine] : []),
     ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),
     ...(switchedOffLine ? [switchedOffLine] : []),
+    ...(missingDeliveryLine ? [missingDeliveryLine] : []),
     // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]

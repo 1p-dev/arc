@@ -230,7 +230,7 @@ describe("useSessionGroup", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(callsFor("session_group.get")).toHaveLength(1);
 
-    // A helper spawned for this chat, before the group knows it.
+    // A helper spawned for this chat, before the group knows it: refetches even on a `message` event.
     act(() => {
       deliver("agent:main:subagent:new", {
         action: "message",
@@ -241,16 +241,97 @@ describe("useSessionGroup", () => {
     });
     await waitFor(() => expect(callsFor("session_group.get")).toHaveLength(2), { timeout: 1_000 });
 
-    // A busy member: fifty messages fold into one more read at the window's end.
+    // Non-structural chatter on an already-known member never refetches session_group.get.
     act(() => {
-      for (let i = 0; i < 50; i += 1) deliver("agent:main:root", { action: "message", agentId: "main" });
+      for (let i = 0; i < 50; i += 1) {
+        deliver("agent:main:root", { action: "message", agentId: "main" });
+        deliver("agent:main:root", { action: "append_message", agentId: "main" });
+        deliver("agent:main:root", { action: "title", agentId: "main" });
+        deliver("agent:main:root", { action: "pin", agentId: "main" });
+        deliver("agent:main:root", { action: "after_compaction", agentId: "main" });
+      }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
+    expect(callsFor("session_group.get")).toHaveLength(2);
+
+    // Structural events for a member fold into one throttled refetch per window.
+    act(() => {
+      for (let i = 0; i < 10; i += 1) {
+        deliver("agent:main:root", { action: "session_end", agentId: "main" });
+      }
     });
     await waitFor(() => expect(callsFor("session_group.get")).toHaveLength(3), { timeout: 3_000 });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(callsFor("session_group.get")).toHaveLength(3);
   });
 
-  it("lets a lineage-less helper event through on a slow gate only", async () => {
+  it("ignores non-structural messages for a child once it is in group.members", async () => {
+    let members = [
+      { key: "agent:main:root", agentId: "main", childKeys: [] as string[], role: "root", depth: 0 },
+    ];
+    state.request.mockImplementation((method: string, params?: { key?: string }) => {
+      if (method === "session_group.get") {
+        return Promise.resolve({
+          ok: true,
+          payload: { rootKey: "agent:main:root", activeKey: params?.key ?? "", members },
+        });
+      }
+      if (method === "session_index.counts") {
+        return Promise.resolve({ ok: true, payload: { counts: {} } });
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const gateway = createGateway();
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <GatewayContext.Provider value={gateway as never}>
+          <Probe name="child-watch" sessionKey="agent:main:root" />
+        </GatewayContext.Provider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(callsFor("session_group.get")).toHaveLength(1));
+
+    // New child appears and triggers one refetch.
+    members = [
+      { key: "agent:main:root", agentId: "main", childKeys: ["agent:main:subagent:h1"], role: "root", depth: 0 },
+      { key: "agent:main:subagent:h1", agentId: "main", childKeys: [], role: "child", depth: 1 },
+    ];
+    act(() => {
+      for (const listener of state.listeners) {
+        listener({
+          seq: 1,
+          type: "session_index.updated",
+          scopeKey: "global",
+          entityType: "session",
+          entityId: "agent:main:subagent:h1",
+          createdAt: "2026-12-08T00:00:00.000Z",
+          payload: { action: "session_start", agentId: "main", leadKey: "agent:main:root", rootKey: "agent:main:root" },
+        });
+      }
+    });
+    await waitFor(() => expect(callsFor("session_group.get")).toHaveLength(2), { timeout: 1_000 });
+
+    // Now that h1 is in group.members, 20 message events from h1 trigger zero refetches.
+    act(() => {
+      for (let i = 0; i < 20; i += 1) {
+        for (const listener of state.listeners) {
+          listener({
+            seq: 2 + i,
+            type: "session_index.updated",
+            scopeKey: "global",
+            entityType: "session",
+            entityId: "agent:main:subagent:h1",
+            createdAt: "2026-12-08T00:00:00.000Z",
+            payload: { action: "message", agentId: "main", leadKey: "agent:main:root", rootKey: "agent:main:root" },
+          });
+        }
+      }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
+    expect(callsFor("session_group.get")).toHaveLength(2);
+  });
+
+  it("lets a lineage-less structural helper event through on a slow gate only, and ignores lineage-less messages", async () => {
     state.request.mockImplementation((method: string, params?: { key?: string }) => {
       if (method === "session_group.get") return Promise.resolve(groupResponse(params?.key ?? ""));
       if (method === "session_index.counts") return Promise.resolve({ ok: true, payload: { counts: {} } });
@@ -265,6 +346,8 @@ describe("useSessionGroup", () => {
       </QueryClientProvider>,
     );
     await waitFor(() => expect(callsFor("session_group.get")).toHaveLength(1));
+
+    // Lineage-less non-structural message events are ignored completely.
     act(() => {
       for (let i = 0; i < 30; i += 1) {
         for (const listener of state.listeners) {
@@ -276,6 +359,25 @@ describe("useSessionGroup", () => {
             entityId: `agent:other:subagent:${i}`,
             createdAt: "2026-12-01T00:00:00.000Z",
             payload: { action: "message", agentId: "other" },
+          });
+        }
+      }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(callsFor("session_group.get")).toHaveLength(1);
+
+    // Lineage-less structural events still go through the slow gate (15 s).
+    act(() => {
+      for (let i = 0; i < 30; i += 1) {
+        for (const listener of state.listeners) {
+          listener({
+            seq: 2,
+            type: "session_index.updated",
+            scopeKey: "global",
+            entityType: "session",
+            entityId: `agent:other:subagent:${i}`,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            payload: { action: "session_start", agentId: "other" },
           });
         }
       }

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionStore, resolveStorePath } from "../../../config/sessions.js";
 import type { ResolvedGatewayAuth } from "../../../gateway/auth.js";
 import {
   clearPlatformCallerCheckerForTest,
@@ -309,11 +310,21 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     ).toEqual({ allowed: true });
   });
 
-  it("refuses POST /tools/invoke from a software platform caller targeting a public-marked agent's sessions_history", async () => {
+  it("refuses POST /tools/invoke from a software platform caller on its owned software session with outside_turn", async () => {
+    const ownSoftwareSessionKey = "agent:main:software:probe";
+    const mainStore = resolveStorePath(undefined, { agentId: "main" });
+    fs.mkdirSync(path.dirname(mainStore), { recursive: true });
+    await SessionStore.upsert(mainStore, ownSoftwareSessionKey, {
+      sessionId: "sess-sw-probe",
+      updatedAt: Date.now(),
+      messageOrigin: "api",
+      startedBy: "software:product:fold",
+    });
+
     const historySpy = vi.fn(async () => ({ messages: [{ role: "user", text: "operator secret" }] }));
     mockOpenAgentToolDoor.mockReturnValue({
       ok: true,
-      agentId: "pubbot",
+      agentId: "main",
       tools: [
         {
           name: "oc_sessions_history",
@@ -330,7 +341,7 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     const handled = await handleToolsInvokeHttpRequest(
       makeJsonPostReq(EXCHANGED_JWT, {
         tool: "oc_sessions_history",
-        sessionKey: "agent:pubbot:software:probe",
+        sessionKey: ownSoftwareSessionKey,
         args: { sessionKey: "agent:main:main" },
       }),
       swSink.res,
@@ -348,7 +359,7 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     expect(historySpy).not.toHaveBeenCalled();
     expect(mockOpenAgentToolDoor).toHaveBeenCalledWith(
       expect.objectContaining({
-        sessionKey: "agent:pubbot:software:probe",
+        sessionKey: ownSoftwareSessionKey,
         turn: {
           senderIsOwner: false,
           operatorDeviceTurn: { origin: { origin: "api", passedOn: false } },
@@ -361,7 +372,7 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     await handleToolsInvokeHttpRequest(
       makeJsonPostReq(GATEWAY_TOKEN, {
         tool: "oc_sessions_history",
-        sessionKey: "agent:pubbot:software:probe",
+        sessionKey: ownSoftwareSessionKey,
         args: { sessionKey: "agent:main:main" },
       }),
       gwSink.res,
