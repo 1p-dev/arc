@@ -131,9 +131,16 @@ vi.mock("./context-search-scope.js", async (importOriginal) => ({
           ),
           rejected: (selection.sourceIds ?? [])
             .filter((id) => id === "fold:engram")
-            .map((sourceId) => ({ sourceId, reason: "workspace_not_in_project", projectRelations: [] })),
+            .map((sourceId) => ({
+              sourceId,
+              reason: "workspace_not_in_project",
+              projectRelations: [],
+            })),
         }
-      : { allowedSourceIds: sources.map((source) => source.id).filter((id) => id !== "fold:engram"), rejected: [] },
+      : {
+          allowedSourceIds: sources.map((source) => source.id).filter((id) => id !== "fold:engram"),
+          rejected: [],
+        },
 }));
 vi.mock("./context-search-sources.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-sources.js")>()),
@@ -279,7 +286,9 @@ function ftsHits(): Array<Record<string, unknown>> {
       type: "job",
       source_id: "job-17",
       title: "Telegram onboarding",
-      _formatted: { body: "Walk the operator through BotFather and test a <mark>voice</mark> note." },
+      _formatted: {
+        body: "Walk the operator through BotFather and test a <mark>voice</mark> note.",
+      },
       tags: ["job", "active"],
     },
     {
@@ -315,7 +324,9 @@ function ftsHits(): Array<Record<string, unknown>> {
       entry_id: "a-3",
       entry_ts: 1785060000,
       body: "can we setup telegram so voice notes get transcribed",
-      _formatted: { body: "can we setup <mark>telegram</mark> so <mark>voice</mark> notes get transcribed" },
+      _formatted: {
+        body: "can we setup <mark>telegram</mark> so <mark>voice</mark> notes get transcribed",
+      },
     },
     {
       type: "skill",
@@ -361,7 +372,11 @@ beforeEach(() => {
     },
   ]);
   stubs.searchTools.mockReset().mockReturnValue([
-    { name: "telegram_send", source: "plugin", description: "Send a message through the Telegram bot." },
+    {
+      name: "telegram_send",
+      source: "plugin",
+      description: "Send a message through the Telegram bot.",
+    },
     { name: "transcribe", source: "player-one", description: "Turn an audio file into text." },
   ]);
   stubs.searchToolsets.mockReset().mockReturnValue([
@@ -452,12 +467,25 @@ const SCORES: Record<string, number> = {
   travel: 0.05,
 };
 
-type Recorded = { choice?: HelperChoice; brief?: string; keyed?: readonly KeyedCandidate[]; logs: RankedSearchLog[] };
+type Recorded = {
+  choice?: HelperChoice;
+  brief?: string;
+  keyed?: readonly KeyedCandidate[];
+  logs: RankedSearchLog[];
+};
 
-function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): { deps: RankedSearchDeps; recorded: Recorded } {
+function fakeDeps(overrides: Partial<RankedSearchDeps> = {}): {
+  deps: RankedSearchDeps;
+  recorded: Recorded;
+} {
   const recorded: Recorded = { logs: [] };
   const deps: RankedSearchDeps = {
-    chooseRanker: () => ({ kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" }),
+    chooseRanker: () => ({
+      kind: "judgement",
+      provider: "typesafe",
+      model: "jev-1.13.0",
+      step: "judgement",
+    }),
     runRanker: async (choice, brief, keyed): Promise<RankerRun> => {
       recorded.choice = choice;
       recorded.brief = brief;
@@ -559,7 +587,10 @@ describe("which kind of call it is", () => {
   });
 
   it("takes `limit` as a ranked parameter, so it is never named as ignored (2026-09-29)", () => {
-    expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({ mode: "ranked", brief: "b" });
+    expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({
+      mode: "ranked",
+      brief: "b",
+    });
     expect(classifyContextSearchCall({ brief: "b", query: "q", limit: 2, bogus: 1 })).toMatchObject({
       ignored: ["bogus"],
     });
@@ -695,7 +726,11 @@ describe("raw: true with a brief", () => {
   it("says the brief is ignored, and changes nothing else", async () => {
     vi.spyOn(performance, "now").mockReturnValue(1000);
     fakeDeps();
-    const withBrief = await search({ brief: BRIEF, query: "set up telegram voice notes", raw: true });
+    const withBrief = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      raw: true,
+    });
     const without = await search({ query: "set up telegram voice notes", raw: true });
     expect(withBrief).toBe(`${RAW_BRIEF_NOTE}\n${without}`);
     expect(RAW_BRIEF_NOTE).toBe("raw: true ignores the brief; drop raw to rank against it.");
@@ -724,7 +759,14 @@ describe("the ranked fan-out", () => {
 
   it("takes providers as switches and caps, never above a source's own cap", () => {
     expect(
-      rankedFanOutProfile({ fold: 0, skills: 3, tools: 99, agents: Number.NaN, fts5: 2.7, forge_templates: 20 }).limits,
+      rankedFanOutProfile({
+        fold: 0,
+        skills: 3,
+        tools: 99,
+        agents: Number.NaN,
+        fts5: 2.7,
+        forge_templates: 20,
+      }).limits,
     ).toMatchObject({
       fold: 0,
       skills: 3,
@@ -758,7 +800,11 @@ describe("management actions are untouched by search validation", () => {
 describe("a ranked search", () => {
   it("renders one list, best first, with the identifier the next call takes", async () => {
     const { recorded } = fakeDeps();
-    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    const out = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+    });
     expect(out).toBe(
       [
         "Ranked by jev-1.13.0: 9 of 14 shown.",
@@ -992,7 +1038,11 @@ describe("a ranked search", () => {
             .map((id) => [id, { root: "/home/node/.1p/workspaces/docs", header: ["Team space"] }]),
         ),
     });
-    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    const out = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+    });
     const ids = recorded.keyed!.map(({ candidate }) => candidate.id);
     expect(ids).toContain("/home/node/.1p/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677");
     // The full-text copy of the same file merged into Fold's row on the host path.
@@ -1005,7 +1055,11 @@ describe("a ranked search", () => {
 
   it("says ranking failed and returns nothing ranked when the ranker fails (decision 13)", async () => {
     const { recorded } = fakeDeps({
-      runRanker: async () => ({ ok: false, reason: "the ranker did not answer within 3 s", latencyMs: 3001 }),
+      runRanker: async () => ({
+        ok: false,
+        reason: "the ranker did not answer within 3 s",
+        latencyMs: 3001,
+      }),
     });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes" });
     expect(out).toBe(
@@ -1050,7 +1104,12 @@ describe("a ranked search", () => {
 
   it("chat ranker: shows what it listed, and logs what it left out as below 0.3", async () => {
     const { recorded } = fakeDeps({
-      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
+      chooseRanker: () => ({
+        kind: "chat",
+        provider: "anthropic",
+        model: "claude-haiku",
+        step: "fast",
+      }),
       runRanker: async (_choice, _brief, keyed) => ({
         ok: true,
         scores: new Map(
@@ -1060,7 +1119,11 @@ describe("a ranked search", () => {
         latencyMs: 4800,
       }),
     });
-    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    const out = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+    });
     // The query names the voice-notes skill (#868), which the sparse answer
     // left out: shown all the same, as under the floor.
     expect(out.split("\n").filter((line) => /^(\d\.\d\d|<0\.3) {2}/.test(line))).toEqual([
@@ -1077,15 +1140,25 @@ describe("a ranked search", () => {
 
   it("chat ranker: the empty answer means nothing is needed, and is not a failure", async () => {
     const { recorded } = fakeDeps({
-      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
-      runRanker: async () => ({ ok: true, scores: new Map(), model: "claude-haiku", latencyMs: 2100 }),
+      chooseRanker: () => ({
+        kind: "chat",
+        provider: "anthropic",
+        model: "claude-haiku",
+        step: "fast",
+      }),
+      runRanker: async () => ({
+        ok: true,
+        scores: new Map(),
+        model: "claude-haiku",
+        latencyMs: 2100,
+      }),
     });
     expect(await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } })).toBe(
       [
         "Ranked by claude-haiku: 0 of 11 shown.",
         "None of them scored high enough to show.",
         "",
-        "Searched: full-text 0 kept (4 candidates), catalogues 0 kept (8 candidates).",
+        "Searched: full-text 0 kept (5 candidates), catalogues 0 kept (8 candidates).",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1104,7 +1177,9 @@ describe("a ranked search", () => {
           workspace_id: "ws-1",
           workspace_path: "brain/SUMMARY.md",
           title: "SUMMARY.md",
-          _formatted: { body: "brain/SUMMARY.md\nTeam space\nteam-space\n\nThe <mark>telegram</mark> summary." },
+          _formatted: {
+            body: "brain/SUMMARY.md\nTeam space\nteam-space\n\nThe <mark>telegram</mark> summary.",
+          },
         },
         {
           type: "workspace_file",
@@ -1112,7 +1187,9 @@ describe("a ranked search", () => {
           workspace_path: "brain/pricing.md",
           title: "pricing.md",
           // Opens inside the header: the workspace's lines come from the runtime.
-          _formatted: { body: "...space\nteam-<mark>space</mark>\n\nThe <mark>telegram</mark> price list." },
+          _formatted: {
+            body: "...space\nteam-<mark>space</mark>\n\nThe <mark>telegram</mark> price list.",
+          },
         },
       ],
       query: params.q,
@@ -1207,7 +1284,12 @@ describe("a ranked search", () => {
       processingTimeMs: 1,
     }));
     const { recorded } = fakeDeps({
-      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
+      chooseRanker: () => ({
+        kind: "chat",
+        provider: "anthropic",
+        model: "claude-haiku",
+        step: "fast",
+      }),
       // Sparse: one candidate listed, the planted file left out.
       runRanker: async (_choice, _brief, keyed) => ({
         ok: true,
@@ -1277,7 +1359,7 @@ describe("a ranked search", () => {
         "Ranked by jev-1.13.0: 0 of 11 shown.",
         "None of them scored high enough to show.",
         "",
-        "Searched: full-text 0 kept (4 candidates), catalogues 0 kept (8 candidates).",
+        "Searched: full-text 0 kept (5 candidates), catalogues 0 kept (8 candidates).",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1351,7 +1433,9 @@ describe("a ranked search", () => {
           workspace_id: "ws-1",
           workspace_path: "notes/style.md",
           title: "style.md",
-          _formatted: { body: "notes/style.md\nTeam space\n\nOur <mark>writing</mark> <mark>style</mark> is plain." },
+          _formatted: {
+            body: "notes/style.md\nTeam space\n\nOur <mark>writing</mark> <mark>style</mark> is plain.",
+          },
         },
       ],
       query: params.q,
@@ -1426,7 +1510,11 @@ describe("a ranked search", () => {
           latencyMs: 612,
         }),
       });
-      const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+      const out = await search({
+        brief: BRIEF,
+        query: "set up telegram voice notes",
+        keywords: "telegram voice",
+      });
       const searched = out.split("\n").find((line) => line.startsWith("Searched:"));
       expect(searched).toBe(
         "Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 0 kept (1 candidate), full-text 3, catalogues 4.",
@@ -1437,7 +1525,11 @@ describe("a ranked search", () => {
 
     it("is on every result, however many times the session has searched", async () => {
       fakeDeps({ explanations: () => new Set() });
-      const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
+      const out = await search({
+        brief: BRIEF,
+        keywords: "telegram voice",
+        providers: { fold: 0 },
+      });
       expect(out.split("\n").some((line) => line.startsWith("Searched: full-text "))).toBe(true);
     });
 
@@ -1462,10 +1554,14 @@ describe("a ranked search", () => {
         "Searched: fold:docs 1, full-text 0 candidates (chats: Default Project only), catalogues 2.",
       );
       expect(
-        searchedNote({ fold, fullText: 0, fullTextCandidates: 3, chatsProject: "Default Project", catalogues: 2 }),
-      ).toBe(
-        "Searched: fold:docs 1, full-text 0 kept (3 candidates; chats: Default Project only), catalogues 2.",
-      );
+        searchedNote({
+          fold,
+          fullText: 0,
+          fullTextCandidates: 3,
+          chatsProject: "Default Project",
+          catalogues: 2,
+        }),
+      ).toBe("Searched: fold:docs 1, full-text 0 kept (3 candidates; chats: Default Project only), catalogues 2.");
       expect(searchedNote({ fold, fullText: 0, catalogues: 2 })).toBe(
         "Searched: fold:docs 1, full-text 0 candidates, catalogues 2.",
       );
@@ -1578,7 +1674,12 @@ describe("a ranked search", () => {
 
   it("logs the chain entries that failed and the entry that answered (#841)", async () => {
     const attempts = [
-      { provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" },
+      {
+        provider: "ollama",
+        model: "minimax-m3",
+        level: "off",
+        reason: "the ranker answered with nothing",
+      },
     ];
     const { recorded } = fakeDeps({
       chooseRanker: () => ({
@@ -1615,11 +1716,27 @@ describe("a ranked search", () => {
 
   it("logs every entry tried when the chain fails (#841)", async () => {
     const attempts = [
-      { provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" },
+      {
+        provider: "ollama",
+        model: "minimax-m3",
+        level: "off",
+        reason: "the ranker answered with nothing",
+      },
     ];
     const { recorded } = fakeDeps({
-      chooseRanker: () => ({ kind: "chat", provider: "ollama", model: "minimax-m3", level: "off", step: "fast" }),
-      runRanker: async () => ({ ok: false, reason: "the ranker answered with nothing", latencyMs: 8000, attempts }),
+      chooseRanker: () => ({
+        kind: "chat",
+        provider: "ollama",
+        model: "minimax-m3",
+        level: "off",
+        step: "fast",
+      }),
+      runRanker: async () => ({
+        ok: false,
+        reason: "the ranker answered with nothing",
+        latencyMs: 8000,
+        attempts,
+      }),
     });
     await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 } });
     expect(recorded.logs[0]).toMatchObject({ outcome: "failed", level: "off", attempts });
@@ -1627,7 +1744,12 @@ describe("a ranked search", () => {
 
   it("treats an answer made only of invented keys as a failure", async () => {
     const { recorded } = fakeDeps({
-      runRanker: async () => ({ ok: true, scores: new Map([["c99", 0.9]]), model: "cheap-model", latencyMs: 900 }),
+      runRanker: async () => ({
+        ok: true,
+        scores: new Map([["c99", 0.9]]),
+        model: "cheap-model",
+        latencyMs: 900,
+      }),
     });
     expect(await search({ brief: BRIEF, keywords: "telegram" })).toBe(
       [
@@ -1670,7 +1792,11 @@ describe("a ranked search", () => {
 
     it("is ignored with a note, and the search runs on the chat's own sources", async () => {
       const { recorded } = fakeDeps();
-      const out = await search({ brief: BRIEF, query: "set up telegram voice notes", sources: ["fold:engram"] });
+      const out = await search({
+        brief: BRIEF,
+        query: "set up telegram voice notes",
+        sources: ["fold:engram"],
+      });
       expect(out.split("\n")[0]).toBe(NOTE);
       expect(out.split("\n")[1]).toMatch(/^Ranked by jev-1\.13\.0: \d+ of \d+ shown\.$/);
       expect(recorded.keyed!.map(({ candidate }) => candidate.source)).toContain("fold:team-notes");
@@ -1708,14 +1834,22 @@ describe("a ranked search", () => {
 
   it("refuses a pinned source list over the limit as raw mode does", async () => {
     fakeDeps();
-    expect(await search({ brief: BRIEF, query: "q", sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] })).toBe(
-      "context_search: error | too many sources: 9 pinned, max 8 -- split into two searches or trim the list",
-    );
+    expect(
+      await search({
+        brief: BRIEF,
+        query: "q",
+        sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+      }),
+    ).toBe("context_search: error | too many sources: 9 pinned, max 8 -- split into two searches or trim the list");
   });
 
   it("marks no tool when the attached set cannot be told", async () => {
     fakeDeps({ attachedToolNames: async () => null });
-    const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
+    const out = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+    });
     expect(out).toContain("0.71  tool               telegram_send ");
     expect(out).not.toContain("needs tools_load");
   });
@@ -1805,7 +1939,12 @@ describe("`limit` in a ranked search (2026-09-29)", () => {
         latencyMs: 600,
       }),
     });
-    const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 }, limit: 2 });
+    const out = await search({
+      brief: BRIEF,
+      keywords: "telegram voice",
+      providers: { fold: 0 },
+      limit: 2,
+    });
     expect(out).toContain("Ranked by jev-1.13.0: 2 of 11 shown.");
     expect(out).toContain("None of them cleared the ranker's threshold of 0.5; these are the best below it.");
     expect(
@@ -1869,10 +2008,14 @@ describe("when a source times out during a ranked search (T-1c5286818262)", () =
 });
 
 describe("named source rows survive ranking and footer distinguishes 0 kept from 0 candidates (T-1209)", () => {
-  const CALL1_QUERY =
-    "deny-by-default tests EndpointDataSource OrdersCoopApiFactory signed happy path Mongo round trip";
+  const CALL1_QUERY = "deny-by-default tests EndpointDataSource OrdersCoopApiFactory signed happy path Mongo round trip";
   const CALL1_BRIEF =
     "Find Acme.Orders.Coop's tests (factory, signed request helpers, Mongo fixture) as the pattern for Service.Template's baseline tests. Short excerpts.";
+  const rowIds = (out: string) =>
+    out
+      .split("\n")
+      .filter((line) => /^\d\.\d\d {2}/.test(line))
+      .map((line) => line.split(/\s{2,}/)[2]);
 
   function fiveNamedFoldHits() {
     return [
@@ -1940,24 +2083,28 @@ describe("named source rows survive ranking and footer distinguishes 0 kept from
       "tests/Acme.Orders.Coop.Tests/SignedRequests.cs": 0.28,
       "tests/Acme.Orders.Coop.Tests/SubscriberRepositoryTests.cs": 0.15,
     };
-    const { recorded } = fakeDeps({
-      runRanker: async (_choice, _brief, keyed) => ({
-        ok: true,
-        scores: new Map(
-          keyed.map(({ key, candidate }) => {
-            if (candidate.id === "sandbox_search_get_file") {
-              return [key, 0.8];
-            }
-            if (candidate.kind === "chat") {
-              return [key, 0.65];
-            }
-            const matched = Object.entries(scoreByPath).find(([file]) => candidate.id.includes(file));
-            return [key, matched ? matched[1] : 0.1];
-          }),
-        ),
-        model: "jev-1.13.0",
-        latencyMs: 420,
-      }),
+    let capturedKeyed: readonly KeyedCandidate[] = [];
+    fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => {
+        capturedKeyed = keyed;
+        return {
+          ok: true,
+          scores: new Map(
+            keyed.map(({ key, candidate }) => {
+              if (candidate.id === "sandbox_search_get_file") {
+                return [key, 0.8];
+              }
+              if (candidate.kind === "chat") {
+                return [key, 0.65];
+              }
+              const matched = Object.entries(scoreByPath).find(([file]) => candidate.id.includes(file));
+              return [key, matched ? matched[1] : 0.1];
+            }),
+          ),
+          model: "jev-1.13.0",
+          latencyMs: 420,
+        };
+      },
     });
 
     const out = await search({
@@ -1969,9 +2116,9 @@ describe("named source rows survive ranking and footer distinguishes 0 kept from
     });
 
     // Judge request carries the anti-search-tool guard for tools and named-source framing + repo name for Fold rows.
-    const judgeReq = buildJudgeRequest(CALL1_BRIEF, recorded.keyed!);
-    const toolEntry = recorded.keyed!.find(({ candidate }) => candidate.id === "sandbox_search_get_file");
-    const foldEntry = recorded.keyed!.find(({ candidate }) => candidate.id.includes("orders-coop-build-and-run/SKILL.md"));
+    const judgeReq = buildJudgeRequest(CALL1_BRIEF, capturedKeyed);
+    const toolEntry = capturedKeyed.find(({ candidate }) => candidate.id === "sandbox_search_get_file");
+    const foldEntry = capturedKeyed.find(({ candidate }) => candidate.id.includes("orders-coop-build-and-run/SKILL.md"));
     expect(toolEntry).toBeDefined();
     expect(foldEntry).toBeDefined();
     expect(judgeReq.questions[toolEntry!.key]?.instructions).toContain(

@@ -50,7 +50,10 @@ function candidate(kind: CandidateKind, id: string, text: string, sizeBytes?: nu
 
 /** Keyed as `judgeGroups` keys a group: the group name before the key. */
 function grouped(group: HydrateGroup, candidates: readonly Candidate[]): KeyedCandidate[] {
-  return assignCandidateKeys(candidates).map(({ key, candidate: c }) => ({ key: `${group}-${key}`, candidate: c }));
+  return assignCandidateKeys(candidates).map(({ key, candidate: c }) => ({
+    key: `${group}-${key}`,
+    candidate: c,
+  }));
 }
 
 function many(kind: CandidateKind, count: number, textChars: number): Candidate[] {
@@ -271,10 +274,17 @@ describe("the parts' scores merge back to the group", () => {
 
   it("keeps the answering parts when one fails, and fails only when all do", () => {
     const partial = mergePartRuns([
-      { part: first, run: { ok: false, reason: "the judge did not answer within 3.5 s", latencyMs: 3500 } },
+      {
+        part: first,
+        run: { ok: false, reason: "the judge did not answer within 3.5 s", latencyMs: 3500 },
+      },
       { part: second, run: ok([["c01", 0.6]], 500) },
     ]);
-    expect(partial).toMatchObject({ ok: true, scores: new Map([["memory-c03", 0.6]]), latencyMs: 3500 });
+    expect(partial).toMatchObject({
+      ok: true,
+      scores: new Map([["memory-c03", 0.6]]),
+      latencyMs: 3500,
+    });
     // The failed part is counted, so its candidates are named, not dropped in silence.
     expect(partial).toMatchObject({
       parts: 2,
@@ -326,7 +336,10 @@ describe("the chat model gets the same framing per group", () => {
     };
     const question = buildHydratedQuestion(namedCandidate);
     expect(question.instructions).toContain("Search found this file in a source the caller explicitly named:");
-    const groupPrompt = buildGroupRankingPrompt("Find Acme.Orders.Coop's tests.", toJudgePart(grouped("memory", [namedCandidate])).keyed);
+    const groupPrompt = buildGroupRankingPrompt(
+      "Find Acme.Orders.Coop's tests.",
+      toJudgePart(grouped("memory", [namedCandidate])).keyed,
+    );
     expect(groupPrompt).toContain("[named source] [Acme.Orders.Coop] tests/AuthTests.cs: signed tests");
   });
 });

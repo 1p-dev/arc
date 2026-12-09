@@ -698,7 +698,14 @@ export async function gatherRankedCandidates(
         : undefined;
     return exact ? { ...candidate, exact } : candidate;
   });
-  return { kind: "candidates", fan, sent, overBudget, unjudgeable, notSearched: notSearchedNote(fan) };
+  return {
+    kind: "candidates",
+    fan,
+    sent,
+    overBudget,
+    unjudgeable,
+    notSearched: notSearchedNote(fan),
+  };
 }
 
 /** Steps four to six of a ranked search: the scores joined, the rows chosen, the result rendered. */
@@ -766,11 +773,8 @@ async function finishRankedSearch(input: {
   const regular = selectShown(selectable, thresholds, cap);
   const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds, cap) : undefined;
   const rescued =
-    regular.shown.length > 0
-      ? rescueNamedBelowThreshold(regular, namedSourceTags(fan), thresholds, cap)
-      : undefined;
-  const { shown, notShown } =
-    belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : (rescued ?? regular);
+    regular.shown.length > 0 ? rescueNamedBelowThreshold(regular, namedSourceTags(fan), thresholds, cap) : undefined;
+  const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : (rescued ?? regular);
   const namedBelowThreshold = rescued && rescued.rescuedCount > 0 ? thresholds.lower : undefined;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
   const spaceRefs = refsByFoldSlug(fan.foldSources, fan.sourceRefs);
