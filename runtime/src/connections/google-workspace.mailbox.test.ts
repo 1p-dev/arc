@@ -32,7 +32,7 @@ const adapterHolding = (material: Buffer, kind = "oauth-bundle") => {
     store: {} as never,
     service: {
       getManagedItem: vi.fn(async () => item),
-      resolveForIntegration: vi.fn(async () => material),
+      resolveForIntegration: vi.fn(async () => Buffer.from(material)),
     } as never,
     accessTokenProjector: { projectBundle },
   });
@@ -133,7 +133,7 @@ describe("Gmail as an email inbox", () => {
       store: {} as never,
       service: {
         getManagedItem: vi.fn(async () => item),
-        resolveForIntegration: vi.fn(async () => material),
+        resolveForIntegration: vi.fn(async () => Buffer.from(material)),
       } as never,
       accessTokenProjector: { projectBundle },
     });
