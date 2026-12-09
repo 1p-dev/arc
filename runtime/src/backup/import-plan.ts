@@ -400,11 +400,13 @@ export function buildPlanForApply(
     ...(unrestorableKeys.size > 0 ? { unrestorableKeys } : {}),
     ...(knownTargetAgentIds.size > 0 ? { knownTargetAgentIds } : {}),
   });
-  // Derive merge switch-off counts from the previewed diff for every flow and
-  // job this plan brings, so `planDigestOf(plan, resolution)` covers them.
+  // Derive merge switch-off counts and scheduled-task delivery channels from
+  // the previewed diff for every entity this plan brings, so
+  // `planDigestOf(plan, resolution)` covers them.
   const diffByKey = new Map(diff.map((item) => [`${item.type}:${item.id}`, item]));
   let flowScheduleCount = 0;
   let activeJobCount = 0;
+  const deliveryChannelCounts = new Map<string, number>();
   for (const entity of plan.entities) {
     if (entity.operation !== "create" && entity.operation !== "overwrite") {
       continue;
@@ -419,11 +421,19 @@ export function buildPlanForApply(
     if (entity.type === "job" && item.activeJob === true) {
       activeJobCount += 1;
     }
+    if (entity.type === "scheduledTask" && typeof item.deliveryChannel === "string" && item.deliveryChannel) {
+      deliveryChannelCounts.set(item.deliveryChannel, (deliveryChannelCounts.get(item.deliveryChannel) ?? 0) + 1);
+    }
   }
+  const scheduledTaskDeliveryChannels =
+    deliveryChannelCounts.size > 0
+      ? Object.fromEntries([...deliveryChannelCounts.entries()].toSorted(([a], [b]) => a.localeCompare(b)))
+      : undefined;
   return {
     ...plan,
     ...(flowScheduleCount > 0 ? { flowScheduleCount } : {}),
     ...(activeJobCount > 0 ? { activeJobCount } : {}),
+    ...(scheduledTaskDeliveryChannels ? { scheduledTaskDeliveryChannels } : {}),
   };
 }
 

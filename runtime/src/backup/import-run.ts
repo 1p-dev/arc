@@ -12,6 +12,8 @@ import { readFileSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
+import { resolveCronDeliveryPlan } from "../cron/delivery-plan.js";
+import type { CronJob } from "../cron/types.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { bringAllInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
@@ -30,6 +32,7 @@ import {
 import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import {
   commitPreparedInstanceRestore,
   peekPreparedInstanceRestore,
@@ -214,6 +217,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     }
     const flowSchedules = entity.type === "flow" ? (flowScheduleCounts.get(entity.id) ?? 0) : 0;
     const activeJob = entity.type === "job" && previewJobIsActive(entity, extractDir);
+    const deliveryChannel =
+      entity.type === "scheduledTask" ? previewScheduledTaskDeliveryChannel(entity, extractDir) : undefined;
     diff.push({
       type: entity.type,
       id: entity.id,
@@ -224,6 +229,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
       ...(flowSchedules > 0 ? { flowScheduleCount: flowSchedules } : {}),
       ...(activeJob ? { activeJob: true } : {}),
+      ...(deliveryChannel ? { deliveryChannel } : {}),
       ...provenance,
     });
   }
@@ -269,6 +275,49 @@ function previewJobIsActive(entity: ManifestEntity, extractDir: string): boolean
     return isImportedActiveJobBundle(raw);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Extract the explicit external delivery channel from a scheduled task bundle
+ * (`{ job }`), or undefined when the task does not deliver to a named channel
+ * (mode `none`, `chat`, `webhook`, or unnamed/`last`). Pure.
+ */
+export function scheduledTaskDeliveryChannelFromBundle(raw: unknown): string | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const job = (raw as { job?: unknown }).job;
+  if (!job || typeof job !== "object" || Array.isArray(job)) {
+    return undefined;
+  }
+  const payload = (job as { payload?: unknown }).payload;
+  const normalizedJob = {
+    ...(job as Record<string, unknown>),
+    payload:
+      payload && typeof payload === "object" && !Array.isArray(payload) ? payload : { kind: "systemEvent", text: "" },
+  } as CronJob;
+  const plan = resolveCronDeliveryPlan(normalizedJob);
+  if (!plan.requested) {
+    return undefined;
+  }
+  const channel = plan.channel?.trim().toLowerCase();
+  if (!channel || channel === "last" || channel === INTERNAL_MESSAGE_CHANNEL) {
+    return undefined;
+  }
+  return channel;
+}
+
+/** Inspect a previewed scheduled task's already-extracted bundle for an explicit delivery channel. */
+function previewScheduledTaskDeliveryChannel(entity: ManifestEntity, extractDir: string): string | undefined {
+  if (typeof entity.path !== "string" || !extractableEntityPath(entity.path, extractDir)) {
+    return undefined;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as unknown;
+    return scheduledTaskDeliveryChannelFromBundle(raw);
+  } catch {
+    return undefined;
   }
 }
 

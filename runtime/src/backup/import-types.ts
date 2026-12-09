@@ -22,6 +22,8 @@ export interface EntityDiff {
   flowScheduleCount?: number;
   /** True when a job's bundle has `status === "active"` (switched off on a merge). */
   activeJob?: boolean;
+  /** Explicit external delivery channel of a scheduled task (when announce delivery names a channel other than "last"). */
+  deliveryChannel?: string;
 }
 
 export interface ImportDiff {

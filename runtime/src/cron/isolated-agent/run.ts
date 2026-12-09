@@ -1211,6 +1211,8 @@ export async function runCronIsolatedAgentTurn(params: {
     delivered?: boolean;
     deliveryAttempted?: boolean;
     deliveryOutcome?: CronRunDeliveryOutcome;
+    deliveryError?: string;
+    missingDeliveryChannel?: string;
   }) => {
     const finalDeclaredTaskFailure = resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
     const runFailed = hasFatalErrorPayload || finalDeclaredTaskFailure !== undefined;
@@ -1226,6 +1228,8 @@ export async function runCronIsolatedAgentTurn(params: {
       delivered: params?.delivered,
       deliveryAttempted: params?.deliveryAttempted,
       deliveryOutcome: params?.deliveryOutcome,
+      ...(params?.deliveryError ? { deliveryError: params.deliveryError } : {}),
+      ...(params?.missingDeliveryChannel ? { missingDeliveryChannel: params.missingDeliveryChannel } : {}),
       ...telemetry,
     });
   };
@@ -1300,6 +1304,8 @@ export async function runCronIsolatedAgentTurn(params: {
       delivered: deliveryResult.result.delivered,
       deliveryAttempted: resultWithDeliveryMeta.deliveryAttempted,
       deliveryOutcome: resultWithDeliveryMeta.deliveryOutcome,
+      deliveryError: resultWithDeliveryMeta.deliveryError,
+      missingDeliveryChannel: resultWithDeliveryMeta.missingDeliveryChannel,
     });
   }
   const delivered = deliveryResult.delivered;

@@ -35,7 +35,7 @@ import {
   formatLeftOutItems,
   importConfirmCard,
 } from "./import-confirm-card.js";
-import type { AgentResolutionInput } from "./import-plan-run.js";
+import type { AgentPlanOptions, AgentResolutionInput } from "./import-plan-run.js";
 import type { AgentPullDeps } from "./import-pull-run.js";
 import type { StageArchiveDeps, StagedImport, UnlockStagedDeps } from "./import-stage-run.js";
 import { parseAgentUnlock, type AgentUnlockInput } from "./import-unlock-input.js";
@@ -67,6 +67,7 @@ export type ImportToolContext = {
 export type ImportToolTestDeps = {
   freshSources?: Partial<FreshCheckSources>;
   applyOptions?: StartApplyOptions;
+  configuredChannels?: AgentPlanOptions["configuredChannels"];
 };
 
 function actorOf(ctx: ImportToolContext): string {
@@ -660,7 +661,7 @@ function describeFreshFindings(findings: readonly FreshCheckFinding[]): string {
 
 export function createImportPlanTool(
   ctx: Pick<ImportToolContext, "sessionKey"> = {},
-  testDeps?: Pick<ImportToolTestDeps, "freshSources">,
+  testDeps?: Pick<ImportToolTestDeps, "freshSources" | "configuredChannels">,
 ): AnyAgentTool {
   return {
     name: "import_plan",
@@ -683,6 +684,7 @@ export function createImportPlanTool(
         const planned = await runtime.planWithLiveDependencies(text(params, "importId"), input, {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
           ...(testDeps?.freshSources ? { freshSources: testDeps.freshSources } : {}),
+          ...(testDeps?.configuredChannels ? { configuredChannels: testDeps.configuredChannels } : {}),
         });
         const leftOut = formatLeftOutItems(planned.plan.excludedChatKinds, planned.leftOutByKind);
         const explicitMerge = input.except?.includes("instance:instance") === true;
@@ -705,6 +707,9 @@ export function createImportPlanTool(
           ...(Object.keys(planned.leftOutByKind).length > 0 ? { leftOutByKind: planned.leftOutByKind } : {}),
           ...(leftOut ? { leftOutSummary: `Leaves out ${leftOut}.` } : {}),
           ...(planned.skippedCollidingChats.length > 0 ? { skippedCollidingChats: planned.skippedCollidingChats } : {}),
+          ...(planned.missingDeliveryChannelTasks > 0
+            ? { missingDeliveryChannelTasks: planned.missingDeliveryChannelTasks }
+            : {}),
           includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
           mappedToLiveAgents: planned.autoMapped,
           organisation: planned.organisation,
@@ -752,6 +757,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         planned = await runtime.planWithLiveDependencies(importId, resolutionInput(params), {
           ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
           ...(testDeps?.freshSources ? { freshSources: testDeps.freshSources } : {}),
+          ...(testDeps?.configuredChannels ? { configuredChannels: testDeps.configuredChannels } : {}),
         });
       } catch (cause) {
         return errorResult({
@@ -798,6 +804,9 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
           flowSchedules: planned.flowScheduleCount,
           activeJobs: planned.activeJobCount,
         },
+        ...(planned.missingDeliveryChannelTasks > 0
+          ? { missingDeliveryChannelTasks: planned.missingDeliveryChannelTasks }
+          : {}),
         includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
         organisation: planned.organisation,
       });

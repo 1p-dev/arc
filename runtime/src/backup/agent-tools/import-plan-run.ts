@@ -88,6 +88,8 @@ export type AgentPlan = {
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
+  /** Planned scheduled tasks on a merge whose delivery channel isn't set up on this Arc. */
+  missingDeliveryChannelTasks: number;
   includesSecrets: boolean;
   /** The dependencies mapped to live agents for the caller. */
   autoMapped: Record<string, string>;
@@ -118,6 +120,8 @@ export interface AgentPlanOptions {
   freshSources?: Partial<FreshCheckSources>;
   /** Explicit own-traces override (defaults to `agentOwnTraces(importId, sessionKey)`). */
   ownTraces?: FreshCheckOwnTraces;
+  /** Test seam for live configured channels (defaults to `listConfiguredMessageChannels(loadConfig())`). */
+  configuredChannels?: () => Promise<readonly string[]> | readonly string[];
 }
 
 /** Why an agent's import was refused before any plan: the `instance` part asked for, or a choice that cannot be made. */
@@ -730,6 +734,9 @@ export async function planWithLiveDependencies(
         }))
     : [];
   const hasProviderKeys = planned.fullRestore ? await backupHasUsableProviderKeys(importId, options) : true;
+  const missingDeliveryChannelTasks = planned.fullRestore
+    ? 0
+    : await countMissingDeliveryChannelTasks(planned.scheduledTaskDeliveryChannels, options);
   return {
     plan: planned.response,
     resolution,
@@ -739,6 +746,7 @@ export async function planWithLiveDependencies(
     fullRestore: planned.fullRestore,
     flowScheduleCount: planned.flowScheduleCount,
     activeJobCount: planned.activeJobCount,
+    missingDeliveryChannelTasks,
     includesSecrets,
     autoMapped,
     organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
@@ -804,10 +812,54 @@ function liveNameOf(kind: string, targetId: string): string | null {
 
 const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "workspace"]);
 
+/**
+ * Counts planned scheduled tasks on a merge whose explicit delivery channel
+ * isn't set up on this Arc. Dynamically imports config and channel selection
+ * only when the plan actually brings tasks with explicit channels, keeping
+ * backup's module graph light.
+ */
+async function countMissingDeliveryChannelTasks(
+  channelsByCount: Readonly<Record<string, number>>,
+  options: Pick<AgentPlanOptions, "configuredChannels"> = {},
+): Promise<number> {
+  const entries = Object.entries(channelsByCount).filter(([, count]) => count > 0);
+  if (entries.length === 0) {
+    return 0;
+  }
+  const { normalizeMessageChannel } = await import("../../utils/message-channel.js");
+  const normalize = (channel: string): string => normalizeMessageChannel(channel) ?? channel.trim().toLowerCase();
+  let rawConfigured: readonly string[];
+  if (options.configuredChannels) {
+    rawConfigured = await options.configuredChannels();
+  } else {
+    const [{ loadConfig }, { listConfiguredMessageChannels }] = await Promise.all([
+      import("../../config/config.js"),
+      import("../../infra/outbound/channel-selection.js"),
+    ]);
+    rawConfigured = await listConfiguredMessageChannels(loadConfig());
+  }
+  const configured = new Set(rawConfigured.map(normalize));
+  let missing = 0;
+  for (const [channel, count] of entries) {
+    if (!configured.has(normalize(channel))) {
+      missing += count;
+    }
+  }
+  return missing;
+}
+
 /** Where the plan puts things and what it does on a clash, read from the plan itself. */
 export function organisationOf(params: {
-  planned: Omit<ReturnType<typeof planImportV7WithOperations>, "excludedDependencyConflicts"> &
-    Partial<Pick<ReturnType<typeof planImportV7WithOperations>, "excludedDependencyConflicts">>;
+  planned: Omit<
+    ReturnType<typeof planImportV7WithOperations>,
+    "excludedDependencyConflicts" | "scheduledTaskDeliveryChannels"
+  > &
+    Partial<
+      Pick<
+        ReturnType<typeof planImportV7WithOperations>,
+        "excludedDependencyConflicts" | "scheduledTaskDeliveryChannels"
+      >
+    >;
   resolution: ImportResolutionV7;
   diff: readonly EntityDiff[];
   projects: ReadonlyMap<string, string>;
