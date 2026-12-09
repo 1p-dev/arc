@@ -235,11 +235,7 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
     return { allowed: true };
   }
   const apiCheckTurn =
-    ctx.turnOrigin !== undefined
-      ? ctx.turnOrigin
-      : ctx.runId !== undefined
-        ? readRunTurnOrigin(ctx.runId)
-        : undefined;
+    ctx.turnOrigin !== undefined ? ctx.turnOrigin : ctx.runId !== undefined ? readRunTurnOrigin(ctx.runId) : undefined;
   if (apiCheckTurn?.origin === "api") {
     if (isAllowedInboundAttachmentRead(ctx)) {
       return { allowed: true };

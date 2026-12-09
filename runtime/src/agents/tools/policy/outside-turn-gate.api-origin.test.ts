@@ -213,7 +213,14 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     holdRunTurnOrigin("run-api-sandboxed", { origin: "api", passedOn: false }, "agent:sandbox-helper:software:1");
     holdRunTurnOrigin("run-api-engram", { origin: "api", passedOn: false }, "agent:engram:software:1");
 
-    for (const toolName of ["sessions_history", "oc_sessions_history", "sessions_send", "sessions_spawn", "exec", "read"]) {
+    for (const toolName of [
+      "sessions_history",
+      "oc_sessions_history",
+      "sessions_send",
+      "sessions_spawn",
+      "exec",
+      "read",
+    ]) {
       expect(
         checkOutsideTurnToolCall({
           toolName,
@@ -249,7 +256,11 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
 
   it("preserves existing non-api outside turn behavior for public, sandboxed and engram agents", () => {
     holdRunTurnOrigin("run-contact-pubbot", { origin: "contact", passedOn: false }, "agent:pubbot:telegram:direct:7");
-    holdRunTurnOrigin("run-direct-sandboxed", { origin: "direct", passedOn: false }, "agent:sandbox-helper:telegram:direct:7");
+    holdRunTurnOrigin(
+      "run-direct-sandboxed",
+      { origin: "direct", passedOn: false },
+      "agent:sandbox-helper:telegram:direct:7",
+    );
     holdRunTurnOrigin("run-cron-engram", { origin: "cron", passedOn: false }, "agent:engram:cron:1");
 
     expect(
