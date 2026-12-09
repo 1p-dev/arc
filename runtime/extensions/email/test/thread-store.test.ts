@@ -33,6 +33,14 @@ describe("InMemoryThreadStore", () => {
     const store = new InMemoryThreadStore();
     expect(await store.get("nope")).toBeNull();
   });
+
+  it("stores and preserves gmailThreadId across appends", async () => {
+    const store = new InMemoryThreadStore();
+    const first = await store.append("s-gmail", "m1@host", { gmailThreadId: "thr-1" });
+    expect(first.gmailThreadId).toBe("thr-1");
+    const second = await store.append("s-gmail", "m2@host");
+    expect(second.gmailThreadId).toBe("thr-1");
+  });
 });
 
 describe("JsonFileThreadStore", () => {
@@ -63,5 +71,19 @@ describe("JsonFileThreadStore", () => {
   it("returns null on fresh store with nonexistent file", async () => {
     const store = new JsonFileThreadStore(join(dir, "does-not-exist.json"));
     expect(await store.get("anything")).toBeNull();
+  });
+
+  it("persists gmailThreadId to disk and reloads it", async () => {
+    const file = join(dir, "gmail-threads.json");
+    const a = new JsonFileThreadStore(file);
+    await a.append("s-gmail", "m1@host", { gmailThreadId: "thr-disk-1" });
+    await a.append("s-gmail", "m2@host");
+
+    const b = new JsonFileThreadStore(file);
+    expect(await b.get("s-gmail")).toMatchObject({
+      root: "m1@host",
+      lastMessageId: "m2@host",
+      gmailThreadId: "thr-disk-1",
+    });
   });
 });

@@ -495,14 +495,17 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         : await cloudDrive(provider).accessToken(params),
     mailboxAccessToken: async (params) => {
       const ref = connectionRef(params.connectionRef);
+      if (params.purpose !== undefined && params.purpose !== "mailbox" && params.purpose !== "send") {
+        throw new Error("mailbox access token purpose must be mailbox or send");
+      }
       const adapter = get(ref.adapter);
       if (!adapter.mailboxAccessToken) {
         throw new Error(`${adapter.manifest.label} connections do not provide mailbox access tokens`);
       }
       return await adapter.mailboxAccessToken({
         connectionId: ref.id,
-        ...(params.purpose ? { purpose: params.purpose } : {}),
         ...(params.forceRefresh ? { forceRefresh: true } : {}),
+        ...(params.purpose ? { purpose: params.purpose } : {}),
       });
     },
   };

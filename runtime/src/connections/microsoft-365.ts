@@ -22,6 +22,7 @@ import {
   revokeIntegrationGrants,
 } from "./byo-oauth/vault-items.js";
 import { canonicalHttpsUrl, connectionCallbackPath, resolveConnectionCallbackUrl } from "./callback-url.js";
+import { ConnectionFailure } from "./failures.js";
 import {
   connectionOperatorContext,
   newOAuthState,
@@ -48,7 +49,6 @@ import {
 import { oauthCompletionHtml } from "./oauth-utils.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { reconnectAccountHint } from "./reconnect-hint.js";
-import { ConnectionFailure } from "./failures.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAccount,
@@ -121,10 +121,17 @@ export type Microsoft365ConnectionAdapterDependencies = {
 export type Microsoft365ConnectionAdapter = ConnectionAdapter & {
   mailboxAccessToken(input: {
     connectionId: string;
-    purpose?: ConnectionMailboxTokenPurpose;
     forceRefresh?: boolean;
+    purpose?: ConnectionMailboxTokenPurpose;
   }): Promise<ConnectionMailboxAccessToken>;
 };
+
+function hasMicrosoftMailSendScope(scopes: readonly string[]): boolean {
+  return scopes.some((scope) => {
+    const normalized = scope.trim().toLowerCase();
+    return normalized === "mail.send" || normalized === "https://graph.microsoft.com/mail.send";
+  });
+}
 
 const MICROSOFT_365_SEND_API_TARGET = {
   capability: "mail",
@@ -989,7 +996,7 @@ async function disconnect(
  * put on the item when the mailbox was connected.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; purpose?: ConnectionMailboxTokenPurpose; forceRefresh?: boolean },
+  input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: AdapterDeps,
 ): Promise<ConnectionMailboxAccessToken> {
   const id = optionalText(input.connectionId, 200);
@@ -1000,20 +1007,40 @@ async function mailboxAccessToken(
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(connectionOperatorContext(), id);
   if (!isConnectedMicrosoft365Item(item)) {
-    throw new Error("Microsoft 365 connection needs to be reconnected");
+    throw new ConnectionFailure(
+      "needs_reconnect",
+      "Microsoft 365 connection needs to be reconnected",
+      MICROSOFT_365_ADAPTER_ID,
+    );
   }
   let material: Buffer | undefined;
   let projected: Awaited<ReturnType<Microsoft365AccessTokenProjector["projectBundle"]>> | undefined;
   try {
     material = await service.resolveForIntegration(runtimeContext(item.projectId), item.id);
+    let bundleScopes: string[] | undefined;
     if (isBrokeredConnectionBundle(material)) {
       const bundle = parseBrokeredConnectionBundle(material, MICROSOFT_365_ADAPTER_ID);
-      if (purpose === "mailbox") {
-        throw new Error("Microsoft 365 connection needs to be reconnected");
+      if (purpose !== "send") {
+        throw new ConnectionFailure(
+          "needs_reconnect",
+          "Microsoft 365 connection needs to be reconnected",
+          MICROSOFT_365_ADAPTER_ID,
+        );
       }
-      if (!bundle.capabilities.includes("email.send")) {
-        throw new Error("Microsoft 365 connection needs to be reconnected with Outlook mail send enabled");
+      if (!bundle.capabilities.includes("email.send") || !hasMicrosoftMailSendScope(bundle.scopes)) {
+        throw new ConnectionFailure(
+          "missing_capability",
+          "Microsoft 365 connection lacks permission to send; needs to be reconnected with sending allowed",
+          MICROSOFT_365_ADAPTER_ID,
+        );
       }
+      bundleScopes = [...bundle.scopes];
+    } else if (purpose === "send") {
+      throw new ConnectionFailure(
+        "missing_capability",
+        "Microsoft 365 connections do not support HTTPS API mail sending yet",
+        MICROSOFT_365_ADAPTER_ID,
+      );
     }
     projected = await deps.accessTokenProjector.projectBundle({
       material,
@@ -1024,6 +1051,7 @@ async function mailboxAccessToken(
     return {
       accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
       expiresAt: projected.expiresAt,
+      ...(bundleScopes ? { scopes: bundleScopes } : {}),
       ...(accountEmail ? { accountEmail } : {}),
     };
   } finally {

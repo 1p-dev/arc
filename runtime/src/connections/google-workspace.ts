@@ -31,6 +31,7 @@ import {
   googleSetupContext,
   googleWorkspaceIntentOptions,
   grantedGoogleWorkspaceAccess,
+  hasGmailSendScope,
   isGoogleWorkspaceCapability,
   isGoogleWorkspaceService,
   isReadOnlyGoogleWorkspaceService,
@@ -64,11 +65,11 @@ import type {
   ConnectionDelivery,
   ConnectionGives,
   ConnectionItemView,
-  ConnectionMailboxTokenPurpose,
   ConnectionManifest,
   ConnectionUseSpec,
   CloudDriveAccessToken,
   ConnectionMailboxAccessToken,
+  ConnectionMailboxTokenPurpose,
   CloudDriveReadiness,
 } from "./types.js";
 
@@ -76,12 +77,6 @@ const INTENT_TTL_MS = 15 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 const GOOGLE_DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
-const GMAIL_SEND_SCOPES = [
-  "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/gmail.compose",
-  "https://www.googleapis.com/auth/gmail.modify",
-  GMAIL_MAILBOX.scope,
-] as const;
 
 function brokeredGoogleGrantsCapability(
   capabilities: readonly ConnectionClientCapability[],
@@ -681,11 +676,12 @@ async function driveAccessToken(
 }
 
 /**
- * A token for the email channel to sign in to Gmail's IMAP and SMTP. It reads as the gateway, not as
- * an agent, as a mailbox runs with no chat behind it; the account's config names the connection.
+ * A token for the email channel to sign in to Gmail's IMAP (`purpose: "mailbox"`, default) or send
+ * through the Gmail API (`purpose: "send"`). It reads as the gateway, not as an agent, as a mailbox
+ * runs with no chat behind it; the account's config names the connection.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; purpose?: ConnectionMailboxTokenPurpose; forceRefresh?: boolean },
+  input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
@@ -698,33 +694,48 @@ async function mailboxAccessToken(
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(connectionOperatorContext(), id);
   if (!isConnectedGoogleWorkspaceItem(item)) {
-    throw new Error("Google Workspace connection needs to be reconnected");
+    throw new ConnectionFailure(
+      "needs_reconnect",
+      "Google Workspace connection needs to be reconnected",
+      GOOGLE_WORKSPACE_ADAPTER_ID,
+    );
   }
   let material: Buffer | undefined;
   let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
     let bundleAccountEmail: string | undefined;
+    let bundleScopes: string[];
     if (isBrokeredConnectionBundle(material)) {
       const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
-      if (purpose === "mailbox") {
+      if (purpose !== "send") {
         throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
       }
-      if (!bundle.capabilities.includes("email.send")) {
-        throw new Error("Google Workspace connection needs to be reconnected with Gmail send enabled");
+      if (!bundle.capabilities.includes("email.send") || !hasGmailSendScope(bundle.scopes)) {
+        throw new ConnectionFailure(
+          "missing_capability",
+          "Google Workspace connection lacks permission to send; needs to be reconnected with sending allowed",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
       }
       bundleAccountEmail = bundle.accountEmail;
+      bundleScopes = [...bundle.scopes];
     } else {
       const bundle = parseGoogleWorkspaceOAuthBundle(material);
       if (purpose === "send") {
-        if (!GMAIL_SEND_SCOPES.some((scope) => bundle.scopes.includes(scope))) {
-          throw new Error("Google Workspace connection needs to be reconnected with Gmail send enabled");
+        if (!hasGmailSendScope(bundle.scopes)) {
+          throw new ConnectionFailure(
+            "missing_capability",
+            "Google Workspace connection lacks permission to send; needs to be reconnected with sending allowed",
+            GOOGLE_WORKSPACE_ADAPTER_ID,
+          );
         }
       } else if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
-        // Google would refuse the sign-in; reconnecting with the option on is what fixes it.
+        // Google would refuse the IMAP sign-in; reconnecting with the inbox option on is what fixes it.
         throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
       }
       bundleAccountEmail = bundle.accountEmail;
+      bundleScopes = [...bundle.scopes];
     }
     projected = await deps.accessTokenProjector.projectBundle({
       material,
@@ -736,6 +747,7 @@ async function mailboxAccessToken(
     return {
       accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
       expiresAt: projected.expiresAt,
+      scopes: bundleScopes,
       ...(accountEmail ? { accountEmail } : {}),
     };
   } finally {
