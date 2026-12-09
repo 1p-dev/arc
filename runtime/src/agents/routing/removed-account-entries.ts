@@ -18,20 +18,39 @@ import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.mode
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
-import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import { ensureAuthProfileStore, getAuthStoreLoadError, loadAuthProfileStore } from "../auth-profiles/store.js";
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
-import { clearCatalogueMissFlags, readRoutingTable, rewriteStoredModelChains } from "./store.js";
+import { normalizeProviderId } from "../provider-id.js";
+import {
+  clearCatalogueMissFlags,
+  deleteProviderModelRows,
+  readRoutingTable,
+  rewriteStoredModelChains,
+} from "./store.js";
 
 const log = createSubsystemLogger("model-router");
 
 /** The event logged once per cleanup that changed something. */
 export const REMOVED_ACCOUNT_ENTRIES_EVENT = "routing-removed-account-entries";
+/** The event logged once per provider-level routing cleanup after an operator removal. */
+export const REMOVED_PROVIDER_ENTRIES_EVENT = "routing-removed-provider-entries";
 
 /** The account a chain entry names by `@profile`, if any. */
 export function chainEntryProfile(entry: string): string | undefined {
   const { ref } = splitTrailingThinkingLevel(entry);
   return splitTrailingAuthProfile(ref).profile?.trim() || undefined;
+}
+
+/** The normalized provider id of a `provider/model` chain entry, or undefined when it names none. */
+export function chainEntryProvider(entry: string): string | undefined {
+  const { ref } = splitTrailingThinkingLevel(entry);
+  const model = splitTrailingAuthProfile(ref).model;
+  const slash = model.indexOf("/");
+  if (slash <= 0 || slash === model.length - 1) {
+    return undefined;
+  }
+  return normalizeProviderId(model.slice(0, slash));
 }
 
 /** The `provider/model` key of a chain entry, as the unavailable flags hold it, or undefined when it names none. */
@@ -50,6 +69,18 @@ export function withoutEntriesNaming(models: readonly string[], removed: Readonl
   const kept = models.filter((entry) => {
     const profile = typeof entry === "string" ? chainEntryProfile(entry) : undefined;
     return profile === undefined || !removed.has(profile);
+  });
+  return kept.length === models.length ? undefined : kept;
+}
+
+/** The chain without entries belonging to any provider in `removedProviders`, or undefined when none matches. */
+export function withoutEntriesForProviders(
+  models: readonly string[],
+  removedProviders: ReadonlySet<string>,
+): string[] | undefined {
+  const kept = models.filter((entry) => {
+    const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
+    return provider === undefined || !removedProviders.has(provider);
   });
   return kept.length === models.length ? undefined : kept;
 }
@@ -257,4 +288,186 @@ let routingCleanedListener: RoutingCleanedListener | undefined;
 /** Set (or, with none, clear) who is told of each cleanup after a removal. The gateway sets it at boot. */
 export function setRoutingCleanedListener(listener?: RoutingCleanedListener): void {
   routingCleanedListener = listener;
+}
+
+export type RemovedProviderCleanup = {
+  /** Normalized provider ids whose rows were cleaned. */
+  providers: string[];
+  /** Rules that named models of those providers. */
+  rules: string[];
+  /** Whether the default chain named models of those providers. */
+  defaultChain: boolean;
+  /** Chains rewritten (lists, rules, default). */
+  chains: number;
+  /** "Not in the catalogue" flags cleared for removed models. */
+  flagsCleared: string[];
+  /** Per-model switch rows deleted from `routing_model_switches`. */
+  switchesDeleted: number;
+  /** Per-kind order rows deleted from `routing_kind_order`. */
+  kindOrderDeleted: number;
+};
+
+export type RemovedProviderCleanupDeps = RemovedAccountsCleanupDeps & {
+  deleteModelRows: typeof deleteProviderModelRows;
+};
+
+const PROVIDER_PRODUCTION_DEPS: RemovedProviderCleanupDeps = {
+  ...PRODUCTION_DEPS,
+  deleteModelRows: deleteProviderModelRows,
+};
+
+function routingNamingProviders(
+  table: ModelRoutingConfig,
+  providerIds: ReadonlySet<string>,
+): { rules: string[]; defaultChain: boolean } {
+  if (providerIds.size === 0) {
+    return { rules: [], defaultChain: false };
+  }
+  const names = (models: readonly string[]) =>
+    models.some((entry) => {
+      const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
+      return provider !== undefined && providerIds.has(provider);
+    });
+  return {
+    rules: (table.rules ?? []).filter((rule) => names(modelsOf(rule.use, table.lists))).map((rule) => rule.id),
+    defaultChain: names(modelsOf(table.default, table.lists)),
+  };
+}
+
+/**
+ * Remove every routing-table entry (`default`, `rules`, `lists`) belonging to a removed provider, clear its
+ * "not in the catalogue" flags, and (unless `preserveModelSwitches` is set) delete its `routing_model_switches` and
+ * `routing_kind_order` rows (T-1207-provider-delete-leaves-model-rows, T-1209).
+ *
+ * Triggered ONLY by an operator-initiated removal of a provider or its last account (`providers.delete`, last-account
+ * `onboard.auth.remove`, or `removePlanAccounts` after Allow). Never called by router sync, cooldowns, or boot.
+ * Never throws.
+ */
+export async function cleanRoutingOfRemovedProvider(
+  removedProviderIds: Iterable<string>,
+  options?: {
+    preserveModelSwitches?: boolean;
+    deps?: RemovedProviderCleanupDeps;
+  },
+): Promise<RemovedProviderCleanup | undefined> {
+  const deps = options?.deps ?? PROVIDER_PRODUCTION_DEPS;
+  const removed = new Set(
+    [...removedProviderIds]
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .map((id) => normalizeProviderId(id)),
+  );
+  if (removed.size === 0) {
+    return undefined;
+  }
+  try {
+    const before = deps.readTable();
+    const naming = routingNamingProviders(before, removed);
+    const deadModels = new Set<string>();
+    for (const models of chainsOf(before)) {
+      for (const entry of models) {
+        const provider = typeof entry === "string" ? chainEntryProvider(entry) : undefined;
+        const key = provider && removed.has(provider) ? chainEntryModelKey(entry) : undefined;
+        if (key) {
+          deadModels.add(key);
+        }
+      }
+    }
+    const chains =
+      deadModels.size > 0 ? await deps.rewriteChains((models) => withoutEntriesForProviders(models, removed)) : 0;
+    const stillNamed = new Set<string>();
+    if (deadModels.size > 0) {
+      for (const models of chainsOf(deps.readTable())) {
+        for (const entry of models) {
+          const key = typeof entry === "string" ? chainEntryModelKey(entry) : undefined;
+          if (key) {
+            stillNamed.add(key);
+          }
+        }
+      }
+    }
+    const flagsCleared =
+      deadModels.size > 0 ? deps.clearFlags([...deadModels].filter((key) => !stillNamed.has(key))) : [];
+    const { switchesDeleted, kindOrderDeleted } = options?.preserveModelSwitches
+      ? { switchesDeleted: 0, kindOrderDeleted: 0 }
+      : await deps.deleteModelRows(removed);
+    if (chains === 0 && flagsCleared.length === 0 && switchesDeleted === 0 && kindOrderDeleted === 0) {
+      return undefined;
+    }
+    log.info(
+      `evt=${REMOVED_PROVIDER_ENTRIES_EVENT} providers=${[...removed].join(",")} rules=${naming.rules.length} default=${naming.defaultChain} chains=${chains} flagsCleared=${flagsCleared.length} switchesDeleted=${switchesDeleted} kindOrderDeleted=${kindOrderDeleted}`,
+    );
+    return {
+      providers: [...removed],
+      rules: naming.rules,
+      defaultChain: naming.defaultChain,
+      chains,
+      flagsCleared,
+      switchesDeleted,
+      kindOrderDeleted,
+    };
+  } catch (err) {
+    log.warn(`evt=${REMOVED_PROVIDER_ENTRIES_EVENT}-failed error=${formatErrorMessage(err)}`);
+    return undefined;
+  }
+}
+
+/**
+ * Operator-removal guard around {@link cleanRoutingOfRemovedProvider}: fails closed if the auth store cannot be read
+ * or still holds any profile for a candidate provider id.
+ */
+export async function cleanRoutingAfterProviderRemoved(
+  removedProviderIds: readonly string[],
+  options?: {
+    preserveModelSwitches?: boolean;
+    /** Caller already removed the last account across all agent dirs (e.g. `onboard.auth.remove` / `providers.delete`). */
+    verifiedEmpty?: boolean;
+    hasRemainingProfiles?: (normalizedProviderId: string) => boolean;
+    deps?: RemovedProviderCleanupDeps;
+  },
+): Promise<RemovedProviderCleanup | undefined> {
+  const candidates = [
+    ...new Set(
+      removedProviderIds
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .map((id) => normalizeProviderId(id)),
+    ),
+  ];
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  try {
+    let gone: string[];
+    if (options?.hasRemainingProfiles) {
+      gone = candidates.filter((provider) => !options.hasRemainingProfiles!(provider));
+    } else {
+      if (!options?.verifiedEmpty && !isAuthSingleStoreEnabled()) {
+        return undefined;
+      }
+      if (getAuthStoreLoadError()) {
+        return undefined;
+      }
+      const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+      if (getAuthStoreLoadError()) {
+        return undefined;
+      }
+      const liveProviders = new Set(
+        Object.values(authStore.profiles ?? {})
+          .map((cred) => (typeof cred?.provider === "string" ? normalizeProviderId(cred.provider) : ""))
+          .filter(Boolean),
+      );
+      gone = candidates.filter((provider) => !liveProviders.has(provider));
+    }
+    if (gone.length === 0) {
+      return undefined;
+    }
+    return await cleanRoutingOfRemovedProvider(gone, {
+      preserveModelSwitches: options?.preserveModelSwitches,
+      deps: options?.deps,
+    });
+  } catch (err) {
+    log.warn(`evt=${REMOVED_PROVIDER_ENTRIES_EVENT}-failed error=${formatErrorMessage(err)}`);
+    return undefined;
+  }
 }

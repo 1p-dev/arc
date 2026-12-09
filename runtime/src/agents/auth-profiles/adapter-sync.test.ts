@@ -32,7 +32,9 @@ import {
   closeRoutingStore,
   openRoutingStoreHandle,
   readHarnessPoolValue,
+  readModelSwitches,
   readRoutingTable,
+  setModelSwitch,
   setRoutingDbPathForTests,
   writeHarnessPoolValue,
   writeRoutingTable,
@@ -60,8 +62,8 @@ import { readAccountPlace } from "./routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
-// A router sync never edits routing rules (Use in Arc, T-1206, plan 05): the operator's removal does, and the boot pass.
-const routingCleanup = vi.hoisted(() => ({ calls: [] as string[][] }));
+// A router sync never edits routing rules (Use in Arc, T-1206, plan 05; T-1209 item 4): the operator's removal does.
+const routingCleanup = vi.hoisted(() => ({ calls: [] as string[][], providerCalls: [] as string[][] }));
 vi.mock("../routing/removed-account-entries.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../routing/removed-account-entries.js")>();
   return {
@@ -72,6 +74,13 @@ vi.mock("../routing/removed-account-entries.js", async (importOriginal) => {
     ) => {
       routingCleanup.calls.push([...ids]);
       return actual.cleanRoutingAfterAccountsRemoved(ids, deps);
+    },
+    cleanRoutingAfterProviderRemoved: async (
+      ids: readonly string[],
+      options?: Parameters<typeof actual.cleanRoutingAfterProviderRemoved>[1],
+    ) => {
+      routingCleanup.providerCalls.push([...ids]);
+      return actual.cleanRoutingAfterProviderRemoved(ids, options);
     },
   };
 });
@@ -1250,5 +1259,52 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       ],
       out: [],
     });
+  });
+
+  it("briefly emptying a provider during router sync leaves its bare routing rows and model switches untouched (T-1209)", async () => {
+    routingCleanup.providerCalls = [];
+    const copyId = "anthropic:via:cliproxy:a1";
+    writeStore(agentDir, {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        [copyId]: {
+          type: "virtual",
+          provider: "anthropic",
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", ref: "ref-only-claude" },
+        } as VirtualAccountCredential,
+      },
+    });
+    writeRoutingTable({
+      default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] },
+      rules: [
+        {
+          id: "agent-main",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: ["anthropic/claude-sonnet-5-5"] },
+        },
+      ],
+    });
+    setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+
+    // Sync returns empty list, leaving zero anthropic profiles in auth-profiles.json.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [] }),
+      conn,
+      now: () => NOW + 1000,
+    });
+
+    expect(routingCleanup.providerCalls).toEqual([]);
+    expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] });
+    expect(readRoutingTable().rules?.[0]?.use).toEqual({ models: ["anthropic/claude-sonnet-5-5"] });
+    expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
   });
 });

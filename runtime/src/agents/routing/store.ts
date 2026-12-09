@@ -18,6 +18,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { canonicalModelKey } from "../model-key.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
 
@@ -1377,6 +1378,76 @@ export function readModelSwitches(kind: RoutingKind): { allowed: string[]; block
 /** The models the operator allowed for a kind, as the kind's row keys. */
 export function readAllowedModelKeys(kind: RoutingKind = "chat"): Set<string> {
   return new Set(readModelSwitches(kind).allowed);
+}
+
+function rowKeyMatchesRemovedProviders(rowKey: string, removedProviders: ReadonlySet<string>): boolean {
+  const trimmed = rowKey.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const slash = trimmed.indexOf("/");
+  const provider = slash > 0 ? trimmed.slice(0, slash) : trimmed;
+  return removedProviders.has(normalizeProviderId(provider));
+}
+
+/**
+ * Remove per-model switch and kind-order rows belonging to a deleted provider
+ * (T-1207-provider-delete-leaves-model-rows, T-1209). Called only after an
+ * explicit operator removal of a provider or its last account; never by a
+ * router sync or boot pass. Returns how many rows were deleted from each table.
+ */
+export async function deleteProviderModelRows(
+  providerIds: Iterable<string>,
+): Promise<{ switchesDeleted: number; kindOrderDeleted: number }> {
+  const removed = new Set(
+    [...providerIds]
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .map((id) => normalizeProviderId(id)),
+  );
+  if (removed.size === 0) {
+    return { switchesDeleted: 0, kindOrderDeleted: 0 };
+  }
+  const s = open();
+  if (!s) {
+    return { switchesDeleted: 0, kindOrderDeleted: 0 };
+  }
+  const counts = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      let switchesDeleted = 0;
+      const delSwitch = db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`);
+      for (const row of db.prepare(`SELECT kind, row_key FROM routing_model_switches`).all() as Array<{
+        kind: string;
+        row_key: string;
+      }>) {
+        if (rowKeyMatchesRemovedProviders(row.row_key, removed)) {
+          switchesDeleted += Number(delSwitch.run(row.kind, row.row_key).changes ?? 0);
+        }
+      }
+      let kindOrderDeleted = 0;
+      const delOrder = db.prepare(`DELETE FROM routing_kind_order WHERE kind = ? AND row_key = ?`);
+      for (const row of db.prepare(`SELECT kind, row_key FROM routing_kind_order`).all() as Array<{
+        kind: string;
+        row_key: string;
+      }>) {
+        if (rowKeyMatchesRemovedProviders(row.row_key, removed)) {
+          kindOrderDeleted += Number(delOrder.run(row.kind, row.row_key).changes ?? 0);
+        }
+      }
+      db.exec("COMMIT");
+      return { switchesDeleted, kindOrderDeleted };
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  const result = counts ?? { switchesDeleted: 0, kindOrderDeleted: 0 };
+  if (result.switchesDeleted > 0 || result.kindOrderDeleted > 0) {
+    bump(s);
+    emitRouteEvent({ type: "route.table_updated" });
+  }
+  return result;
 }
 
 /**
