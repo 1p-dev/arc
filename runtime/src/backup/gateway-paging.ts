@@ -6,6 +6,7 @@
 // have here, so registration stays synchronous and light.
 
 import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
+import { isPlatformCallerClient, redactBackupExportForPlatformCaller } from "../gateway/platform-caller.js";
 import { snapshotProjectGraph } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAuditPage } from "./audit.js";
@@ -276,9 +277,18 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
       return;
     }
     try {
+      const page = listExportPage({
+        cursor: params?.cursor,
+        limit: params?.limit,
+        kind,
+        section,
+        paths: holdsAdmin(client),
+      });
       respond(
         true,
-        listExportPage({ cursor: params?.cursor, limit: params?.limit, kind, section, paths: holdsAdmin(client) }),
+        isPlatformCallerClient(client)
+          ? { ...page, items: page.items.map((item) => redactBackupExportForPlatformCaller(item)) }
+          : page,
       );
     } catch (err) {
       respond(false, undefined, failure("list_failed", err));

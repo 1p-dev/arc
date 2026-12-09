@@ -7,11 +7,13 @@ import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
 import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import { platformCallerHearsEvent, type PlatformCallerSessionLookup } from "./platform-caller-session.js";
+import { isPlatformCallerClient, redactPlatformCallerEventPayload } from "./platform-caller.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { logWs, shouldLogWs, summarizeAgentEventForWsLog } from "./ws-log.js";
 
-const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
+export const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "exec.approval.requested": [APPROVALS_SCOPE],
   "exec.approval.resolved": [APPROVALS_SCOPE],
   "device.pair.requested": [PAIRING_SCOPE],
@@ -93,9 +95,20 @@ export type GatewayBroadcastToConnIdsFn = (
   opts?: GatewayBroadcastOpts,
 ) => void;
 
-function hasEventScope(client: GatewayWsClient, event: string, payload: unknown, projects: AppProjectLookup): boolean {
+function hasEventScope(
+  client: GatewayWsClient,
+  event: string,
+  payload: unknown,
+  projects: AppProjectLookup,
+  platformSessionLookup?: PlatformCallerSessionLookup,
+): boolean {
   if (client.internal?.localRuntimeCapability) {
     return false;
+  }
+  // Software platform callers (D-1126): receive only events for sessions they started and
+  // non-conversation installation events (`gateway/platform-caller.ts`), modeled on the app fence.
+  if (isPlatformCallerClient(client)) {
+    return platformCallerHearsEvent(client, event, payload, platformSessionLookup);
   }
   const required = EVENT_SCOPE_GUARDS[event];
   // An Arc app hears nothing once its credential has ended, and nothing about a session outside its project. This
@@ -128,8 +141,11 @@ export function createGatewayBroadcaster(params: {
   clients: Set<GatewayWsClient>;
   /** The project lookups an app's events are fenced with; the stores' own unless a test hands in a fake. */
   appProjects?: AppProjectLookup;
+  /** Session lookup for software platform-caller event fencing; `loadSessionEntry` unless a test hands in a fake. */
+  platformSessionLookup?: PlatformCallerSessionLookup;
 }) {
   const appProjects = params.appProjects ?? appProjectLookup;
+  const platformSessionLookup = params.platformSessionLookup;
   let seq = 0;
 
   const broadcastInternal = (
@@ -155,6 +171,7 @@ export function createGatewayBroadcaster(params: {
       seq: eventSeq,
       stateVersion: opts?.stateVersion,
     });
+    let softwareFrame: string | undefined;
     if (shouldLogWs()) {
       const logMeta: Record<string, unknown> = {
         event,
@@ -174,7 +191,7 @@ export function createGatewayBroadcaster(params: {
       if (targetConnIds && !targetConnIds.has(c.connId)) {
         continue;
       }
-      if (!hasEventScope(c, event, payload, appProjects)) {
+      if (!hasEventScope(c, event, payload, appProjects, platformSessionLookup)) {
         continue;
       }
       const buffered = c.socket.bufferedAmount;
@@ -192,10 +209,26 @@ export function createGatewayBroadcaster(params: {
         }
         continue;
       }
+      let outFrame = frame;
+      if (isPlatformCallerClient(c)) {
+        if (softwareFrame === undefined) {
+          const redacted = redactPlatformCallerEventPayload(event, payload);
+          softwareFrame = redacted.changed
+            ? JSON.stringify({
+                type: "event",
+                event,
+                payload: redacted.payload,
+                seq: eventSeq,
+                stateVersion: opts?.stateVersion,
+              })
+            : frame;
+        }
+        outFrame = softwareFrame;
+      }
       recipients += 1;
-      countWsFrameOut(c.wsStats, frame.length, buffered);
+      countWsFrameOut(c.wsStats, outFrame.length, buffered);
       try {
-        c.socket.send(frame);
+        c.socket.send(outFrame);
       } catch {
         /* ignore */
       }

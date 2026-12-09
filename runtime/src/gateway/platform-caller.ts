@@ -67,6 +67,13 @@ export const PLATFORM_TOKEN_INVALID_MESSAGE = "This platform token isn't valid f
 export const DEFAULT_UNAVAILABLE_RETRY_AFTER_MS = 5_000;
 /** Source channel stamped on WS turns and queued rows initiated by a software platform caller. */
 export const PLATFORM_CALLER_SOURCE_CHANNEL = "platform-caller" as const;
+/**
+ * Uniform refusal message for every software session-read denial — identical whether the session
+ * is missing, outside `agent:<id>:software:*`, operator-owned, or started by another software actor,
+ * so reads never act as a session-existence oracle (D-1126).
+ */
+export const PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE =
+  "Software callers may only read sessions they started." as const;
 
 /** Maximum character length accepted for an actor subject returned by a checker. */
 const MAX_ACTOR_CHARS = 256;
@@ -225,10 +232,279 @@ export function resolvePlatformCallerTier(scope: OperatorScope | undefined): Pla
 }
 
 /**
+ * Exhaustive software-caller policy for every `READ_SCOPE` WS method in `method-scopes.ts` (D-1126).
+ *
+ * Software sees installation state and its own conversations only:
+ * - `"keep"`: installation state carrying no conversation content.
+ * - `"own-session"`: session-bound read/subscription; every named session key must already exist in
+ *   `agent:<id>:software:*` with `messageOrigin: "api"` and `startedBy: "software:<actor>"`
+ *   (enforced centrally in `handleGatewayRequest` via `platformCallerReadRefusal`).
+ * - `"refuse"`: cross-session, operator-conversation, transcript-adjacent, or private-content read;
+ *   refused `manage-is-a-persons` BEFORE the registered checker is called.
+ *
+ * Any future `READ_SCOPE` method absent from this table defaults to refused (fail-closed) and fails
+ * the exhaustive table test in `platform-caller.history-reads.test.ts`.
+ */
+export type PlatformCallerReadMethodRule =
+  | { readonly decision: "keep" }
+  | {
+      readonly decision: "own-session";
+      /** String session-key parameter names checked on this method. */
+      readonly sessionKeyParams?: readonly string[];
+      /** Array session-key parameter names checked on this method. */
+      readonly sessionKeyArrayParams?: readonly string[];
+      /** Parameter names refused to software callers on this method (e.g. non-key lookup params). */
+      readonly refusedParams?: readonly string[];
+    }
+  | { readonly decision: "refuse" };
+
+const KEEP_READ: PlatformCallerReadMethodRule = { decision: "keep" };
+const REFUSE_READ: PlatformCallerReadMethodRule = { decision: "refuse" };
+
+export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, PlatformCallerReadMethodRule>> = {
+  // --- Installation state (no conversation content): KEEP ---
+  "agent.examplePrompts": KEEP_READ,
+  "agent.identity.get": KEEP_READ,
+  "agents.list": KEEP_READ,
+  "apikeys.list": KEEP_READ,
+  "backup.export.counts": KEEP_READ,
+  "backup.export.list": KEEP_READ,
+  "backup.export.status": KEEP_READ,
+  "backup.import.status": KEEP_READ,
+  "backup.move.availability": KEEP_READ,
+  "backup.move.status": KEEP_READ,
+  "backup.pull.status": KEEP_READ,
+  "channels.ingress.check": KEEP_READ,
+  "channels.status": KEEP_READ,
+  "chatMeaning.status": KEEP_READ,
+  "config.schema.lookup": KEEP_READ,
+  "connections.catalogue": KEEP_READ,
+  "connections.list": KEEP_READ,
+  "connections.requirements": KEEP_READ,
+  "connections.status": KEEP_READ,
+  "cooldowns.list": KEEP_READ,
+  "cron.status": KEEP_READ,
+  "endpoints.list": KEEP_READ,
+  "fold_sources.list": KEEP_READ,
+  "gateway.identity.get": KEEP_READ,
+  "harnesses.pool.get": KEEP_READ,
+  health: KEEP_READ,
+  "instance.overview": KEEP_READ,
+  "instructions.limits": KEEP_READ,
+  "maintenance.tasks.list": KEEP_READ,
+  "memory_accounts.copy_status": KEEP_READ,
+  "memory_accounts.list": KEEP_READ,
+  "memory_systems.global_access_get": KEEP_READ,
+  "models.get": KEEP_READ,
+  "models.list": KEEP_READ,
+  "models.news": KEEP_READ,
+  "models.purposes": KEEP_READ,
+  "models.rankingSources": KEEP_READ,
+  "node.describe": KEEP_READ,
+  "node.list": KEEP_READ,
+  "notifications.channels.list": KEEP_READ,
+  "platform.upgrade.status": KEEP_READ,
+  "pools.list": KEEP_READ,
+  "project.get": KEEP_READ,
+  "project.list": KEEP_READ,
+  "providers.available": KEEP_READ,
+  "providers.discover": KEEP_READ,
+  "providers.get": KEEP_READ,
+  "providers.health": KEEP_READ,
+  "providers.list": KEEP_READ,
+  "providers.test": KEEP_READ,
+  "providers.usedFor": KEEP_READ,
+  "routing.flagships": KEEP_READ,
+  "routing.get": KEEP_READ,
+  "routing.profiles.list": KEEP_READ,
+  "routing.providers": KEEP_READ,
+  "routing.test": KEEP_READ,
+  "sessions.cache_status": KEEP_READ,
+  // Subscribes the connection to session-change events; delivery is fenced in `server-broadcast.ts`
+  // (`platformCallerHearsEvent`) so software receives `sessions.changed` / `session.tool` only for
+  // its own software-started sessions.
+  "sessions.subscribe": KEEP_READ,
+  "sessions.unsubscribe": KEEP_READ,
+  "signedRequests.status": KEEP_READ,
+  "skills.status": KEEP_READ,
+  status: KEEP_READ,
+  "system-presence": KEEP_READ,
+  "system.queues.status": KEEP_READ,
+  // `topProcesses[].owner` and `execReservations[].owner` are redacted for software callers.
+  "system.resources.events": KEEP_READ,
+  "system.resources.history": KEEP_READ,
+  "system.resources.status": KEEP_READ,
+  "talk.config": KEEP_READ,
+  "teams.get": KEEP_READ,
+  "teams.list": KEEP_READ,
+  "tools.catalog": KEEP_READ,
+  "tts.providers": KEEP_READ,
+  "tts.status": KEEP_READ,
+  "usage.apiKeys": KEEP_READ,
+  "usage.clients": KEEP_READ,
+  "usage.cost": KEEP_READ,
+  "usage.status": KEEP_READ,
+  "usage.summary": KEEP_READ,
+  "voice.models": KEEP_READ,
+  "voicewake.get": KEEP_READ,
+
+  // --- Own-session reads/subscriptions: OWN-SESSION ---
+  "chat.activity": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.deliveryStatus": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.history": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.history.page": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.reports.list": {
+    decision: "own-session",
+    sessionKeyParams: ["sessionKey"],
+    refusedParams: ["cursor", "limit"],
+  },
+  "cron.callbacks": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "panels.get": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "pins.list": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "routing.session.get": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "session_group.get": { decision: "own-session", sessionKeyParams: ["key"] },
+  "session_team.get": { decision: "own-session", sessionKeyParams: ["sessionKey", "key"] },
+  "session_team.tree": { decision: "own-session", sessionKeyParams: ["rootKey", "sessionKey", "key"] },
+  "sessions.compaction.get": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.get": { decision: "own-session", sessionKeyParams: ["key", "sessionKey"] },
+  "sessions.messages.open": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.messages.subscribe": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.messages.unsubscribe": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.preview": { decision: "own-session", sessionKeyArrayParams: ["keys"] },
+  "sessions.resolve": {
+    decision: "own-session",
+    sessionKeyParams: ["key"],
+    refusedParams: ["sessionId", "label", "spawnedBy", "includeGlobal", "includeUnknown"],
+  },
+  "sessions.usage.logs": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.usage.timeseries": { decision: "own-session", sessionKeyParams: ["key"] },
+  "ui.cards.get": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "ui.cards.list": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+
+  // --- Cross-session / operator conversation / log / memory / share / arc / config / debug reads: REFUSE ---
+  "agents.files.get": REFUSE_READ,
+  "agents.files.list": REFUSE_READ,
+  "arc.records.list": REFUSE_READ,
+  "arc.target": REFUSE_READ,
+  "arc.tree": REFUSE_READ,
+  "arc.waiting": REFUSE_READ,
+  "auth.renew": REFUSE_READ,
+  "backup.audit.list": REFUSE_READ,
+  "backup.export.notes": REFUSE_READ,
+  "backup.import.items": REFUSE_READ,
+  "channels.inbound.get": REFUSE_READ,
+  "config.get": REFUSE_READ,
+  "context_connections.entity_projects": REFUSE_READ,
+  "context_connections.inspect": REFUSE_READ,
+  "context_connections.preview": REFUSE_READ,
+  "cron.list": REFUSE_READ,
+  "cron.runs": REFUSE_READ,
+  "debug.eventloop": REFUSE_READ,
+  "debug.forge_search": REFUSE_READ,
+  "debug.meminfo": REFUSE_READ,
+  "debug.session.list": REFUSE_READ,
+  "debug.session.read": REFUSE_READ,
+  "debug.session.tokenUsage": REFUSE_READ,
+  "engram.coordinator.status": REFUSE_READ,
+  "engram.queue.list": REFUSE_READ,
+  "engram.runs.list": REFUSE_READ,
+  "inbox.read": REFUSE_READ,
+  "instructions.get": REFUSE_READ,
+  "journal.query": REFUSE_READ,
+  "last-sentry": REFUSE_READ,
+  "locks.status": REFUSE_READ,
+  "logs.tail": REFUSE_READ,
+  "project.links.list": REFUSE_READ,
+  "project.members.list": REFUSE_READ,
+  "project.membership.get": REFUSE_READ,
+  "sessions.active": REFUSE_READ,
+  "sessions.list": REFUSE_READ,
+  "sessions.usage": REFUSE_READ,
+  "shares.get": REFUSE_READ,
+  "shares.list": REFUSE_READ,
+  "shares.readonly.signin": REFUSE_READ,
+  "shares.requests.list": REFUSE_READ,
+  "shares.sends.list": REFUSE_READ,
+  "sidebar.chats.list": REFUSE_READ,
+  "skills.notes": REFUSE_READ,
+  "ui.prefs.get": REFUSE_READ,
+  "usage.log": REFUSE_READ,
+};
+
+/**
+ * Exhaustive software-caller policy for every gateway WebSocket broadcast event (D-1126).
+ *
+ * - `"keep"`: installation/ambient event carrying no conversation content.
+ * - `"own-session"`: session-bound event delivered ONLY when `payload.sessionKey` names an existing
+ *   session started by this software actor (`checkPlatformCallerSessionReadAccess`).
+ * - `"fence"`: operator/conversation/private/manage event always withheld from software callers.
+ *
+ * Any event absent from this table is withheld by default (fail-closed) and fails the exhaustive
+ * event table test in `platform-caller.history-reads.test.ts`.
+ */
+export type PlatformCallerEventDecision = "keep" | "own-session" | "fence";
+
+export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCallerEventDecision>> = {
+  // --- Ambient & non-content installation events: KEEP ---
+  "connect.challenge": "keep",
+  "cooldowns.changed": "keep",
+  health: "keep",
+  "instance.overview.changed": "keep",
+  "platform.upgrade.changed": "keep",
+  presence: "keep",
+  shutdown: "keep",
+  "system.resources.posture": "keep",
+  // `snapshot.topProcesses[].owner` is redacted for software callers in `server-broadcast.ts`.
+  "system.resources.pressure": "keep",
+  "teams.changed": "keep",
+  tick: "keep",
+  "update.available": "keep",
+
+  // --- Session-bound events: OWN-SESSION ---
+  agent: "own-session",
+  chat: "own-session",
+  "chat.side_result": "own-session",
+  "panels.changed": "own-session",
+  "session.message": "own-session",
+  "session.participants.changed": "own-session",
+  "session.tool": "own-session",
+  "sessions.changed": "own-session",
+  "ui.cards.changed": "own-session",
+
+  // --- Operator / conversation-adjacent / private / manage events: FENCE ---
+  "apikeys.changed": "fence",
+  "apps.changed": "fence",
+  "arc.changed": "fence",
+  "config.changed": "fence",
+  "contacts.changed": "fence",
+  "contacts.modes.changed": "fence",
+  cron: "fence",
+  "device.pair.requested": "fence",
+  "device.pair.resolved": "fence",
+  "engram.coordinator.updated": "fence",
+  "exec.approval.requested": "fence",
+  "exec.approval.resolved": "fence",
+  "node.invoke.request": "fence",
+  "node.pair.requested": "fence",
+  "node.pair.resolved": "fence",
+  "notification.web.alert": "fence",
+  "projects.updated": "fence",
+  "routing.event": "fence",
+  sentry: "fence",
+  "shares.changed": "fence",
+  "talk.mode": "fence",
+  "ui.prefs.updated": "fence",
+  "voice.config.changed": "fence",
+  "voice.dictation.event": "fence",
+  "voicewake.changed": "fence",
+};
+
+/**
  * Resolve the platform caller tier for one WS method, or `null` when refused before the checker.
  *
  * - Methods on `PLATFORM_CALLER_REFUSED_METHODS` or matching `exec.approval.*` / `debug.*` are always refused.
- * - `READ_SCOPE` methods map to `"read"`.
+ * - `READ_SCOPE` methods map to `"read"` ONLY when `PLATFORM_CALLER_READ_METHOD_POLICY[method]` is
+ *   `"keep"` or `"own-session"`; `"refuse"` and unclassified READ methods return `null`.
  * - `WRITE_SCOPE` methods map to `"write"` ONLY when explicitly listed in `PLATFORM_CALLER_WRITE_METHODS`.
  * - Manage scopes (`ADMIN_SCOPE`, `APPROVALS_SCOPE`, `PAIRING_SCOPE`), node-only methods, and unclassified
  *   methods always return `null`.
@@ -239,6 +515,12 @@ export function resolvePlatformCallerMethodTier(method: string): PlatformCallerT
   }
   const scope = resolveRequiredOperatorScopeForMethod(method);
   if (scope === READ_SCOPE) {
+    const rule = Object.hasOwn(PLATFORM_CALLER_READ_METHOD_POLICY, method)
+      ? PLATFORM_CALLER_READ_METHOD_POLICY[method]
+      : undefined;
+    if (!rule || rule.decision === "refuse") {
+      return null;
+    }
     return "read";
   }
   if (scope === WRITE_SCOPE) {
@@ -563,8 +845,8 @@ export function isDeviceShapedPlatformJwt(token: string): boolean {
 export type PlatformCallerMarkedClient =
   | {
       internal?: {
-        platformCaller?: PlatformCallerConnection;
-      };
+        platformCaller?: PlatformCallerConnection | null;
+      } | null;
     }
   | null
   | undefined;
@@ -959,6 +1241,222 @@ export function checkPlatformCallerSessionAccess(params: {
     };
   }
   return { ok: true, isNewSession: false, starter };
+}
+
+export type PlatformCallerSessionReadAccessResult = { ok: true; starter: string } | { ok: false; message: string };
+
+/**
+ * Enforce software session ownership for READ paths (HTTP history, WS own-session READ methods,
+ * and WS session-bound broadcasts; D-1126):
+ * - Unlike writes, reads NEVER allow a non-existent session key; the session must already exist in
+ *   `agent:<id>:software:*` with `messageOrigin === "api"`, `startedBy === "software:<actor>"`, and
+ *   `ownerAuthority !== true`.
+ * - Every refusal returns the exact same `PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE` so
+ *   missing, operator-owned, wrong-namespace, and other-actor keys are indistinguishable (no
+ *   existence oracle).
+ */
+export function checkPlatformCallerSessionReadAccess(params: {
+  cfg: PlayerOneConfig;
+  actor: string | undefined;
+  sessionKey: string;
+  canonicalKey?: string;
+  entry: SessionEntry | undefined;
+}): PlatformCallerSessionReadAccessResult {
+  const starter = platformCallerSessionStarter(params.actor);
+  if (
+    !starter ||
+    !params.entry ||
+    isPlatformCallerForbiddenMainSessionKey({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      canonicalKey: params.canonicalKey,
+    })
+  ) {
+    return { ok: false, message: PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE };
+  }
+  const effectiveKey = params.canonicalKey?.trim() || params.sessionKey.trim();
+  if (
+    !isPlatformCallerSessionKeyNamespace(effectiveKey) ||
+    params.entry.ownerAuthority === true ||
+    params.entry.messageOrigin !== "api" ||
+    params.entry.startedBy !== starter
+  ) {
+    return { ok: false, message: PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE };
+  }
+  return { ok: true, starter };
+}
+
+function stripTopProcessOwner<T>(proc: T): T {
+  if (!proc || typeof proc !== "object" || Array.isArray(proc)) {
+    return proc;
+  }
+  if (!Object.hasOwn(proc, "owner")) {
+    return proc;
+  }
+  const copy = { ...(proc as Record<string, unknown>) };
+  delete copy.owner;
+  return copy as T;
+}
+
+/** Redact `topProcesses[].owner` (sessionKey, runId, raw exec command) from a resource snapshot for software callers. */
+export function redactResourceSnapshotForPlatformCaller<T>(snapshot: T): T {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return snapshot;
+  }
+  const rec = snapshot as Record<string, unknown>;
+  if (!Array.isArray(rec.topProcesses)) {
+    return snapshot;
+  }
+  return {
+    ...rec,
+    topProcesses: rec.topProcesses.map((proc) => stripTopProcessOwner(proc)),
+  } as T;
+}
+
+/** Redact `detail.topProcesses[].owner` (and any top-level sessionKey/owner) from persisted resource events for software callers. */
+export function redactResourceEventForPlatformCaller<T>(row: T): T {
+  if (!row || typeof row !== "object" || Array.isArray(row)) {
+    return row;
+  }
+  const rec = row as Record<string, unknown>;
+  if (!rec.detail || typeof rec.detail !== "object" || Array.isArray(rec.detail)) {
+    return row;
+  }
+  const detail = { ...(rec.detail as Record<string, unknown>) };
+  if (Array.isArray(detail.topProcesses)) {
+    detail.topProcesses = detail.topProcesses.map((proc) => stripTopProcessOwner(proc));
+  }
+  delete detail.owner;
+  delete detail.sessionKey;
+  return {
+    ...rec,
+    detail,
+  } as T;
+}
+
+/** Redact `reservations[].owner` (sessionKey / runId) from `execReservations` diagnostics for software callers. */
+export function redactExecReservationsForPlatformCaller<T>(diag: T): T {
+  if (!diag || typeof diag !== "object" || Array.isArray(diag)) {
+    return diag;
+  }
+  const rec = diag as Record<string, unknown>;
+  if (!Array.isArray(rec.reservations)) {
+    return diag;
+  }
+  return {
+    ...rec,
+    reservations: rec.reservations.map((item) => stripTopProcessOwner(item)),
+  } as T;
+}
+
+/**
+ * Redact broadcast event payloads that carry installation metrics with embedded operator process
+ * metadata (`system.resources.pressure`) before delivering to a software platform caller.
+ * Returns `{ changed: false, payload }` when no redaction is needed so broadcast fan-out reuses
+ * the pre-serialized frame.
+ */
+export function redactPlatformCallerEventPayload(
+  event: string,
+  payload: unknown,
+): { changed: boolean; payload: unknown } {
+  if (event !== "system.resources.pressure" || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { changed: false, payload };
+  }
+  const rec = payload as Record<string, unknown>;
+  if (!rec.snapshot || typeof rec.snapshot !== "object") {
+    return { changed: false, payload };
+  }
+  return {
+    changed: true,
+    payload: {
+      ...rec,
+      snapshot: redactResourceSnapshotForPlatformCaller(rec.snapshot),
+    },
+  };
+}
+
+/**
+ * Redact operator session keys, paths, idle-compaction session failures, and heartbeat prompts
+ * from `health` RPC responses for software callers (D-1126).
+ */
+export function redactHealthSummaryForPlatformCaller<T>(snap: T): T {
+  if (!snap || typeof snap !== "object" || Array.isArray(snap)) {
+    return snap;
+  }
+  const rec = snap as Record<string, unknown>;
+  const redactSessions = (sessions: unknown): unknown => {
+    if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) {
+      return sessions;
+    }
+    const s = sessions as Record<string, unknown>;
+    return {
+      ...s,
+      path: "[redacted]",
+      recent: [],
+    };
+  };
+  const redactHeartbeat = (hb: unknown): unknown => {
+    if (!hb || typeof hb !== "object" || Array.isArray(hb)) {
+      return hb;
+    }
+    const copy = { ...(hb as Record<string, unknown>) };
+    delete copy.prompt;
+    return copy;
+  };
+  const out: Record<string, unknown> = {
+    ...rec,
+    ...(rec.sessions !== undefined ? { sessions: redactSessions(rec.sessions) } : {}),
+    ...(Array.isArray(rec.agents)
+      ? {
+          agents: rec.agents.map((agent) => {
+            if (!agent || typeof agent !== "object" || Array.isArray(agent)) {
+              return agent;
+            }
+            const a = agent as Record<string, unknown>;
+            return {
+              ...a,
+              ...(a.heartbeat !== undefined ? { heartbeat: redactHeartbeat(a.heartbeat) } : {}),
+              ...(a.sessions !== undefined ? { sessions: redactSessions(a.sessions) } : {}),
+            };
+          }),
+        }
+      : {}),
+  };
+  if (out.heartbeat !== undefined) {
+    out.heartbeat = redactHeartbeat(out.heartbeat);
+  }
+  delete out.idleCompactionFailures;
+  return out as T;
+}
+
+function redactBackupSelectionChats<T>(selection: T): T {
+  if (!selection || typeof selection !== "object" || Array.isArray(selection)) {
+    return selection;
+  }
+  const copy = { ...(selection as Record<string, unknown>) };
+  delete copy.chats;
+  return copy as T;
+}
+
+/** Redact `startedBySessionKey` and `selection.chats` / `exclude.chats` from a backup export record for software callers (D-1126). */
+export function redactBackupExportForPlatformCaller<T>(record: T): T {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    return record;
+  }
+  const copy = { ...(record as Record<string, unknown>) };
+  delete copy.startedBySessionKey;
+  if (copy.selection !== undefined) {
+    copy.selection = redactBackupSelectionChats(copy.selection);
+  }
+  if (copy.exclude !== undefined) {
+    copy.exclude = redactBackupSelectionChats(copy.exclude);
+  }
+  if (Array.isArray(copy.added)) {
+    copy.added = copy.added.filter(
+      (entry) => !(entry && typeof entry === "object" && (entry as { type?: unknown }).type === "chat"),
+    );
+  }
+  return copy as T;
 }
 
 /** Send an HTTP 403 `manage-is-a-persons` JSON error for a software platform caller refusal. */
