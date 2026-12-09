@@ -106,6 +106,8 @@ beforeEach(() => {
   setProvidersDbPathForTests(path.join(tmpDir, "providers.db"));
   setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
   remove.handleOnboardAuthRemove.mockReset().mockResolvedValue({ ok: true as const });
+  remove.readProviderConfigEntries.mockClear();
+  remove.removeProviderConfigEntries.mockClear();
   refs.lastAccountProvider.mockReset().mockReturnValue(undefined);
   refs.disconnectGate.mockReset().mockResolvedValue({ go: true });
   authStoreMock.store = { version: 1, profiles: {} };
