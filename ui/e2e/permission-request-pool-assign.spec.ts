@@ -36,7 +36,7 @@ const TSX_CLI = path.join(REPO_ROOT, "runtime", "node_modules", "tsx", "dist", "
 const SHOT_DIR =
   process.env.ACCOUNT_POOLS_SHOT_DIR ?? path.join(here, "..", "test-results", "permission-request-pool-assign");
 const BOOT_TIMEOUT_MS = 10 * 60 * 1000;
-const AGENT_ID = "general";
+const AGENT_ID = "main";
 
 type HarnessDescriptor = {
   name: string;
