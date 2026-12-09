@@ -231,9 +231,9 @@ export function describeRevealActor(
       principalId: client?.connect ? "token-connection" : "unknown-connection",
     };
   }
-  const user = auth.getUserByDeviceId(deviceId);
-  if (user?.id) {
-    return { principalType: "operator", principalId: user.id };
+  const userId = signedInUserId(client, auth);
+  if (userId) {
+    return { principalType: "operator", principalId: userId };
   }
   return { principalType: "integration", principalId: "unsigned-device" };
 }

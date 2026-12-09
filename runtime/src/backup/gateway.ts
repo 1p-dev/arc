@@ -420,7 +420,6 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     client: Parameters<Parameters<GatewayApi["registerGatewayMethod"]>[1]>[0]["client"];
     code: string;
     rawItemId?: unknown;
-    openStoreOnly?: boolean;
   }): Promise<void> => {
     try {
       const { recordBackupCodeRevealRefusal } = await import("./reveal-audit.js");
@@ -505,7 +504,6 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         client,
         code: "vault_unavailable",
         rawItemId: itemId,
-        openStoreOnly: true,
       });
       respond(false, undefined, { code: "vault_unavailable", message: "The Vault is not available." });
     } finally {

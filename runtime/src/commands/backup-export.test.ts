@@ -782,6 +782,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
   it("audits every refused backup.export.revealCode kind with exact code, sanitized item id, actor, rate cap, and leaves the allowed path unchanged", async () => {
     vi.spyOn(vaultGenerate, "generateVaultSecretValue").mockReturnValue(PASSPHRASE_SENTINEL);
     vi.spyOn(vaultRuntime, "getVaultService").mockResolvedValue(vaultService);
+    vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockReturnValue(vaultService);
 
     const minted = await vaultService.mintBackupPassphrase(
       {
@@ -1056,7 +1057,9 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       expect(allAuditText).not.toContain("<script>");
 
       // 12) A failed audit write inside the handler never alters the refusal or throws.
-      vi.spyOn(vaultRuntime, "getVaultService").mockRejectedValue(new Error("vault offline"));
+      vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockImplementation(() => {
+        throw new Error("vault offline");
+      });
       vi.spyOn(vaultRuntime, "getOpenVaultStoreForMaintenance").mockImplementation(() => {
         throw new Error("store offline");
       });

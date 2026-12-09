@@ -1,8 +1,9 @@
 // Unit and gateway-dispatch tests for `backup.export.revealCode` refusal audit
-// (`reveal-audit.ts`, `reauth.ts`, `vault/service.ts`, `gateway/server-methods.ts`).
+// (`reveal-audit.ts`, `reauth.ts`, `vault/provenance.ts`, `vault/service.ts`,
+// `gateway/server-methods.ts`).
 
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ import { VaultStore } from "../vault/store.js";
 import { describeRevealActor, type BrowserRevealClient } from "./reauth.js";
 import {
   BACKUP_REVEAL_CODE_METHOD,
+  MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW,
   normalizeRevealRefusalDetailCode,
   recordBackupCodeRevealRefusal,
   resetRevealRefusalAuditLimiterForTests,
@@ -157,11 +159,12 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
     vaultStore = new VaultStore({ dbPath: path.join(root, "vault.db"), keyProvider });
     vaultService = new VaultService({ store: vaultStore });
     await vaultService.initialize();
-    vi.spyOn(vaultRuntime, "getVaultService").mockResolvedValue(vaultService);
+    vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockReturnValue(vaultService);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vaultRuntime.closeVaultRuntimeForTests();
     resetRevealRefusalAuditLimiterForTests();
     setProcessPlayerOneAuthServiceForTest(undefined);
     vaultStore.close();
@@ -239,9 +242,58 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
     expect(rows.every((row) => row.outcome === "denied" && row.consumer === "backup-code-reveal")).toBe(true);
   });
 
-  it("falls back to the open VaultStore when VaultService is locked/unavailable", async () => {
+  it("caps global refusal audit volume across distinct connections, logs at most one counted warning per minute, and reopens after the window", async () => {
+    const t0 = Date.now();
+    const warnings: string[] = [];
+    let written = 0;
+    for (let i = 0; i < MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW + 5; i += 1) {
+      const ok = await recordBackupCodeRevealRefusal({
+        client: {
+          connId: `conn-flood-${i}`,
+          connect: { scopes: ["operator.admin"] },
+          internal: { localHostOperator: true },
+        },
+        code: "browser_operator_required",
+        rawItemId: randomUUID(),
+        nowMs: t0 + i,
+        warn: (message) => warnings.push(message),
+      });
+      if (ok) {
+        written += 1;
+      }
+    }
+    expect(written).toBe(MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW);
+    expect(vaultStore.listAudit(200).filter((row) => row.action === "backup_code_reveal")).toHaveLength(
+      MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW,
+    );
+    // 5 excess calls within one minute produce exactly one counted warning.
+    expect(warnings).toEqual([
+      `evt=backup_code_reveal_refusal_audit_global_cap_reached dropped=1 limit=${MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW} windowMs=${REVEAL_REFUSAL_AUDIT_WINDOW_MS}`,
+    ]);
+
+    // Once the rolling minute clears, a fresh connection records again and logs the remaining dropped count.
+    const afterWindow = await recordBackupCodeRevealRefusal({
+      client: {
+        connId: "conn-after-flood",
+        connect: { scopes: ["operator.admin"] },
+        internal: { localHostOperator: true },
+      },
+      code: "browser_operator_required",
+      rawItemId: randomUUID(),
+      nowMs: t0 + REVEAL_REFUSAL_AUDIT_WINDOW_MS + MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW + 10,
+      warn: (message) => warnings.push(message),
+    });
+    expect(afterWindow).toBe(true);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toBe(
+      `evt=backup_code_reveal_refusal_audit_global_cap_recovered dropped=4 limit=${MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW} windowMs=${REVEAL_REFUSAL_AUDIT_WINDOW_MS}`,
+    );
+  });
+
+  it("falls back to the already-open VaultStore when VaultService is not open, without calling getVaultService", async () => {
     vi.restoreAllMocks();
-    vi.spyOn(vaultRuntime, "getVaultService").mockRejectedValue(new Error("Vault is locked: key_provider_unavailable"));
+    const getVaultSpy = vi.spyOn(vaultRuntime, "getVaultService");
+    vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockReturnValue(undefined);
     vi.spyOn(vaultRuntime, "getOpenVaultStoreForMaintenance").mockReturnValue(vaultStore);
 
     const targetUuid = randomUUID();
@@ -251,6 +303,7 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
       rawItemId: targetUuid,
     });
     expect(written).toBe(true);
+    expect(getVaultSpy).not.toHaveBeenCalled();
 
     const rows = vaultStore.listAudit(50).filter((row) => row.action === "backup_code_reveal");
     expect(rows).toHaveLength(1);
@@ -263,6 +316,57 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
       principalId: "local-host-operator",
       consumer: "backup-code-reveal",
     });
+  });
+
+  it("never creates vault.db or a key ring when no Vault is open on the host", async () => {
+    vi.restoreAllMocks();
+    const freshDir = mkdtempSync(path.join(tmpdir(), "reveal-audit-unopened-vault-"));
+    const vaultDbPath = path.join(freshDir, "vault.db");
+    try {
+      vaultRuntime.setVaultRuntimeOptionsForTests({ dbPath: vaultDbPath, env: {} });
+      expect(vaultRuntime.getOpenVaultServiceForMasking()).toBeUndefined();
+      expect(vaultRuntime.getOpenVaultStoreForMaintenance()).toBeUndefined();
+
+      const warnings: string[] = [];
+      const written = await recordBackupCodeRevealRefusal({
+        client: { connId: "conn-unopened-1", internal: { localHostOperator: true } },
+        code: "browser_operator_required",
+        rawItemId: randomUUID(),
+        warn: (message) => warnings.push(message),
+      });
+      expect(written).toBe(false);
+      expect(warnings).toEqual(["evt=backup_code_reveal_refusal_audit_skipped reason=vault_not_open"]);
+
+      const stubContext = {
+        chatAbortControllers: new Map(),
+      } as unknown as GatewayRequestContext;
+      let response: { ok: boolean; error?: { code: string; message: string } } | undefined;
+      await handleGatewayRequest({
+        req: { type: "req", id: randomUUID(), method: BACKUP_REVEAL_CODE_METHOD, params: { itemId: randomUUID() } },
+        client: {
+          connId: "conn-unopened-2",
+          connect: { role: "operator", scopes: ["operator.read"] } as never,
+        },
+        isWebchatConnect: () => false,
+        context: stubContext,
+        respond: (ok, _payload, error) => {
+          response = { ok, error: error ? { code: error.code, message: error.message } : undefined };
+        },
+      });
+      expect(response).toEqual({
+        ok: false,
+        error: { code: "INVALID_REQUEST", message: "missing scope: operator.admin" },
+      });
+
+      // Neither vault.db nor any key ring file was created as a side effect.
+      expect(existsSync(vaultDbPath)).toBe(false);
+      expect(readdirSync(freshDir)).toEqual([]);
+      expect(vaultRuntime.getOpenVaultStoreForMaintenance()).toBeUndefined();
+      expect(vaultRuntime.getOpenVaultServiceForMasking()).toBeUndefined();
+    } finally {
+      vaultRuntime.closeVaultRuntimeForTests();
+      rmSync(freshDir, { recursive: true, force: true });
+    }
   });
 
   it("audits pre-handler gateway refusals of backup.export.revealCode in handleGatewayRequest", async () => {
@@ -388,7 +492,9 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
   });
 
   it("never triggers reveal refusal audit or touches Vault for scope refusals of other RPC methods", async () => {
+    const getOpenServiceSpy = vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking");
     const getVaultSpy = vi.spyOn(vaultRuntime, "getVaultService");
+    getOpenServiceSpy.mockClear();
     getVaultSpy.mockClear();
     const stubContext = {
       chatAbortControllers: new Map(),
@@ -409,13 +515,16 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
     });
     expect(response?.ok).toBe(false);
     expect(response?.error?.code).toBe("INVALID_REQUEST");
+    expect(getOpenServiceSpy).not.toHaveBeenCalled();
     expect(getVaultSpy).not.toHaveBeenCalled();
     expect(vaultStore.listAudit(50)).toHaveLength(0);
   });
 
   it("never alters the refusal response or throws when writing the audit row fails", async () => {
     vi.restoreAllMocks();
-    vi.spyOn(vaultRuntime, "getVaultService").mockRejectedValue(new Error("vault db crashed"));
+    vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockImplementation(() => {
+      throw new Error("vault service crashed");
+    });
     vi.spyOn(vaultRuntime, "getOpenVaultStoreForMaintenance").mockImplementation(() => {
       throw new Error("maintenance store unavailable");
     });

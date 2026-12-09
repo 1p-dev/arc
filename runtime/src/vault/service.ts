@@ -25,8 +25,10 @@ import {
   hasBackupCodeSourceType,
   isBackupCodeVaultItem,
   isUserPromptCapturedVaultItem,
+  normalizeRevealRefusalDetailCode,
   operatorOnlyMetadataChange,
   ROUTER_MINTED_SOURCE_TYPE,
+  sanitizeRevealAuditItemId,
   stripBackupCodeProvenance,
 } from "./provenance.js";
 import { routerMintedEndpoint } from "./provider-credential-destination.js";
@@ -81,9 +83,6 @@ const MAX_MANAGEMENT_LIST_LIMIT = 100;
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_ACCESS_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
-const VAULT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VAULT_SAFE_SHORT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const VAULT_SAFE_DETAIL_CODE_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export class VaultAccessDeniedError extends Error {
   /**
@@ -2203,20 +2202,8 @@ export class VaultService {
     context: VaultAuthorizationContext,
     input: { detailCode: string; itemId?: string },
   ): void {
-    const rawDetail = typeof input.detailCode === "string" ? input.detailCode.trim() : "";
-    const detailCode = VAULT_SAFE_DETAIL_CODE_RE.test(rawDetail) ? rawDetail : "refused";
-    let itemId: string | undefined;
-    const candidate = typeof input.itemId === "string" ? input.itemId.trim() : "";
-    if (candidate) {
-      if (VAULT_UUID_RE.test(candidate)) {
-        itemId = candidate;
-      } else if (VAULT_SAFE_SHORT_ID_RE.test(candidate)) {
-        const resolved = this.#store.resolveItemId(candidate);
-        if (resolved && (VAULT_UUID_RE.test(resolved) || VAULT_SAFE_SHORT_ID_RE.test(resolved))) {
-          itemId = resolved;
-        }
-      }
-    }
+    const detailCode = normalizeRevealRefusalDetailCode(input.detailCode);
+    const itemId = sanitizeRevealAuditItemId(input.itemId, (candidate) => this.#store.resolveItemId(candidate));
     this.#audit(context, "backup_code_reveal", "denied", itemId, detailCode);
   }
 

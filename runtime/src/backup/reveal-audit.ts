@@ -3,29 +3,34 @@
 // beside the allowed and Vault-denied reveal rows, with per-connection/code
 // minute coalescing and bounded/validated item ids so a hostile caller can
 // neither flood the audit log nor inject arbitrary or secret values into it.
+// Uses only an already-open VaultService or VaultStore so a refused request can
+// never create `vault.db` or mint key material as a side effect.
 
 import type { PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { normalizeRevealRefusalDetailCode, sanitizeRevealAuditItemId } from "../vault/provenance.js";
 import { describeRevealActor, type BrowserRevealClient } from "./reauth.js";
+
+export { normalizeRevealRefusalDetailCode, sanitizeRevealAuditItemId };
 
 const log = createSubsystemLogger("backup-reveal-audit");
 
 export const BACKUP_REVEAL_CODE_METHOD = "backup.export.revealCode";
 export const REVEAL_REFUSAL_AUDIT_WINDOW_MS = 60_000;
 const MAX_TRACKED_KEYS = 4_096;
-const MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW = 100;
+export const MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW = 100;
 const MAX_CONN_ID_CHARS = 128;
-
-const UUID_ITEM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SAFE_SHORT_ITEM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const SAFE_DETAIL_CODE_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 interface RevealRefusalLimiterState {
   /** `${connectionKey}\0${detailCode}` -> last audited epoch ms. */
   seen: Map<string, number>;
   /** Rolling window of refusal audit timestamps across all connections. */
   recentWrites: number[];
+  /** Count of rows dropped by the global cap since the last warn log. */
+  globalCapDropped: number;
+  /** Epoch ms of the most recent global-cap warn log. */
+  lastGlobalCapWarnAt?: number;
 }
 
 // Stored on globalThis because backup modules can be evaluated in both core and
@@ -36,46 +41,8 @@ function limiterState(): RevealRefusalLimiterState {
   return resolveGlobalSingleton<RevealRefusalLimiterState>(LIMITER_KEY, () => ({
     seen: new Map<string, number>(),
     recentWrites: [],
+    globalCapDropped: 0,
   }));
-}
-
-/** Normalizes a refusal code to a bounded safe token, preserving caller codes. */
-export function normalizeRevealRefusalDetailCode(code: unknown): string {
-  if (typeof code !== "string") {
-    return "refused";
-  }
-  const trimmed = code.trim();
-  return SAFE_DETAIL_CODE_RE.test(trimmed) ? trimmed : "refused";
-}
-
-/**
- * Validates and bounds an item id for a refusal audit row. Accepts a strict
- * UUID directly (real Vault item ids are UUIDs; 32-char base64url passphrases,
- * move codes, tokens, and hostile strings never match), or resolves a safe
- * short id only when it names an existing Vault item. Returns `undefined` for
- * anything else so hostile or secret-like caller inputs are never echoed.
- */
-export function sanitizeRevealAuditItemId(
-  raw: unknown,
-  resolveExistingItemId?: (candidate: string) => string | undefined,
-): string | undefined {
-  if (typeof raw !== "string") {
-    return undefined;
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  if (UUID_ITEM_ID_RE.test(trimmed)) {
-    return trimmed;
-  }
-  if (resolveExistingItemId && SAFE_SHORT_ITEM_ID_RE.test(trimmed)) {
-    const resolved = resolveExistingItemId(trimmed);
-    if (resolved && (UUID_ITEM_ID_RE.test(resolved) || SAFE_SHORT_ITEM_ID_RE.test(resolved))) {
-      return resolved;
-    }
-  }
-  return undefined;
 }
 
 function connectionRateLimitKey(
@@ -94,7 +61,12 @@ function connectionRateLimitKey(
  * `REVEAL_REFUSAL_AUDIT_WINDOW_MS`. Checked and recorded before any async I/O
  * so concurrent burst calls from one connection produce at most one row.
  */
-function claimAuditSlot(connectionKey: string, detailCode: string, nowMs: number): boolean {
+function claimAuditSlot(
+  connectionKey: string,
+  detailCode: string,
+  nowMs: number,
+  warn: (message: string) => void,
+): boolean {
   const state = limiterState();
   const key = `${connectionKey}\0${detailCode}`;
   const lastAt = state.seen.get(key);
@@ -106,7 +78,26 @@ function claimAuditSlot(connectionKey: string, detailCode: string, nowMs: number
     state.recentWrites.shift();
   }
   if (state.recentWrites.length >= MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW) {
+    state.globalCapDropped += 1;
+    if (
+      state.lastGlobalCapWarnAt === undefined ||
+      nowMs < state.lastGlobalCapWarnAt ||
+      nowMs - state.lastGlobalCapWarnAt >= REVEAL_REFUSAL_AUDIT_WINDOW_MS
+    ) {
+      warn(
+        `evt=backup_code_reveal_refusal_audit_global_cap_reached dropped=${state.globalCapDropped} limit=${MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW} windowMs=${REVEAL_REFUSAL_AUDIT_WINDOW_MS}`,
+      );
+      state.lastGlobalCapWarnAt = nowMs;
+      state.globalCapDropped = 0;
+    }
     return false;
+  }
+  if (state.globalCapDropped > 0) {
+    warn(
+      `evt=backup_code_reveal_refusal_audit_global_cap_recovered dropped=${state.globalCapDropped} limit=${MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW} windowMs=${REVEAL_REFUSAL_AUDIT_WINDOW_MS}`,
+    );
+    state.globalCapDropped = 0;
+    state.lastGlobalCapWarnAt = undefined;
   }
   state.seen.delete(key);
   if (state.seen.size >= MAX_TRACKED_KEYS) {
@@ -130,8 +121,10 @@ function claimAuditSlot(connectionKey: string, detailCode: string, nowMs: number
 /**
  * Records a refused `backup.export.revealCode` call in `vault_audit` (`action:
  * "backup_code_reveal"`, `outcome: "denied"`), subject to per-connection/code
- * minute coalescing. Never throws, and never stores secret values, proofs,
- * headers, or tokens.
+ * minute coalescing. Uses only an already-open VaultService or VaultStore (never
+ * calls `getVaultService()`), so a refused call can never initialize a Vault or
+ * create key material as a side effect. Never throws, and never stores secret
+ * values, proofs, headers, or tokens.
  */
 export async function recordBackupCodeRevealRefusal(params: {
   client: BrowserRevealClient | null | undefined;
@@ -141,14 +134,15 @@ export async function recordBackupCodeRevealRefusal(params: {
   service?: PlayerOneAuthService | null;
   /** Test seam for current time; uses `Date.now()` when omitted. */
   nowMs?: number;
-  /** Skip `getVaultService()` when the caller already knows the Vault failed. */
-  openStoreOnly?: boolean;
+  /** Test seam for warning logs; uses subsystem logger when omitted. */
+  warn?: (message: string) => void;
 }): Promise<boolean> {
+  const warn = params.warn ?? ((message: string) => log.warn(message));
   const detailCode = normalizeRevealRefusalDetailCode(params.code);
   const actor = describeRevealActor(params.client, params.service);
   const nowMs = params.nowMs ?? Date.now();
   const connKey = connectionRateLimitKey(params.client, actor);
-  if (!claimAuditSlot(connKey, detailCode, nowMs)) {
+  if (!claimAuditSlot(connKey, detailCode, nowMs, warn)) {
     return false;
   }
   const candidateItemId = typeof params.rawItemId === "string" ? params.rawItemId.trim() : undefined;
@@ -160,18 +154,13 @@ export async function recordBackupCodeRevealRefusal(params: {
   } as const;
   try {
     const vaultRuntime = await import("../vault/runtime.js");
-    if (!params.openStoreOnly) {
-      try {
-        const vault = await vaultRuntime.getVaultService();
-        vault.recordBackupCodeRevealRefusal(context, {
-          detailCode,
-          itemId: candidateItemId,
-        });
-        return true;
-      } catch {
-        // Vault may be locked; fall through to the open VaultStore if present
-        // so refusals still land in `vault_audit`.
-      }
+    const openService = vaultRuntime.getOpenVaultServiceForMasking();
+    if (openService) {
+      openService.recordBackupCodeRevealRefusal(context, {
+        detailCode,
+        itemId: candidateItemId,
+      });
+      return true;
     }
     const openStore = vaultRuntime.getOpenVaultStoreForMaintenance();
     if (openStore) {
@@ -185,9 +174,10 @@ export async function recordBackupCodeRevealRefusal(params: {
       });
       return true;
     }
+    warn("evt=backup_code_reveal_refusal_audit_skipped reason=vault_not_open");
     return false;
   } catch {
-    log.warn("evt=backup_code_reveal_refusal_audit_failed");
+    warn("evt=backup_code_reveal_refusal_audit_failed");
     return false;
   }
 }
