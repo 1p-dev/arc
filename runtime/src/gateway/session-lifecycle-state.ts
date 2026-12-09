@@ -504,6 +504,7 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         sessionKey: sessionEntry.canonicalKey,
         row: sessionEntry.entry,
         ...(startedAt === undefined ? {} : { runStartedAt: startedAt }),
+        ...(params.event.runId ? { runId: params.event.runId } : {}),
       });
       const { checkWorkerOverloadAtRunEnd } = await import("./worker-overload-check.runtime.js");
       await checkWorkerOverloadAtRunEnd({

@@ -14,6 +14,8 @@ import { markStaleWaitsFlagged, readAgedSessionOrTaskWaits, type AgedNamedWait }
 import { inWriteTransaction } from "../journal/write-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 import { OPEN_WAIT_TYPE } from "./open-wait-check.js";
@@ -39,12 +41,23 @@ function log() {
 
 export type StaleWaitSessionMeta = StaleWaitSessionState;
 
+export type StaleWaitNoticeOrigin = {
+  origin?: MessageOrigin;
+  scheduledJobs?: string[];
+  scheduledJobMakers?: ScheduledJobMakers;
+};
+
 export type StaleWaitSweepDeps = {
   now: () => number;
   readAgedWaits: (nowMs: number) => AgedNamedWait[];
   readSession: (sessionKey: string) => StaleWaitSessionMeta | undefined;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
   markFlagged: (entries: ReadonlyArray<{ entryId: number; sessionKey: string }>, at: number) => Promise<void>;
+  /** Computes the immutable-ceiling notice origin for `sessionKey` narrowed by `sourceSessionKeys`. */
+  resolveOrigin?: (params: {
+    sessionKey: string;
+    sourceSessionKeys?: readonly string[];
+  }) => Promise<StaleWaitNoticeOrigin>;
 };
 
 export type StaleWaitSweepSummary = {
@@ -89,6 +102,10 @@ export function gatewayStaleWaitDeps(): StaleWaitSweepDeps {
     },
     markFlagged: (entries, at) =>
       runJournalDbWrite(() => inWriteTransaction(getJournalDb(), (db) => markStaleWaitsFlagged(db, { entries, at }))),
+    resolveOrigin: async ({ sessionKey, sourceSessionKeys }) => {
+      const { runtimeNoticeOriginForSession } = await import("../agents/turn-origin.js");
+      return runtimeNoticeOriginForSession({ sessionKey, sourceSessionKeys });
+    },
   };
 }
 
@@ -134,18 +151,35 @@ export async function sweepStaleJournalWaits(
     let deliveredTurns = 0;
     for (const batch of batches) {
       try {
+        let originStamp: (StaleWaitNoticeOrigin & { originRecorded: true }) | undefined;
+        if (deps.resolveOrigin) {
+          try {
+            const resolved = await deps.resolveOrigin({
+              sessionKey: batch.recipientKey,
+              sourceSessionKeys: batch.waits.map((wait) => wait.sessionKey),
+            });
+            originStamp = { ...resolved, originRecorded: true };
+          } catch {
+            // Origin lookup failed: fail closed as outside rather than falling back to the chat's last turn.
+            originStamp = { originRecorded: true };
+          }
+        }
         await deps.deliver({
           sessionKey: batch.recipientKey,
           idempotencyKey: batchIdempotencyKey(batch.recipientKey, batch.waits),
           input: {
             kind: "system",
             type: OPEN_WAIT_TYPE,
+            ...(originStamp?.origin ? { origin: originStamp.origin } : {}),
+            ...(originStamp?.scheduledJobs ? { scheduledJobs: originStamp.scheduledJobs } : {}),
+            ...(originStamp?.scheduledJobMakers ? { scheduledJobMakers: originStamp.scheduledJobMakers } : {}),
             text: buildStaleWaitNoticeText({ role: batch.role, waits: batch.waits, nowMs }),
             rollupKey: `stale-wait:${batch.recipientKey}`,
             modelContextLimit: 1,
             data: {
               to: batch.role,
               staleWait: true,
+              ...(originStamp?.originRecorded ? { originRecorded: true } : {}),
               entryIds: batch.waits.map((wait) => wait.entryId),
               taskIds: batch.waits.map((wait) => wait.taskId),
               uiMessage: `Stale journal wait${batch.waits.length === 1 ? "" : "s"} (>4h): ${batch.waits.length} task${batch.waits.length === 1 ? "" : "s"}`,

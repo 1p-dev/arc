@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { emitArcChanged } from "../arc-live/events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
 import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalStatus, type JournalWriteFields } from "./fields.js";
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
@@ -18,6 +19,11 @@ import type { WaitRefCheck } from "./wait-refs.js";
  * (`fields.ts`, `read-filters.ts`), takes the writer's identity from the
  * session store, and calls the store.
  */
+
+export type JournalAppendContext = {
+  writingOrigin?: MessageOrigin;
+  writingOriginRecorded?: boolean;
+};
 
 export type JournalServiceDeps = {
   store: JournalStore;
@@ -40,7 +46,11 @@ export type JournalServiceDeps = {
    * superseded `time` waits for that task, and schedules a `journal-wait` durable wake when the entry waits on a
    * `time` (`gateway/wait-wakes.ts`).
    */
-  afterAppend?: (entry: NewJournalEntry, written: { id: number; at: number }) => Promise<void>;
+  afterAppend?: (
+    entry: NewJournalEntry,
+    written: { id: number; at: number },
+    context?: JournalAppendContext,
+  ) => Promise<void>;
 };
 
 /** `resolveProjectIdByIdOrName`, with a name that matches no project, or several, as null. */
@@ -74,13 +84,13 @@ export function defaultJournalServiceDeps(): JournalServiceDeps {
       const { checkWaitRef } = await import("./wait-refs.runtime.js");
       return checkWaitRef(writer, wait, context);
     },
-    afterAppend: async (entry, written) => {
+    afterAppend: async (entry, written, context) => {
       if (!entry.taskId && entry.waitsOn?.kind !== "time") {
         return;
       }
       // Loaded lazily on a write that can wake or schedule a wait: keeps session-input out of journal's import graph.
       const { notifyJournalWriteWaiters } = await import("../gateway/wait-wakes.runtime.js");
-      await notifyJournalWriteWaiters(entry, written);
+      await notifyJournalWriteWaiters(entry, written, context);
     },
   };
 }
@@ -159,7 +169,13 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
   return `${callerKey}#${digest}`;
 }
 
-type WriteParams = { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null };
+type WriteParams = {
+  sessionKey: string;
+  raw: Record<string, unknown>;
+  idemKey: string | null;
+  writingOrigin?: MessageOrigin;
+  writingOriginRecorded?: boolean;
+};
 
 /** The entry a write makes: the caller's fields, parsed, and the writer from its own row. */
 function entryOf(
@@ -231,7 +247,14 @@ export async function appendJournalEntry(
     announceEntry(entry, written.id);
     if (deps.afterAppend) {
       try {
-        await deps.afterAppend(entry, written);
+        const context: JournalAppendContext | undefined =
+          params.writingOriginRecorded || params.writingOrigin !== undefined
+            ? {
+                ...(params.writingOrigin !== undefined ? { writingOrigin: params.writingOrigin } : {}),
+                ...(params.writingOriginRecorded ? { writingOriginRecorded: true } : {}),
+              }
+            : undefined;
+        await deps.afterAppend(entry, written, context);
       } catch (error) {
         log.warn(
           `journal wait wake failed after entry ${written.id}: ${error instanceof Error ? error.message : String(error)}`,
