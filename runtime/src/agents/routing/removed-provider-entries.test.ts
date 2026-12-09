@@ -126,7 +126,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       {
         id: "cliproxy",
         type: "cliproxy",
-        baseUrl: "https://providers.example.com/v1",
+        baseUrl: "https://router.example.test/v1",
         api: "openai-completions",
         enabled: true,
         discovery: true,
@@ -165,6 +165,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       req: { type: "req", id: "1", method: "providers.delete" },
       isWebchatConnect: () => false,
     });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
     expect(respond.mock.calls[0]?.[0]).toBe(true);
 
     const table = readRoutingTable();
@@ -214,6 +215,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       req: { type: "req", id: "1", method: "onboard.auth.remove" },
       isWebchatConnect: () => false,
     });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
     expect(respond.mock.calls[0]?.[0]).toBe(true);
 
     // Row 1 is now the connected cliproxy model; player-one-provider is gone; untouched openai-codex stays.
@@ -243,6 +245,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       req: { type: "req", id: "1", method: "onboard.auth.remove" },
       isWebchatConnect: () => false,
     });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
     expect(respond.mock.calls[0]?.[0]).toBe(true);
 
     expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5"] });
