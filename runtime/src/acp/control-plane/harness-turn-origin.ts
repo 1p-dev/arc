@@ -22,7 +22,21 @@
  */
 
 import { holdRunTurnOrigin, reportTurnFor } from "../../agents/turn-origin.js";
-import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  type MessageOrigin,
+  moreOutsideOrigin,
+  type TurnOrigin,
+  type TurnOriginUnverifiedReason,
+  turnProvenanceStamp,
+} from "../../sessions/message-origin.js";
+import {
+  readSessionLastTurnOrigin,
+  readSessionLastTurnRecorded,
+  readSessionOrigin,
+  readSessionPreTurnStartLastTurn,
+} from "../../sessions/session-origin.js";
+import { scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
+import * as turnStartTranscript from "../../sessions/turn-start-transcript.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
@@ -43,6 +57,8 @@ export type HarnessTurn = {
   useContext?: TurnUseContext;
 };
 
+const LAST_TURN_MEMORY_LIMIT = 4096;
+
 const currentRunOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.harnessTurnRuns"), () => ({
   bySession: new Map<
     string,
@@ -50,7 +66,119 @@ const currentRunOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.ha
   >(),
 })).bySession;
 
+const lastTurnOriginOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.harnessLastTurnOrigins"), () => ({
+  bySession: new Map<string, TurnOrigin>(),
+})).bySession;
+
 const slotOf = (sessionKey: string): string => sessionKey.trim().toLowerCase();
+
+function rememberLastTurnOrigin(slot: string, origin: TurnOrigin): void {
+  lastTurnOriginOfSession.delete(slot);
+  lastTurnOriginOfSession.set(slot, { ...origin });
+  while (lastTurnOriginOfSession.size > LAST_TURN_MEMORY_LIMIT) {
+    const oldest = lastTurnOriginOfSession.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    lastTurnOriginOfSession.delete(oldest);
+  }
+}
+
+function unverifiedReasonForTranscriptCheck(
+  status: Exclude<turnStartTranscript.TurnStartTranscriptCheck["status"], "matched">,
+): TurnOriginUnverifiedReason {
+  switch (status) {
+    case "scan-cap-exceeded":
+      return "turn-start-scan-cap";
+    case "unreadable":
+      return "unreadable-transcript";
+    case "mismatched":
+      return "turn-start-mismatch";
+    case "missing":
+      return "no-turn-start";
+  }
+}
+
+function checkPersistedTurnStartLatest(sessionKey: string): turnStartTranscript.TurnStartTranscriptCheck {
+  let readCheck: typeof turnStartTranscript.readSessionTurnStartCheck | undefined;
+  try {
+    readCheck =
+      typeof turnStartTranscript.readSessionTurnStartCheck === "function"
+        ? turnStartTranscript.readSessionTurnStartCheck
+        : undefined;
+  } catch {
+    readCheck = undefined;
+  }
+  if (readCheck) {
+    return readCheck(sessionKey);
+  }
+  try {
+    return typeof turnStartTranscript.readSessionTurnStartIsLatest === "function" &&
+      turnStartTranscript.readSessionTurnStartIsLatest(sessionKey)
+      ? { status: "matched" }
+      : { status: "mismatched" };
+  } catch {
+    return { status: "unreadable" };
+  }
+}
+
+function verifyPersistedOperatorTurnStart(sessionKey: string): TurnOrigin {
+  const check = checkPersistedTurnStartLatest(sessionKey);
+  if (check.status === "matched") {
+    return { origin: "operator", passedOn: true };
+  }
+  let predatesTurnStarts = false;
+  if (check.status !== "scan-cap-exceeded") {
+    try {
+      predatesTurnStarts =
+        typeof turnStartTranscript.readSessionPredatesTurnStarts === "function" &&
+        turnStartTranscript.readSessionPredatesTurnStarts(sessionKey);
+    } catch {
+      predatesTurnStarts = false;
+    }
+  }
+  if (predatesTurnStarts) {
+    const ended = readSessionPreTurnStartLastTurn(sessionKey);
+    return { ...turnProvenanceStamp({ ...ended, passedOn: true }), passedOn: true };
+  }
+  return { passedOn: true, unverifiedReason: unverifiedReasonForTranscriptCheck(check.status) };
+}
+
+function combineBetweenTurnsOrigin(
+  rowOrigin: MessageOrigin | undefined,
+  lastTurnOrigin: TurnOrigin | undefined,
+  hasLastTurn: boolean,
+): TurnOrigin {
+  const stampedLast = lastTurnOrigin ? turnProvenanceStamp(lastTurnOrigin) : undefined;
+  const lastOrigin = stampedLast?.origin;
+  const lastUnproven =
+    lastTurnOrigin?.unreadable === true ||
+    lastTurnOrigin?.doorDefault === true ||
+    lastTurnOrigin?.sessionRefused === true ||
+    lastTurnOrigin?.unverifiedReason !== undefined;
+  const marks = {
+    ...(lastTurnOrigin?.unreadable ? { unreadable: true as const } : {}),
+    ...(lastTurnOrigin?.doorDefault ? { doorDefault: true as const } : {}),
+    ...(lastTurnOrigin?.sessionRefused ? { sessionRefused: true as const } : {}),
+    ...(lastTurnOrigin?.unverifiedReason ? { unverifiedReason: lastTurnOrigin.unverifiedReason } : {}),
+    ...(stampedLast ? scheduledJobsStamp(stampedLast) : {}),
+  };
+
+  if (!hasLastTurn) {
+    return rowOrigin !== undefined ? { origin: rowOrigin, passedOn: true } : { passedOn: true };
+  }
+  // An "api" origin on either the session row or the latest turn must never be
+  // weakened to another outside origin (e.g. "contact") or dropped to undefined,
+  // because `outside-turn-gate` enforces the api allowlist even for sandboxed agents.
+  if (rowOrigin === "api" || lastOrigin === "api") {
+    return { origin: "api", passedOn: true, ...marks };
+  }
+  if (lastUnproven || lastOrigin === undefined || rowOrigin === undefined) {
+    return { passedOn: true, ...marks };
+  }
+  const effective = moreOutsideOrigin(rowOrigin, lastOrigin);
+  return effective !== undefined ? { origin: effective, passedOn: true, ...marks } : { passedOn: true, ...marks };
+}
 
 /**
  * Holds a harness turn's origin while it runs; the returned function lets it
@@ -73,6 +201,14 @@ export function holdHarnessTurnOrigin(params: {
   // With the scheduled jobs it descends from, so what the harness sends on its session MCP carries them too.
   const origin: TurnOrigin = { ...turnProvenanceStamp(params.origin), passedOn: params.origin.passedOn };
   const releaseRun = holdRunTurnOrigin(runId, origin, params.sessionKey, params.useContext);
+  const lastOrigin: TurnOrigin = {
+    ...origin,
+    ...(params.origin.unreadable ? { unreadable: true as const } : {}),
+    ...(params.origin.doorDefault ? { doorDefault: true as const } : {}),
+    ...(params.origin.sessionRefused ? { sessionRefused: true as const } : {}),
+    ...(params.origin.unverifiedReason ? { unverifiedReason: params.origin.unverifiedReason } : {}),
+  };
+  rememberLastTurnOrigin(slot, lastOrigin);
   const held = {
     runId,
     origin,
@@ -99,6 +235,63 @@ export function readHarnessTurnOrigin(sessionKey: string): HarnessTurn {
         ...(held.useContext ? { useContext: { ...held.useContext } } : {}),
       }
     : { origin: { passedOn: true } };
+}
+
+/**
+ * The origin carried by a harness session's MCP tool call between turns, for
+ * `outside-turn-gate` (`session-agent-tools.ts`, T-b491e53fd0ad): the durable
+ * origin recorded when the harness session was started (`readSessionOrigin`),
+ * narrowed by the session's active or latest turn (in-process via
+ * `holdHarnessTurnOrigin`, or persisted `lastTurnStart` after a restart).
+ *
+ * - An operator-started harness whose turns are operator turns keeps
+ *   `{ origin: "operator", passedOn: true }`, so it is not failed closed on a
+ *   missing `runId`.
+ * - An outside-started harness (origin `"api"`, `"direct"`, `"remote"`,
+ *   `"contact"`, etc.) or one whose latest turn was outside carries that
+ *   origin so `outside-turn-gate` judges it with `isOutsideTurnForGate` like
+ *   any other turn — including refusing `"api"` non-allowlisted tools even on
+ *   currently sandboxed agents.
+ * - An unrecorded or unreadable session fails closed as outside.
+ */
+export function readHarnessBetweenTurnsOrigin(sessionKey: string): TurnOrigin {
+  const slot = slotOf(sessionKey);
+  const inProcessTurn = slot ? (currentRunOfSession.get(slot)?.origin ?? lastTurnOriginOfSession.get(slot)) : undefined;
+  let rowOrigin: MessageOrigin | undefined;
+  try {
+    rowOrigin = readSessionOrigin(sessionKey);
+  } catch {
+    return {
+      ...(inProcessTurn?.origin === "api" ? { origin: "api" as const } : {}),
+      passedOn: true,
+      unreadable: true,
+    };
+  }
+  if (inProcessTurn !== undefined) {
+    return combineBetweenTurnsOrigin(rowOrigin, inProcessTurn, true);
+  }
+  let persistedRecorded = false;
+  let persistedOrigin: MessageOrigin | undefined;
+  try {
+    persistedRecorded = readSessionLastTurnRecorded(sessionKey);
+    if (persistedRecorded) {
+      persistedOrigin = readSessionLastTurnOrigin(sessionKey);
+    }
+  } catch {
+    return {
+      ...(rowOrigin === "api" ? { origin: "api" as const } : {}),
+      passedOn: true,
+      unreadable: true,
+    };
+  }
+  if (!persistedRecorded) {
+    return combineBetweenTurnsOrigin(rowOrigin, undefined, false);
+  }
+  const persistedTurn: TurnOrigin =
+    persistedOrigin === "operator"
+      ? verifyPersistedOperatorTurnStart(sessionKey)
+      : { ...(persistedOrigin ? { origin: persistedOrigin } : {}), passedOn: true };
+  return combineBetweenTurnsOrigin(rowOrigin, persistedTurn, true);
 }
 
 /**
@@ -151,4 +344,5 @@ export function withHarnessTurnOrigin(
 
 export function resetHarnessTurnOriginsForTests(): void {
   currentRunOfSession.clear();
+  lastTurnOriginOfSession.clear();
 }
