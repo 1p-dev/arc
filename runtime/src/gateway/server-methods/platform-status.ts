@@ -157,13 +157,14 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
     respond(true, { onboarded: await isOnboardingCompletedAsync() });
   },
 
-  "onboarding.kickoff": async ({ respond }) => {
+  "onboarding.kickoff": async ({ params, respond }) => {
     if (isOnboardingCompleted()) {
       respond(true, { ensured: false, reason: "completed" });
       return;
     }
+    const retry = (params as { retry?: unknown } | undefined)?.retry === true;
     try {
-      respond(true, await ensureOnboardingKickoff());
+      respond(true, await ensureOnboardingKickoff({ retry }));
     } catch (error) {
       log.warn(`onboarding kickoff failed: ${error instanceof Error ? error.message : String(error)}`);
       respond(false, {
