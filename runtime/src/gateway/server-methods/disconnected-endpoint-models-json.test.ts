@@ -358,7 +358,7 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
     expect(readModelsJsonProviders()).toEqual({});
   });
 
-  it("host.example.com live case: providers.delete t-route then config.patch setting models.providers.t-route to null clears models.json and models.list", async () => {
+  it("host.example.com live case: providers.delete t-route confirms and removes 1p.json models.providers.t-route, models.json, and models.list; direct config.patch removal still prunes models.json", async () => {
     const tRouteConfigBlock = customProviderBlock({ modelId: "route-probe" });
     const tRouteModelsJsonBlock = customProviderBlock({
       modelId: "route-probe",
@@ -368,6 +368,9 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       models: {
         providers: {
           "t-route": tRouteConfigBlock as NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>[string],
+          "t-patch-only": customProviderBlock({ modelId: "patch-probe" }) as NonNullable<
+            NonNullable<PlayerOneConfig["models"]>["providers"]
+          >[string],
         },
       },
     });
@@ -385,28 +388,38 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       },
       "connect",
     );
-    writeModelsJson({ "t-route": tRouteModelsJsonBlock });
+    writeModelsJson({
+      "t-route": tRouteModelsJsonBlock,
+      "t-patch-only": customProviderBlock({ modelId: "patch-probe" }),
+    });
 
-    // Confirm t-route is initially listed.
+    // Confirm both are initially listed.
     const initialModels = await callModelsList();
     expect(initialModels.some((m) => m.provider === "t-route" && m.id === "route-probe")).toBe(true);
+    expect(initialModels.some((m) => m.provider === "t-patch-only" && m.id === "patch-probe")).toBe(true);
 
-    // Step 1: providers.delete t-route
-    const [delOk, , delErr] = await callProvidersDelete({ id: "t-route" });
+    // Step 1: providers.delete t-route asks to confirm removing models.providers.t-route from 1p.json (T-1209).
+    const [askOk, , askErr] = await callProvidersDelete({ id: "t-route" });
+    expect(askOk).toBe(false);
+    expect((askErr as { code?: string })?.code).toBe("config_entries_remove_confirm");
+
+    // Confirmed providers.delete removes providers.db, 1p.json models.providers.t-route, and models.json in one step.
+    const [delOk, , delErr] = await callProvidersDelete({
+      id: "t-route",
+      confirmConfigEntries: ["models.providers.t-route"],
+    });
     expect(delOk, `providers.delete failed: ${JSON.stringify(delErr)}`).toBe(true);
     expect(getProvider("t-route")).toBeUndefined();
-
-    // Even if models.list runs between providers.delete and config.patch (re-writing
-    // models.json from the still-present 1p.json block), the subsequent config.patch clears it.
-    await callModelsList();
-
-    // Step 2: config.patch setting models.providers.t-route to null
-    const [patchOk, , patchErr] = await callConfigPatch({ models: { providers: { "t-route": null } } });
-    expect(patchOk, `config.patch failed: ${JSON.stringify(patchErr)}`).toBe(true);
-
     expect(readModelsJsonProviders()["t-route"]).toBeUndefined();
+    const afterDeleteModels = await callModelsList();
+    expect(afterDeleteModels.some((m) => m.provider === "t-route")).toBe(false);
+
+    // Step 2: direct config.patch setting models.providers.t-patch-only to null still prunes models.json (#1097).
+    const [patchOk, , patchErr] = await callConfigPatch({ models: { providers: { "t-patch-only": null } } });
+    expect(patchOk, `config.patch failed: ${JSON.stringify(patchErr)}`).toBe(true);
+    expect(readModelsJsonProviders()["t-patch-only"]).toBeUndefined();
     const afterModels = await callModelsList();
-    expect(afterModels.some((m) => m.provider === "t-route")).toBe(false);
+    expect(afterModels.some((m) => m.provider === "t-patch-only")).toBe(false);
   });
 
   describe("guards keep models.json blocks intact", () => {
@@ -482,6 +495,18 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       expect(remOk).toBe(true);
       expect(readModelsJsonProviders().anthropic).toBeDefined();
 
+      // Re-seed providers.db for the separate providers.delete check (onboard.auth.remove already dropped the row).
+      upsertProvider(
+        {
+          id: "anthropic",
+          type: "anthropic",
+          baseUrl: "https://api.anthropic.com",
+          api: "anthropic-messages",
+          enabled: true,
+          discovery: false,
+        },
+        "connect",
+      );
       const [delOk] = await callProvidersDelete({ id: "anthropic" });
       expect(delOk).toBe(true);
       expect(readModelsJsonProviders().anthropic).toBeDefined();

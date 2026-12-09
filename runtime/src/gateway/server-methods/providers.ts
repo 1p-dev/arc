@@ -12,6 +12,11 @@ import {
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
 import { notifyAdapterOnDisconnect, virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
+import { readProviderConfigEntries, removeProviderConfigEntries } from "../../agents/auth-profiles/auth-remove.js";
+import {
+  configEntriesRemoveConfirmError,
+  matchesConfirmedConfigEntries,
+} from "../../agents/auth-profiles/config-profile-references.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
@@ -727,6 +732,7 @@ export type ProviderRemoval = {
   removedVaultItems: string[];
   vaultCleanupPending: boolean;
   routerClientKeyLeftovers?: RouterClientKeyLeftover[];
+  removedConfigEntries?: string[];
 };
 
 /**
@@ -825,17 +831,33 @@ export async function removeProviderAfterGates(
   }
   forgetProviderDiscovery(id);
   forgetRouterPanelSessions(id);
-  // Remove the provider's block from agent models.json files so a disconnected custom endpoint's
-  // declared models and plaintext keys do not linger after delete (T-1208). Keep curated providers,
-  // Player One plan markers, and any provider that received a concurrent connect during the awaits.
+  // Remove the provider's 1p.json entries (models.providers.<id>, auth.profiles.*, auth.order.*) BEFORE pruning
+  // models.json so a concurrent rebuild cannot resurrect the removed provider (T-1209). Re-check auth-profiles.json
+  // synchronously so a concurrent connect that landed during the awaits keeps its 1p.json and models.json entries.
   const normalizedAuthId = normalizeProviderIdForAuth(id);
-  const canDropModelsJsonBlock =
-    !isPlanProvider &&
-    !isCuratedProvider(id) &&
-    !isCuratedProvider(normalizedId) &&
-    !isCuratedProvider(normalizedAuthId) &&
+  const hasNoStoredProfile =
     !getAuthStoreLoadError() &&
     listProfilesForProvider(loadAuthProfileStore({ mode: "canonical-no-external-sync" }), id).length === 0;
+  let removedConfigEntries: string[] = [];
+  let removedModelsProvider = false;
+  try {
+    const cleaned = await removeProviderConfigEntries({
+      providerIds: [id, normalizedId, normalizedAuthId],
+      profileIds: removedProfiles,
+      removeProviderWide: hasNoStoredProfile,
+      stateDir: resolvePlayerOneStateDir(),
+    });
+    removedConfigEntries = cleaned.removedEntries;
+    removedModelsProvider = cleaned.removedModelsProvider;
+  } catch {
+    // Best-effort 1p.json cleanup; never fail an already-completed provider delete.
+  }
+  // Remove the provider's block from agent models.json files so a disconnected custom endpoint's
+  // declared models and plaintext keys do not linger after delete (T-1208 / T-1209). Keep curated
+  // providers (unless their 1p.json models.providers block was just removed), Player One plan
+  // markers, and any provider that received a concurrent connect during the awaits.
+  const isCurated = isCuratedProvider(id) || isCuratedProvider(normalizedId) || isCuratedProvider(normalizedAuthId);
+  const canDropModelsJsonBlock = !isPlanProvider && (!isCurated || removedModelsProvider) && hasNoStoredProfile;
   if (canDropModelsJsonBlock) {
     try {
       await removeProviderFromModelsJson({
@@ -876,6 +898,7 @@ export async function removeProviderAfterGates(
     removedVaultItems,
     vaultCleanupPending,
     ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
+    ...(removedConfigEntries.length > 0 ? { removedConfigEntries } : {}),
   };
 }
 
@@ -1068,11 +1091,12 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove, confirmPoolIds } = params as {
+    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove, confirmPoolIds, confirmConfigEntries } = params as {
       id: string;
       acknowledgeReferences?: string;
       confirmPlayerOnePlanRemove?: boolean;
       confirmPoolIds?: string[];
+      confirmConfigEntries?: string[];
     };
     const existing = getProvider(id);
     if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
@@ -1080,8 +1104,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const normalizedId = normalizeProviderId(id);
+    const normalizedAuthId = normalizeProviderIdForAuth(id);
     const isPlanProvider = isPlayerOnePlanProvider(normalizedId);
-    const readDeleteState = () => {
+    const readDeleteState = async () => {
+      const currentRow = getProvider(id);
       const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
       const planProfiles = isPlanProvider
         ? heldPlayerOnePlanProfileIds(authStore.profiles).filter(
@@ -1098,16 +1124,57 @@ export const providersHandlers: GatewayRequestHandlers = {
         `${normalizedId}:config`,
       ]);
       const poolsPending = livePools.length > 0 && !matchesConfirmedPools(livePools, confirmPoolIds);
-      return { planProfiles, planPending, livePools, poolsPending };
+      const configScan = await readProviderConfigEntries({
+        providerIds: [id, normalizedId, normalizedAuthId],
+        profileIds: [...ownProfiles, ...derivedProfiles],
+        includeProviderWide: true,
+      });
+      const existsAnywhere = Boolean(currentRow) || ownProfiles.length > 0 || configScan.entries.length > 0;
+      const isOrphanConfigOnly = !currentRow && ownProfiles.length === 0 && configScan.entries.length > 0;
+      const needsConfigConfirm = configScan.modelsProviderKeys.length > 0 || isOrphanConfigOnly;
+      const configEntriesPending =
+        needsConfigConfirm && !matchesConfirmedConfigEntries(configScan.entries, confirmConfigEntries);
+      return {
+        planProfiles,
+        planPending,
+        livePools,
+        poolsPending,
+        configEntries: configScan.entries,
+        configEntriesPending,
+        existsAnywhere,
+      };
     };
     try {
+      const initial = await readDeleteState();
+      if (!initial.existsAnywhere) {
+        respond(false, undefined, {
+          code: "not_found",
+          message: `No connected or configured provider with id "${id}".`,
+        });
+        return;
+      }
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
-      // is removed and the answer lists it (`disconnect-references.ts`). Pending plan and pool confirms ride on the
-      // same answer, so one confirm covers all of them.
+      // is removed and the answer lists it (`disconnect-references.ts`). Pending plan, pool, and 1p.json confirms
+      // ride on the same answer, so one confirm covers all of them.
       const gate = await disconnectGate(id, acknowledgeReferences);
-      // Re-read auth profiles and live pools AFTER `await disconnectGate` so a concurrent pool edit during the
-      // references scan cannot slip past the guard (T-1208 review P3-1).
-      const { planProfiles, planPending, livePools, poolsPending } = readDeleteState();
+      // Re-read auth profiles, live pools, and raw 1p.json AFTER `await disconnectGate` so a concurrent edit during
+      // the references scan cannot slip past the guard (T-1208 review P3-1 / T-1209).
+      const {
+        planProfiles,
+        planPending,
+        livePools,
+        poolsPending,
+        configEntries,
+        configEntriesPending,
+        existsAnywhere,
+      } = await readDeleteState();
+      if (!existsAnywhere) {
+        respond(false, undefined, {
+          code: "not_found",
+          message: `No connected or configured provider with id "${id}".`,
+        });
+        return;
+      }
       if (!gate.go) {
         respond(
           false,
@@ -1115,6 +1182,7 @@ export const providersHandlers: GatewayRequestHandlers = {
             ...gate.payload,
             ...(planPending ? { playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } } : {}),
             ...(poolsPending ? { pools: livePools } : {}),
+            ...(configEntriesPending ? { configEntries } : {}),
           },
           undefined,
         );
@@ -1124,12 +1192,27 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, {
           code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
           message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
-          details: { planProfiles, ...(poolsPending ? { pools: livePools } : {}) },
+          details: {
+            planProfiles,
+            ...(poolsPending ? { pools: livePools } : {}),
+            ...(configEntriesPending ? { configEntries } : {}),
+          },
         });
         return;
       }
       if (poolsPending) {
-        respond(false, undefined, poolDisconnectConfirmError(livePools));
+        const poolErr = poolDisconnectConfirmError(livePools);
+        respond(false, undefined, {
+          ...poolErr,
+          details: {
+            ...poolErr.details,
+            ...(configEntriesPending ? { configEntries } : {}),
+          },
+        });
+        return;
+      }
+      if (configEntriesPending) {
+        respond(false, undefined, configEntriesRemoveConfirmError(id, configEntries));
         return;
       }
       respond(true, await removeProviderAfterGates(id, { isPlanProvider, planProfiles }), undefined);

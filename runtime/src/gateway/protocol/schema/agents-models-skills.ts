@@ -599,6 +599,12 @@ export const ProvidersDeleteParamsSchema = Type.Object(
      * pools in `routing.db` at delete time, or the call refuses with `pool_disconnect_confirm`.
      */
     confirmPoolIds: Type.Optional(Type.Array(NonEmptyString)),
+    /**
+     * Exact `1p.json` entry paths (`models.providers.<id>`, `auth.profiles.*`, `auth.order.*`) the caller confirms
+     * removing with this disconnect (T-1209). Must match the live entries in `1p.json`, or the call refuses with
+     * `config_entries_remove_confirm`.
+     */
+    confirmConfigEntries: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );
