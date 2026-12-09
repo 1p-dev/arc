@@ -158,8 +158,6 @@ function makeGatewayContext(): GatewayRequestContext {
     unsubscribeSessionMessageEvents: vi.fn(),
     getSessionMessageSubscriberConnIds: vi.fn(() => new Set<string>()),
     unsubscribeAllSessionEventsForConn: vi.fn(),
-    sessionEventSubscribers: {} as GatewayRequestContext["sessionEventSubscribers"],
-    sessionMessageSubscribers: {} as GatewayRequestContext["sessionMessageSubscribers"],
     resetAllSessions: vi.fn(async () => {}),
   } as unknown as GatewayRequestContext;
 }
@@ -249,7 +247,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     await SessionStore.update(storePath, MAIN_KEY, async () => ({
       sessionId: "sess-main-operator",
       updatedAt: Date.now(),
-      messageOrigin: "webchat",
+      messageOrigin: "operator",
       startedBy: "operator",
     }));
     await SessionStore.update(storePath, OWN_KEY, async () => ({

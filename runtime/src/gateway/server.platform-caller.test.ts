@@ -538,7 +538,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     await SessionStore.update(storePath, mainKey, async () => ({
       sessionId: "sess-live-main",
       updatedAt: Date.now(),
-      messageOrigin: "webchat",
+      messageOrigin: "operator",
       startedBy: "operator",
     }));
     await SessionStore.update(storePath, ownKey, async () => ({
