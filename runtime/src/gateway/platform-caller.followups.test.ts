@@ -1099,7 +1099,7 @@ describe("Item 4: per-caller limit on agent turns (10 per 60s per actor)", () =>
     await agentHandlers.agent({
       params: {
         sessionKey: key,
-        message: "",
+        message: "voice note",
         attachments: [{ type: "audio", mimeType: "audio/webm", content: "AAAA" }],
         idempotencyKey: "ra-audio-agent",
       },
