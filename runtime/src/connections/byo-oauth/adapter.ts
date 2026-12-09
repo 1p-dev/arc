@@ -278,14 +278,14 @@ async function describeByoAccount(
 ): Promise<Partial<Pick<ConnectionAccount, "clientKind" | "grantedCapabilities" | "gives" | "capabilities">>> {
   const { descriptor } = context;
   if (!isBrokeredAdapterId(descriptor.id) || !item.tags.includes(BROKERED_CLIENT_TAG)) {
-    return { clientKind: "own-app" };
+    return {};
   }
   const service = await context.vault();
   let material: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id);
     if (!isBrokeredConnectionBundle(material)) {
-      return { clientKind: "own-app" };
+      return {};
     }
     const bundle = parseBrokeredConnectionBundle(material, descriptor.id);
     const hasStorage = bundle.capabilities.includes("storage");

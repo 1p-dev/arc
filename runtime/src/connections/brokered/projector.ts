@@ -168,9 +168,10 @@ export class BrokeredAccessTokenProjector {
       } catch {
         return { stored, source: Buffer.from(kept.material) };
       }
+      const source = Buffer.from(kept.material);
       this.#forgetUnstored(itemId);
       this.#rekeyCache(itemId, stored, keptPrint);
-      return { stored: keptPrint, source: Buffer.from(kept.material) };
+      return { stored: keptPrint, source };
     }
     this.#forgetUnstored(itemId);
     if (keptPrint === stored) {

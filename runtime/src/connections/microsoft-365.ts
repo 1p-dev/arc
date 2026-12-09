@@ -1095,14 +1095,14 @@ async function describeMicrosoft365Account(
   Partial<Pick<ConnectionAccount, "clientKind" | "grantedCapabilities" | "gives" | "capabilities">>
 > {
   if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
-    return { clientKind: "own-app", capabilities: [] };
+    return { capabilities: [] };
   }
   const service = deps.service ?? (await getVaultService());
   let material: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(runtimeContext(item.projectId), item.id);
     if (!isBrokeredConnectionBundle(material)) {
-      return { clientKind: "own-app", capabilities: [] };
+      return { capabilities: [] };
     }
     const bundle = parseBrokeredConnectionBundle(material, MICROSOFT_365_ADAPTER_ID);
     const hasSend = bundle.capabilities.includes("email.send");

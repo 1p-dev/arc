@@ -964,14 +964,14 @@ async function describeGoogleAccount(
   >
 > {
   if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
-    return { clientKind: "own-app" };
+    return {};
   }
   const service = deps.service ?? (await getVaultService());
   let material: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
     if (!isBrokeredConnectionBundle(material)) {
-      return { clientKind: "own-app" };
+      return {};
     }
     const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
     return {

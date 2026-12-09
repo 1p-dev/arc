@@ -67,7 +67,7 @@ describe("connections tool", () => {
       adapter: "google-workspace",
     });
 
-    expect(catalogue).toHaveBeenCalledWith({ adapter: "google-workspace" });
+    expect(catalogue).toHaveBeenCalledWith({ adapter: "google-workspace", projectId: "project-1" });
     expect(JSON.stringify(result)).toContain("google-workspace");
   });
 
