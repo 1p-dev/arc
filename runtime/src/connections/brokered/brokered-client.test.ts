@@ -775,8 +775,13 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
         pendingIdD,
       ),
     ).rejects.toThrow();
-    const expiredGet = await invokeHttp(handler, cbD.headers.location, {
-      headers: { cookie: extractCookiePair(cbD.headers["set-cookie"]), authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    expect(cbD.headers.location).toBe(`/connections/finish?intent=${encodeURIComponent(intentD)}`);
+    const expiredGet = await invokeHttp(handler, `/oauth/brokered/finish?intent=${encodeURIComponent(intentD)}`, {
+      headers: {
+        accept: "application/json",
+        cookie: extractCookiePair(cbD.headers["set-cookie"]),
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+      },
     });
     expect(expiredGet.statusCode).toBe(410);
   });
