@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useInRouterContext, useLocation } from "react-router-dom";
 import { AlertTriangle, Loader2, Plug2, Radio, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,7 +61,46 @@ function saveOnboardedHint(value: boolean): void {
   } catch { /* best-effort */ }
 }
 
+type OnboardingKickoffPayload = {
+  ensured?: boolean;
+  reason?: string;
+};
+
+/**
+ * Admin recovery/migration routes that must stay reachable before first-run
+ * onboarding finishes (e.g. saving or revealing backup codes in Vault or
+ * running a backup restore on a fresh Arc) without mounting BootstrapChat or
+ * triggering `onboarding.kickoff`.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- shared route predicate tested directly
+export function isBootstrapBypassPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  return (
+    normalized === "/admin/vault" ||
+    normalized.startsWith("/admin/vault/") ||
+    normalized === "/admin/backups" ||
+    normalized.startsWith("/admin/backups/")
+  );
+}
+
+const DEFAULT_KICKOFF_FAILED_ERROR =
+  "The welcome greeting could not start. Check your provider settings or try again.";
+
 export function BootstrapGate({ children }: { children: ReactNode }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <BootstrapGateWithRouter>{children}</BootstrapGateWithRouter>;
+  }
+  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+  return <BootstrapGateInner pathname={pathname}>{children}</BootstrapGateInner>;
+}
+
+function BootstrapGateWithRouter({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <BootstrapGateInner pathname={pathname}>{children}</BootstrapGateInner>;
+}
+
+function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathname: string }) {
   const gw = useContext(GatewayContext);
   const { onboarded: readinessOnboarded, onboardingPending } = useReadiness();
   const helloOnboarded =
@@ -139,6 +179,12 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
     setOnboarded(true);
   }, []);
 
+  // Pre-onboarding bypass routes (Vault & Backups) render the app directly
+  // without mounting BootstrapChat or calling `onboarding.kickoff`.
+  if (onboarded || isBootstrapBypassPath(pathname)) {
+    return <>{children}</>;
+  }
+
   // Still checking -- brief loading screen.
   if (onboarded === null) {
     return (
@@ -165,11 +211,6 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
         </div>
       </div>
     );
-  }
-
-  // Onboarded -- render the normal app.
-  if (onboarded) {
-    return <>{children}</>;
   }
 
   // Not onboarded -- full-page bootstrap chat.
@@ -262,9 +303,9 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const [providerError, setProviderError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
-  // Ask the server to ensure the durable typed kickoff exists. The server
-  // inspects the fixed transcript, so repeat requests are harmless and a
-  // terminal provider failure can resume after credentials recover.
+  // Ask the server to ensure the durable typed kickoff exists once. The server
+  // inspects the fixed transcript and queue, skips reloads after a failure
+  // (`reason: "failed"`), and retries only when the operator clicks Try again.
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -274,6 +315,11 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       gw.request("onboarding.kickoff", {})
         .then((response) => {
           if (!response.ok) throw new Error("onboarding kickoff was not accepted");
+          if (cancelled) return;
+          const payload = response.payload as OnboardingKickoffPayload | undefined;
+          if (payload?.ensured === false && payload.reason === "failed") {
+            setProviderError((current) => current ?? DEFAULT_KICKOFF_FAILED_ERROR);
+          }
         })
         .catch(() => {
           if (cancelled) return;
@@ -287,6 +333,19 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
     };
+  }, [gw]);
+
+  const handleRetryKickoff = useCallback(() => {
+    setProviderError(null);
+    gw.request("onboarding.kickoff", { retry: true })
+      .then((response) => {
+        if (!response.ok) {
+          setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
+        }
+      })
+      .catch(() => {
+        setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
+      });
   }, [gw]);
 
   // Hand off into the full app exactly once, on the onboarding session's own
@@ -309,6 +368,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       if (info.error) setProviderError(info.error);
       return;
     }
+    setProviderError(null);
     gw.request("onboarding.status", {})
       .then((res) => {
         const payload = res.payload as OnboardingStatusPayload | undefined;
@@ -350,7 +410,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       {providerError && (
         <BootstrapErrorBanner
           error={providerError}
-          onRetry={() => window.location.replace("/")}
+          onRetry={handleRetryKickoff}
           onManageProviders={() => setShowModal(true)}
         />
       )}

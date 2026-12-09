@@ -7,18 +7,32 @@
  * runtime's own.
  */
 import { createReadStream } from "node:fs";
-import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
-import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import {
+  deliverSystemSessionInput,
+  getSystemSessionInputDeliveryStatus,
+} from "../agents/session-input/system-delivery.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
+  SessionInputDeliveryStatusParams,
+  SessionInputDeliveryStatusResult,
   SessionInputReceiptStatus,
 } from "../agents/session-input/types.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 
 export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
 export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";
+
+/**
+ * Stable idempotency key for the single initial kickoff of an onboarding
+ * session. Independent of transcript leaf / mtime so concurrent loads or
+ * pre-append system entries (e.g. `sidekick-mode-changed`) never mint a second
+ * initial delivery.
+ */
+export function initialOnboardingKickoffKey(sessionId: string): string {
+  return `onboarding-kickoff:${sessionId}:initial`;
+}
 
 /**
  * The main agent's first words to a new operator, right after the kickoff
@@ -58,6 +72,8 @@ export type OnboardingTranscriptEntry = {
   hasVisibleAssistantText: boolean;
 };
 
+export type OnboardingKickoffSkipReason = "pending" | "responded" | "failed";
+
 export type OnboardingKickoffDecision =
   | {
       action: "deliver";
@@ -65,7 +81,7 @@ export type OnboardingKickoffDecision =
       idempotencyKey: string;
       reason: "initial" | "retry";
     }
-  | { action: "skip"; reason: "pending" | "responded" };
+  | { action: "skip"; reason: OnboardingKickoffSkipReason };
 
 function readSystemType(message: Record<string, unknown>): string | null {
   const direct = message.playerOneSystem;
@@ -123,39 +139,45 @@ function currentTranscriptPath(entries: readonly OnboardingTranscriptEntry[]): O
 export function resolveOnboardingKickoffDecision(params: {
   entries: readonly OnboardingTranscriptEntry[];
   sessionId: string;
-  transcriptRevision: string;
+  transcriptRevision?: string;
+  retry?: boolean;
 }): OnboardingKickoffDecision {
   const path = currentTranscriptPath(params.entries);
+  // Once the assistant has produced any visible reply on the active transcript
+  // path, onboarding is underway and a later turn failure must never re-fire a
+  // kickoff -- neither on page reload nor on explicit retry.
+  if (path.some((entry) => entry.hasVisibleAssistantText)) {
+    return { action: "skip", reason: "responded" };
+  }
+
   const kickoffIndexes = path.flatMap((entry, index) => (entry.systemType === ONBOARDING_KICKOFF_TYPE ? [index] : []));
   const latestKickoffIndex = kickoffIndexes.at(-1);
 
   if (latestKickoffIndex === undefined) {
-    const currentLeaf = path.at(-1)?.id ?? params.transcriptRevision;
     return {
       action: "deliver",
       attempt: 1,
-      idempotencyKey: `onboarding-kickoff:${params.sessionId}:start:${currentLeaf}`,
+      idempotencyKey: initialOnboardingKickoffKey(params.sessionId),
       reason: "initial",
     };
   }
 
-  let latestAssistantIndex = -1;
   let latestFailureIndex = -1;
   for (let index = latestKickoffIndex + 1; index < path.length; index += 1) {
     const entry = path[index];
-    if (entry.hasVisibleAssistantText) {
-      latestAssistantIndex = index;
-    }
     if (entry.systemType && TERMINAL_ONBOARDING_TYPES.has(entry.systemType)) {
       latestFailureIndex = index;
     }
   }
 
-  if (latestAssistantIndex > latestFailureIndex) {
-    return { action: "skip", reason: "responded" };
-  }
   if (latestFailureIndex < 0) {
     return { action: "skip", reason: "pending" };
+  }
+
+  // Page loads must never auto-retry a failed kickoff: only an explicit
+  // operator "Try again" action (`retry: true`) may queue another attempt.
+  if (params.retry !== true) {
+    return { action: "skip", reason: "failed" };
   }
 
   const failure = path[latestFailureIndex];
@@ -170,9 +192,9 @@ export function resolveOnboardingKickoffDecision(params: {
 export async function inspectOnboardingTranscript(params: {
   filePath: string;
   sessionId: string;
+  retry?: boolean;
 }): Promise<OnboardingKickoffDecision> {
   const entries: OnboardingTranscriptEntry[] = [];
-  const stat = await fs.stat(params.filePath);
   const input = createReadStream(params.filePath, { encoding: "utf8" });
   const lines = readline.createInterface({ input, crlfDelay: Infinity });
 
@@ -202,7 +224,7 @@ export async function inspectOnboardingTranscript(params: {
   return resolveOnboardingKickoffDecision({
     entries,
     sessionId: params.sessionId,
-    transcriptRevision: `${stat.size}-${Math.trunc(stat.mtimeMs)}`,
+    retry: params.retry,
   });
 }
 
@@ -217,10 +239,20 @@ type EnsureSession = (sessionKey: string) => Promise<{
 const defaultEnsureSession: EnsureSession = async (sessionKey) => ensureAppendableSession(sessionKey);
 
 type DeliverSessionInput = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+type CheckSessionInputDeliveryStatus = (
+  params: SessionInputDeliveryStatusParams,
+) => Promise<SessionInputDeliveryStatusResult>;
 
 type EnsureOnboardingKickoffDependencies = {
+  /** Explicit operator "Try again" click; mount-time calls must leave this false. */
+  retry?: boolean;
   ensureSession?: EnsureSession;
   inspectTranscript?: typeof inspectOnboardingTranscript;
+  /**
+   * Queue check against `session_input_queue` so a concurrent reload before the
+   * transcript append sees the pending delivery and skips without re-delivering.
+   */
+  deliveryStatus?: CheckSessionInputDeliveryStatus;
   /**
    * The session-input host. The default is the runtime's durable typed
    * system-entry delivery, the same service the plugin runtime bound as its
@@ -231,22 +263,44 @@ type EnsureOnboardingKickoffDependencies = {
 
 export async function ensureOnboardingKickoff(
   dependencies: EnsureOnboardingKickoffDependencies = {},
-): Promise<{ ensured: true; status: SessionInputReceiptStatus } | { ensured: false; reason: "pending" | "responded" }> {
+): Promise<
+  { ensured: true; status: SessionInputReceiptStatus } | { ensured: false; reason: OnboardingKickoffSkipReason }
+> {
+  const retry = dependencies.retry === true;
   const ensureSession = dependencies.ensureSession ?? defaultEnsureSession;
   const inspectTranscript = dependencies.inspectTranscript ?? inspectOnboardingTranscript;
+  const deliveryStatus = dependencies.deliveryStatus ?? getSystemSessionInputDeliveryStatus;
   const deliver = dependencies.deliver ?? deliverSystemSessionInput;
   const session = await ensureSession(ONBOARDING_SESSION_KEY);
   const decision = await inspectTranscript({
     filePath: session.filePath,
     sessionId: session.sessionId,
+    retry,
   });
   if (decision.action === "skip") {
     return { ensured: false, reason: decision.reason };
   }
 
+  let idempotencyKey = decision.idempotencyKey;
+  let attempt = decision.attempt;
+  const queued = await deliveryStatus({
+    sessionKey: ONBOARDING_SESSION_KEY,
+    idempotencyKey,
+  });
+  if (queued.status === "queued" || queued.status === "processing" || queued.status === "processed") {
+    return { ensured: false, reason: "pending" };
+  }
+  if (queued.status === "dropped") {
+    if (!retry) {
+      return { ensured: false, reason: "failed" };
+    }
+    idempotencyKey = `onboarding-kickoff:${session.sessionId}:retry:dropped:${queued.deliveryId}`;
+    attempt += 1;
+  }
+
   const receipt = await deliver({
     sessionKey: ONBOARDING_SESSION_KEY,
-    idempotencyKey: decision.idempotencyKey,
+    idempotencyKey,
     input: {
       kind: "system",
       type: ONBOARDING_KICKOFF_TYPE,
@@ -257,7 +311,7 @@ export async function ensureOnboardingKickoff(
       data: {
         source: "onboarding",
         event: "kickoff",
-        attempt: decision.attempt,
+        attempt,
       },
     },
     steerMode: "defer",
