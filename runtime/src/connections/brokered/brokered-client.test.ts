@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConnectionsTool } from "../../agents/tools/connections-tool.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -22,14 +23,16 @@ import { projectConnectionBrokerMaterial } from "../material-projector.js";
 import { CONNECTIONS_PAGE_SESSION } from "../runtime.js";
 import { createConnectionService, type ConnectionService } from "../service.js";
 import { ConnectionOAuthIntentStore } from "../store.js";
-import { parseBrokeredConnectionBundle, serializeBrokeredConnectionBundle } from "./bundle.js";
-import { brokeredIntentSourceId } from "./flow.js";
+import { parseBrokeredConnectionBundle } from "./bundle.js";
+import { PENDING_CONFIRM_TTL_MS } from "./flow.js";
 
 const SECRET_BLOB_INITIAL = "v1.meta-init.iv-init.SECRET_OPAQUE_BLOB_1";
 const SECRET_BLOB_ROTATED = "v1.meta-rot.iv-rot.SECRET_OPAQUE_BLOB_2";
 const SECRET_ACCESS_INITIAL = "SECRET_ACCESS_TOKEN_INITIAL_999"; // secret-scan-ok: test fixture
 const SECRET_ACCESS_REFRESHED = "SECRET_ACCESS_TOKEN_REFRESHED_888"; // secret-scan-ok: test fixture
 const SECRET_HANDLE = "SECRET_PICKUP_HANDLE_1234567890abcdef"; // secret-scan-ok: test fixture
+const OWNER_SESSION_TOKEN = "owner-session-token-this-install"; // secret-scan-ok: test fixture
+const OTHER_INSTALL_TOKEN = "other-install-session-token"; // secret-scan-ok: test fixture
 const TEST_EMAIL = "person@example.test"; // pii-ok: test fixture
 
 function makeOperatorRecord(): PluginRecord {
@@ -61,15 +64,17 @@ function makeOperatorRecord(): PluginRecord {
   };
 }
 
-function registerClientInPluginRegistry(client: ConnectionClientRegistration) {
+function registerClientInPluginRegistry(client?: ConnectionClientRegistration) {
   const { registry, createApi } = createPluginRegistry({
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     runtime: {} as PluginRuntime,
     suppressGlobalCommands: true,
   });
-  const api = createApi(makeOperatorRecord(), { config: {} as PlayerOneConfig });
-  api.registerConnectionClient(client);
-  expect(registry.diagnostics).toEqual([]);
+  if (client) {
+    const api = createApi(makeOperatorRecord(), { config: {} as PlayerOneConfig });
+    api.registerConnectionClient(client);
+    expect(registry.diagnostics).toEqual([]);
+  }
   setActivePluginRegistry(registry);
   return registry;
 }
@@ -77,14 +82,18 @@ function registerClientInPluginRegistry(client: ConnectionClientRegistration) {
 async function invokeHttp(
   handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>,
   url: string,
-  method = "GET",
+  options: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  } = {},
 ): Promise<{ handled: boolean; statusCode: number; headers: Record<string, string>; body: string }> {
-  const headers: Record<string, string> = {};
+  const resHeaders: Record<string, string> = {};
   let body = "";
   const res = {
     statusCode: 200,
     setHeader(name: string, value: string) {
-      headers[name.toLowerCase()] = String(value);
+      resHeaders[name.toLowerCase()] = String(value);
     },
     end(chunk?: string) {
       if (chunk) {
@@ -92,9 +101,25 @@ async function invokeHttp(
       }
     },
   } as unknown as ServerResponse;
-  const req = { url, method } as IncomingMessage;
+  const reqHeaders: Record<string, string> = {
+    host: "tenant.example.test",
+  };
+  for (const [k, v] of Object.entries(options.headers ?? {})) {
+    reqHeaders[k.toLowerCase()] = v;
+  }
+  const stream = Readable.from(options.body ? [Buffer.from(options.body, "utf8")] : []);
+  const req = Object.assign(stream, {
+    url,
+    method: options.method ?? "GET",
+    headers: reqHeaders,
+  }) as unknown as IncomingMessage;
   const handled = await handler(req, res);
-  return { handled, statusCode: res.statusCode, headers, body };
+  return { handled, statusCode: res.statusCode, headers: resHeaders, body };
+}
+
+function extractCookiePair(setCookie: string | undefined): string {
+  expect(setCookie).toBeTruthy();
+  return String(setCookie).split(";")[0] ?? "";
 }
 
 function assertNoSecretsLeaked(haystack: unknown, extras: string[] = []): void {
@@ -165,7 +190,11 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       now: overrides.now,
       fetch: overrides.fetch,
     });
-    const handler = createConnectionOAuthHttpHandler({ service, logger: { warn: (msg) => logs.push(msg) } });
+    const handler = createConnectionOAuthHttpHandler({
+      service,
+      authorizeOperatorSession: async (req) => req.headers.authorization === `Bearer ${OWNER_SESSION_TOKEN}`,
+      logger: { warn: (msg) => logs.push(msg) },
+    });
     return { service, store, handler };
   }
 
@@ -181,8 +210,8 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       },
       mayOffer: () => ({ offer: true }),
       start: vi.fn(async ({ intentId }) => ({
-        authorizationUrl: `https://provider.example.test/authorize?req=${intentId.slice(0, 8)}`,
-        expiresAt: Date.now() + 600_000,
+        authorizationUrl: `https://connect.example.test/go/${intentId.slice(0, 8)}`,
+        expiresAt: Date.now() + 120_000,
       })),
       collect: vi.fn(async ({ adapter }) => ({
         connection: SECRET_BLOB_INITIAL,
@@ -217,7 +246,56 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     };
   }
 
-  it("runs full Google flow: start, callback redirect, collect, store, refresh with rotation, send token, request, prepareUse, and fail-safe disconnect", async () => {
+  async function completeViaConfirmPage(
+    handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>,
+    intentId: string,
+    handle = SECRET_HANDLE,
+  ): Promise<{ cfinCookie: string; finishUrl: string; confirmBody: Record<string, unknown> }> {
+    const cb = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&handle=${encodeURIComponent(handle)}`,
+    );
+    expect(cb.handled).toBe(true);
+    expect(cb.statusCode).toBe(303);
+    expect(cb.headers.location).toBe(`/oauth/brokered/finish?intent=${encodeURIComponent(intentId)}`);
+    expect(cb.headers["cache-control"]).toBe("no-store");
+    expect(cb.headers["referrer-policy"]).toBe("no-referrer");
+    expect(cb.headers["set-cookie"]).toMatch(/^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/);
+    const cfinCookie = extractCookiePair(cb.headers["set-cookie"]);
+
+    const inspectRes = await invokeHttp(handler, cb.headers.location, {
+      headers: {
+        accept: "application/json",
+        cookie: cfinCookie,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+      },
+    });
+    expect(inspectRes.statusCode).toBe(200);
+    const inspected = JSON.parse(inspectRes.body) as { kind: string; csrfToken: string; intentId: string };
+    expect(inspected.kind).toBe("confirm");
+
+    const postRes = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinCookie,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+        origin: "https://tenant.example.test",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ intent: intentId, action: "confirm", csrfToken: inspected.csrfToken }), // secret-scan-ok: test fixture
+    });
+    expect(postRes.statusCode).toBe(200);
+    expect(postRes.headers["set-cookie"]).toContain("Max-Age=0");
+    return {
+      cfinCookie,
+      finishUrl: cb.headers.location,
+      confirmBody: JSON.parse(postRes.body) as Record<string, unknown>,
+    };
+  }
+
+  it("runs full Google flow: explicit start, pending collect, browser-bound confirm, partial consent, refresh+rotation, send token, prepareUse, and fail-safe disconnect", async () => {
     let capturedChallenge = "";
     let capturedVerifier = "";
     const client = makeFakeClient({
@@ -226,7 +304,8 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
         expect(input.returnHost).toBe("tenant.example.test");
         expect(input.intentId).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
         expect(input.capabilities).toEqual(["email.send", "calendar", "drive.picked"]);
-        return { authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?x=1", expiresAt: Date.now() + 600_000 };
+        expect(input.loginHint).toBeUndefined();
+        return { authorizationUrl: "https://connect.example.test/go/tok123", expiresAt: Date.now() + 120_000 };
       }),
       collect: vi.fn(async (input) => {
         capturedVerifier = input.pkceVerifier;
@@ -261,38 +340,30 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       });
     }) as unknown as typeof globalThis.fetch;
 
-    const { service, handler } = makeService({ fetch: fakeFetch });
+    const { service, store, handler } = makeService({ fetch: fakeFetch });
     const caller = { sessionKey: "agent:main:chat-1", agentId: "main", projectId: "proj-1" };
 
-    // 1. Start without credentialRef
-    const started = await service.runtime.start({ adapter: "google-workspace", options: {}, caller });
+    // 1. Start with empty options is refused (B1); explicit capabilities succeeds
+    await expect(service.runtime.start({ adapter: "google-workspace", options: {}, caller })).rejects.toThrow(
+      /Choose what to connect/i,
+    );
+    const started = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["email.send", "calendar", "drive.picked"] },
+      caller,
+    });
     expect(started).toMatchObject({
       clientKind: "brokered",
-      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+      authorizationUrl: "https://connect.example.test/go/tok123",
     });
     const intentId = String(started.connectionId);
     assertNoSecretsLeaked(started);
 
-    // 2. Callback redirects immediately to clean result URL with no-store & no-referrer
-    const cb = await invokeHttp(
-      handler,
-      `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
-    );
-    expect(cb.handled).toBe(true);
-    expect(cb.statusCode).toBe(303);
-    expect(cb.headers.location).toBe("/oauth/brokered/result?status=connected&adapter=google-workspace");
-    expect(cb.headers["cache-control"]).toBe("no-store");
-    expect(cb.headers["referrer-policy"]).toBe("no-referrer");
-    assertNoSecretsLeaked(cb, [capturedVerifier, intentId]);
+    // 2. Callback collects within 60s, stores pending Vault item (0 grants), drops pkceVerifier, redirects to finish
+    await completeViaConfirmPage(handler, intentId);
+    expect(store.getById(intentId)?.options.pkceVerifier).toBeUndefined();
 
-    // Clean result page renders HTML with no-store & no-referrer
-    const resultPage = await invokeHttp(handler, cb.headers.location);
-    expect(resultPage.statusCode).toBe(200);
-    expect(resultPage.headers["cache-control"]).toBe("no-store");
-    expect(resultPage.headers["referrer-policy"]).toBe("no-referrer");
-    expect(resultPage.body).toContain("Google Workspace connected");
-
-    // 3. connection-status system entry delivered
+    // 3. connection-status system entry delivered on confirm
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]).toMatchObject({
       sessionKey: "agent:main:chat-1",
@@ -341,7 +412,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(reqRes.status).toBe(200);
     expect(apiCalls[0]?.auth).toBe(`Bearer ${SECRET_ACCESS_REFRESHED}`);
 
-    // Rotated blob was written back to Vault!
+    // Rotated blob written back to Vault under sealedRefreshToken
     const storedAfterRotate = await vault.resolveForIntegration(
       {
         principalType: "integration",
@@ -354,13 +425,18 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     );
     expect(parseBrokeredConnectionBundle(storedAfterRotate, "google-workspace").connection).toBe(SECRET_BLOB_ROTATED);
 
-    // 6. Step 1's send token: purpose "send" succeeds; purpose "mailbox" (and default) refuses!
+    // 6. Step 1 (#1173) send token: purpose "send" succeeds with scopes; "mailbox" (and default) refuses
     const sendTok = await service.runtime.mailboxAccessToken({
       connectionRef: acct.connectionRef,
       purpose: "send",
     });
     expect(sendTok.accessToken).toBe(SECRET_ACCESS_REFRESHED);
     expect(sendTok.accountEmail).toBe(TEST_EMAIL);
+    expect(sendTok.scopes).toEqual([
+      "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/gmail.send",
+      "openid",
+    ]);
 
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: acct.connectionRef, purpose: "mailbox" }),
@@ -415,7 +491,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       }),
     ).rejects.toThrow(/requires the Google Workspace consumer/);
 
-    // 8. Disconnect fails safe when revoke throws (rate_limited): Vault item MUST remain intact!
+    // 8. Disconnect fails safe when revoke throws (even if localOnly: true is passed while client is present!)
     (client.revoke as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       Object.assign(new Error(`too many requests for ${SECRET_BLOB_ROTATED}`), { code: "rate_limited" }),
     );
@@ -425,6 +501,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
         adapter: "google-workspace",
         credentialRef: { source: "vault", provider: "player-one", id: acct.connectionRef.id },
         caller,
+        localOnly: true,
       });
     } catch (err) {
       disconnectErr = err;
@@ -432,7 +509,6 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(disconnectErr).toBeInstanceOf(Error);
     expect((disconnectErr as Error).message).toMatch(/Could not finish disconnecting.*try again/i);
     assertNoSecretsLeaked((disconnectErr as Error).message, [capturedVerifier]);
-    // Item is still connected in Vault!
     expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(1);
 
     // 9. Disconnect succeeds once revoke succeeds -> Vault item deleted!
@@ -449,21 +525,260 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     assertNoSecretsLeaked(logs, [capturedVerifier]);
   });
 
-  it("supports brokered Dropbox, OneDrive (cloudDriveAccessToken), and Microsoft 365 Outlook send", async () => {
+  it("enforces pending collect, operator session, browser binding (__Host-cfin), GET never binds, CSRF/Origin checks, cancel, and 10-minute expiry", async () => {
+    let now = 50_000_000;
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+    const { service, store, handler } = makeService({ now: () => now });
+    const caller = { sessionKey: "agent:main:chat-sec", agentId: "main", projectId: "proj-1" };
+
+    // --- Scenario A: No session at callback -> collects within 60s, leaves pending (0 grants, not announced), sign-in then confirm binds ---
+    const startedA = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["email.send", "calendar"] },
+      caller,
+    });
+    const intentA = String(startedA.connectionId);
+    const cbA = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentA)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    expect(cbA.statusCode).toBe(303);
+    expect(client.collect).toHaveBeenCalledTimes(1); // collected immediately within 60s without session!
+    expect(store.getById(intentA)?.options.pkceVerifier).toBeUndefined(); // PKCE verifier dropped!
+    expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0); // not bound!
+    expect(deliveries).toHaveLength(0); // nothing announced!
+    const cfinA = extractCookiePair(cbA.headers["set-cookie"]);
+
+    // Verify pending Vault item has ZERO grants!
+    const pendingItemId = String(store.getById(intentA)?.options.pendingVaultItemId);
+    const pendingGrants = await vault.listItemGrants(
+      { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+      pendingItemId,
+    );
+    expect(pendingGrants).toHaveLength(0);
+
+    // GET finish with no session -> 401 sign-in prompt, NOT bound!
+    const noSessGet = await invokeHttp(handler, cbA.headers.location, { headers: { cookie: cfinA } });
+    expect(noSessGet.statusCode).toBe(401);
+    expect(noSessGet.body).toContain("Sign in to this install to finish connecting");
+    expect(noSessGet.body).toContain(`/connections/finish?intent=${encodeURIComponent(intentA)}`);
+    expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
+
+    // Session for ANOTHER install -> 401 on GET and POST, NOT bound!
+    const otherInstallGet = await invokeHttp(handler, cbA.headers.location, {
+      headers: { cookie: cfinA, authorization: `Bearer ${OTHER_INSTALL_TOKEN}` },
+    });
+    expect(otherInstallGet.statusCode).toBe(401);
+    const otherInstallPost = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        cookie: cfinA,
+        authorization: `Bearer ${OTHER_INSTALL_TOKEN}`,
+        origin: "https://tenant.example.test",
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ intent: intentA, action: "confirm", csrfToken: "any" }),
+    });
+    expect(otherInstallPost.statusCode).toBe(401);
+    expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
+
+    // GET finish WITH owner session -> renders confirm page, NEVER binds on GET!
+    const ownerGetHtml = await invokeHttp(handler, cbA.headers.location, {
+      headers: { cookie: cfinA, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    });
+    expect(ownerGetHtml.statusCode).toBe(200);
+    expect(ownerGetHtml.body).toContain(`Connect ${TEST_EMAIL} to this install?`);
+    expect(ownerGetHtml.body).toContain("Send Gmail");
+    expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
+
+    // Fetch JSON to grab bound CSRF token
+    const ownerGetJson = await invokeHttp(handler, cbA.headers.location, {
+      headers: { accept: "application/json", cookie: cfinA, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    });
+    const csrfA = (JSON.parse(ownerGetJson.body) as { csrfToken: string }).csrfToken;
+
+    // POST without Origin -> 403, NOT bound
+    const noOrigin = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinA,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+      },
+      body: JSON.stringify({ intent: intentA, action: "confirm", csrfToken: csrfA }),
+    });
+    expect(noOrigin.statusCode).toBe(403);
+
+    // POST with wrong Origin -> 403, NOT bound
+    const wrongOrigin = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinA,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+        origin: "https://evil.example.test",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ intent: intentA, action: "confirm", csrfToken: csrfA }),
+    });
+    expect(wrongOrigin.statusCode).toBe(403);
+
+    // POST with Sec-Fetch-Site: cross-site -> 403, NOT bound
+    const crossSite = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinA,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+        origin: "https://tenant.example.test",
+        "sec-fetch-site": "cross-site",
+      },
+      body: JSON.stringify({ intent: intentA, action: "confirm", csrfToken: csrfA }),
+    });
+    expect(crossSite.statusCode).toBe(403);
+
+    // POST with wrong CSRF -> 403, NOT bound
+    const badCsrf = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinA,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+        origin: "https://tenant.example.test",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ intent: intentA, action: "confirm", csrfToken: "wrong-csrf" }),
+    });
+    expect(badCsrf.statusCode).toBe(403);
+    expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(0);
+
+    // Valid confirm POST binds!
+    const okPost = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinA,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+        origin: "https://tenant.example.test",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ intent: intentA, action: "confirm", csrfToken: csrfA }),
+    });
+    expect(okPost.statusCode).toBe(200);
+    expect(await service.runtime.list({ projectId: "proj-1" })).toHaveLength(1);
+    expect(deliveries).toHaveLength(1);
+
+    // --- Scenario B: Finish URL forwarded to another browser -> fails (403), burns pending item, and revokes! ---
+    (client.revoke as ReturnType<typeof vi.fn>).mockClear();
+    const startedB = await service.runtime.start({
+      adapter: "dropbox",
+      options: { capabilities: ["storage"] },
+      caller,
+    });
+    const intentB = String(startedB.connectionId);
+    const cbB = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentB)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    const cfinB = extractCookiePair(cbB.headers["set-cookie"]);
+    const forwardedGet = await invokeHttp(handler, cbB.headers.location, {
+      headers: { authorization: `Bearer ${OWNER_SESSION_TOKEN}` }, // NO __Host-cfin cookie!
+    });
+    expect(forwardedGet.statusCode).toBe(403);
+    expect(client.revoke).toHaveBeenCalledTimes(1);
+    expect(store.getById(intentB)?.status).toBe("failed");
+    // Original browser can no longer confirm because pending item was burned!
+    const afterBurn = await invokeHttp(handler, cbB.headers.location, {
+      headers: { cookie: cfinB, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    });
+    expect(afterBurn.statusCode).toBe(404);
+
+    // --- Scenario C: Cancel revokes and deletes pending result ---
+    (client.revoke as ReturnType<typeof vi.fn>).mockClear();
+    const startedC = await service.runtime.start({
+      adapter: "dropbox",
+      options: { capabilities: ["storage"] },
+      caller,
+    });
+    const intentC = String(startedC.connectionId);
+    const cbC = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentC)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    const cfinC = extractCookiePair(cbC.headers["set-cookie"]);
+    const inspectC = await invokeHttp(handler, cbC.headers.location, {
+      headers: { accept: "application/json", cookie: cfinC, authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    });
+    const csrfC = (JSON.parse(inspectC.body) as { csrfToken: string }).csrfToken;
+    const cancelPost = await invokeHttp(handler, "/oauth/brokered/finish", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: cfinC,
+        authorization: `Bearer ${OWNER_SESSION_TOKEN}`,
+        origin: "https://tenant.example.test",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ intent: intentC, action: "cancel", csrfToken: csrfC }),
+    });
+    expect(cancelPost.statusCode).toBe(200);
+    expect(client.revoke).toHaveBeenCalledTimes(1);
+    expect(store.getById(intentC)?.status).toBe("failed");
+    expect(store.getById(intentC)?.errorCode).toBe("cancelled");
+
+    // --- Scenario D: Pending result expires after 10 minutes, is deleted, and gets a revoke ---
+    (client.revoke as ReturnType<typeof vi.fn>).mockClear();
+    const startedD = await service.runtime.start({
+      adapter: "onedrive",
+      options: { capabilities: ["storage"] },
+      caller,
+    });
+    const intentD = String(startedD.connectionId);
+    const cbD = await invokeHttp(
+      handler,
+      `/oauth/brokered/callback?intent=${encodeURIComponent(intentD)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
+    );
+    const pendingIdD = String(store.getById(intentD)?.options.pendingVaultItemId);
+    now += PENDING_CONFIRM_TTL_MS + 1_000;
+    const swept = await service.sweepExpiredPendingBrokered();
+    expect(swept).toBe(1);
+    expect(client.revoke).toHaveBeenCalledTimes(1);
+    expect(store.getById(intentD)?.status).toBe("expired");
+    expect(store.getById(intentD)?.options.pkceVerifier).toBeUndefined();
+    await expect(
+      vault.getManagedItem(
+        { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+        pendingIdD,
+      ),
+    ).rejects.toThrow();
+    const expiredGet = await invokeHttp(handler, cbD.headers.location, {
+      headers: { cookie: extractCookiePair(cbD.headers["set-cookie"]), authorization: `Bearer ${OWNER_SESSION_TOKEN}` },
+    });
+    expect(expiredGet.statusCode).toBe(410);
+  });
+
+  it("supports brokered Dropbox, OneDrive (cloudDriveAccessToken), and Microsoft 365 Outlook send with scope check", async () => {
     const client = makeFakeClient();
     registerClientInPluginRegistry(client);
 
     const { service, handler } = makeService();
     const caller = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
 
-    for (const adapter of ["dropbox", "onedrive", "microsoft-365"] as const) {
-      const started = await service.runtime.start({ adapter, options: {}, caller });
-      const cb = await invokeHttp(
-        handler,
-        `/oauth/brokered/callback?intent=${encodeURIComponent(String(started.connectionId))}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
-      );
-      expect(cb.statusCode).toBe(303);
-      expect(cb.headers.location).toBe(`/oauth/brokered/result?status=connected&adapter=${adapter}`);
+    for (const [adapter, capabilities] of [
+      ["dropbox", ["storage"]],
+      ["onedrive", ["storage"]],
+      ["microsoft-365", ["email.send"]],
+    ] as const) {
+      const started = await service.runtime.start({ adapter, options: { capabilities: [...capabilities] }, caller });
+      await completeViaConfirmPage(handler, String(started.connectionId));
     }
 
     const accounts = await service.runtime.list();
@@ -490,90 +805,133 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       purpose: "send",
     });
     expect(m365SendTok.accessToken).toBe(SECRET_ACCESS_REFRESHED);
+    expect(m365SendTok.scopes).toContain("Mail.Send");
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: m365Acct.connectionRef, purpose: "mailbox" }),
-    ).rejects.toThrow(/needs to be reconnected/i);
+    ).rejects.toMatchObject({ name: "ConnectionFailure", code: "needs_reconnect" });
 
     assertNoSecretsLeaked(logs);
   });
 
-  it("recovers cleanly after a restart mid-collect once the Vault item is stored", async () => {
-    let now = 10_000_000;
-    const collect = vi.fn(async () => {
-      throw Object.assign(new Error("handle already spent"), { code: "invalid_handle" });
+  it("refuses brokered send token as ConnectionFailure(missing_capability) when Mail.Send or gmail.send scope is absent", async () => {
+    const client = makeFakeClient({
+      collect: vi.fn(async ({ adapter }) => ({
+        connection: SECRET_BLOB_INITIAL,
+        accessToken: SECRET_ACCESS_INITIAL,
+        expiresAt: Date.now() + 3_600_000,
+        scopes: ["openid", "email"], // missing gmail.send / Mail.Send!
+        capabilities: ["email.send"] as ConnectionClientCapability[],
+        account: { email: TEST_EMAIL, id: "acct-no-scope" },
+      })),
     });
-    const client = makeFakeClient({ collect });
-    registerClientInPluginRegistry(client);
-
-    const { service, store, handler } = makeService({ now: () => now });
-    const caller = { sessionKey: "agent:main:chat-2", agentId: "main" };
-
-    const started = await service.runtime.start({ adapter: "dropbox", options: {}, caller });
-    const intentId = String(started.connectionId);
-
-    // Simulate a crash right after Vault item creation while intent is still `processing`:
-    const claimed = store.claim("dropbox", intentId, now, 60_000)!;
-    expect(claimed.status).toBe("processing");
-    const bundle = serializeBrokeredConnectionBundle({
-      provider: "dropbox",
-      clientId: "managed-oauth",
-      connection: SECRET_BLOB_INITIAL,
-      scopes: ["files.content.read"],
-      capabilities: ["storage"],
-      accountEmail: TEST_EMAIL,
-    });
-    const storedItem = await vault.createItem(
-      {
-        principalType: "operator",
-        principalId: "connections",
-        consumer: "connections",
-        purpose: "simulate mid-collect store",
-        operator: true,
-      },
-      {
-        metadata: {
-          title: "Dropbox account",
-          kind: "oauth-bundle",
-          tags: ["dropbox", "cloud-drive", "brokered-client"],
-          aliases: [],
-          provenance: {
-            sourceType: "dropbox-brokered-oauth",
-            sourceId: brokeredIntentSourceId("dropbox", intentId),
-            provider: "dropbox",
-            accountHint: TEST_EMAIL,
-          },
-        },
-        material: bundle,
-      },
-    );
-
-    // Advance past processing lease expiry and replay callback: recovers from Vault without calling collect!
-    now += 65_000;
-    const cb = await invokeHttp(
-      handler,
-      `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&handle=${encodeURIComponent(SECRET_HANDLE)}`,
-    );
-    expect(cb.statusCode).toBe(303);
-    expect(cb.headers.location).toBe("/oauth/brokered/result?status=connected&adapter=dropbox");
-    expect(collect).not.toHaveBeenCalled();
-
-    const status = await service.runtime.status({ adapter: "dropbox", connectionId: intentId, caller });
-    expect(status).toMatchObject({
-      status: "complete",
-      accountEmail: TEST_EMAIL,
-      connectionRef: { adapter: "dropbox", id: storedItem.id },
-    });
-    assertNoSecretsLeaked(logs);
-  });
-
-  it("handles unknown intents, replayed intents, and error callbacks with clean redirects and connection-status delivery", async () => {
-    const client = makeFakeClient();
     registerClientInPluginRegistry(client);
 
     const { service, handler } = makeService();
+    const caller = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
+
+    for (const adapter of ["google-workspace", "microsoft-365"] as const) {
+      const started = await service.runtime.start({ adapter, options: { capabilities: ["email.send"] }, caller });
+      await completeViaConfirmPage(handler, String(started.connectionId));
+    }
+
+    const accounts = await service.runtime.list();
+    const gAcct = accounts.find((a) => a.adapter === "google-workspace")!;
+    const mAcct = accounts.find((a) => a.adapter === "microsoft-365")!;
+
+    await expect(
+      service.runtime.mailboxAccessToken({ connectionRef: gAcct.connectionRef, purpose: "send" }),
+    ).rejects.toMatchObject({ name: "ConnectionFailure", code: "missing_capability" });
+    await expect(
+      service.runtime.mailboxAccessToken({ connectionRef: mAcct.connectionRef, purpose: "send" }),
+    ).rejects.toMatchObject({ name: "ConnectionFailure", code: "missing_capability" });
+  });
+
+  it("requires explicit local removal when no client plugin is registered for a brokered item", async () => {
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+    const { service, handler } = makeService();
+    const caller = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
+
+    const started = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["email.send"] },
+      caller,
+    });
+    await completeViaConfirmPage(handler, String(started.connectionId));
+    const [acct] = await service.runtime.list();
+    expect(acct.clientAvailable).toBeUndefined();
+
+    // Unload the plugin (empty plugin registry -> no client registered)
+    registerClientInPluginRegistry(undefined);
+    const [acctWithoutClient] = await service.runtime.list();
+    expect(acctWithoutClient.clientAvailable).toBe(false);
+
+    // Ordinary disconnect refuses with ConnectionFailure("client_unavailable") and keeps Vault item
+    await expect(
+      service.runtime.disconnect({
+        adapter: "google-workspace",
+        credentialRef: { source: "vault", provider: "player-one", id: acct.connectionRef.id },
+        caller,
+      }),
+    ).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "client_unavailable",
+      message:
+        "Remove from this install. Player One's connect service couldn't be reached, so also remove Player One from your Google account's permissions page.",
+    });
+    expect(await service.runtime.list()).toHaveLength(1);
+
+    // Explicit localOnly removal deletes the Vault item
+    const removed = await service.runtime.disconnect({
+      adapter: "google-workspace",
+      credentialRef: { source: "vault", provider: "player-one", id: acct.connectionRef.id },
+      caller,
+      localOnly: true,
+    });
+    expect(removed).toMatchObject({ status: "disconnected", remoteRevocation: "skipped_client_unavailable" });
+    expect(await service.runtime.list()).toHaveLength(0);
+  });
+
+  it("handles unknown intents, error callbacks (dropping pkceVerifier), and ensures Connect cards mint nothing until opened", async () => {
+    const reason = "Connect your own AI provider first to enable one-click Google sign-in.";
+    const client = makeFakeClient({
+      mayOffer: ({ adapter }) => (adapter === "google-workspace" ? { offer: false, reason } : { offer: true }),
+    });
+    registerClientInPluginRegistry(client);
+
+    const { service, store, handler } = makeService();
     const caller = { sessionKey: "agent:main:chat-3", agentId: "main" };
 
-    // Unknown intent
+    // Connect cards link only to the install's own Connections page and never call client.start()
+    const tool = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat-4", senderIsOwner: true },
+      { getRuntime: () => service.runtime, getProjectId: () => "proj-1", getEmailAccounts: () => [] },
+    );
+    const listResult = await tool.execute("call-1", { action: "list" });
+    expect(client.start).not.toHaveBeenCalled();
+    const listPayload = listResult.details as {
+      notConnected: Array<{
+        adapter: string;
+        brokered?: unknown;
+        connectCard: { components: Array<{ text?: string; href?: string }> };
+      }>;
+    };
+    const googleEntry = listPayload.notConnected.find((e) => e.adapter === "google-workspace")!;
+    expect(googleEntry.brokered).toEqual({ offered: false, reason });
+    expect(googleEntry.connectCard.components.some((c) => c.text === reason)).toBe(true);
+    expect(googleEntry.connectCard.components.some((c) => c.href === "/admin/connections?connect=google-workspace")).toBe(true);
+
+    const dropboxEntry = listPayload.notConnected.find((e) => e.adapter === "dropbox")!;
+    expect(dropboxEntry.brokered).toMatchObject({ offered: true, clientId: "managed-oauth" });
+    expect(
+      dropboxEntry.connectCard.components.some(
+        (c) => c.text === "Dropbox is not connected yet. Sign in in your browser: no app setup needed.",
+      ),
+    ).toBe(true);
+    expect(dropboxEntry.connectCard.components.some((c) => c.href === "/admin/connections?connect=dropbox")).toBe(true);
+    expect(client.start).not.toHaveBeenCalled();
+
+    // Unknown and invalid intents
     const unknown = await invokeHttp(
       handler,
       `/oauth/brokered/callback?intent=${"x".repeat(43)}&handle=${SECRET_HANDLE}`,
@@ -583,20 +941,20 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(unknown.headers["cache-control"]).toBe("no-store");
     expect(unknown.headers["referrer-policy"]).toBe("no-referrer");
 
-    // Invalid intent
     const invalid = await invokeHttp(handler, "/oauth/brokered/callback?intent=short&handle=bad");
     expect(invalid.statusCode).toBe(303);
     expect(invalid.headers.location).toBe("/oauth/brokered/result?status=invalid");
 
-    // Error callback completes intent as failed and delivers connection-status failure
-    const started = await service.runtime.start({ adapter: "google-workspace", options: {}, caller });
+    // Error callback completes intent as failed, drops pkceVerifier, and delivers connection-status failure
+    const started = await service.runtime.start({ adapter: "dropbox", options: { capabilities: ["storage"] }, caller });
     const intentId = String(started.connectionId);
     const denied = await invokeHttp(
       handler,
       `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&error=access_denied`,
     );
     expect(denied.statusCode).toBe(303);
-    expect(denied.headers.location).toBe("/oauth/brokered/result?status=denied&adapter=google-workspace");
+    expect(denied.headers.location).toBe("/oauth/brokered/result?status=denied&adapter=dropbox");
+    expect(store.getById(intentId)?.options.pkceVerifier).toBeUndefined();
     expect(deliveries).toContainEqual(
       expect.objectContaining({
         sessionKey: "agent:main:chat-3",
@@ -604,7 +962,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
           kind: "system",
           type: "connection-status",
           data: expect.objectContaining({
-            adapter: "google-workspace",
+            adapter: "dropbox",
             status: "failed",
             errorCode: "access_denied",
           }),
@@ -618,51 +976,19 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       `/oauth/brokered/callback?intent=${encodeURIComponent(intentId)}&handle=${SECRET_HANDLE}`,
     );
     expect(replay.statusCode).toBe(303);
-    expect(replay.headers.location).toBe("/oauth/brokered/result?status=failed&adapter=google-workspace");
+    expect(replay.headers.location).toBe("/oauth/brokered/result?status=failed&adapter=dropbox");
     expect(client.collect).not.toHaveBeenCalled();
-    assertNoSecretsLeaked(logs);
-  });
-
-  it("honors mayOffer({ offer: false, reason }) on catalogue, Connect card, and start while keeping own-app unchanged", async () => {
-    const reason = "Connect your own AI provider first to enable one-click Google sign-in.";
-    const client = makeFakeClient({
-      mayOffer: ({ adapter }) => (adapter === "google-workspace" ? { offer: false, reason } : { offer: true }),
-    });
-    registerClientInPluginRegistry(client);
-
-    const { service } = makeService();
-    const tool = createConnectionsTool(
-      { agentId: "main", sessionKey: "agent:main:chat-4", senderIsOwner: true },
-      { getRuntime: () => service.runtime, getProjectId: () => "proj-1", getEmailAccounts: () => [] },
-    );
-
-    // List tool produces Connect card with reason for google-workspace and one-click for dropbox
-    const listResult = await tool.execute("call-1", { action: "list" });
-    const listPayload = listResult.details as {
-      notConnected: Array<{ adapter: string; brokered?: unknown; connectCard: { components: Array<{ text?: string }> } }>;
-    };
-    const googleEntry = listPayload.notConnected.find((e) => e.adapter === "google-workspace")!;
-    expect(googleEntry.brokered).toEqual({ offered: false, reason });
-    expect(googleEntry.connectCard.components.some((c) => c.text === reason)).toBe(true);
-
-    const dropboxEntry = listPayload.notConnected.find((e) => e.adapter === "dropbox")!;
-    expect(dropboxEntry.brokered).toMatchObject({ offered: true, clientId: "managed-oauth" });
-    expect(
-      dropboxEntry.connectCard.components.some(
-        (c) => c.text === "Dropbox is not connected yet. Sign in in your browser: no app setup needed.",
-      ),
-    ).toBe(true);
 
     // Brokered start refused for google-workspace with reason
     await expect(
       service.runtime.start({
         adapter: "google-workspace",
-        options: {},
+        options: { capabilities: ["email.send"] },
         caller: { sessionKey: "agent:main:chat-4", agentId: "main", projectId: "proj-1" },
       }),
     ).rejects.toThrow(reason);
 
-    // Own-app Dropbox still works unchanged!
+    // Own-app Dropbox and own-app Google send token still work unchanged
     const saved = await saveUserPromptVaultCredential(
       {
         name: "dropbox-own-app",
@@ -685,7 +1011,6 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(String(ownAppStarted.authorizationUrl)).toContain("https://www.dropbox.com/oauth2/authorize");
     expect(ownAppStarted.clientKind).toBeUndefined();
 
-    // Own-app Google send token accepts gmail.send scope on purpose: "send"
     const ownGoogleBundle = serializeGoogleWorkspaceOAuthBundle({
       clientId: "own-google-cid",
       clientSecret: "own-google-csec", // secret-scan-ok: test fixture
@@ -740,16 +1065,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       purpose: "send",
     });
     expect(ownSendTok.accessToken).toBe("own-send-tok");
-    await expect(
-      ownGoogleService.runtime.mailboxAccessToken({
-        connectionRef: {
-          source: "connection",
-          provider: "player-one",
-          adapter: "google-workspace",
-          id: ownGoogleItem.id,
-        },
-        purpose: "mailbox",
-      }),
-    ).rejects.toThrow(/needs to be reconnected/);
+    expect(ownSendTok.scopes).toEqual(["https://www.googleapis.com/auth/gmail.send", "openid"]);
+    assertNoSecretsLeaked(logs);
   });
 });

@@ -286,6 +286,8 @@ const FAILURE_REMEDY: Record<ConnectionFailureCode, string> = {
     "This agent has not been given this account. Keep the same Vault reference, and ask for it with oc_vault access_request, or tell the person. Do not ask them for a key instead.",
   invalid_request:
     "The call was wrong and the connection is fine: correct what the message names and call again. Do not tell the person to reconnect or to change anything.",
+  client_unavailable:
+    "The sign-in client for this connection is not available on this install. The person can remove it locally on the Connections page.",
 };
 
 export function createConnectionsTool(

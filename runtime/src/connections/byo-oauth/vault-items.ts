@@ -1,3 +1,4 @@
+import { BROKERED_PENDING_TAG } from "../brokered/bundle.js";
 import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
@@ -171,8 +172,12 @@ export function itemProvenance(item: ItemView) {
 }
 
 export function isConnectedItem(descriptor: ByoOAuthProviderDescriptor, item: ItemView): boolean {
+  const tags = "metadata" in item ? (item.metadata.tags ?? []) : (item.tags ?? []);
   return (
-    item.status === "active" && itemKind(item) === "oauth-bundle" && itemProvenance(item)?.provider === descriptor.id
+    item.status === "active" &&
+    itemKind(item) === "oauth-bundle" &&
+    itemProvenance(item)?.provider === descriptor.id &&
+    !tags.includes(BROKERED_PENDING_TAG)
   );
 }
 

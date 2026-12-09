@@ -13,6 +13,7 @@ import { PairingRequests } from "@/components/connections/PairingRequests";
 import {
   givesLine,
   managedCapabilityLabel,
+  providerAccountName,
   safeIcon,
   safeLink,
   type Catalogue,
@@ -60,7 +61,7 @@ const CONNECTIONS_ASSIST_DEF = defineAssist({
   ],
 });
 
-type DialogState = { manifest: ConnectionManifest; reconnect?: { itemId: string } } | null;
+type DialogState = { manifest: ConnectionManifest; reconnect?: { itemId: string; capabilities?: string[] } } | null;
 
 function setupPrompt(label: string): string {
   return `Help me connect ${label}. Keep any secret out of the chat by asking for it through a secure field.`;
@@ -90,6 +91,7 @@ export default function ExternalConnections() {
   const [channelDialog, setChannelDialog] = useState<{ form: ChannelForm; label: string; enablePatch?: Record<string, unknown> } | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [confirming, setConfirming] = useState<ConnectedAccount | null>(null);
+  const [confirmLocalOnly, setConfirmLocalOnly] = useState(false);
   const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async () => {
@@ -129,22 +131,39 @@ export default function ExternalConnections() {
   // Read again by the messaging apps, after a disconnect restarts an inbox that signed in with it.
   const [channelsRead, setChannelsRead] = useState(0);
 
+  const openDisconnect = (account: ConnectedAccount) => {
+    setConfirming(account);
+    setConfirmLocalOnly(account.clientKind === "brokered" && account.clientAvailable === false);
+  };
+
   const disconnect = async () => {
     if (!confirming) return;
     setRemoving(true);
     const res = await gw.request("connections.disconnect", {
       adapter: confirming.adapter,
       itemId: confirming.connectionRef.id,
+      ...(confirmLocalOnly ? { localOnly: true } : {}),
     });
     setRemoving(false);
-    setConfirming(null);
     if (!res.ok) {
+      const details = res.error?.details as { code?: unknown } | undefined;
+      if (!confirmLocalOnly && details?.code === "client_unavailable") {
+        // The connect client is no longer loaded; require an explicit click for local removal.
+        setConfirmLocalOnly(true);
+        return;
+      }
+      setConfirming(null);
+      setConfirmLocalOnly(false);
       toast.error("Could not disconnect", { description: res.error?.message });
       return;
     }
-    toast.success(`${confirming.label} disconnected`);
+    const label = confirming.label;
+    const usedBy = confirming.usedBy;
+    setConfirming(null);
+    setConfirmLocalOnly(false);
+    toast.success(`${label} disconnected`);
     await load();
-    if (confirming.usedBy?.length) {
+    if (usedBy?.length) {
       // The inbox restarts and fails to sign in, which takes a moment to show.
       window.setTimeout(() => setChannelsRead((count) => count + 1), 3_000);
     }
@@ -261,8 +280,25 @@ export default function ExternalConnections() {
                       accounts={accountsOf(manifest.id)}
                       signInReady={signIn.ready}
                       onConnect={() => setDialog({ manifest })}
-                      onReconnect={(itemId) => setDialog({ manifest, reconnect: { itemId } })}
-                      onDisconnect={setConfirming}
+                      onReconnect={(account) =>
+                        setDialog({
+                          manifest,
+                          reconnect: {
+                            itemId: account.connectionRef.id,
+                            ...(account.clientKind === "brokered"
+                              ? {
+                                  capabilities:
+                                    account.grantedCapabilities && account.grantedCapabilities.length > 0
+                                      ? account.grantedCapabilities
+                                      : manifest.brokered?.offered === true
+                                        ? manifest.brokered.capabilities
+                                        : undefined,
+                                }
+                              : {}),
+                          },
+                        })
+                      }
+                      onDisconnect={openDisconnect}
                       onAskAssistant={() => askAssistant(manifest.label)}
                     />
                   ))}
@@ -356,13 +392,24 @@ export default function ExternalConnections() {
       {confirming && (
         <div role="dialog" aria-modal="true" aria-labelledby="connection-disconnect-title" className="fixed inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-lg">
-            <h2 id="connection-disconnect-title" className="mb-1 text-sm font-semibold">Disconnect {confirming.displayName ?? confirming.label}?</h2>
-            <p className="mb-4 text-xs text-muted-foreground">
-              Your agents lose access to {confirming.displayName ?? confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
-              {confirming.revocationConfigured || confirming.clientKind === "brokered"
-                ? " Arc will also revoke the connection before removing it."
-                : ""}
-            </p>
+            <h2 id="connection-disconnect-title" className="mb-1 text-sm font-semibold">
+              {confirmLocalOnly
+                ? `Remove ${confirming.displayName ?? confirming.label}?`
+                : `Disconnect ${confirming.displayName ?? confirming.label}?`}
+            </h2>
+            {confirmLocalOnly ? (
+              <p className="mb-4 text-xs text-muted-foreground">
+                Remove from this install. Player One&apos;s connect service couldn&apos;t be reached, so also remove Player One from your{" "}
+                {providerAccountName(confirming.adapter, confirming.label)} account&apos;s permissions page.
+              </p>
+            ) : (
+              <p className="mb-4 text-xs text-muted-foreground">
+                Your agents lose access to {confirming.displayName ?? confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
+                {confirming.revocationConfigured || confirming.clientKind === "brokered"
+                  ? " Arc will also revoke the connection before removing it."
+                  : ""}
+              </p>
+            )}
             {confirming.usedBy?.some((user) => user.channel === "email") && (
               <p className="mb-4 text-xs">
                 {confirming.usedBy.length === 1 ? "The email inbox " : "The email inboxes "}
@@ -373,10 +420,19 @@ export default function ExternalConnections() {
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>Cancel</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setConfirming(null);
+                  setConfirmLocalOnly(false);
+                }}
+              >
+                Cancel
+              </Button>
               <Button size="sm" variant="destructive" disabled={removing} onClick={() => void disconnect()}>
                 {removing && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                Disconnect
+                {confirmLocalOnly ? "Remove from this install" : "Disconnect"}
               </Button>
             </div>
           </div>
@@ -408,7 +464,7 @@ function AdapterRow({
   accounts: ConnectedAccount[];
   signInReady: boolean;
   onConnect: () => void;
-  onReconnect: (itemId: string) => void;
+  onReconnect: (account: ConnectedAccount) => void;
   onDisconnect: (account: ConnectedAccount) => void;
   onAskAssistant: () => void;
 }) {
@@ -480,7 +536,7 @@ function AdapterRow({
                 </div>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
-                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!signInReady} onClick={() => onReconnect(account.connectionRef.id)}>Reconnect</Button>
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!signInReady} onClick={() => onReconnect(account)}>Reconnect</Button>
                 <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onDisconnect(account)}>Disconnect</Button>
               </div>
             </li>

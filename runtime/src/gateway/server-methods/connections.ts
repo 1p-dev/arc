@@ -8,6 +8,7 @@ import { resolveConnectionCallbackUrl } from "../../connections/callback-url.js"
 import { CHANNEL_CONNECT_PACKS } from "../../connections/channel-packs.js";
 import { connectionUsers } from "../../connections/connection-users.js";
 import { bindExistingVaultClientForCustomOAuth } from "../../connections/custom-oauth/adapter.js";
+import { ConnectionFailure } from "../../connections/failures.js";
 import { connectionOperatorContext } from "../../connections/google-workspace-config.js";
 import { connectionOwnerAgentId } from "../../connections/owner-agent.js";
 import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../connections/runtime.js";
@@ -40,8 +41,8 @@ function vaultRef(id: string): VaultRef {
   return { source: "vault", provider: "player-one", id };
 }
 
-function refuse(respond: RespondFn, message: string): void {
-  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+function refuse(respond: RespondFn, message: string, details?: unknown): void {
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message, details !== undefined ? { details } : undefined));
 }
 
 /** Runs one call against the runtime, answering an unavailable service or a failed call in plain words. */
@@ -54,7 +55,8 @@ async function answer(respond: RespondFn, call: (runtime: ConnectionRuntime) => 
   try {
     respond(true, await call(runtime));
   } catch (error) {
-    refuse(respond, error instanceof Error ? error.message : "The connection request failed.");
+    const details = error instanceof ConnectionFailure ? { code: error.code } : undefined;
+    refuse(respond, error instanceof Error ? error.message : "The connection request failed.", details);
   }
 }
 
@@ -136,13 +138,19 @@ export const connectionsHandlers: GatewayRequestHandlers = {
     const input = record(params);
     const adapter = text(input.adapter);
     const itemId = text(input.itemId);
+    const localOnly = input.localOnly === true;
     if (!adapter || !itemId) {
       refuse(respond, "adapter and itemId are required");
       return;
     }
     const users = connectionUsers(loadConfig(), itemId);
     await answer(respond, async (runtime) => {
-      const result = await runtime.disconnect({ adapter, credentialRef: vaultRef(itemId), caller: pageCaller() });
+      const result = await runtime.disconnect({
+        adapter,
+        credentialRef: vaultRef(itemId),
+        caller: pageCaller(),
+        ...(localOnly ? { localOnly: true } : {}),
+      });
       // An inbox that signed in with this connection holds a session it can no longer renew. Start
       // it again, so it shows that it needs the connection back instead of reading Connected.
       for (const user of users) {

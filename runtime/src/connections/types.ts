@@ -281,9 +281,100 @@ export type BrokeredOAuthCallbackInput = {
 };
 
 export type BrokeredOAuthCallbackResult = {
-  /** Relative clean result path (never carries handles, intents, or tokens). */
+  /** Relative clean result or finish path (never carries handles or tokens). */
   location: string;
+  /** Optional browser-binding `Set-Cookie` header (`__Host-cfin`) when pending confirmation. */
+  setCookie?: string;
 };
+
+export type BrokeredFinishInspectInput = {
+  intent?: string;
+  cfinCookie?: string;
+  isOperatorSession: boolean;
+};
+
+export type BrokeredFinishInspectResult =
+  | {
+      kind: "confirm";
+      intentId: string;
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      accountEmail?: string;
+      capabilities: ConnectionClientCapability[];
+      csrfToken: string;
+    }
+  | {
+      kind: "sign_in_required";
+      intentId: string;
+      adapter: ConnectionClientAdapterId;
+      label: string;
+    }
+  | {
+      kind: "browser_mismatch";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "expired";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie?: true;
+    }
+  | {
+      kind: "already_complete";
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      clearCookie?: true;
+    }
+  | {
+      kind: "not_found";
+      clearCookie?: true;
+    };
+
+export type BrokeredFinishSubmitInput = {
+  intent?: string;
+  action?: string;
+  cfinCookie?: string;
+  csrfToken?: string;
+  isOperatorSession: boolean;
+};
+
+export type BrokeredFinishSubmitResult =
+  | {
+      kind: "connected";
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      accountEmail?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "cancelled";
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "unauthorized";
+    }
+  | {
+      kind: "invalid_csrf";
+    }
+  | {
+      kind: "browser_mismatch";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "expired";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "not_found";
+    };
 
 /** A cloud drive Workspaces syncs with: Google Drive rides Google Workspace, the others the user's own app. */
 export type CloudDriveProvider = OAuthProvider;
@@ -355,6 +446,8 @@ export type ConnectionAccount = {
   revocationConfigured?: boolean;
   /** Which OAuth client kind backs this connection. */
   clientKind?: "own-app" | "brokered";
+  /** False when a brokered connection's registered client is no longer loaded on this install. */
+  clientAvailable?: boolean;
   /** Neutral capabilities granted at consent (present for brokered connections). */
   grantedCapabilities?: ConnectionClientCapability[];
   connectionRef: ConnectionRef;
@@ -391,6 +484,8 @@ export type ConnectionRuntime = {
     adapter: string;
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
+    /** Explicit local removal when a brokered connection's client is not registered. Ignored while a client is registered. */
+    localOnly?: boolean;
   }): Promise<Record<string, unknown>>;
   /** Calls the provider's API for an agent Vault has given the account, on the capability's own host. */
   request(params: ConnectionRequestInput): Promise<ConnectionRequestResult>;
@@ -457,7 +552,11 @@ export type ConnectionAdapter = {
     credentialRef?: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
-  disconnect(input: { credentialRef: VaultRef; caller: ConnectionCallerContext }): Promise<Record<string, unknown>>;
+  disconnect(input: {
+    credentialRef: VaultRef;
+    caller: ConnectionCallerContext;
+    localOnly?: boolean;
+  }): Promise<Record<string, unknown>>;
   acceptsConnectionItem(item: ConnectionItemView): boolean;
   /** Throws a `needs_reconnect` failure when this connection's sign-in no longer works. */
   checkUsable?(input: { item: ConnectionItemView }): Promise<void>;
@@ -488,6 +587,7 @@ export type ConnectionAdapter = {
         | "scopes"
         | "revocationConfigured"
         | "clientKind"
+        | "clientAvailable"
         | "grantedCapabilities"
         | "gives"
         | "capabilities"

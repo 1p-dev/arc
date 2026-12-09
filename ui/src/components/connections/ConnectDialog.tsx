@@ -68,7 +68,7 @@ export function ConnectDialog({
   manifest: ConnectionManifest;
   /** The agent the secret is saved for: this installation's default agent, from the catalogue. */
   ownerAgentId: string;
-  reconnect?: { itemId: string };
+  reconnect?: { itemId: string; capabilities?: string[] };
   onClose: () => void;
   onConnected: () => void;
   /** Hands the connection to the assistant: with a prompt of its own for what is left after connecting. */
@@ -138,7 +138,7 @@ export function ConnectDialog({
     setBusy(true);
     setError(null);
     try {
-      await begin(undefined, {});
+      await begin(undefined, { capabilities: managedCapabilities });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That did not work.");
     } finally {
@@ -151,7 +151,9 @@ export function ConnectDialog({
   useEffect(() => {
     if (!reconnect || triedReconnect.current) return;
     triedReconnect.current = true;
-    void begin(reconnect.itemId, {})
+    const reconnectOptions =
+      reconnect.capabilities && reconnect.capabilities.length > 0 ? { capabilities: reconnect.capabilities } : {};
+    void begin(reconnect.itemId, reconnectOptions)
       .catch((failure: unknown) => {
         // With no questions to fall back on, the refusal is all there is to say.
         if (steps.length === 0) setError(failure instanceof Error ? failure.message : "That did not work.");

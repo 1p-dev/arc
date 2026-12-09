@@ -4,7 +4,12 @@ import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultPrincipalType } from "../vault/types.js";
 import { evaluateBrokeredOffer } from "./brokered/client-registry.js";
-import { handleBrokeredOAuthCallback } from "./brokered/flow.js";
+import {
+  handleBrokeredOAuthCallback,
+  inspectBrokeredFinish,
+  submitBrokeredFinish,
+  sweepExpiredPendingBrokeredConnections,
+} from "./brokered/flow.js";
 import type { ByoOAuthAdapterDependencies } from "./byo-oauth/types.js";
 import {
   CLOUD_DRIVE_DESCRIPTORS,
@@ -31,6 +36,10 @@ import { providerRequest } from "./provider-request.js";
 import { createConnectionRequestGate } from "./request-gate.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
+  BrokeredFinishInspectInput,
+  BrokeredFinishInspectResult,
+  BrokeredFinishSubmitInput,
+  BrokeredFinishSubmitResult,
   BrokeredOAuthCallbackInput,
   BrokeredOAuthCallbackResult,
   ConnectionAccount,
@@ -361,6 +370,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       );
     },
     list: async (params = {}) => {
+      await sweepExpiredPendingBrokeredConnections(brokeredCallbackDeps()).catch(() => undefined);
       const vault = dependencies.service ?? (await getVaultService());
       const items = await vault.listItems(connectionOperatorContext());
       const accounts: ConnectionAccount[] = [];
@@ -434,6 +444,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       await get(params.adapter).disconnect({
         credentialRef: params.credentialRef,
         caller: params.caller,
+        ...(params.localOnly ? { localOnly: true } : {}),
       }),
     request: async (params) => {
       const { adapter, spec, item, vault } = await authorizeUse(params);
@@ -510,6 +521,16 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     },
   };
 
+  const brokeredCallbackDeps = () => ({
+    store,
+    vault: async () => sharedDependencies.service ?? (await getVaultService()),
+    deliver: sharedDependencies.deliver,
+    clients: sharedDependencies.connectionClients,
+    now: sharedDependencies.now,
+    requestTimeoutMs: sharedDependencies.requestTimeoutMs,
+    logger: sharedDependencies.logger,
+  });
+
   return {
     runtime,
     hasAdapter(id: string): boolean {
@@ -523,15 +544,16 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       return await get(adapter).oauthCallback(input);
     },
     async brokeredCallback(input: BrokeredOAuthCallbackInput): Promise<BrokeredOAuthCallbackResult> {
-      return await handleBrokeredOAuthCallback(input, {
-        store,
-        vault: async () => sharedDependencies.service ?? (await getVaultService()),
-        deliver: sharedDependencies.deliver,
-        clients: sharedDependencies.connectionClients,
-        now: sharedDependencies.now,
-        requestTimeoutMs: sharedDependencies.requestTimeoutMs,
-        logger: sharedDependencies.logger,
-      });
+      return await handleBrokeredOAuthCallback(input, brokeredCallbackDeps());
+    },
+    async brokeredFinishInspect(input: BrokeredFinishInspectInput): Promise<BrokeredFinishInspectResult> {
+      return await inspectBrokeredFinish(input, brokeredCallbackDeps());
+    },
+    async brokeredFinishSubmit(input: BrokeredFinishSubmitInput): Promise<BrokeredFinishSubmitResult> {
+      return await submitBrokeredFinish(input, brokeredCallbackDeps());
+    },
+    async sweepExpiredPendingBrokered(): Promise<number> {
+      return await sweepExpiredPendingBrokeredConnections(brokeredCallbackDeps());
     },
   };
 }

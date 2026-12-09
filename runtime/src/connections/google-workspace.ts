@@ -5,9 +5,11 @@ import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } fro
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
 import {
   BROKERED_CLIENT_TAG,
+  BROKERED_PENDING_TAG,
   isBrokeredConnectionBundle,
   parseBrokeredConnectionBundle,
 } from "./brokered/bundle.js";
+import { findConnectionClientById } from "./brokered/client-registry.js";
 import { disconnectBrokeredConnection, startBrokeredConnection } from "./brokered/flow.js";
 import { BrokeredAccessTokenProjector } from "./brokered/projector.js";
 import { aggregateDriveReadiness } from "./cloud-drive/readiness.js";
@@ -972,7 +974,7 @@ async function describeGoogleAccount(
   deps: GoogleWorkspaceConnectionAdapterDependencies,
 ): Promise<
   Partial<
-    Pick<ConnectionAccount, "clientKind" | "grantedCapabilities" | "gives" | "capabilities">
+    Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">
   >
 > {
   if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
@@ -986,8 +988,10 @@ async function describeGoogleAccount(
       return {};
     }
     const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+    const clientPresent = Boolean(findConnectionClientById(bundle.clientId, deps.connectionClients));
     return {
       clientKind: "brokered",
+      ...(clientPresent ? {} : { clientAvailable: false }),
       grantedCapabilities: bundle.capabilities,
       gives: brokeredGoogleGives(bundle.capabilities),
       capabilities: brokeredGoogleCallableCapabilities(bundle.capabilities),
@@ -1000,7 +1004,7 @@ async function describeGoogleAccount(
 }
 
 async function disconnect(
-  input: { credentialRef: VaultRef; caller: ConnectionCallerContext },
+  input: { credentialRef: VaultRef; caller: ConnectionCallerContext; localOnly?: boolean },
   deps: GoogleWorkspaceConnectionAdapterDependencies & { brokeredProjector?: BrokeredAccessTokenProjector },
 ): Promise<Record<string, unknown>> {
   const ref = parseVaultRef(input.credentialRef);
@@ -1030,6 +1034,7 @@ async function disconnect(
         item,
         material,
         ref,
+        localOnly: input.localOnly,
         clients: deps.connectionClients,
         projector: deps.brokeredProjector,
         revokeIntegrationGrants: async () => await revokeGoogleIntegrationGrants(service, management, item.id),
@@ -1076,11 +1081,16 @@ function googleWorkspaceItemProvenance(item: GoogleWorkspaceItemView) {
   return "metadata" in item ? item.metadata.provenance : item.provenance;
 }
 
+function googleWorkspaceItemTags(item: GoogleWorkspaceItemView): readonly string[] {
+  return "metadata" in item ? (item.metadata.tags ?? []) : (item.tags ?? []);
+}
+
 export function isConnectedGoogleWorkspaceItem(item: GoogleWorkspaceItemView): boolean {
   return (
     item.status === "active" &&
     googleWorkspaceItemKind(item) === "oauth-bundle" &&
-    googleWorkspaceItemProvenance(item)?.provider === GOOGLE_WORKSPACE_BROKER_CONSUMER
+    googleWorkspaceItemProvenance(item)?.provider === GOOGLE_WORKSPACE_BROKER_CONSUMER &&
+    !googleWorkspaceItemTags(item).includes(BROKERED_PENDING_TAG)
   );
 }
 

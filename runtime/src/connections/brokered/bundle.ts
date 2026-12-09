@@ -3,13 +3,15 @@ import { optionalEmail, optionalText } from "../google-workspace-config.js";
 
 /**
  * Durable Vault `oauth-bundle` payload for a connection backed by an operator-registered
- * managed OAuth client ("brokered"). The `connection` field holds the client's opaque
- * sealed credential blob and is never inspected, logged, or returned outside the runtime.
+ * managed OAuth client ("brokered"). The serialized `sealedRefreshToken` field holds the
+ * client's opaque sealed credential blob (named so Vault's tool-result masker redacts it
+ * automatically) and is never inspected, logged, or returned outside the runtime.
  */
 
 export const BROKERED_BUNDLE_VERSION = 1 as const;
 export const BROKERED_BUNDLE_KIND = "brokered" as const;
 export const BROKERED_CLIENT_TAG = "brokered-client";
+export const BROKERED_PENDING_TAG = "brokered-pending";
 
 const MAX_OPAQUE_BLOB_LENGTH = 64 * 1_024;
 const CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
@@ -37,7 +39,7 @@ const ALLOWED_KEYS = new Set([
   "kind",
   "provider",
   "clientId",
-  "connection",
+  "sealedRefreshToken",
   "scopes",
   "capabilities",
   "accountEmail",
@@ -137,7 +139,7 @@ export function brokeredBundleProvider(material: Uint8Array): ConnectionClientAd
     record.kind !== BROKERED_BUNDLE_KIND ||
     typeof record.provider !== "string" ||
     !isBrokeredAdapterId(record.provider) ||
-    typeof record.connection !== "string" ||
+    typeof record.sealedRefreshToken !== "string" ||
     typeof record.clientId !== "string"
   ) {
     return undefined;
@@ -156,7 +158,7 @@ export function parseBrokeredConnectionBundle(
   }
   const provider = typeof record.provider === "string" ? record.provider : "";
   const clientId = typeof record.clientId === "string" ? record.clientId.trim().toLowerCase() : "";
-  const connection = normalizeOpaqueBlob(record.connection); // secret-scan-ok
+  const connection = normalizeOpaqueBlob(record.sealedRefreshToken); // secret-scan-ok
   const scopes = normalizeBrokeredScopes(record.scopes);
   const capabilities = normalizeBrokeredCapabilities(record.capabilities);
   const accountEmail = optionalEmail(record.accountEmail);
@@ -210,16 +212,16 @@ export function serializeBrokeredConnectionBundle(input: BrokeredConnectionBundl
     throw new Error("Brokered connection material is incomplete");
   }
 
-  const bundle: BrokeredConnectionBundle = {
+  const serialized = {
     version: BROKERED_BUNDLE_VERSION,
     kind: BROKERED_BUNDLE_KIND,
     provider: input.provider,
     clientId,
-    connection,
+    sealedRefreshToken: connection, // secret-scan-ok: opaque sealed credential blob masked by Vault
     scopes,
     capabilities,
     ...(accountEmail ? { accountEmail } : {}),
     ...(accountId ? { accountId } : {}),
   };
-  return Buffer.from(JSON.stringify(bundle), "utf8");
+  return Buffer.from(JSON.stringify(serialized), "utf8");
 }

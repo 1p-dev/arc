@@ -5,9 +5,11 @@ import type { VaultSearchResult, VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import {
   BROKERED_CLIENT_TAG,
+  BROKERED_PENDING_TAG,
   isBrokeredConnectionBundle,
   parseBrokeredConnectionBundle,
 } from "./brokered/bundle.js";
+import { findConnectionClientById } from "./brokered/client-registry.js";
 import { disconnectBrokeredConnection, startBrokeredConnection } from "./brokered/flow.js";
 import { BrokeredAccessTokenProjector } from "./brokered/projector.js";
 import { byoTokenEnvAlias, registerByoBroker } from "./byo-oauth/broker.js";
@@ -380,10 +382,12 @@ export function disconnectedMicrosoft365Metadata(previous: VaultItemMetadata): V
 type ItemView = VaultStoredItem | VaultSearchResult | ConnectionItemView;
 
 export function isConnectedMicrosoft365Item(item: ItemView): boolean {
+  const tags = "metadata" in item ? (item.metadata.tags ?? []) : (item.tags ?? []);
   return (
     item.status === "active" &&
     itemKind(item) === "oauth-bundle" &&
-    itemProvenance(item)?.provider === MICROSOFT_365_BROKER_CONSUMER
+    itemProvenance(item)?.provider === MICROSOFT_365_BROKER_CONSUMER &&
+    !tags.includes(BROKERED_PENDING_TAG)
   );
 }
 
@@ -929,7 +933,7 @@ async function status(
 }
 
 async function disconnect(
-  input: { credentialRef: VaultRef; caller: ConnectionCallerContext },
+  input: { credentialRef: VaultRef; caller: ConnectionCallerContext; localOnly?: boolean },
   deps: AdapterDeps,
 ): Promise<Record<string, unknown>> {
   const ref = parseVaultRef(input.credentialRef);
@@ -959,6 +963,7 @@ async function disconnect(
         item,
         material,
         ref,
+        localOnly: input.localOnly,
         clients: deps.connectionClients,
         projector: deps.brokeredProjector,
         revokeIntegrationGrants: async () =>
@@ -1120,7 +1125,7 @@ async function describeMicrosoft365Account(
   item: ConnectionItemView,
   deps: AdapterDeps,
 ): Promise<
-  Partial<Pick<ConnectionAccount, "clientKind" | "grantedCapabilities" | "gives" | "capabilities">>
+  Partial<Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">>
 > {
   if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
     return { capabilities: [] };
@@ -1134,8 +1139,10 @@ async function describeMicrosoft365Account(
     }
     const bundle = parseBrokeredConnectionBundle(material, MICROSOFT_365_ADAPTER_ID);
     const hasSend = bundle.capabilities.includes("email.send");
+    const clientPresent = Boolean(findConnectionClientById(bundle.clientId, deps.connectionClients));
     return {
       clientKind: "brokered",
+      ...(clientPresent ? {} : { clientAvailable: false }),
       grantedCapabilities: bundle.capabilities,
       gives: hasSend ? ["email"] : [],
       capabilities: hasSend ? [{ id: "mail", label: "Outlook mail send" }] : [],

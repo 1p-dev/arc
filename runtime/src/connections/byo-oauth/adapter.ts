@@ -6,6 +6,7 @@ import {
   isBrokeredConnectionBundle,
   parseBrokeredConnectionBundle,
 } from "../brokered/bundle.js";
+import { findConnectionClientById } from "../brokered/client-registry.js";
 import { disconnectBrokeredConnection, startBrokeredConnection } from "../brokered/flow.js";
 import { BrokeredAccessTokenProjector } from "../brokered/projector.js";
 import { ConnectionFailure } from "../failures.js";
@@ -200,7 +201,7 @@ async function status(
 
 async function disconnect(
   context: ByoAdapterContext,
-  input: { credentialRef: VaultRef; caller: ConnectionCallerContext },
+  input: { credentialRef: VaultRef; caller: ConnectionCallerContext; localOnly?: boolean },
   brokeredProjector?: BrokeredAccessTokenProjector,
 ): Promise<Record<string, unknown>> {
   const { descriptor } = context;
@@ -230,6 +231,7 @@ async function disconnect(
         item,
         material,
         ref,
+        localOnly: input.localOnly,
         clients: context.deps.connectionClients,
         projector: brokeredProjector,
         revokeIntegrationGrants: async () => await revokeIntegrationGrants(descriptor, service, management, item.id),
@@ -275,7 +277,9 @@ async function disconnect(
 async function describeByoAccount(
   context: ByoAdapterContext,
   item: ConnectionItemView,
-): Promise<Partial<Pick<ConnectionAccount, "clientKind" | "grantedCapabilities" | "gives" | "capabilities">>> {
+): Promise<
+  Partial<Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">>
+> {
   const { descriptor } = context;
   if (!isBrokeredAdapterId(descriptor.id) || !item.tags.includes(BROKERED_CLIENT_TAG)) {
     return {};
@@ -289,8 +293,10 @@ async function describeByoAccount(
     }
     const bundle = parseBrokeredConnectionBundle(material, descriptor.id);
     const hasStorage = bundle.capabilities.includes("storage");
+    const clientPresent = Boolean(findConnectionClientById(bundle.clientId, context.deps.connectionClients));
     return {
       clientKind: "brokered",
+      ...(clientPresent ? {} : { clientAvailable: false }),
       grantedCapabilities: bundle.capabilities,
       gives: hasStorage ? ["storage"] : [],
       capabilities: hasStorage

@@ -154,6 +154,42 @@ export class ConnectionOAuthIntentStore {
     return Number(result.changes) === 1 ? this.get(adapter, id) : undefined;
   }
 
+  markPendingConfirm(
+    intent: ConnectionOAuthIntent,
+    input: {
+      options: Record<string, unknown>;
+      expiresAt: number;
+      now: number;
+    },
+  ): ConnectionOAuthIntent {
+    const { pkceVerifier: _dropped, ...sanitized } = input.options;
+    this.#db
+      .prepare(
+        `UPDATE connection_oauth_intents
+            SET status = 'pending', processing_until = NULL, options_json = ?,
+                expires_at = ?, updated_at = ?
+          WHERE adapter = ? AND id = ?`,
+      )
+      .run(JSON.stringify(sanitized), input.expiresAt, input.now, intent.adapter, intent.id);
+    const updated = this.get(intent.adapter, intent.id);
+    if (!updated) {
+      throw new Error("connection OAuth intent disappeared");
+    }
+    return updated;
+  }
+
+  listExpiredPendingBrokered(now: number): ConnectionOAuthIntent[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM connection_oauth_intents
+          WHERE status = 'pending' AND expires_at <= ?`,
+      )
+      .all(now) as Array<Record<string, unknown>>;
+    return rows
+      .map((row) => rowToIntent(row))
+      .filter((intent) => intent.options.clientKind === "brokered" && intent.options.pendingConfirm === true);
+  }
+
   finish(
     intent: ConnectionOAuthIntent,
     input: {
@@ -161,19 +197,24 @@ export class ConnectionOAuthIntentStore {
       now: number;
       accountHint?: string;
       errorCode?: string;
+      options?: Record<string, unknown>;
     },
   ): ConnectionOAuthIntent {
+    // Always strip the one-time PKCE verifier when an intent reaches a terminal state.
+    const sourceOptions = input.options ?? intent.options;
+    const { pkceVerifier: _dropped, ...sanitizedOptions } = sourceOptions;
     this.#db
       .prepare(
         `UPDATE connection_oauth_intents
             SET status = ?, processing_until = NULL, account_hint = ?, error_code = ?,
-                updated_at = ?, completed_at = ?
+                options_json = ?, updated_at = ?, completed_at = ?
           WHERE adapter = ? AND id = ?`,
       )
       .run(
         input.status,
         input.accountHint ?? null,
         input.errorCode ?? null,
+        JSON.stringify(sanitizedOptions),
         input.now,
         input.now,
         intent.adapter,

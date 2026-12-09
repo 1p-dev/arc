@@ -88,6 +88,7 @@ export type ConnectedAccount = {
   scopes?: string[];
   revocationConfigured?: boolean;
   clientKind?: "own-app" | "brokered";
+  clientAvailable?: boolean;
   grantedCapabilities?: string[];
   connectionRef: { id: string };
   accountEmail?: string;
@@ -251,6 +252,14 @@ export function managedCapabilityLabel(adapter: string, capability: string): str
     return "File storage";
   }
   return capability;
+}
+
+/** Provider name for the local-removal notice when no sign-in client is loaded. */
+export function providerAccountName(adapter: string, fallback: string): string {
+  if (adapter === "google-workspace") return "Google";
+  if (adapter === "microsoft-365" || adapter === "onedrive") return "Microsoft";
+  if (adapter === "dropbox") return "Dropbox";
+  return fallback;
 }
 
 /** Only an https address goes in a link: these come from a server and from extensions. */

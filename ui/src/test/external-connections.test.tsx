@@ -671,12 +671,12 @@ describe("the Connections page", () => {
     expect(await within(dialog).findByLabelText(/App key/i)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
 
-    // Clicking "Continue with Google" starts without credentialItemId and goes straight to sign-in
+    // Clicking "Continue with Google" sends explicit capabilities without credentialItemId
     fireEvent.click(await within(dialog).findByRole("button", { name: "Continue with Google" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith("connections.start", {
         adapter: "google-workspace",
-        options: {},
+        options: { capabilities: ["email.send", "calendar", "drive.picked"] },
       }),
     );
     expect(captureVaultMaterial).not.toHaveBeenCalled();
@@ -733,6 +733,55 @@ describe("the Connections page", () => {
     page();
     expect(await screen.findByText("ada@example.test")).toBeTruthy(); // pii-ok: test fixture
     expect(screen.getByText("Send Gmail · Drive files you pick")).toBeTruthy();
+  });
+
+  it("offers explicit local removal when no connect client is registered for a brokered account", async () => {
+    const googleOwnOnly: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleOwnOnly], signIn: { ready: true }, ownerAgentId: "main" },
+      "connections.list": {
+        connections: [
+          {
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            clientKind: "brokered",
+            clientAvailable: false,
+            grantedCapabilities: ["email.send"],
+            connectionRef: { id: "item-g-orphan" },
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["email"],
+          },
+        ],
+      },
+      "connections.disconnect": { status: "disconnected", remoteRevocation: "skipped_client_unavailable" },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "Remove from this install. Player One's connect service couldn't be reached, so also remove Player One from your Google account's permissions page.",
+      ),
+    ).toBeTruthy();
+    // Nothing removed until explicit click
+    expect(request).not.toHaveBeenCalledWith("connections.disconnect", expect.anything());
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove from this install" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("connections.disconnect", {
+        adapter: "google-workspace",
+        itemId: "item-g-orphan",
+        localOnly: true,
+      }),
+    );
   });
 });
 
