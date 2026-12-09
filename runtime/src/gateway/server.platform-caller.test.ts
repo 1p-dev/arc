@@ -535,20 +535,18 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     const missingKey = "agent:main:software:live-missing-1";
     const cfg = loadConfig();
     const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
-    await SessionStore.update(storePath, (store) => {
-      store[mainKey] = {
-        sessionId: "sess-live-main",
-        updatedAt: Date.now(),
-        messageOrigin: "webchat",
-        startedBy: "operator",
-      };
-      store[ownKey] = {
-        sessionId: "sess-live-own",
-        updatedAt: Date.now(),
-        messageOrigin: "api",
-        startedBy: "software:product:fold",
-      };
-    });
+    await SessionStore.update(storePath, mainKey, () => ({
+      sessionId: "sess-live-main",
+      updatedAt: Date.now(),
+      messageOrigin: "webchat",
+      startedBy: "operator",
+    }));
+    await SessionStore.update(storePath, ownKey, () => ({
+      sessionId: "sess-live-own",
+      updatedAt: Date.now(),
+      messageOrigin: "api",
+      startedBy: "software:product:fold",
+    }));
     await appendAssistantMessageToSessionTranscript({
       sessionKey: mainKey,
       text: "live operator private text",

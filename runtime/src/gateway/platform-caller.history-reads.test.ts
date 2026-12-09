@@ -241,26 +241,24 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
 
-    await SessionStore.update(storePath, (store) => {
-      store[MAIN_KEY] = {
-        sessionId: "sess-main-operator",
-        updatedAt: Date.now(),
-        messageOrigin: "webchat",
-        startedBy: "operator",
-      };
-      store[OWN_KEY] = {
-        sessionId: "sess-software-own",
-        updatedAt: Date.now(),
-        messageOrigin: "api",
-        startedBy: `software:${ACTOR_A}`,
-      };
-      store[OTHER_ACTOR_KEY] = {
-        sessionId: "sess-software-other",
-        updatedAt: Date.now(),
-        messageOrigin: "api",
-        startedBy: `software:${ACTOR_B}`,
-      };
-    });
+    await SessionStore.update(storePath, MAIN_KEY, () => ({
+      sessionId: "sess-main-operator",
+      updatedAt: Date.now(),
+      messageOrigin: "webchat",
+      startedBy: "operator",
+    }));
+    await SessionStore.update(storePath, OWN_KEY, () => ({
+      sessionId: "sess-software-own",
+      updatedAt: Date.now(),
+      messageOrigin: "api",
+      startedBy: `software:${ACTOR_A}`,
+    }));
+    await SessionStore.update(storePath, OTHER_ACTOR_KEY, () => ({
+      sessionId: "sess-software-other",
+      updatedAt: Date.now(),
+      messageOrigin: "api",
+      startedBy: `software:${ACTOR_B}`,
+    }));
 
     await appendAssistantMessageToSessionTranscript({
       sessionKey: MAIN_KEY,
