@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { SkillNoteWriterRow } from "../agents/memory/skill-note-writers.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { insertTeamRecord } from "../teams/store.js";
@@ -52,6 +53,8 @@ function newTenant(): {
   providerAccounts: string[];
   apiKeys: Array<{ name: string; revokedAt: number | null }>;
   vault: Array<{ id?: string; title: string; metadata: VaultItemMetadata }>;
+  noteWriters: SkillNoteWriterRow[];
+  skillFolders: Map<string, { files: string[]; notesSha256: string | null }>;
   listed: Record<(typeof LISTED)[number], string[]>;
 } {
   const workspaces = new Map<string, WorkspaceFacts>([
@@ -73,6 +76,8 @@ function newTenant(): {
     providerAccounts: [],
     apiKeys: [{ name: "search-indexer history reader", revokedAt: null }],
     vault: [],
+    noteWriters: [],
+    skillFolders: new Map(),
     listed: {
       hostedSites: [],
       dynamicTools: [],
@@ -113,6 +118,8 @@ function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources
     providerAccountIds: async () => world.providerAccounts,
     apiKeys: () => world.apiKeys,
     vaultItems: async () => world.vault,
+    noteWriters: () => world.noteWriters,
+    skillFolder: (id) => world.skillFolders.get(id) ?? null,
     hostedSites: () => world.listed.hostedSites,
     dynamicTools: async () => world.listed.dynamicTools,
     installedHooks: () => world.listed.installedHooks,
@@ -847,6 +854,110 @@ describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
         examples: [UNREADABLE_STORE_EXAMPLE],
       },
     ]);
+  });
+
+  describe("T-1207: old backup codes and the asking chat's own notes", () => {
+    const vaultArea = { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" } as const;
+    const codeMeta = (title: string, sourceType: string, tag: string): VaultItemMetadata => ({
+      title,
+      kind: "secret-text",
+      tags: [tag],
+      aliases: [],
+      provenance: { sourceType },
+    });
+
+    it("does not count an old backup code, but still counts any other Vault item and the page path", async () => {
+      const world = newTenant();
+      world.vault = [
+        {
+          id: "old-export",
+          title: "Arc backup unlock code",
+          metadata: codeMeta("a", "backup-export", "backup-unlock-code"),
+        },
+        { id: "old-move", title: "Arc backup move code", metadata: codeMeta("b", "backup-move", "backup-move-code") },
+      ];
+      expect(await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main" })).toEqual({
+        fresh: true,
+        checkedAt: "2026-09-30T12:00:00.000Z",
+      });
+      // The Backups page passes no own traces and stays strict.
+      expect(findings(await checkFresh(sources(world), at)).map((f) => f.area)).toEqual([vaultArea]);
+      // The sourceType alone, or the tag alone, is not a minted code.
+      world.vault.push(
+        { id: "forged-1", title: "Looks like a code", metadata: codeMeta("c", "backup-export", "other") },
+        { id: "forged-2", title: "Tag only", metadata: codeMeta("d", "user-prompt", "backup-unlock-code") },
+        { id: "plain", title: "Stripe key", metadata: userMeta("Stripe key") },
+      );
+      expect(findings(await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+        { area: vaultArea, count: 3, examples: ["Looks like a code", "Tag only", "Stripe key"] },
+      ]);
+    });
+
+    const skillArea = { kind: "entity", entityType: "skill" } as const;
+    const ASKING = "agent:main:main";
+    const row = (sessionKey: string, sha256: string, writtenAt: number): SkillNoteWriterRow => ({
+      skill: "website-builder",
+      sessionKey,
+      sha256,
+      writtenAt,
+    });
+    function worldWithNote(): ReturnType<typeof newTenant> {
+      const world = newTenant();
+      world.candidates.skill = [{ id: "website-builder", name: "website-builder" }];
+      world.skillFolders.set("website-builder", { files: ["NOTES.md"], notesSha256: "sha-1" });
+      return world;
+    }
+    const run = (world: ReturnType<typeof newTenant>) => checkFresh(sources(world), at, { chatSessionKey: ASKING });
+
+    it("does not count a note only the asking chat saved", async () => {
+      const world = worldWithNote();
+      world.noteWriters = [row(ASKING, "sha-1", 1)];
+      expect(await run(world)).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+    });
+
+    it("counts a note another chat saved, one with no stamp, and the note when the page asks", async () => {
+      const other = worldWithNote();
+      other.noteWriters = [row("agent:main:aa:other", "sha-1", 1)];
+      expect(findings(await run(other))).toEqual([{ area: skillArea, count: 1, examples: ["website-builder"] }]);
+      const mixed = worldWithNote();
+      mixed.noteWriters = [row("agent:main:aa:other", "sha-0", 1), row(ASKING, "sha-1", 2)];
+      expect(findings(await run(mixed)).map((f) => f.area)).toEqual([skillArea]);
+      const unstamped = worldWithNote();
+      expect(findings(await run(unstamped)).map((f) => f.area)).toEqual([skillArea]);
+      const stamped = worldWithNote();
+      stamped.noteWriters = [row(ASKING, "sha-1", 1)];
+      expect(findings(await checkFresh(sources(stamped), at)).map((f) => f.area)).toEqual([skillArea]);
+      // A subagent of the asking chat is another session.
+      const sub = worldWithNote();
+      sub.noteWriters = [row(`${ASKING}:subagent:helper-1`, "sha-1", 1)];
+      expect(findings(await run(sub)).map((f) => f.area)).toEqual([skillArea]);
+    });
+
+    it("counts a note changed since the stamp, a taint row, a real skill folder and an unreadable table", async () => {
+      const edited = worldWithNote();
+      edited.noteWriters = [row(ASKING, "sha-0", 1)];
+      expect(findings(await run(edited)).map((f) => f.area)).toEqual([skillArea]);
+      const tainted = worldWithNote();
+      tainted.noteWriters = [row(ASKING, "sha-0", 1), row("", "sha-1", 2)];
+      expect(findings(await run(tainted)).map((f) => f.area)).toEqual([skillArea]);
+      const realSkill = worldWithNote();
+      realSkill.noteWriters = [row(ASKING, "sha-1", 1)];
+      realSkill.skillFolders.set("website-builder", { files: ["NOTES.md", "SKILL.md"], notesSha256: "sha-1" });
+      expect(findings(await run(realSkill)).map((f) => f.area)).toEqual([skillArea]);
+      const unreadable = worldWithNote();
+      unreadable.noteWriters = [row(ASKING, "sha-1", 1)];
+      const result = await checkFresh(
+        {
+          ...sources(unreadable),
+          noteWriters: () => {
+            throw new Error("db locked");
+          },
+        },
+        at,
+        { chatSessionKey: ASKING },
+      );
+      expect(findings(result).map((f) => f.area)).toEqual([skillArea]);
+    });
   });
 
   it("Gate B fresh-after-setup world passes as fresh with ownTraces, stays strict on the Backups page, and flips to not_fresh on each single extra item", async () => {
