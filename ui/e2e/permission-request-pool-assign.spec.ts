@@ -287,7 +287,7 @@ test.describe("pool-assign permission card across gateway restart (T-1209)", () 
       expect(requestId.length).toBeGreaterThan(0);
 
       // 2. Open that chat in Chromium and confirm the live pool-assign card renders before restart.
-      const chatPath = `/chat/${sessionKey.replaceAll(":", "/")}`;
+      const chatPath = `/chat/${sessionKey.split(":").map(encodeURIComponent).join("/")}`;
       await page.goto(chatPath, { waitUntil: "domcontentloaded" });
       const card = page.locator('[data-permission-request-state="requested"]');
       await expect(card, "pool-assign card must render in the raising chat").toBeVisible({ timeout: 60_000 });

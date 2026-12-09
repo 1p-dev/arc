@@ -17,6 +17,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveTools } from "../../src/agents/tools/policy/agent-groups.js";
 import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "../a2a/player-one-instance.js";
 import { startFakeAnthropicOAuthServer, type FakeAnthropicOAuthServer } from "./fake-anthropic-oauth-server.js";
 
@@ -221,6 +222,15 @@ async function main(): Promise<void> {
         NODE_OPTIONS: nodeOptions,
         PLAYER_ONE_TEST_FAKE_ANTHROPIC_OAUTH_BASE_URL: fakeOAuth.baseUrl,
       }),
+      // Register `main` explicitly with the real `main` tool group (which owns
+      // `routing` via `TOOLS_MODELS_ROUTING`) alongside the provisioned agents
+      // so `sessions.create({ agentId: "main" })` and `POST /tools/invoke` on
+      // `routing` work without relying on default-id fallback.
+      config: {
+        agents: {
+          list: [{ id: "main", default: true, name: "Main", tools: resolveTools("main") }],
+        },
+      },
     });
 
     if (stopping) {
