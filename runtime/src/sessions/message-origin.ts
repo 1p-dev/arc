@@ -467,9 +467,10 @@ export function originToRecord(startingTurn: TurnOrigin): MessageOrigin | undefi
 
 /**
  * Pure. Whether a typed system entry carries its own origin rather than continuing the receiving session's previous
- * turn: a timer's callback, a session-end notice, or a post-roll run-result / wait-ended notice (`data.originRecorded`).
- * Shared by idle turn resolution (`agents/turn-origin.ts`) and mid-turn steering (`agents/steering.ts`) so a stampless
- * self-originating notice never falls back to or joins an operator turn.
+ * turn: a timer's callback, a session-end notice, or a post-roll runtime notice carrying `data.originRecorded`
+ * (`run-result`, `wait-ended`, `open-wait`, `scheduled-task-alert`). Shared by idle turn resolution
+ * (`agents/turn-origin.ts`) and mid-turn steering (`agents/steering.ts`) so a stampless self-originating notice never
+ * falls back to or joins an operator turn.
  */
 export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
   if (typeof entry !== "object" || entry === null) {
@@ -485,7 +486,7 @@ export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
   ) {
     return true;
   }
-  if (type === "run-result" || type === "wait-ended") {
+  if (type === "run-result" || type === "wait-ended" || type === "open-wait" || type === "scheduled-task-alert") {
     const data = (entry as { data?: unknown }).data;
     return typeof data === "object" && data !== null && (data as { originRecorded?: unknown }).originRecorded === true;
   }

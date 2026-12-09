@@ -41,6 +41,7 @@ import {
   readSessionNoticeOrigin,
   readSessionOrigin,
   readSessionScheduledJobs,
+  readSessionStartedBy,
 } from "../sessions/session-origin.js";
 import {
   mergeScheduledJobsCarriers,
@@ -766,19 +767,21 @@ type ReceiverSessionCeiling =
   | { kind: "outside"; jobs: ScheduledJobsStamp }
   | { kind: "origin"; origin: MessageOrigin | undefined; jobs: ScheduledJobsStamp };
 
-/** True only for the operator's own dashboard webchat key shapes (`main`, `aa:*`, `webchat:*`). */
+/** True only for the operator's own dashboard webchat key shapes (`main`, `aa:*`, `dashboard:*`, `webchat:*`). */
 function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
   const rest = parseAgentSessionKey(sessionKey)?.rest?.toLowerCase();
   if (!rest) {
     return false;
   }
-  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("webchat:");
+  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("dashboard:") || rest.startsWith("webchat:");
 }
 
 /**
- * Whether an unrecorded session row belongs to the operator's own dashboard webchat (`main`, `aa:*`, `webchat:*`)
- * of a local, non-hosted, non-shared, non-agent-created session (Design Gate item 13).
- * On an install with `session.dmScope === "main"`, contacts share `agent:<id>:main`, so unrecorded `main` is outside.
+ * Whether an unrecorded session row belongs to the operator's own dashboard webchat (`main`, `aa:*`, `dashboard:*`,
+ * `webchat:*`) of a local, non-hosted, non-shared, non-agent-created, non-external-starter session (Design Gate item
+ * 13). On an install with `session.dmScope === "main"`, contacts share `agent:<id>:main`, so unrecorded `main` is
+ * outside. Any row recording `startedBy` (such as an MCP API key's `mcp:<keyId>` chat created through `sessions.create`
+ * or a software caller's `software:<actor>` chat) is excluded.
  */
 export function isUnrecordedOperatorDashboardSession(sessionKey: string): boolean {
   if (!isOperatorDashboardWebchatKey(sessionKey)) {
@@ -795,6 +798,9 @@ export function isUnrecordedOperatorDashboardSession(sessionKey: string): boolea
     return false;
   }
   if (parsed.rest.toLowerCase() === "main" && loadConfig().session?.dmScope === "main") {
+    return false;
+  }
+  if (readSessionStartedBy(sessionKey)) {
     return false;
   }
   return !readAgentCreated(sessionKey);
@@ -926,6 +932,76 @@ export function narrowNoticeOriginForSession(params: {
   return turnProvenanceStamp({
     ...(unreadable ? { unreadable: true as const } : {}),
     origin,
+    passedOn: true,
+    ...jobs,
+  });
+}
+
+/**
+ * The origin and scheduled-job lineage a runtime-authored notice (such as `open-wait`, `stale-wait`, or a pre-roll
+ * `journal-wait` time wake) carries into `sessionKey`, derived from the immutable session ceiling AND latest turn
+ * stamp (`readLastTurnStamp`) of `sessionKey` and every session in `sourceSessionKeys`, and narrowed by `runId` when
+ * given (e.g. an ended run for `open-wait`). Never widens an outside session, a session whose latest turn was outside
+ * or unstamped, or an unrecorded non-dashboard session; fails closed (no origin) if any side is outside or unreadable.
+ */
+export function runtimeNoticeOriginForSession(params: {
+  sessionKey: string;
+  sourceSessionKeys?: readonly string[];
+  runId?: string;
+}): { origin?: MessageOrigin } & ScheduledJobsStamp {
+  const keys = [params.sessionKey, ...(params.sourceSessionKeys ?? [])]
+    .map((key) => key.trim())
+    .filter((key, index, list) => key.length > 0 && list.indexOf(key) === index);
+  if (keys.length === 0) {
+    return {};
+  }
+  let origin: MessageOrigin | undefined;
+  let unreadable = false;
+  let outside = false;
+  const jobCarriers: ScheduledJobsStamp[] = [];
+  for (const key of keys) {
+    const ceiling = receiverSessionCeiling(key);
+    jobCarriers.push(ceiling.jobs);
+    if (ceiling.kind === "unreadable") {
+      unreadable = true;
+      continue;
+    }
+    if (ceiling.kind !== "origin") {
+      outside = true;
+      continue;
+    }
+    let resolved: MessageOrigin = ceiling.origin ?? "operator";
+    const latest = readLastTurnStamp(key);
+    jobCarriers.push(latest);
+    if (latest.recorded) {
+      if (latest.origin === undefined) {
+        outside = true;
+        continue;
+      }
+      resolved = moreOutsideOrigin(resolved, latest.origin) ?? latest.origin;
+    }
+    origin = origin === undefined ? resolved : moreOutsideOrigin(origin, resolved);
+  }
+  const runId = params.runId?.trim();
+  if (runId) {
+    const run = heldTurnOrigins.get(runId)?.origin ?? endedTurnOrigins.get(runId);
+    if (run) {
+      jobCarriers.push(scheduledJobsStamp(run));
+      if (run.unreadable) {
+        unreadable = true;
+      }
+      const runOrigin = turnProvenanceStamp(run).origin;
+      if (runOrigin === undefined) {
+        outside = true;
+      } else {
+        origin = origin === undefined ? runOrigin : moreOutsideOrigin(origin, runOrigin);
+      }
+    }
+  }
+  const jobs = mergeScheduledJobsCarriers(...jobCarriers);
+  return turnProvenanceStamp({
+    ...(unreadable ? { unreadable: true as const } : {}),
+    origin: unreadable || outside ? undefined : origin,
     passedOn: true,
     ...jobs,
   });

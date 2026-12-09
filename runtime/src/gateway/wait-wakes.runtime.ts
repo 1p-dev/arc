@@ -1,5 +1,7 @@
+import type { JournalAppendContext } from "../journal/service.js";
 import type { NewJournalEntry } from "../journal/store.js";
 import {
+  gatewayJournalWriteWakeDeps,
   notifyJournalWriteWaiters as notifyJournalWriteWaitersImpl,
   wakeSessionEndWaiters as wakeSessionEndWaitersImpl,
   wakeWaiters as wakeWaitersImpl,
@@ -29,6 +31,7 @@ export async function wakeSessionEndWaiters(
 export async function notifyJournalWriteWaiters(
   entry: NewJournalEntry,
   written: { id: number; at: number },
+  context?: JournalAppendContext,
 ): Promise<WakeWaitersResult> {
-  return await notifyJournalWriteWaitersImpl(entry, written);
+  return await notifyJournalWriteWaitersImpl(entry, written, gatewayJournalWriteWakeDeps(), context);
 }

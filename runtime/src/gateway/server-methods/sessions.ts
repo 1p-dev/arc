@@ -15,6 +15,7 @@ import { deleteJailedChatUploads } from "../../agents/sandbox/chat-upload-cleanu
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
+import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
@@ -1342,11 +1343,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         });
         // Only on a chat this call makes: naming an existing chat does not
-        // make the harness its starter, however it asks.
-        if (!patched.ok || !startedBy || !isNew) {
+        // make the harness or a non-owner app its starter, however it asks.
+        if (!patched.ok || !isNew) {
           return patched;
         }
-        const entry = { ...patched.entry, startedBy };
+        const nonOwnerApp = appIsTheOperator(client) === false;
+        if (!startedBy && !nonOwnerApp) {
+          return patched;
+        }
+        const entry = {
+          ...patched.entry,
+          ...(startedBy ? { startedBy } : {}),
+          ...(nonOwnerApp ? { messageOrigin: "api" as const } : {}),
+        };
         store[target.canonicalKey] = entry;
         return { ...patched, entry };
       },

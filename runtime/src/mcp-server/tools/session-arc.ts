@@ -58,7 +58,18 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
     // sessions and their models, so they are masked of the stored secrets the harness may have read (security re-read
     // of lane J, G3).
     const masked = await scrubHarnessArgsFor(actor.sessionKey, args, ["note", "headline", "arc"]);
-    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", masked));
+    const activeTurn = actor.turn();
+    const writingTurn =
+      activeTurn.runId || activeTurn.origin.origin !== undefined
+        ? activeTurn.origin
+        : (actor.betweenTurnsOrigin?.() ?? activeTurn.origin);
+    return await answerOf(() =>
+      createJournalTool({
+        sessionKey: actor.sessionKey,
+        ...(activeTurn.runId ? { runId: activeTurn.runId } : {}),
+        turnOrigin: writingTurn,
+      }).execute("", masked),
+    );
   },
 };
 
