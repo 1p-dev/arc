@@ -1022,20 +1022,23 @@ describe("persisting pending requests across restarts", () => {
     storedFirst.targetId = "flaky-agent";
 
     resetPermissionRequestsForTests();
-    const hostAfter = makePersistentHost(store);
-    const realDescribe = hostAfter.describeAgent;
-    hostAfter.describeAgent = vi.fn(async (id: string) => {
-      if (id === "flaky-agent") {
-        throw new Error("agents not ready");
-      }
-      return await realDescribe(id);
-    });
-    hostAfter.checkChange = vi.fn(async (_target, change) => {
-      if (change.kind === "tools" && change.allow.includes("write")) {
-        throw new Error("workspace store unavailable");
-      }
-      return null;
-    });
+    const baseAfter = makePersistentHost(store);
+    const realDescribe = baseAfter.describeAgent;
+    const hostAfter = {
+      ...baseAfter,
+      describeAgent: vi.fn(async (id: string) => {
+        if (id === "flaky-agent") {
+          throw new Error("agents not ready");
+        }
+        return await realDescribe(id);
+      }),
+      checkChange: vi.fn<NonNullable<PermissionRequestHost["checkChange"]>>(async (_target, change) => {
+        if (change.kind === "tools" && change.allow.includes("write")) {
+          throw new Error("workspace store unavailable");
+        }
+        return null;
+      }),
+    };
     configurePermissionRequests(hostAfter);
 
     // Restore must resolve rather than throw, keep third live, and mark first + second as expired-on-restore.
