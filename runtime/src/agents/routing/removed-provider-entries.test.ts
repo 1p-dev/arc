@@ -31,22 +31,19 @@ import {
   writeRoutingTable,
 } from "./store.js";
 
-vi.mock("../../agents/providers/retarget/stores.js", () => ({
-  liveRetargetStores: () => ({}),
-}));
-vi.mock("../../agents/providers/retarget/retarget.js", () => ({
-  checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
-  disconnectCountsLine: () => "",
+vi.mock("../../gateway/server-methods/disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/server-methods/disconnect-references.js")>()),
+  disconnectGate: vi.fn(async () => ({ go: true })),
 }));
 vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
   deleteProviderVaultCredentials: vi.fn(async () => []),
 }));
-vi.mock("../../agents/auth-profiles/auth-config-patch.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/auth-profiles/auth-config-patch.js")>()),
+vi.mock("../auth-profiles/auth-config-patch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/auth-config-patch.js")>()),
   flushAuthCaches: vi.fn(),
 }));
-vi.mock("../../agents/model-provider-cache.js", () => ({
+vi.mock("../model-provider-cache.js", () => ({
   flushModelProviderCaches: vi.fn(() => ({ cleared: [], failed: [] })),
 }));
 vi.mock("../../plugins/provider-runtime.runtime.js", async (importOriginal) => ({
