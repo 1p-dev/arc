@@ -8,6 +8,7 @@ export {
   a2aDeniedMessage,
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
+  isOutsideSessionToolTurn,
   resolveEffectiveSessionToolsVisibility,
   resolveSandboxSessionToolsVisibility,
   resolveSandboxedSessionToolContext,

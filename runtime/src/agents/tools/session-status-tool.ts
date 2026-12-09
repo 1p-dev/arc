@@ -34,6 +34,7 @@ import {
   createSessionVisibilityGuard,
   shouldResolveSessionIdInput,
   createAgentToAgentPolicy,
+  isOutsideSessionToolTurn,
   resolveEffectiveSessionToolsVisibility,
   resolveInternalSessionKey,
   resolveSandboxedSessionToolContext,
@@ -146,6 +147,7 @@ export function createSessionStatusTool(opts?: {
   agentSessionKey?: string;
   config?: PlayerOneConfig;
   sandboxed?: boolean;
+  runId?: string;
 }): AnyAgentTool {
   return {
     label: "Session Status",
@@ -161,8 +163,10 @@ export function createSessionStatusTool(opts?: {
         agentSessionKey: opts?.agentSessionKey,
         sandboxed: opts?.sandboxed,
       });
+      const outsideTurn = isOutsideSessionToolTurn(opts?.runId);
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const requesterAgentId = resolveAgentIdFromSessionKey(opts?.agentSessionKey ?? effectiveRequesterKey);
       const visibilityRequesterKey = effectiveRequesterKey.trim();
@@ -203,17 +207,18 @@ export function createSessionStatusTool(opts?: {
         return trimmed;
       };
       const visibilityGuard =
-        opts?.sandboxed === true
+        opts?.sandboxed === true || outsideTurn
           ? await createSessionVisibilityGuard({
               action: "status",
               requesterSessionKey: visibilityRequesterKey,
               // Old stores record children under the bare legacy spelling.
               requesterKeyAliases: isLegacyMainVisibilityKey(opts?.agentSessionKey ?? "")
-                ? [opts.agentSessionKey!.trim(), mainKey, "main"]
+                ? [(opts?.agentSessionKey ?? "").trim(), mainKey, "main"]
                 : undefined,
               visibility: resolveEffectiveSessionToolsVisibility({
                 cfg,
-                sandboxed: true,
+                sandboxed: opts?.sandboxed === true,
+                outsideTurn,
               }),
               a2aPolicy,
             })

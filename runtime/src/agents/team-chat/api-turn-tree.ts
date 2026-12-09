@@ -8,8 +8,13 @@ export const API_TURN_TEAM_CHAT_TREE_REFUSAL =
 /**
  * Whether `targetSessionKey` sits inside the requester's own session tree for
  * an `"api"` turn (T-b491e53fd0ad / D-1126):
- * - Any proven descendant below `requesterSessionKey` that is not stamped as an
- *   operator session (`messageOrigin: "operator"` or `ownerAuthority: true`).
+ * - Target row must positively carry `messageOrigin === "api"` (and never
+ *   `ownerAuthority: true`). Spawns from `"api"` turns are stamped
+ *   `messageOrigin: "api"` by `subagent-spawn`, `acp-spawn`, and
+ *   `createTeamChatSession`, so an `"api"` turn that entered an operator
+ *   session (pre-#1151) cannot reach unstamped legacy/dashboard children or
+ *   `cron`/`hook`/`contact`/`operator` children.
+ * - Any proven descendant below `requesterSessionKey` meeting that stamp.
  * - Another session in the same tree (e.g. a spawned child replying back up to
  *   its software root, or messaging a sibling) only when the tree's proven root
  *   itself carries `messageOrigin === "api"`. This prevents an `"api"` turn that
@@ -30,7 +35,7 @@ export function isWithinApiTurnSessionTree(params: {
   };
   const read: LineageEntryReader = (key) => readEntry(key);
   const targetEntry = readEntry(params.targetSessionKey);
-  if (targetEntry?.messageOrigin === "operator" || targetEntry?.ownerAuthority === true) {
+  if (targetEntry?.messageOrigin !== "api" || targetEntry?.ownerAuthority === true) {
     return false;
   }
   if (isSessionAncestor({ ancestorKey: params.requesterSessionKey, sessionKey: params.targetSessionKey, read })) {

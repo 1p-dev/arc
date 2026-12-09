@@ -2,6 +2,8 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { createPublicChatVerdicts, publicChatRefusal } from "../../sessions/public-chat.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
+import { turnOriginHasOwnerFlag } from "./policy/outside-turn-gate.js";
 import {
   listSpawnedSessionKeys,
   resolveInternalSessionKey,
@@ -34,11 +36,29 @@ export function resolveSessionToolsVisibility(cfg: PlayerOneConfig): SessionTool
   return "all";
 }
 
+/**
+ * Defence-in-depth check for `sessions_*` tools: whether a held `runId` belongs
+ * to an outside turn (no owner flag on the run's turn origin). Returns `false`
+ * when no `runId` is supplied (external doors and non-run paths are gated by
+ * `outside-turn-gate.ts`).
+ */
+export function isOutsideSessionToolTurn(runId: string | undefined): boolean {
+  const id = runId?.trim();
+  if (!id) {
+    return false;
+  }
+  return !turnOriginHasOwnerFlag(readRunTurnOrigin(id));
+}
+
 export function resolveEffectiveSessionToolsVisibility(params: {
   cfg: PlayerOneConfig;
   sandboxed: boolean;
+  outsideTurn?: boolean;
 }): SessionToolsVisibility {
   const visibility = resolveSessionToolsVisibility(params.cfg);
+  if (params.outsideTurn === true) {
+    return visibility === "self" ? "self" : "tree";
+  }
   if (!params.sandboxed) {
     return visibility;
   }
@@ -117,7 +137,7 @@ export function isPassthroughAgentId(agentId: string | null | undefined): boolea
 
 export function createAgentToAgentPolicy(
   cfg: PlayerOneConfig,
-  opts?: { requesterSandboxed?: boolean },
+  opts?: { requesterSandboxed?: boolean; outsideTurn?: boolean },
 ): AgentToAgentPolicy {
   const routingA2A = cfg.tools?.agentToAgent;
   // Cross-agent messaging is ON by default in code -- every non-sandboxed,
@@ -125,6 +145,7 @@ export function createAgentToAgentPolicy(
   // disable it (tools.agentToAgent.enabled=false) or scope it (allow=[...]).
   const enabled = routingA2A?.enabled !== false;
   const requesterSandboxed = opts?.requesterSandboxed === true;
+  const outsideTurn = opts?.outsideTurn === true;
   const allowPatterns = Array.isArray(routingA2A?.allow) ? routingA2A.allow : [];
   const matchesAllow = (agentId: string) => {
     if (allowPatterns.length === 0) {
@@ -158,7 +179,7 @@ export function createAgentToAgentPolicy(
     // exfiltration), and the tool-less passthrough proxy is excluded on either
     // side. These hold even if an operator widens sandbox sessionToolsVisibility
     // to "all" (which would otherwise un-clamp a sandboxed caller's visibility).
-    if (requesterSandboxed) {
+    if (requesterSandboxed || outsideTurn) {
       return false;
     }
     if (isPassthroughAgentId(requesterAgentId) || isPassthroughAgentId(targetAgentId)) {

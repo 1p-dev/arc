@@ -130,6 +130,15 @@ beforeEach(() => {
     spawnedBy: "agent:main:main",
     messageOrigin: "operator",
   });
+  hoisted.rows.set("agent:researcher:subagent:unstamped-child", {
+    sessionId: "s-unstamped-child",
+    parentSessionKey: "agent:main:main",
+  });
+  hoisted.rows.set("agent:researcher:subagent:cron-child", {
+    sessionId: "s-cron-child",
+    spawnedBy: "agent:main:main",
+    messageOrigin: "cron",
+  });
 
   // Software session tree
   hoisted.rows.set("agent:pubbot:software:1", { sessionId: "s-sw-1" });
@@ -270,7 +279,8 @@ describe("team-chat targets on api turns (T-b491e53fd0ad)", () => {
     ).details as Record<string, unknown>;
     expect(pivotSibling.status).toBe("forbidden");
 
-    // Even if an api turn ran directly in agent:main:main (pre-#1151), it cannot target an operator-origin child.
+    // Even if an api turn ran directly in agent:main:main (pre-#1151), it cannot target
+    // an operator-origin child, an unstamped legacy/dashboard child, or a cron child.
     const toOpChild = (
       await makeTeammateSend("agent:main:main", apiTurn).execute("c-op-child", {
         sessionKey: "agent:researcher:subagent:op-worker",
@@ -278,6 +288,22 @@ describe("team-chat targets on api turns (T-b491e53fd0ad)", () => {
       })
     ).details as Record<string, unknown>;
     expect(toOpChild.status).toBe("forbidden");
+
+    const toUnstampedChild = (
+      await makeTeammateSend("agent:main:main", apiTurn).execute("c-unstamped-child", {
+        sessionKey: "agent:researcher:subagent:unstamped-child",
+        message: "reach unstamped child",
+      })
+    ).details as Record<string, unknown>;
+    expect(toUnstampedChild.status).toBe("forbidden");
+
+    const toCronChild = (
+      await makeTeammateSend("agent:main:main", apiTurn).execute("c-cron-child", {
+        sessionKey: "agent:researcher:subagent:cron-child",
+        message: "reach cron child",
+      })
+    ).details as Record<string, unknown>;
+    expect(toCronChild.status).toBe("forbidden");
     expect(deliver).not.toHaveBeenCalled();
   });
 

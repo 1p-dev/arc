@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.js";
-import { readPublicAgentMark } from "../../../sessions/public-chat-marks.js";
 import type { TurnUseContext } from "../../../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
@@ -28,10 +27,12 @@ import { readRunTurnOrigin } from "../../turn-origin.js";
  * (`OUTSIDE_TURN_REFUSAL_MESSAGE`) and error code (`outside_turn`), naming no
  * policy, account, key or setting.
  *
- * Sandboxed/jailed agents and public agents (`public_agent_marks`) are outside
- * this gate: their own jail already bounds them, and they serve strangers from
- * their own workspace and memory spaces. Coordinator-owned Engram sleep sessions
- * likewise keep their own admission boundary unchanged.
+ * Currently sandboxed/jailed agents are outside this gate: their own jail
+ * already bounds them, and they serve strangers from their own workspace and
+ * memory spaces. A sticky `public_agent_marks` entry alone never bypasses the
+ * gate: once an agent is unjailed, its outside turns get the outside allowlist
+ * like any other local agent. Coordinator-owned Engram sleep sessions likewise
+ * keep their own admission boundary unchanged.
  */
 
 export const OUTSIDE_TURN_ERROR_CODE = "outside_turn" as const;
@@ -205,26 +206,24 @@ export function turnOriginHasOwnerFlag(turn: TurnOrigin | undefined): boolean {
 }
 
 /**
- * Whether `agentId` is positively known to be jailed/sandboxed or marked public
- * (`public_agent_marks`). Fails closed (`false`) on unknown/unreadable state so a
- * broken config or DB read can never skip the gate for `main`.
+ * Whether `agentId` is positively known to be jailed/sandboxed right now.
+ * Sticky `public_agent_marks` never bypass the gate: an unjailed agent's
+ * outside turns get the outside allowlist like any other local agent.
+ * Fails closed (`false`) on unknown/unreadable state so a broken config read
+ * can never skip the gate for `main`.
  */
-function isSandboxedOrPublicAgent(ctx: Pick<OutsideTurnGateContext, "agentId" | "sandboxed">): boolean {
+function isSandboxedAgent(ctx: Pick<OutsideTurnGateContext, "agentId" | "sandboxed">): boolean {
   if (ctx.sandboxed === true) {
     return true;
+  }
+  if (ctx.sandboxed === false) {
+    return false;
   }
   const agentId = ctx.agentId?.trim();
   if (!agentId) {
     return false;
   }
-  if (readAgentJailStatus(agentId) === "jailed") {
-    return true;
-  }
-  try {
-    return readPublicAgentMark(agentId) === "marked";
-  } catch {
-    return false;
-  }
+  return readAgentJailStatus(agentId) === "jailed";
 }
 
 /**
@@ -242,7 +241,7 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
     }
     return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
   }
-  if (isSandboxedOrPublicAgent(ctx)) {
+  if (isSandboxedAgent(ctx)) {
     return { allowed: true };
   }
   if (ctx.agentId && isEngramAgentId(ctx.agentId)) {

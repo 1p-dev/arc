@@ -254,7 +254,7 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     }
   });
 
-  it("preserves existing non-api outside turn behavior for public, sandboxed and engram agents", () => {
+  it("preserves non-api outside turn bypass for currently sandboxed and engram agents, while keeping unjailed public-marked agents gated per #1154", () => {
     holdRunTurnOrigin("run-contact-pubbot", { origin: "contact", passedOn: false }, "agent:pubbot:telegram:direct:7");
     holdRunTurnOrigin(
       "run-direct-sandboxed",
@@ -263,12 +263,29 @@ describe("outside-turn-gate: no agentId bypass for api-origin turns (T-b491e53fd
     );
     holdRunTurnOrigin("run-cron-engram", { origin: "cron", passedOn: false }, "agent:engram:cron:1");
 
+    // Sticky public mark alone no longer bypasses the gate when unjailed (#1154).
     expect(
       checkOutsideTurnToolCall({
         toolName: "read",
         agentId: "pubbot",
         sessionKey: "agent:pubbot:telegram:direct:7",
         runId: "run-contact-pubbot",
+        sandboxed: false,
+      }),
+    ).toEqual({
+      allowed: false,
+      code: OUTSIDE_TURN_ERROR_CODE,
+      reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+    });
+
+    // Currently sandboxed agent (even if also public-marked) still keeps non-api outside-turn tools.
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "read",
+        agentId: "pubbot",
+        sessionKey: "agent:pubbot:telegram:direct:7",
+        runId: "run-contact-pubbot",
+        sandboxed: true,
       }),
     ).toEqual({ allowed: true });
 

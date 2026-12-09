@@ -6,9 +6,11 @@ import {
   isAcpSessionKey,
   isValidAgentId,
   normalizeAgentId,
+  parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { isRegisteredAgentId } from "../agent-scope.js";
@@ -18,6 +20,7 @@ import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
+import { turnOriginHasOwnerFlag } from "../tools/policy/outside-turn-gate.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
@@ -53,7 +56,25 @@ export type AgentChatToolContext = {
   requesterSandboxed: boolean;
   /** Where the sending turn came from (`resolveSenderTurnOrigin`), read once for the send. */
   senderOrigin: TurnOrigin;
+  /** Whether the sending turn was positively resolved as outside (has turn/row origin without owner flag). */
+  outsideTurn: boolean;
 };
+
+/** True for an operator's own main/dashboard/webchat session key (never an arbitrary target for an outside turn). */
+function isOperatorChatSessionKey(sessionKey: string): boolean {
+  const trimmed = sessionKey.trim().toLowerCase();
+  if (!trimmed) {
+    return false;
+  }
+  if (trimmed === "main" || trimmed === "global") {
+    return true;
+  }
+  const parsed = parseAgentSessionKey(trimmed);
+  if (!parsed) {
+    return false;
+  }
+  return parsed.rest === "main" || parsed.rest.startsWith("aa:") || parsed.rest.startsWith("webchat:");
+}
 
 type GatewayCaller = typeof callGateway;
 
@@ -62,6 +83,7 @@ export function resolveAgentChatToolContext(opts?: {
   sandboxed?: boolean;
   runId?: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  fenceOutsideTurnToTree?: boolean;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
@@ -73,16 +95,28 @@ export function resolveAgentChatToolContext(opts?: {
   });
   const cfg = sessionContext.cfg;
   const requesterSessionKey = sessionContext.effectiveRequesterKey;
+  const senderOrigin = resolveSenderTurnOrigin({
+    agentSessionKey: opts?.agentSessionKey,
+    runId: opts?.runId,
+    operatorDeviceTurn: opts?.operatorDeviceTurn,
+  });
+  const hasTurnContext = Boolean(
+    (opts?.operatorDeviceTurn?.runId ?? opts?.runId)?.trim() || opts?.operatorDeviceTurn?.origin,
+  );
+  const outsideTurn = (hasTurnContext || senderOrigin.origin !== undefined) && !turnOriginHasOwnerFlag(senderOrigin);
+  const fenceToTree = outsideTurn && opts?.fenceOutsideTurnToTree === true;
   return {
     cfg,
     requesterAgentId: resolveAgentIdFromSessionKey(requesterSessionKey),
     requesterSessionKey,
     a2aPolicy: createAgentToAgentPolicy(cfg, {
       requesterSandboxed: opts?.sandboxed === true,
+      outsideTurn: fenceToTree,
     }),
     visibility: resolveEffectiveSessionToolsVisibility({
       cfg,
       sandboxed: opts?.sandboxed === true,
+      outsideTurn: fenceToTree,
     }),
     restrictToSpawned: sessionContext.restrictToSpawned,
     mainKey: sessionContext.mainKey,
@@ -90,11 +124,8 @@ export function resolveAgentChatToolContext(opts?: {
     mainSessionKey: sessionContext.mainSessionKey,
     loadSessionEntry: opts?.loadSessionEntry ?? loadSessionEntry,
     requesterSandboxed: opts?.sandboxed === true,
-    senderOrigin: resolveSenderTurnOrigin({
-      agentSessionKey: opts?.agentSessionKey,
-      runId: opts?.runId,
-      operatorDeviceTurn: opts?.operatorDeviceTurn,
-    }),
+    senderOrigin,
+    outsideTurn,
   };
 }
 
@@ -233,7 +264,26 @@ export async function checkAgentChatTargetAccess(params: {
     a2aPolicy: params.context.a2aPolicy,
   });
   const access = guard.check(params.targetSessionKey);
-  return access.allowed ? { ok: true } : { ok: false, status: access.status, error: access.error };
+  if (!access.allowed) {
+    return { ok: false, status: access.status, error: access.error };
+  }
+  if (
+    params.context.outsideTurn &&
+    !turnOriginHasOwnerFlag(params.context.senderOrigin) &&
+    isOperatorChatSessionKey(params.targetSessionKey) &&
+    !isSessionAncestor({
+      ancestorKey: params.context.requesterSessionKey,
+      sessionKey: params.targetSessionKey,
+      read: (key) => params.context.loadSessionEntry(key).entry,
+    })
+  ) {
+    return {
+      ok: false,
+      status: "forbidden",
+      error: "Outside turns cannot message an operator chat directly. Use operator_notify or operator_ask instead.",
+    };
+  }
+  return { ok: true };
 }
 
 export async function resolveAgentChatTarget(params: {
@@ -428,6 +478,8 @@ export type AgentChatRuntimeOptions = {
   agentDir?: string;
   modelProvider?: string;
   modelId?: string;
+  /** Defence in depth for `sessions_send`: clamp outside turns strictly to the requester's own session tree. */
+  fenceOutsideTurnToTree?: boolean;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;

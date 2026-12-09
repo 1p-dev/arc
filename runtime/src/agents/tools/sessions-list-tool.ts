@@ -15,6 +15,7 @@ import {
   createSessionVisibilityGuard,
   createAgentToAgentPolicy,
   classifySessionKind,
+  isOutsideSessionToolTurn,
   resolveDisplaySessionKey,
   resolveEffectiveSessionToolsVisibility,
   resolveInternalSessionKey,
@@ -100,6 +101,7 @@ type ListedPage = { sessions: Array<SessionListRow>; path?: string; total?: numb
 export function createSessionsListTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
+  runId?: string;
   config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
   /** The sessions below a session: the store-backed subtree read unless a test stands in. */
@@ -119,9 +121,11 @@ export function createSessionsListTool(opts?: {
           agentSessionKey: opts?.agentSessionKey,
           sandboxed: opts?.sandboxed,
         });
+      const outsideTurn = isOutsideSessionToolTurn(opts?.runId);
       const visibility = resolveEffectiveSessionToolsVisibility({
         cfg,
         sandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const {
         scope,
@@ -152,6 +156,7 @@ export function createSessionsListTool(opts?: {
 
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const visibilityGuard = await createSessionVisibilityGuard({
         action: "list",

@@ -15,6 +15,7 @@ import { jsonResult, readStringParam, textResult } from "./common.js";
 import {
   createSessionVisibilityGuard,
   createAgentToAgentPolicy,
+  isOutsideSessionToolTurn,
   resolveEffectiveSessionToolsVisibility,
   resolveSessionReference,
   resolveSandboxedSessionToolContext,
@@ -706,6 +707,7 @@ function historyResolutionText(resolution: HistoryResolution): string {
 export function createSessionsHistoryTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
+  runId?: string;
   config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
 }): AnyAgentTool {
@@ -757,12 +759,15 @@ export function createSessionsHistoryTool(opts?: {
       const resolvedKey = visibleSession.key;
       const displayKey = visibleSession.displayKey;
 
+      const outsideTurn = isOutsideSessionToolTurn(opts?.runId);
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const visibility = resolveEffectiveSessionToolsVisibility({
         cfg,
         sandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const visibilityGuard = await createSessionVisibilityGuard({
         action: "history",
