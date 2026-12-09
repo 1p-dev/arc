@@ -39,7 +39,7 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { closePlayerOneDb, resetPlayerOneDbForTests } = await import("../../player-one-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { createProject, linkEntity, updateProject } = await import("../../projects/store.js");
 const { writeAccountPool } = await import("../../agents/routing/pools-store.js");
 const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
@@ -217,9 +217,7 @@ describe("routing.test simulator", () => {
   });
 
   it("applies a project's default pool via explicit projectId or single-project agent derivation", async () => {
-    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
-    process.env.PLAYER_ONE_STATE_DIR = root;
-    resetPlayerOneDbForTests();
+    setPlayerOneDbPathForTests(path.join(root, "1p.db"));
     try {
       writeAccountPool({
         id: "g1",
@@ -250,12 +248,7 @@ describe("routing.test simulator", () => {
       expect(explicit.poolSource).toBe("project");
     } finally {
       closePlayerOneDb();
-      resetPlayerOneDbForTests();
-      if (prevStateDir === undefined) {
-        delete process.env.PLAYER_ONE_STATE_DIR;
-      } else {
-        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
-      }
+      setPlayerOneDbPathForTests(null);
     }
   });
 });

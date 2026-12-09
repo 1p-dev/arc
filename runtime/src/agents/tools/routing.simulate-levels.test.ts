@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
-import { closePlayerOneDb, resetPlayerOneDbForTests } from "../../player-one-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject } from "../../projects/store.js";
 
 const mockSimulateAnswer = vi.hoisted(() => ({
@@ -154,16 +154,10 @@ describe("routing simulate: the deciding level", () => {
 
   describe("projectId resolution on simulate", () => {
     const tempDirs: string[] = [];
-    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
 
     afterEach(() => {
       closePlayerOneDb();
-      resetPlayerOneDbForTests();
-      if (prevStateDir === undefined) {
-        delete process.env.PLAYER_ONE_STATE_DIR;
-      } else {
-        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
-      }
+      setPlayerOneDbPathForTests(null);
       for (const dir of tempDirs.splice(0)) {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -172,8 +166,7 @@ describe("routing simulate: the deciding level", () => {
     it("resolves projectId by exact name or id and forwards it into routing.test context", async () => {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "routing-simulate-project-"));
       tempDirs.push(tmp);
-      process.env.PLAYER_ONE_STATE_DIR = tmp;
-      resetPlayerOneDbForTests();
+      setPlayerOneDbPathForTests(path.join(tmp, "1p.db"));
 
       const project = createProject({ name: "Example Org" });
 
