@@ -238,7 +238,11 @@ describe("readHarnessBetweenTurnsOrigin (T-b491e53fd0ad)", () => {
     // Unreadable store fails closed; preserves in-process api origin if known
     sessionOriginMock.throwOnOrigin = true;
     expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ passedOn: true, unreadable: true });
-    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "r-api-unreadable", origin: { origin: "api", passedOn: false } })();
+    holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "r-api-unreadable",
+      origin: { origin: "api", passedOn: false },
+    })();
     expect(readHarnessBetweenTurnsOrigin(HARNESS)).toEqual({ origin: "api", passedOn: true, unreadable: true });
   });
 });

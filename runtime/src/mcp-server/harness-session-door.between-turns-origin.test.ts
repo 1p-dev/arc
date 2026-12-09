@@ -2,19 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  holdHarnessTurnOrigin,
-  resetHarnessTurnOriginsForTests,
-} from "../acp/control-plane/harness-turn-origin.js";
+import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "../acp/control-plane/harness-turn-origin.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { __testing as teamChatTesting } from "../agents/team-chat/runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "../agents/team-chat/thread-store.js";
-import {
-  OUTSIDE_TURN_ERROR_CODE,
-  OUTSIDE_TURN_REFUSAL_MESSAGE,
-} from "../agents/tools/policy/outside-turn-gate.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "../agents/tools/policy/outside-turn-gate.js";
 import { createSessionsHistoryTool } from "../agents/tools/sessions-history-tool.js";
 import { __testing as resolutionTesting } from "../agents/tools/sessions-resolution.js";
 import { createTeammateSendTool } from "../agents/tools/teammate-send-tool.js";
