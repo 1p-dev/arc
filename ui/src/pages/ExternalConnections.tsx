@@ -12,6 +12,7 @@ import { AllowedSenders } from "@/components/connections/AllowedSenders";
 import { PairingRequests } from "@/components/connections/PairingRequests";
 import {
   givesLine,
+  managedCapabilityLabel,
   safeIcon,
   safeLink,
   type Catalogue,
@@ -358,7 +359,9 @@ export default function ExternalConnections() {
             <h2 id="connection-disconnect-title" className="mb-1 text-sm font-semibold">Disconnect {confirming.displayName ?? confirming.label}?</h2>
             <p className="mb-4 text-xs text-muted-foreground">
               Your agents lose access to {confirming.displayName ?? confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
-              {confirming.revocationConfigured ? " Arc will also ask the provider to revoke the refresh token." : ""}
+              {confirming.revocationConfigured || confirming.clientKind === "brokered"
+                ? " Arc will also revoke the connection before removing it."
+                : ""}
             </p>
             {confirming.usedBy?.some((user) => user.channel === "email") && (
               <p className="mb-4 text-xs">
@@ -428,6 +431,9 @@ function AdapterRow({
             {terms && <> · <a className="underline-offset-2 hover:underline" href={terms} target="_blank" rel="noopener noreferrer">Terms</a></>}
             {privacy && <> · <a className="underline-offset-2 hover:underline" href={privacy} target="_blank" rel="noopener noreferrer">Privacy</a></>}
           </div>
+          {manifest.brokered && !manifest.brokered.offered && (
+            <div className="mt-0.5 text-xs text-muted-foreground">{manifest.brokered.reason}</div>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button size="sm" variant="ghost" className="hidden h-8 text-xs sm:inline-flex" onClick={onAskAssistant}>Ask the assistant</Button>
@@ -460,6 +466,15 @@ function AdapterRow({
                       {account.apiTarget}
                       {account.apiTarget && account.access ? " · " : ""}
                       {account.access === "readwrite" ? "Read & write" : account.access === "readonly" ? "Read-only" : ""}
+                    </div>
+                  )}
+                  {account.clientKind === "brokered" && account.grantedCapabilities && (
+                    <div className="truncate text-[11px] text-muted-foreground">
+                      {account.grantedCapabilities.length > 0
+                        ? account.grantedCapabilities
+                            .map((cap) => managedCapabilityLabel(account.adapter, cap))
+                            .join(" · ")
+                        : "No permissions granted"}
                     </div>
                   )}
                 </div>

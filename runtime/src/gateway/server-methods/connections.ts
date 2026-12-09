@@ -69,9 +69,13 @@ function signIn(): { ready: true } | { ready: false; reason: string } {
 }
 
 export const connectionsHandlers: GatewayRequestHandlers = {
-  "connections.catalogue": async ({ respond }) => {
+  "connections.catalogue": async ({ params, respond }) => {
+    const projectId = text(record(params).projectId);
     await answer(respond, async (runtime) => ({
-      adapters: withFreeSecretNames(await runtime.catalogue(), await runtime.list().catch(() => [])),
+      adapters: withFreeSecretNames(
+        await runtime.catalogue(projectId ? { projectId } : {}),
+        await runtime.list().catch(() => []),
+      ),
       signIn: signIn(),
       channelForms: CHANNEL_CONNECT_PACKS,
       // The agent a secret captured on the page is saved for, so it can use the connection after.
@@ -113,8 +117,8 @@ export const connectionsHandlers: GatewayRequestHandlers = {
     const input = record(params);
     const adapter = text(input.adapter);
     const credentialItemId = text(input.credentialItemId);
-    if (!adapter || !credentialItemId) {
-      refuse(respond, "adapter and credentialItemId are required");
+    if (!adapter) {
+      refuse(respond, "adapter is required");
       return;
     }
     await answer(
@@ -122,7 +126,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       async (runtime) =>
         await runtime.start({
           adapter,
-          credentialRef: vaultRef(credentialItemId),
+          ...(credentialItemId ? { credentialRef: vaultRef(credentialItemId) } : {}),
           options: record(input.options),
           caller: pageCaller(),
         }),

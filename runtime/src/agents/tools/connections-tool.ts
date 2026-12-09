@@ -381,12 +381,13 @@ export function createConnectionsTool(
           return jsonResult({
             status: "ok",
             connections,
-            notConnected: (await runtime.catalogue())
+            notConnected: (await runtime.catalogue(projectId ? { projectId } : {}))
               .filter((manifest) => !connected.has(manifest.id))
               .map((manifest) => ({
                 adapter: manifest.id,
                 label: manifest.label,
                 gives: manifest.presentation?.gives ?? [],
+                ...(manifest.brokered ? { brokered: manifest.brokered } : {}),
                 connectCard: connectCard(manifest),
               })),
             emailAccounts: getEmailAccounts(),
@@ -395,11 +396,17 @@ export function createConnectionsTool(
           });
         }
         if (action === "catalogue") {
+          const projectId = getProjectId(sessionKey);
           return jsonResult({
             status: "ok",
             adapters: withSetupCards(
               withFreeSecretNames(
-                withoutMarks(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
+                withoutMarks(
+                  await runtime.catalogue({
+                    ...(requestedAdapter ? { adapter } : {}),
+                    ...(projectId ? { projectId } : {}),
+                  }),
+                ),
                 await accountsOrNone(runtime),
               ),
             ),
@@ -497,12 +504,15 @@ export function createConnectionsTool(
 
         if (action === "start") {
           if (!credentialRef && adapter !== CUSTOM_OAUTH_ADAPTER_ID) {
-            return failure(
-              "credential_ref_required",
-              "A native Vault reference is required to start a connection.",
-              "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
-              "config",
-            );
+            const manifest = (await runtime.catalogue({ adapter, ...(context.projectId ? { projectId: context.projectId } : {}) }))[0];
+            if (!manifest?.brokered?.offered) {
+              return failure(
+                "credential_ref_required",
+                "A native Vault reference is required to start a connection.",
+                "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
+                "config",
+              );
+            }
           }
           return jsonResult({
             status: "ok",
@@ -559,9 +569,17 @@ export function createConnectionsTool(
         );
       } catch (error) {
         if (error instanceof ConnectionFailure) {
+          const projectId = getProjectId(sessionKey);
           const manifest =
             error.code === "not_connected" || error.code === "needs_reconnect"
-              ? (await runtime.catalogue({ adapter: error.adapter ?? adapter }).catch(() => []))[0]
+              ? (
+                  await runtime
+                    .catalogue({
+                      adapter: error.adapter ?? adapter,
+                      ...(projectId ? { projectId } : {}),
+                    })
+                    .catch(() => [])
+                )[0]
               : undefined;
           return failure(
             error.code,
