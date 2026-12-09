@@ -878,6 +878,7 @@ export async function handleBrokeredOAuthCallback(
       pendingItem = await service.createItem(management, {
         metadata: brokeredItemMetadata({ adapter, intentId: claimed.id, accountEmail, pending: true }),
         material: bundle,
+        initialAccess: "none",
       });
     } finally {
       bundle.fill(0);

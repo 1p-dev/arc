@@ -550,13 +550,13 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(deliveries).toHaveLength(0); // nothing announced!
     const cfinA = extractCookiePair(cbA.headers["set-cookie"]);
 
-    // Verify pending Vault item has ZERO integration or agent grants (only Vault's internal operator creator grant)!
+    // Verify pending Vault item has literally ZERO grants (initialAccess: "none")!
     const pendingItemId = String(store.getById(intentA)?.options.pendingVaultItemId);
     const pendingGrants = await vault.listItemGrants(
       { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
       pendingItemId,
     );
-    expect(pendingGrants.filter((g) => g.principalType !== "operator")).toHaveLength(0);
+    expect(pendingGrants).toHaveLength(0);
 
     // GET finish with no session -> 401 sign-in prompt, NOT bound!
     const noSessGet = await invokeHttp(handler, cbA.headers.location, { headers: { cookie: cfinA } });
