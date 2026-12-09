@@ -54,7 +54,11 @@ import { READ_SCOPE, WRITE_SCOPE, resolveRequiredOperatorScopeForMethod, type Op
 import { platformTokenDeadlineMs } from "./platform-token.js";
 import { ConnectErrorDetailCodes } from "./protocol/connect-error-details.js";
 import { ErrorCodes, errorShape, type ErrorShape } from "./protocol/index.js";
-import { migrateAndPruneGatewaySessionStoreKey, resolveGatewaySessionStoreTarget } from "./session-utils.js";
+import {
+  loadSessionEntry,
+  migrateAndPruneGatewaySessionStoreKey,
+  resolveGatewaySessionStoreTarget,
+} from "./session-utils.js";
 
 const log = createSubsystemLogger("gateway/platform-caller");
 
@@ -69,6 +73,13 @@ export const PLATFORM_TOKEN_INVALID_MESSAGE = "This platform token isn't valid f
 export const DEFAULT_UNAVAILABLE_RETRY_AFTER_MS = 5_000;
 /** Source channel stamped on WS turns and queued rows initiated by a software platform caller. */
 export const PLATFORM_CALLER_SOURCE_CHANNEL = "platform-caller" as const;
+/**
+ * Uniform refusal message for every software session-read denial — identical whether the session
+ * is missing, outside `agent:<id>:software:*`, operator-owned, or started by another software actor,
+ * so reads never act as a session-existence oracle (D-1126).
+ */
+export const PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE =
+  "Software callers may only read sessions they started." as const;
 
 /** Maximum character length accepted for an actor subject returned by a checker. */
 const MAX_ACTOR_CHARS = 256;
@@ -227,10 +238,277 @@ export function resolvePlatformCallerTier(scope: OperatorScope | undefined): Pla
 }
 
 /**
+ * Exhaustive software-caller policy for every `READ_SCOPE` WS method in `method-scopes.ts` (D-1126).
+ *
+ * Software sees installation state and its own conversations only:
+ * - `"keep"`: installation state carrying no conversation content.
+ * - `"own-session"`: session-bound read/subscription; every named session key must already exist in
+ *   `agent:<id>:software:*` with `messageOrigin: "api"` and `startedBy: "software:<actor>"`
+ *   (enforced centrally in `handleGatewayRequest` via `platformCallerReadRefusal`).
+ * - `"refuse"`: cross-session, operator-conversation, transcript-adjacent, or private-content read;
+ *   refused `manage-is-a-persons` BEFORE the registered checker is called.
+ *
+ * Any future `READ_SCOPE` method absent from this table defaults to refused (fail-closed) and fails
+ * the exhaustive table test in `platform-caller.history-reads.test.ts`.
+ */
+export type PlatformCallerReadMethodRule =
+  | { readonly decision: "keep" }
+  | {
+      readonly decision: "own-session";
+      /** String session-key parameter names checked on this method. */
+      readonly sessionKeyParams?: readonly string[];
+      /** Array session-key parameter names checked on this method. */
+      readonly sessionKeyArrayParams?: readonly string[];
+      /** Parameter names refused to software callers on this method (e.g. non-key lookup params). */
+      readonly refusedParams?: readonly string[];
+    }
+  | { readonly decision: "refuse" };
+
+const KEEP_READ: PlatformCallerReadMethodRule = { decision: "keep" };
+const REFUSE_READ: PlatformCallerReadMethodRule = { decision: "refuse" };
+
+export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, PlatformCallerReadMethodRule>> = {
+  // --- Installation state (no conversation content): KEEP ---
+  "agent.examplePrompts": KEEP_READ,
+  "agent.identity.get": KEEP_READ,
+  "agents.list": KEEP_READ,
+  "apikeys.list": KEEP_READ,
+  "backup.export.counts": KEEP_READ,
+  "backup.export.list": KEEP_READ,
+  "backup.export.status": KEEP_READ,
+  "backup.import.status": KEEP_READ,
+  "backup.move.availability": KEEP_READ,
+  "backup.move.status": KEEP_READ,
+  "backup.pull.status": KEEP_READ,
+  "channels.ingress.check": KEEP_READ,
+  "channels.status": KEEP_READ,
+  "chatMeaning.status": KEEP_READ,
+  "config.schema.lookup": KEEP_READ,
+  "connections.catalogue": KEEP_READ,
+  "connections.list": KEEP_READ,
+  "connections.requirements": KEEP_READ,
+  "connections.status": KEEP_READ,
+  "cooldowns.list": KEEP_READ,
+  "cron.status": KEEP_READ,
+  "endpoints.list": KEEP_READ,
+  "fold_sources.list": KEEP_READ,
+  "gateway.identity.get": KEEP_READ,
+  "harnesses.pool.get": KEEP_READ,
+  health: KEEP_READ,
+  "instance.overview": KEEP_READ,
+  "instructions.limits": KEEP_READ,
+  "maintenance.tasks.list": KEEP_READ,
+  "memory_accounts.copy_status": KEEP_READ,
+  "memory_accounts.list": KEEP_READ,
+  "memory_systems.global_access_get": KEEP_READ,
+  "models.get": KEEP_READ,
+  "models.list": KEEP_READ,
+  "models.news": KEEP_READ,
+  "models.purposes": KEEP_READ,
+  "models.rankingSources": KEEP_READ,
+  "node.describe": KEEP_READ,
+  "node.list": KEEP_READ,
+  "notifications.channels.list": KEEP_READ,
+  "platform.upgrade.status": KEEP_READ,
+  "pools.list": KEEP_READ,
+  "project.get": KEEP_READ,
+  "project.list": KEEP_READ,
+  "providers.available": KEEP_READ,
+  "providers.discover": KEEP_READ,
+  "providers.get": KEEP_READ,
+  "providers.health": KEEP_READ,
+  "providers.list": KEEP_READ,
+  "providers.test": KEEP_READ,
+  "providers.usedFor": KEEP_READ,
+  "routing.flagships": KEEP_READ,
+  "routing.get": KEEP_READ,
+  "routing.profiles.list": KEEP_READ,
+  "routing.providers": KEEP_READ,
+  "routing.test": KEEP_READ,
+  "sessions.cache_status": KEEP_READ,
+  // Subscribes the connection to session-change events; delivery is fenced in `server-broadcast.ts`
+  // (`platformCallerHearsEvent`) so software receives `sessions.changed` / `session.tool` only for
+  // its own software-started sessions.
+  "sessions.subscribe": KEEP_READ,
+  "sessions.unsubscribe": KEEP_READ,
+  "signedRequests.status": KEEP_READ,
+  "skills.status": KEEP_READ,
+  status: KEEP_READ,
+  "system-presence": KEEP_READ,
+  "system.queues.status": KEEP_READ,
+  "system.resources.events": KEEP_READ,
+  "system.resources.history": KEEP_READ,
+  "system.resources.status": KEEP_READ,
+  "talk.config": KEEP_READ,
+  "teams.get": KEEP_READ,
+  "teams.list": KEEP_READ,
+  "tools.catalog": KEEP_READ,
+  "tts.providers": KEEP_READ,
+  "tts.status": KEEP_READ,
+  "usage.apiKeys": KEEP_READ,
+  "usage.clients": KEEP_READ,
+  "usage.cost": KEEP_READ,
+  "usage.status": KEEP_READ,
+  "usage.summary": KEEP_READ,
+  "voice.models": KEEP_READ,
+  "voicewake.get": KEEP_READ,
+
+  // --- Own-session reads/subscriptions: OWN-SESSION ---
+  "chat.activity": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.deliveryStatus": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.history": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.history.page": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.reports.list": {
+    decision: "own-session",
+    sessionKeyParams: ["sessionKey"],
+    refusedParams: ["cursor", "limit"],
+  },
+  "cron.callbacks": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "panels.get": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "pins.list": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "routing.session.get": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "session_group.get": { decision: "own-session", sessionKeyParams: ["key"] },
+  "session_team.get": { decision: "own-session", sessionKeyParams: ["sessionKey", "key"] },
+  "session_team.tree": { decision: "own-session", sessionKeyParams: ["rootKey", "sessionKey", "key"] },
+  "sessions.compaction.get": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.get": { decision: "own-session", sessionKeyParams: ["key", "sessionKey"] },
+  "sessions.messages.open": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.messages.subscribe": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.messages.unsubscribe": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.preview": { decision: "own-session", sessionKeyArrayParams: ["keys"] },
+  "sessions.resolve": {
+    decision: "own-session",
+    sessionKeyParams: ["key"],
+    refusedParams: ["sessionId", "label", "spawnedBy", "includeGlobal", "includeUnknown"],
+  },
+  "sessions.usage.logs": { decision: "own-session", sessionKeyParams: ["key"] },
+  "sessions.usage.timeseries": { decision: "own-session", sessionKeyParams: ["key"] },
+  "ui.cards.get": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "ui.cards.list": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+
+  // --- Cross-session / operator conversation / log / memory / share / arc / config / debug reads: REFUSE ---
+  "agents.files.get": REFUSE_READ,
+  "agents.files.list": REFUSE_READ,
+  "arc.records.list": REFUSE_READ,
+  "arc.target": REFUSE_READ,
+  "arc.tree": REFUSE_READ,
+  "arc.waiting": REFUSE_READ,
+  "auth.renew": REFUSE_READ,
+  "backup.audit.list": REFUSE_READ,
+  "backup.export.notes": REFUSE_READ,
+  "backup.import.items": REFUSE_READ,
+  "channels.inbound.get": REFUSE_READ,
+  "config.get": REFUSE_READ,
+  "context_connections.entity_projects": REFUSE_READ,
+  "context_connections.inspect": REFUSE_READ,
+  "context_connections.preview": REFUSE_READ,
+  "cron.list": REFUSE_READ,
+  "cron.runs": REFUSE_READ,
+  "debug.eventloop": REFUSE_READ,
+  "debug.forge_search": REFUSE_READ,
+  "debug.meminfo": REFUSE_READ,
+  "debug.session.list": REFUSE_READ,
+  "debug.session.read": REFUSE_READ,
+  "debug.session.tokenUsage": REFUSE_READ,
+  "engram.coordinator.status": REFUSE_READ,
+  "engram.queue.list": REFUSE_READ,
+  "engram.runs.list": REFUSE_READ,
+  "inbox.read": REFUSE_READ,
+  "instructions.get": REFUSE_READ,
+  "journal.query": REFUSE_READ,
+  "last-sentry": REFUSE_READ,
+  "locks.status": REFUSE_READ,
+  "logs.tail": REFUSE_READ,
+  "project.links.list": REFUSE_READ,
+  "project.members.list": REFUSE_READ,
+  "project.membership.get": REFUSE_READ,
+  "sessions.active": REFUSE_READ,
+  "sessions.list": REFUSE_READ,
+  "sessions.usage": REFUSE_READ,
+  "shares.get": REFUSE_READ,
+  "shares.list": REFUSE_READ,
+  "shares.readonly.signin": REFUSE_READ,
+  "shares.requests.list": REFUSE_READ,
+  "shares.sends.list": REFUSE_READ,
+  "sidebar.chats.list": REFUSE_READ,
+  "skills.notes": REFUSE_READ,
+  "ui.prefs.get": REFUSE_READ,
+  "usage.log": REFUSE_READ,
+};
+
+/**
+ * Exhaustive software-caller policy for every gateway WebSocket broadcast event (D-1126).
+ *
+ * - `"keep"`: installation/ambient event carrying no conversation content.
+ * - `"own-session"`: session-bound event delivered ONLY when `payload.sessionKey` names an existing
+ *   session started by this software actor (`checkPlatformCallerSessionReadAccess`).
+ * - `"fence"`: operator/conversation/private/manage event always withheld from software callers.
+ *
+ * Any event absent from this table is withheld by default (fail-closed) and fails the exhaustive
+ * event table test in `platform-caller.history-reads.test.ts`.
+ */
+export type PlatformCallerEventDecision = "keep" | "own-session" | "fence";
+
+export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCallerEventDecision>> = {
+  // --- Ambient & non-content installation events: KEEP ---
+  "connect.challenge": "keep",
+  "cooldowns.changed": "keep",
+  health: "keep",
+  "instance.overview.changed": "keep",
+  "platform.upgrade.changed": "keep",
+  presence: "keep",
+  shutdown: "keep",
+  "system.resources.posture": "keep",
+  "system.resources.pressure": "keep",
+  "teams.changed": "keep",
+  tick: "keep",
+  "update.available": "keep",
+
+  // --- Session-bound events: OWN-SESSION ---
+  agent: "own-session",
+  chat: "own-session",
+  "chat.side_result": "own-session",
+  "panels.changed": "own-session",
+  "session.message": "own-session",
+  "session.participants.changed": "own-session",
+  "session.tool": "own-session",
+  "sessions.changed": "own-session",
+  "ui.cards.changed": "own-session",
+
+  // --- Operator / conversation-adjacent / private / manage events: FENCE ---
+  "apikeys.changed": "fence",
+  "apps.changed": "fence",
+  "arc.changed": "fence",
+  "config.changed": "fence",
+  "contacts.changed": "fence",
+  "contacts.modes.changed": "fence",
+  cron: "fence",
+  "device.pair.requested": "fence",
+  "device.pair.resolved": "fence",
+  "engram.coordinator.updated": "fence",
+  "exec.approval.requested": "fence",
+  "exec.approval.resolved": "fence",
+  "node.invoke.request": "fence",
+  "node.pair.requested": "fence",
+  "node.pair.resolved": "fence",
+  "notification.web.alert": "fence",
+  "projects.updated": "fence",
+  "routing.event": "fence",
+  sentry: "fence",
+  "shares.changed": "fence",
+  "talk.mode": "fence",
+  "ui.prefs.updated": "fence",
+  "voice.config.changed": "fence",
+  "voice.dictation.event": "fence",
+  "voicewake.changed": "fence",
+};
+
+/**
  * Resolve the platform caller tier for one WS method, or `null` when refused before the checker.
  *
  * - Methods on `PLATFORM_CALLER_REFUSED_METHODS` or matching `exec.approval.*` / `debug.*` are always refused.
- * - `READ_SCOPE` methods map to `"read"`.
+ * - `READ_SCOPE` methods map to `"read"` ONLY when `PLATFORM_CALLER_READ_METHOD_POLICY[method]` is
+ *   `"keep"` or `"own-session"`; `"refuse"` and unclassified READ methods return `null`.
  * - `WRITE_SCOPE` methods map to `"write"` ONLY when explicitly listed in `PLATFORM_CALLER_WRITE_METHODS`.
  * - Manage scopes (`ADMIN_SCOPE`, `APPROVALS_SCOPE`, `PAIRING_SCOPE`), node-only methods, and unclassified
  *   methods always return `null`.
@@ -241,6 +519,12 @@ export function resolvePlatformCallerMethodTier(method: string): PlatformCallerT
   }
   const scope = resolveRequiredOperatorScopeForMethod(method);
   if (scope === READ_SCOPE) {
+    const rule = Object.hasOwn(PLATFORM_CALLER_READ_METHOD_POLICY, method)
+      ? PLATFORM_CALLER_READ_METHOD_POLICY[method]
+      : undefined;
+    if (!rule || rule.decision === "refuse") {
+      return null;
+    }
     return "read";
   }
   if (scope === WRITE_SCOPE) {
@@ -961,6 +1245,199 @@ export function checkPlatformCallerSessionAccess(params: {
     };
   }
   return { ok: true, isNewSession: false, starter };
+}
+
+export type PlatformCallerSessionReadAccessResult = { ok: true; starter: string } | { ok: false; message: string };
+
+/**
+ * Enforce software session ownership for READ paths (HTTP history, WS own-session READ methods,
+ * and WS session-bound broadcasts; D-1126):
+ * - Unlike writes, reads NEVER allow a non-existent session key; the session must already exist in
+ *   `agent:<id>:software:*` with `messageOrigin === "api"`, `startedBy === "software:<actor>"`, and
+ *   `ownerAuthority !== true`.
+ * - Every refusal returns the exact same `PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE` so
+ *   missing, operator-owned, wrong-namespace, and other-actor keys are indistinguishable (no
+ *   existence oracle).
+ */
+export function checkPlatformCallerSessionReadAccess(params: {
+  cfg: PlayerOneConfig;
+  actor: string | undefined;
+  sessionKey: string;
+  canonicalKey?: string;
+  entry: SessionEntry | undefined;
+}): PlatformCallerSessionReadAccessResult {
+  const starter = platformCallerSessionStarter(params.actor);
+  if (
+    !starter ||
+    !params.entry ||
+    isPlatformCallerForbiddenMainSessionKey({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      canonicalKey: params.canonicalKey,
+    })
+  ) {
+    return { ok: false, message: PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE };
+  }
+  const effectiveKey = params.canonicalKey?.trim() || params.sessionKey.trim();
+  if (
+    !isPlatformCallerSessionKeyNamespace(effectiveKey) ||
+    params.entry.ownerAuthority === true ||
+    params.entry.messageOrigin !== "api" ||
+    params.entry.startedBy !== starter
+  ) {
+    return { ok: false, message: PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE };
+  }
+  return { ok: true, starter };
+}
+
+export type PlatformCallerSessionLookup = (sessionKey: string) => {
+  cfg: PlayerOneConfig;
+  canonicalKey: string;
+  entry: SessionEntry | undefined;
+};
+
+/**
+ * True when `sessionKey` names an existing software-owned session started by `actor`.
+ * Fast-fails on non-software namespaces before touching the session store, and fails closed on
+ * lookup errors so a bad store read never exposes another session or interrupts broadcast fan-out.
+ */
+export function isPlatformCallerOwnedSessionKey(
+  actor: string | undefined,
+  sessionKey: string | undefined,
+  lookup: PlatformCallerSessionLookup = loadSessionEntry,
+): boolean {
+  if (!platformCallerSessionStarter(actor) || typeof sessionKey !== "string") {
+    return false;
+  }
+  const trimmed = sessionKey.trim();
+  if (!trimmed || !isPlatformCallerSessionKeyNamespace(trimmed)) {
+    return false;
+  }
+  try {
+    const resolved = lookup(trimmed);
+    return checkPlatformCallerSessionReadAccess({
+      cfg: resolved.cfg,
+      actor,
+      sessionKey: trimmed,
+      canonicalKey: resolved.canonicalKey,
+      entry: resolved.entry,
+    }).ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Central READ-method isolation gate for software platform callers, called in `handleGatewayRequest`
+ * (`gateway/server-methods.ts`) right beside `platformCallerParamsRefusal`.
+ *
+ * - Non-software callers and non-`READ_SCOPE` methods return `null`.
+ * - `"keep"` methods return `null`.
+ * - `"refuse"` or unclassified `READ_SCOPE` methods return `manage-is-a-persons` (defence in depth).
+ * - `"own-session"` methods verify every named session key against `isPlatformCallerOwnedSessionKey`
+ *   and refuse refused lookup params (e.g. `sessionId`/`label`) or missing/unowned keys with one
+ *   uniform `manage-is-a-persons` error (no existence oracle).
+ */
+export function platformCallerReadRefusal(
+  method: string,
+  params: unknown,
+  client: PlatformCallerMarkedClient,
+  lookup: PlatformCallerSessionLookup = loadSessionEntry,
+): ErrorShape | null {
+  if (!isPlatformCallerClient(client)) {
+    return null;
+  }
+  if (resolveRequiredOperatorScopeForMethod(method) !== READ_SCOPE) {
+    return null;
+  }
+  const rule = Object.hasOwn(PLATFORM_CALLER_READ_METHOD_POLICY, method)
+    ? PLATFORM_CALLER_READ_METHOD_POLICY[method]
+    : undefined;
+  if (!rule || rule.decision === "refuse") {
+    return platformCallerManageWsError(MANAGE_IS_A_PERSONS_MESSAGE);
+  }
+  if (rule.decision === "keep") {
+    return null;
+  }
+  const uniformRefusal = () => platformCallerManageWsError(PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE);
+  const sent =
+    params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+  for (const refusedParam of rule.refusedParams ?? []) {
+    if (sent[refusedParam] !== undefined) {
+      return uniformRefusal();
+    }
+  }
+  const keysToCheck: string[] = [];
+  for (const paramName of rule.sessionKeyParams ?? []) {
+    const raw = sent[paramName];
+    if (raw === undefined) {
+      continue;
+    }
+    if (typeof raw !== "string" || !raw.trim()) {
+      return uniformRefusal();
+    }
+    keysToCheck.push(raw.trim());
+  }
+  for (const arrayParamName of rule.sessionKeyArrayParams ?? []) {
+    const raw = sent[arrayParamName];
+    if (raw === undefined) {
+      continue;
+    }
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return uniformRefusal();
+    }
+    for (const item of raw) {
+      if (typeof item !== "string" || !item.trim()) {
+        return uniformRefusal();
+      }
+      keysToCheck.push(item.trim());
+    }
+  }
+  if (keysToCheck.length === 0) {
+    return uniformRefusal();
+  }
+  const actor = client.internal.platformCaller.actor;
+  for (const key of keysToCheck) {
+    if (!isPlatformCallerOwnedSessionKey(actor, key, lookup)) {
+      return uniformRefusal();
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a software platform-caller WS client may receive a gateway broadcast event (`server-broadcast.ts`,
+ * modeled on `appHearsPayload`).
+ *
+ * - `"keep"` installation events (no conversation content) are delivered.
+ * - `"own-session"` events are delivered ONLY when `payload.sessionKey` names an existing session
+ *   started by this software actor (`isPlatformCallerOwnedSessionKey`).
+ * - `"fence"` and any unknown/undeclared events are dropped (fail-closed).
+ */
+export function platformCallerHearsEvent(
+  client: PlatformCallerMarkedClient,
+  event: string,
+  payload: unknown,
+  lookup: PlatformCallerSessionLookup = loadSessionEntry,
+): boolean {
+  if (!isPlatformCallerClient(client)) {
+    return true;
+  }
+  const decision = Object.hasOwn(PLATFORM_CALLER_EVENT_POLICY, event) ? PLATFORM_CALLER_EVENT_POLICY[event] : undefined;
+  if (decision === "keep") {
+    return true;
+  }
+  if (decision !== "own-session") {
+    return false;
+  }
+  const sessionKey =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? (payload as { sessionKey?: unknown }).sessionKey
+      : undefined;
+  if (typeof sessionKey !== "string" || !sessionKey.trim()) {
+    return false;
+  }
+  return isPlatformCallerOwnedSessionKey(client.internal.platformCaller.actor, sessionKey, lookup);
 }
 
 /**

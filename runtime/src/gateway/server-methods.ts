@@ -35,7 +35,7 @@ import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
-import { platformCallerParamsRefusal } from "./platform-caller.js";
+import { platformCallerParamsRefusal, platformCallerReadRefusal } from "./platform-caller.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { createRouterPanelRpcHandlers } from "./router-panel/rpc.js";
@@ -397,6 +397,12 @@ export async function handleGatewayRequest(
   const platformCallerParamRefusal = platformCallerParamsRefusal(opts.req.method, opts.req.params, client);
   if (platformCallerParamRefusal) {
     respondRaw(false, platformCallerParamRefusal.payload, platformCallerParamRefusal.error);
+    return;
+  }
+  // Read-tier session isolation for software platform callers (D-1126): own conversations only on every READ path.
+  const platformCallerReadError = platformCallerReadRefusal(opts.req.method, opts.req.params, client);
+  if (platformCallerReadError) {
+    respondRaw(false, undefined, platformCallerReadError);
     return;
   }
   // Project scope: an app reaches its own project only, and a read that would cover every project is pinned to it,

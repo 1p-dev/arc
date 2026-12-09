@@ -1,3 +1,4 @@
+import { isPlatformCallerClient, isPlatformCallerOwnedSessionKey } from "../gateway/platform-caller.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { settleStalePendingPresses } from "./accept.js";
@@ -75,14 +76,21 @@ export function createUiCardsHandlers(params: {
         return;
       }
       const sessionKey = typeof p.sessionKey === "string" && p.sessionKey.trim() ? p.sessionKey.trim() : undefined;
+      const softwareCaller = isPlatformCallerClient(client) ? client.internal.platformCaller : undefined;
       settleStalePendingPresses({ store: runtime.store, now: params.now });
       let card = runtime.store.get(uiId);
+      if (card && softwareCaller && !isPlatformCallerOwnedSessionKey(softwareCaller.actor, card.sessionKey)) {
+        card = undefined;
+      }
       if (card && runtime.store.sessionIsStale(card.sessionKey)) {
         refresh(runtime, card.sessionKey);
         card = runtime.store.get(uiId);
       } else if (!card && sessionKey) {
         refresh(runtime, sessionKey);
         card = runtime.store.get(uiId);
+      }
+      if (card && softwareCaller && !isPlatformCallerOwnedSessionKey(softwareCaller.actor, card.sessionKey)) {
+        card = undefined;
       }
       // Media handles become URLs for this reader only; the stored card is unchanged (seam S10).
       const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];

@@ -30,6 +30,7 @@ import {
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
 import { READ_SCOPE } from "./method-scopes.js";
+import { checkPlatformCallerSessionReadAccess, sendPlatformCallerManageHttpError } from "./platform-caller.js";
 import {
   attachPlayerOneTranscriptMeta,
   resolveGatewaySessionStoreTarget,
@@ -476,7 +477,7 @@ async function authorizeSessionReaderRequest(params: {
     rateLimiter?: AuthRateLimiter;
   };
   allowGatewayAuth: boolean;
-}): Promise<boolean> {
+}): Promise<{ ok: true; platformCaller?: Readonly<{ actor: string }> } | { ok: false }> {
   const cfg = loadConfig();
   const token = getBearerToken(params.req); // secret-scan-ok: request reference only
   const authResult = await authorizeHttpGatewayConnect({
@@ -496,10 +497,10 @@ async function authorizeSessionReaderRequest(params: {
       : {}),
   });
   if (authResult.ok) {
-    return true;
+    return { ok: true, ...(authResult.platformCaller ? { platformCaller: authResult.platformCaller } : {}) };
   }
   sendGatewayAuthFailure(params.res, authResult);
-  return false;
+  return { ok: false };
 }
 
 function sseWrite(res: ServerResponse, event: string, payload: unknown): void {
@@ -536,7 +537,7 @@ export async function handleSessionHistoryHttpRequest(
     opts,
     allowGatewayAuth: route.kind === "history",
   });
-  if (!authorized) {
+  if (!authorized.ok) {
     return true;
   }
 
@@ -558,6 +559,21 @@ export async function handleSessionHistoryHttpRequest(
 
   const target = resolveGatewaySessionStoreTarget({ cfg, key: sessionKey });
   const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
+  // Software platform callers (D-1126): own conversations only, checked BEFORE the 404 branch so
+  // missing, operator-owned, and other-actor sessions return the exact same 403 manage-is-a-persons.
+  if (authorized.platformCaller) {
+    const access = checkPlatformCallerSessionReadAccess({
+      cfg,
+      actor: authorized.platformCaller.actor,
+      sessionKey,
+      canonicalKey: target.canonicalKey,
+      entry,
+    });
+    if (!access.ok) {
+      sendPlatformCallerManageHttpError(res, access.message);
+      return true;
+    }
+  }
   if (!entry?.sessionId) {
     sendJson(res, 404, {
       ok: false,

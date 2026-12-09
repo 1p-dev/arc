@@ -8,14 +8,18 @@ import { SessionStore, resolveStorePath } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
 import { createUiCardsHandlers } from "../ui-cards/rpc.js";
 import type { CardRecord } from "../ui-cards/types.js";
-import { READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import { eventProjectScopeOf, listDeclaredEvents } from "./event-project-scope.js";
+import { listClassifiedGatewayMethods, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import {
   clearPlatformCallerCheckerForTest,
   openPlatformCallerConnection,
+  PLATFORM_CALLER_EVENT_POLICY,
+  PLATFORM_CALLER_READ_METHOD_POLICY,
   registerPlatformCallerCheckerFor,
   resolvePlatformCallerMethodTier,
 } from "./platform-caller.js";
-import { createGatewayBroadcaster } from "./server-broadcast.js";
+import { createGatewayBroadcaster, EVENT_SCOPE_GUARDS } from "./server-broadcast.js";
+import { GATEWAY_EVENTS } from "./server-methods-list.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type {
   GatewayClient,
@@ -768,6 +772,84 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
           received.some((f) => f.event === event),
           `expected installation event ${event}`,
         ).toBe(true);
+      }
+    });
+  });
+
+  describe("exhaustive classification table tests (every READ method and every gateway event)", () => {
+    test("classifies every READ_SCOPE method in method-scopes.ts with no omissions or stale entries", () => {
+      const readScopeMethods = listClassifiedGatewayMethods()
+        .filter((entry) => entry.scope === READ_SCOPE)
+        .map((entry) => entry.method)
+        .toSorted();
+      const classifiedReadMethods = Object.keys(PLATFORM_CALLER_READ_METHOD_POLICY).toSorted();
+
+      expect(classifiedReadMethods).toEqual(readScopeMethods);
+
+      for (const method of readScopeMethods) {
+        const rule = PLATFORM_CALLER_READ_METHOD_POLICY[method];
+        expect(rule, method).toBeDefined();
+        if (rule.decision === "refuse") {
+          expect(resolvePlatformCallerMethodTier(method), method).toBeNull();
+        } else {
+          expect(resolvePlatformCallerMethodTier(method), method).toBe("read");
+          if (rule.decision === "own-session") {
+            const hasKeyParam =
+              (rule.sessionKeyParams?.length ?? 0) > 0 || (rule.sessionKeyArrayParams?.length ?? 0) > 0;
+            expect(hasKeyParam, `${method} must declare at least one session key param`).toBe(true);
+          }
+        }
+      }
+    });
+
+    test("classifies every advertised, project-scoped, and scope-guarded gateway event and exercises every one against createGatewayBroadcaster", () => {
+      const allKnownEvents = Array.from(
+        new Set([...GATEWAY_EVENTS, ...listDeclaredEvents(), ...Object.keys(EVENT_SCOPE_GUARDS)]),
+      ).toSorted();
+      const classifiedEvents = Object.keys(PLATFORM_CALLER_EVENT_POLICY).toSorted();
+
+      expect(classifiedEvents).toEqual(allKnownEvents);
+
+      // Every "own-session" event is also declared chat-scoped in event-project-scope.ts.
+      for (const [event, decision] of Object.entries(PLATFORM_CALLER_EVENT_POLICY)) {
+        if (decision === "own-session") {
+          expect(eventProjectScopeOf(event), event).toBe("chat");
+        }
+      }
+
+      // Exercise every single classified event through createGatewayBroadcaster (hasEventScope).
+      const swBase = trackSoftwareClient(ACTOR_A);
+      const send = vi.fn();
+      const swWs: GatewayWsClient = {
+        ...swBase,
+        socket: {
+          bufferedAmount: 0,
+          send,
+          close: vi.fn(),
+        } as unknown as GatewayWsClient["socket"],
+      };
+      const { broadcast } = createGatewayBroadcaster({ clients: new Set([swWs]) });
+
+      for (const event of allKnownEvents) {
+        const decision = PLATFORM_CALLER_EVENT_POLICY[event];
+        send.mockClear();
+        broadcast(event, { sessionKey: MAIN_KEY, text: "operator secret" });
+        const heardMain = send.mock.calls.length > 0;
+
+        send.mockClear();
+        broadcast(event, { sessionKey: OWN_KEY, text: "own software event" });
+        const heardOwn = send.mock.calls.length > 0;
+
+        if (decision === "keep") {
+          expect(heardMain, `${event} (keep) should deliver`).toBe(true);
+          expect(heardOwn, `${event} (keep) should deliver`).toBe(true);
+        } else if (decision === "own-session") {
+          expect(heardMain, `${event} (own-session) must drop agent:main:main`).toBe(false);
+          expect(heardOwn, `${event} (own-session) must deliver own software session`).toBe(true);
+        } else {
+          expect(heardMain, `${event} (fence) must drop agent:main:main`).toBe(false);
+          expect(heardOwn, `${event} (fence) must drop even with own sessionKey`).toBe(false);
+        }
       }
     });
   });
