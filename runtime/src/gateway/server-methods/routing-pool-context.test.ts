@@ -289,10 +289,7 @@ describe("withNamedProject", () => {
 describe("withSimulatedAgentProject", () => {
   it("derives projectId when the simulated agent belongs to exactly one project", () => {
     expect(
-      withSimulatedAgentProject(
-        { agentId: "local-lead" },
-        { listAgentProjects: () => [{ id: "proj-local-one" }] },
-      ),
+      withSimulatedAgentProject({ agentId: "local-lead" }, { listAgentProjects: () => [{ id: "proj-local-one" }] }),
     ).toEqual({
       agentId: "local-lead",
       projectId: "proj-local-one",
