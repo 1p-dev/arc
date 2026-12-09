@@ -8,6 +8,7 @@ import { readQueueWindows } from "../../infra/queue-metrics.js";
 import { readWsWindows } from "../../infra/ws-metrics.js";
 import { snapshotCommandLanes } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, summariseTurnBudget } from "../../process/turn-budget.js";
+import { redactSystemQueuesStatusForPlatformCaller } from "../platform-caller.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // system.queues.status: the central queues, the websocket and the recent
@@ -16,24 +17,25 @@ import type { GatewayRequestHandlers } from "./types.js";
 // message content. The Manage -> System page's Queues card polls it. `turns`
 // is the one turn limit: how full it is and how many wait.
 export const systemQueuesHandlers: GatewayRequestHandlers = {
-  "system.queues.status": ({ respond }) => {
+  "system.queues.status": ({ respond, client }) => {
     const nowMs = Date.now();
-    respond(
-      true,
-      {
-        nowMs,
-        windowMs: QUEUE_REPORT_WINDOW_MS,
-        current: {
-          startedAtMs: currentWindowStartedAtMs(),
-          queues: readQueueWindows(),
-          ws: readWsWindows(),
-        },
-        last: lastClosedWindow(),
-        lanes: snapshotCommandLanes(20, nowMs),
-        turns: summariseTurnBudget(getTurnBudgetSnapshot()),
-        blocks: recentLoopBlocks(),
+    const rawPayload = {
+      nowMs,
+      windowMs: QUEUE_REPORT_WINDOW_MS,
+      current: {
+        startedAtMs: currentWindowStartedAtMs(),
+        queues: readQueueWindows(),
+        ws: readWsWindows(),
       },
-      undefined,
-    );
+      last: lastClosedWindow(),
+      lanes: snapshotCommandLanes(20, nowMs),
+      turns: summariseTurnBudget(getTurnBudgetSnapshot()),
+      blocks: recentLoopBlocks(),
+    };
+    const softwareCaller = client?.internal?.platformCaller;
+    const payload = softwareCaller
+      ? redactSystemQueuesStatusForPlatformCaller(softwareCaller.actor, rawPayload)
+      : rawPayload;
+    respond(true, payload, undefined);
   },
 };

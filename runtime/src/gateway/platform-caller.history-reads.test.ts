@@ -3,9 +3,22 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { claimExport } from "../backup/export.js";
+import { registerBackupGatewayMethods } from "../backup/gateway.js";
+import type { HealthSummary } from "../commands/health.js";
 import { clearConfigCache, loadConfig } from "../config/config.js";
 import { SessionStore, resolveStorePath } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import {
+  resetResourceMonitorForTests,
+  setResourceMonitorSnapshotForTests,
+  type ResourceSnapshot,
+} from "../infra/resource-monitor.js";
+import { closeResourceStore, recordResourceEvent } from "../infra/resource-store.js";
+import { enqueueSystemEvent, resetSystemEventsForTest } from "../infra/system-events.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
+import { enqueueCommandInLane } from "../process/command-queue.js";
+import { resetTurnBudgetForTests, setTurnBackgroundHold } from "../process/turn-budget.js";
 import { createUiCardsHandlers } from "../ui-cards/rpc.js";
 import type { CardRecord } from "../ui-cards/types.js";
 import { eventProjectScopeOf, listDeclaredEvents } from "./event-project-scope.js";
@@ -240,6 +253,8 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     fs.writeFileSync(cfgPath, JSON.stringify({}), "utf8");
     process.env.PLAYER_ONE_CONFIG_PATH = cfgPath;
     clearConfigCache();
+    closeResourceStore();
+    closePlayerOneDb();
 
     const cfg = loadConfig();
     storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
@@ -286,6 +301,9 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
       c.internal?.platformCaller?.end();
     }
     clearPlatformCallerCheckerForTest();
+    resetSystemEventsForTest();
+    resetResourceMonitorForTests();
+    resetTurnBudgetForTests();
     if (prevStateDir === undefined) {
       delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
@@ -297,6 +315,8 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
       process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
     }
     clearConfigCache();
+    closeResourceStore();
+    closePlayerOneDb();
     fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
@@ -857,6 +877,338 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
           expect(heardOwn, `${event} (fence) must drop even with own sessionKey`).toBe(false);
         }
       }
+    });
+  });
+
+  describe("kept installation-state redactions and probes (D-1126 rulings)", () => {
+    test("status redacts queuedSystemEvents from agent:main:main for software while keeping queuedSystemEventCount", async () => {
+      enqueueSystemEvent("Cron secret summary from main session", { sessionKey: MAIN_KEY });
+
+      const callStatus = async (client: GatewayClient) => {
+        const respond = vi.fn<RespondFn>();
+        await handleGatewayRequest({
+          req: { type: "req", id: "req-status", method: "status", params: {} },
+          client,
+          isWebchatConnect: () => false,
+          respond,
+          context: makeGatewayContext(),
+        });
+        expect(respond).toHaveBeenCalledTimes(1);
+        expect(respond.mock.calls[0]?.[0]).toBe(true);
+        return respond.mock.calls[0]?.[1] as { queuedSystemEvents?: string[]; queuedSystemEventCount?: number };
+      };
+
+      const swRes = await callStatus(trackSoftwareClient(ACTOR_A));
+      expect(swRes.queuedSystemEvents).toEqual([]);
+      expect(swRes.queuedSystemEventCount).toBe(1);
+      expect(JSON.stringify(swRes)).not.toContain("Cron secret summary");
+
+      const opRes = await callStatus(makeOperatorClient());
+      expect(opRes.queuedSystemEvents).toContain("Cron secret summary from main session");
+    });
+
+    test("system.resources.status, system.resources.events, and system.resources.pressure redact topProcesses[].owner (sessionKey + command) for software", async () => {
+      const secretCmd = "curl -H 'Authorization: Bearer secret' https://internal.example/dump";
+      const fakeSnapshot = {
+        atMs: Date.now(),
+        state: "high",
+        memory: { workingSetBytes: 100, limitBytes: 200, fraction: 0.5 },
+        cpu: { percent: 40, throttledPercent: 0, cpuLimit: 4, state: "normal" },
+        topProcesses: [
+          {
+            pid: 4242,
+            command: "bash",
+            rssBytes: 123456,
+            owner: { runId: "run-op-1", sessionKey: MAIN_KEY, command: secretCmd },
+          },
+        ],
+        projectedMsToLimit: null,
+      } as unknown as ResourceSnapshot;
+
+      setResourceMonitorSnapshotForTests(fakeSnapshot);
+      recordResourceEvent("pressure", {
+        from: "normal",
+        to: "high",
+        topProcesses: fakeSnapshot.topProcesses,
+      });
+
+      const callRpc = async (client: GatewayClient, method: string, params: Record<string, unknown>) => {
+        const respond = vi.fn<RespondFn>();
+        await handleGatewayRequest({
+          req: { type: "req", id: `req-${method}`, method, params },
+          client,
+          isWebchatConnect: () => false,
+          respond,
+          context: makeGatewayContext(),
+        });
+        expect(respond.mock.calls[0]?.[0], method).toBe(true);
+        return respond.mock.calls[0]?.[1] as Record<string, unknown>;
+      };
+
+      const swClient = trackSoftwareClient(ACTOR_A);
+      const opClient = makeOperatorClient();
+
+      // 1. system.resources.status
+      const swStatus = await callRpc(swClient, "system.resources.status", {});
+      const opStatus = await callRpc(opClient, "system.resources.status", {});
+      expect(JSON.stringify(swStatus)).not.toContain(secretCmd);
+      expect(JSON.stringify(swStatus)).not.toContain(MAIN_KEY);
+      expect(((swStatus.snapshot as ResourceSnapshot).topProcesses[0] as { owner?: unknown }).owner).toBeUndefined();
+      expect(JSON.stringify(opStatus)).toContain(secretCmd);
+
+      // 2. system.resources.events
+      const range = { fromMs: Date.now() - 60_000, toMs: Date.now() + 60_000 };
+      const swEventsRes = await callRpc(swClient, "system.resources.events", range);
+      const opEventsRes = await callRpc(opClient, "system.resources.events", range);
+      expect(JSON.stringify(swEventsRes)).not.toContain(secretCmd);
+      expect(JSON.stringify(swEventsRes)).not.toContain(MAIN_KEY);
+      expect(JSON.stringify(opEventsRes)).toContain(secretCmd);
+
+      // 3. system.resources.pressure broadcast
+      const swSend = vi.fn();
+      const opSend = vi.fn();
+      const swWs: GatewayWsClient = {
+        ...swClient,
+        connId: swClient.connId ?? "sw-res",
+        socket: { bufferedAmount: 0, send: swSend, close: vi.fn() } as unknown as GatewayWsClient["socket"],
+      };
+      const opWs: GatewayWsClient = {
+        ...opClient,
+        connId: opClient.connId ?? "op-res",
+        socket: { bufferedAmount: 0, send: opSend, close: vi.fn() } as unknown as GatewayWsClient["socket"],
+      };
+      const { broadcast } = createGatewayBroadcaster({ clients: new Set([swWs, opWs]) });
+      broadcast("system.resources.pressure", { snapshot: fakeSnapshot, previous: "normal" });
+
+      expect(swSend).toHaveBeenCalledTimes(1);
+      expect(opSend).toHaveBeenCalledTimes(1);
+      const swFrameText = String(swSend.mock.calls[0]?.[0] ?? "");
+      const opFrameText = String(opSend.mock.calls[0]?.[0] ?? "");
+      expect(swFrameText).not.toContain(secretCmd);
+      expect(swFrameText).not.toContain(MAIN_KEY);
+      expect(opFrameText).toContain(secretCmd);
+    });
+
+    test("health redacts sessions.recent (top-level and per-agent) and heartbeat.prompt for software on cached and refreshed reads", async () => {
+      const secretPrompt = "Secret operator heartbeat checklist";
+      const fakeHealth = {
+        ok: true,
+        ts: Date.now(),
+        durationMs: 5,
+        channels: {},
+        channelOrder: [],
+        channelLabels: {},
+        heartbeatSeconds: 300,
+        defaultAgentId: "main",
+        agents: [
+          {
+            agentId: "main",
+            isDefault: true,
+            heartbeat: { enabled: true, every: "5m", everyMs: 300_000, prompt: secretPrompt },
+            sessions: {
+              path: "/var/lib/player-one/sessions.json",
+              count: 3,
+              recent: [{ key: MAIN_KEY, updatedAt: Date.now(), age: 10 }],
+            },
+          },
+        ],
+        sessions: {
+          path: "/var/lib/player-one/sessions.json",
+          count: 3,
+          recent: [{ key: MAIN_KEY, updatedAt: Date.now(), age: 10 }],
+        },
+        degraded: { active: false, entries: [] },
+        idleCompactionFailures: [{ sessionKey: MAIN_KEY, reason: "op failure", atMs: Date.now() }],
+      } as unknown as HealthSummary;
+
+      const makeCtx = (cached: HealthSummary | null) => {
+        const ctx = makeGatewayContext();
+        ctx.getHealthCache = vi.fn(() => cached);
+        ctx.refreshHealthSnapshot = vi.fn(async () => fakeHealth);
+        return ctx;
+      };
+
+      const callHealth = async (client: GatewayClient, cached: HealthSummary | null) => {
+        const respond = vi.fn<RespondFn>();
+        await handleGatewayRequest({
+          req: { type: "req", id: "req-health", method: "health", params: {} },
+          client,
+          isWebchatConnect: () => false,
+          respond,
+          context: makeCtx(cached),
+        });
+        expect(respond.mock.calls[0]?.[0]).toBe(true);
+        return respond.mock.calls[0]?.[1] as HealthSummary;
+      };
+
+      const swClient = trackSoftwareClient(ACTOR_A);
+      for (const cached of [fakeHealth, null]) {
+        const swRes = await callHealth(swClient, cached);
+        expect(swRes.sessions.recent).toEqual([]);
+        expect(swRes.agents[0]?.sessions.recent).toEqual([]);
+        expect((swRes.agents[0]?.heartbeat as { prompt?: string }).prompt).toBeUndefined();
+        expect(swRes.idleCompactionFailures).toBeUndefined();
+        expect(JSON.stringify(swRes)).not.toContain(MAIN_KEY);
+        expect(JSON.stringify(swRes)).not.toContain(secretPrompt);
+      }
+
+      const opRes = await callHealth(makeOperatorClient(), fakeHealth);
+      expect(opRes.sessions.recent[0]?.key).toBe(MAIN_KEY);
+      expect((opRes.agents[0]?.heartbeat as { prompt?: string }).prompt).toBe(secretPrompt);
+    });
+
+    test("system.queues.status redacts operator session lanes and turns.holds for software while keeping software's own session lane", async () => {
+      let releaseMain: (() => void) | undefined;
+      let releaseOwn: (() => void) | undefined;
+      const mainHoldPromise = enqueueCommandInLane(
+        `session:${MAIN_KEY}`,
+        () =>
+          new Promise<void>((r) => {
+            releaseMain = r;
+          }),
+      );
+      const ownHoldPromise = enqueueCommandInLane(
+        `session:${OWN_KEY}`,
+        () =>
+          new Promise<void>((r) => {
+            releaseOwn = r;
+          }),
+      );
+      setTurnBackgroundHold(`session:${MAIN_KEY}`, "operator hold");
+      try {
+        // Yield a tick so both lanes start running and show up in snapshotCommandLanes.
+        await new Promise((r) => setTimeout(r, 10));
+
+        const callQueues = async (client: GatewayClient) => {
+          const respond = vi.fn<RespondFn>();
+          await handleGatewayRequest({
+            req: { type: "req", id: "req-queues", method: "system.queues.status", params: {} },
+            client,
+            isWebchatConnect: () => false,
+            respond,
+            context: makeGatewayContext(),
+          });
+          expect(respond.mock.calls[0]?.[0]).toBe(true);
+          return respond.mock.calls[0]?.[1] as {
+            lanes: Array<{ lane: string }>;
+            turns: { holds: string[] };
+          };
+        };
+
+        const swRes = await callQueues(trackSoftwareClient(ACTOR_A));
+        expect(JSON.stringify(swRes)).not.toContain(MAIN_KEY);
+        expect(swRes.lanes.some((l) => l.lane === "session:<redacted>")).toBe(true);
+        expect(swRes.lanes.some((l) => l.lane === `session:${OWN_KEY}`)).toBe(true);
+        expect(swRes.turns.holds).toContain("session:<redacted>");
+        expect(swRes.turns.holds).not.toContain(`session:${MAIN_KEY}`);
+
+        const opRes = await callQueues(makeOperatorClient());
+        expect(opRes.lanes.some((l) => l.lane === `session:${MAIN_KEY}`)).toBe(true);
+        expect(opRes.turns.holds).toContain(`session:${MAIN_KEY}`);
+      } finally {
+        setTurnBackgroundHold(`session:${MAIN_KEY}`, null);
+        releaseMain?.();
+        releaseOwn?.();
+        await Promise.allSettled([mainHoldPromise, ownHoldPromise]);
+      }
+    });
+
+    test("backup.export.status and backup.export.list redact startedBySessionKey and selection.chats for software", async () => {
+      const rec = claimExport({
+        actor: "operator",
+        scope: { kind: "instance" },
+        selection: { chats: [MAIN_KEY, "agent:main:dashboard:secret-chat"], agents: "all" },
+        exclude: { chats: ["agent:main:dashboard:excluded-chat"] },
+        flags: { includeSecrets: false },
+        startedBySessionKey: MAIN_KEY,
+      });
+
+      const backupHandlers: GatewayRequestHandlers = {};
+      registerBackupGatewayMethods(
+        {
+          registerGatewayMethod: (name: string, handler: GatewayRequestHandlers[string]) => {
+            backupHandlers[name] = handler;
+          },
+        } as unknown as Parameters<typeof registerBackupGatewayMethods>[0],
+        { platformVersion: "4.0.55" },
+      );
+
+      const callBackup = async (client: GatewayClient, method: string, params: Record<string, unknown>) => {
+        const respond = vi.fn<RespondFn>();
+        await handleGatewayRequest({
+          req: { type: "req", id: `req-${method}`, method, params },
+          client,
+          isWebchatConnect: () => false,
+          respond,
+          context: makeGatewayContext(),
+          extraHandlers: backupHandlers,
+        });
+        expect(respond.mock.calls[0]?.[0], method).toBe(true);
+        return respond.mock.calls[0]?.[1] as Record<string, unknown>;
+      };
+
+      const swClient = trackSoftwareClient(ACTOR_A);
+      const opClient = makeOperatorClient();
+
+      const swStatus = await callBackup(swClient, "backup.export.status", { exportId: rec.id });
+      const opStatus = await callBackup(opClient, "backup.export.status", { exportId: rec.id });
+      expect(JSON.stringify(swStatus)).not.toContain(MAIN_KEY);
+      expect(JSON.stringify(swStatus)).not.toContain("agent:main:dashboard:secret-chat");
+      expect(JSON.stringify(swStatus)).not.toContain("agent:main:dashboard:excluded-chat");
+      expect((swStatus.export as { startedBySessionKey?: unknown }).startedBySessionKey).toBeUndefined();
+      expect(((swStatus.export as { selection?: { chats?: unknown } }).selection ?? {}).chats).toBeUndefined();
+      expect(JSON.stringify(opStatus)).toContain(MAIN_KEY);
+      expect(JSON.stringify(opStatus)).toContain("agent:main:dashboard:secret-chat");
+
+      const swList = await callBackup(swClient, "backup.export.list", {});
+      const opList = await callBackup(opClient, "backup.export.list", {});
+      expect(JSON.stringify(swList)).not.toContain(MAIN_KEY);
+      expect(JSON.stringify(swList)).not.toContain("agent:main:dashboard:secret-chat");
+      expect(JSON.stringify(swList)).not.toContain("agent:main:dashboard:excluded-chat");
+      expect(JSON.stringify(opList)).toContain("agent:main:dashboard:secret-chat");
+    });
+
+    test("routing.test refuses non-owned context.chatSessionKey and context.sessionId with uniform manage-is-a-persons, and allows own software session or session-less simulation", async () => {
+      const callRoutingTest = async (client: GatewayClient, params: Record<string, unknown>) => {
+        const respond = vi.fn<RespondFn>();
+        await handleGatewayRequest({
+          req: { type: "req", id: "req-routing-test", method: "routing.test", params },
+          client,
+          isWebchatConnect: () => false,
+          respond,
+          context: makeGatewayContext(),
+        });
+        expect(respond).toHaveBeenCalledTimes(1);
+        const [ok, payload, error] = respond.mock.calls[0] ?? [];
+        return { ok, payload, error };
+      };
+
+      const swClient = trackSoftwareClient(ACTOR_A);
+      const mainRes = await callRoutingTest(swClient, { context: { chatSessionKey: MAIN_KEY } });
+      const missingRes = await callRoutingTest(swClient, { context: { chatSessionKey: MISSING_SOFTWARE_KEY } });
+      const otherActorRes = await callRoutingTest(swClient, { context: { chatSessionKey: OTHER_ACTOR_KEY } });
+      const sessionIdRes = await callRoutingTest(swClient, { context: { sessionId: MAIN_KEY, need: "fast" } });
+
+      for (const refused of [mainRes, missingRes, otherActorRes, sessionIdRes]) {
+        expect(refused.ok).toBe(false);
+        expect(refused.error).toMatchObject({
+          code: "INVALID_REQUEST",
+          details: { code: "manage-is-a-persons", reason: "manage-is-a-persons" },
+        });
+      }
+      expect(mainRes.error?.message).toBe(missingRes.error?.message);
+      expect(mainRes.error?.message).toBe(otherActorRes.error?.message);
+      expect(mainRes.error?.message).toBe(sessionIdRes.error?.message);
+
+      // Own software session and session-less simulation succeed.
+      const ownRes = await callRoutingTest(swClient, { context: { chatSessionKey: OWN_KEY } });
+      expect(ownRes.ok, ownRes.error?.message).toBe(true);
+      const noSessionRes = await callRoutingTest(swClient, { context: { agentId: "main" } });
+      expect(noSessionRes.ok, noSessionRes.error?.message).toBe(true);
+
+      // Operator calling routing.test on agent:main:main still succeeds.
+      const opRes = await callRoutingTest(makeOperatorClient(), { context: { chatSessionKey: MAIN_KEY } });
+      expect(opRes.ok, opRes.error?.message).toBe(true);
     });
   });
 });

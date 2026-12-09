@@ -10,6 +10,7 @@ import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } 
 import {
   isPlatformCallerClient,
   platformCallerHearsEvent,
+  redactPlatformCallerEventPayload,
   type PlatformCallerSessionLookup,
 } from "./platform-caller.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
@@ -174,6 +175,7 @@ export function createGatewayBroadcaster(params: {
       seq: eventSeq,
       stateVersion: opts?.stateVersion,
     });
+    let softwareFrame: string | undefined;
     if (shouldLogWs()) {
       const logMeta: Record<string, unknown> = {
         event,
@@ -211,10 +213,26 @@ export function createGatewayBroadcaster(params: {
         }
         continue;
       }
+      let outFrame = frame;
+      if (isPlatformCallerClient(c)) {
+        if (softwareFrame === undefined) {
+          const redacted = redactPlatformCallerEventPayload(event, payload);
+          softwareFrame = redacted.changed
+            ? JSON.stringify({
+                type: "event",
+                event,
+                payload: redacted.payload,
+                seq: eventSeq,
+                stateVersion: opts?.stateVersion,
+              })
+            : frame;
+        }
+        outFrame = softwareFrame;
+      }
       recipients += 1;
-      countWsFrameOut(c.wsStats, frame.length, buffered);
+      countWsFrameOut(c.wsStats, outFrame.length, buffered);
       try {
-        c.socket.send(frame);
+        c.socket.send(outFrame);
       } catch {
         /* ignore */
       }

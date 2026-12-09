@@ -25,6 +25,11 @@ import {
 } from "./http-common.js";
 import { getBearerToken, wireHeaderReader } from "./http-utils.js";
 import { WRITE_SCOPE } from "./method-scopes.js";
+import {
+  isPlatformCallerOwnedSessionKey,
+  PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE,
+  sendPlatformCallerManageHttpError,
+} from "./platform-caller.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -157,6 +162,17 @@ export async function handleToolsInvokeHttpRequest(
     argsRaw && typeof argsRaw === "object" && !Array.isArray(argsRaw) ? (argsRaw as Record<string, unknown>) : {};
 
   const rawSessionKey = resolveSessionKeyFromBody(body);
+  const isSoftwareCaller = authResult.method === "platform-caller";
+  if (isSoftwareCaller) {
+    // Software callers (D-1126): require an explicit existing software-owned session key before
+    // `describeUnacceptedSessionKey`, `resolveMainSessionKey`, and `openAgentToolDoor`, so omitted,
+    // `"main"`, operator, jailed/public-agent, missing, and other-actor keys all return the exact
+    // same `403 manage-is-a-persons` (never defaulting to main and never acting as an existence oracle).
+    if (!rawSessionKey || !isPlatformCallerOwnedSessionKey(authResult.user, rawSessionKey)) {
+      sendPlatformCallerManageHttpError(res, PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE);
+      return true;
+    }
+  }
   // The key is the caller's claim of WHO is calling, and everything below
   // (the policy, the sandbox and agent boundaries, the project the tool acts
   // in) reads it. A string that names no session at all (`/chat/abc`, the
@@ -174,16 +190,19 @@ export async function handleToolsInvokeHttpRequest(
   const sessionKey = !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
 
   // Resolve message channel/account hints (optional headers) for policy
-  // inheritance. Names come from `canon/wire-headers`.
+  // inheritance. Names come from `canon/wire-headers`. Software callers never
+  // supply outbound channel/target headers.
   const readHeader = wireHeaderReader(req);
   const door = openAgentToolDoor({
     cfg,
     sessionKey,
     toolName,
-    messageChannel: normalizeMessageChannel(readWireHeader(readHeader, MESSAGE_CHANNEL_HEADER) ?? ""),
-    accountId: readWireHeader(readHeader, ACCOUNT_ID_HEADER),
-    agentTo: readWireHeader(readHeader, MESSAGE_TO_HEADER),
-    agentThreadId: readWireHeader(readHeader, THREAD_ID_HEADER),
+    messageChannel: isSoftwareCaller
+      ? undefined
+      : normalizeMessageChannel(readWireHeader(readHeader, MESSAGE_CHANNEL_HEADER) ?? ""),
+    accountId: isSoftwareCaller ? undefined : readWireHeader(readHeader, ACCOUNT_ID_HEADER),
+    agentTo: isSoftwareCaller ? undefined : readWireHeader(readHeader, MESSAGE_TO_HEADER),
+    agentThreadId: isSoftwareCaller ? undefined : readWireHeader(readHeader, THREAD_ID_HEADER),
     // HTTP callers consume tool output directly; preserve raw media invoke payloads.
     allowMediaInvokeCommands: true,
   });

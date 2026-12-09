@@ -5,6 +5,7 @@
 //   registerBackupGatewayMethods(api, { platformVersion });
 
 import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
+import { isPlatformCallerClient, redactBackupExportForPlatformCaller } from "../gateway/platform-caller.js";
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { writeAudit } from "./audit.js";
@@ -285,12 +286,13 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
               : {}),
           }
         : null;
+    const exportRecord = { ...rec, error: status.error };
     respond(true, {
       ...status,
       measuring,
       backupCodes,
       // The record's error is the status's: a reader is told the store, not the file (reader-view.ts).
-      export: { ...rec, error: status.error },
+      export: isPlatformCallerClient(client) ? redactBackupExportForPlatformCaller(exportRecord) : exportRecord,
       parts: status.parts.map((part) => ({
         ...part,
         serveToken: part.downloadUrl ? (part.downloadUrl.split("/")[2] ?? "") : "", // secret-scan-ok: a link id, not a credential

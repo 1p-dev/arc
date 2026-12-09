@@ -336,6 +336,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   status: KEEP_READ,
   "system-presence": KEEP_READ,
   "system.queues.status": KEEP_READ,
+  // `topProcesses[].owner` and `execReservations[].owner` are redacted for software callers.
   "system.resources.events": KEEP_READ,
   "system.resources.history": KEEP_READ,
   "system.resources.status": KEEP_READ,
@@ -459,6 +460,7 @@ export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCalle
   presence: "keep",
   shutdown: "keep",
   "system.resources.posture": "keep",
+  // `snapshot.topProcesses[].owner` is redacted for software callers in `server-broadcast.ts`.
   "system.resources.pressure": "keep",
   "teams.changed": "keep",
   tick: "keep",
@@ -1440,6 +1442,272 @@ export function platformCallerHearsEvent(
     return false;
   }
   return isPlatformCallerOwnedSessionKey(platformCaller.actor, sessionKey, lookup);
+}
+
+function stripTopProcessOwner<T>(proc: T): T {
+  if (!proc || typeof proc !== "object" || Array.isArray(proc)) {
+    return proc;
+  }
+  if (!Object.hasOwn(proc, "owner")) {
+    return proc;
+  }
+  const copy = { ...(proc as Record<string, unknown>) };
+  delete copy.owner;
+  return copy as T;
+}
+
+/** Redact `topProcesses[].owner` (sessionKey, runId, raw exec command) from a resource snapshot for software callers. */
+export function redactResourceSnapshotForPlatformCaller<T>(snapshot: T): T {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return snapshot;
+  }
+  const rec = snapshot as Record<string, unknown>;
+  if (!Array.isArray(rec.topProcesses)) {
+    return snapshot;
+  }
+  return {
+    ...rec,
+    topProcesses: rec.topProcesses.map((proc) => stripTopProcessOwner(proc)),
+  } as T;
+}
+
+/** Redact `detail.topProcesses[].owner` (and any top-level sessionKey/owner) from persisted resource events for software callers. */
+export function redactResourceEventForPlatformCaller<T>(row: T): T {
+  if (!row || typeof row !== "object" || Array.isArray(row)) {
+    return row;
+  }
+  const rec = row as Record<string, unknown>;
+  if (!rec.detail || typeof rec.detail !== "object" || Array.isArray(rec.detail)) {
+    return row;
+  }
+  const detail = { ...(rec.detail as Record<string, unknown>) };
+  if (Array.isArray(detail.topProcesses)) {
+    detail.topProcesses = detail.topProcesses.map((proc) => stripTopProcessOwner(proc));
+  }
+  delete detail.owner;
+  delete detail.sessionKey;
+  return {
+    ...rec,
+    detail,
+  } as T;
+}
+
+/** Redact `reservations[].owner` (sessionKey / runId) from `execReservations` diagnostics for software callers. */
+export function redactExecReservationsForPlatformCaller<T>(diag: T): T {
+  if (!diag || typeof diag !== "object" || Array.isArray(diag)) {
+    return diag;
+  }
+  const rec = diag as Record<string, unknown>;
+  if (!Array.isArray(rec.reservations)) {
+    return diag;
+  }
+  return {
+    ...rec,
+    reservations: rec.reservations.map((item) => stripTopProcessOwner(item)),
+  } as T;
+}
+
+/**
+ * Redact broadcast event payloads that carry installation metrics with embedded operator process
+ * metadata (`system.resources.pressure`) before delivering to a software platform caller.
+ * Returns `{ changed: false, payload }` when no redaction is needed so broadcast fan-out reuses
+ * the pre-serialized frame.
+ */
+export function redactPlatformCallerEventPayload(
+  event: string,
+  payload: unknown,
+): { changed: boolean; payload: unknown } {
+  if (event !== "system.resources.pressure" || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { changed: false, payload };
+  }
+  const rec = payload as Record<string, unknown>;
+  if (!rec.snapshot || typeof rec.snapshot !== "object") {
+    return { changed: false, payload };
+  }
+  return {
+    changed: true,
+    payload: {
+      ...rec,
+      snapshot: redactResourceSnapshotForPlatformCaller(rec.snapshot),
+    },
+  };
+}
+
+/**
+ * Redact operator session keys, paths, idle-compaction session failures, and heartbeat prompts
+ * from `health` RPC responses for software callers (D-1126).
+ */
+export function redactHealthSummaryForPlatformCaller<T>(snap: T): T {
+  if (!snap || typeof snap !== "object" || Array.isArray(snap)) {
+    return snap;
+  }
+  const rec = snap as Record<string, unknown>;
+  const redactSessions = (sessions: unknown): unknown => {
+    if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) {
+      return sessions;
+    }
+    const s = sessions as Record<string, unknown>;
+    return {
+      ...s,
+      path: "[redacted]",
+      recent: [],
+    };
+  };
+  const redactHeartbeat = (hb: unknown): unknown => {
+    if (!hb || typeof hb !== "object" || Array.isArray(hb)) {
+      return hb;
+    }
+    const copy = { ...(hb as Record<string, unknown>) };
+    delete copy.prompt;
+    return copy;
+  };
+  const out: Record<string, unknown> = {
+    ...rec,
+    ...(rec.sessions !== undefined ? { sessions: redactSessions(rec.sessions) } : {}),
+    ...(Array.isArray(rec.agents)
+      ? {
+          agents: rec.agents.map((agent) => {
+            if (!agent || typeof agent !== "object" || Array.isArray(agent)) {
+              return agent;
+            }
+            const a = agent as Record<string, unknown>;
+            return {
+              ...a,
+              ...(a.heartbeat !== undefined ? { heartbeat: redactHeartbeat(a.heartbeat) } : {}),
+              ...(a.sessions !== undefined ? { sessions: redactSessions(a.sessions) } : {}),
+            };
+          }),
+        }
+      : {}),
+  };
+  if (out.heartbeat !== undefined) {
+    out.heartbeat = redactHeartbeat(out.heartbeat);
+  }
+  delete out.idleCompactionFailures;
+  return out as T;
+}
+
+const REDACTED_SESSION_LANE = "session:<redacted>" as const;
+
+function redactSessionNameForPlatformCaller(
+  name: string,
+  actor: string | undefined,
+  lookup: PlatformCallerSessionLookup,
+): string {
+  const trimmed = name.trim();
+  if (trimmed.startsWith("session:")) {
+    const key = trimmed.slice("session:".length).trim();
+    return key && isPlatformCallerOwnedSessionKey(actor, key, lookup) ? name : REDACTED_SESSION_LANE;
+  }
+  if (trimmed.startsWith("agent:") || trimmed === "main" || trimmed === "global") {
+    return isPlatformCallerOwnedSessionKey(actor, trimmed, lookup) ? name : REDACTED_SESSION_LANE;
+  }
+  return name;
+}
+
+/**
+ * Redact `system.queues.status` lane names, queue names, and `turns.holds` entries that reference
+ * sessions other than this software actor's own (D-1126).
+ */
+export function redactSystemQueuesStatusForPlatformCaller<T>(
+  actor: string | undefined,
+  payload: T,
+  lookup: PlatformCallerSessionLookup = loadSessionEntry,
+): T {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return payload;
+  }
+  const rec = payload as Record<string, unknown>;
+  const redactQueueList = (queues: unknown): unknown => {
+    if (!Array.isArray(queues)) {
+      return queues;
+    }
+    return queues.map((q) => {
+      if (!q || typeof q !== "object" || Array.isArray(q)) {
+        return q;
+      }
+      const qRec = q as Record<string, unknown>;
+      return typeof qRec.name === "string"
+        ? { ...qRec, name: redactSessionNameForPlatformCaller(qRec.name, actor, lookup) }
+        : q;
+    });
+  };
+  const redactWindow = (win: unknown): unknown => {
+    if (!win || typeof win !== "object" || Array.isArray(win)) {
+      return win;
+    }
+    const w = win as Record<string, unknown>;
+    return {
+      ...w,
+      ...(w.queues !== undefined ? { queues: redactQueueList(w.queues) } : {}),
+    };
+  };
+  const redactLanes = (lanes: unknown): unknown => {
+    if (!Array.isArray(lanes)) {
+      return lanes;
+    }
+    return lanes.map((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return entry;
+      }
+      const l = entry as Record<string, unknown>;
+      return typeof l.lane === "string"
+        ? { ...l, lane: redactSessionNameForPlatformCaller(l.lane, actor, lookup) }
+        : entry;
+    });
+  };
+  const redactTurns = (turns: unknown): unknown => {
+    if (!turns || typeof turns !== "object" || Array.isArray(turns)) {
+      return turns;
+    }
+    const t = turns as Record<string, unknown>;
+    if (!Array.isArray(t.holds)) {
+      return turns;
+    }
+    return {
+      ...t,
+      holds: t.holds.map((hold) =>
+        typeof hold === "string" ? redactSessionNameForPlatformCaller(hold, actor, lookup) : hold,
+      ),
+    };
+  };
+  return {
+    ...rec,
+    ...(rec.current !== undefined ? { current: redactWindow(rec.current) } : {}),
+    ...(rec.last !== undefined ? { last: redactWindow(rec.last) } : {}),
+    ...(rec.lanes !== undefined ? { lanes: redactLanes(rec.lanes) } : {}),
+    ...(rec.turns !== undefined ? { turns: redactTurns(rec.turns) } : {}),
+  } as T;
+}
+
+function redactBackupSelectionChats<T>(selection: T): T {
+  if (!selection || typeof selection !== "object" || Array.isArray(selection)) {
+    return selection;
+  }
+  const copy = { ...(selection as Record<string, unknown>) };
+  delete copy.chats;
+  return copy as T;
+}
+
+/** Redact `startedBySessionKey` and `selection.chats` / `exclude.chats` from a backup export record for software callers (D-1126). */
+export function redactBackupExportForPlatformCaller<T>(record: T): T {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    return record;
+  }
+  const copy = { ...(record as Record<string, unknown>) };
+  delete copy.startedBySessionKey;
+  if (copy.selection !== undefined) {
+    copy.selection = redactBackupSelectionChats(copy.selection);
+  }
+  if (copy.exclude !== undefined) {
+    copy.exclude = redactBackupSelectionChats(copy.exclude);
+  }
+  if (Array.isArray(copy.added)) {
+    copy.added = copy.added.filter(
+      (entry) => !(entry && typeof entry === "object" && (entry as { type?: unknown }).type === "chat"),
+    );
+  }
+  return copy as T;
 }
 
 /**

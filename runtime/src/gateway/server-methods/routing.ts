@@ -39,6 +39,11 @@ import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
+  isPlatformCallerOwnedSessionKey,
+  PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE,
+  platformCallerManageWsError,
+} from "../platform-caller.js";
+import {
   ErrorCodes,
   errorShape,
   formatValidationErrors,
@@ -366,7 +371,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.test": async ({ params, respond, context }) => {
+  "routing.test": async ({ params, respond, context, client }) => {
     if (!validateRoutingTestParams(params)) {
       respond(
         false,
@@ -377,6 +382,20 @@ export const routingHandlers: GatewayRequestHandlers = {
         ),
       );
       return;
+    }
+    const softwareCaller = client?.internal?.platformCaller;
+    if (softwareCaller) {
+      const rawContext = (params as { context?: Record<string, unknown> }).context;
+      const checkKey = (raw: unknown): boolean => {
+        if (raw === undefined) {
+          return true;
+        }
+        return typeof raw === "string" && isPlatformCallerOwnedSessionKey(softwareCaller.actor, raw);
+      };
+      if (!checkKey(rawContext?.chatSessionKey) || !checkKey(rawContext?.sessionId)) {
+        respond(false, undefined, platformCallerManageWsError(PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE));
+        return;
+      }
     }
     try {
       const cfg = loadConfig();
