@@ -1281,13 +1281,22 @@ export const chatHandlers: GatewayRequestHandlers = {
         pausedRunIds: res.pausedRunIds,
         runIds: stoppedRunId ? [...res.runIds, stoppedRunId] : res.runIds,
       });
-      deferAbortedRunCleanup({
-        context,
-        sessionKey: rawSessionKey,
-        runIds: res.runIds,
-        cascadeSubagents: !requester.isSoftware,
-        mayReach: appCascadeFilter(client, appProjectLookup),
-      });
+      deferAbortedRunCleanup(
+        requester.isSoftware
+          ? {
+              context,
+              sessionKey: rawSessionKey,
+              runIds: res.runIds,
+              cascadeSubagents: false,
+            }
+          : {
+              context,
+              sessionKey: rawSessionKey,
+              runIds: res.runIds,
+              cascadeSubagents: true,
+              mayReach: appCascadeFilter(client, appProjectLookup),
+            },
+      );
       return;
     }
 
@@ -1369,13 +1378,22 @@ export const chatHandlers: GatewayRequestHandlers = {
       runIds: res.aborted ? [runId] : [],
     });
     if (res.aborted) {
-      deferAbortedRunCleanup({
-        context,
-        sessionKey: rawSessionKey,
-        runIds: [runId],
-        cascadeSubagents: !requester.isSoftware,
-        mayReach: appCascadeFilter(client, appProjectLookup),
-      });
+      deferAbortedRunCleanup(
+        requester.isSoftware
+          ? {
+              context,
+              sessionKey: rawSessionKey,
+              runIds: [runId],
+              cascadeSubagents: false,
+            }
+          : {
+              context,
+              sessionKey: rawSessionKey,
+              runIds: [runId],
+              cascadeSubagents: true,
+              mayReach: appCascadeFilter(client, appProjectLookup),
+            },
+      );
     }
   },
   "chat.send": async ({ params, respond: respondToClient, context, client }) => {
