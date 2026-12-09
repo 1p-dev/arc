@@ -870,7 +870,7 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
     expect(isModelFallbackFailureError(mixedErr)).toBe(true);
     if (isModelFallbackFailureError(mixedErr)) {
       const text = formatTerminalModelFailureForUser(mixedErr);
-      expect(text).toContain("cliproxy/gpt-6.2-astra: rate-limited, about 13 hours to go");
+      expect(text).toContain("cliproxy/gpt-6.2-astra: rate-limited, about 12 hours and 50 minutes to go");
       expect(text).toContain("openai-codex/gpt-6-luna: signed out on every usable account, needs reconnecting");
       expect(text).toMatch(/Next reset (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC\./);
       expect(text).toContain("Admin → Routing & Models");
