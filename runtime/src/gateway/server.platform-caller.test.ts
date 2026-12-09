@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
+import { MINIMAL_TEST_GATEWAY_ENV } from "../canon/test-gateway-mode.js";
 import { loadConfig } from "../config/config.js";
 import { SessionStore, resolveStorePath } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
@@ -531,155 +532,182 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
       }),
     });
 
-    const mainKey = "agent:main:main";
-    const ownKey = "agent:main:software:live-own-1";
-    const missingKey = "agent:main:software:live-missing-1";
-    const cfg = loadConfig();
-    const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
-    await SessionStore.upsert(storePath, mainKey, {
-      sessionId: "sess-live-main",
-      updatedAt: Date.now(),
-      messageOrigin: "operator",
-      startedBy: "operator",
-    });
-    await SessionStore.upsert(storePath, ownKey, {
-      sessionId: "sess-live-own",
-      updatedAt: Date.now(),
-      messageOrigin: "api",
-      startedBy: "software:product:fold",
-    });
-    await appendAssistantMessageToSessionTranscript({
-      sessionKey: mainKey,
-      text: "live operator private text",
-      storePath,
-    });
-    await appendAssistantMessageToSessionTranscript({
-      sessionKey: ownKey,
-      text: "live software own text",
-      storePath,
-    });
-
-    // Connect a live software WS client and capture all incoming event frames.
-    const swWs = await socket();
-    const swEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
-    swWs.on("message", (raw) => {
-      const msg = JSON.parse(rawDataToString(raw)) as {
-        type?: string;
-        event?: string;
-        payload?: Record<string, unknown>;
-      };
-      if (msg.type === "event" && msg.event) {
-        swEvents.push({ event: msg.event, payload: msg.payload ?? {} });
-      }
-    });
-    const opEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
-    started.ws.on("message", (raw) => {
-      const msg = JSON.parse(rawDataToString(raw)) as {
-        type?: string;
-        event?: string;
-        payload?: Record<string, unknown>;
-      };
-      if (msg.type === "event" && msg.event) {
-        opEvents.push({ event: msg.event, payload: msg.payload ?? {} });
-      }
-    });
-
-    const opHello = await connectReq(started.ws);
-    expect(opHello.ok, opHello.error?.message).toBe(true);
-
-    const hello = await connectReq(swWs, {
-      skipDefaultAuth: true,
-      device: null,
-      platformToken: EXCHANGED_JWT,
-      role: "operator",
-      scopes: ["operator.read", "operator.write"],
-      client: { id: "cli", version: "1.0.0", platform: "linux", mode: "backend" },
-    });
-    expect(hello.ok, hello.error?.message).toBe(true);
-
-    // Clear initial handshake events and emit live agent events for both agent:main:main and ownKey.
-    swEvents.length = 0;
-    opEvents.length = 0;
-    registerAgentRunContext("live-main-run", { sessionKey: mainKey, isControlUiVisible: true });
-    registerAgentRunContext("live-own-run", { sessionKey: ownKey, isControlUiVisible: true });
-    emitAgentEvent({
-      runId: "live-main-run",
-      sessionKey: mainKey,
-      stream: "assistant",
-      data: { text: "operator turn delta", delta: "operator turn delta" },
-    });
-    emitAgentEvent({
-      runId: "live-main-run",
-      sessionKey: mainKey,
-      stream: "lifecycle",
-      data: { phase: "end" },
-    });
-    emitAgentEvent({
-      runId: "live-own-run",
-      sessionKey: ownKey,
-      stream: "assistant",
-      data: { text: "software own delta", delta: "software own delta" },
-    });
-    emitAgentEvent({
-      runId: "live-own-run",
-      sessionKey: ownKey,
-      stream: "lifecycle",
-      data: { phase: "end" },
-    });
-
-    // Wait until the live server delivers the own-session event to software and main-session event to operator.
-    const deadline = Date.now() + 3_000;
-    while (Date.now() < deadline) {
-      const swGotOwn = swEvents.some(
-        (e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === ownKey,
-      );
-      const opGotMain = opEvents.some(
-        (e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === mainKey,
-      );
-      if (swGotOwn && opGotMain) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 25));
-    }
-
-    // Operator heard agent:main:main; software heard ONLY its own software session and NEVER agent:main:main.
-    expect(opEvents.some((e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === mainKey)).toBe(
-      true,
-    );
-    expect(swEvents.some((e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === ownKey)).toBe(
-      true,
-    );
-    expect(swEvents.some((e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === mainKey)).toBe(
-      false,
-    );
-
-    // Live WS chat.history: agent:main:main and missing session return the exact same manage-is-a-persons refusal; own succeeds.
-    const mainHistoryRpc = await rpcReq(swWs, "chat.history", { sessionKey: mainKey });
-    const missingHistoryRpc = await rpcReq(swWs, "chat.history", { sessionKey: missingKey });
-    expect(mainHistoryRpc.ok).toBe(false);
-    expect(missingHistoryRpc.ok).toBe(false);
-    expect(mainHistoryRpc.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
-    expect(mainHistoryRpc.error?.message).toBe(missingHistoryRpc.error?.message);
-
-    const ownHistoryRpc = await rpcReq(swWs, "chat.history", { sessionKey: ownKey });
-    expect(ownHistoryRpc.ok, ownHistoryRpc.error?.message).toBe(true);
-
-    // Live HTTP GET /sessions/:key/history: agent:main:main and missing return identical 403 manage-is-a-persons; own returns 200.
-    const fetchHistory = (key: string) =>
-      fetch(`http://127.0.0.1:${started.port}/sessions/${encodeURIComponent(key)}/history`, {
-        headers: { authorization: `Bearer ${EXCHANGED_JWT}` },
+    const prevMinimal = process.env[MINIMAL_TEST_GATEWAY_ENV];
+    process.env[MINIMAL_TEST_GATEWAY_ENV] = "0";
+    const fullStarted = await startServerWithClient("secret");
+    try {
+      const mainKey = "agent:main:main";
+      const ownKey = "agent:main:software:live-own-1";
+      const missingKey = "agent:main:software:live-missing-1";
+      const cfg = loadConfig();
+      const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
+      await SessionStore.upsert(storePath, mainKey, {
+        sessionId: "sess-live-main",
+        updatedAt: Date.now(),
+        messageOrigin: "operator",
+        startedBy: "operator",
       });
-    const mainHttp = await fetchHistory(mainKey);
-    const missingHttp = await fetchHistory(missingKey);
-    expect(mainHttp.status).toBe(403);
-    expect(missingHttp.status).toBe(403);
-    const mainHttpBody = await mainHttp.json();
-    const missingHttpBody = await missingHttp.json();
-    expect(mainHttpBody).toMatchObject({ error: { code: "manage-is-a-persons" } });
-    expect(mainHttpBody).toEqual(missingHttpBody);
+      await SessionStore.upsert(storePath, ownKey, {
+        sessionId: "sess-live-own",
+        updatedAt: Date.now(),
+        messageOrigin: "api",
+        startedBy: "software:product:fold",
+      });
+      await appendAssistantMessageToSessionTranscript({
+        sessionKey: mainKey,
+        text: "live operator private text",
+        storePath,
+      });
+      await appendAssistantMessageToSessionTranscript({
+        sessionKey: ownKey,
+        text: "live software own text",
+        storePath,
+      });
 
-    const ownHttp = await fetchHistory(ownKey);
-    expect(ownHttp.status).toBe(200);
-    expect(JSON.stringify(await ownHttp.json())).toContain("live software own text");
+      // Connect a live software WS client and capture all incoming event frames.
+      const swWs = await openWs(fullStarted.port);
+      sockets.push(swWs);
+      const swEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
+      swWs.on("message", (raw) => {
+        const msg = JSON.parse(rawDataToString(raw)) as {
+          type?: string;
+          event?: string;
+          payload?: Record<string, unknown>;
+        };
+        if (msg.type === "event" && msg.event) {
+          swEvents.push({ event: msg.event, payload: msg.payload ?? {} });
+        }
+      });
+      const opEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
+      fullStarted.ws.on("message", (raw) => {
+        const msg = JSON.parse(rawDataToString(raw)) as {
+          type?: string;
+          event?: string;
+          payload?: Record<string, unknown>;
+        };
+        if (msg.type === "event" && msg.event) {
+          opEvents.push({ event: msg.event, payload: msg.payload ?? {} });
+        }
+      });
+
+      const opHello = await connectReq(fullStarted.ws);
+      expect(opHello.ok, opHello.error?.message).toBe(true);
+
+      const hello = await connectReq(swWs, {
+        skipDefaultAuth: true,
+        device: null,
+        platformToken: EXCHANGED_JWT,
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "cli", version: "1.0.0", platform: "linux", mode: "backend" },
+      });
+      expect(hello.ok, hello.error?.message).toBe(true);
+
+      // Clear initial handshake events and emit live agent events for both agent:main:main and ownKey.
+      swEvents.length = 0;
+      opEvents.length = 0;
+      registerAgentRunContext("live-main-run", { sessionKey: mainKey, isControlUiVisible: true });
+      registerAgentRunContext("live-own-run", { sessionKey: ownKey, isControlUiVisible: true });
+      emitAgentEvent({
+        runId: "live-main-run",
+        sessionKey: mainKey,
+        stream: "lifecycle",
+        data: { phase: "start", startedAt: Date.now() },
+      });
+      emitAgentEvent({
+        runId: "live-main-run",
+        sessionKey: mainKey,
+        stream: "assistant",
+        data: { text: "operator turn delta", delta: "operator turn delta" },
+      });
+      emitAgentEvent({
+        runId: "live-main-run",
+        sessionKey: mainKey,
+        stream: "lifecycle",
+        data: { phase: "end", endedAt: Date.now() },
+      });
+      emitAgentEvent({
+        runId: "live-own-run",
+        sessionKey: ownKey,
+        stream: "lifecycle",
+        data: { phase: "start", startedAt: Date.now() },
+      });
+      emitAgentEvent({
+        runId: "live-own-run",
+        sessionKey: ownKey,
+        stream: "assistant",
+        data: { text: "software own delta", delta: "software own delta" },
+      });
+      emitAgentEvent({
+        runId: "live-own-run",
+        sessionKey: ownKey,
+        stream: "lifecycle",
+        data: { phase: "end", endedAt: Date.now() },
+      });
+
+      // Wait until the live server delivers the own-session event to software and main-session event to operator.
+      const deadline = Date.now() + 3_000;
+      while (Date.now() < deadline) {
+        const swGotOwn = swEvents.some(
+          (e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === ownKey,
+        );
+        const opGotMain = opEvents.some(
+          (e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === mainKey,
+        );
+        if (swGotOwn && opGotMain) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+
+      // Operator heard agent:main:main; software heard ONLY its own software session and NEVER agent:main:main.
+      expect(
+        opEvents.some((e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === mainKey),
+      ).toBe(true);
+      expect(swEvents.some((e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === ownKey)).toBe(
+        true,
+      );
+      expect(
+        swEvents.some((e) => (e.event === "agent" || e.event === "chat") && e.payload.sessionKey === mainKey),
+      ).toBe(false);
+
+      // Live WS chat.history: agent:main:main and missing session return the exact same manage-is-a-persons refusal; own succeeds.
+      const mainHistoryRpc = await rpcReq(swWs, "chat.history", { sessionKey: mainKey });
+      const missingHistoryRpc = await rpcReq(swWs, "chat.history", { sessionKey: missingKey });
+      expect(mainHistoryRpc.ok).toBe(false);
+      expect(missingHistoryRpc.ok).toBe(false);
+      expect(mainHistoryRpc.error).toMatchObject({ details: { code: "manage-is-a-persons" } });
+      expect(mainHistoryRpc.error?.message).toBe(missingHistoryRpc.error?.message);
+
+      const ownHistoryRpc = await rpcReq(swWs, "chat.history", { sessionKey: ownKey });
+      expect(ownHistoryRpc.ok, ownHistoryRpc.error?.message).toBe(true);
+
+      // Live HTTP GET /sessions/:key/history: agent:main:main and missing return identical 403 manage-is-a-persons; own returns 200.
+      const fetchHistory = (key: string) =>
+        fetch(`http://127.0.0.1:${fullStarted.port}/sessions/${encodeURIComponent(key)}/history`, {
+          headers: { authorization: `Bearer ${EXCHANGED_JWT}` },
+        });
+      const mainHttp = await fetchHistory(mainKey);
+      const missingHttp = await fetchHistory(missingKey);
+      expect(mainHttp.status).toBe(403);
+      expect(missingHttp.status).toBe(403);
+      const mainHttpBody = await mainHttp.json();
+      const missingHttpBody = await missingHttp.json();
+      expect(mainHttpBody).toMatchObject({ error: { code: "manage-is-a-persons" } });
+      expect(mainHttpBody).toEqual(missingHttpBody);
+
+      const ownHttp = await fetchHistory(ownKey);
+      expect(ownHttp.status).toBe(200);
+      expect(JSON.stringify(await ownHttp.json())).toContain("live software own text");
+    } finally {
+      fullStarted.ws.close();
+      await fullStarted.server.close();
+      fullStarted.envSnapshot.restore();
+      if (prevMinimal === undefined) {
+        delete process.env[MINIMAL_TEST_GATEWAY_ENV];
+      } else {
+        process.env[MINIMAL_TEST_GATEWAY_ENV] = prevMinimal;
+      }
+    }
   });
 });
