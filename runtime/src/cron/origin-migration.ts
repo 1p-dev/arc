@@ -119,6 +119,13 @@ export type CronJobOriginOptions = {
    * whose row has no origin resolves to `"operator"` when true and `"contact"` when false.
    */
   makerSessionIsInside?: (sessionKey: string) => boolean;
+  /**
+   * Whether an unrecorded `makerSessionKey` in `parentJobMakers` belongs to the operator's own
+   * dashboard webchat (`isUnrecordedOperatorDashboardSession`). Such a parent is treated as neutral
+   * (`undefined`) instead of `"cron"` so a chained timer/cron job stamped `payload.origin: "operator"`
+   * keeps its operator stamp without widening unstamped jobs (S3).
+   */
+  isOperatorDashboardSession?: (sessionKey: string) => boolean;
 };
 
 function originOfMakerSessionKey(
@@ -159,11 +166,18 @@ function originOfParentJobMakers(
     if (stamp?.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
       parentOrigin = "operator";
     } else if (stamp?.makerSessionKey?.trim()) {
-      parentOrigin = originOfMakerSessionKey(stamp.makerSessionKey, options) ?? "cron";
+      const resolved = originOfMakerSessionKey(stamp.makerSessionKey, options);
+      if (resolved !== undefined) {
+        parentOrigin = resolved;
+      } else if (!options.isOperatorDashboardSession?.(stamp.makerSessionKey)) {
+        parentOrigin = "cron";
+      }
     } else {
       parentOrigin = "cron";
     }
-    narrowed = narrowed ? moreOutsideOrigin(narrowed, parentOrigin) : parentOrigin;
+    if (parentOrigin !== undefined) {
+      narrowed = narrowed ? moreOutsideOrigin(narrowed, parentOrigin) : parentOrigin;
+    }
   }
   return narrowed;
 }

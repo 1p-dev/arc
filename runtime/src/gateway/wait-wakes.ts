@@ -189,8 +189,16 @@ export function gatewayJournalWriteWakeDeps(): JournalWriteWakeDeps {
       cancelSupersededJournalTimeWaits(params);
     },
     scheduleTimeWait: async (params) => {
-      const { scheduleJournalTimeWait } = await import("./journal-wait-wake.js");
-      scheduleJournalTimeWait(params);
+      const [{ scheduleJournalTimeWait }, { runtimeNoticeOriginForSession }] = await Promise.all([
+        import("./journal-wait-wake.js"),
+        import("../agents/turn-origin.js"),
+      ]);
+      const stamp = runtimeNoticeOriginForSession({ sessionKey: params.sessionKey });
+      scheduleJournalTimeWait({
+        ...params,
+        ...(stamp.origin ? { origin: stamp.origin } : {}),
+        originRecorded: true,
+      });
     },
   };
 }

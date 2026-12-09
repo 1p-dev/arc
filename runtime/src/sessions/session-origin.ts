@@ -95,6 +95,15 @@ export function readSessionAgentCreated(sessionKey: string): boolean {
 }
 
 /**
+ * The external starter recorded on the session row (`startedBy`, e.g. `mcp:<keyId>` from `sessions.create` or
+ * `software:<actor>` from a platform caller), or undefined when absent. Throws as the store throws.
+ */
+export function readSessionStartedBy(sessionKey: string): string | undefined {
+  const startedBy = readSessionRow(sessionKey)?.startedBy;
+  return typeof startedBy === "string" && startedBy.trim() ? startedBy.trim() : undefined;
+}
+
+/**
  * The origin a runtime notice to a session carries (a reminder, a resume, a
  * stop, a recovery): the session's own, since the notice continues the work
  * the session was started with. A session with none, and a store that will

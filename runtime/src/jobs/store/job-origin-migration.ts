@@ -75,7 +75,7 @@ export type JobOwnerUpgradeSummary = {
 const MAX_CREATOR_LINEAGE_HOPS = MAX_LINEAGE_DEPTH + 4;
 
 function isOperatorDashboardWebchatRest(rest: string): boolean {
-  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("webchat:");
+  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("dashboard:") || rest.startsWith("webchat:");
 }
 
 function isUnrecordedOperatorDashboardCreator(
@@ -98,6 +98,9 @@ function isUnrecordedOperatorDashboardCreator(
     return false;
   }
   if (rest === "main" && options.dmScope === "main") {
+    return false;
+  }
+  if (typeof entry?.startedBy === "string" && entry.startedBy.trim().length > 0) {
     return false;
   }
   return !agentCreatedSessionRow(sessionKey, entry);

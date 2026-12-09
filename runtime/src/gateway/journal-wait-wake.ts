@@ -19,6 +19,7 @@ import { getJournalDb } from "../journal/database.js";
 import { readOpenWaitByEntryId, type OpenWaitSubscriber } from "../journal/wait-subscribers.js";
 import { logWarn } from "../logger.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { isMessageOrigin, type MessageOrigin } from "../sessions/message-origin.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { journalWaitTaskKey, journalWaitTimerState, type ActiveTimeWaitTimer } from "./journal-wait-timer-state.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -52,6 +53,8 @@ export type JournalTimeWaitPayload = {
   dueAtIso: string;
   headline?: string;
   label?: string;
+  origin?: MessageOrigin;
+  originRecorded?: true;
 };
 
 export type JournalWaitWakeDeps = {
@@ -59,6 +62,12 @@ export type JournalWaitWakeDeps = {
   readOpenWait: (entryId: number) => OpenWaitSubscriber | null;
   isSessionLive: (sessionKey: string) => boolean;
   send?: DurableWakeSend;
+  /** Narrows the persisted wait origin against the waiting session's immutable ceiling at fire/reload time. */
+  resolveOrigin?: (params: {
+    sessionKey: string;
+    origin?: MessageOrigin;
+    originRecorded?: boolean;
+  }) => Promise<{ origin?: MessageOrigin; originRecorded: true }>;
 };
 
 const timerState = journalWaitTimerState;
@@ -94,6 +103,13 @@ function defaultJournalWaitWakeDeps(): JournalWaitWakeDeps {
       }
     },
     isSessionLive: defaultIsSessionLive,
+    resolveOrigin: async ({ sessionKey, origin, originRecorded }) => {
+      const { narrowNoticeOriginForSession, runtimeNoticeOriginForSession } = await import("../agents/turn-origin.js");
+      const resolved = originRecorded
+        ? narrowNoticeOriginForSession({ sessionKey, ...(origin ? { origin } : {}) })
+        : runtimeNoticeOriginForSession({ sessionKey });
+      return { ...(resolved.origin ? { origin: resolved.origin } : {}), originRecorded: true as const };
+    },
   };
 }
 
@@ -126,6 +142,8 @@ function readJournalTimeWaitPayload(record: DurableWakeRecord): JournalTimeWaitP
     dueAtIso,
     ...(typeof raw.headline === "string" && raw.headline.trim() ? { headline: raw.headline } : {}),
     ...(typeof raw.label === "string" && raw.label.trim() ? { label: raw.label } : {}),
+    ...(isMessageOrigin(raw.origin) ? { origin: raw.origin } : {}),
+    ...(raw.originRecorded === true ? { originRecorded: true as const } : {}),
   };
 }
 
@@ -162,21 +180,40 @@ function trackTimer(entry: ActiveTimeWaitTimer): void {
   taskSet.add(entry.idempotencyKey);
 }
 
-function buildTimeWake(
+async function buildTimeWake(
   wait: OpenWaitSubscriber,
   dueAtIso: string,
   dueAtMs: number,
   restartRecovered: boolean,
-): DurableWakeInput {
-  return buildWaitEndedLedgerInput({
+  originParams: { origin?: MessageOrigin; originRecorded?: true },
+  deps: JournalWaitWakeDeps,
+): Promise<DurableWakeInput> {
+  let originStamp: { origin?: MessageOrigin; originRecorded?: true } = originParams;
+  if (deps.resolveOrigin) {
+    try {
+      originStamp = await deps.resolveOrigin({
+        sessionKey: wait.sessionKey,
+        origin: originParams.origin,
+        originRecorded: originParams.originRecorded,
+      });
+    } catch {
+      originStamp = { originRecorded: true };
+    }
+  }
+  const base = buildWaitEndedLedgerInput({
     wait,
     summary: buildTimeWaitWakeSummary({ dueAtIso }),
     data: {
       dueAt: dueAtIso,
       dueAtMs,
       ...(restartRecovered ? { restartRecovered: true } : {}),
+      ...(originStamp.originRecorded ? { originRecorded: true } : {}),
     },
   });
+  return {
+    ...base,
+    ...(originStamp.origin ? { origin: originStamp.origin } : {}),
+  };
 }
 
 function armLiveTimer(
@@ -187,6 +224,8 @@ function armLiveTimer(
     dueAtMs: number;
     dueAtIso: string;
     sessionKey: string;
+    origin?: MessageOrigin;
+    originRecorded?: true;
   },
   deps: JournalWaitWakeDeps,
 ): void {
@@ -210,7 +249,15 @@ function armLiveTimer(
 }
 
 async function fireLiveTimeWait(
-  params: { idempotencyKey: string; entryId: number; dueAtMs: number; dueAtIso: string; sessionKey: string },
+  params: {
+    idempotencyKey: string;
+    entryId: number;
+    dueAtMs: number;
+    dueAtIso: string;
+    sessionKey: string;
+    origin?: MessageOrigin;
+    originRecorded?: true;
+  },
   deps: JournalWaitWakeDeps,
 ): Promise<void> {
   try {
@@ -219,7 +266,14 @@ async function fireLiveTimeWait(
       forgetDurableWake(params.idempotencyKey);
       return;
     }
-    const wake = buildTimeWake(openWait, params.dueAtIso, params.dueAtMs, false);
+    const wake = await buildTimeWake(
+      openWait,
+      params.dueAtIso,
+      params.dueAtMs,
+      false,
+      { origin: params.origin, originRecorded: params.originRecorded },
+      deps,
+    );
     await deliverDurableWake({
       idempotencyKey: params.idempotencyKey,
       kind: JOURNAL_WAIT_WAKE_KIND,
@@ -256,7 +310,14 @@ function armReloadedTimer(
           resolve(undefined);
           return;
         }
-        resolve(buildTimeWake(stillOpen, payload.dueAtIso, payload.dueAtMs, true));
+        void buildTimeWake(
+          stillOpen,
+          payload.dueAtIso,
+          payload.dueAtMs,
+          true,
+          { origin: payload.origin, originRecorded: payload.originRecorded },
+          deps,
+        ).then(resolve, () => resolve(undefined));
       }, delayMs);
       timer.unref?.();
       trackTimer({
@@ -285,6 +346,8 @@ export function scheduleJournalTimeWait(
     at: number;
     dueAtIso: string;
     headline?: string | null;
+    origin?: MessageOrigin;
+    originRecorded?: true;
   },
   deps: JournalWaitWakeDeps = defaultJournalWaitWakeDeps(),
 ): void {
@@ -300,6 +363,8 @@ export function scheduleJournalTimeWait(
     dueAtMs,
     dueAtIso: params.dueAtIso,
     ...(params.headline ? { headline: params.headline } : {}),
+    ...(params.origin ? { origin: params.origin } : {}),
+    ...(params.originRecorded ? { originRecorded: true as const } : {}),
     label: `wait ${params.taskId} until ${params.dueAtIso}`,
   };
   registerDurableWake({
@@ -318,6 +383,8 @@ export function scheduleJournalTimeWait(
       dueAtMs,
       dueAtIso: params.dueAtIso,
       sessionKey: params.sessionKey,
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.originRecorded ? { originRecorded: true as const } : {}),
     },
     deps,
   );
@@ -367,7 +434,7 @@ export function createJournalWaitWakeHandler(
         : `${JOURNAL_WAIT_WAKE_KIND} ${record.idempotencyKey}`;
     },
     ...(deps.send ? { send: deps.send } : {}),
-    reload: (record): DurableWakeAction => {
+    reload: async (record): Promise<DurableWakeAction> => {
       const payload = readJournalTimeWaitPayload(record);
       if (!payload) {
         return { action: "drop" };
@@ -377,7 +444,17 @@ export function createJournalWaitWakeHandler(
         return { action: "drop" };
       }
       if (deps.now() >= payload.dueAtMs) {
-        return { action: "deliver", wake: buildTimeWake(openWait, payload.dueAtIso, payload.dueAtMs, true) };
+        return {
+          action: "deliver",
+          wake: await buildTimeWake(
+            openWait,
+            payload.dueAtIso,
+            payload.dueAtMs,
+            true,
+            { origin: payload.origin, originRecorded: payload.originRecorded },
+            deps,
+          ),
+        };
       }
       return { action: "rearm", finished: armReloadedTimer(record, payload, deps) };
     },
