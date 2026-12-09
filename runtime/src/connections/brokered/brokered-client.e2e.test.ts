@@ -10,7 +10,7 @@ import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-d
 import { createPluginRegistry, type PluginRecord } from "../../plugins/registry.js";
 import { getActivePluginRegistry, setActivePluginRegistry } from "../../plugins/runtime.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import type { ConnectionClientRegistration } from "../../plugins/types.js";
+import type { ConnectionClientCapability, ConnectionClientRegistration } from "../../plugins/types.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
@@ -157,7 +157,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       service: vault,
       deliver: async (params) => {
         deliveries.push(params as unknown as Record<string, unknown>);
-        return { deliveryId: "del-1", status: "delivered" };
+        return { deliveryId: "del-1", status: "queued" as const };
       },
       env: { PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://tenant.example.test" },
       logger: { warn: (msg) => logs.push(msg) },
@@ -199,12 +199,11 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
             : adapter === "microsoft-365"
               ? ["openid", "email", "offline_access", "Mail.Send"]
               : ["files.content.read", "files.content.write"],
-        capabilities:
-          adapter === "google-workspace"
-            ? ["email.send", "calendar", "drive.picked"]
-            : adapter === "microsoft-365"
-              ? ["email.send"]
-              : ["storage"],
+        capabilities: (adapter === "google-workspace"
+          ? ["email.send", "calendar", "drive.picked"]
+          : adapter === "microsoft-365"
+            ? ["email.send"]
+            : ["storage"]) as ConnectionClientCapability[],
         account: { email: TEST_EMAIL, id: "acct-42" },
       })),
       accessToken: vi.fn(async () => ({
@@ -243,7 +242,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
             "https://www.googleapis.com/auth/drive.file",
           ],
           // User unticked Calendar at consent -> capabilities decides!
-          capabilities: ["email.send", "drive.picked"],
+          capabilities: ["email.send", "drive.picked"] as ConnectionClientCapability[],
           account: { email: TEST_EMAIL, id: "google-sub-1" },
         };
       }),
