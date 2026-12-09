@@ -96,6 +96,12 @@ vi.mock("../import-unlock.js", async (importOriginal) => {
   };
 });
 
+// A Dev build, so a pull can meet another Dev build of the same base.
+vi.mock("../../version.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../version.js")>()),
+  VERSION: "4.0.54-a2a.95e62ba04",
+}));
+
 const EXPORT_ID = "exp1";
 const PASSWORD = "correct horse"; // secret-scan-ok: a test password, not a credential
 const SUMMARY: ManifestSummaryV7 = {
@@ -779,6 +785,20 @@ describe("pulling", () => {
     ]);
     expect(next.move.puller.status(importId)?.state).toBe("awaitingConfirmation");
     expect(prepared.confirmed).toEqual([]);
+  });
+
+  it("does not call an older Dev build of the same base newer, whatever its hash", async () => {
+    const clock = { now: Date.now() };
+    const prepared = await fakePreparedSet([Buffer.from("one")], {
+      summary: { sourceRuntimeVersion: "4.0.54-a2a.b42ba742a" },
+    });
+    const target = await fakeStaging({ bytes: 10_000_000 });
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide("new", { staging: target.staging }, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    const preview = await next.move.puller.preview(importId);
+    expect(preview?.blockers.map((blocker) => blocker.code)).not.toContain("too_new");
   });
 
   it("shows a check that cannot run as a blocker, and refuses to start the pull", async () => {

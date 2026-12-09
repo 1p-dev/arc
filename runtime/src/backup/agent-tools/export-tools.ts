@@ -96,6 +96,8 @@ function exportRemedy(code: string): string {
       return "Choose an empty or fresh folder inside the workspace so existing export files are not overwritten, then call backup_export again.";
     case "not_found":
       return "Find the exportId with backup_status and call again.";
+    case "built_on_other_version":
+      return "This export was prepared on a different Arc build. Call backup_export again with scope to make a fresh export, and discard the old one with backup_export_discard.";
     case "not_ready":
       return "Follow the export with backup_status until it finishes, then call backup_export with exportId if needed.";
     default:
