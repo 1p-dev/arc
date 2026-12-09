@@ -349,7 +349,7 @@ export async function checkAgentChatTargetAccess(params: {
   ) {
     if (params.context.senderOrigin?.origin === undefined) {
       log.warn(
-        `outside team-chat fence refused send (no origin stamp, treated as outside): session=${params.context.requesterSessionKey} target=${params.targetSessionKey}`,
+        `outside team-chat fence refused send (no origin stamp, treated as outside): session=${JSON.stringify(params.context.requesterSessionKey)} target=${JSON.stringify(params.targetSessionKey)}`,
       );
     }
     return {
