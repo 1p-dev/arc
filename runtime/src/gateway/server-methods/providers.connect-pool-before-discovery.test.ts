@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import { reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { discoveredModelFromRaw, parseOpenAICompatModelEntry } from "../../agents/models-config.providers.discovery.js";
 import {
@@ -21,6 +22,7 @@ import {
   resolveStoredProviderApiKey,
 } from "../../agents/providers/discovery-cache.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { readPoolMembershipMarker } from "../../agents/routing/pool-membership.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
@@ -160,6 +162,11 @@ beforeEach(async () => {
     accountOrder: ["anthropic:c"],
     strategy: { kind: "inherit" },
   });
+  // As every install after its first boot (`server-startup.ts`): the one-time seed has run, so a connect takes the
+  // placement branch (add target, else Default), not the seed.
+  reconcileAccountPoolMembership({ stateDir: root });
+  expect(readPoolMembershipMarker()).toBeDefined();
+  expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:b", "anthropic:a"]);
 });
 
 afterEach(async () => {
