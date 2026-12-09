@@ -52,7 +52,7 @@ import {
   type SessionScope,
   sessionUsageOnAccountPlan,
 } from "../config/sessions.js";
-import { getSessionsDbWriteRevision } from "../config/sessions/sessions-db.js";
+import { getSessionsDbGroupRevision } from "../config/sessions/sessions-db.js";
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { withTimeout } from "../infra/timeout.js";
@@ -1671,7 +1671,7 @@ function sessionGroupScopeKey(cfg: PlayerOneConfig): string {
 }
 
 function sessionGroupMutationStamp(): string {
-  return `${getSessionsDbWriteRevision()}:${getSubagentRegistryStateRevision()}:${trashStoreRevision()}`;
+  return `${getSessionsDbGroupRevision()}:${getSubagentRegistryStateRevision()}:${trashStoreRevision()}`;
 }
 
 function sessionGroupRootCacheKey(scopeKey: string, rootKey: string, includeTrashed: boolean): string {

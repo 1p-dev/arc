@@ -7,7 +7,12 @@ import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../cha
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import { whenOwnerDisplaySecretPersisted } from "../config/io.js";
 import { SessionStore, type SessionEntry } from "../config/sessions.js";
-import { dbReplaceAllEntries, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import {
+  dbDeleteKeys,
+  dbReplaceAllEntries,
+  dbSetTitle,
+  setSessionsDbPathForTests,
+} from "../config/sessions/sessions-db.js";
 import { clearSessionStoreTargetsCache } from "../config/sessions/targets.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
@@ -526,6 +531,118 @@ describe("session_group.get depth-batched BFS, coalescing, and invalidation (T-1
       }
 
       await whenOwnerDisplaySecretPersisted();
+    });
+  });
+
+  it("keeps the session_group cache warm across non-structural per-turn writes and invalidates on structural writes", async () => {
+    clearConfigCache();
+    clearSessionStoreTargetsCache();
+    clearSessionGroupCacheForTests();
+    resetSubagentRegistryForTests({ persist: false });
+
+    await withStateDirEnv("session-group-structural-", async ({ stateDir }) => {
+      setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+      setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
+
+      await writeConfigFile({
+        session: {
+          mainKey: "main",
+          store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+        },
+        agents: { list: [{ id: "main", default: true }] },
+      });
+      clearConfigCache();
+      await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
+
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+      const rootKey = "agent:main:aa:struct-root";
+      const childKey = "agent:main:subagent:struct-child";
+      dbReplaceAllEntries(storePath, {
+        [rootKey]: {
+          sessionId: "root-sid",
+          updatedAt: 1000,
+          label: "Root",
+          inputTokens: 100,
+          outputTokens: 50,
+          totalTokens: 150,
+        },
+        [childKey]: {
+          sessionId: "child-sid",
+          updatedAt: 1001,
+          reportsTo: rootKey,
+          label: "Worker",
+          status: "running",
+        },
+      });
+
+      const sqliteSpy = spySqliteQueries();
+      try {
+        // Warm cache (1 traversal).
+        clearSessionGroupCacheForTests();
+        const initial = await loadSessionGroupCooperatively(rootKey);
+        expect(initial?.members).toHaveLength(2);
+        expect(getSessionGroupTraversalCountForTests()).toBe(1);
+
+        // Non-structural per-turn writes: updatedAt, token counters, model, compactionCount, title.
+        sqliteSpy.reset();
+        await SessionStore.upsert(storePath, rootKey, {
+          sessionId: "root-sid",
+          updatedAt: 2000,
+          label: "Root",
+          inputTokens: 5000,
+          outputTokens: 1200,
+          totalTokens: 6200,
+          model: "claude-sonnet-4-6",
+          modelProvider: "anthropic",
+          compactionCount: 1,
+        });
+        dbSetTitle({
+          storePath,
+          sessionKey: rootKey,
+          title: "Renamed title in sessions.db",
+          source: "user",
+        });
+
+        const afterNonStructural = await loadSessionGroupCooperatively(rootKey);
+        expect(afterNonStructural?.members).toHaveLength(2);
+        expect(getSessionGroupTraversalCountForTests()).toBe(1);
+        expect(sqliteSpy.counts.leadQueries).toBe(0);
+        expect(sqliteSpy.counts.trashQueries).toBe(0);
+
+        // Structural write 1: updating a member field returned by session_group.get (status / label).
+        await SessionStore.upsert(storePath, childKey, {
+          sessionId: "child-sid",
+          updatedAt: 3000,
+          reportsTo: rootKey,
+          label: "Worker",
+          status: "done",
+          endedAt: 3000,
+        });
+        const afterStatusChange = await loadSessionGroupCooperatively(rootKey);
+        expect(getSessionGroupTraversalCountForTests()).toBe(2);
+        expect(afterStatusChange?.members.find((m) => m.key === childKey)?.status).toBe("done");
+
+        // Structural write 2: inserting a new child row.
+        const secondChild = "agent:main:subagent:struct-child-2";
+        await SessionStore.upsert(storePath, secondChild, {
+          sessionId: "child-2-sid",
+          updatedAt: 3100,
+          reportsTo: rootKey,
+        });
+        const afterNewChild = await loadSessionGroupCooperatively(rootKey);
+        expect(getSessionGroupTraversalCountForTests()).toBe(3);
+        expect(afterNewChild?.members).toHaveLength(3);
+
+        // Structural write 3: deleting a child row.
+        dbDeleteKeys(storePath, [secondChild]);
+        const afterDelete = await loadSessionGroupCooperatively(rootKey);
+        expect(getSessionGroupTraversalCountForTests()).toBe(4);
+        expect(afterDelete?.members).toHaveLength(2);
+
+        await whenOwnerDisplaySecretPersisted();
+      } finally {
+        sqliteSpy.restore();
+      }
     });
   });
 });
