@@ -22,6 +22,7 @@ import { CONNECTIONS_PAGE_SESSION } from "../runtime.js";
 import { createConnectionService, type ConnectionService } from "../service.js";
 import { ConnectionOAuthIntentStore } from "../store.js";
 import { parseBrokeredConnectionBundle, serializeBrokeredConnectionBundle } from "./bundle.js";
+import { brokeredIntentSourceId } from "./flow.js";
 
 const SECRET_BLOB_INITIAL = "v1.meta-init.iv-init.SECRET_OPAQUE_BLOB_1";
 const SECRET_BLOB_ROTATED = "v1.meta-rot.iv-rot.SECRET_OPAQUE_BLOB_2";
@@ -534,7 +535,12 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
           kind: "oauth-bundle",
           tags: ["dropbox", "cloud-drive", "brokered-client"],
           aliases: [],
-          provenance: { source: "oauth-callback", provider: "dropbox", intentId, accountHint: TEST_EMAIL },
+          provenance: {
+            sourceType: "dropbox-brokered-oauth",
+            sourceId: brokeredIntentSourceId("dropbox", intentId),
+            provider: "dropbox",
+            accountHint: TEST_EMAIL,
+          },
         },
         material: bundle,
       },
@@ -696,7 +702,12 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
           kind: "oauth-bundle",
           tags: ["google-workspace"],
           aliases: [],
-          provenance: { source: "oauth-callback", provider: "google-workspace", accountHint: TEST_EMAIL },
+          provenance: {
+            sourceType: "google-workspace-oauth",
+            sourceId: "google-workspace-oauth:seed",
+            provider: "google-workspace",
+            accountHint: TEST_EMAIL,
+          },
         },
         material: ownGoogleBundle,
       },

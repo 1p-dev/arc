@@ -926,12 +926,18 @@ async function grantedCapabilities(
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
     if (isBrokeredConnectionBundle(material)) {
       const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
-      const capabilities = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.map((entry) => ({
-        capability: entry.id,
-        access: brokeredGoogleGrantsCapability(bundle.capabilities, entry.id)
-          ? ("readwrite" as const)
-          : ("none" as const),
-      }));
+      const capabilities = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.flatMap((entry) =>
+        isGoogleWorkspaceCapability(entry.id)
+          ? [
+              {
+                capability: entry.id,
+                access: brokeredGoogleGrantsCapability(bundle.capabilities, entry.id)
+                  ? ("readwrite" as const)
+                  : ("none" as const),
+              },
+            ]
+          : [],
+      );
       return {
         clientKind: "brokered",
         grantedCapabilities: bundle.capabilities,

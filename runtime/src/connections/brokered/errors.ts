@@ -1,3 +1,4 @@
+import { TimeoutError } from "../../infra/timeout.js";
 import type { ConnectionClientErrorCode } from "../../plugins/types.js";
 import { ConnectionFailure } from "../failures.js";
 
@@ -23,6 +24,9 @@ const RECONNECT_CODES: ReadonlySet<ConnectionClientErrorCode> = new Set([
 
 /** Reads a structured ConnectionClientErrorCode from a thrown error without exposing raw error text. */
 export function extractConnectionClientErrorCode(error: unknown): ConnectionClientErrorCode | undefined {
+  if (TimeoutError.is(error)) {
+    return "unavailable";
+  }
   if (!error || typeof error !== "object") {
     return undefined;
   }

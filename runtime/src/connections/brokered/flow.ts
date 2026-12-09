@@ -286,24 +286,20 @@ export async function startBrokeredConnection(input: {
   const now = (deps.now ?? Date.now)();
   const loginHint = optionalEmail(input.existingItem?.metadata.provenance?.accountHint);
 
-  const controller = new AbortController();
   let started: Awaited<ReturnType<ConnectionClientRegistration["start"]>>;
   try {
     started = await withTimeout(
-      client.start({
-        adapter,
-        capabilities,
-        pkceChallenge: pkce.challenge,
-        returnHost,
-        intentId,
-        ...(loginHint ? { loginHint } : {}),
-        signal: controller.signal,
-      }),
-      deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
-      () => {
-        controller.abort();
-        return Object.assign(new Error("timeout"), { code: "unavailable" });
-      },
+      async (signal) =>
+        await client.start({
+          adapter,
+          capabilities,
+          pkceChallenge: pkce.challenge,
+          returnHost,
+          intentId,
+          ...(loginHint ? { loginHint } : {}),
+          signal,
+        }),
+      { timeoutMs: deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS, label: `connection-client-start:${adapter}` },
     );
   } catch (error) {
     const code = safeBrokeredErrorCode(error, "start_failed");
@@ -470,6 +466,26 @@ async function ensureBrokeredGrants(
   }
 }
 
+function brokeredSourceType(adapter: ConnectionClientAdapterId): string {
+  return `${adapter}-brokered-oauth`;
+}
+
+export function brokeredIntentSourceId(adapter: ConnectionClientAdapterId, intentId: string): string {
+  return `${brokeredSourceType(adapter)}:${intentId}`;
+}
+
+function metadataHasBrokeredIntent(
+  adapter: ConnectionClientAdapterId,
+  metadata: VaultItemMetadata,
+  intentId: string,
+): boolean {
+  const expected = brokeredIntentSourceId(adapter, intentId);
+  return (
+    metadata.provenance?.sourceId === expected ||
+    metadata.provenance?.sources?.some((source) => source.sourceId === expected) === true
+  );
+}
+
 function brokeredItemMetadata(input: {
   adapter: ConnectionClientAdapterId;
   intentId: string;
@@ -485,19 +501,34 @@ function brokeredItemMetadata(input: {
       ...ADAPTER_CONNECTED_TAGS[input.adapter],
     ]),
   ];
+  const provenance = input.existing?.provenance;
+  const primary =
+    provenance?.sourceId && provenance.sourceType
+      ? [{ sourceType: provenance.sourceType, sourceId: provenance.sourceId, sourceName: provenance.sourceName }]
+      : [];
+  const intentSource = {
+    sourceType: brokeredSourceType(input.adapter),
+    sourceId: brokeredIntentSourceId(input.adapter, input.intentId),
+    sourceName: `${label} OAuth`,
+  };
+  const sources = [...new Map([...primary, ...(provenance?.sources ?? []), intentSource].map((s) => [s.sourceId, s])).values()];
   return {
     ...(input.existing ?? {}),
     title: input.accountEmail ? `${noun} (${input.accountEmail})` : (input.existing?.title ?? noun),
     description: `Connected ${label} account`,
     kind: "oauth-bundle",
+    exposure: "secure-only",
     tags,
     aliases: input.existing?.aliases ?? [label.toLowerCase()],
     provenance: {
-      ...(input.existing?.provenance ?? {}),
-      source: "oauth-callback",
+      ...provenance,
+      sourceType: intentSource.sourceType,
+      sourceId: intentSource.sourceId,
+      sourceName: intentSource.sourceName,
+      sources,
       provider: input.adapter,
-      intentId: input.intentId,
-      ...(input.accountEmail ? { accountHint: input.accountEmail } : {}),
+      accountHint: input.accountEmail ?? provenance?.accountHint,
+      consumers: [...new Set([...(provenance?.consumers ?? []), input.adapter])],
     },
   };
 }
@@ -518,7 +549,7 @@ async function recoverStoredBrokeredConnection(
         candidate.status === "active" &&
         candidate.metadata.kind === "oauth-bundle" &&
         candidate.metadata.provenance?.provider === adapter &&
-        candidate.metadata.provenance?.intentId === intent.id
+        metadataHasBrokeredIntent(adapter, candidate.metadata, intent.id)
       ) {
         matched = candidate;
       }
@@ -533,7 +564,7 @@ async function recoverStoredBrokeredConnection(
         item.status === "active" &&
         item.metadata.kind === "oauth-bundle" &&
         item.metadata.provenance?.provider === adapter &&
-        item.metadata.provenance?.intentId === intent.id,
+        metadataHasBrokeredIntent(adapter, item.metadata, intent.id),
     );
   }
   if (!matched) {
@@ -633,19 +664,15 @@ export async function handleBrokeredOAuthCallback(
       throw Object.assign(new Error("client unavailable"), { code: "unavailable" });
     }
 
-    const controller = new AbortController();
     const collected = await withTimeout(
-      client.collect({
-        adapter,
-        handle,
-        pkceVerifier,
-        signal: controller.signal,
-      }),
-      deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
-      () => {
-        controller.abort();
-        return Object.assign(new Error("timeout"), { code: "unavailable" });
-      },
+      async (signal) =>
+        await client.collect({
+          adapter,
+          handle,
+          pkceVerifier,
+          signal,
+        }),
+      { timeoutMs: deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS, label: `connection-client-collect:${adapter}` },
     );
 
     const blob = normalizeOpaqueBlob(collected?.connection); // secret-scan-ok
@@ -759,19 +786,15 @@ export async function disconnectBrokeredConnection(input: {
     input.logger?.warn(`[connections:${adapter}] brokered revoke blocked: client unavailable`);
     throw new Error(`Could not finish disconnecting ${label} right now. Please try again.`);
   }
-  const controller = new AbortController();
   try {
     await withTimeout(
-      client.revoke({
-        adapter,
-        connection: bundle.connection,
-        signal: controller.signal,
-      }),
-      input.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
-      () => {
-        controller.abort();
-        return Object.assign(new Error("timeout"), { code: "unavailable" });
-      },
+      async (signal) =>
+        await client.revoke({
+          adapter,
+          connection: bundle.connection,
+          signal,
+        }),
+      { timeoutMs: input.requestTimeoutMs ?? REQUEST_TIMEOUT_MS, label: `connection-client-revoke:${adapter}` },
     );
   } catch (error) {
     const code = safeBrokeredErrorCode(error, "revoke_failed");

@@ -84,21 +84,15 @@ export async function evaluateBrokeredOffer(input: {
   if (capabilities.length === 0) {
     return { available: false };
   }
-  const controller = new AbortController();
   try {
     const decision = await withTimeout(
-      Promise.resolve(
-        client.mayOffer({
+      async (signal) =>
+        await client.mayOffer({
           adapter: input.adapter,
           ...(input.projectId ? { projectId: input.projectId } : {}),
-          signal: controller.signal,
+          signal,
         }),
-      ),
-      MAY_OFFER_TIMEOUT_MS,
-      () => {
-        controller.abort();
-        return new Error("may_offer_timeout");
-      },
+      { timeoutMs: MAY_OFFER_TIMEOUT_MS, label: `connection-client-may-offer:${client.id}` },
     );
     if (decision && decision.offer === true) {
       return {

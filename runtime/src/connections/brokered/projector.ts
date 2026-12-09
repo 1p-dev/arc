@@ -222,21 +222,17 @@ export class BrokeredAccessTokenProjector {
       throw new Error(`${label} managed sign-in client "${bundle.clientId}" is not available`);
     }
 
-    const controller = new AbortController();
     let result: Awaited<ReturnType<ConnectionClientRegistration["accessToken"]>>;
     try {
       result = await withTimeout(
-        client.accessToken({
-          adapter: bundle.provider,
-          connection: bundle.connection,
-          ...(forceRefresh ? { forceRefresh: true } : {}),
-          signal: controller.signal,
-        }),
-        this.#requestTimeoutMs,
-        () => {
-          controller.abort();
-          return Object.assign(new Error("timeout"), { code: "unavailable" });
-        },
+        async (signal) =>
+          await client.accessToken({
+            adapter: bundle.provider,
+            connection: bundle.connection,
+            ...(forceRefresh ? { forceRefresh: true } : {}),
+            signal,
+          }),
+        { timeoutMs: this.#requestTimeoutMs, label: `connection-client-token:${bundle.provider}` },
       );
     } catch (error) {
       const code = safeBrokeredErrorCode(error, "refresh_failed");
