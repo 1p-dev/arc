@@ -118,9 +118,9 @@ async function measureMaxEventLoopHoldMs<T>(
 
 describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209)", () => {
   it("rebuilds a 100+ MB transcript and proves its cold-restart prefix without holding the event loop >200 ms, matching sync page output identically", async () => {
-    // ~26,000 messages x ~4 KB each ≈ 108 MB.
-    const messageCount = 26_000;
-    const fileSize = writeLargeTranscript(transcriptPath, messageCount, 4_000);
+    // ~50,000 messages x ~2.1 KB each ≈ 115 MB (matching mai's 45k-54k row sessions).
+    const messageCount = 50_000;
+    const fileSize = writeLargeTranscript(transcriptPath, messageCount, 2_100);
     expect(fileSize).toBeGreaterThan(100 * 1024 * 1024);
 
     const asyncSession = "sess-100mb-async";
@@ -248,39 +248,143 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     expect(stats.messageCount).toBe(messageCount);
   }, 30_000);
 
-  it("catches up cleanly when an active chat appends while buildFullAsync is yielding", async () => {
-    const messageCount = 5_000;
-    writeLargeTranscript(transcriptPath, messageCount, 4_000);
-    const sessionId = "sess-active-append-async";
+  it("catches up same-inode growth during a 64+ MB cold-restart prefix proof without re-hashing the prefix (P2)", async () => {
+    // ~30,000 messages x ~2.1 KB ≈ 69 MB.
+    const messageCount = 30_000;
+    const initialFileSize = writeLargeTranscript(transcriptPath, messageCount, 2_100);
+    expect(initialFileSize).toBeGreaterThan(60 * 1024 * 1024);
 
-    const appendTimer = setTimeout(() => {
+    const sessionId = "sess-64mb-busy-restart";
+    const initial = await readHistoryPageAsync(sessionId, transcriptPath, { limit: 10 });
+    const initialLineage = initial.lineage;
+    expect(initialLineage).toBeTruthy();
+    expect(initial.totalCount).toBe(messageCount);
+
+    // Simulate a gateway restart: clear in-memory hash states while keeping
+    // persisted SQLite rows and lineage.
+    recordSessionTranscriptMutation({
+      kind: "invalidate",
+      path: nodePath.join(tmpDir, "other-session-p2.jsonl"),
+      epoch: `restart-p2-${Date.now()}`,
+      generation: 1,
+      reason: "rewrite",
+    });
+
+    let nextIndex = messageCount + 1;
+    const appendOne = () => {
+      const idx = nextIndex;
+      nextIndex += 1;
       nodeFs.appendFileSync(
         transcriptPath,
         `${JSON.stringify({
-          id: `m-${messageCount + 1}`,
-          parentId: `m-${messageCount}`,
+          id: `m-${idx}`,
+          parentId: `m-${idx - 1}`,
           type: "message",
           message: {
-            role: "user",
-            content: [{ type: "text", text: "appended-mid-rebuild" }],
-            timestamp: "2026-12-09T06:05:00.000Z",
+            role: idx % 2 === 1 ? "user" : "assistant",
+            content: [{ type: "text", text: `busy-append-${idx}` }],
+            timestamp: new Date(1_765_260_000_000 + idx * 1_000).toISOString(),
           },
         })}\n`,
         "utf8",
       );
-    }, 15);
+    };
+
+    // Initial post-restart line that triggers appendExtendAsync's cold prefix proof.
+    appendOne();
+
+    let appendedDuringProof = 0;
+    const appender = setInterval(() => {
+      appendOne();
+      appendedDuringProof += 1;
+    }, 50);
+
+    const prefixBytesBefore = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed;
+    let extendRun: { result: Awaited<ReturnType<typeof readHistoryPageAsync>>; maxGapMs: number; ticks: number };
+    try {
+      extendRun = await measureMaxEventLoopHoldMs(() => readHistoryPageAsync(sessionId, transcriptPath, { limit: 10 }));
+    } finally {
+      clearInterval(appender);
+    }
+    const prefixBytesAfter = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed;
+
+    expect(appendedDuringProof).toBeGreaterThanOrEqual(1);
+    expect(extendRun.result.lineage).toBe(initialLineage);
+    expect(extendRun.result.totalCount).toBeGreaterThan(messageCount + 1);
+    expect(prefixBytesAfter - prefixBytesBefore).toBe(initialFileSize);
+    expect(extendRun.maxGapMs).toBeLessThan(200);
+  }, 60_000);
+
+  it("catches up cleanly when an active chat appends while buildFullAsync is yielding", async () => {
+    const messageCount = 12_000;
+    writeLargeTranscript(transcriptPath, messageCount, 2_100);
+    const sessionId = "sess-active-append-async";
+
+    let appended = 0;
+    const appendTimer = setInterval(() => {
+      if (appended >= 3) {
+        return;
+      }
+      appended += 1;
+      const idx = messageCount + appended;
+      nodeFs.appendFileSync(
+        transcriptPath,
+        `${JSON.stringify({
+          id: `m-${idx}`,
+          parentId: `m-${idx - 1}`,
+          type: "message",
+          message: {
+            role: "user",
+            content: [{ type: "text", text: `appended-mid-rebuild-${appended}` }],
+            timestamp: new Date(1_765_260_000_000 + idx * 1_000).toISOString(),
+          },
+        })}\n`,
+        "utf8",
+      );
+    }, 20);
 
     try {
       const page = await readHistoryPageAsync(sessionId, transcriptPath, { limit: 5 });
-      expect(page.totalCount).toBeGreaterThanOrEqual(messageCount);
+      expect(appended).toBeGreaterThanOrEqual(1);
+      expect(page.totalCount).toBeGreaterThan(messageCount);
     } finally {
-      clearTimeout(appendTimer);
+      clearInterval(appendTimer);
     }
 
-    // Ensure the post-append state is completely readable and indexed.
     const latest = await readHistoryPageAsync(sessionId, transcriptPath, { limit: 5 });
-    expect(latest.totalCount).toBe(messageCount + 1);
+    expect(latest.totalCount).toBe(messageCount + appended);
     const lastMessage = latest.messages.at(-1) as { content?: Array<{ text?: string }> } | undefined;
-    expect(lastMessage?.content?.[0]?.text).toBe("appended-mid-rebuild");
+    expect(lastMessage?.content?.[0]?.text).toBe(`appended-mid-rebuild-${appended}`);
+  }, 30_000);
+
+  it("preserves entry_remap aliases emitted while buildFullAsync has temporarily removed the header", async () => {
+    const messageCount = 12_000;
+    writeLargeTranscript(transcriptPath, messageCount, 2_100);
+    const sessionId = "sess-remap-during-rebuild";
+
+    let remapped = false;
+    const remapTimer = setTimeout(() => {
+      remapped = true;
+      recordSessionTranscriptMutation({
+        kind: "entry_remap",
+        path: transcriptPath,
+        epoch: `remap-epoch-${Date.now()}`,
+        generation: 1,
+        remaps: [{ oldEntryId: "m-20", newEntryId: "m-20b" }],
+      });
+    }, 25);
+
+    try {
+      const page = await readHistoryPageAsync(sessionId, transcriptPath, { limit: 5 });
+      expect(page.totalCount).toBe(messageCount);
+    } finally {
+      clearTimeout(remapTimer);
+    }
+
+    expect(remapped).toBe(true);
+    const alias = getPlayerOneDb()
+      .prepare(`SELECT newEntryId FROM entry_aliases WHERE sessionId = ? AND oldEntryId = ?`)
+      .get(sessionId, "m-20") as { newEntryId?: string } | undefined;
+    expect(alias?.newEntryId).toBe("m-20b");
   }, 30_000);
 });

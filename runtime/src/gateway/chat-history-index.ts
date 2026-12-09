@@ -291,8 +291,10 @@ interface MessageOffsetRuntimeCache {
    * Active async rebuild/extend token per sessionId. Any synchronous writer,
    * drop, or invalidation deletes the entry so a yielding async writer aborts
    * before its next SQLite transaction rather than overwriting newer state.
+   * Keeping `transcriptPath` alongside the token also lets `entry_remap`
+   * persist aliases while a rebuild has temporarily removed `chat_history_index`.
    */
-  activeAsyncBuildTokens?: Map<string, string>;
+  activeAsyncBuildTokens?: Map<string, { token: string; transcriptPath: string }>;
   /** Monotonic invalidation counter per normalized transcript path. */
   invalidationGenerationByPath?: Map<string, number>;
 }
@@ -977,7 +979,16 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
     const sessions = db
       .prepare(`SELECT sessionId FROM chat_history_index WHERE transcriptPath = ?`)
       .all(transcriptPath) as Array<{ sessionId: string }>;
-    if (sessions.length === 0) {
+    const sessionIds = new Set(sessions.map((row) => row.sessionId));
+    const activeBuilds = runtimeCache().activeAsyncBuildTokens;
+    if (activeBuilds) {
+      for (const [sessionId, active] of activeBuilds) {
+        if (active.transcriptPath === transcriptPath) {
+          sessionIds.add(sessionId);
+        }
+      }
+    }
+    if (sessionIds.size === 0) {
       return;
     }
     inTransaction(() => {
@@ -996,7 +1007,7 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
            newEntryId = excluded.newEntryId,
            ts = COALESCE(entry_aliases.ts, excluded.ts)`,
       );
-      for (const { sessionId } of sessions) {
+      for (const sessionId of sessionIds) {
         for (const remap of remaps) {
           const timestamp = findTimestamp.get(sessionId, remap.oldEntryId) as
             | { timestampMs: number | null }
@@ -1510,10 +1521,6 @@ function yieldToEventLoop(): Promise<void> {
 
 async function snapshotHandleAsync(handle: FileHandle): Promise<FileSnapshot> {
   return toFileSnapshot(await handle.stat({ bigint: true }));
-}
-
-async function snapshotPathAsync(transcriptPath: string): Promise<FileSnapshot> {
-  return toFileSnapshot(await statAsync(transcriptPath, { bigint: true }));
 }
 
 async function readExactAsync(
@@ -2277,11 +2284,11 @@ async function buildFullAsync(
   state.activeAsyncBuildTokens ??= new Map();
   const activeTokens = state.activeAsyncBuildTokens;
   const lineage = randomUUID();
-  activeTokens.set(sessionId, lineage);
+  activeTokens.set(sessionId, { token: lineage, transcriptPath: normalizedPath });
 
   const assertTokenActive = () => {
     if (
-      activeTokens.get(sessionId) !== lineage ||
+      activeTokens.get(sessionId)?.token !== lineage ||
       getInvalidationGeneration(state, normalizedPath) !== startInvalidationGen
     ) {
       throw new TranscriptChangedError("Index rebuild superseded");
@@ -2446,16 +2453,14 @@ async function buildFullAsync(
         syncAccumMs = 0;
       }
 
-      // Check whether the file grew append-only on the same inode while we
-      // yielded; if so, extend the scan through the appended tail instead of
-      // throwing away 100+ MB of already-scanned work.
+      // Check synchronously whether the file grew append-only on the same inode
+      // while we yielded; doing this without another `await` leaves zero
+      // microtask gap before the final header commit when the snapshot matches.
       let fdSnapshot: FileSnapshot;
       let pathSnapshot: FileSnapshot;
       try {
-        [fdSnapshot, pathSnapshot] = await Promise.all([
-          snapshotHandleAsync(handle),
-          snapshotPathAsync(transcriptPath),
-        ]);
+        fdSnapshot = snapshotFd(handle.fd);
+        pathSnapshot = snapshotPath(transcriptPath);
       } catch {
         throw new TranscriptChangedError();
       }
@@ -2519,7 +2524,7 @@ async function buildFullAsync(
     markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
     return { value: header, snapshot: currentSnapshot };
   } finally {
-    if (activeTokens.get(sessionId) === lineage) {
+    if (activeTokens.get(sessionId)?.token === lineage) {
       activeTokens.delete(sessionId);
     }
   }
@@ -2709,11 +2714,11 @@ function appendExtend(
 async function appendExtendAsync(
   header: IndexHeader,
   handle: FileHandle,
-  snapshot: FileSnapshot,
+  initialSnapshot: FileSnapshot,
   startInvalidationGen: number,
   sessionKey?: string,
-): Promise<IndexHeader | null> {
-  if (header.prefixDigest === null || snapshot.size <= header.fileSize) {
+): Promise<{ value: IndexHeader; snapshot: FileSnapshot } | null> {
+  if (header.prefixDigest === null || initialSnapshot.size <= header.fileSize) {
     return null;
   }
 
@@ -2726,13 +2731,14 @@ async function appendExtendAsync(
     }
   }
   const lastGrowthByte = Buffer.alloc(1);
-  await readExactAsync(handle, lastGrowthByte, 0, 1, snapshot.size - 1);
+  await readExactAsync(handle, lastGrowthByte, 0, 1, initialSnapshot.size - 1);
   if (lastGrowthByte[0] !== NL) {
     return null;
   }
 
-  let prefixHash = await tryCertifiedGrowthHashAsync(header, handle, snapshot, chunk);
+  let prefixHash = await tryCertifiedGrowthHashAsync(header, handle, initialSnapshot, chunk);
   const suffixAlreadyHashed = prefixHash !== null;
+  const hashedThroughOffset = suffixAlreadyHashed ? initialSnapshot.size : header.fileSize;
   if (!prefixHash) {
     prefixHash = createHash(DIGEST_ALGORITHM);
     let position = 0;
@@ -2766,11 +2772,11 @@ async function appendExtendAsync(
   state.activeAsyncBuildTokens ??= new Map();
   const activeTokens = state.activeAsyncBuildTokens;
   const extendToken = randomUUID();
-  activeTokens.set(header.sessionId, extendToken);
+  activeTokens.set(header.sessionId, { token: extendToken, transcriptPath: normalizedPath });
 
   const assertHeaderUnchanged = () => {
     if (
-      activeTokens.get(header.sessionId) !== extendToken ||
+      activeTokens.get(header.sessionId)?.token !== extendToken ||
       getInvalidationGeneration(state, normalizedPath) !== startInvalidationGen
     ) {
       throw new TranscriptChangedError("Index extend superseded");
@@ -2788,6 +2794,25 @@ async function appendExtendAsync(
   };
 
   let flushedMidSuffix = false;
+  const cleanupMidSuffixRows = () => {
+    if (!flushedMidSuffix) {
+      return;
+    }
+    try {
+      inTransaction(() => {
+        const current = getHeader(header.sessionId);
+        if (current && current.lineage === header.lineage && current.itemCount === header.itemCount) {
+          db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq > ?`).run(
+            header.sessionId,
+            header.itemCount,
+          );
+        }
+      });
+    } catch {
+      // Best-effort cleanup; next rebuild/append overwrites rows above header.itemCount.
+    }
+  };
+
   try {
     const insertStmt = db.prepare(INSERT_OFFSET_ROW_SQL);
     let itemCount = header.itemCount;
@@ -2870,46 +2895,88 @@ async function appendExtendAsync(
       lastLine = Buffer.from(lineView.subarray(0, end));
     };
 
+    let currentSnapshot = initialSnapshot;
+    let growthPasses = 0;
     let syncAccumMs = 0;
-    while (filePos < snapshot.size) {
-      const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
-      await readExactAsync(handle, chunk, 0, length, filePos);
-      const workStart = performance.now();
-      const slice = chunk.subarray(0, length);
-      if (!suffixAlreadyHashed) {
-        prefixHash.update(slice);
-      }
-      const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
-      const bufStart = carry.length ? carryStart : filePos;
 
-      let lineStart = 0;
-      let nl: number;
-      while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
-        emit(buf.subarray(lineStart, nl), bufStart + lineStart);
-        lineStart = nl + 1;
-      }
-      carry = Buffer.from(buf.subarray(lineStart));
-      carryStart = bufStart + lineStart;
-      filePos += length;
+    while (true) {
+      while (filePos < currentSnapshot.size) {
+        const length = Math.min(REBUILD_CHUNK_BYTES, currentSnapshot.size - filePos);
+        await readExactAsync(handle, chunk, 0, length, filePos);
+        const workStart = performance.now();
+        const slice = chunk.subarray(0, length);
+        if (filePos + length > hashedThroughOffset) {
+          const unhashedStart = Math.max(0, hashedThroughOffset - filePos);
+          prefixHash.update(slice.subarray(unhashedStart));
+        }
+        const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+        const bufStart = carry.length ? carryStart : filePos;
 
-      syncAccumMs += performance.now() - workStart;
+        let lineStart = 0;
+        let nl: number;
+        while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+          emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+          lineStart = nl + 1;
+        }
+        carry = Buffer.from(buf.subarray(lineStart));
+        carryStart = bufStart + lineStart;
+        filePos += length;
 
-      if (pendingRows.length >= ASYNC_INSERT_BATCH_ROWS) {
-        if (syncAccumMs > 0) {
+        syncAccumMs += performance.now() - workStart;
+
+        if (pendingRows.length >= ASYNC_INSERT_BATCH_ROWS) {
+          if (syncAccumMs > 0) {
+            recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+            syncAccumMs = 0;
+          }
+          await yieldToEventLoop();
+          flushMidSuffixRows();
+          await yieldToEventLoop();
+        } else if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
           recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+          await yieldToEventLoop();
           syncAccumMs = 0;
         }
-        await yieldToEventLoop();
-        flushMidSuffixRows();
-        await yieldToEventLoop();
-      } else if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
+      }
+      if (syncAccumMs > 0) {
         recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
-        await yieldToEventLoop();
         syncAccumMs = 0;
       }
-    }
-    if (syncAccumMs > 0) {
-      recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+
+      // If an active chat appended more newline-terminated lines to the same
+      // inode while the prefix proof or suffix scan yielded, extend through the
+      // new tail instead of throwing and re-hashing the whole prefix.
+      let fdSnapshot: FileSnapshot;
+      let pathSnapshot: FileSnapshot;
+      try {
+        fdSnapshot = snapshotFd(handle.fd);
+        pathSnapshot = snapshotPath(header.transcriptPath);
+      } catch {
+        throw new TranscriptChangedError();
+      }
+      if (!snapshotsEqual(fdSnapshot, currentSnapshot) || !snapshotsEqual(pathSnapshot, currentSnapshot)) {
+        const canCatchUpAppend =
+          growthPasses < ASYNC_BUILD_MAX_GROWTH_PASSES &&
+          getInvalidationGeneration(state, normalizedPath) === startInvalidationGen &&
+          fdSnapshot.dev === currentSnapshot.dev &&
+          fdSnapshot.ino === currentSnapshot.ino &&
+          fdSnapshot.birthtimeNs === currentSnapshot.birthtimeNs &&
+          snapshotsEqual(fdSnapshot, pathSnapshot) &&
+          fdSnapshot.size > currentSnapshot.size;
+        if (canCatchUpAppend) {
+          const lastTailByte = Buffer.alloc(1);
+          await readExactAsync(handle, lastTailByte, 0, 1, fdSnapshot.size - 1);
+          if (lastTailByte[0] !== NL) {
+            cleanupMidSuffixRows();
+            return null;
+          }
+          currentSnapshot = fdSnapshot;
+          growthPasses += 1;
+          continue;
+        }
+        throw new TranscriptChangedError();
+      }
+      break;
     }
     if (carry.length) {
       const workStart = performance.now();
@@ -2920,7 +2987,7 @@ async function appendExtendAsync(
     const finalTxStart = Date.now();
     const next = inTransaction(() => {
       assertHeaderUnchanged();
-      assertStableSnapshot(handle.fd, header.transcriptPath, snapshot);
+      assertStableSnapshot(handle.fd, header.transcriptPath, currentSnapshot);
       for (const params of pendingRows) {
         insertStmt.run(...params);
       }
@@ -2928,7 +2995,7 @@ async function appendExtendAsync(
       const tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : header.tailChecksum;
       const updated: IndexHeader = {
         ...header,
-        ...snapshotFields(snapshot),
+        ...snapshotFields(currentSnapshot),
         prefixDigest: prefixHash.copy().digest("hex"),
         tailChecksum,
         itemCount,
@@ -2945,29 +3012,15 @@ async function appendExtendAsync(
     recordLoopHolder("chat-history-index:append-extend-slice", Date.now() - finalTxStart);
 
     rememberHashState(next, prefixHash);
-    if (suffixAlreadyHashed) {
+    if (suffixAlreadyHashed && growthPasses === 0) {
       runtimeCache().certifiedAppendHits += 1;
     }
-    return next;
+    return { value: next, snapshot: currentSnapshot };
   } catch (error) {
-    if (flushedMidSuffix) {
-      try {
-        inTransaction(() => {
-          const current = getHeader(header.sessionId);
-          if (current && current.lineage === header.lineage && current.itemCount === header.itemCount) {
-            db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq > ?`).run(
-              header.sessionId,
-              header.itemCount,
-            );
-          }
-        });
-      } catch {
-        // Best-effort cleanup; next rebuild/append overwrites rows above header.itemCount.
-      }
-    }
+    cleanupMidSuffixRows();
     throw error;
   } finally {
-    if (activeTokens.get(header.sessionId) === extendToken) {
+    if (activeTokens.get(header.sessionId)?.token === extendToken) {
       activeTokens.delete(header.sessionId);
     }
   }
@@ -3134,8 +3187,8 @@ async function ensureFreshAsyncUncoalesced(
       ) {
         const extended = await appendExtendAsync(header, handle, snapshot, startInvalidationGen, locatorSessionKey);
         if (extended) {
-          markLocatorReadyBestEffort(locatorSessionKey, extended.itemCount);
-          return { value: extended, snapshot };
+          markLocatorReadyBestEffort(locatorSessionKey, extended.value.itemCount);
+          return extended;
         }
       }
 
