@@ -584,7 +584,7 @@ async function ensureBrokeredGrants(
         principalType: "agent",
         principalId: intent.agentId,
         projectId: item.projectId,
-        actions: ["discover", "use"],
+        actions: ["discover", "use", "manage"],
       })
       .catch(() => undefined);
   }
