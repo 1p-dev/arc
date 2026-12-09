@@ -119,8 +119,24 @@ describe("Gmail as an email inbox", () => {
   });
 
   it("forwards purpose through ConnectionService.runtime.mailboxAccessToken and rejects invalid purposes", async () => {
-    const { adapter } = adapterHolding(bundleWith(["https://www.googleapis.com/auth/gmail.send"]));
-    const service = createConnectionService({ adapters: [adapter] });
+    const material = bundleWith(["https://www.googleapis.com/auth/gmail.send"]);
+    const item = {
+      id: "item-1",
+      status: "active",
+      currentVersion: 1,
+      metadata: { kind: "oauth-bundle", tags: [], aliases: [], provenance: { provider: "google-workspace" } },
+    };
+    const projectBundle = vi.fn(async () => ({ token: Buffer.from("short-lived"), expiresAt: 99 })); // secret-scan-ok: fixture
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/oauth/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as never,
+      service: {
+        getManagedItem: vi.fn(async () => item),
+        resolveForIntegration: vi.fn(async () => material),
+      } as never,
+      accessTokenProjector: { projectBundle },
+    });
     const connectionRef = {
       source: "connection" as const,
       provider: "player-one" as const,
