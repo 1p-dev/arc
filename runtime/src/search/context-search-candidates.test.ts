@@ -515,6 +515,27 @@ describe("one builder per kind", () => {
         "player-one/player-one@main · planning/models/remote.md:1-112: Host the catalogue remotely as signed JSON.",
       foldOnly: true,
     });
+    expect(built.candidates[0]?.text).toContain("[player-one/player-one@main] planning/models/remote.md:1-112");
+  });
+
+  it("includes foldSourceNames in judge text when a source has a display title without a repo", () => {
+    const built = buildCandidates(
+      [
+        hit({
+          provider: "fold:g1-orders-coop",
+          path: "dev-skills/orders-coop-build-and-run/SKILL.md:1-40",
+          filePath: "dev-skills/orders-coop-build-and-run/SKILL.md",
+          rank: { title: "Build and run", description: "OrdersCoopApiFactory starts the service on Mongo." },
+        }),
+      ],
+      {
+        ...ROOTS,
+        foldSourceNames: new Map([["g1-orders-coop", "Acme.Orders.Coop (Acme-Org/Acme.Orders.Coop)"]]),
+      },
+    );
+    expect(built.candidates[0]?.text).toContain(
+      "[Acme.Orders.Coop (Acme-Org/Acme.Orders.Coop)] dev-skills/orders-coop-build-and-run/SKILL.md:1-40",
+    );
   });
 
   it("drops a Memory Space's scaffold files at the space root, and keeps a file of that name deeper down", () => {
