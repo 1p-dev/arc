@@ -57,7 +57,11 @@ import {
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import { describeRoutingTestPools, withNamedProject } from "./routing-pool-context.js";
+import {
+  describeRoutingTestPools,
+  withNamedProject,
+  withSimulatedAgentProject,
+} from "./routing-pool-context.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Model Router control plane. Routing data lives in the runtime-owned SQLite
@@ -400,11 +404,13 @@ export const routingHandlers: GatewayRequestHandlers = {
         : undefined;
       const routingContext = chatContext
         ? withNamedProject(chatContext, { chatStored: chat?.entry !== undefined, projectId: simulated.projectId })
-        : jobSimulationContext({
-            cfg,
-            context: simulated,
-            readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
-          });
+        : withSimulatedAgentProject(
+            jobSimulationContext({
+              cfg,
+              context: simulated,
+              readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
+            }),
+          );
       const route = resolveRoute({ cfg, context: routingContext });
       // The effective thinking level of every chain entry, primary first,
       // from the same ladder every attempt runs (agents/thinking-resolution.ts)

@@ -7,10 +7,16 @@
  * own (not connected) is left as the router said it. The loopback gateway is
  * faked.
  */
-import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { closePlayerOneDb, resetPlayerOneDbForTests } from "../../player-one-db/database.js";
+import { createProject } from "../../projects/store.js";
 
 const mockSimulateAnswer = vi.hoisted(() => ({
+  lastRoutingTestParams: undefined as Record<string, unknown> | undefined,
   current: {
     route: { primary: { provider: "fx-route", model: "alpha" }, fallbacks: ["fx-route/beta[high]"] } as {
       primary?: { provider: string; model: string };
@@ -31,8 +37,9 @@ const mockSimulateAnswer = vi.hoisted(() => ({
 vi.mock("../../gateway/loopback/client.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
-      request: async (method: string) => {
+      request: async (method: string, params?: Record<string, unknown>) => {
         if (method === "routing.test") {
+          mockSimulateAnswer.lastRoutingTestParams = params;
           return mockSimulateAnswer.current;
         }
         if (method === "models.list") {
@@ -59,13 +66,13 @@ useFixtureCatalogue();
 
 const { createRoutingTool } = await import("./routing.js");
 
-async function simulate(): Promise<Record<string, unknown>> {
+async function simulate(extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   return await (
     createRoutingTool({ sessionKey: "agent:main:chat-1" }).execute as (
       id: string,
       params: Record<string, unknown>,
     ) => Promise<Record<string, unknown>>
-  )("call", { action: "simulate", surface: "ui" });
+  )("call", { action: "simulate", surface: "ui", ...extra });
 }
 
 describe("routing simulate: the deciding level", () => {
@@ -143,5 +150,49 @@ describe("routing simulate: the deciding level", () => {
     } finally {
       mockSimulateAnswer.current = prev;
     }
+  });
+
+  describe("projectId resolution on simulate", () => {
+    const tempDirs: string[] = [];
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+
+    afterEach(() => {
+      closePlayerOneDb();
+      resetPlayerOneDbForTests();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      for (const dir of tempDirs.splice(0)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("resolves projectId by exact name or id and forwards it into routing.test context", async () => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "routing-simulate-project-"));
+      tempDirs.push(tmp);
+      process.env.PLAYER_ONE_STATE_DIR = tmp;
+      resetPlayerOneDbForTests();
+
+      const project = createProject({ name: "Example Org" });
+
+      mockSimulateAnswer.lastRoutingTestParams = undefined;
+      const byName = await simulate({ agentId: "local-lead", projectId: "Example Org" });
+      expect(byName.status).toBe("ok");
+      expect(mockSimulateAnswer.lastRoutingTestParams).toEqual({
+        context: expect.objectContaining({ agentId: "local-lead", projectId: project.id }),
+      });
+
+      mockSimulateAnswer.lastRoutingTestParams = undefined;
+      const byId = await simulate({ agentId: "local-lead", projectId: project.id });
+      expect(byId.status).toBe("ok");
+      expect(mockSimulateAnswer.lastRoutingTestParams).toEqual({
+        context: expect.objectContaining({ agentId: "local-lead", projectId: project.id }),
+      });
+
+      const missing = await simulate({ agentId: "local-lead", projectId: "Does Not Exist" });
+      expect(missing).toMatchObject({ status: "error", error: "not_found" });
+    });
   });
 });

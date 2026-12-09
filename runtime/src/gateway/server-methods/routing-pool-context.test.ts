@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { describePoolPayer, type ResolvedActivePool } from "../../agents/routing/active-pool.js";
 import type { AccountPool } from "../../agents/routing/pools-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/pool-read.js";
-import { describeRoutingTestPools, withNamedProject } from "./routing-pool-context.js";
+import { describeRoutingTestPools, withNamedProject, withSimulatedAgentProject } from "./routing-pool-context.js";
 
 // The pool half of routing.test, with the stores out of the way: the report reads what the route resolved, the chat's
 // row, one fallback resolution and one project, and states them without recomputing the hierarchy.
@@ -283,5 +283,43 @@ describe("withNamedProject", () => {
     const context = { agentId: "main" };
     expect(withNamedProject(context, { chatStored: true, projectId: "proj-1" })).toBe(context);
     expect(withNamedProject(context, { chatStored: false })).toBe(context);
+  });
+});
+
+describe("withSimulatedAgentProject", () => {
+  it("derives projectId when the simulated agent belongs to exactly one project", () => {
+    expect(
+      withSimulatedAgentProject(
+        { agentId: "local-lead" },
+        { listAgentProjects: () => [{ id: "proj-local-one" }] },
+      ),
+    ).toEqual({
+      agentId: "local-lead",
+      projectId: "proj-local-one",
+    });
+  });
+
+  it("does not guess when an agent belongs to zero or multiple projects", () => {
+    const multi = { agentId: "main" };
+    expect(
+      withSimulatedAgentProject(multi, {
+        listAgentProjects: () => [{ id: "proj-1" }, { id: "proj-2" }],
+      }),
+    ).toBe(multi);
+    expect(withSimulatedAgentProject(multi, { listAgentProjects: () => [] })).toBe(multi);
+  });
+
+  it("keeps an explicit projectId unchanged without querying agent links", () => {
+    let called = false;
+    const explicit = { agentId: "local-lead", projectId: "proj-explicit" };
+    expect(
+      withSimulatedAgentProject(explicit, {
+        listAgentProjects: () => {
+          called = true;
+          return [{ id: "proj-other" }];
+        },
+      }),
+    ).toBe(explicit);
+    expect(called).toBe(false);
   });
 });
