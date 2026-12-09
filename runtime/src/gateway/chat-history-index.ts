@@ -1099,6 +1099,16 @@ export function recordSessionTranscriptMutation(mutation: SessionTranscriptMutat
   observeMutationEpoch(state, mutation.epoch);
 
   if (mutation.kind === "invalidate") {
+    if (mutation.reason === "unseeded_append") {
+      // An unseeded tail append only added bytes at EOF without a sequence
+      // certificate (e.g. a system notice written after a restart before any
+      // run seeded the tracker). Drop in-memory trust so `ensureFresh` proves
+      // the persisted SHA-256 prefix and extends incrementally (falling back to
+      // `buildFull` on any prefix mismatch), rather than wiping the persisted
+      // SQLite index and marking the locator stale.
+      clearTrustedPath(state, transcriptPath);
+      return;
+    }
     if (isValidTruncationDetails(mutation)) {
       recordTruncationRange(state, transcriptPath, mutation);
     } else if (mutation.reason !== "truncate") {
