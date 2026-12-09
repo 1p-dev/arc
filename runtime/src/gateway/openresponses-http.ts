@@ -56,10 +56,10 @@ import {
 } from "./open-responses.schema.js";
 import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { buildAgentPrompt } from "./openresponses-prompt.js";
+import { ensurePlatformCallerNewSessionEntry } from "./platform-caller-session.js";
 import {
   checkPlatformCallerSessionAccess,
   consumePlatformCallerAgentTurnBudget,
-  ensurePlatformCallerNewSessionEntry,
   foldPlatformCallerUntrustedSystemText,
   resolvePlatformCallerHttpInputProvenance,
   sendPlatformCallerManageHttpError,

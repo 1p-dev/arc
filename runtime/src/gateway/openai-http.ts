@@ -77,10 +77,10 @@ import {
 } from "./local-runtime-capability.js";
 import { WRITE_SCOPE } from "./method-scopes.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
+import { ensurePlatformCallerNewSessionEntry } from "./platform-caller-session.js";
 import {
   checkPlatformCallerSessionAccess,
   consumePlatformCallerAgentTurnBudget,
-  ensurePlatformCallerNewSessionEntry,
   foldPlatformCallerUntrustedSystemText,
   resolvePlatformCallerHttpInputProvenance,
   sendPlatformCallerManageHttpError,

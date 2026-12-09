@@ -12,6 +12,11 @@
  * 2. An unreachable or throwing checker answers `503 access-unavailable` with `Retry-After` /
  *    `retryAfterMs` — never an allow, never a cached yes.
  * 3. Tokens are never logged, echoed in errors, or stored as readable properties on client state.
+ *
+ * Boundary note: `gateway/auth.ts` (imported by `browser/control-auth.ts`) imports this module.
+ * Keep this file free of `gateway/session-utils.ts` and agent runtime imports so the browser chunk
+ * never statically pulls in `agents/pi-embedded` / `browser/resource-diagnostics`. Helpers that read
+ * or mutate the gateway session store live in `gateway/platform-caller-session.ts`.
  */
 
 import { randomUUID } from "node:crypto";
@@ -23,13 +28,7 @@ import {
   type AppRefusedParam,
 } from "../apps/permissions/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import {
-  mergeSessionEntry,
-  resolveAgentIdFromSessionKey,
-  resolveAgentMainSessionKey,
-  updateSessionStoreKeys,
-  type SessionEntry,
-} from "../config/sessions.js";
+import { resolveAgentIdFromSessionKey, resolveAgentMainSessionKey, type SessionEntry } from "../config/sessions.js";
 import {
   consumeOutsideAgentTurnBudget,
   peekOutsideAgentTurnBudget,
@@ -54,7 +53,6 @@ import { READ_SCOPE, WRITE_SCOPE, resolveRequiredOperatorScopeForMethod, type Op
 import { platformTokenDeadlineMs } from "./platform-token.js";
 import { ConnectErrorDetailCodes } from "./protocol/connect-error-details.js";
 import { ErrorCodes, errorShape, type ErrorShape } from "./protocol/index.js";
-import { migrateAndPruneGatewaySessionStoreKey, resolveGatewaySessionStoreTarget } from "./session-utils.js";
 
 const log = createSubsystemLogger("gateway/platform-caller");
 
@@ -961,62 +959,6 @@ export function checkPlatformCallerSessionAccess(params: {
     };
   }
   return { ok: true, isNewSession: false, starter };
-}
-
-/**
- * Persist a newly created software-started session entry with `messageOrigin: "api"` and
- * `startedBy: "software:<actor>"`. Never overwrites an existing entry; if a non-matching entry
- * raced in concurrently, returns `{ ok: false }` without modifying the store.
- */
-export async function ensurePlatformCallerNewSessionEntry(params: {
-  cfg: PlayerOneConfig;
-  storePath: string | undefined;
-  rawSessionKey: string;
-  actor: string | undefined;
-}): Promise<{ ok: true; entry?: SessionEntry } | { ok: false; message: string }> {
-  const starter = platformCallerSessionStarter(params.actor);
-  if (!starter) {
-    return { ok: false, message: MANAGE_IS_A_PERSONS_MESSAGE };
-  }
-  if (!params.storePath) {
-    return { ok: true };
-  }
-  const target = resolveGatewaySessionStoreTarget({
-    cfg: params.cfg,
-    key: params.rawSessionKey,
-  });
-  let refusedMessage: string | undefined;
-  const persisted = await updateSessionStoreKeys({
-    storePath: params.storePath,
-    caller: "gateway:platform-caller-session",
-    sessionKeys: target.storeKeys,
-    mutate: (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg: params.cfg,
-        key: params.rawSessionKey,
-        store,
-      });
-      const existing = store[primaryKey];
-      if (existing) {
-        if (existing.ownerAuthority === true || existing.messageOrigin !== "api" || existing.startedBy !== starter) {
-          refusedMessage = "Software callers may only target sessions they started.";
-        }
-        return existing;
-      }
-      const created = mergeSessionEntry(undefined, {
-        sessionId: randomUUID(),
-        updatedAt: Date.now(),
-        messageOrigin: "api",
-        startedBy: starter,
-      });
-      store[primaryKey] = created;
-      return created;
-    },
-  });
-  if (refusedMessage) {
-    return { ok: false, message: refusedMessage };
-  }
-  return { ok: true, entry: persisted };
 }
 
 /** Send an HTTP 403 `manage-is-a-persons` JSON error for a software platform caller refusal. */
