@@ -182,6 +182,75 @@ describe("ProjectAccountPoolsCard", () => {
     expect(dropdown.className.split(/\s+/)).not.toContain("inline-flex");
   });
 
+  it("warns when Inherit (Default Pool) is outside ticked Allowed pools, and clears the tip once Default matches", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+
+    const g1Checkbox = await screen.findByRole("checkbox", { name: "Allow G1" });
+    expect(document.querySelector("[data-project-default-outside-allowed]")).toBeNull();
+
+    fireEvent.click(g1Checkbox);
+    const tip = document.querySelector("[data-project-default-outside-allowed]");
+    expect(tip?.textContent).toContain("Default Pool");
+    expect(tip?.textContent).toContain("not ticked under Allowed pools");
+
+    const dropdown = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!;
+    fireEvent.click(dropdown);
+    const g1Option = await screen.findByRole("option", { name: /^G1\b/ });
+    fireEvent.click(g1Option);
+
+    expect(document.querySelector("[data-project-default-outside-allowed]")).toBeNull();
+  });
+
+  it("saves both Default pool and Allowed pools in one save regardless of click order", async () => {
+    // Order 1: Allowed first, then Default.
+    const first = render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Allow G1" }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!);
+    fireEvent.click(await screen.findByRole("option", { name: /^G1\b/ }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-project-pools-save]")!);
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("pools.assignProject", {
+        projectId: "proj-local-one",
+        defaultPoolId: "g1",
+        allowedPools: ["g1"],
+      });
+    });
+
+    first.unmount();
+    state.request.mockClear();
+
+    // Order 2: Default first, then Allowed.
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("checkbox", { name: "Allow G1" });
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!);
+    fireEvent.click(await screen.findByRole("option", { name: /^G1\b/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Allow G1" }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-project-pools-save]")!);
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("pools.assignProject", {
+        projectId: "proj-local-one",
+        defaultPoolId: "g1",
+        allowedPools: ["g1"],
+      });
+    });
+  });
+
   it("hides cleanly when pools.list is unsupported", async () => {
     state.request.mockResolvedValue({ ok: false, error: { message: "unknown method: pools.list" } });
 

@@ -93,6 +93,10 @@ function defaultReadSessionProject(sessionKey: string): RoutingPoolProjectSummar
   }
 }
 
+export function lookupProjectByIdOrName(projectRef: string): ProjectLookupResult {
+  return defaultReadProjectByIdOrName(projectRef);
+}
+
 function defaultReadProjectByIdOrName(projectRef: string): ProjectLookupResult {
   const trimmed = projectRef.trim();
   if (!trimmed) {

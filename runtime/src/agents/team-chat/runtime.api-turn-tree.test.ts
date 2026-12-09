@@ -31,7 +31,13 @@ vi.mock("../../a2a/dispatch/remote-execution.js", async (importOriginal) => ({
 
 const config = {
   agents: {
-    list: [{ id: "main" }, { id: "pubbot" }, { id: "researcher" }, { id: "take-on-probe" }, { id: "take-on-inside" }],
+    list: [
+      { id: "main" },
+      { id: "pubbot" },
+      { id: "researcher" },
+      { id: "take-on-probe", outsideRelayTargets: ["agent:take-on-inside:subagent:inside-1"] },
+      { id: "take-on-inside" },
+    ],
   },
   tools: { sessions: { visibility: "all" } },
 } as PlayerOneConfig;

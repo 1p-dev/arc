@@ -13,6 +13,7 @@ import {
   revokeIntegrationGrants,
 } from "./byo-oauth/vault-items.js";
 import { canonicalHttpsUrl, connectionCallbackPath, resolveConnectionCallbackUrl } from "./callback-url.js";
+import { ConnectionFailure } from "./failures.js";
 import {
   connectionOperatorContext,
   newOAuthState,
@@ -46,6 +47,7 @@ import type {
   ConnectionDelivery,
   ConnectionItemView,
   ConnectionMailboxAccessToken,
+  ConnectionMailboxTokenPurpose,
   ConnectionManifest,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
@@ -105,7 +107,11 @@ export type Microsoft365ConnectionAdapterDependencies = {
 };
 
 export type Microsoft365ConnectionAdapter = ConnectionAdapter & {
-  mailboxAccessToken(input: { connectionId: string; forceRefresh?: boolean }): Promise<ConnectionMailboxAccessToken>;
+  mailboxAccessToken(input: {
+    connectionId: string;
+    forceRefresh?: boolean;
+    purpose?: ConnectionMailboxTokenPurpose;
+  }): Promise<ConnectionMailboxAccessToken>;
 };
 
 type Microsoft365Options = {
@@ -930,9 +936,16 @@ async function disconnect(
  * put on the item when the mailbox was connected.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; forceRefresh?: boolean },
+  input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: AdapterDeps,
 ): Promise<ConnectionMailboxAccessToken> {
+  if (input.purpose === "send") {
+    throw new ConnectionFailure(
+      "missing_capability",
+      "Microsoft 365 connections do not support HTTPS API mail sending yet",
+      MICROSOFT_365_ADAPTER_ID,
+    );
+  }
   const id = optionalText(input.connectionId, 200);
   if (!id) {
     throw new Error("Microsoft 365 connection reference is invalid");

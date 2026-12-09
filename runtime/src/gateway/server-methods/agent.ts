@@ -24,7 +24,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
+import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -1603,6 +1603,7 @@ export const agentHandlers: GatewayRequestHandlers = {
                 return existingStoreEntry;
               }
             }
+            const nonOwnerAppNewSession = !existingStoreEntry && appIsTheOperator(client) === false;
             const patchForWrite =
               isSoftwareCaller && !existingStoreEntry && softwareSessionStarter
                 ? {
@@ -1610,7 +1611,12 @@ export const agentHandlers: GatewayRequestHandlers = {
                     messageOrigin: "api" as const,
                     startedBy: softwareSessionStarter,
                   }
-                : nextEntryPatch;
+                : nonOwnerAppNewSession
+                  ? {
+                      ...nextEntryPatch,
+                      messageOrigin: "api" as const,
+                    }
+                  : nextEntryPatch;
             const patched = mergeSessionEntry(existingStoreEntry, patchForWrite);
             const withSkills =
               startSkills && !inlineUserTurnRejection

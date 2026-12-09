@@ -1090,11 +1090,17 @@ describe("the origin a team-chat message carries", () => {
   it("carries a channel stranger's turn's origin on the message it sends", async () => {
     const thread = openPair();
     const deliverSessionInput = queued();
+    const relayConfig: PlayerOneConfig = {
+      ...config(),
+      agents: {
+        list: [{ id: "main", outsideRelayTargets: [thread.targetSessionKey] }, { id: "researcher" }],
+      },
+    };
     const execute = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
         operatorDeviceTurn: strangerTurn,
-        config: config(),
+        config: relayConfig,
         callGateway: vi.fn() as never,
       },
       { deliverSessionInput },
@@ -1114,13 +1120,19 @@ describe("the origin a team-chat message carries", () => {
     holdRunTurnOrigin("run-relay", { origin: "remote", passedOn: true });
     const thread = openPair();
     const deliverSessionInput = queued();
+    const relayConfig: PlayerOneConfig = {
+      ...config(),
+      agents: {
+        list: [{ id: "main", outsideRelayTargets: [thread.targetSessionKey] }, { id: "researcher" }],
+      },
+    };
     const execute = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
         runId: "run-relay",
         teamChatChain: { id: "chain-relay", hop: 1 },
         operatorDeviceTurn: { sessionKey: "agent:main:main", runId: "run-relay" },
-        config: config(),
+        config: relayConfig,
         callGateway: vi.fn() as never,
       },
       { deliverSessionInput },

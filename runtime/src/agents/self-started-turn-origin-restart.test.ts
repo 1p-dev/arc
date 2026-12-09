@@ -24,7 +24,7 @@ import {
   resetJournalWaitTimersForTests,
   scheduleJournalTimeWait,
 } from "../gateway/journal-wait-wake.js";
-import { checkOpenWaitsAtRunEnd, OPEN_WAIT_TYPE } from "../gateway/open-wait-check.js";
+import { checkOpenWaitsAtRunEnd, gatewayOpenWaitDeps, OPEN_WAIT_TYPE } from "../gateway/open-wait-check.js";
 import { sweepStaleJournalWaits } from "../gateway/stale-wait-sweep.js";
 import { gatewayJournalWriteWakeDeps, notifyJournalWriteWaiters } from "../gateway/wait-wakes.js";
 import type { JournalServiceDeps } from "../journal/service.js";
@@ -1321,6 +1321,237 @@ describe("T-1209 security boundaries: dashboard keys, parent makers, notice ceil
         assertToolsRefused(wakeTurn.runId, "ops-manager");
       } finally {
         wakeTurn.release();
+      }
+    }
+  });
+
+  it("pins scheduleTimeWait writingOrigin on its own (M2): outside write stays direct even when session lastTurn is already operator", async () => {
+    const dashboardLead = "agent:main:dashboard:op-pin-m2-lead";
+    const agentYChat = "agent:ops-manager:subagent:a2a-target-y-pin-m2";
+    const sessionId = "sess-y-pin-m2";
+    await seedSessionRow("main", dashboardLead, {});
+    const yTranscript = await seedSessionRow("ops-manager", agentYChat, {
+      sessionId,
+      messageOrigin: "operator",
+      spawnedBy: dashboardLead,
+      lastTurnStart: {
+        sessionId,
+        turnStartId: "ts-y-m2-op",
+        origin: "operator",
+      },
+    });
+    writeTranscriptLines(yTranscript, [
+      {
+        type: "message",
+        id: "m-y-m2-op",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "operator turn" }],
+          [TURN_START_MESSAGE_FIELD]: "ts-y-m2-op",
+        },
+      },
+    ]);
+    // Session's lastTurn is operator (so last-turn narrowing alone would return "operator").
+    recordSessionLastTurn({
+      sessionKey: agentYChat,
+      sessionId,
+      runId: nextRunId("op-last-m2"),
+      prompt: "operator prompt",
+      inputProvenance: { kind: "external_user", origin: "operator" },
+    } as never);
+    expect(runtimeNoticeOriginForSession({ sessionKey: agentYChat }).origin).toBe("operator");
+
+    // An outside writing run (or MCP write with turnOrigin: direct) writes a journal time wait while lastTurn is operator.
+    const outsideRun = nextRunId("outside-write-m2");
+    const releaseOutside = holdRunTurnOrigin(outsideRun, { origin: "direct", passedOn: true }, agentYChat);
+    const dueAtMs = 1_700_000_180_000;
+    const dueAtIso = new Date(dueAtMs).toISOString();
+    const journalDeps: JournalServiceDeps = {
+      store: {
+        append: async () => ({ id: 951, at: dueAtMs - 60_000, duplicate: false }),
+        appendRuntime: async () => true,
+        query: () => ({ entries: [], nextCursor: null }),
+      } as never,
+      now: () => dueAtMs - 60_000,
+      identify: (sessionKey) => ({
+        sessionKey,
+        who: "y-worker",
+        managerKey: dashboardLead,
+        rootKey: dashboardLead,
+        role: "worker",
+        teams: [],
+        arc: null,
+        project: "default",
+      }),
+      branch: () => ({ sessionKeys: [agentYChat], truncated: false }),
+      findProject: () => null,
+      afterAppend: async (entry, written, context) => {
+        const wakeDeps = gatewayJournalWriteWakeDeps();
+        await notifyJournalWriteWaiters(
+          entry,
+          written,
+          {
+            ...wakeDeps,
+            cancelSupersededTimeWaits: () => {},
+            previousTaskStatus: () => null,
+          },
+          context,
+        );
+      },
+    };
+    try {
+      await createJournalTool({ sessionKey: agentYChat, runId: outsideRun }, () => journalDeps).execute("call-m2", {
+        action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "waiting",
+        taskId: "T-pin-m2",
+        headline: "outside-written wait",
+        note: "waiting on time",
+        waitsOn: { kind: "time", ref: dueAtIso },
+      });
+    } finally {
+      releaseOutside();
+    }
+
+    // Even across a gateway restart while lastTurnStart on disk is "operator", the persisted wake stays "direct".
+    simulateGatewayRestart();
+    const rawLedger = JSON.parse(fs.readFileSync(path.join(tmpDir, "wake-ledger.json"), "utf8")) as Array<
+      Record<string, unknown>
+    >;
+    expect(rawLedger).toHaveLength(1);
+    const handler = createJournalWaitWakeHandler({
+      now: () => dueAtMs + 1_000,
+      readOpenWait: () => ({
+        entryId: 951,
+        sessionKey: agentYChat,
+        taskId: "T-pin-m2",
+        status: "waiting",
+        headline: "outside-written wait",
+        note: "waiting on time",
+        waitsOn: { kind: "time", ref: dueAtIso },
+        at: dueAtMs - 60_000,
+        project: null,
+      }),
+      isSessionLive: () => true,
+      resolveOrigin: async ({ sessionKey, origin, originRecorded }) => {
+        const resolved = originRecorded
+          ? narrowNoticeOriginForSession({ sessionKey, ...(origin ? { origin } : {}) })
+          : runtimeNoticeOriginForSession({ sessionKey });
+        return { ...(resolved.origin ? { origin: resolved.origin } : {}), originRecorded: true as const };
+      },
+    });
+    const action = await handler.reload(rawLedger[0] as never);
+    expect(action.action).toBe("deliver");
+    if (action.action === "deliver") {
+      const wakeTurn = runSystemDeliveryTurn({
+        sessionKey: agentYChat,
+        idempotencyKey: "wait-ended:951",
+        input: {
+          kind: "system",
+          type: action.wake.type,
+          text: action.wake.text,
+          ...(action.wake.origin ? { origin: action.wake.origin } : {}),
+          ...(action.wake.data ? { data: action.wake.data } : {}),
+        },
+      });
+      try {
+        expect(wakeTurn.origin.origin).toBe("direct");
+        assertToolsRefused(wakeTurn.runId, "ops-manager");
+      } finally {
+        wakeTurn.release();
+      }
+    }
+  });
+
+  it("pins open-wait runId narrowing on its own (M3): ended outside run stays direct even when session lastTurn is already operator", async () => {
+    const dashboardLead = "agent:main:dashboard:op-pin-m3-lead";
+    const agentYChat = "agent:ops-manager:subagent:a2a-target-y-pin-m3";
+    const sessionId = "sess-y-pin-m3";
+    await seedSessionRow("main", dashboardLead, {});
+    const yTranscript = await seedSessionRow("ops-manager", agentYChat, {
+      sessionId,
+      messageOrigin: "operator",
+      spawnedBy: dashboardLead,
+      lastTurnStart: {
+        sessionId,
+        turnStartId: "ts-y-m3-op",
+        origin: "operator",
+      },
+    });
+    writeTranscriptLines(yTranscript, [
+      {
+        type: "message",
+        id: "m-y-m3-op",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "operator turn" }],
+          [TURN_START_MESSAGE_FIELD]: "ts-y-m3-op",
+        },
+      },
+    ]);
+    // Session's lastTurn is operator (so last-turn narrowing alone would return "operator").
+    recordSessionLastTurn({
+      sessionKey: agentYChat,
+      sessionId,
+      runId: nextRunId("op-last-m3"),
+      prompt: "operator prompt",
+      inputProvenance: { kind: "external_user", origin: "operator" },
+    } as never);
+    expect(runtimeNoticeOriginForSession({ sessionKey: agentYChat }).origin).toBe("operator");
+
+    // Ended outside run sits in endedTurnOrigins while lastTurn is operator.
+    const outsideEndedRun = nextRunId("outside-end-m3");
+    const releaseOutside = holdRunTurnOrigin(outsideEndedRun, { origin: "direct", passedOn: true }, agentYChat);
+    releaseOutside();
+
+    const defaultResolveOrigin = gatewayOpenWaitDeps().resolveOrigin;
+    const openWaitDeliveries: DeliverSessionInputParams[] = [];
+    for (const marks of [new Map(), new Map([[961, { toldAt: 4_000, escalatedAt: null }]])]) {
+      await checkOpenWaitsAtRunEnd(
+        {
+          sessionKey: agentYChat,
+          row: { spawnedBy: dashboardLead, label: "y-worker" },
+          runStartedAt: 5_000,
+          runId: outsideEndedRun,
+        },
+        {
+          now: () => 10_000,
+          readOpenWaits: () => [
+            {
+              entryId: 961,
+              sessionKey: agentYChat,
+              taskId: "T-pin-m3",
+              status: "waiting",
+              headline: "open wait",
+              note: "w",
+              waitsOn: null,
+              at: 2_000,
+              project: null,
+            },
+          ],
+          liveness: () => ({ alive: false, why: "unnamed" }),
+          readMarks: () => marks,
+          markTold: async () => {},
+          markEscalated: async () => {},
+          pendingWork: async () => [],
+          readRow: () => ({}),
+          deliver: async (params) => {
+            openWaitDeliveries.push(params);
+          },
+          resolveOrigin: defaultResolveOrigin,
+        },
+      );
+    }
+    expect(openWaitDeliveries).toHaveLength(2);
+    for (const delivery of openWaitDeliveries) {
+      const turn = runSystemDeliveryTurn(delivery);
+      try {
+        expect(turn.origin.origin, `open-wait to ${delivery.sessionKey} must narrow by runId`).toBe("direct");
+        assertToolsRefused(turn.runId, delivery.sessionKey === agentYChat ? "ops-manager" : "main");
+      } finally {
+        turn.release();
       }
     }
   });

@@ -21,14 +21,20 @@ export type ThreadRecord = {
   root: string;
   lastMessageId: string;
   references: string[];
+  /** Gmail thread ID returned by Gmail API sends, kept so replies stay in the Gmail thread. */
+  gmailThreadId?: string;
   updatedAt: number;
+};
+
+export type ThreadAppendOptions = {
+  gmailThreadId?: string | null;
 };
 
 export interface ThreadStore {
   get(sessionKey: string): Promise<ThreadRecord | null>;
   set(sessionKey: string, record: ThreadRecord): Promise<void>;
   /** Update the chain with a newly sent outbound message; merges references. */
-  append(sessionKey: string, messageId: string): Promise<ThreadRecord>;
+  append(sessionKey: string, messageId: string, opts?: ThreadAppendOptions): Promise<ThreadRecord>;
   /** In-memory size, for diagnostics/tests. */
   size(): number;
 }
@@ -44,13 +50,15 @@ export class InMemoryThreadStore implements ThreadStore {
     this.map.set(sessionKey, { ...record });
   }
 
-  async append(sessionKey: string, messageId: string): Promise<ThreadRecord> {
+  async append(sessionKey: string, messageId: string, opts?: ThreadAppendOptions): Promise<ThreadRecord> {
     const existing = this.map.get(sessionKey);
+    const gmailThreadId = opts?.gmailThreadId === null ? undefined : opts?.gmailThreadId || existing?.gmailThreadId;
     if (!existing) {
       const fresh: ThreadRecord = {
         root: messageId,
         lastMessageId: messageId,
         references: [messageId],
+        ...(gmailThreadId ? { gmailThreadId } : {}),
         updatedAt: Date.now(),
       };
       this.map.set(sessionKey, fresh);
@@ -63,6 +71,7 @@ export class InMemoryThreadStore implements ThreadStore {
       root: existing.root,
       lastMessageId: messageId,
       references: nextRefs,
+      ...(gmailThreadId ? { gmailThreadId } : {}),
       updatedAt: Date.now(),
     };
     this.map.set(sessionKey, updated);
@@ -135,16 +144,18 @@ export class JsonFileThreadStore implements ThreadStore {
     });
   }
 
-  async append(sessionKey: string, messageId: string): Promise<ThreadRecord> {
+  async append(sessionKey: string, messageId: string, opts?: ThreadAppendOptions): Promise<ThreadRecord> {
     const cache = await this.load();
     let result!: ThreadRecord;
     await this.enqueueWrite(() => {
       const existing = cache.get(sessionKey);
+      const gmailThreadId = opts?.gmailThreadId === null ? undefined : opts?.gmailThreadId || existing?.gmailThreadId;
       if (!existing) {
         result = {
           root: messageId,
           lastMessageId: messageId,
           references: [messageId],
+          ...(gmailThreadId ? { gmailThreadId } : {}),
           updatedAt: Date.now(),
         };
         cache.set(sessionKey, result);
@@ -157,6 +168,7 @@ export class JsonFileThreadStore implements ThreadStore {
         root: existing.root,
         lastMessageId: messageId,
         references: nextRefs,
+        ...(gmailThreadId ? { gmailThreadId } : {}),
         updatedAt: Date.now(),
       };
       cache.set(sessionKey, result);

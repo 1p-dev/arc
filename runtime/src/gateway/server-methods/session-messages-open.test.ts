@@ -23,6 +23,7 @@ vi.mock("../session-utils.js", () => ({
 
 vi.mock("./chat-history-page.js", () => ({
   readChatHistoryPage: mocks.readChatHistoryPage,
+  readChatHistoryPageAsync: async (...args: unknown[]) => mocks.readChatHistoryPage(...args),
 }));
 
 vi.mock("./chat.js", () => ({
