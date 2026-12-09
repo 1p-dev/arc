@@ -717,12 +717,15 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       expect(catalogAfterRestart.some((m) => m.provider === "ui-custom")).toBe(false);
     });
 
-    it("leaves a hand-written 1p.json models.providers entry intact on disconnect, and clears models.json once config.patch removes it", async () => {
+    it("confirms and removes a 1p.json models.providers entry on last-account disconnect (T-1209), and direct config.patch still clears models.json", async () => {
       const handWrittenBlock = customProviderBlock({ modelId: "manual-model" });
       writeConfig({
         models: {
           providers: {
             "hand-written": handWrittenBlock as NonNullable<
+              NonNullable<PlayerOneConfig["models"]>["providers"]
+            >[string],
+            "config-only": customProviderBlock({ modelId: "config-model" }) as NonNullable<
               NonNullable<PlayerOneConfig["models"]>["providers"]
             >[string],
           },
@@ -731,26 +734,37 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       writeAuthProfiles({
         "hand-written:default": { type: "api_key", provider: "hand-written", key: "fixture-hw" }, // secret-scan-ok -- inert fixture
       });
-      writeModelsJson({ "hand-written": handWrittenBlock });
+      writeModelsJson({
+        "hand-written": handWrittenBlock,
+        "config-only": customProviderBlock({ modelId: "config-model" }),
+      });
 
-      const [ok] = await callOnboardAuthRemove({ profileId: "hand-written:default" });
+      // Unconfirmed disconnect refuses and leaves 1p.json and models.json untouched.
+      const [askOk, , askErr] = await callOnboardAuthRemove({ profileId: "hand-written:default" });
+      expect(askOk).toBe(false);
+      expect((askErr as { code?: string })?.code).toBe("config_entries_remove_confirm");
+      const beforeConfirmConfig = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
+      expect(beforeConfirmConfig.models?.providers?.["hand-written"]).toBeDefined();
+
+      // Confirmed disconnect removes 1p.json models.providers["hand-written"] and prunes models.json so rebuild never brings it back.
+      const [ok] = await callOnboardAuthRemove({
+        profileId: "hand-written:default",
+        confirmConfigEntries: ["models.providers.hand-written"],
+      });
       expect(ok).toBe(true);
-
-      // 1p.json is untouched (never silently deleted when we cannot distinguish hand-written config).
       const onDiskConfig = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
-      expect(onDiskConfig.models?.providers?.["hand-written"]).toBeDefined();
-
-      // Without removing it from 1p.json, regeneration re-creates the block from 1p.json.
+      expect(onDiskConfig.models?.providers?.["hand-written"]).toBeUndefined();
       resetModelsJsonReadyCacheForTest();
+      clearConfigCache();
       await ensurePlayerOneModelsJson(loadConfig(), mainAgentDir);
-      expect(readModelsJsonProviders()["hand-written"]).toBeDefined();
-
-      // Explicit config.patch removing models.providers["hand-written"] clears both 1p.json and models.json.
-      const [patchOk] = await callConfigPatch({ models: { providers: { "hand-written": null } } });
-      expect(patchOk).toBe(true);
       expect(readModelsJsonProviders()["hand-written"]).toBeUndefined();
+
+      // Explicit config.patch removing a config-only provider still clears both 1p.json and models.json.
+      const [patchOk] = await callConfigPatch({ models: { providers: { "config-only": null } } });
+      expect(patchOk).toBe(true);
+      expect(readModelsJsonProviders()["config-only"]).toBeUndefined();
       const modelsAfterPatch = await callModelsList();
-      expect(modelsAfterPatch.some((m) => m.provider === "hand-written")).toBe(false);
+      expect(modelsAfterPatch.some((m) => m.provider === "config-only")).toBe(false);
     });
   });
 });

@@ -17,6 +17,16 @@ vi.mock("../../runtime/src/agents/auth-profiles/oauth-callback.js", () => ({
 }));
 vi.mock("../../runtime/src/agents/auth-profiles/auth-remove.js", () => ({
   handleOnboardAuthRemove: auth.remove,
+  readProviderConfigEntries: vi.fn(async () => ({
+    entries: [],
+    modelsProviderKeys: [],
+    authProfileKeys: [],
+    authOrderKeys: [],
+  })),
+  removeProviderConfigEntries: vi.fn(async () => ({
+    removedEntries: [],
+    removedModelsProvider: false,
+  })),
 }));
 vi.mock("../../runtime/src/agents/auth-profiles/auth-refresh.js", () => ({
   handleOnboardOAuthRefresh: auth.refresh,

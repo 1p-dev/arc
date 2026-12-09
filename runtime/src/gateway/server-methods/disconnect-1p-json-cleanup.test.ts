@@ -28,6 +28,7 @@ import {
 } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
+import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
 import { clearConfigCache, loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
@@ -307,7 +308,7 @@ afterEach(() => {
 
 describe("T-1209: disconnect removes 1p.json models.providers and auth entries", () => {
   it("onboard.auth.remove (last account) confirms and removes 1p.json models.providers, auth.profiles, auth.order, providers.db, and all agents' models.json", async () => {
-    const canonicalAuthDir = path.join(stateDir, "auth");
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
     writeRawConfig({
       models: {
         providers: {
@@ -411,7 +412,7 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
   });
 
   it("onboard.auth.remove (non-last account) removes only that account's auth.profiles/auth.order and keeps models.providers.<id>", async () => {
-    const canonicalAuthDir = path.join(stateDir, "auth");
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
     writeRawConfig({
       models: {
         providers: {
@@ -452,7 +453,7 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
   });
 
   it("providers.delete cleans 1p.json auth.profiles even when no models.providers.<id> exists", async () => {
-    const canonicalAuthDir = path.join(stateDir, "auth");
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
     writeRawConfig({
       auth: {
         profiles: {
@@ -565,7 +566,7 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
   });
 
   it("removes router derivedProfiles from 1p.json without touching direct upstream accounts, and vice versa", async () => {
-    const canonicalAuthDir = path.join(stateDir, "auth");
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
     writeRawConfig({
       models: {
         providers: {
@@ -657,7 +658,7 @@ describe("T-1209: disconnect removes 1p.json models.providers and auth entries",
   });
 
   it("curated provider with models.providers.<id> in 1p.json removes its 1p.json entries and models.json block on last-account disconnect", async () => {
-    const canonicalAuthDir = path.join(stateDir, "auth");
+    const canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
     writeRawConfig({
       models: {
         providers: {
