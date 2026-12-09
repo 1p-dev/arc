@@ -300,7 +300,7 @@ test.describe("pool-assign permission card across gateway restart (T-1209)", () 
       ]);
 
       await sendChatMessage(page, "Please move Example Org to account pool G1.");
-      await expect(page.getByText(replyText), "agent turn did not finish").toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(replyText).first(), "agent turn did not finish").toBeVisible({ timeout: 60_000 });
 
       const captures = await readCaptures(envInfo.harnessOrigin, envInfo.sessionKey);
       const outputs = toolOutputsFromCaptures(captures);
