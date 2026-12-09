@@ -191,23 +191,38 @@ async function startProxyAndControlServer(params: {
 /**
  * Redirect `anthropic` API requests to the loopback proxy while keeping real
  * curated catalogue models, pricing, and fresh-install routing intact.
+ * Retries on `config changed since last load` in case a late full-boot step
+ * writes `1p.json` between `config.get` and `config.patch`.
  */
 async function pointAnthropicAtProxy(instance: PlayerOneInstance, proxyUrl: string): Promise<void> {
-  const snapshot = await instance.rpc<{ hash?: string }>("config.get", {});
-  await instance.rpc("config.patch", {
-    raw: JSON.stringify({
-      models: {
-        providers: {
-          anthropic: {
-            baseUrl: proxyUrl,
-            models: [],
-          },
+  const raw = JSON.stringify({
+    models: {
+      providers: {
+        anthropic: {
+          baseUrl: proxyUrl,
+          models: [],
         },
       },
-    }),
-    baseHash: snapshot.hash,
-    acknowledged_skills_loaded: true,
+    },
   });
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const snapshot = await instance.rpc<{ hash?: string }>("config.get", {});
+    try {
+      await instance.rpc("config.patch", {
+        raw,
+        baseHash: snapshot.hash,
+        acknowledged_skills_loaded: true,
+      });
+      return;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (attempt < 5 && msg.includes("config changed since last load")) {
+        await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 /** Seed one inert fake Anthropic API-key profile so OnboardingGate opens while BootstrapGate stays active. */
