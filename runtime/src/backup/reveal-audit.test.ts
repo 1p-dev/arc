@@ -54,7 +54,7 @@ describe("backup code reveal refusal audit helpers", () => {
     for (const candidate of rejected) {
       expect(
         sanitizeRevealAuditItemId(candidate, () => undefined),
-        String(candidate),
+        JSON.stringify(candidate),
       ).toBeUndefined();
     }
 

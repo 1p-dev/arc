@@ -102,7 +102,7 @@ function claimAuditSlot(connectionKey: string, detailCode: string, nowMs: number
     return false;
   }
   const cutoff = nowMs - REVEAL_REFUSAL_AUDIT_WINDOW_MS;
-  while (state.recentWrites.length > 0 && state.recentWrites[0]! <= cutoff) {
+  while (state.recentWrites.length > 0 && state.recentWrites[0] <= cutoff) {
     state.recentWrites.shift();
   }
   if (state.recentWrites.length >= MAX_TOTAL_REFUSAL_AUDITS_PER_WINDOW) {

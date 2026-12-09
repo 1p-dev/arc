@@ -783,7 +783,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     vi.spyOn(vaultGenerate, "generateVaultSecretValue").mockReturnValue(PASSPHRASE_SENTINEL);
     vi.spyOn(vaultRuntime, "getVaultService").mockResolvedValue(vaultService);
 
-    const minted = await vaultService.mintBackupExportPassphrase(
+    const minted = await vaultService.mintBackupPassphrase(
       {
         principalType: "operator",
         principalId: "admin-1",
