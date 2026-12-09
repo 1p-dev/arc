@@ -232,7 +232,7 @@ describe("routing.test simulator", () => {
       updateProject(localOne.id, { defaultPoolId: "g1", allowedPools: ["g1"] });
       const insertLink = getPlayerOneDb().prepare(
         `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
-         VALUES (?, 'agent', ?, ?, 'read_write')`,
+         VALUES (?, 'agent', ?, ?, 'use')`,
       );
       const now = new Date().toISOString();
       insertLink.run(localOne.id, "local-lead", now);
