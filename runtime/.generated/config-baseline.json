@@ -14373,7 +14373,7 @@
       "path": "channels.email.accounts.*.outbound.smtp",
       "kind": "channel",
       "type": "object",
-      "required": true,
+      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
