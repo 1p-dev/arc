@@ -31,6 +31,7 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL, isWithinApiTurnSessionTree } from "./api-turn-tree.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 
 export type AgentChatTarget = {
@@ -168,6 +169,8 @@ export async function checkAgentChatTargetAccess(params: {
    * again before anything is sent, with the origin the message then goes out with.
    */
   harnessTakeOver?: boolean;
+  /** True only when probing a brand-new child session being created by `action: "start"`. */
+  isProspectiveNewChild?: boolean;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
   // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
@@ -238,6 +241,19 @@ export async function checkAgentChatTargetAccess(params: {
       error: `Target agent "${sandbox.agentId}" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.`,
     };
   }
+  const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
+  if (
+    isOutsideSender &&
+    params.context.senderOrigin?.origin === "api" &&
+    !params.isProspectiveNewChild &&
+    !isWithinApiTurnSessionTree({
+      requesterSessionKey: params.context.requesterSessionKey,
+      targetSessionKey: params.targetSessionKey,
+      loadSessionEntry: params.context.loadSessionEntry,
+    })
+  ) {
+    return { ok: false, status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
+  }
   const guard = await createSessionVisibilityGuard({
     action: "send",
     requesterSessionKey: params.context.requesterSessionKey,
@@ -249,8 +265,9 @@ export async function checkAgentChatTargetAccess(params: {
     return { ok: false, status: access.status, error: access.error };
   }
   if (
+    params.context.senderOrigin?.origin !== "api" &&
     params.context.outsideTurn &&
-    isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin }) &&
+    isOutsideSender &&
     !isAllowedOutsideRelayTargetShape(params.targetSessionKey) &&
     !isSessionAncestor({
       ancestorKey: params.context.requesterSessionKey,
@@ -275,6 +292,8 @@ export async function resolveAgentChatTarget(params: {
   callGateway?: GatewayCaller;
   /** A send that offers a harness take-over (`checkAgentChatTargetAccess`). */
   harnessTakeOver?: boolean;
+  /** True only when `action: "start"` is creating a new child session under the requester. */
+  isProspectiveNewChild?: boolean;
 }): Promise<{ ok: true; target: AgentChatTarget } | { ok: false; status: string; error: string; sessionKey?: string }> {
   const gatewayCall = params.callGateway ?? callGateway;
   const sessionKeyParam = params.sessionKey?.trim();
@@ -321,6 +340,7 @@ export async function resolveAgentChatTarget(params: {
       // First contact always creates a target subagent session. Probe that
       // prospective shape so mode=non-main is classified correctly.
       targetSessionKey: `agent:${targetAgentId}:subagent:team-chat-target-check`,
+      ...(params.isProspectiveNewChild ? { isProspectiveNewChild: true } : {}),
     });
     if (!access.ok) {
       return access;
