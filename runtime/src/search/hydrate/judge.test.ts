@@ -318,4 +318,15 @@ describe("the chat model gets the same framing per group", () => {
     const notes = buildGroupRankingPrompt("b", toJudgePart(grouped("memory", many("memory", 1, 10))).keyed);
     expect(notes).toContain(PREFER_NOTES_LINE);
   });
+
+  it("marks candidates from a named source in both hydrated judgement and group chat prompts (T-1209)", () => {
+    const namedCandidate: Candidate = {
+      ...candidate("file", "fold:g1-orders-coop tests/AuthTests.cs", "[Acme.Orders.Coop] tests/AuthTests.cs: signed tests"),
+      named: true,
+    };
+    const question = buildHydratedQuestion(namedCandidate);
+    expect(question.instructions).toContain("Search found this file in a source the caller explicitly named:");
+    const groupPrompt = buildGroupRankingPrompt("Find Acme.Orders.Coop's tests.", toJudgePart(grouped("memory", [namedCandidate])).keyed);
+    expect(groupPrompt).toContain("[named source] [Acme.Orders.Coop] tests/AuthTests.cs: signed tests");
+  });
 });

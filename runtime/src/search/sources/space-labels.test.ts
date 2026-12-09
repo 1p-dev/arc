@@ -124,7 +124,36 @@ describe("the lines that list memory spaces show each by its title beside its re
       }),
       [],
     );
-    expect(note).toBe(`Searched: Ops notes (${OPS}) 0, fold:code-index 0.`);
+    expect(note).toBe(`Searched: Ops notes (${OPS}) 0 candidates, fold:code-index 0 candidates.`);
+
+    const withDropped = searchedNoteOf(
+      fan({
+        foldSources: [source("src-ops", "ops"), source("src-code", "code-index")],
+        strandRan: new Set(["src-ops", "src-code"]),
+      }),
+      [],
+      [
+        {
+          kind: "memory",
+          id: "ops-1",
+          label: "ops",
+          text: "ops",
+          source: "fold:ops",
+          sources: ["fold:ops"],
+          budgetSource: "fold:ops",
+        },
+        {
+          kind: "memory",
+          id: "ops-2",
+          label: "ops 2",
+          text: "ops 2",
+          source: "fold:ops",
+          sources: ["fold:ops"],
+          budgetSource: "fold:ops",
+        },
+      ],
+    );
+    expect(withDropped).toBe(`Searched: Ops notes (${OPS}) 0 kept (2 candidates), fold:code-index 0 candidates.`);
   });
 
   it("Not searched, grouping by reason first and keeping a long list short", () => {

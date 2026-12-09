@@ -30,7 +30,9 @@ import {
   renderNothingFound,
   renderRankedResult,
   renderRankingFailure,
+  rescueNamedBelowThreshold,
   scoresFromJudgement,
+  SEARCH_ALREADY_RUNNING_LINE,
   selectBelowThreshold,
   selectShown,
   type RankedCandidate,
@@ -102,7 +104,7 @@ describe("the judgement request", () => {
     expect(questions.c01).toEqual({
       type: "noul",
       instructions:
-        "An AI agent is doing the task described in `brief`. A skill is a set of instructions the agent loads into its context before doing one kind of work. Loading it costs context, so it is only worth loading when the task is that kind of work. Search found this skill: telegram-connect: Connect a Telegram bot so the agent can send and receive messages Would the agent be worse off without this skill for this task?",
+        `An AI agent is doing the task described in \`brief\`. ${SEARCH_ALREADY_RUNNING_LINE} A skill is a set of instructions the agent loads into its context before doing one kind of work. Loading it costs context, so it is only worth loading when the task is that kind of work. Search found this skill: telegram-connect: Connect a Telegram bot so the agent can send and receive messages Would the agent be worse off without this skill for this task?`,
       criteria: {
         true: "The task is the kind of work this skill covers, and the agent would follow these instructions while doing it. And the brief asks to do something that needs it, or asks which one to use. Yes also when the brief asks for this item, or asks which one to use.",
         false:
@@ -117,7 +119,29 @@ describe("the judgement request", () => {
       },
     });
     expect(questions.c02.instructions).toContain("Search found this file: channel.ts:292-677");
+    expect(questions.c02.instructions).not.toContain(SEARCH_ALREADY_RUNNING_LINE);
     expect(validateJudgementRequest(state, questions)).toEqual([]);
+  });
+
+  it("tells the judge when a candidate came from a source the caller explicitly named (T-1209)", () => {
+    const namedFile: Candidate = {
+      ...candidate("file", "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md:1-40", "text", "fold:g1-orders-coop"),
+      named: true,
+    };
+    const keyed = assignCandidateKeys([namedFile, FILE]);
+    const { questions } = buildJudgeRequest("Find Acme.Orders.Coop's tests.", keyed);
+    expect(questions.c01.instructions).toContain("Search found this file in a source the caller explicitly named:");
+    expect(questions.c02.instructions).toContain("Search found this file: channel.ts:292-677");
+    const prompt = buildRankingPrompt("Find Acme.Orders.Coop's tests.", keyed);
+    expect(prompt).toContain("[named source] text");
+    expect(prompt).not.toContain("[named source] channel.ts");
+  });
+
+  it("includes the search-already-running guard for action kinds in the chat ranker prompt too", () => {
+    const withTool = buildRankingPrompt("Find tests.", assignCandidateKeys([candidate("tool", "files_search", "Search files.")]));
+    expect(withTool).toContain(SEARCH_ALREADY_RUNNING_LINE);
+    const fileOnly = buildRankingPrompt("Find tests.", assignCandidateKeys([FILE]));
+    expect(fileOnly).not.toContain(SEARCH_ALREADY_RUNNING_LINE);
   });
 
   it("has a definition for every kind", () => {
@@ -625,6 +649,96 @@ describe("when nothing clears the lower threshold (#855)", () => {
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
     );
+  });
+});
+
+describe("rescueNamedBelowThreshold (T-1209)", () => {
+  const row = (
+    kind: Candidate["kind"],
+    id: string,
+    probability: number,
+    source: string,
+    named?: true,
+  ): RankedCandidate => ({
+    key: id,
+    candidate: { ...candidate(kind, id, id, source), ...(named ? { named } : {}) },
+    probability,
+  });
+
+  it("rescues a named source's best rows >= floor ahead of unnamed rows when unrelated rows clear lower", () => {
+    const list = [
+      row("tool", "sandbox_search_get_file", 0.8, "tools"),
+      row("chat", "chat:local@1", 0.65, "fts5"),
+      row("file", "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md", 0.41, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop tests/OrdersCoopApiFactory.cs", 0.38, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop tests/AuthTests.cs", 0.31, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop README.md", 0.25, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop unrelated.cs", 0.12, "fold:g1-orders-coop", true),
+    ];
+    const regular = selectShown(list, RANKER_THRESHOLDS.judgement);
+    expect(regular.shown.map((s) => s.key)).toEqual(["sandbox_search_get_file", "chat:local@1"]);
+
+    const rescued = rescueNamedBelowThreshold(regular, new Set(["fold:g1-orders-coop"]), RANKER_THRESHOLDS.judgement);
+    expect(rescued.rescuedCount).toBe(3);
+    expect(rescued.shown.map((s) => s.key)).toEqual([
+      "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md",
+      "fold:g1-orders-coop tests/OrdersCoopApiFactory.cs",
+      "fold:g1-orders-coop tests/AuthTests.cs",
+      "sandbox_search_get_file",
+      "chat:local@1",
+    ]);
+    expect(rescued.notShown.map((s) => s.key)).toEqual([
+      "fold:g1-orders-coop README.md",
+      "fold:g1-orders-coop unrelated.cs",
+    ]);
+  });
+
+  it("does not rescue rows below the floor, nor when the named source already has a shown row", () => {
+    const belowFloorOnly = selectShown(
+      [
+        row("tool", "sandbox_search_get_file", 0.8, "tools"),
+        row("file", "fold:g1-orders-coop a.cs", 0.19, "fold:g1-orders-coop", true),
+      ],
+      RANKER_THRESHOLDS.judgement,
+    );
+    const noneRescued = rescueNamedBelowThreshold(
+      belowFloorOnly,
+      new Set(["fold:g1-orders-coop"]),
+      RANKER_THRESHOLDS.judgement,
+    );
+    expect(noneRescued.rescuedCount).toBe(0);
+    expect(noneRescued.shown.map((s) => s.key)).toEqual(["sandbox_search_get_file"]);
+
+    const alreadyShown = selectShown(
+      [
+        row("file", "fold:g1-orders-coop good.cs", 0.72, "fold:g1-orders-coop", true),
+        row("file", "fold:g1-orders-coop weak.cs", 0.4, "fold:g1-orders-coop", true),
+      ],
+      RANKER_THRESHOLDS.judgement,
+    );
+    const untouched = rescueNamedBelowThreshold(
+      alreadyShown,
+      new Set(["fold:g1-orders-coop"]),
+      RANKER_THRESHOLDS.judgement,
+    );
+    expect(untouched.rescuedCount).toBe(0);
+    expect(untouched.shown.map((s) => s.key)).toEqual(["fold:g1-orders-coop good.cs"]);
+  });
+
+  it("respects maxShown by displacing unnamed rows rather than exceeding the cap", () => {
+    const regular = selectShown(
+      [
+        row("tool", "t1", 0.9, "tools"),
+        row("chat", "c1", 0.8, "fts5"),
+        row("file", "fold:g1-orders-coop a.cs", 0.42, "fold:g1-orders-coop", true),
+        row("file", "fold:g1-orders-coop b.cs", 0.35, "fold:g1-orders-coop", true),
+      ],
+      RANKER_THRESHOLDS.judgement,
+      2,
+    );
+    const rescued = rescueNamedBelowThreshold(regular, new Set(["fold:g1-orders-coop"]), RANKER_THRESHOLDS.judgement, 2);
+    expect(rescued.shown.map((s) => s.key)).toEqual(["fold:g1-orders-coop a.cs", "fold:g1-orders-coop b.cs"]);
+    expect(rescued.notShown.map((s) => s.key)).toEqual(["t1", "c1"]);
   });
 });
 

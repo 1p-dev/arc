@@ -164,7 +164,7 @@ import {
   type RankedSearchDeps,
   type RankerRun,
 } from "./context-search-ranked.js";
-import { LIMIT_ZERO_LINE, MAX_SHOWN } from "./context-search-rankers.js";
+import { buildJudgeRequest, LIMIT_ZERO_LINE, MAX_SHOWN } from "./context-search-rankers.js";
 import { resultCap } from "./context-search-shared.js";
 import { createContextSearchTool } from "./context-search.js";
 
@@ -1085,7 +1085,7 @@ describe("a ranked search", () => {
         "Ranked by claude-haiku: 0 of 11 shown.",
         "None of them scored high enough to show.",
         "",
-        "Searched: full-text 0, catalogues 0.",
+        "Searched: full-text 0 kept (4 candidates), catalogues 0 kept (8 candidates).",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1277,7 +1277,7 @@ describe("a ranked search", () => {
         "Ranked by jev-1.13.0: 0 of 11 shown.",
         "None of them scored high enough to show.",
         "",
-        "Searched: full-text 0, catalogues 0.",
+        "Searched: full-text 0 kept (4 candidates), catalogues 0 kept (8 candidates).",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1429,7 +1429,7 @@ describe("a ranked search", () => {
       const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
       const searched = out.split("\n").find((line) => line.startsWith("Searched:"));
       expect(searched).toBe(
-        "Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 0, full-text 3, catalogues 4.",
+        "Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 0 kept (1 candidate), full-text 3, catalogues 4.",
       );
       expect(searched).not.toContain("fold:broken");
       expect(out).toContain("Not searched: [fold:broken] error:");
@@ -1441,16 +1441,17 @@ describe("a ranked search", () => {
       expect(out.split("\n").some((line) => line.startsWith("Searched: full-text "))).toBe(true);
     });
 
-    it("lists only the Fold sources with hits past eight, and counts the rest", () => {
+    it("lists only the Fold sources with hits past eight, distinguishing dropped candidates from empty sources", () => {
       const fold = Array.from({ length: 11 }, (_, index) => ({
         id: `fold:s${index}`,
         shown: index === 2 ? 3 : index === 7 ? 1 : 0,
+        candidates: index === 0 ? 4 : index === 1 ? 2 : 0,
       }));
-      expect(searchedNote({ fold, fullText: 2, catalogues: 0 })).toBe(
-        "Searched: fold:s2 3, fold:s7 1, and 9 more with none, full-text 2, catalogues 0.",
+      expect(searchedNote({ fold, fullText: 2, catalogues: 0, cataloguesCandidates: 0 })).toBe(
+        "Searched: fold:s2 3, fold:s7 1, and 2 with 0 kept (6 candidates), 7 with 0 candidates, full-text 2, catalogues 0 candidates.",
       );
       expect(searchedNote({ fold: fold.slice(0, 3), catalogues: 1 })).toBe(
-        "Searched: fold:s0 0, fold:s1 0, fold:s2 3, catalogues 1.",
+        "Searched: fold:s0 0 kept (4 candidates), fold:s1 0 kept (2 candidates), fold:s2 3, catalogues 1.",
       );
       expect(searchedNote({ fold: [] })).toBeNull();
     });
@@ -1458,10 +1459,15 @@ describe("a ranked search", () => {
     it("names the one project full text read chats in, and is unchanged when it was not limited to one", () => {
       const fold = [{ id: "fold:docs", shown: 1 }];
       expect(searchedNote({ fold, fullText: 0, chatsProject: "Default Project", catalogues: 2 })).toBe(
-        "Searched: fold:docs 1, full-text 0 (chats: Default Project only), catalogues 2.",
+        "Searched: fold:docs 1, full-text 0 candidates (chats: Default Project only), catalogues 2.",
+      );
+      expect(
+        searchedNote({ fold, fullText: 0, fullTextCandidates: 3, chatsProject: "Default Project", catalogues: 2 }),
+      ).toBe(
+        "Searched: fold:docs 1, full-text 0 kept (3 candidates; chats: Default Project only), catalogues 2.",
       );
       expect(searchedNote({ fold, fullText: 0, catalogues: 2 })).toBe(
-        "Searched: fold:docs 1, full-text 0, catalogues 2.",
+        "Searched: fold:docs 1, full-text 0 candidates, catalogues 2.",
       );
       // Full text did not run, so there is no chat scope to name.
       expect(searchedNote({ fold, chatsProject: "Default Project", catalogues: 2 })).toBe(
@@ -1479,13 +1485,13 @@ describe("a ranked search", () => {
           ...extra,
         }) as unknown as FanOutRan;
       expect(searchedNoteOf(fan({ chatsProject: "Generation One" }), [])).toBe(
-        "Searched: full-text 0 (chats: Generation One only), catalogues 0.",
+        "Searched: full-text 0 candidates (chats: Generation One only), catalogues 0 candidates.",
       );
       // Full text failed: it is on the Not searched line, with no scope here.
       expect(searchedNoteOf(fan({ chatsProject: "Generation One", rejectedLabels: ["fts5"] }), [])).toBe(
-        "Searched: catalogues 0.",
+        "Searched: catalogues 0 candidates.",
       );
-      expect(searchedNoteOf(fan({}), [])).toBe("Searched: full-text 0, catalogues 0.");
+      expect(searchedNoteOf(fan({}), [])).toBe("Searched: full-text 0 candidates, catalogues 0 candidates.");
     });
   });
 
@@ -1645,7 +1651,7 @@ describe("a ranked search", () => {
       [
         "context_search: no candidates found, so nothing was ranked.",
         "",
-        "Searched: full-text 0, catalogues 0.",
+        "Searched: full-text 0 candidates, catalogues 0 candidates.",
         "",
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
@@ -1859,5 +1865,182 @@ describe("when a source times out during a ranked search (T-1c5286818262)", () =
     expect(out).toMatch(/Not searched: .*\[fts5\] timed out \(\d+ms\)/);
     expect(recorded.keyed?.some(({ candidate }) => candidate.kind === "job")).toBe(false);
     expect(recorded.keyed).toHaveLength(12);
+  });
+});
+
+describe("named source rows survive ranking and footer distinguishes 0 kept from 0 candidates (T-1209)", () => {
+  const CALL1_QUERY =
+    "deny-by-default tests EndpointDataSource OrdersCoopApiFactory signed happy path Mongo round trip";
+  const CALL1_BRIEF =
+    "Find Acme.Orders.Coop's tests (factory, signed request helpers, Mongo fixture) as the pattern for Service.Template's baseline tests. Short excerpts.";
+
+  function fiveNamedFoldHits() {
+    return [
+      foldHit({
+        title: "Building and running Acme.Orders.Coop",
+        content:
+          "OrdersCoopApiFactory starts the service in process on a Testcontainers mongo:8; sign test requests with SignedRequests.Signed(key).",
+        combined_score: 0.84,
+        metadata: { file_path: "dev-skills/orders-coop-build-and-run/SKILL.md" },
+        line_start: 1,
+        line_end: 58,
+      }),
+      foldHit({
+        title: "OrdersCoopApiFactory",
+        content: "WebApplicationFactory fixture backed by MongoDB container for Acme.Orders.Coop integration tests.",
+        combined_score: 0.83,
+        metadata: { file_path: "tests/Acme.Orders.Coop.Tests/OrdersCoopApiFactory.cs" },
+        line_start: 1,
+        line_end: 36,
+      }),
+      foldHit({
+        title: "AuthTests",
+        content: "Deny-by-default EndpointDataSource coverage and signed happy path checks.",
+        combined_score: 0.82,
+        metadata: { file_path: "tests/Acme.Orders.Coop.Tests/AuthTests.cs" },
+        line_start: 1,
+        line_end: 51,
+      }),
+      foldHit({
+        title: "SignedRequests",
+        content: "Ed25519 request signing helper for test clients.",
+        combined_score: 0.81,
+        metadata: { file_path: "tests/Acme.Orders.Coop.Tests/SignedRequests.cs" },
+        line_start: 1,
+        line_end: 18,
+      }),
+      foldHit({
+        title: "SubscriberRepositoryTests",
+        content: "Mongo round-trip tests for subscriber persistence.",
+        combined_score: 0.81,
+        metadata: { file_path: "tests/Acme.Orders.Coop.Tests/SubscriberRepositoryTests.cs" },
+        line_start: 1,
+        line_end: 40,
+      }),
+    ];
+  }
+
+  it("replays Call 1: named source rows scoring 0.2-0.49 survive ahead of unrelated tool and chat rows >= 0.5", async () => {
+    stubs.searchTools.mockReturnValue([
+      {
+        name: "sandbox_search_get_file",
+        description: "Read a file from a memory system or shared workspace you have been granted access to.",
+        tier: "deferred",
+      },
+    ]);
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async (project: string) => ({
+        results: project === "project-player-one" ? fiveNamedFoldHits() : [],
+      }),
+    }));
+    const scoreByPath: Record<string, number> = {
+      "dev-skills/orders-coop-build-and-run/SKILL.md": 0.41,
+      "tests/Acme.Orders.Coop.Tests/OrdersCoopApiFactory.cs": 0.39,
+      "tests/Acme.Orders.Coop.Tests/AuthTests.cs": 0.35,
+      "tests/Acme.Orders.Coop.Tests/SignedRequests.cs": 0.28,
+      "tests/Acme.Orders.Coop.Tests/SubscriberRepositoryTests.cs": 0.15,
+    };
+    const { recorded } = fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(
+          keyed.map(({ key, candidate }) => {
+            if (candidate.id === "sandbox_search_get_file") {
+              return [key, 0.8];
+            }
+            if (candidate.kind === "chat") {
+              return [key, 0.65];
+            }
+            const matched = Object.entries(scoreByPath).find(([file]) => candidate.id.includes(file));
+            return [key, matched ? matched[1] : 0.1];
+          }),
+        ),
+        model: "jev-1.13.0",
+        latencyMs: 420,
+      }),
+    });
+
+    const out = await search({
+      query: CALL1_QUERY,
+      brief: CALL1_BRIEF,
+      sources: ["fold:player-one"],
+      attach: [],
+      budget: 8000,
+    });
+
+    // Judge request carries the anti-search-tool guard for tools and named-source framing + repo name for Fold rows.
+    const judgeReq = buildJudgeRequest(CALL1_BRIEF, recorded.keyed!);
+    const toolEntry = recorded.keyed!.find(({ candidate }) => candidate.id === "sandbox_search_get_file");
+    const foldEntry = recorded.keyed!.find(({ candidate }) => candidate.id.includes("orders-coop-build-and-run/SKILL.md"));
+    expect(toolEntry).toBeDefined();
+    expect(foldEntry).toBeDefined();
+    expect(judgeReq.questions[toolEntry!.key]?.instructions).toContain(
+      "This search is already finding things for the agent, so a skill or tool for searching, indexing or loading helps only when the task itself is about searching or indexing.",
+    );
+    expect(judgeReq.questions[foldEntry!.key]?.instructions).toContain(
+      "Search found this file in a source the caller explicitly named:",
+    );
+    expect(foldEntry!.candidate.text).toContain("[player-one/player-one@main]");
+
+    // Rescued named-source rows appear first ahead of the unrelated tool and chat rows.
+    expect(out).toContain(
+      "No row from the named source cleared the ranker's threshold of 0.5; its best below it are shown first.",
+    );
+    const ids = rowIds(out);
+    expect(ids.slice(0, 3)).toEqual([
+      "fold:player-one dev-skills/orders-coop-build-and-run/SKILL.md:1-58",
+      "fold:player-one tests/Acme.Orders.Coop.Tests/OrdersCoopApiFactory.cs:1-36",
+      "fold:player-one tests/Acme.Orders.Coop.Tests/AuthTests.cs:1-51",
+    ]);
+    expect(ids).toContain("sandbox_search_get_file");
+    const searched = out.split("\n").find((line) => line.startsWith("Searched:"));
+    expect(searched).toContain("fold:player-one 3");
+  });
+
+  it("footer distinguishes '0 kept (5 candidates)' from '0 candidates' when a named source is dropped below floor", async () => {
+    stubs.searchTools.mockReturnValue([
+      {
+        name: "sandbox_search_get_file",
+        description: "Read a file from a memory system or shared workspace you have been granted access to.",
+        tier: "deferred",
+      },
+    ]);
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async (project: string) => ({
+        results: project === "project-player-one" ? fiveNamedFoldHits() : [],
+      }),
+    }));
+    fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(
+          keyed.map(({ key, candidate }) => [key, candidate.id === "sandbox_search_get_file" ? 0.8 : 0.1]),
+        ),
+        model: "jev-1.13.0",
+        latencyMs: 300,
+      }),
+    });
+
+    const dropped = await search({
+      query: CALL1_QUERY,
+      brief: CALL1_BRIEF,
+      sources: ["fold:player-one"],
+      attach: [],
+    });
+    const droppedLine = dropped.split("\n").find((line) => line.startsWith("Searched:"));
+    expect(droppedLine).toContain("fold:player-one 0 kept (5 candidates)");
+
+    // When the named source truly returns zero hits, the footer says 0 candidates.
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async () => ({ results: [] }),
+    }));
+    const empty = await search({
+      query: CALL1_QUERY,
+      brief: CALL1_BRIEF,
+      sources: ["fold:player-one"],
+      attach: [],
+    });
+    const emptyLine = empty.split("\n").find((line) => line.startsWith("Searched:"));
+    expect(emptyLine).toContain("fold:player-one 0 candidates");
   });
 });
