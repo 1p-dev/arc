@@ -25,8 +25,8 @@ import {
 } from "./http-common.js";
 import { getBearerToken, wireHeaderReader } from "./http-utils.js";
 import { WRITE_SCOPE } from "./method-scopes.js";
+import { isPlatformCallerOwnedSessionKey } from "./platform-caller-session.js";
 import {
-  isPlatformCallerOwnedSessionKey,
   PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE,
   sendPlatformCallerManageHttpError,
 } from "./platform-caller.js";

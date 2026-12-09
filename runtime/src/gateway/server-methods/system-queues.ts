@@ -8,7 +8,7 @@ import { readQueueWindows } from "../../infra/queue-metrics.js";
 import { readWsWindows } from "../../infra/ws-metrics.js";
 import { snapshotCommandLanes } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, summariseTurnBudget } from "../../process/turn-budget.js";
-import { redactSystemQueuesStatusForPlatformCaller } from "../platform-caller.js";
+import { redactSystemQueuesStatusForPlatformCaller } from "../platform-caller-session.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // system.queues.status: the central queues, the websocket and the recent

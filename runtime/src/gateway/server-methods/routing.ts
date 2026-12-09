@@ -38,8 +38,8 @@ import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isPlatformCallerOwnedSessionKey } from "../platform-caller-session.js";
 import {
-  isPlatformCallerOwnedSessionKey,
   PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE,
   platformCallerManageWsError,
 } from "../platform-caller.js";

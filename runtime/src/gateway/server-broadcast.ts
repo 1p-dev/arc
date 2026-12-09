@@ -7,12 +7,8 @@ import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
 import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
-import {
-  isPlatformCallerClient,
-  platformCallerHearsEvent,
-  redactPlatformCallerEventPayload,
-  type PlatformCallerSessionLookup,
-} from "./platform-caller.js";
+import { platformCallerHearsEvent, type PlatformCallerSessionLookup } from "./platform-caller-session.js";
+import { isPlatformCallerClient, redactPlatformCallerEventPayload } from "./platform-caller.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { logWs, shouldLogWs, summarizeAgentEventForWsLog } from "./ws-log.js";

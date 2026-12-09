@@ -111,10 +111,10 @@ import {
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import { ensurePlatformCallerNewSessionEntry } from "../platform-caller-session.js";
 import {
   checkPlatformCallerSessionAccess,
   consumePlatformCallerAgentTurnBudget,
-  ensurePlatformCallerNewSessionEntry,
   isPlatformCallerClient,
   peekPlatformCallerAgentTurnBudget,
   platformCallerManageWsError,

@@ -1,4 +1,4 @@
-import { isPlatformCallerOwnedSessionKey } from "../gateway/platform-caller.js";
+import { isPlatformCallerOwnedSessionKey } from "../gateway/platform-caller-session.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { settleStalePendingPresses } from "./accept.js";
