@@ -52,7 +52,10 @@ describe("backup code reveal refusal audit helpers", () => {
       "non-existent-short-id",
     ];
     for (const candidate of rejected) {
-      expect(sanitizeRevealAuditItemId(candidate, () => undefined), String(candidate)).toBeUndefined();
+      expect(
+        sanitizeRevealAuditItemId(candidate, () => undefined),
+        String(candidate),
+      ).toBeUndefined();
     }
 
     // Existing safe short id resolves when the store recognizes it.
@@ -94,9 +97,10 @@ describe("backup code reveal refusal audit helpers", () => {
     expect(
       describeRevealActor({ connect: deviceConnect, internal: { localRuntimeCapability: { id: "c1" } } }, authService),
     ).toEqual({ principalType: "integration", principalId: "local-runtime-capability" });
-    expect(
-      describeRevealActor({ connect: deviceConnect, internal: { app: { id: "app-1" } } }, authService),
-    ).toEqual({ principalType: "integration", principalId: "arc-app" });
+    expect(describeRevealActor({ connect: deviceConnect, internal: { app: { id: "app-1" } } }, authService)).toEqual({
+      principalType: "integration",
+      principalId: "arc-app",
+    });
     expect(
       describeRevealActor({ connect: deviceConnect, internal: { apiKeyCaller: { keyId: "k1" } } }, authService),
     ).toEqual({ principalType: "integration", principalId: "api-key" });
