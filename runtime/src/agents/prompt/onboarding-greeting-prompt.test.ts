@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceStatePath } from "../../canon/paths.js";
-import { resetBootStateForTests, setOnboardingDone } from "../../infra/boot-state.js";
+import { setOnboardingDone } from "../../infra/boot-state.js";
 import {
   ONBOARDING_KICKOFF_TYPE,
   ONBOARDING_OPENING_LINE,
@@ -22,7 +22,7 @@ describe("slim onboarding greeting prompt (T-1208)", () => {
   }
 
   afterEach(() => {
-    resetBootStateForTests();
+    setOnboardingDone(false);
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }

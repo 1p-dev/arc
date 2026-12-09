@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { resetBootStateForTests, setOnboardingDone } from "../../runtime/src/infra/boot-state.js";
+import { setOnboardingDone } from "../../runtime/src/infra/boot-state.js";
 import {
   ONBOARDING_KICKOFF_TYPE,
   ONBOARDING_OPENING_LINE,
@@ -27,7 +27,7 @@ describe("before_prompt_build slim onboarding greeting hook & wiring (T-1208)", 
   }
 
   afterEach(() => {
-    resetBootStateForTests();
+    setOnboardingDone(false);
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
