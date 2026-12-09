@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   dropIndex,
   getMessageOffsetIndexCacheStatsForTests,
@@ -23,6 +23,9 @@ beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "offset-index-async-"));
   dbPath = nodePath.join(tmpDir, "test.db");
   setPlayerOneDbPathForTests(dbPath);
+  // Open and migrate the isolated DB ahead of the lag probe, matching a live
+  // gateway whose 1p.db is already open before serving history reads.
+  getPlayerOneDb();
   transcriptPath = nodePath.join(tmpDir, "transcript.jsonl");
 });
 

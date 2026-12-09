@@ -2060,11 +2060,11 @@ const REBUILD_CHUNK_BYTES = 1 << 18; // 256 KB
  * proofs. Keeps every single event-loop hold far below the 200 ms stall bar
  * even on 100+ MB transcripts.
  */
-const ASYNC_INDEX_SLICE_BUDGET_MS = 16;
+const ASYNC_INDEX_SLICE_BUDGET_MS = 12;
 /** Rows deleted per short SQLite transaction during an async rebuild. */
 const ASYNC_DELETE_BATCH_ROWS = 4_000;
 /** Rows inserted per short SQLite transaction during an async rebuild/extend. */
-const ASYNC_INSERT_BATCH_ROWS = 1_500;
+const ASYNC_INSERT_BATCH_ROWS = 500;
 /** Bounded catch-up passes when an active chat appends during an async rebuild. */
 const ASYNC_BUILD_MAX_GROWTH_PASSES = 4;
 
@@ -2430,10 +2430,15 @@ async function buildFullAsync(
         if (pendingRows.length >= ASYNC_INSERT_BATCH_ROWS || syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
           if (syncAccumMs > 0) {
             recordLoopHolder("chat-history-index:build-full-slice", Math.round(syncAccumMs));
+            syncAccumMs = 0;
           }
-          flushPendingRows();
+          // Yield before committing so scan CPU work and the SQLite transaction
+          // never stack inside the same event-loop turn.
           await yieldToEventLoop();
-          syncAccumMs = 0;
+          if (pendingRows.length > 0) {
+            flushPendingRows();
+            await yieldToEventLoop();
+          }
         }
       }
       if (syncAccumMs > 0) {
@@ -2892,10 +2897,11 @@ async function appendExtendAsync(
       if (pendingRows.length >= ASYNC_INSERT_BATCH_ROWS) {
         if (syncAccumMs > 0) {
           recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+          syncAccumMs = 0;
         }
+        await yieldToEventLoop();
         flushMidSuffixRows();
         await yieldToEventLoop();
-        syncAccumMs = 0;
       } else if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
         recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
         await yieldToEventLoop();
