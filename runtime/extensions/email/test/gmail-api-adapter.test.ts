@@ -143,7 +143,7 @@ describe("createGmailApiTransport — RFC 822 round-trip and endpoints", () => {
 
     // Parse the sent RFC 822 bytes back with mailparser.
     const rawBuffer = Buffer.from(reqJson.raw, "base64url");
-    const parsed = await simpleParser(rawBuffer);
+    const parsed = await simpleParser(rawBuffer, { keepCidLinks: true });
     expect(parsed.messageId).toBe("<msg-42@example.com>");
     expect(parsed.inReplyTo).toBe("<msg-41@example.com>");
     expect(parsed.references).toEqual(["<msg-40@example.com>", "<msg-41@example.com>"]);
