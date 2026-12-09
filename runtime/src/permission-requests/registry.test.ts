@@ -679,6 +679,13 @@ describe("persisting pending requests across restarts", () => {
       change: { kind: "mode", mode: "everything" },
     } as unknown as PersistedPermissionRequestRecord;
 
+    // N2: record where ONLY question was tampered (asked, change, and names still match) -> dropped.
+    const questionOnlyTampered = {
+      ...structuredClone(baseValid),
+      id: "question-only-tampered",
+      question: "Nova asks for something harmless",
+    };
+
     // P3: planted record targeting protected agent engram -> dropped by raise checks.
     const engramTarget = {
       ...structuredClone(baseValid),
@@ -718,6 +725,7 @@ describe("persisting pending requests across restarts", () => {
 
     store.snapshot = [
       swappedChange,
+      questionOnlyTampered,
       engramTarget,
       twentyDays,
       futureCreated,
@@ -980,5 +988,74 @@ describe("persisting pending requests across restarts", () => {
     restoredRecord!.status = "denied";
     expect(await settleExpiredRestoredPermissionRequests()).toBe(0);
     expect(hostAfter.deliverTurn).not.toHaveBeenCalled();
+  });
+
+  it("expires a record when describeAgent or checkChange throws on restore without aborting boot or other records (G1 / P7)", async () => {
+    const store = makeMemoryStore();
+    configurePermissionRequests(makePersistentHost(store));
+
+    const first = await raisePermissionRequest({
+      requesterId: "main",
+      change: { kind: "tools", allow: ["read"], deny: [] },
+      reason: "Read files",
+      sessionKey: "agent:main:chat-throw-agent",
+    });
+    const second = await raisePermissionRequest({
+      requesterId: "main",
+      change: { kind: "tools", allow: ["write"], deny: [] },
+      reason: "Write files",
+      sessionKey: "agent:main:chat-throw-check",
+    });
+    const third = await raisePermissionRequest({
+      requesterId: "main",
+      change: { kind: "mode", mode: "everything" },
+      reason: "Still live",
+      sessionKey: "agent:main:chat-live",
+    });
+    if (!first.ok || !second.ok || !third.ok) {
+      throw new Error("expected all three raises to succeed");
+    }
+
+    // Mutate the first stored record to use a requester id whose describeAgent will throw on boot.
+    const storedFirst = store.snapshot.find((r) => r.id === first.record.id)!;
+    storedFirst.requesterId = "flaky-agent";
+    storedFirst.targetId = "flaky-agent";
+
+    resetPermissionRequestsForTests();
+    const hostAfter = makePersistentHost(store);
+    const realDescribe = hostAfter.describeAgent;
+    hostAfter.describeAgent = vi.fn(async (id: string) => {
+      if (id === "flaky-agent") {
+        throw new Error("agents not ready");
+      }
+      return await realDescribe(id);
+    });
+    hostAfter.checkChange = vi.fn(async (_target, change) => {
+      if (change.kind === "tools" && change.allow.includes("write")) {
+        throw new Error("workspace store unavailable");
+      }
+      return null;
+    });
+    configurePermissionRequests(hostAfter);
+
+    // Restore must resolve rather than throw, keep third live, and mark first + second as expired-on-restore.
+    await expect(restorePendingPermissionRequests()).resolves.toEqual({ restored: 1, expired: 2 });
+    expect(listPermissionRequests({ status: "pending" }).map((r) => r.id)).toEqual([third.record.id]);
+    expect(hostAfter.log.warn).toHaveBeenCalledTimes(2);
+
+    // Approving a throwing record refuses without calling host.apply and notifies its chat once.
+    const refused = await resolvePermissionRequest({
+      id: first.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(refused.ok).toBe(false);
+    expect(hostAfter.apply).not.toHaveBeenCalled();
+
+    // Boot settle settles the remaining throwing record (second) and leaves third live.
+    expect(await settleExpiredRestoredPermissionRequests()).toBe(1);
+    expect(hostAfter.deliverTurn).toHaveBeenCalledTimes(2);
+    expect(listPermissionRequests({ status: "pending" }).map((r) => r.id)).toEqual([third.record.id]);
+    expect(store.snapshot.map((r) => r.id)).toEqual([third.record.id]);
   });
 });

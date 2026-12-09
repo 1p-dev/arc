@@ -2550,7 +2550,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       log: permissionRequestLog,
     }),
   );
-  const restoredPermissionRequests = await restorePendingPermissionRequests();
+  let restoredPermissionRequests = { restored: 0, expired: 0 };
+  try {
+    restoredPermissionRequests = await restorePendingPermissionRequests();
+  } catch (error) {
+    permissionRequestLog.warn(`failed to restore pending permission requests: ${String(error)}`);
+  }
   if (restoredPermissionRequests.restored > 0 || restoredPermissionRequests.expired > 0) {
     permissionRequestLog.info(
       `restored pending permission requests: live=${restoredPermissionRequests.restored} expired=${restoredPermissionRequests.expired}`,

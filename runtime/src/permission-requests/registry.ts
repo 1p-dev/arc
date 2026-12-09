@@ -413,12 +413,23 @@ export async function restorePendingPermissionRequests(
     if (state.records.has(record.id)) {
       continue;
     }
-    const checked = await validatePermissionRequest(host, {
-      requesterId: record.requesterId,
-      targetId: record.targetId,
-      change: record.change,
-      sessionKey: record.sessionKey,
-    });
+    let checked: ValidatedPermissionRequest;
+    try {
+      checked = await validatePermissionRequest(host, {
+        requesterId: record.requesterId,
+        targetId: record.targetId,
+        change: record.change,
+        sessionKey: record.sessionKey,
+      });
+    } catch (error) {
+      // Never let one failing restore validation abort gateway boot: refuse
+      // Approve and settle the request as expired so its chat is told once.
+      host.log?.warn(`permission request ${record.id} restore validation threw; expiring: ${String(error)}`);
+      state.records.set(record.id, record);
+      state.expiredOnRestore.add(record.id);
+      expired += 1;
+      continue;
+    }
     if (!checked.ok) {
       droppedInvalid = true;
       continue;
