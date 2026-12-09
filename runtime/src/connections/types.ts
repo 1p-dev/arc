@@ -4,6 +4,7 @@ import type {
   SessionInputOrigin,
 } from "../agents/session-input/types.js";
 import type { OAuthProvider } from "../orchestration/types.js";
+import type { ConnectionClientCapability } from "../plugins/types.js";
 import type { VaultRef } from "../vault/types.js";
 import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
 import type { TokenFreeLinkRule } from "./answer-links.js";
@@ -129,6 +130,18 @@ export type ConnectionSetupGuideStep = {
   tip?: string;
 };
 
+/** Availability of an operator-registered managed OAuth client for this adapter. */
+export type ConnectionBrokeredManifestInfo =
+  | {
+      offered: true;
+      clientId: string;
+      capabilities: ConnectionClientCapability[];
+    }
+  | {
+      offered: false;
+      reason: string;
+    };
+
 /** Public, non-secret adapter contract used by tools, forms and flow compilation. */
 export type ConnectionManifest = {
   id: string;
@@ -138,6 +151,8 @@ export type ConnectionManifest = {
     kind: ConnectionAuthKind;
     bringYourOwnClient?: boolean;
   };
+  /** Present when an operator extension registers a managed OAuth client covering this adapter. */
+  brokered?: ConnectionBrokeredManifestInfo;
   setup: {
     steps: ConnectionSetupStep[];
   };
@@ -259,6 +274,17 @@ export type ConnectionOAuthCallbackResult = {
   html: string;
 };
 
+export type BrokeredOAuthCallbackInput = {
+  intent?: string;
+  handle?: string;
+  error?: string;
+};
+
+export type BrokeredOAuthCallbackResult = {
+  /** Relative clean result path (never carries handles, intents, or tokens). */
+  location: string;
+};
+
 /** A cloud drive Workspaces syncs with: Google Drive rides Google Workspace, the others the user's own app. */
 export type CloudDriveProvider = OAuthProvider;
 
@@ -298,6 +324,8 @@ export type CloudDriveAccessToken = {
  * XOAUTH2. Trusted in-process projection for the email channel: never
  * persisted, never returned to a UI or an agent.
  */
+export type ConnectionMailboxTokenPurpose = "mailbox" | "send";
+
 export type ConnectionMailboxAccessToken = {
   accessToken: string; // secret-scan-ok: short-lived mailbox sign-in token
   expiresAt: number;
@@ -318,6 +346,10 @@ export type ConnectionAccount = {
   scopes?: string[];
   /** True when the connection has an RFC 7009 revocation endpoint configured. */
   revocationConfigured?: boolean;
+  /** Which OAuth client kind backs this connection. */
+  clientKind?: "own-app" | "brokered";
+  /** Neutral capabilities granted at consent (present for brokered connections). */
+  grantedCapabilities?: ConnectionClientCapability[];
   connectionRef: ConnectionRef;
   accountEmail?: string;
   projectId?: string;
@@ -332,7 +364,7 @@ export type ConnectionAccount = {
 };
 
 export type ConnectionRuntime = {
-  catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
+  catalogue(params?: { adapter?: string; projectId?: string }): Promise<ConnectionManifest[]>;
   /** What is connected, across every adapter, as seen from `projectId` (every project without one). */
   list(params?: { projectId?: string }): Promise<ConnectionAccount[]>;
   requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
@@ -380,12 +412,14 @@ export type ConnectionRuntime = {
     forceRefresh?: boolean;
   }): Promise<CloudDriveAccessToken>;
   /**
-   * An access token for a mailbox connection (XOAUTH2 for IMAP and SMTP).
-   * Background path with no chat caller: the email account configuration that
-   * names the connection is the authority. Adapters without mailboxes refuse.
+   * An access token for a mailbox connection (XOAUTH2 for IMAP and SMTP, or
+   * API send when `purpose === "send"`). Background path with no chat caller:
+   * the email account configuration that names the connection is the authority.
    */
   mailboxAccessToken(params: {
     connectionRef: ConnectionRef;
+    /** Default is "mailbox" (IMAP/SMTP XOAUTH2). "send" asks for outbound API send access. */
+    purpose?: "mailbox" | "send";
     /** The last token was refused: refresh rather than serve the cached one. */
     forceRefresh?: boolean;
   }): Promise<ConnectionMailboxAccessToken>;
@@ -437,7 +471,20 @@ export type ConnectionAdapter = {
   describeAccount?(input: {
     item: ConnectionItemView;
   }): Promise<
-    Partial<Pick<ConnectionAccount, "displayName" | "apiTarget" | "access" | "scopes" | "revocationConfigured">>
+    Partial<
+      Pick<
+        ConnectionAccount,
+        | "displayName"
+        | "apiTarget"
+        | "access"
+        | "scopes"
+        | "revocationConfigured"
+        | "clientKind"
+        | "grantedCapabilities"
+        | "gives"
+        | "capabilities"
+      >
+    >
   >;
   authorizeUse?(input: {
     item: ConnectionItemView;
@@ -446,8 +493,12 @@ export type ConnectionAdapter = {
     caller: ConnectionCallerContext;
   }): Promise<void>;
   oauthCallback(input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult>;
-  /** Present on adapters whose connection is a mailbox the email channel signs in to. */
-  mailboxAccessToken?(input: { connectionId: string; forceRefresh?: boolean }): Promise<ConnectionMailboxAccessToken>;
+  /** Present on adapters whose connection is a mailbox or outbound mail sender. */
+  mailboxAccessToken?(input: {
+    connectionId: string;
+    purpose?: "mailbox" | "send";
+    forceRefresh?: boolean;
+  }): Promise<ConnectionMailboxAccessToken>;
 };
 
 export type ConnectionDelivery = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;

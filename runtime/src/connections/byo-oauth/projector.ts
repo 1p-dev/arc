@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { isBrokeredAdapterId, isBrokeredConnectionBundle } from "../brokered/bundle.js";
+import type { BrokeredAccessTokenProjector } from "../brokered/projector.js";
 import { ConnectionFailure } from "../failures.js";
 import { parseByoOAuthBundle, serializeByoOAuthBundle } from "./bundle.js";
 import { isReconnectError, requestOAuthToken, type OAuthTokenResult } from "./token-request.js";
@@ -57,6 +59,7 @@ export class ByoAccessTokenProjector {
   readonly #refreshSkewMs: number;
   readonly #requestTimeoutMs: number;
   readonly #writeBack: ByoRefreshTokenWriteBack;
+  readonly #brokered?: BrokeredAccessTokenProjector;
   readonly #logger?: { warn(message: string): void };
   readonly #cache = new Map<string, Cached>();
   readonly #unstored = new Map<string, Unstored>();
@@ -65,6 +68,7 @@ export class ByoAccessTokenProjector {
   constructor(options: {
     descriptor: ByoOAuthProviderDescriptor;
     writeBack: ByoRefreshTokenWriteBack;
+    brokeredProjector?: BrokeredAccessTokenProjector;
     fetch?: typeof globalThis.fetch;
     now?: () => number;
     refreshSkewMs?: number;
@@ -73,6 +77,7 @@ export class ByoAccessTokenProjector {
   }) {
     this.#descriptor = options.descriptor;
     this.#writeBack = options.writeBack;
+    this.#brokered = options.brokeredProjector;
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#now = options.now ?? Date.now;
     this.#refreshSkewMs = options.refreshSkewMs ?? DEFAULT_REFRESH_SKEW_MS;
@@ -107,6 +112,7 @@ export class ByoAccessTokenProjector {
       kept.material.fill(0);
     }
     this.#unstored.clear();
+    this.#brokered?.clear();
   }
 
   async #projectInTurn(input: {
@@ -117,6 +123,14 @@ export class ByoAccessTokenProjector {
     const loaded = await input.load();
     let source: Buffer | undefined;
     try {
+      if (isBrokeredConnectionBundle(loaded) && this.#brokered && isBrokeredAdapterId(this.#descriptor.id)) {
+        return await this.#brokered.project({
+          itemId: input.itemId,
+          expectedProvider: this.#descriptor.id,
+          load: async () => Buffer.from(loaded),
+          ...(input.forceRefresh ? { forceRefresh: true } : {}),
+        });
+      }
       const settled = await this.#settleUnstored(input.itemId, loaded);
       source = settled.source;
       const current = settled.stored;

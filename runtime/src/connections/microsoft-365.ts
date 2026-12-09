@@ -1,7 +1,16 @@
+import type { ConnectionClientRegistration } from "../plugins/types.js";
 import { hasUserPromptCaptureSource } from "../vault/provenance.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultSearchResult, VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
+import {
+  BROKERED_CLIENT_TAG,
+  isBrokeredConnectionBundle,
+  parseBrokeredConnectionBundle,
+} from "./brokered/bundle.js";
+import { disconnectBrokeredConnection, startBrokeredConnection } from "./brokered/flow.js";
+import { BrokeredAccessTokenProjector } from "./brokered/projector.js";
+import { byoTokenEnvAlias, registerByoBroker } from "./byo-oauth/broker.js";
 import { requireVaultUse } from "./byo-oauth/start.js";
 import {
   callerSession,
@@ -39,17 +48,21 @@ import {
 import { oauthCompletionHtml } from "./oauth-utils.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { reconnectAccountHint } from "./reconnect-hint.js";
+import { ConnectionFailure } from "./failures.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
+  ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
   ConnectionDelivery,
   ConnectionItemView,
   ConnectionMailboxAccessToken,
+  ConnectionMailboxTokenPurpose,
   ConnectionManifest,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
   ConnectionOAuthIntent,
+  ConnectionUseSpec,
 } from "./types.js";
 
 /**
@@ -102,11 +115,23 @@ export type Microsoft365ConnectionAdapterDependencies = {
   stateToken?: () => string;
   requestTimeoutMs?: number;
   accessTokenProjector?: Pick<Microsoft365AccessTokenProjector, "projectBundle">;
+  connectionClients?: readonly ConnectionClientRegistration[];
 };
 
 export type Microsoft365ConnectionAdapter = ConnectionAdapter & {
-  mailboxAccessToken(input: { connectionId: string; forceRefresh?: boolean }): Promise<ConnectionMailboxAccessToken>;
+  mailboxAccessToken(input: {
+    connectionId: string;
+    purpose?: ConnectionMailboxTokenPurpose;
+    forceRefresh?: boolean;
+  }): Promise<ConnectionMailboxAccessToken>;
 };
+
+const MICROSOFT_365_SEND_API_TARGET = {
+  capability: "mail",
+  label: "Microsoft Graph Mail Send API",
+  host: "graph.microsoft.com",
+  pathPrefixes: ["/v1.0/me/sendMail"],
+} as const;
 
 type Microsoft365Options = {
   tenant: string;
@@ -493,6 +518,7 @@ function parseIntentOptions(input: Record<string, unknown>): Microsoft365Options
 type AdapterDeps = Required<Pick<Microsoft365ConnectionAdapterDependencies, "store" | "deliver">> &
   Microsoft365ConnectionAdapterDependencies & {
     accessTokenProjector: Pick<Microsoft365AccessTokenProjector, "projectBundle">;
+    brokeredProjector: BrokeredAccessTokenProjector;
   };
 
 async function startConnection(
@@ -500,16 +526,34 @@ async function startConnection(
   deps: AdapterDeps,
 ): Promise<Record<string, unknown>> {
   const sessionKey = callerSession(input.caller);
-  const options = normalizeOptions(input.options);
-  const redirectUri = callbackUrl(deps);
-  const scopes = microsoft365Scopes();
-  const now = (deps.now ?? Date.now)();
-  const expiresAt = now + INTENT_TTL_MS;
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
   const authorised = await requireVaultUse(service, input.caller, ref.id);
   const management = connectionOperatorContext(authorised.projectId);
   const item = await service.getManagedItem(management, authorised.id);
+  if (item.metadata.tags.includes(BROKERED_CLIENT_TAG) && isConnectedMicrosoft365Item(item)) {
+    return await startBrokeredConnection({
+      adapter: MICROSOFT_365_ADAPTER_ID,
+      options: input.options,
+      caller: input.caller,
+      existingItem: item,
+      deps: {
+        store: deps.store,
+        clients: deps.connectionClients,
+        callbackUrlOverride: deps.microsoft365CallbackUrl,
+        env: deps.env,
+        now: deps.now,
+        stateToken: deps.stateToken,
+        requestTimeoutMs: deps.requestTimeoutMs,
+        logger: deps.logger,
+      },
+    });
+  }
+  const options = normalizeOptions(input.options);
+  const redirectUri = callbackUrl(deps);
+  const scopes = microsoft365Scopes();
+  const now = (deps.now ?? Date.now)();
+  const expiresAt = now + INTENT_TTL_MS;
   const source = assertClientSource(item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,
@@ -901,6 +945,21 @@ async function disconnect(
   let clientMaterial: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(setupContext(item.projectId), item.id);
+    if (isBrokeredConnectionBundle(material)) {
+      return await disconnectBrokeredConnection({
+        adapter: MICROSOFT_365_ADAPTER_ID,
+        service,
+        item,
+        material,
+        ref,
+        clients: deps.connectionClients,
+        projector: deps.brokeredProjector,
+        revokeIntegrationGrants: async () =>
+          await revokeIntegrationGrants(MICROSOFT_365_PRINCIPAL, service, management, item.id),
+        requestTimeoutMs: deps.requestTimeoutMs,
+        logger: deps.logger,
+      });
+    }
     const bundle = parseMicrosoft365OAuthBundle(material);
     clientMaterial = serializeMicrosoft365ClientMaterial({
       tenant: bundle.tenant,
@@ -930,13 +989,14 @@ async function disconnect(
  * put on the item when the mailbox was connected.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; forceRefresh?: boolean },
+  input: { connectionId: string; purpose?: ConnectionMailboxTokenPurpose; forceRefresh?: boolean },
   deps: AdapterDeps,
 ): Promise<ConnectionMailboxAccessToken> {
   const id = optionalText(input.connectionId, 200);
   if (!id) {
     throw new Error("Microsoft 365 connection reference is invalid");
   }
+  const purpose: ConnectionMailboxTokenPurpose = input.purpose ?? "mailbox";
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(connectionOperatorContext(), id);
   if (!isConnectedMicrosoft365Item(item)) {
@@ -946,6 +1006,15 @@ async function mailboxAccessToken(
   let projected: Awaited<ReturnType<Microsoft365AccessTokenProjector["projectBundle"]>> | undefined;
   try {
     material = await service.resolveForIntegration(runtimeContext(item.projectId), item.id);
+    if (isBrokeredConnectionBundle(material)) {
+      const bundle = parseBrokeredConnectionBundle(material, MICROSOFT_365_ADAPTER_ID);
+      if (purpose === "mailbox") {
+        throw new Error("Microsoft 365 connection needs to be reconnected");
+      }
+      if (!bundle.capabilities.includes("email.send")) {
+        throw new Error("Microsoft 365 connection needs to be reconnected with Outlook mail send enabled");
+      }
+    }
     projected = await deps.accessTokenProjector.projectBundle({
       material,
       itemId: item.id,
@@ -963,12 +1032,118 @@ async function mailboxAccessToken(
   }
 }
 
+async function microsoft365UseForItem(
+  input: { item: ConnectionItemView; capability: string; transport?: "structured" | "proxy" },
+  deps: AdapterDeps,
+): Promise<ConnectionUseSpec> {
+  if (!input.item.tags.includes(BROKERED_CLIENT_TAG)) {
+    throw new Error(
+      "Microsoft 365 mailbox connections are used by the email channel and are not projected through the Vault broker",
+    );
+  }
+  const capability = input.capability.trim().toLowerCase();
+  if (capability !== "mail") {
+    throw new ConnectionFailure(
+      "missing_capability",
+      "Microsoft 365 capability must use: mail",
+      MICROSOFT_365_ADAPTER_ID,
+    );
+  }
+  const service = deps.service ?? (await getVaultService());
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(runtimeContext(input.item.projectId), input.item.id);
+    const bundle = parseBrokeredConnectionBundle(material, MICROSOFT_365_ADAPTER_ID);
+    if (!bundle.capabilities.includes("email.send")) {
+      throw new ConnectionFailure(
+        "missing_capability",
+        "Outlook mail send was not granted to this Microsoft 365 connection.",
+        MICROSOFT_365_ADAPTER_ID,
+      );
+    }
+  } finally {
+    material?.fill(0);
+  }
+  const transport = input.transport ?? "proxy";
+  return {
+    consumer: MICROSOFT_365_BROKER_CONSUMER,
+    purpose: "send mail through Microsoft Graph using a connected Microsoft 365 account",
+    policy: {
+      protocol: "http",
+      transport,
+      scheme: "https",
+      host: MICROSOFT_365_SEND_API_TARGET.host,
+      port: 443,
+      methods: ["POST"],
+      pathPrefixes: [...MICROSOFT_365_SEND_API_TARGET.pathPrefixes],
+      injection: { type: "bearer" },
+      envAliases: transport === "proxy" ? [byoTokenEnvAlias(MICROSOFT_365_ADAPTER_ID)] : [],
+      allowPrivateNetwork: false,
+      allowSameOriginRedirects: false,
+      maxRequestBytes: 32 * 1024 * 1024,
+      maxResponseBytes: 4 * 1024 * 1024,
+      responseMode: "full",
+    },
+    limits: { maxConcurrentRequests: MICROSOFT_365_CONNECTION_MANIFEST.defaults.maxConcurrentRequests },
+  };
+}
+
+async function describeMicrosoft365Account(
+  item: ConnectionItemView,
+  deps: AdapterDeps,
+): Promise<
+  Partial<Pick<ConnectionAccount, "clientKind" | "grantedCapabilities" | "gives" | "capabilities">>
+> {
+  if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
+    return { clientKind: "own-app", capabilities: [] };
+  }
+  const service = deps.service ?? (await getVaultService());
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(runtimeContext(item.projectId), item.id);
+    if (!isBrokeredConnectionBundle(material)) {
+      return { clientKind: "own-app", capabilities: [] };
+    }
+    const bundle = parseBrokeredConnectionBundle(material, MICROSOFT_365_ADAPTER_ID);
+    const hasSend = bundle.capabilities.includes("email.send");
+    return {
+      clientKind: "brokered",
+      grantedCapabilities: bundle.capabilities,
+      gives: hasSend ? ["email"] : [],
+      capabilities: hasSend ? [{ id: "mail", label: "Outlook mail send" }] : [],
+    };
+  } catch {
+    return { clientKind: "brokered", capabilities: [] };
+  } finally {
+    material?.fill(0);
+  }
+}
+
 export function createMicrosoft365ConnectionAdapter(
   dependencies: Microsoft365ConnectionAdapterDependencies,
 ): Microsoft365ConnectionAdapter {
+  const writeBack = async ({ itemId, material }: { itemId: string; material: Buffer }) => {
+    const service = dependencies.service ?? (await getVaultService());
+    const item = await service.getManagedItem(connectionOperatorContext(), itemId);
+    if (!isConnectedMicrosoft365Item(item)) {
+      throw new Error("connection is no longer active");
+    }
+    await service.replaceItem(connectionOperatorContext(item.projectId), item.id, {
+      metadata: item.metadata,
+      material,
+    });
+  };
+  const brokeredProjector = new BrokeredAccessTokenProjector({
+    clients: dependencies.connectionClients,
+    now: dependencies.now,
+    requestTimeoutMs: dependencies.requestTimeoutMs,
+    logger: dependencies.logger,
+    writeBack,
+  });
   const deps: AdapterDeps = {
     ...dependencies,
     store: dependencies.store ?? new ConnectionOAuthIntentStore(),
+    brokeredProjector,
     accessTokenProjector:
       dependencies.accessTokenProjector ??
       new Microsoft365AccessTokenProjector({
@@ -976,31 +1151,55 @@ export function createMicrosoft365ConnectionAdapter(
         now: dependencies.now,
         requestTimeoutMs: dependencies.requestTimeoutMs,
         logger: dependencies.logger,
-        onRefreshTokenRotated: async ({ itemId, material }) => {
-          const service = dependencies.service ?? (await getVaultService());
-          const item = await service.getManagedItem(connectionOperatorContext(), itemId);
-          if (!isConnectedMicrosoft365Item(item)) {
-            throw new Error("connection is no longer active");
-          }
-          await service.replaceItem(connectionOperatorContext(item.projectId), item.id, {
-            metadata: item.metadata,
-            material,
-          });
-        },
+        onRefreshTokenRotated: writeBack,
+        brokeredProjector,
       }),
   };
+  registerByoBroker(MICROSOFT_365_ADAPTER_ID, {
+    apiTargets: [MICROSOFT_365_SEND_API_TARGET],
+    project: async ({ itemId, material }) => {
+      const projected = await brokeredProjector.project({
+        itemId,
+        expectedProvider: MICROSOFT_365_ADAPTER_ID,
+        load: async () => Buffer.from(material),
+      });
+      return Buffer.from(projected.accessToken, "utf8");
+    },
+  });
   return {
     id: MICROSOFT_365_ADAPTER_ID,
     manifest: MICROSOFT_365_CONNECTION_MANIFEST,
     requirements: async (options) => getMicrosoft365ConnectionRequirements(options, deps),
     start: async (input) => await startConnection(input, deps),
+    startWithoutCredential: async (input) =>
+      await startBrokeredConnection({
+        adapter: MICROSOFT_365_ADAPTER_ID,
+        options: input.options,
+        caller: input.caller,
+        deps: {
+          store: deps.store,
+          clients: deps.connectionClients,
+          callbackUrlOverride: deps.microsoft365CallbackUrl,
+          env: deps.env,
+          now: deps.now,
+          stateToken: deps.stateToken,
+          requestTimeoutMs: deps.requestTimeoutMs,
+          logger: deps.logger,
+        },
+      }),
     status: async (input) => await status(input, deps),
     disconnect: async (input) => await disconnect(input, deps),
     acceptsConnectionItem: (item) => isConnectedMicrosoft365Item(item),
+    describeAccount: async ({ item }) => await describeMicrosoft365Account(item, deps),
     use: () => {
       throw new Error(
         "Microsoft 365 mailbox connections are used by the email channel and are not projected through the Vault broker",
       );
+    },
+    useForItem: async (input) => await microsoft365UseForItem(input, deps),
+    requestToken: async ({ item }) => {
+      const token = await mailboxAccessToken({ connectionId: item.id, purpose: "send" }, deps);
+      return token.accessToken;
     },
     mailboxAccessToken: async (input) => await mailboxAccessToken(input, deps),
     oauthCallback: async (input) => await handleOAuthCallback(input, deps),

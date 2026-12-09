@@ -1,7 +1,10 @@
 import { isFlowRuntimePrincipalId } from "../flowdown/runtime/principal-id.js";
+import type { ConnectionClientRegistration } from "../plugins/types.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultPrincipalType } from "../vault/types.js";
+import { evaluateBrokeredOffer } from "./brokered/client-registry.js";
+import { handleBrokeredOAuthCallback } from "./brokered/flow.js";
 import type { ByoOAuthAdapterDependencies } from "./byo-oauth/types.js";
 import {
   CLOUD_DRIVE_DESCRIPTORS,
@@ -26,7 +29,10 @@ import { connectionVisibleToProject } from "./project-visibility.js";
 import { withProviderPack } from "./provider-packs.js";
 import { providerRequest } from "./provider-request.js";
 import { createConnectionRequestGate } from "./request-gate.js";
+import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
+  BrokeredOAuthCallbackInput,
+  BrokeredOAuthCallbackResult,
   ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
@@ -44,6 +50,7 @@ export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDepe
   ByoOAuthAdapterDependencies &
   CustomOAuthConnectionAdapterDependencies & {
     additionalAdapters?: readonly ConnectionAdapter[];
+    connectionClients?: readonly ConnectionClientRegistration[];
   };
 
 function adapterName(value: string): string {
@@ -200,6 +207,8 @@ async function discoverConnectionItem(params: {
 }
 
 export function createConnectionService(dependencies: ConnectionServiceDependencies) {
+  const store = dependencies.store ?? new ConnectionOAuthIntentStore();
+  const sharedDependencies: ConnectionServiceDependencies = { ...dependencies, store };
   const adapters = new Map<string, ConnectionAdapter>();
   const register = (adapter: ConnectionAdapter): void => {
     const id = adapterName(adapter.id);
@@ -208,13 +217,13 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     }
     adapters.set(id, adapter);
   };
-  const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
+  const googleWorkspace = createGoogleWorkspaceConnectionAdapter(sharedDependencies);
   register(googleWorkspace);
-  register(createMicrosoft365ConnectionAdapter(dependencies));
-  register(createCustomOAuthConnectionAdapter(dependencies));
+  register(createMicrosoft365ConnectionAdapter(sharedDependencies));
+  register(createCustomOAuthConnectionAdapter(sharedDependencies));
   const cloudDrives = new Map<string, CloudDriveConnectionAdapter>();
   for (const descriptor of CLOUD_DRIVE_DESCRIPTORS) {
-    const adapter = createCloudDriveConnectionAdapter(descriptor, dependencies);
+    const adapter = createCloudDriveConnectionAdapter(descriptor, sharedDependencies);
     register(adapter);
     cloudDrives.set(adapter.provider, adapter);
   }
@@ -225,10 +234,10 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     }
     return adapter;
   };
-  if (resolvePlayerOneTestServiceReceiverUrl(dependencies.env ?? process.env)) {
-    register(createPlayerOneTestServiceConnectionAdapter(dependencies));
+  if (resolvePlayerOneTestServiceReceiverUrl(sharedDependencies.env ?? process.env)) {
+    register(createPlayerOneTestServiceConnectionAdapter(sharedDependencies));
   }
-  for (const adapter of dependencies.additionalAdapters ?? []) {
+  for (const adapter of sharedDependencies.additionalAdapters ?? []) {
     register(adapter);
   }
 
@@ -325,9 +334,31 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const runtime: ConnectionRuntime = {
     catalogue: async (params = {}) => {
       const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
-      return selected
-        .toSorted((left, right) => left.id.localeCompare(right.id))
-        .map((adapter) => withProviderPack(structuredClone(adapter.manifest)));
+      const sorted = selected.toSorted((left, right) => left.id.localeCompare(right.id));
+      return await Promise.all(
+        sorted.map(async (adapter) => {
+          const manifest = withProviderPack(structuredClone(adapter.manifest));
+          const offer = await evaluateBrokeredOffer({
+            adapter: adapter.id,
+            projectId: params.projectId,
+            clients: sharedDependencies.connectionClients,
+            logger: sharedDependencies.logger,
+          });
+          if (offer.available) {
+            manifest.brokered = offer.offer
+              ? {
+                  offered: true,
+                  clientId: offer.clientId,
+                  capabilities: [...offer.capabilities],
+                }
+              : {
+                  offered: false,
+                  reason: offer.reason,
+                };
+          }
+          return manifest;
+        }),
+      );
     },
     list: async (params = {}) => {
       const vault = dependencies.service ?? (await getVaultService());
@@ -361,8 +392,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           ...(accountEmail ? { accountEmail } : {}),
           ...(item.projectId ? { projectId: item.projectId } : {}),
           enabled: item.status === "active",
-          gives: [...(manifest.presentation?.gives ?? [])],
-          capabilities: callableCapabilities(adapter),
+          gives: described.gives ?? [...(manifest.presentation?.gives ?? [])],
+          capabilities: described.capabilities ?? callableCapabilities(adapter),
           ...(item.updatedAt ? { connectedAt: item.updatedAt } : {}),
         });
       }
@@ -470,6 +501,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       }
       return await adapter.mailboxAccessToken({
         connectionId: ref.id,
+        ...(params.purpose ? { purpose: params.purpose } : {}),
         ...(params.forceRefresh ? { forceRefresh: true } : {}),
       });
     },
@@ -486,6 +518,17 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     },
     async oauthCallback(adapter: string, input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult> {
       return await get(adapter).oauthCallback(input);
+    },
+    async brokeredCallback(input: BrokeredOAuthCallbackInput): Promise<BrokeredOAuthCallbackResult> {
+      return await handleBrokeredOAuthCallback(input, {
+        store,
+        vault: async () => sharedDependencies.service ?? (await getVaultService()),
+        deliver: sharedDependencies.deliver,
+        clients: sharedDependencies.connectionClients,
+        now: sharedDependencies.now,
+        requestTimeoutMs: sharedDependencies.requestTimeoutMs,
+        logger: sharedDependencies.logger,
+      });
     },
   };
 }

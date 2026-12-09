@@ -119,6 +119,28 @@ export class ConnectionOAuthIntentStore {
     return row ? rowToIntent(row) : undefined;
   }
 
+  getById(id: string): ConnectionOAuthIntent | undefined {
+    const row = this.#db.prepare("SELECT * FROM connection_oauth_intents WHERE id = ?").get(id) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToIntent(row) : undefined;
+  }
+
+  updateCredentialItemId(intent: ConnectionOAuthIntent, credentialItemId: string, now: number): ConnectionOAuthIntent {
+    this.#db
+      .prepare(
+        `UPDATE connection_oauth_intents
+            SET credential_item_id = ?, updated_at = ?
+          WHERE adapter = ? AND id = ?`,
+      )
+      .run(credentialItemId, now, intent.adapter, intent.id);
+    const updated = this.get(intent.adapter, intent.id);
+    if (!updated) {
+      throw new Error("connection OAuth intent disappeared");
+    }
+    return updated;
+  }
+
   claim(adapter: string, id: string, now: number, leaseMs: number): ConnectionOAuthIntent | undefined {
     const result = this.#db
       .prepare(
