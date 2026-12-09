@@ -124,8 +124,15 @@ import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agen
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { registerMessagingNotificationChannels } from "../notifications/index.js";
 import { startContactModeExpiryScheduler, stopContactModeExpiryScheduler } from "../notifications/modes-store.js";
-import { createPermissionRequestHost } from "../permission-requests/host.js";
-import { configurePermissionRequests } from "../permission-requests/registry.js";
+import {
+  createFilePermissionRequestPendingStore,
+  createPermissionRequestHost,
+} from "../permission-requests/host.js";
+import {
+  configurePermissionRequests,
+  restorePendingPermissionRequests,
+  settleExpiredRestoredPermissionRequests,
+} from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -2537,13 +2544,27 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Permission requests (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
   // section 9): the agent tool raises them through the registry, which holds
   // this function set rather than importing the session stack itself.
+  const permissionRequestLog = log.child("permission-requests");
   configurePermissionRequests(
     createPermissionRequestHost({
       appendSystemEntry: (params) => appendSystemEntryInSessionLane(params),
       deliverSystemSessionInput: (params) => deliverSystemSessionInput(params),
-      log: log.child("permission-requests"),
+      store: createFilePermissionRequestPendingStore({ log: permissionRequestLog }),
+      log: permissionRequestLog,
     }),
   );
+  const restoredPermissionRequests = restorePendingPermissionRequests();
+  if (restoredPermissionRequests.restored > 0 || restoredPermissionRequests.expired > 0) {
+    permissionRequestLog.info(
+      `restored pending permission requests: live=${restoredPermissionRequests.restored} expired=${restoredPermissionRequests.expired}`,
+    );
+  }
+  if (restoredPermissionRequests.expired > 0) {
+    bootJobs.start("permission-requests:expire-missed", async (signal) => {
+      await sleepWithAbort(2_000, signal);
+      await settleExpiredRestoredPermissionRequests();
+    });
+  }
   // A Memory Space's copy started on a card tells that chat how it ended; the copy holds this function rather
   // than importing the session stack (memory-providers/copy-report.ts). A copy this boot's restart cut off is
   // told once, after the boot settles; that swallows its own failures.

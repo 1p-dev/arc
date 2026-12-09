@@ -45,6 +45,8 @@ const CONTROL_RPC_ALLOWLIST: ReadonlySet<string> = new Set([
   "sessions.list",
   "pools.assignProject",
   "pools.assignAgent",
+  "permission.request.list",
+  "permission.request.resolve",
 ]);
 
 async function startControlServer(instance: PlayerOneInstance): Promise<{
@@ -117,6 +119,11 @@ async function startControlServer(instance: PlayerOneInstance): Promise<{
           }
           const data = await instance.rpc(body.method, body.params ?? {});
           send(200, data);
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/restart") {
+          await instance.restart();
+          send(200, { ok: true });
           return;
         }
         send(404, { error: "not_found" });
