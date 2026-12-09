@@ -50,7 +50,8 @@ vi.mock("../../plugins/provider-runtime.runtime.js", async (importOriginal) => (
   ...(await importOriginal<typeof import("../../plugins/provider-runtime.runtime.js")>()),
   resolveProviderDeviceSignInWithPlugin: vi.fn(async () => undefined),
 }));
-vi.mock("../../infra/provider-usage.load.js", () => ({
+vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
   peekProviderUsageSnapshots: () => [],
 }));
 
