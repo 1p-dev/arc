@@ -851,8 +851,8 @@ export function isDeviceShapedPlatformJwt(token: string): boolean {
 export type PlatformCallerMarkedClient =
   | {
       internal?: {
-        platformCaller?: PlatformCallerConnection;
-      };
+        platformCaller?: PlatformCallerConnection | null;
+      } | null;
     }
   | null
   | undefined;
