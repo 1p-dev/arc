@@ -1822,6 +1822,8 @@ export interface BackupStatusToolOutput {
     includesSecrets: boolean;
     /** Move state, when a code was issued. */
     move: { state: MoveSourceState; expiresAt: string } | null;
+    /** Packed entity counts by type, once the export summary is known. */
+    counts?: Partial<Record<EntityTypeV7, number>>;
     /** Non-secret agent/host delivery metadata (Vault refs, item titles, written files), when started by an agent or CLI. */
     delivery?: {
       target: "move" | "file";

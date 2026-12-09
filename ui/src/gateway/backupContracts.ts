@@ -31,6 +31,7 @@ export type EntityType =
 
 export type ExportScope =
   | { kind: "project"; projectId: string }
+  | { kind: "projects"; projectIds: string[] }
   | { kind: "allProjects" }
   | { kind: "global" }
   | { kind: "instance" };

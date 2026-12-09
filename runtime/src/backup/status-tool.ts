@@ -20,6 +20,7 @@ import {
   type BackupStatusImportBrings,
   type BackupStatusImportChat,
   type BackupStatusToolOutput,
+  type EntityTypeV7,
   type ExportListItem,
   type ExportPhase,
   type ExportStatusResponse,
@@ -127,8 +128,10 @@ export interface BackupStatusBackupSource {
   entitiesTotal?: number;
   /** Credential-shaped strings found in the customer's own content and carried anyway. */
   warningCount: number;
-  /** The move by code, when one was issued. */
+  /** Move state, when one was issued. */
   move: Pick<MoveStatusResponse, "state" | "expiresAt"> | null;
+  /** Packed entity counts by type, when the export summary is known. */
+  counts?: Partial<Record<EntityTypeV7, number>> | null;
   /** Non-secret agent/host delivery metadata (Vault refs / written files), when present. */
   delivery?: ExportAgentDelivery | null;
 }
@@ -220,6 +223,7 @@ export interface BackupStatusReadPaths {
         bytesWritten?: number;
         entitiesDone?: number;
         entitiesTotal?: number;
+        counts?: Partial<Record<EntityTypeV7, number>> | null;
       })
     | null
   >;
@@ -244,13 +248,18 @@ export interface BackupStatusReadPaths {
 /** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
 export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
   async preparedSetStatus(exportId) {
-    const { preparedSetOverview, preparedSetProgressSnapshot } = await import("./prepared-set.js");
+    const { preparedSetOverview, preparedSetProgressSnapshot, preparedSetSummary } = await import("./prepared-set.js");
     const overview = await preparedSetOverview(exportId);
     if (!overview) {
       return null;
     }
     const progress = preparedSetProgressSnapshot(exportId);
-    return progress ? { ...overview, ...progress } : overview;
+    const counts = preparedSetSummary(exportId)?.counts ?? null;
+    return {
+      ...overview,
+      ...progress,
+      ...(counts ? { counts } : {}),
+    };
   },
   async moveStatus(exportId) {
     if (!getMove(exportId)) {
@@ -474,6 +483,7 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
     entitiesTotal: prepared?.entitiesTotal,
     warningCount: prepared?.warningCount ?? 0,
     move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+    ...(prepared?.counts ? { counts: prepared.counts } : {}),
     ...(record.agentDelivery ? { delivery: record.agentDelivery } : {}),
   };
 }
@@ -873,10 +883,19 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
         entitiesTotal,
         warningCount,
         move,
+        counts,
         delivery,
       }) => {
         const phase = rawPhase ?? derivedExportPhase(item.status);
         const bytes = rawBytes ?? item.totalBytes ?? null;
+        const cleanCounts: Partial<Record<EntityTypeV7, number>> = {};
+        if (counts && typeof counts === "object") {
+          for (const [type, value] of Object.entries(counts) as Array<[EntityTypeV7, unknown]>) {
+            if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+              cleanCounts[type] = Math.trunc(value);
+            }
+          }
+        }
         return {
           exportId: item.exportId,
           kind: item.kind,
@@ -899,6 +918,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           warningCount,
           includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
           move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
+          ...(Object.keys(cleanCounts).length > 0 ? { counts: cleanCounts } : {}),
           ...(delivery
             ? {
                 delivery: {

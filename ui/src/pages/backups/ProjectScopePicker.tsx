@@ -62,7 +62,13 @@ export function homeWorkspaceNote(
 }
 
 export function scopeKey(scope: ExportScope): string {
-  return scope.kind === "project" ? `project:${scope.projectId}` : scope.kind;
+  if (scope.kind === "project") {
+    return `project:${scope.projectId}`;
+  }
+  if (scope.kind === "projects") {
+    return `projects:${scope.projectIds.join(",")}`;
+  }
+  return scope.kind;
 }
 
 /** A picker selection that clears when the scope changes, during render. */
