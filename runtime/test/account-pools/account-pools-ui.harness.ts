@@ -65,6 +65,34 @@ async function startControlServer(instance: PlayerOneInstance): Promise<{
           send(200, data);
           return;
         }
+        if (req.method === "POST" && url.pathname === "/projects") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { name?: string };
+          const data = await instance.rpc("project.create", { name: body.name ?? "Test Project" });
+          send(200, data);
+          return;
+        }
+        if (req.method === "GET" && url.pathname.startsWith("/projects/")) {
+          const projectId = decodeURIComponent(url.pathname.slice("/projects/".length));
+          const data = await instance.rpc("project.get", { projectId });
+          send(200, data);
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/routing-test") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
+            context?: Record<string, unknown>;
+          };
+          const data = await instance.rpc("routing.test", { context: body.context ?? {} });
+          send(200, data);
+          return;
+        }
         send(404, { error: "not_found" });
       } catch (err) {
         send(500, { error: err instanceof Error ? err.message : String(err) });

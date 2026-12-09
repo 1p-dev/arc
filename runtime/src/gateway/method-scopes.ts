@@ -609,8 +609,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "pools.create",
     "pools.update",
     "pools.delete",
-    "pools.assignProject",
-    "pools.assignAgent",
     // D-1207: remove an account from one pool (never its last), and the Add dialog's target pool.
     "pools.removeAccount",
     "pools.setAddTarget",
@@ -1227,6 +1225,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.attempt",
     "cron.resetAttempts",
     "sessions.patch",
+    // Which pool pays for a project's or an agent's chats: the same decision `sessions.patch` makes for one chat (its
+    // account pool binding is stored as the operator's own pick), so the same scope. A write-scope caller could
+    // otherwise widen a project's allowed pools, which is what makes an agent's pool pick ask first (T-1208).
+    "pools.assignProject",
+    "pools.assignAgent",
     // Reading the model's own copy of a session is owner territory: the capture
     // holds the exact provider-bound message array, prompts and all.
     "sessions.modelCopy.list",

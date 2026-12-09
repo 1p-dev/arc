@@ -1,5 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
-import type { AccountPool } from "../routing/pools-store.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { createProject, setSessionProjectId } from "../../projects/store.js";
+import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
+import { type AccountPool, writeAccountPool } from "../routing/pools-store.js";
+import { closeRoutingStore } from "../routing/store.js";
+import { checkOutsideTurnToolCall } from "./policy/outside-turn-gate.js";
+import { createProjectGetTool } from "./project-get.js";
 import { runRoutingPoolAction } from "./routing-pools.js";
 
 const STUDIO: AccountPool = {
@@ -175,6 +184,283 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
       status: "ok",
       activePoolId: "studio",
       activePoolSource: "session_explicit",
+      projectId: "proj-1",
+      projectName: "Studio Project",
+      projectDefaultPoolId: null,
+      projectAllowedPools: ["studio"],
+      project: {
+        id: "proj-1",
+        name: "Studio Project",
+        defaultPoolId: null,
+        allowedPools: ["studio"],
+      },
+    });
+  });
+
+  it("raises a pool-assign confirmation card for scope='project' with defaultPoolId and allowedPools", async () => {
+    const rpc = vi.fn();
+    const askAccess = vi.fn(async () => ({
+      ok: true as const,
+      message: "Waiting for operator confirmation.",
+      requestId: "req-proj-1",
+      question: "main asks to set project Example Org's default account pool to Client X...",
+      alreadyAsked: false,
+    }));
+
+    const res = await runRoutingPoolAction(
+      "assign_pool",
+      {
+        scope: "project",
+        projectId: "proj-local-one",
+        poolId: "client-x",
+        allowedPools: ["client-x"],
+        reason: "Keep Example Org strictly on Client X pool.",
+      },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+        askAccess,
+        readPool: (id) => (id === "client-x" ? CLIENT_X : undefined),
+        readProjectByIdOrName: (ref) => (ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null),
+      },
+    );
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(askAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        change: expect.objectContaining({
+          kind: "pool-assign",
+          targetKind: "project",
+          targetId: "proj-local-one",
+          poolId: "client-x",
+          poolName: "Client X",
+          payerSummary: "Client X (client-x)",
+          projectId: "proj-local-one",
+          projectName: "Example Org",
+          defaultPoolId: "client-x",
+          allowedPools: ["client-x"],
+          allowedPoolNames: { "client-x": "Client X" },
+          allowedPoolPayers: { "client-x": "Client X (client-x)" },
+          previousAllowedPools: ["default"],
+        }),
+      }),
+    );
+    expect(res).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: "req-proj-1",
+      scope: "project",
+      projectId: "proj-local-one",
+      poolId: "client-x",
+      defaultPoolId: "client-x",
+      allowedPools: ["client-x"],
+    });
+  });
+
+  it("refuses scope='project' on outside turns (both #1081 dispatch gate and operatorDeviceTurn)", async () => {
+    // #1081 outside-turn dispatch gate blocks the routing tool on outside turns.
+    const gateVerdict = checkOutsideTurnToolCall({
+      toolName: "routing",
+      agentId: "main",
+      sessionKey: "agent:main:whatsapp:group:1",
+      turnOrigin: { origin: "contact", passedOn: false },
+    });
+    expect(gateVerdict).toMatchObject({ allowed: false, code: "outside_turn" });
+
+    // Even if invoked directly, askForAccess refuses non-operator turns and raises no card.
+    const rpc = vi.fn();
+    const res = await runRoutingPoolAction(
+      "assign_pool",
+      {
+        scope: "project",
+        projectId: "proj-local-one",
+        poolId: "client-x",
+        allowedPools: ["client-x"],
+      },
+      {
+        sessionKey: "agent:main:whatsapp:group:1",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:whatsapp:group:1",
+          origin: { origin: "contact", passedOn: false },
+        },
+        rpc,
+        readPool: (id) => (id === "client-x" ? CLIENT_X : undefined),
+        readProjectByIdOrName: (ref) => (ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null),
+      },
+    );
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(res).toMatchObject({
+      status: "error",
+      error: "confirmation_refused",
+      requiresConfirmation: true,
+      scope: "project",
+      projectId: "proj-local-one",
+      defaultPoolId: "client-x",
+      allowedPools: ["client-x"],
+    });
+  });
+
+  it("reports ambiguous project names clearly instead of claiming the project does not exist (P3)", async () => {
+    const rpc = vi.fn();
+    const res = await runRoutingPoolAction(
+      "assign_pool",
+      {
+        scope: "project",
+        projectId: "Duplicate Name",
+        poolId: "studio",
+      },
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+        readPool: (id) => (id === "studio" ? STUDIO : undefined),
+        readProjectByIdOrName: () => ({ status: "ambiguous" }),
+      },
+    );
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(res).toMatchObject({
+      status: "error",
+      error: "ambiguous_project",
+    });
+    expect(String(res.message)).toMatch(/ambiguous.*id/i);
+  });
+});
+
+describe("project account pool end-to-end (assign_pool -> approve -> project_get + fresh chat routing pools)", () => {
+  let stateDir: string;
+  let prevStateDir: string | undefined;
+
+  beforeEach(() => {
+    prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    stateDir = mkdtempSync(join(tmpdir(), "routing-pools-project-e2e-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    closeRoutingStore();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
+  });
+
+  afterEach(() => {
+    closeRoutingStore();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
+    if (prevStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+    }
+    rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("sets project X to pool g1 after operator approval and resolves activePoolId='g1', activePoolSource='project' in a fresh chat", async () => {
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    const project = createProject({ name: "Example Org" });
+
+    // Before assignment, project_get still exposes explicit null defaultPoolId/allowedPools.
+    const beforeGet = JSON.parse(
+      (await createProjectGetTool().execute("call-1", { project: project.id })).content[0].text,
+    ) as { project: { defaultPoolId: string | null; allowedPools: string[] | null } };
+    expect(beforeGet.project.defaultPoolId).toBeNull();
+    expect(beforeGet.project.allowedPools).toBeNull();
+
+    // Agent calls routing assign_pool with scope='project' -> raises operator card.
+    let capturedChange: unknown;
+    const assignRes = await runRoutingPoolAction(
+      "assign_pool",
+      {
+        scope: "project",
+        projectId: project.id,
+        poolId: "g1",
+        allowedPools: ["g1"],
+        reason: "Run Example Org strictly on G1 pool.",
+      },
+      {
+        sessionKey: "agent:main:aa:setup-chat",
+        askAccess: async (params) => {
+          capturedChange = params.change;
+          return {
+            ok: true as const,
+            message: "Waiting for operator confirmation.",
+            requestId: "req-local-one-g1",
+            question: "Main asks to set project Example Org's account pool...",
+            alreadyAsked: false,
+          };
+        },
+      },
+    );
+    expect(assignRes).toMatchObject({ status: "pending", requiresConfirmation: true, scope: "project" });
+    expect(capturedChange).toMatchObject({
+      kind: "pool-assign",
+      targetKind: "project",
+      targetId: project.id,
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+    });
+
+    // Operator approves card -> applied through the shared pools.assignProject writer.
+    await applyPoolAssignRequest(capturedChange as Parameters<typeof applyPoolAssignRequest>[0]);
+
+    // project_get shows defaultPoolId='g1' and allowedPools=['g1'].
+    const afterGet = JSON.parse(
+      (await createProjectGetTool().execute("call-2", { project: project.id })).content[0].text,
+    ) as { project: { defaultPoolId: string | null; allowedPools: string[] | null } };
+    expect(afterGet.project.defaultPoolId).toBe("g1");
+    expect(afterGet.project.allowedPools).toEqual(["g1"]);
+
+    // Fresh chat in project X sees activePoolId='g1', activePoolSource='project' in routing pools.
+    const freshChatKey = "agent:main:aa:fresh-local-one";
+    setSessionProjectId(freshChatKey, project.id);
+    const rpcMock = vi.fn(async () => ({
+      pools: [
+        {
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          accountOrder: [],
+          strategy: { kind: "inherit" },
+          accountCount: 0,
+        },
+        {
+          id: "g1",
+          name: "G1",
+          isDefault: false,
+          accountOrder: ["anthropic:g1"],
+          strategy: { kind: "inherit" },
+          accountCount: 1,
+        },
+      ],
+      defaultPoolId: "default",
+    }));
+    const poolsRes = await runRoutingPoolAction(
+      "pools",
+      {},
+      {
+        sessionKey: freshChatKey,
+        rpc: rpcMock as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+      },
+    );
+    expect(poolsRes).toMatchObject({
+      status: "ok",
+      activePoolId: "g1",
+      activePoolSource: "project",
+      allowedPools: ["g1"],
+      projectId: project.id,
+      projectName: "Example Org",
+      projectDefaultPoolId: "g1",
+      projectAllowedPools: ["g1"],
+      project: {
+        id: project.id,
+        name: "Example Org",
+        defaultPoolId: "g1",
+        allowedPools: ["g1"],
+      },
     });
   });
 });

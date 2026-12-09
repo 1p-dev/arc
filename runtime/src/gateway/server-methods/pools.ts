@@ -6,8 +6,8 @@
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy? }` -> `{ pool: AccountPool }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy? }` -> `{ pool: AccountPool }`
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
- * - `pools.assignProject` (WRITE): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
- * - `pools.assignAgent` (WRITE): `{ agentId, poolId }` -> `{ ok: true }`
+ * - `pools.assignProject` (ADMIN): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
+ * - `pools.assignAgent` (ADMIN): `{ agentId, poolId }` -> `{ ok: true }`
  * - `pools.removeAccount` (WRITE): `{ profileId, poolId, alsoFromPoolIds? }` -> `{ removedFrom: string[] }`
  * - `pools.setAddTarget` (WRITE): `{ poolId: string | null, providerId? }` -> `{ target: { poolId, expiresAt, providerId? } | null }`
  *
@@ -24,16 +24,15 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
-import { acknowledgeOperatorPoolsWrite, isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
+import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPoolRef,
   clearAccountAddTargetForPool,
-  markPoolsRecoveredAfterLoss,
   normalizeAddTargetProviderId,
   poolsContainingProfiles,
-  prunePoolRecoveryHeldOut,
   writeAccountAddTarget,
 } from "../../agents/routing/pool-membership.js";
+import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
 import {
   type AccountPool,
   type AccountPoolStrategy,
@@ -53,12 +52,13 @@ import {
   writeAccountPool,
   writeAgentPool,
 } from "../../agents/routing/pools-store.js";
+import { assignProjectAccountPools } from "../../agents/routing/project-pool-assign.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
-import { getProject, listProjects, updateProject } from "../../projects/store.js";
+import { listProjects, updateProject } from "../../projects/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
@@ -181,28 +181,6 @@ function synthesizeDefaultPool(store: AuthProfileStore | null): AccountPool {
     accountOrder,
     strategy: { kind: "inherit" },
   };
-}
-
-function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
-  const ids = new Set<string>(Object.keys(store?.profiles ?? {}));
-  try {
-    for (const candidate of listPoolMemberCandidates({ store: store ?? undefined })) {
-      ids.add(candidate.id);
-    }
-  } catch {
-    // Fall back to auth-store profile IDs if onboard status cannot be read.
-  }
-  return [...ids];
-}
-
-function finishOperatorPoolsWrite(store?: AuthProfileStore | null): void {
-  if (isRoutingStorePoolsLost()) {
-    const resolvedStore = store !== undefined ? store : safeReadAuthStore();
-    markPoolsRecoveredAfterLoss(collectExistingAccountIds(resolvedStore));
-  } else {
-    prunePoolRecoveryHeldOut();
-  }
-  acknowledgeOperatorPoolsWrite();
 }
 
 function ensureDefaultPoolSeeded(store: AuthProfileStore | null): AccountPool {
@@ -481,94 +459,26 @@ const deletePool: GatewayRequestHandler = ({ params, respond }) => {
 };
 
 const assignProjectPool: GatewayRequestHandler = ({ params, respond }) => {
-  const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
-  if (!projectId) {
-    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "pools.assignProject requires projectId."));
+  const result = assignProjectAccountPools({
+    projectId: params.projectId,
+    ...("allowedPools" in params ? { allowedPools: params.allowedPools } : {}),
+    ...("defaultPoolId" in params ? { defaultPoolId: params.defaultPoolId } : {}),
+  });
+  if (!result.ok) {
+    respond(
+      false,
+      undefined,
+      errorShape(
+        result.code === "invalid_request" ? ErrorCodes.INVALID_REQUEST : ErrorCodes.UNAVAILABLE,
+        result.message,
+      ),
+    );
     return;
   }
-
-  try {
-    const project = getProject(projectId);
-    if (!project) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Project "${projectId}" does not exist.`));
-      return;
-    }
-
-    let allowedPools: string[] | null | undefined;
-    if ("allowedPools" in params && params.allowedPools !== undefined) {
-      if (params.allowedPools === null) {
-        allowedPools = null;
-      } else if (!Array.isArray(params.allowedPools)) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "allowedPools must be an array of pool IDs or null."),
-        );
-        return;
-      } else {
-        const normalized: string[] = [];
-        for (const rawId of params.allowedPools) {
-          let poolId: string;
-          try {
-            poolId = normalizeAccountPoolId(rawId);
-          } catch {
-            respond(
-              false,
-              undefined,
-              errorShape(ErrorCodes.INVALID_REQUEST, `Invalid pool ID in allowedPools: ${String(rawId)}`),
-            );
-            return;
-          }
-          if (!poolExists(poolId)) {
-            respond(
-              false,
-              undefined,
-              errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${poolId}" does not exist.`),
-            );
-            return;
-          }
-          if (!normalized.includes(poolId)) {
-            normalized.push(poolId);
-          }
-        }
-        allowedPools = normalized.length > 0 ? normalized : null;
-      }
-    }
-
-    let defaultPoolId: string | null | undefined;
-    if ("defaultPoolId" in params && params.defaultPoolId !== undefined) {
-      if (params.defaultPoolId === null || params.defaultPoolId === "") {
-        defaultPoolId = null;
-      } else {
-        try {
-          defaultPoolId = normalizeAccountPoolId(params.defaultPoolId);
-        } catch {
-          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Invalid defaultPoolId."));
-          return;
-        }
-        if (!poolExists(defaultPoolId)) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${defaultPoolId}" does not exist.`),
-          );
-          return;
-        }
-      }
-    }
-
-    updateProject(projectId, {
-      ...(allowedPools !== undefined ? { allowedPools } : {}),
-      ...(defaultPoolId !== undefined ? { defaultPoolId } : {}),
-    });
-    finishOperatorPoolsWrite();
-    log.info(
-      `evt=pool-assigned-project project=${projectId} defaultPool=${defaultPoolId ?? "-"} allowed=${Array.isArray(allowedPools) ? allowedPools.join(",") : "-"}`,
-    );
-    respond(true, { ok: true }, undefined);
-  } catch (err) {
-    respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
-  }
+  log.info(
+    `evt=pool-assigned-project project=${result.projectId} defaultPool=${result.defaultPoolId ?? "-"} allowed=${Array.isArray(result.allowedPools) ? result.allowedPools.join(",") : "-"}`,
+  );
+  respond(true, { ok: true }, undefined);
 };
 
 const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {

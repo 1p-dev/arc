@@ -1,14 +1,17 @@
 /**
  * The `pool-assign` permission request: an agent asks to use or assign an
  * account pool outside its project's `allowedPools` (D-1203; plan
- * 03-pools-and-harnesses.md §2).
+ * 03-pools-and-harnesses.md §2), bind an agent's default pool, or set a
+ * project's default/allowed pools.
  *
  * Crossing a company/payer boundary is never silent and never flat-refuses a
- * trusted agent: the operator sees one clear confirmation card naming the
- * requested pool, who pays, and whether approval covers this task and its
- * children. Approving applies the pool assignment as the operator's choice;
- * denying or letting it expire changes nothing.
+ * trusted agent: the operator sees one clear confirmation card naming each
+ * requested pool, who pays, and what scope approval covers. Approving applies
+ * the pool assignment as the operator's choice; denying or letting it expire
+ * changes nothing.
  */
+
+const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 
 export type PoolAssignRequestChange = {
   kind: "pool-assign";
@@ -18,16 +21,26 @@ export type PoolAssignRequestChange = {
   poolName: string;
   /** Plain-word summary of who pays for this pool. */
   payerSummary: string;
-  /** Whether the assignment targets a session/task or an agent default. */
-  targetKind: "session" | "agent";
-  /** Session key (`targetKind === "session"`) or agent ID (`targetKind === "agent"`). */
+  /** Whether the assignment targets a session/task, an agent default, or a project. */
+  targetKind: "session" | "agent" | "project";
+  /** Session key (`session`), agent ID (`agent`), or project ID (`project`). */
   targetId: string;
   /** Whether approval covers this task and its delegated children. */
   coversChildren: boolean;
-  /** Project ID where the cross-payer ask originated (optional). */
+  /** Project ID where the cross-payer ask originated (or target project ID for `targetKind === "project"`). */
   projectId?: string;
-  /** Project display name where the cross-payer ask originated (optional). */
+  /** Project display name (optional). */
   projectName?: string;
+  /** Project scope only: explicit `defaultPoolId` to write (`null` clears to inherit Default Pool). */
+  defaultPoolId?: string | null;
+  /** Project scope only: explicit `allowedPools` to write (`null` clears to inherit Default Pool). */
+  allowedPools?: string[] | null;
+  /** Project scope only: pool display names at ask time for card copy and stale checks. */
+  allowedPoolNames?: Record<string, string>;
+  /** Project scope only: per-pool payer summaries at ask time so multi-pool cards name every payer. */
+  allowedPoolPayers?: Record<string, string>;
+  /** Project scope only: effective allowed pool IDs before this change (shown on the card as from -> to). */
+  previousAllowedPools?: string[];
 };
 
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/u;
@@ -38,12 +51,40 @@ function line(raw: unknown, max: number): string | undefined {
   return text && text.length <= max && !/[\r\n]/u.test(text) ? text : undefined;
 }
 
+function normalizePoolId(raw: unknown): string | undefined {
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return value && POOL_ID_PATTERN.test(value) ? value : undefined;
+}
+
+function normalizePoolStringMap(
+  raw: unknown,
+  maxLen: number,
+  fieldName: string,
+): { ok: true; map: Record<string, string> | undefined } | { ok: false; reason: string } {
+  if (raw === undefined) {
+    return { ok: true, map: undefined };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, reason: `${fieldName} must be a map of pool id to short text` };
+  }
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const parsedKey = normalizePoolId(key);
+    const parsedVal = line(value, maxLen);
+    if (!parsedKey || !parsedVal) {
+      return { ok: false, reason: `${fieldName} entries must map valid pool ids to short single-line text` };
+    }
+    out[parsedKey] = parsedVal;
+  }
+  return { ok: true, map: Object.keys(out).length > 0 ? out : undefined };
+}
+
 /** Validate and normalize a `pool-assign` request change at the boundary. */
 export function normalizePoolAssignRequestChange(
   raw: Record<string, unknown>,
 ): { ok: true; change: PoolAssignRequestChange } | { ok: false; reason: string } {
-  const poolId = typeof raw.poolId === "string" ? raw.poolId.trim().toLowerCase() : "";
-  if (!poolId || !POOL_ID_PATTERN.test(poolId)) {
+  const poolId = normalizePoolId(raw.poolId);
+  if (!poolId) {
     return { ok: false, reason: "poolId must be a valid account pool id" };
   }
   const poolName = line(raw.poolName, 120);
@@ -54,13 +95,16 @@ export function normalizePoolAssignRequestChange(
   if (!payerSummary) {
     return { ok: false, reason: "payerSummary must describe who pays for the requested pool in one line" };
   }
-  const targetKind = raw.targetKind === "session" || raw.targetKind === "agent" ? raw.targetKind : undefined;
+  const targetKind =
+    raw.targetKind === "session" || raw.targetKind === "agent" || raw.targetKind === "project"
+      ? raw.targetKind
+      : undefined;
   if (!targetKind) {
-    return { ok: false, reason: 'targetKind must be "session" or "agent"' };
+    return { ok: false, reason: 'targetKind must be "session", "agent", or "project"' };
   }
   const targetId = typeof raw.targetId === "string" ? raw.targetId.trim() : "";
   if (!targetId || !TARGET_ID_PATTERN.test(targetId)) {
-    return { ok: false, reason: "targetId must be a non-empty session key or agent id" };
+    return { ok: false, reason: "targetId must be a non-empty session key, agent id, or project id" };
   }
   if (typeof raw.coversChildren !== "boolean") {
     return { ok: false, reason: "coversChildren must be a boolean saying whether approval covers child tasks" };
@@ -73,6 +117,85 @@ export function normalizePoolAssignRequestChange(
   if (raw.projectName !== undefined && !projectName) {
     return { ok: false, reason: "projectName must be a short single-line name" };
   }
+
+  let defaultPoolId: string | null | undefined;
+  let allowedPools: string[] | null | undefined;
+  let allowedPoolNames: Record<string, string> | undefined;
+  let allowedPoolPayers: Record<string, string> | undefined;
+  let previousAllowedPools: string[] | undefined;
+
+  if (targetKind === "project") {
+    if ("defaultPoolId" in raw && raw.defaultPoolId !== undefined) {
+      if (raw.defaultPoolId === null) {
+        defaultPoolId = null;
+      } else {
+        const parsed = normalizePoolId(raw.defaultPoolId);
+        if (!parsed) {
+          return { ok: false, reason: "defaultPoolId must be a valid account pool id or null" };
+        }
+        if (parsed !== poolId) {
+          return { ok: false, reason: "defaultPoolId must match poolId on a project pool-assign request" };
+        }
+        defaultPoolId = parsed;
+      }
+    }
+
+    if ("allowedPools" in raw && raw.allowedPools !== undefined) {
+      if (raw.allowedPools === null) {
+        allowedPools = null;
+      } else if (!Array.isArray(raw.allowedPools)) {
+        return { ok: false, reason: "allowedPools must be an array of pool ids or null" };
+      } else {
+        const deduped: string[] = [];
+        for (const item of raw.allowedPools) {
+          const parsed = normalizePoolId(item);
+          if (!parsed) {
+            return { ok: false, reason: "allowedPools must contain valid account pool ids" };
+          }
+          if (!deduped.includes(parsed)) {
+            deduped.push(parsed);
+          }
+        }
+        allowedPools = deduped.length > 0 ? deduped : null;
+      }
+    }
+
+    if (defaultPoolId === undefined && allowedPools === undefined) {
+      return { ok: false, reason: "project pool-assign requires defaultPoolId or allowedPools" };
+    }
+
+    const parsedNames = normalizePoolStringMap(raw.allowedPoolNames, 120, "allowedPoolNames");
+    if (!parsedNames.ok) {
+      return parsedNames;
+    }
+    allowedPoolNames = parsedNames.map;
+
+    const parsedPayers = normalizePoolStringMap(raw.allowedPoolPayers, 160, "allowedPoolPayers");
+    if (!parsedPayers.ok) {
+      return parsedPayers;
+    }
+    allowedPoolPayers = parsedPayers.map;
+
+    if (raw.previousAllowedPools !== undefined) {
+      if (!Array.isArray(raw.previousAllowedPools)) {
+        return { ok: false, reason: "previousAllowedPools must be an array of pool ids" };
+      }
+      const prev: string[] = [];
+      for (const item of raw.previousAllowedPools) {
+        const parsed = normalizePoolId(item);
+        if (!parsed) {
+          return { ok: false, reason: "previousAllowedPools must contain valid account pool ids" };
+        }
+        if (!prev.includes(parsed)) {
+          prev.push(parsed);
+        }
+      }
+      if (prev.length > 0) {
+        previousAllowedPools = prev;
+      }
+    }
+  }
+
   return {
     ok: true,
     change: {
@@ -85,19 +208,85 @@ export function normalizePoolAssignRequestChange(
       coversChildren: raw.coversChildren,
       ...(projectId ? { projectId } : {}),
       ...(projectName ? { projectName } : {}),
+      ...(defaultPoolId !== undefined ? { defaultPoolId } : {}),
+      ...(allowedPools !== undefined ? { allowedPools } : {}),
+      ...(allowedPoolNames ? { allowedPoolNames } : {}),
+      ...(allowedPoolPayers ? { allowedPoolPayers } : {}),
+      ...(previousAllowedPools ? { previousAllowedPools } : {}),
     },
   };
 }
 
+function joinList(items: readonly string[]): string {
+  if (items.length <= 1) {
+    return items[0] ?? "";
+  }
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+function projectLabel(change: PoolAssignRequestChange): string {
+  const base = change.projectName ? `project ${change.projectName}` : `project ${change.targetId}`;
+  if (change.targetId === DEFAULT_PROJECT_ID) {
+    return `${base} (applies to every chat with no project)`;
+  }
+  return base;
+}
+
+function formatAllowedPoolWithPayer(change: PoolAssignRequestChange, id: string): string {
+  const name = change.allowedPoolNames?.[id] ?? (id === "default" ? "Default Pool" : id);
+  const payer =
+    change.allowedPoolPayers?.[id] ??
+    (id === "default" ? "Default Pool (instance default accounts)" : `${name} (${id})`);
+  return `${name} (paid by ${payer})`;
+}
+
+function formatAllowedPoolsWithPayers(change: PoolAssignRequestChange): string {
+  if (!Array.isArray(change.allowedPools) || change.allowedPools.length === 0) {
+    return "Default Pool";
+  }
+  return joinList(change.allowedPools.map((id) => formatAllowedPoolWithPayer(change, id)));
+}
+
 function scopeWords(change: PoolAssignRequestChange): string {
+  if (change.targetKind === "project") {
+    return projectLabel(change);
+  }
   if (change.targetKind === "agent") {
     return `agent ${change.targetId}${change.coversChildren ? " and its tasks" : ""}`;
   }
   return change.coversChildren ? "this task and its children" : "this chat/task only";
 }
 
+function describeProjectPoolChange(change: PoolAssignRequestChange): string {
+  const label = projectLabel(change);
+  const parts: string[] = [];
+  if (change.defaultPoolId !== undefined) {
+    if (change.defaultPoolId === null) {
+      parts.push(`clear ${label}'s default account pool (inherit Default Pool)`);
+    } else {
+      parts.push(`set ${label}'s default account pool to ${change.poolName} (paid by ${change.payerSummary})`);
+    }
+  }
+  if (change.allowedPools !== undefined) {
+    const targetPrefix = parts.length > 0 ? "allowed pools" : `${label}'s allowed account pools`;
+    if (change.allowedPools === null) {
+      parts.push(`clear ${targetPrefix} (inherit Default Pool)`);
+    } else if (change.previousAllowedPools && change.previousAllowedPools.length > 0) {
+      parts.push(
+        `change ${targetPrefix} from ${joinList(change.previousAllowedPools)} to ${formatAllowedPoolsWithPayers(change)}`,
+      );
+    } else {
+      parts.push(`set ${targetPrefix} to ${formatAllowedPoolsWithPayers(change)}`);
+    }
+  }
+  return parts.join(" and ");
+}
+
 /** What the change asks for, as the end of "Nova asks to <this>". */
 export function describePoolAssignChangeAsked(change: PoolAssignRequestChange): string {
+  if (change.targetKind === "project") {
+    return describeProjectPoolChange(change);
+  }
   const projectPhrase = change.projectName
     ? `project ${change.projectName}'s allowed pools`
     : "this project's allowed pools";
@@ -112,6 +301,17 @@ export function describePoolAssignRequestOutcome(
   change: PoolAssignRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
+  if (change.targetKind === "project") {
+    const action = describeProjectPoolChange(change);
+    switch (status) {
+      case "approved":
+        return `The operator approved the request to ${action}. Continue the task.`;
+      case "denied":
+        return `The operator declined the request to ${action}. Nothing changed.`;
+      case "expired":
+        return `Nobody answered the request to ${action} in time, so nothing changed. Ask again only if you still need it.`;
+    }
+  }
   const scope = scopeWords(change);
   switch (status) {
     case "approved":

@@ -327,8 +327,6 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "panels.saveView",
   "platform.versions",
   "poll",
-  "pools.assignAgent",
-  "pools.assignProject",
   "pools.create",
   "pools.delete",
   "pools.removeAccount",
@@ -554,6 +552,11 @@ describe("software platform caller WRITE-tier allow-list decision table", () => 
       (method) => !PLATFORM_CALLER_WRITE_METHODS.has(method) && resolvePlatformCallerMethodTier(method) !== null,
     );
     expect(leaked).toEqual([]);
+  });
+
+  it("refuses the two pool binding methods: they are admin scope, so no software caller reaches them", () => {
+    expect(resolvePlatformCallerMethodTier("pools.assignAgent")).toBeNull();
+    expect(resolvePlatformCallerMethodTier("pools.assignProject")).toBeNull();
   });
 
   it("refuses every debug.* method across all tiers (including future debug.* methods) before the checker", () => {
