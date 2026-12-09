@@ -659,6 +659,12 @@ export const AgentEntrySchema = z
       })
       .strict()
       .optional(),
+    outsideRelayTargets: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Canonical `:subagent:` session keys this agent may relay outside turns to via team chat. Overrides `agents.defaults.outsideRelayTargets`; non-subagent entries are ignored.",
+      ),
     sandbox: AgentSandboxSchema,
     params: z.record(z.string(), z.unknown()).optional(),
     tools: AgentToolsSchema,

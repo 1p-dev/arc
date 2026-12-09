@@ -329,6 +329,7 @@ export async function resolveTeamChatThread(params: {
       context: params.context,
       agentId,
       callGateway: params.deps.callGateway,
+      isProspectiveNewChild: true,
     });
     if (!target.ok) {
       return {

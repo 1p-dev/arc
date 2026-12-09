@@ -1,0 +1,357 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
+import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
+import { createTeammateTool } from "../tools/teammate-tool.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+import { __testing, createAgentChatRuntime } from "./runtime.js";
+import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
+
+const CONTACT_AGENT = "public-intake";
+const STRICT_AGENT = "strict-intake";
+const CONTACT_DM = `agent:${CONTACT_AGENT}:telegram:bot:direct:77`;
+const STRICT_DM = `agent:${STRICT_AGENT}:telegram:bot:direct:88`;
+const OWN_CHILD = `agent:${CONTACT_AGENT}:subagent:own-child-1`;
+const SAME_AGENT_UNRELATED = `agent:${CONTACT_AGENT}:subagent:unrelated-helper`;
+const LEAD_SUBAGENT = "agent:main:subagent:a2a-lead-session";
+const RELAY_TARGET = "agent:ops:subagent:a2a-contact-relay";
+const OPS_UNRELATED = "agent:ops:subagent:a2a-other-worker";
+const OPERATOR_MAIN = "agent:main:main";
+const OPERATOR_DASHBOARD = "agent:main:dashboard:00000000-0000-4000-8000-000000000003";
+const WORKER_UNDER_SUBAGENT = "agent:worker:subagent:a2a-child-of-relay";
+const WORKER_UNDER_MAIN = "agent:worker:subagent:a2a-child-of-main";
+const WORKER_DETACHED = "agent:worker:subagent:a2a-detached";
+
+const rows = new Map<string, SessionEntry>();
+const labels = new Map<string, string>();
+const deliverMock = vi.fn(async (_params: DeliverSessionInputParams) => ({
+  deliveryId: "delivery-relay-fence",
+  status: "queued" as const,
+}));
+
+function baseConfig(overrides?: {
+  defaultsTargets?: string[];
+  contactTargets?: string[];
+  strictTargets?: string[];
+}): PlayerOneConfig {
+  return {
+    agents: {
+      ...(overrides?.defaultsTargets !== undefined
+        ? { defaults: { outsideRelayTargets: overrides.defaultsTargets } }
+        : {}),
+      list: [
+        { id: "main" },
+        { id: "ops" },
+        { id: "worker" },
+        {
+          id: CONTACT_AGENT,
+          ...(overrides?.contactTargets !== undefined ? { outsideRelayTargets: overrides.contactTargets } : {}),
+        },
+        {
+          id: STRICT_AGENT,
+          ...(overrides?.strictTargets !== undefined ? { outsideRelayTargets: overrides.strictTargets } : {}),
+        },
+      ],
+    },
+    tools: {
+      sessions: { visibility: "all" },
+      agentToAgent: { enabled: true },
+    },
+  } as PlayerOneConfig;
+}
+
+const loadSessionEntry = (key: string) => ({
+  cfg: {},
+  storePath: "",
+  store: {},
+  entry: rows.get(key),
+  canonicalKey: key,
+});
+
+const callGateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
+  if (request.method === "sessions.resolve") {
+    const label = typeof request.params?.label === "string" ? request.params.label.trim() : "";
+    const resolved = labels.get(label);
+    if (!resolved) {
+      throw new Error(`No session found with label: ${label}`);
+    }
+    return { ok: true, key: resolved };
+  }
+  if (request.method === "sessions.create" || request.method === "sessions.patch") {
+    const key = typeof request.params?.key === "string" ? request.params.key : "";
+    if (key && !rows.has(key)) {
+      rows.set(key, { sessionId: `s-${rows.size + 1}`, updatedAt: 1 });
+    }
+    return { ok: true, key };
+  }
+  return { ok: true };
+});
+
+let tempDir = "";
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "t1209-contact-relay-fence-"));
+  setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
+  setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
+  __testing.setAgentProjectScopeResolver(({ cfg, requesterAgentId }) => ({
+    projectId: "test-project",
+    agentIds: new Set([requesterAgentId, ...(cfg.agents?.list ?? []).map((entry) => entry.id)]),
+  }));
+
+  rows.clear();
+  labels.clear();
+  rows.set(CONTACT_DM, { sessionId: "s-contact-dm", updatedAt: 1 });
+  rows.set(STRICT_DM, { sessionId: "s-strict-dm", updatedAt: 1 });
+  rows.set(OWN_CHILD, { sessionId: "s-own-child", updatedAt: 1, spawnedBy: CONTACT_DM });
+  rows.set(SAME_AGENT_UNRELATED, { sessionId: "s-same-unrelated", updatedAt: 1, spawnedBy: OPERATOR_MAIN });
+  rows.set(LEAD_SUBAGENT, { sessionId: "s-lead-subagent", updatedAt: 1, spawnedBy: OPERATOR_MAIN });
+  rows.set(RELAY_TARGET, { sessionId: "s-relay-target", updatedAt: 1, spawnedBy: OPERATOR_MAIN });
+  rows.set(OPS_UNRELATED, { sessionId: "s-ops-unrelated", updatedAt: 1, spawnedBy: OPERATOR_MAIN });
+  rows.set(OPERATOR_MAIN, { sessionId: "s-main", updatedAt: 1, ownerAuthority: true });
+  rows.set(OPERATOR_DASHBOARD, { sessionId: "s-dashboard", updatedAt: 1, ownerAuthority: true });
+  rows.set(WORKER_UNDER_SUBAGENT, { sessionId: "s-under-sub", updatedAt: 1, spawnedBy: RELAY_TARGET });
+  rows.set(WORKER_UNDER_MAIN, { sessionId: "s-under-main", updatedAt: 1, spawnedBy: OPERATOR_MAIN });
+  rows.set(WORKER_DETACHED, {
+    sessionId: "s-detached",
+    updatedAt: 1,
+    spawnedBy: RELAY_TARGET,
+    reportsTo: "!top",
+  });
+
+  labels.set("team-chat-ops-manager-1", LEAD_SUBAGENT);
+  labels.set("ops-contact-relay", RELAY_TARGET);
+  labels.set("own-helper", OWN_CHILD);
+
+  deliverMock.mockReset().mockResolvedValue({ deliveryId: "delivery-relay-fence", status: "queued" });
+  callGateway.mockClear();
+  const unused = async () => {
+    throw new Error("unexpected");
+  };
+  setGatewaySessionInputRuntime({
+    deliver: deliverMock,
+    ensureTarget: unused,
+    cancel: unused,
+    deliveryStatus: unused,
+  });
+});
+
+afterEach(() => {
+  clearGatewaySessionInputRuntime();
+  closeTeamChatThreadStore();
+  setTeamChatDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  __testing.setAgentProjectScopeResolver();
+  resetRunTurnOriginsForTest();
+  rows.clear();
+  labels.clear();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+function toolsFor(sessionKey: string, runId: string, cfg: PlayerOneConfig) {
+  const opts = {
+    agentSessionKey: sessionKey,
+    runId,
+    sandboxed: false,
+    config: cfg,
+    callGateway: callGateway as never,
+    loadSessionEntry: loadSessionEntry as never,
+  };
+  return {
+    teammate: createTeammateTool(opts),
+    teammateSend: createTeammateSendTool(opts),
+  };
+}
+
+describe("T-1209 contact relay fence on outside turns", () => {
+  it("refuses unconfigured out-of-tree :subagent: targets by sessionKey (both cross-agent and same-agent)", async () => {
+    holdRunTurnOrigin("run-outside-subagent", { origin: "direct", passedOn: false }, CONTACT_DM);
+    const { teammate, teammateSend } = toolsFor(CONTACT_DM, "run-outside-subagent", baseConfig());
+
+    for (const target of [LEAD_SUBAGENT, SAME_AGENT_UNRELATED, OPS_UNRELATED]) {
+      const tRes = (await teammate.execute("t1", { action: "send", sessionKey: target, message: "probe" }))
+        .details as Record<string, unknown>;
+      expect(tRes.status, `teammate->${target}`).toBe("forbidden");
+
+      const sRes = (await teammateSend.execute("s1", { sessionKey: target, message: "probe" })).details as Record<
+        string,
+        unknown
+      >;
+      expect(sRes.status, `teammate_send->${target}`).toBe("forbidden");
+    }
+
+    // Non-harness :acp: target (no take-over open) is also refused at the outside fence, even if listed in outsideRelayTargets.
+    const nonHarnessAcp = "agent:ops:acp:00000000-0000-4000-8000-000000000099";
+    rows.set(nonHarnessAcp, {
+      sessionId: "s-non-harness-acp",
+      updatedAt: 1,
+      spawnedBy: OPERATOR_MAIN,
+      acp: { agent: "ops" } as SessionEntry["acp"],
+    });
+    const acpTools = toolsFor(CONTACT_DM, "run-outside-subagent", baseConfig({ contactTargets: [nonHarnessAcp] }));
+    const acpRes = (await acpTools.teammateSend.execute("a1", { sessionKey: nonHarnessAcp, message: "probe" }))
+      .details as Record<string, unknown>;
+    expect(acpRes.status).toBe("forbidden");
+    expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses guessable labels without leaking sessionKey or distinguishing existing vs unknown labels", async () => {
+    holdRunTurnOrigin("run-outside-label", { origin: "direct", passedOn: false }, CONTACT_DM);
+    const { teammate, teammateSend } = toolsFor(CONTACT_DM, "run-outside-label", baseConfig());
+
+    const existingViaTeammate = (
+      await teammate.execute("l1", { action: "send", label: "team-chat-ops-manager-1", message: "probe" })
+    ).details as Record<string, unknown>;
+    const unknownViaTeammate = (
+      await teammate.execute("l2", { action: "send", label: "nonexistent-label-xyz", message: "probe" })
+    ).details as Record<string, unknown>;
+
+    expect(existingViaTeammate.status).toBe("forbidden");
+    expect(existingViaTeammate.sessionKey).toBeUndefined();
+    expect(existingViaTeammate).toEqual(unknownViaTeammate);
+
+    const existingViaSend = (await teammateSend.execute("l3", { label: "team-chat-ops-manager-1", message: "probe" }))
+      .details as Record<string, unknown>;
+    const unknownViaSend = (await teammateSend.execute("l4", { label: "nonexistent-label-xyz", message: "probe" }))
+      .details as Record<string, unknown>;
+
+    expect(existingViaSend.status).toBe("forbidden");
+    expect(existingViaSend.sessionKey).toBeUndefined();
+    expect(existingViaSend).toEqual(unknownViaSend);
+    expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses pair sends by agentId and pre-existing threads to unconfigured :subagent: targets", async () => {
+    holdRunTurnOrigin("run-outside-pair", { origin: "direct", passedOn: false }, CONTACT_DM);
+    const cfg = baseConfig();
+    const runtime = createAgentChatRuntime({
+      agentSessionKey: CONTACT_DM,
+      runId: "run-outside-pair",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+
+    const pairRes = (await runtime({ action: "send", agentId: "main", message: "hello" })).details as Record<
+      string,
+      unknown
+    >;
+    expect(pairRes.status).toBe("forbidden");
+
+    const openPairRes = (await runtime({ action: "open", agentId: "main" })).details as Record<string, unknown>;
+    expect(openPairRes.status).toBe("forbidden");
+
+    const existingThread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: CONTACT_AGENT,
+      requesterSessionKey: CONTACT_DM,
+      targetAgentId: "main",
+      targetSessionKey: LEAD_SUBAGENT,
+      createdBy: CONTACT_DM,
+    }).thread;
+    const threadRes = (await runtime({ action: "send", threadId: existingThread.threadId, message: "hello" }))
+      .details as Record<string, unknown>;
+    expect(threadRes.status).toBe("forbidden");
+    expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("allows configured outsideRelayTargets (per-agent and defaults), refuses others, and ignores non-subagent/wildcard entries", async () => {
+    holdRunTurnOrigin("run-configured", { origin: "direct", passedOn: false }, CONTACT_DM);
+    holdRunTurnOrigin("run-strict", { origin: "direct", passedOn: false }, STRICT_DM);
+
+    const cfg = baseConfig({
+      defaultsTargets: [RELAY_TARGET],
+      contactTargets: [RELAY_TARGET.toUpperCase(), OPERATOR_MAIN, OPERATOR_DASHBOARD, "*", "agent:ops:subagent:*"],
+      strictTargets: [],
+    });
+
+    const contact = toolsFor(CONTACT_DM, "run-configured", cfg);
+    const allowedByKey = (
+      await contact.teammateSend.execute("c1", { sessionKey: RELAY_TARGET, message: "contact inquiry" })
+    ).details as Record<string, unknown>;
+    expect(allowedByKey.status).toBe("accepted");
+
+    const allowedByLabel = (
+      await contact.teammate.execute("c2", { action: "send", label: "ops-contact-relay", message: "follow-up" })
+    ).details as Record<string, unknown>;
+    expect(allowedByLabel.status).toBe("accepted");
+
+    // Second unconfigured :subagent: on the same target agent stays refused.
+    const deniedOtherOps = (await contact.teammateSend.execute("c3", { sessionKey: OPS_UNRELATED, message: "pivot" }))
+      .details as Record<string, unknown>;
+    expect(deniedOtherOps.status).toBe("forbidden");
+
+    // Non-subagent entries placed in outsideRelayTargets are ignored and stay refused.
+    for (const bad of [OPERATOR_MAIN, OPERATOR_DASHBOARD]) {
+      const deniedOp = (await contact.teammateSend.execute("c4", { sessionKey: bad, message: "escape" }))
+        .details as Record<string, unknown>;
+      expect(deniedOp.status, bad).toBe("forbidden");
+    }
+
+    // Per-agent empty array overrides agents.defaults.outsideRelayTargets.
+    const strict = toolsFor(STRICT_DM, "run-strict", cfg);
+    const deniedByOverride = (await strict.teammateSend.execute("c5", { sessionKey: RELAY_TARGET, message: "blocked" }))
+      .details as Record<string, unknown>;
+    expect(deniedByOverride.status).toBe("forbidden");
+    expect(deliverMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("allows replying to a derived :subagent: lead, never to an operator lead or detached lead", async () => {
+    holdRunTurnOrigin("run-under-sub", { origin: "direct", passedOn: true }, WORKER_UNDER_SUBAGENT);
+    holdRunTurnOrigin("run-under-main", { origin: "direct", passedOn: true }, WORKER_UNDER_MAIN);
+    holdRunTurnOrigin("run-detached", { origin: "direct", passedOn: true }, WORKER_DETACHED);
+    const cfg = baseConfig();
+
+    const underSub = toolsFor(WORKER_UNDER_SUBAGENT, "run-under-sub", cfg);
+    const replyToLead = (await underSub.teammateSend.execute("d1", { sessionKey: RELAY_TARGET, message: "done" }))
+      .details as Record<string, unknown>;
+    expect(replyToLead.status).toBe("accepted");
+
+    // Still cannot reach an unrelated subagent.
+    const toOther = (await underSub.teammateSend.execute("d2", { sessionKey: LEAD_SUBAGENT, message: "nope" }))
+      .details as Record<string, unknown>;
+    expect(toOther.status).toBe("forbidden");
+
+    // Spawned by agent:main:main -> still refused from messaging agent:main:main.
+    const underMain = toolsFor(WORKER_UNDER_MAIN, "run-under-main", cfg);
+    const toMain = (await underMain.teammateSend.execute("d3", { sessionKey: OPERATOR_MAIN, message: "nope" }))
+      .details as Record<string, unknown>;
+    expect(toMain.status).toBe("forbidden");
+
+    // Detached from its starter (reportsTo: "!top") -> cannot message old starter.
+    const detached = toolsFor(WORKER_DETACHED, "run-detached", cfg);
+    const toOldLead = (await detached.teammateSend.execute("d4", { sessionKey: RELAY_TARGET, message: "nope" }))
+      .details as Record<string, unknown>;
+    expect(toOldLead.status).toBe("forbidden");
+  });
+
+  it("keeps own session tree (by key or label) and action=start working on outside turns", async () => {
+    holdRunTurnOrigin("run-own-tree", { origin: "direct", passedOn: false }, CONTACT_DM);
+    const { teammate, teammateSend } = toolsFor(CONTACT_DM, "run-own-tree", baseConfig());
+
+    const toOwnChild = (await teammateSend.execute("o1", { sessionKey: OWN_CHILD, message: "check" }))
+      .details as Record<string, unknown>;
+    expect(toOwnChild.status).toBe("accepted");
+
+    const toOwnLabel = (await teammate.execute("o2", { action: "send", label: "own-helper", message: "check" }))
+      .details as Record<string, unknown>;
+    expect(toOwnLabel.status).toBe("accepted");
+
+    const started = (
+      await teammate.execute("o3", {
+        action: "start",
+        agentId: CONTACT_AGENT,
+        title: "Helper session",
+        message: "new helper",
+      })
+    ).details as Record<string, unknown>;
+    expect(started.status, JSON.stringify(started)).toBe("accepted");
+  });
+});

@@ -2598,6 +2598,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
+              outsideRelayTargets: {
+                description:
+                  "Default canonical `:subagent:` session keys outside turns may relay to via team chat. Per-agent `outsideRelayTargets` overrides when set; non-subagent entries are ignored.",
+                type: "array",
+                items: {
+                  type: "string",
+                },
+              },
               sandbox: {
                 type: "object",
                 properties: {
@@ -3501,6 +3509,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                   },
                   additionalProperties: false,
+                },
+                outsideRelayTargets: {
+                  description:
+                    "Canonical `:subagent:` session keys this agent may relay outside turns to via team chat. Overrides `agents.defaults.outsideRelayTargets`; non-subagent entries are ignored.",
+                  type: "array",
+                  items: {
+                    type: "string",
+                  },
                 },
                 sandbox: {
                   type: "object",
