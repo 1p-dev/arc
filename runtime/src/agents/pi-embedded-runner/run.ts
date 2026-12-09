@@ -65,6 +65,7 @@ import {
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
+import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
@@ -1184,10 +1185,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (!usageMessage) {
                   return generic;
                 }
-                // Every account usage-limited -> the sentence stands alone; a mix of
+                // Every account usage-limited or per-model cooled -> the sentence stands alone; a mix of
                 // usage and transient cooldowns keeps the generic lead-in as context.
-                const allUsageCooled = candidateIds.every((id) => isProfileInUsageCooldown(authStore, id));
-                return allUsageCooled ? usageMessage : `${generic} ${usageMessage}`;
+                const allUsageOrModelCooled = candidateIds.every(
+                  (id) => isProfileInUsageCooldown(authStore, id) || isProfileModelInCooldown(authStore, id, modelId),
+                );
+                return allUsageOrModelCooled ? usageMessage : `${generic} ${usageMessage}`;
               })();
               const message =
                 params.message?.trim() ||
@@ -1212,11 +1215,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 profileIds: profileCandidates,
               });
               if (fallbackConfigured) {
+                const nowMs = Date.now();
+                const soonestCooldown = params.allInCooldown
+                  ? getSoonestCooldownExpiry(authStore, profileCandidates, modelId, nowMs)
+                  : null;
+                const retryAfterMs =
+                  soonestCooldown !== null && Number.isFinite(soonestCooldown) && soonestCooldown > nowMs
+                    ? soonestCooldown - nowMs
+                    : undefined;
                 throw new FailoverError(message, {
                   reason,
                   provider,
                   model: modelId,
                   status: resolveFailoverStatus(reason),
+                  ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
                   cause: params.error,
                 });
               }
@@ -3168,16 +3180,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // rate-limit, auth, or billing failures.
                   if (fallbackConfigured && promptFailoverFailure) {
                     const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
+                    const promptCooldownUntil = promptFailureVerdict.cooldownUntil;
+                    const promptRetryAfterMs =
+                      promptCooldownUntil !== undefined && promptCooldownUntil > Date.now()
+                        ? promptCooldownUntil - Date.now()
+                        : undefined;
                     logPromptFailoverDecision("fallback_model", { status });
                     await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
                     throw (
-                      normalizedPromptFailover ??
+                      (promptRetryAfterMs === undefined ? normalizedPromptFailover : undefined) ??
                       new FailoverError(errorText, {
                         reason: promptFailoverReason ?? "unknown",
                         provider,
                         model: modelId,
                         profileId: lastProfileId,
                         status: resolveFailoverStatus(promptFailoverReason ?? "unknown"),
+                        ...(promptRetryAfterMs !== undefined ? { retryAfterMs: promptRetryAfterMs } : {}),
                       })
                     );
                   }
@@ -3365,6 +3383,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     const status =
                       resolveFailoverStatus(assistantFailoverReason ?? "unknown") ??
                       (isTimeoutErrorMessage(message) ? 408 : undefined);
+                    const assistantCooldownUntil = assistantFailureVerdict?.cooldownUntil;
+                    const assistantRetryAfterMs =
+                      assistantCooldownUntil !== undefined && assistantCooldownUntil > Date.now()
+                        ? assistantCooldownUntil - Date.now()
+                        : undefined;
                     logAssistantFailoverDecision("fallback_model", { status });
                     await recordHandedOverCost();
                     throw new FailoverError(message, {
@@ -3373,6 +3396,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       model: activeErrorContext.model,
                       profileId: lastProfileId,
                       status,
+                      ...(assistantRetryAfterMs !== undefined ? { retryAfterMs: assistantRetryAfterMs } : {}),
                     });
                   }
                   logAssistantFailoverDecision("surface_error");

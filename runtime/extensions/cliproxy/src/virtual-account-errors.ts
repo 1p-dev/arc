@@ -243,17 +243,23 @@ function parseRetryAfterFromJsonObject(obj: unknown, now: number, depth = 0): nu
     }
   }
   for (const key of [
-    "retry_after",
-    "retryAfter",
+    "resets_in_seconds",
+    "resetsInSeconds",
     "reset_seconds",
     "resetSeconds",
+    "resets_at",
+    "resetsAt",
+    "reset_time",
+    "resetTime",
+    "reset_at",
+    "resetAt",
+    "retry_after",
+    "retryAfter",
     "cooldown_seconds",
     "cooldownSeconds",
     "retryDelay",
     "quotaResetDelay",
     "quotaResetTimeStamp",
-    "reset_at",
-    "resetAt",
     "retry_at",
     "retryAt",
   ]) {
@@ -267,6 +273,69 @@ function parseRetryAfterFromJsonObject(obj: unknown, now: number, depth = 0): nu
       const found = parseRetryAfterFromJsonObject(rec[nestedKey], now, depth + 1);
       if (found !== undefined) {
         return found;
+      }
+    }
+  }
+  if (typeof rec.last_upstream_error === "string" && rec.last_upstream_error.trim()) {
+    const nested = tryParseEmbeddedJson(rec.last_upstream_error);
+    if (nested !== undefined) {
+      const found = parseRetryAfterFromJsonObject(nested, now, depth + 1);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    const fromUpstreamText = parseRetryAfterFromText(rec.last_upstream_error, now);
+    if (fromUpstreamText !== undefined) {
+      return fromUpstreamText;
+    }
+  }
+  return undefined;
+}
+
+function parseRetryAfterFromText(message: string, now: number): number | undefined {
+  const jsonFieldSec = /"(?:resets?_in_seconds|reset_seconds|cooldown_seconds|retry_after)"\s*:\s*(\d+(?:\.\d+)?)/iu.exec(
+    message,
+  );
+  if (jsonFieldSec?.[1]) {
+    const parsed = parseTimestampOrDurationValue(Number(jsonFieldSec[1]), now, "sec");
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+  const jsonFieldAt = /"(?:resets?_at|reset_time)"\s*:\s*(?:"([^"]+)"|(\d+(?:\.\d+)?))/iu.exec(message);
+  if (jsonFieldAt) {
+    const rawVal = jsonFieldAt[1] ?? (jsonFieldAt[2] ? Number(jsonFieldAt[2]) : undefined);
+    const parsed = parseTimestampOrDurationValue(rawVal, now, "sec");
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+  const durationMatch =
+    /(?:retry\s+after|try\s+again\s+in|resets?\s+(?:in|after)|cooldown(?:\s+(?:for|of|in))?)\s+((?:\s*\d+(?:\.\d+)?\s*[dhms])+)/iu.exec(
+      message,
+    );
+  if (durationMatch?.[1]) {
+    const fromDuration = parseDurationTextToSeconds(durationMatch[1]);
+    if (fromDuration !== undefined) {
+      return fromDuration;
+    }
+  }
+  const plainSecMatch = /retry[_-]?after[:=\s]+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?/iu.exec(message);
+  if (plainSecMatch?.[1]) {
+    const fromPlain = clampPositiveSeconds(Number(plainSecMatch[1]));
+    if (fromPlain !== undefined) {
+      return fromPlain;
+    }
+  }
+  const isoMatch = /(?:quota\s+resets?\s+at|resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
+    message,
+  );
+  if (isoMatch?.[1]) {
+    const parsedDate = Date.parse(isoMatch[1]);
+    if (Number.isFinite(parsedDate) && parsedDate > now) {
+      const fromIso = clampPositiveSeconds((parsedDate - now) / 1000);
+      if (fromIso !== undefined) {
+        return fromIso;
       }
     }
   }
@@ -307,34 +376,9 @@ export function parseRetryAfterSeconds(
         return fromJson;
       }
     }
-    const durationMatch =
-      /(?:retry\s+after|try\s+again\s+in|resets?\s+(?:in|after)|cooldown(?:\s+(?:for|of|in))?)\s+((?:\s*\d+(?:\.\d+)?\s*[dhms])+)/iu.exec(
-        message,
-      );
-    if (durationMatch?.[1]) {
-      const fromDuration = parseDurationTextToSeconds(durationMatch[1]);
-      if (fromDuration !== undefined) {
-        return fromDuration;
-      }
-    }
-    const plainSecMatch = /retry[_-]?after[:=\s]+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?/iu.exec(message);
-    if (plainSecMatch?.[1]) {
-      const fromPlain = clampPositiveSeconds(Number(plainSecMatch[1]));
-      if (fromPlain !== undefined) {
-        return fromPlain;
-      }
-    }
-    const isoMatch = /(?:resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
-      message,
-    );
-    if (isoMatch?.[1]) {
-      const parsedDate = Date.parse(isoMatch[1]);
-      if (Number.isFinite(parsedDate) && parsedDate > now) {
-        const fromIso = clampPositiveSeconds((parsedDate - now) / 1000);
-        if (fromIso !== undefined) {
-          return fromIso;
-        }
-      }
+    const fromText = parseRetryAfterFromText(message, now);
+    if (fromText !== undefined) {
+      return fromText;
     }
   }
   return undefined;
@@ -342,8 +386,9 @@ export function parseRetryAfterSeconds(
 
 const COOLDOWN_503_CODES = new Set(["auth_unavailable", "auth_not_found", "model_cooldown"]);
 const COOLDOWN_503_RE = /\b(auth_unavailable|auth_not_found|model_cooldown)\b/iu;
+const USAGE_LIMIT_REACHED_RE = /\b(?:usage_limit_reached|usage\s+limit\s+has\s+been\s+reached)\b/iu;
 const RATE_LIMIT_TEXT_RE =
-  /\b(individual\s+quota\s+reached|quota\s+(?:reached|exceeded|exhausted)|(?:model_)?quota_exhausted|resource_exhausted|rate[_ -]?limit(?:ed|_exceeded)?|too\s+many\s+requests)\b/iu;
+  /\b(individual\s+quota\s+reached|usage_limit_reached|usage\s+limit\s+has\s+been\s+reached|quota\s+(?:reached|exceeded|exhausted)|(?:model_)?quota_exhausted|resource_exhausted|rate[_ -]?limit(?:ed|_exceeded)?|too\s+many\s+requests)\b/iu;
 const COOLING_DOWN_MODEL_RE = /\ball\s+credentials\s+for\s+model\b[^\n]{0,160}\bcooling\s+down\b/iu;
 const UPSTREAM_AUTH_RE =
   /\b(oauth|token\s+expired|invalid_grant|re-?authenticate|sign[\s-]?in|session\s+expired|upstream\s+401|upstream\s+403)\b/iu;
@@ -362,7 +407,9 @@ function extractEmbeddedHttpStatus(message: string | undefined): number | undefi
   if (!trimmed) {
     return undefined;
   }
-  const leading = /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(trimmed);
+  const leading =
+    /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(trimmed) ??
+    /^[a-z][\w\s.-]*?\berror\s*\((\d{3})\)\s*:?/iu.exec(trimmed);
   if (leading?.[1]) {
     const code = Number(leading[1]);
     if (code >= 400 && code <= 599) {
@@ -396,6 +443,9 @@ function matchRateLimitOrQuotaReason(code: string | undefined, message: string |
     return cooldownCode;
   }
   const combined = `${code ?? ""} ${message ?? ""}`.trim();
+  if (combined && USAGE_LIMIT_REACHED_RE.test(combined)) {
+    return "usage_limit_reached";
+  }
   if (combined && RATE_LIMIT_TEXT_RE.test(combined)) {
     return "rate_limit";
   }

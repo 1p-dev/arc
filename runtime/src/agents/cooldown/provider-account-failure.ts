@@ -12,6 +12,7 @@ import {
   markProfileProbeFloor,
   recordProfileModelCooldown,
 } from "../auth-profiles.js";
+import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
@@ -24,6 +25,7 @@ import {
 } from "../providers/virtual-account-adapter.js";
 import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
+import { classifyClientKeyRouterFailure, isClientKeyRouterProvider } from "./router-model-cooldown.js";
 
 export type ProviderAccountFailureVerdict = {
   /** Canonical failover classification used by presentation and model fallback. */
@@ -39,6 +41,8 @@ export type ProviderAccountFailureVerdict = {
   connectionUnreachable?: { connectionProfileId: string; holdUntil: number };
   /** True when the failure is a transient 5xx glitch eligible for 1 bounded in-place retry to preserve prompt cache. */
   transientRetryable?: boolean;
+  /** Epoch ms when a recorded per-model or provider-stated cooldown expires, when known. */
+  cooldownUntil?: number;
 };
 
 export type ProviderAccountFailureReporterParams = {
@@ -89,6 +93,7 @@ const reporterDeps = {
   ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
+  markProfileUsageCooldown,
   recordProfileModelCooldown,
   noteGenuineProviderRateLimitAsync,
 };
@@ -107,6 +112,7 @@ export const providerAccountFailureTesting = {
     reporterDeps.ensureAuthProfileStore = overrides?.ensureAuthProfileStore ?? ensureAuthProfileStore;
     reporterDeps.markAuthProfileFailure = overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
     reporterDeps.markProfileProbeFloor = overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
+    reporterDeps.markProfileUsageCooldown = overrides?.markProfileUsageCooldown ?? markProfileUsageCooldown;
     reporterDeps.recordProfileModelCooldown = overrides?.recordProfileModelCooldown ?? recordProfileModelCooldown;
     reporterDeps.noteGenuineProviderRateLimitAsync =
       overrides?.noteGenuineProviderRateLimitAsync ?? noteGenuineProviderRateLimitAsync;
@@ -315,6 +321,7 @@ async function recordProviderAccountFailure(
             shouldRotate: true,
             genuineRateLimit: false,
             message,
+            cooldownUntil: classified.retryAt,
           };
         }
         if (classified.kind === "connection_unreachable") {
@@ -397,6 +404,108 @@ async function recordProviderAccountFailure(
             transientRetryable: true,
           };
         }
+      }
+    } else if (cred && isClientKeyRouterProvider(cred.provider || params.provider)) {
+      // Client-key-only router connections (`cliproxy:default`, `player-one-provider:default`,
+      // `player-one-provider:plan-*`, `player-one-trial:plan-*`, or custom CLIProxyAPI router rows)
+      // front many upstream accounts behind one profile: cool only the affected model on per-model
+      // quota 429s or router `model_cooldown`, never the whole router connection. Key-wide quotas
+      // and auth refusals (401/403) still bench the profile as before.
+      const wireErr = extractWireError(error, params.modelId, profileId, now, options?.failureTrace);
+      const routerClass = classifyClientKeyRouterFailure({
+        status: wireErr.status,
+        code: wireErr.code,
+        message: wireErr.message,
+        headers: wireErr.headers,
+        modelId: params.modelId,
+        now,
+      });
+      const message = wireErr.message ?? routerClass?.reason ?? "";
+      if (routerClass?.kind === "model_cooldown") {
+        if (!params.allowedBenchReasons || params.allowedBenchReasons.has("rate_limit")) {
+          await reporterDeps
+            .recordProfileModelCooldown({
+              store: params.store,
+              profileId,
+              modelId: routerClass.modelId,
+              until: routerClass.retryAt,
+              reason: routerClass.reason,
+              traceId: options?.failureTrace?.traceId,
+              upstreamError: routerClass.upstreamError,
+              agentDir: params.agentDir,
+              now,
+            })
+            .catch(() => {
+              // Fail-open bookkeeping; fallback to another model on the same router still proceeds.
+            });
+        }
+        return {
+          failoverReason: "rate_limit",
+          profileFailureReason: null,
+          shouldRotate: true,
+          genuineRateLimit: false,
+          message,
+          cooldownUntil: routerClass.retryAt,
+        };
+      }
+      if (routerClass?.kind === "key_concurrency_throttle") {
+        return {
+          failoverReason: "overloaded",
+          profileFailureReason: null,
+          shouldRotate: true,
+          genuineRateLimit: false,
+          message,
+          transientRetryable: true,
+        };
+      }
+      if (routerClass?.kind === "model_not_allowed_for_key") {
+        noteModelRefusedByAccount({
+          provider: params.provider,
+          modelId: routerClass.modelId,
+          profileId,
+          now,
+        });
+        return {
+          failoverReason: "model_unavailable_on_account",
+          profileFailureReason: null,
+          shouldRotate: true,
+          genuineRateLimit: false,
+          message,
+        };
+      }
+      if (routerClass?.kind === "key_quota_exhausted") {
+        if (!params.allowedBenchReasons || params.allowedBenchReasons.has("rate_limit")) {
+          if (routerClass.retryAt !== undefined && routerClass.retryAt > now) {
+            await reporterDeps
+              .markProfileUsageCooldown({
+                store: params.store,
+                profileId,
+                until: routerClass.retryAt,
+                reason: "plan-limit",
+                agentDir: params.agentDir,
+              })
+              .catch(() => {});
+          } else {
+            await reporterDeps
+              .markAuthProfileFailure({
+                store: params.store,
+                profileId,
+                reason: "rate_limit",
+                cfg: params.cfg,
+                agentDir: params.agentDir,
+                runId: params.runId,
+              })
+              .catch(() => {});
+          }
+        }
+        return {
+          failoverReason: "rate_limit",
+          profileFailureReason: "rate_limit",
+          shouldRotate: true,
+          genuineRateLimit: true,
+          message,
+          ...(routerClass.retryAt !== undefined ? { cooldownUntil: routerClass.retryAt } : {}),
+        };
       }
     }
   }

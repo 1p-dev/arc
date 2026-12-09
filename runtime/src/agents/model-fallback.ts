@@ -58,6 +58,7 @@ import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage 
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
+import { usageAccountLabel } from "./auth-profiles/usage.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -1114,6 +1115,44 @@ function keyRejectedField(routers: string[]): { keyRejectedBy?: string[] } {
   return routers.length > 0 ? { keyRejectedBy: routers } : {};
 }
 
+function rateLimitAttemptMeta(params: {
+  authStore: AuthProfileStore | null;
+  profileIds: readonly string[];
+  modelId: string;
+  now: number;
+  turnContext?: TurnUseContext;
+}): { limitScope?: "model" | "account"; accountLabel?: string } {
+  const { authStore, profileIds, modelId, now } = params;
+  if (!authStore || profileIds.length === 0) {
+    return {};
+  }
+  const allModelScopedOnly = profileIds.every(
+    (id) => isProfileModelInCooldown(authStore, id, modelId, now) && !isProfileInCooldown(authStore, id, now),
+  );
+  if (!allModelScopedOnly) {
+    return {};
+  }
+  const showAccount = !effectiveTurnUseContext(params.turnContext).outside;
+  if (!showAccount) {
+    return { limitScope: "model" };
+  }
+  let soonestProfileId = profileIds[0];
+  let soonestUntil = getSoonestCooldownExpiry(authStore, [soonestProfileId], modelId, now) ?? Number.POSITIVE_INFINITY;
+  for (let idx = 1; idx < profileIds.length; idx += 1) {
+    const candidateId = profileIds[idx];
+    const until = getSoonestCooldownExpiry(authStore, [candidateId], modelId, now) ?? Number.POSITIVE_INFINITY;
+    if (until < soonestUntil) {
+      soonestUntil = until;
+      soonestProfileId = candidateId;
+    }
+  }
+  const label = usageAccountLabel(authStore, soonestProfileId);
+  return {
+    limitScope: "model",
+    ...(label ? { accountLabel: label } : {}),
+  };
+}
+
 function resolveCooldownDecision(params: {
   candidate: ModelCandidate;
   isPrimary: boolean;
@@ -1622,6 +1661,7 @@ export async function runWithModelFallback<T>(params: {
     let runOptions: ModelFallbackRunOptions | undefined;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
+    let activeCandidateProfileIds: string[] = [];
     const candidateAllowedProfiles =
       candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0
         ? authStore
@@ -1812,6 +1852,7 @@ export async function runWithModelFallback<T>(params: {
         });
         continue;
       }
+      activeCandidateProfileIds = [...profileIds];
       consideredCandidates.push({ model: candidate.model, profileIds: [...profileIds] });
       const isAnyProfileAvailable = profileIds.some(
         (id) =>
@@ -1855,6 +1896,16 @@ export async function runWithModelFallback<T>(params: {
               : soonest !== null && Number.isFinite(soonest)
                 ? soonest
                 : undefined;
+          const limitMeta =
+            decision.reason === "rate_limit"
+              ? rateLimitAttemptMeta({
+                  authStore,
+                  profileIds,
+                  modelId: candidate.model,
+                  now,
+                  turnContext: params.turnContext,
+                })
+              : {};
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
@@ -1863,6 +1914,7 @@ export async function runWithModelFallback<T>(params: {
             ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
             ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
             ...(decision.keyRejectedBy ? { keyRejectedBy: decision.keyRejectedBy } : {}),
+            ...limitMeta,
           });
           logModelFallbackDecision({
             decision: "skip_candidate",
@@ -1894,12 +1946,23 @@ export async function runWithModelFallback<T>(params: {
           if (isTransientCooldownReason && cooldownProbeUsedProviders.has(candidate.provider)) {
             const error = `Provider ${candidate.provider} is in cooldown (probe already attempted this run)`;
             const soonest = getSoonestCooldownExpiry(authStore, profileIds, candidate.model, now);
+            const limitMeta =
+              decision.reason === "rate_limit"
+                ? rateLimitAttemptMeta({
+                    authStore,
+                    profileIds,
+                    modelId: candidate.model,
+                    now,
+                    turnContext: params.turnContext,
+                  })
+                : {};
             attempts.push({
               provider: candidate.provider,
               model: candidate.model,
               error,
               reason: decision.reason,
               ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
+              ...limitMeta,
             });
             logModelFallbackDecision({
               decision: "skip_candidate",
@@ -2307,6 +2370,49 @@ export async function runWithModelFallback<T>(params: {
           );
         }
       }
+      // Refresh volatile usageStats written during this attempt (e.g. a per-model or
+      // account cooldown recorded by the runner) so both the attempt metadata and later
+      // candidates in this walk see the latest cooldown horizon.
+      if (authStore && params.agentDir) {
+        try {
+          const fresh = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+          if (fresh?.usageStats) {
+            authStore.usageStats = fresh.usageStats;
+          }
+        } catch {
+          // Fail-open: keep the existing snapshot.
+        }
+      }
+      const failedNow = Date.now();
+      const failedUntil = (() => {
+        if (described.reason !== "rate_limit" && described.reason !== "overloaded") {
+          return undefined;
+        }
+        if (
+          typeof described.retryAfterMs === "number" &&
+          Number.isFinite(described.retryAfterMs) &&
+          described.retryAfterMs > 0
+        ) {
+          return failedNow + described.retryAfterMs;
+        }
+        if (authStore && activeCandidateProfileIds.length > 0) {
+          const soonest = getSoonestCooldownExpiry(authStore, activeCandidateProfileIds, candidate.model, failedNow);
+          if (soonest !== null && Number.isFinite(soonest) && soonest > failedNow) {
+            return soonest;
+          }
+        }
+        return undefined;
+      })();
+      const failedLimitMeta =
+        described.reason === "rate_limit"
+          ? rateLimitAttemptMeta({
+              authStore,
+              profileIds: activeCandidateProfileIds,
+              modelId: candidate.model,
+              now: failedNow,
+              turnContext: params.turnContext,
+            })
+          : {};
       const failedAttempt: FallbackAttempt = {
         provider: candidate.provider,
         model: candidate.model,
@@ -2315,6 +2421,8 @@ export async function runWithModelFallback<T>(params: {
         status: described.status,
         code: described.code,
         dispatched: true,
+        ...(failedUntil !== undefined ? { until: failedUntil } : {}),
+        ...failedLimitMeta,
       };
       attempts.push(failedAttempt);
       lastDispatchedAttempt = failedAttempt;
