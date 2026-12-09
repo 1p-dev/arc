@@ -172,6 +172,9 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
     }
     return;
   }
+  if (scope.kind === "projects" && (!Array.isArray(scope.projectIds) || scope.projectIds.length === 0)) {
+    throw new Error("backup: projects scope requires at least one projectId");
+  }
   const invalid = types.find((type) => GLOBAL_TYPES.has(type));
   if (invalid) {
     throw new Error(`backup: ${invalid} requires global scope`);
