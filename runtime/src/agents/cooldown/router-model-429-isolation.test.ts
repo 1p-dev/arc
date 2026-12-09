@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
 import { readPlayerOneProviderAccountLimit } from "../../../extensions/player-one-provider/refusal.js";
+import { readPlayerOneProviderAccountLimit as readPlayerOneTrialAccountLimit } from "../../../extensions/player-one-trial/refusal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "../auth-profiles/model-cooldowns.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
@@ -73,7 +74,10 @@ const REAL_AUTH_401_BODY = JSON.stringify({
 type FakeRouterMode =
   | "usage_limit_reached"
   | "model_cooldown"
+  | "huge_resets_in_seconds"
+  | "huge_reset_time"
   | "key_quota_exhausted"
+  | "key_quota_far_future"
   | "key_concurrency"
   | "auth_401"
   | "upstream_anthropic_rate_limit";
@@ -108,6 +112,20 @@ beforeAll(async () => {
       if (fakeMode === "key_quota_exhausted") {
         res.writeHead(429, { "content-type": "application/json", "retry-after": "3600", connection: "close" });
         res.end(REAL_KEY_QUOTA_EXHAUSTED_BODY);
+        return;
+      }
+      if (fakeMode === "key_quota_far_future") {
+        res.writeHead(429, { "content-type": "application/json", connection: "close" });
+        res.end(
+          JSON.stringify({
+            error: {
+              type: "rate_limit_error",
+              code: "rate_limit_exceeded",
+              message:
+                'API key subscription quota exhausted: "trial" 100% of $1, resets at 2311-01-01T00:00:00Z. Quota resets at 2311-01-01T00:00:00Z.',
+            },
+          }),
+        );
         return;
       }
       if (fakeMode === "key_concurrency") {
@@ -146,6 +164,29 @@ beforeAll(async () => {
                 type: "rate_limit_error",
                 message: "This request would exceed your organization's rate limit.",
               },
+            }),
+          );
+          return;
+        }
+        if (fakeMode === "huge_resets_in_seconds") {
+          res.writeHead(429, { "content-type": "application/json", connection: "close" });
+          res.end(
+            JSON.stringify({
+              type: "usage_limit_reached",
+              message: "The usage limit has been reached",
+              resets_in_seconds: 998_203_139_200,
+            }),
+          );
+          return;
+        }
+        if (fakeMode === "huge_reset_time") {
+          res.writeHead(429, { "content-type": "application/json", connection: "close" });
+          res.end(
+            JSON.stringify({
+              code: "model_cooldown",
+              model: "gpt-6.2-astra",
+              message: "All credentials for model gpt-6.2-astra are cooling down",
+              reset_time: "2312-02-14T06:01:37Z",
             }),
           );
           return;
@@ -451,21 +492,70 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
       expect(isProfileModelInCooldown(store, profileId, "claude-sonnet-5-5")).toBe(false);
     }
 
-    // Upstream Anthropic rate_limit_error passed through Player One Provider is not misread as key-wide plan exhaustion.
-    expect(
-      readPlayerOneProviderAccountLimit({
-        status: 429,
-        headers: new Headers({ "retry-after": "180" }),
-        body: JSON.stringify({
-          type: "error",
-          error: {
-            type: "rate_limit_error",
-            message: "This request would exceed your organization's rate limit.",
-          },
-        }),
-        now: Date.now(),
+    // Upstream Anthropic rate_limit_error passed through Player One Provider or Trial is not misread as key-wide plan exhaustion.
+    const upstreamAnthropic429 = {
+      status: 429,
+      headers: new Headers({ "retry-after": "180" }),
+      body: JSON.stringify({
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "This request would exceed your organization's rate limit.",
+        },
       }),
-    ).toBeUndefined();
+      now: Date.now(),
+    };
+    expect(readPlayerOneProviderAccountLimit(upstreamAnthropic429)).toBeUndefined();
+    expect(readPlayerOneTrialAccountLimit(upstreamAnthropic429)).toBeUndefined();
+    expect(
+      readPlayerOneTrialAccountLimit({
+        status: 429,
+        headers: new Headers(),
+        body: REAL_KEY_QUOTA_EXHAUSTED_BODY,
+        now: Date.UTC(2026, 11, 9, 22, 0, 0),
+      }),
+    ).toMatchObject({ kind: "account", reason: "plan-limit" });
+  });
+
+  it("caps absurd per-model resets at 32 days and clamps far-future key-wide quota resets to 31 days", async () => {
+    const now = Date.UTC(2026, 11, 9, 22, 0, 0);
+    const max32DaysMs = 32 * 24 * 60 * 60 * 1_000;
+    const max31DaysMs = 31 * 24 * 60 * 60 * 1_000;
+
+    for (const mode of ["huge_resets_in_seconds", "huge_reset_time"] as const) {
+      const store = makeClientKeyRouterStore("cliproxy");
+      saveAuthProfileStore(store, tempDir);
+      fakeMode = mode;
+      await expect(
+        callFakeRouter({
+          provider: "cliproxy",
+          model: "gpt-6.2-astra",
+          profileId: "cliproxy:default",
+          store,
+          agentDir: tempDir,
+          now: () => now,
+        }),
+      ).rejects.toBeInstanceOf(FailoverError);
+      const cd = getActiveModelCooldown(store, "cliproxy:default", "gpt-6.2-astra", now);
+      expect(cd).toBeDefined();
+      expect(cd!.until).toBeLessThanOrEqual(now + max32DaysMs);
+    }
+
+    // Far-future cpa-key-billing key quota reset (e.g. year 2311) clamps to 31 days instead of dropping to 60 s.
+    const quotaStore = makeClientKeyRouterStore("cliproxy");
+    saveAuthProfileStore(quotaStore, tempDir);
+    fakeMode = "key_quota_far_future";
+    await expect(
+      callFakeRouter({
+        provider: "cliproxy",
+        model: "gpt-6.2-astra",
+        profileId: "cliproxy:default",
+        store: quotaStore,
+        agentDir: tempDir,
+        now: () => now,
+      }),
+    ).rejects.toBeInstanceOf(FailoverError);
+    expect(quotaStore.usageStats?.["cliproxy:default"]?.usageCooldownUntil).toBe(now + max31DaysMs);
   });
 
   it("preserves per-model isolation and exact resets_in_seconds on synced :via: accounts", async () => {
@@ -874,6 +964,49 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
       expect(text).toContain("openai-codex/gpt-6-luna: signed out on every usable account, needs reconnecting");
       expect(text).toMatch(/Next reset (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC\./);
       expect(text).toContain("Admin → Routing & Models");
+    }
+
+    // Outsider and no-context turns omit the operator's account label while still naming the model, reset, and next step.
+    for (const turnContext of [{ unattended: false, outside: true }, undefined] as const) {
+      const outsideStore = makeClientKeyRouterStore("cliproxy");
+      saveAuthProfileStore(outsideStore, tempDir);
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["cliproxy:default"],
+        strategy: { kind: "inherit" },
+      });
+      fakeMode = "usage_limit_reached";
+      let outsideErr: unknown;
+      try {
+        await runWithModelFallback({
+          cfg: {} as PlayerOneConfig,
+          provider: "cliproxy",
+          model: "gpt-6.2-astra",
+          agentDir: tempDir,
+          fallbacksOverride: [],
+          ...(turnContext ? { turnContext } : {}),
+          run: async (prov, model) =>
+            await callFakeRouter({
+              provider: prov,
+              model,
+              profileId: "cliproxy:default",
+              store: outsideStore,
+              agentDir: tempDir,
+            }),
+        });
+      } catch (err) {
+        outsideErr = err;
+      }
+      expect(isModelFallbackFailureError(outsideErr)).toBe(true);
+      if (isModelFallbackFailureError(outsideErr)) {
+        const msg = formatTerminalModelFailureForUser(outsideErr);
+        expect(msg).toContain("cliproxy/gpt-6.2-astra");
+        expect(msg).not.toContain("(default)");
+        expect(msg).toMatch(/resets (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC/);
+        expect(msg).toContain("pick another model");
+      }
     }
   });
 });

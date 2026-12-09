@@ -205,7 +205,7 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
         error: {
           type: "rate_limit_error",
           code: "rate_limit_exceeded",
-          message: "Quota exceeded. Quota resets at 2312-02-14T06:01:37Z.",
+          message: 'API key subscription quota exhausted: "trial" 100% of $0.05. Quota resets at 2312-02-14T06:01:37Z.',
         },
       }),
       now: NOW,

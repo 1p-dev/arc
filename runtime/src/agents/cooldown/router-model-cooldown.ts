@@ -7,6 +7,8 @@ import { getVirtualAccountAdapter, type ResponseHeaderInput } from "../providers
 export const DEFAULT_ROUTER_MODEL_COOLDOWN_MS = 60_000;
 /** Upper bound on parsed Retry-After / quota-reset windows (32 days, supporting weekly/monthly resets). */
 const MAX_RETRY_AFTER_SECONDS = 32 * 24 * 60 * 60;
+/** Max rest for a key-wide subscription quota with a far-future reset (matches PLAYER_ONE_PLAN_MAX_REST_MS). */
+const KEY_QUOTA_MAX_REST_MS = 31 * 24 * 60 * 60 * 1_000;
 const MAX_UPSTREAM_ERROR_CHARS = 240;
 
 const COOLDOWN_503_CODES = new Set(["auth_unavailable", "auth_not_found", "model_cooldown"]);
@@ -16,6 +18,7 @@ const USAGE_LIMIT_REACHED_RE = /\b(?:usage_limit_reached|usage\s+limit\s+has\s+b
 const KEY_QUOTA_EXHAUSTED_RE = /^\s*api\s+key\s+subscription\s+quota\s+exhausted\b/iu;
 const KEY_CONCURRENCY_LIMIT_RE = /^\s*api\s+key\s+concurrency\s+limit\s+reached\b/iu;
 const KEY_MODEL_NOT_ALLOWED_RE = /^\s*api\s+key\s+is\s+not\s+allowed\s+to\s+use\s+model\b/iu;
+const FAR_QUOTA_RESET_RE = /\bquota\s+resets?\s+at\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu;
 
 export type ClientKeyRouterFailureClassification =
   | {
@@ -395,7 +398,7 @@ function isKeyBillingRateLimitEnvelope(envelope: RouterErrorEnvelope | undefined
 
 /**
  * Classify a wire failure on a client-key-only router connection (`cliproxy`, `player-one-provider`,
- * `player-one-trial`, or custom CLIProxyAPI router row) so per-model upstream quotas and router
+ * the Player One Trial provider, or custom CLIProxyAPI router rows) so per-model upstream quotas and router
  * `model_cooldown` errors cool ONLY that model, while client-key-wide limits and auth refusals
  * keep whole-profile handling.
  */
@@ -457,9 +460,19 @@ export function classifyClientKeyRouterFailure(params: {
       };
     }
     if (KEY_QUOTA_EXHAUSTED_RE.test(bodyMessage)) {
+      let keyRetryAt = retryAt;
+      if (keyRetryAt === undefined) {
+        const farResetMatch = FAR_QUOTA_RESET_RE.exec(bodyMessage);
+        const parsedFarReset = farResetMatch?.[1] ? Date.parse(farResetMatch[1]) : Number.NaN;
+        if (Number.isFinite(parsedFarReset) && parsedFarReset > params.now) {
+          keyRetryAt = Math.min(parsedFarReset, params.now + KEY_QUOTA_MAX_REST_MS);
+        }
+      } else {
+        keyRetryAt = Math.min(keyRetryAt, params.now + KEY_QUOTA_MAX_REST_MS);
+      }
       return {
         kind: "key_quota_exhausted",
-        ...(retryAt !== undefined ? { retryAt } : {}),
+        ...(keyRetryAt !== undefined ? { retryAt: keyRetryAt } : {}),
         reason: "key_quota_exhausted",
         ...(upstreamError ? { upstreamError } : {}),
       };

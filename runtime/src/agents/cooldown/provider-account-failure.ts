@@ -407,7 +407,7 @@ async function recordProviderAccountFailure(
       }
     } else if (cred && isClientKeyRouterProvider(cred.provider || params.provider)) {
       // Client-key-only router connections (`cliproxy:default`, `player-one-provider:default`,
-      // `player-one-provider:plan-*`, `player-one-trial:plan-*`, or custom CLIProxyAPI router rows)
+      // `player-one-provider:plan-*`, Player One Trial plan accounts, or custom CLIProxyAPI router rows)
       // front many upstream accounts behind one profile: cool only the affected model on per-model
       // quota 429s or router `model_cooldown`, never the whole router connection. Key-wide quotas
       // and auth refusals (401/403) still bench the profile as before.
