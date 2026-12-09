@@ -8,14 +8,18 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { createSessionInputQueueStore } from "../session-input/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { checkOutsideTurnToolCall, isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
 
 const SENDER = "agent:main:main";
 const SANDBOXED_CHILD = "agent:researcher:subagent:sandboxed-child";
 const TARGET = "agent:researcher:main";
+const SUBAGENT_TARGET = "agent:researcher:subagent:worker-1";
 const RUN_ORDINARY = "run-send-ordinary";
 const RUN_REMOTE_PEER = "run-send-remote-peer";
+const RUN_UNHELD = "run-send-unheld";
 
 const config = {
   agents: {
@@ -33,51 +37,56 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
   setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
   resetAgentRunContextForTest();
+  resetRunTurnOriginsForTest();
   registerAgentRunContext(RUN_ORDINARY, {
     inputProvenance: { kind: "inter_session", sourceSessionKey: SENDER, origin: "operator" },
   });
+  holdRunTurnOrigin(RUN_ORDINARY, { origin: "operator", passedOn: false }, SENDER);
   registerAgentRunContext(RUN_REMOTE_PEER, {
     inputProvenance: { kind: "remote_peer", origin: "remote" },
   });
+  holdRunTurnOrigin(RUN_REMOTE_PEER, { origin: "remote", passedOn: false }, SENDER);
   __testing.setAgentProjectScopeResolver(({ cfg, requesterAgentId }) => ({
     projectId: "test-project",
     agentIds: new Set([requesterAgentId, ...(cfg.agents?.list ?? []).map((entry) => entry.id)]),
   }));
 
-  // Seed two waiting rows on TARGET so TARGET has a non-trivial backlog.
+  // Seed two waiting rows on TARGET and SUBAGENT_TARGET so each has a non-trivial backlog.
   const store = createSessionInputQueueStore(getPlayerOneDb());
   const base = Date.now() - 10 * 60_000;
-  store.enqueue(
-    {
-      sessionKey: TARGET,
-      idempotencyKey: "seed-1",
-      steerMode: "interrupt",
-      input: {
-        kind: "user",
-        text: "SEED SECRET 1",
-        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:other:worker", sourceTool: "teammate" },
-      },
-    },
-    { now: base, deliveryId: "del-seed-1" },
-  );
-  store.enqueue(
-    {
-      sessionKey: TARGET,
-      idempotencyKey: "seed-2",
-      steerMode: "interrupt",
-      input: {
-        kind: "user",
-        text: "SEED SECRET 2",
-        inputProvenance: {
-          kind: "inter_session",
-          sourceSessionKey: "agent:other:worker",
-          sourceTool: "teammate",
-          origin: "operator",
+  for (const sessionKey of [TARGET, SUBAGENT_TARGET]) {
+    store.enqueue(
+      {
+        sessionKey,
+        idempotencyKey: `seed-1:${sessionKey}`,
+        steerMode: "interrupt",
+        input: {
+          kind: "user",
+          text: "SEED SECRET 1",
+          inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:other:worker", sourceTool: "teammate" },
         },
       },
-    },
-    { now: base + 60_000, deliveryId: "del-seed-2" },
-  );
+      { now: base, deliveryId: `del-seed-1:${sessionKey}` },
+    );
+    store.enqueue(
+      {
+        sessionKey,
+        idempotencyKey: `seed-2:${sessionKey}`,
+        steerMode: "interrupt",
+        input: {
+          kind: "user",
+          text: "SEED SECRET 2",
+          inputProvenance: {
+            kind: "inter_session",
+            sourceSessionKey: "agent:other:worker",
+            sourceTool: "teammate",
+            origin: "operator",
+          },
+        },
+      },
+      { now: base + 60_000, deliveryId: `del-seed-2:${sessionKey}` },
+    );
+  }
 
   const unused = async () => {
     throw new Error("unused");
@@ -95,6 +104,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetAgentRunContextForTest();
+  resetRunTurnOriginsForTest();
   clearGatewaySessionInputRuntime();
   closeTeamChatThreadStore();
   setTeamChatDbPathForTests(null);
@@ -157,12 +167,21 @@ describe("teammate send targetQueue reach guard", () => {
     });
     const remoteRes = await remotePeer({
       action: "send",
-      sessionKey: TARGET,
+      sessionKey: SUBAGENT_TARGET,
       message: "From remote peer turn",
       __deliveryIdempotencyKey: "teammate:remote-1",
     });
     expect(remoteRes.details).toMatchObject({ status: "accepted" });
     expect(remoteRes.details).not.toHaveProperty("targetQueue");
+
+    // Outside remote_peer turn cannot target an operator chat directly.
+    const remoteToMain = await remotePeer({
+      action: "send",
+      sessionKey: TARGET,
+      message: "From remote peer to main",
+      __deliveryIdempotencyKey: "teammate:remote-main",
+    });
+    expect(remoteToMain.details).toMatchObject({ status: "forbidden" });
 
     const noRunId = createAgentChatRuntime({
       agentSessionKey: SENDER,
@@ -178,5 +197,27 @@ describe("teammate send targetQueue reach guard", () => {
     });
     expect(noRunRes.details).toMatchObject({ status: "accepted" });
     expect(noRunRes.details).not.toHaveProperty("targetQueue");
+  });
+
+  it("treats a runId with no held turn origin as outside, matching outside-turn-gate", async () => {
+    expect(isOutsideTurnForGate({ runId: RUN_UNHELD })).toBe(true);
+    expect(checkOutsideTurnToolCall({ toolName: "read", agentId: "main", runId: RUN_UNHELD })).toMatchObject({
+      allowed: false,
+    });
+
+    const unheld = createAgentChatRuntime({
+      agentSessionKey: SENDER,
+      sandboxed: false,
+      runId: RUN_UNHELD,
+      config,
+      callGateway: vi.fn(async () => ({ ok: true })) as never,
+    });
+    const res = await unheld({
+      action: "send",
+      sessionKey: TARGET,
+      message: "Unheld run to operator main",
+      __deliveryIdempotencyKey: "teammate:unheld-1",
+    });
+    expect(res.details).toMatchObject({ status: "forbidden" });
   });
 });

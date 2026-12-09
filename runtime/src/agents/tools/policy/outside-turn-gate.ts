@@ -227,6 +227,31 @@ function isSandboxedAgent(ctx: Pick<OutsideTurnGateContext, "agentId" | "sandbox
 }
 
 /**
+ * THE ONE OUTSIDE-TURN TEST (T-1207 / T-1209): whether a turn lacks the owner
+ * flag and is therefore outside. Shared by `checkOutsideTurnToolCall`,
+ * `sessions_*` fences (`sessions-access.ts`), and the team-chat outside-turn
+ * fence (`team-chat/target.ts`), including failing closed (`true`) when a
+ * `runId` has no held origin.
+ */
+export function isOutsideTurnForGate(
+  ctx: Pick<OutsideTurnGateContext, "ownerAuthorized" | "turnOrigin" | "runId" | "useContext">,
+): boolean {
+  if (ctx.ownerAuthorized === true) {
+    return false;
+  }
+  if (ctx.turnOrigin !== undefined) {
+    return !turnOriginHasOwnerFlag(ctx.turnOrigin);
+  }
+  if (ctx.runId !== undefined) {
+    return !turnOriginHasOwnerFlag(readRunTurnOrigin(ctx.runId));
+  }
+  if (ctx.useContext !== undefined) {
+    return ctx.useContext.outside !== false;
+  }
+  return true;
+}
+
+/**
  * Decide whether a single tool dispatch may proceed.
  */
 export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTurnGateVerdict {
@@ -239,27 +264,8 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
   if (ctx.agentId && isEngramAgentId(ctx.agentId)) {
     return { allowed: true };
   }
-  if (ctx.ownerAuthorized === true) {
+  if (!isOutsideTurnForGate(ctx) || isAllowedInboundAttachmentRead(ctx)) {
     return { allowed: true };
-  }
-  if (ctx.turnOrigin !== undefined) {
-    if (turnOriginHasOwnerFlag(ctx.turnOrigin) || isAllowedInboundAttachmentRead(ctx)) {
-      return { allowed: true };
-    }
-    return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
-  }
-  if (ctx.runId !== undefined) {
-    const turn = readRunTurnOrigin(ctx.runId);
-    if (turnOriginHasOwnerFlag(turn) || isAllowedInboundAttachmentRead(ctx)) {
-      return { allowed: true };
-    }
-    return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
-  }
-  if (ctx.useContext !== undefined) {
-    if (ctx.useContext.outside === false || isAllowedInboundAttachmentRead(ctx)) {
-      return { allowed: true };
-    }
-    return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
   }
   return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
 }
