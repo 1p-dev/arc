@@ -382,4 +382,62 @@ describe("backup code reveal refusal audit rate cap, locked fallback, and gatewa
     expect(serialized).not.toContain(SECRET_PASSPHRASE);
     expect(serialized).not.toContain(SECRET_BEARER_TOKEN);
   });
+
+  it("never triggers reveal refusal audit or touches Vault for scope refusals of other RPC methods", async () => {
+    const getVaultSpy = vi.spyOn(vaultRuntime, "getVaultService");
+    getVaultSpy.mockClear();
+    const stubContext = {
+      chatAbortControllers: new Map(),
+    } as unknown as GatewayRequestContext;
+
+    let response: { ok: boolean; error?: { code: string; message: string } } | undefined;
+    await handleGatewayRequest({
+      req: { type: "req", id: randomUUID(), method: "config.set", params: { raw: "{}" } },
+      client: {
+        connId: "ws-other-method",
+        connect: { role: "operator", scopes: ["operator.read"] } as never,
+      },
+      isWebchatConnect: () => false,
+      context: stubContext,
+      respond: (ok, _payload, error) => {
+        response = { ok, error: error ? { code: error.code, message: error.message } : undefined };
+      },
+    });
+    expect(response?.ok).toBe(false);
+    expect(response?.error?.code).toBe("INVALID_REQUEST");
+    expect(getVaultSpy).not.toHaveBeenCalled();
+    expect(vaultStore.listAudit(50)).toHaveLength(0);
+  });
+
+  it("never alters the refusal response or throws when writing the audit row fails", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(vaultRuntime, "getVaultService").mockRejectedValue(new Error("vault db crashed"));
+    vi.spyOn(vaultRuntime, "getOpenVaultStoreForMaintenance").mockImplementation(() => {
+      throw new Error("maintenance store unavailable");
+    });
+
+    const stubContext = {
+      chatAbortControllers: new Map(),
+    } as unknown as GatewayRequestContext;
+
+    let response: { ok: boolean; error?: { code: string; message: string } } | undefined;
+    await expect(
+      handleGatewayRequest({
+        req: { type: "req", id: randomUUID(), method: BACKUP_REVEAL_CODE_METHOD, params: { itemId: randomUUID() } },
+        client: {
+          connId: "ws-audit-fails",
+          connect: { role: "operator", scopes: ["operator.read"] } as never,
+        },
+        isWebchatConnect: () => false,
+        context: stubContext,
+        respond: (ok, _payload, error) => {
+          response = { ok, error: error ? { code: error.code, message: error.message } : undefined };
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(response).toEqual({
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "missing scope: operator.admin" },
+    });
+  });
 });

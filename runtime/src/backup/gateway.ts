@@ -43,7 +43,6 @@ import {
   verifySignedInAdminBrowser,
   type ReauthClient,
 } from "./reauth.js";
-import { recordBackupCodeRevealRefusal } from "./reveal-audit.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
 import { buildImportStatusResponse } from "./restore-state.js";
 import type { SelectionExclusions } from "./scope.js";
@@ -417,9 +416,23 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // of localHostOperator, localRuntimeCapability, app, apiKeyCaller, or platformToken)
   // and reveals ONLY live Vault items minted as backup codes (`backup-export` /
   // `backup-move` provenance + matching tag). Unreachable from agent tools or oc_vault_manage.
+  const auditRevealRefusal = async (params: {
+    client: Parameters<Parameters<GatewayApi["registerGatewayMethod"]>[1]>[0]["client"];
+    code: string;
+    rawItemId?: unknown;
+    openStoreOnly?: boolean;
+  }): Promise<void> => {
+    try {
+      const { recordBackupCodeRevealRefusal } = await import("./reveal-audit.js");
+      await recordBackupCodeRevealRefusal(params);
+    } catch {
+      // Never let an audit write failure alter the refusal or throw out of the handler.
+    }
+  };
+
   api.registerGatewayMethod("backup.export.revealCode", async ({ params, respond, client }) => {
     if (!holdsAdmin(client)) {
-      await recordBackupCodeRevealRefusal({
+      await auditRevealRefusal({
         client,
         code: "INVALID_REQUEST",
         rawItemId: params?.itemId,
@@ -429,7 +442,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
     const browser = verifySignedInAdminBrowser({ client });
     if (!browser.ok) {
-      await recordBackupCodeRevealRefusal({
+      await auditRevealRefusal({
         client,
         code: browser.code,
         rawItemId: params?.itemId,
@@ -439,7 +452,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
     const itemId = textFromUnknown(params?.itemId ?? "").trim();
     if (!itemId) {
-      await recordBackupCodeRevealRefusal({
+      await auditRevealRefusal({
         client,
         code: "invalid_request",
       });
@@ -488,7 +501,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         respond(false, undefined, { code: "access_denied", message: "This backup code cannot be revealed." });
         return;
       }
-      await recordBackupCodeRevealRefusal({
+      await auditRevealRefusal({
         client,
         code: "vault_unavailable",
         rawItemId: itemId,

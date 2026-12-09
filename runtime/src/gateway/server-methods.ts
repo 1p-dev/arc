@@ -15,7 +15,6 @@ import {
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
-import { BACKUP_REVEAL_CODE_METHOD, recordBackupCodeRevealRefusal } from "../backup/reveal-audit.js";
 import { loadConfig } from "../config/config.js";
 import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
@@ -372,14 +371,19 @@ export async function handleGatewayRequest(
 ): Promise<void> {
   const { respond: respondRaw, client, isWebchatConnect, context } = opts;
   const auditRevealRefusalIfNeeded = async (code: string): Promise<void> => {
-    if (opts.req.method !== BACKUP_REVEAL_CODE_METHOD) {
+    if (opts.req.method !== "backup.export.revealCode") {
       return;
     }
     const rawItemId =
       opts.req.params && typeof opts.req.params === "object"
         ? (opts.req.params as Record<string, unknown>).itemId
         : undefined;
-    await recordBackupCodeRevealRefusal({ client, code, rawItemId });
+    try {
+      const { recordBackupCodeRevealRefusal } = await import("../backup/reveal-audit.js");
+      await recordBackupCodeRevealRefusal({ client, code, rawItemId });
+    } catch {
+      // Never let an audit write failure alter the refusal or throw out of dispatch.
+    }
   };
   // Software authenticated with an exchanged platform token (`gateway/platform-caller.ts`): re-check every
   // method frame at its tier, refusing Manage (admin, approvals, pairing) and unclassified methods before the

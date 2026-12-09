@@ -1054,6 +1054,21 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       expect(allAuditText).not.toContain(PASSPHRASE_SENTINEL);
       expect(allAuditText).not.toContain(MOVE_CODE_SENTINEL);
       expect(allAuditText).not.toContain("<script>");
+
+      // 12) A failed audit write inside the handler never alters the refusal or throws.
+      vi.spyOn(vaultRuntime, "getVaultService").mockRejectedValue(new Error("vault offline"));
+      vi.spyOn(vaultRuntime, "getOpenVaultStoreForMaintenance").mockImplementation(() => {
+        throw new Error("store offline");
+      });
+      const failedAuditRes = await invokeReveal(unlockItemId, {
+        connId: "c-audit-err",
+        connect: { scopes: ["operator.admin"] },
+      });
+      expect(failedAuditRes).toEqual({
+        ok: false,
+        payload: undefined,
+        error: { code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE },
+      });
     } finally {
       setProcessPlayerOneAuthServiceForTest(undefined);
     }
