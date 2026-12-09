@@ -171,6 +171,7 @@ export const BROWSER_OPERATOR_REQUIRED_MESSAGE =
   "Open this backup code in a signed-in administrator browser session to view it.";
 
 export interface BrowserRevealClient extends ReauthClient {
+  connId?: string;
   connect?: { scopes?: unknown; device?: { id?: string } | null } | null;
   internal?: {
     localHostOperator?: boolean;
@@ -180,6 +181,61 @@ export interface BrowserRevealClient extends ReauthClient {
     platformToken?: unknown;
     platformCaller?: unknown;
   } | null;
+}
+
+export type RevealAuditActor = {
+  principalType: "operator" | "integration";
+  principalId: string;
+};
+
+/**
+ * Classifies who called `backup.export.revealCode` when recording a refusal
+ * audit row before the Vault. Non-browser internal marks take precedence as
+ * their connection kind so a CLI, Arc app, API-key, or platform caller is never
+ * misattributed to a signed-in browser user; otherwise the signed-in user id on
+ * the connection's verified device is used when present, falling back to the
+ * connection kind. Never reads headers, tokens, proofs, or self-declared client
+ * ids.
+ */
+export function describeRevealActor(
+  client: BrowserRevealClient | null | undefined,
+  service?: PlayerOneAuthService | null,
+): RevealAuditActor {
+  const internal = client?.internal;
+  if (internal?.localHostOperator === true) {
+    return { principalType: "integration", principalId: "local-host-operator" };
+  }
+  if (internal?.localRuntimeCapability) {
+    return { principalType: "integration", principalId: "local-runtime-capability" };
+  }
+  if (isAppClient(client as AppMarkedClient)) {
+    return { principalType: "integration", principalId: "arc-app" };
+  }
+  if (internal?.apiKeyCaller) {
+    return { principalType: "integration", principalId: "api-key" };
+  }
+  if (internal?.platformToken) {
+    return { principalType: "integration", principalId: "platform-token" };
+  }
+  if (internal?.platformCaller) {
+    return { principalType: "integration", principalId: "platform-caller" };
+  }
+  const auth = service === undefined ? peekProcessPlayerOneAuthService() : service;
+  if (!auth) {
+    return { principalType: "integration", principalId: "no-sign-in" };
+  }
+  const deviceId = client?.connect?.device?.id?.trim();
+  if (!deviceId) {
+    return {
+      principalType: "integration",
+      principalId: client?.connect ? "token-connection" : "unknown-connection",
+    };
+  }
+  const user = auth.getUserByDeviceId(deviceId);
+  if (user?.id) {
+    return { principalType: "operator", principalId: user.id };
+  }
+  return { principalType: "integration", principalId: "unsigned-device" };
 }
 
 /**

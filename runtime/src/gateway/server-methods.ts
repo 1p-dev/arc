@@ -15,6 +15,7 @@ import {
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
+import { BACKUP_REVEAL_CODE_METHOD, recordBackupCodeRevealRefusal } from "../backup/reveal-audit.js";
 import { loadConfig } from "../config/config.js";
 import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
@@ -370,6 +371,16 @@ export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
   const { respond: respondRaw, client, isWebchatConnect, context } = opts;
+  const auditRevealRefusalIfNeeded = async (code: string): Promise<void> => {
+    if (opts.req.method !== BACKUP_REVEAL_CODE_METHOD) {
+      return;
+    }
+    const rawItemId =
+      opts.req.params && typeof opts.req.params === "object"
+        ? (opts.req.params as Record<string, unknown>).itemId
+        : undefined;
+    await recordBackupCodeRevealRefusal({ client, code, rawItemId });
+  };
   // Software authenticated with an exchanged platform token (`gateway/platform-caller.ts`): re-check every
   // method frame at its tier, refusing Manage (admin, approvals, pairing) and unclassified methods before the
   // registered checker is ever called.
@@ -377,12 +388,14 @@ export async function handleGatewayRequest(
   if (platformCaller) {
     const callerCheck = await platformCaller.checkMethod(opts.req.method);
     if (!callerCheck.ok) {
+      await auditRevealRefusalIfNeeded(callerCheck.error.code);
       respondRaw(false, undefined, callerCheck.error);
       return;
     }
   }
   const authError = authorizeGatewayMethod(opts.req.method, client);
   if (authError) {
+    await auditRevealRefusalIfNeeded(authError.code);
     respondRaw(false, undefined, authError);
     return;
   }
@@ -390,6 +403,7 @@ export async function handleGatewayRequest(
   // its own app check (`apps/permissions/`). Each method keeps the answer it gave: a payload or a request error.
   const appRefusal = appParamsRefusal(opts.req.method, opts.req.params, client);
   if (appRefusal) {
+    await auditRevealRefusalIfNeeded(appRefusal.error?.code ?? "APP_PARAMS_REFUSED");
     respondRaw(false, appRefusal.payload, appRefusal.error);
     return;
   }
@@ -397,12 +411,14 @@ export async function handleGatewayRequest(
   // APP_REFUSED_PARAMS, refuses non-user chat.appendMessage roles, and refuses outbound delivery/target params.
   const platformCallerParamRefusal = platformCallerParamsRefusal(opts.req.method, opts.req.params, client);
   if (platformCallerParamRefusal) {
+    await auditRevealRefusalIfNeeded(platformCallerParamRefusal.error?.code ?? "INVALID_REQUEST");
     respondRaw(false, platformCallerParamRefusal.payload, platformCallerParamRefusal.error);
     return;
   }
   // Read-tier session isolation for software platform callers (D-1126): own conversations only on every READ path.
   const platformCallerReadError = platformCallerReadRefusal(opts.req.method, opts.req.params, client);
   if (platformCallerReadError) {
+    await auditRevealRefusalIfNeeded(platformCallerReadError.code);
     respondRaw(false, undefined, platformCallerReadError);
     return;
   }
@@ -416,6 +432,7 @@ export async function handleGatewayRequest(
   };
   const appScope = appProjectScope(opts.req.method, opts.req.params, client, appLookup, call);
   if (!appScope.ok) {
+    await auditRevealRefusalIfNeeded(appScope.error.code);
     respondRaw(false, undefined, appScope.error);
     return;
   }

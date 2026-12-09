@@ -43,6 +43,7 @@ import {
   verifySignedInAdminBrowser,
   type ReauthClient,
 } from "./reauth.js";
+import { recordBackupCodeRevealRefusal } from "./reveal-audit.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
 import { buildImportStatusResponse } from "./restore-state.js";
 import type { SelectionExclusions } from "./scope.js";
@@ -57,6 +58,7 @@ export interface GatewayApi {
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
       client?:
         | (ReauthClient & {
+            connId?: string;
             connect?: { scopes?: unknown } | null;
             internal?: {
               apiKeyCaller?: unknown;
@@ -417,16 +419,30 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // `backup-move` provenance + matching tag). Unreachable from agent tools or oc_vault_manage.
   api.registerGatewayMethod("backup.export.revealCode", async ({ params, respond, client }) => {
     if (!holdsAdmin(client)) {
+      await recordBackupCodeRevealRefusal({
+        client,
+        code: "INVALID_REQUEST",
+        rawItemId: params?.itemId,
+      });
       respond(false, undefined, { code: "INVALID_REQUEST", message: `missing scope: ${ADMIN_SCOPE}` });
       return;
     }
     const browser = verifySignedInAdminBrowser({ client });
     if (!browser.ok) {
+      await recordBackupCodeRevealRefusal({
+        client,
+        code: browser.code,
+        rawItemId: params?.itemId,
+      });
       respond(false, undefined, { code: browser.code, message: browser.message });
       return;
     }
     const itemId = textFromUnknown(params?.itemId ?? "").trim();
     if (!itemId) {
+      await recordBackupCodeRevealRefusal({
+        client,
+        code: "invalid_request",
+      });
       respond(false, undefined, { code: "invalid_request", message: "A backup code item id is required." });
       return;
     }
@@ -472,6 +488,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         respond(false, undefined, { code: "access_denied", message: "This backup code cannot be revealed." });
         return;
       }
+      await recordBackupCodeRevealRefusal({
+        client,
+        code: "vault_unavailable",
+        rawItemId: itemId,
+        openStoreOnly: true,
+      });
       respond(false, undefined, { code: "vault_unavailable", message: "The Vault is not available." });
     } finally {
       buf?.fill(0);
