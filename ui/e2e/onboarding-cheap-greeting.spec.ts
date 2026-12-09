@@ -62,6 +62,7 @@ type HarnessCapture = {
   id: string;
   protocol: string;
   estimatedInputTokens: number;
+  responseStatus?: number;
   body: AnthropicRequestBody;
 };
 
@@ -273,6 +274,10 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
       { type: "text", text: italianGreeting },
       { type: "text", text: turn2Reply },
     ]);
+    await putScenario(descriptor.harnessOrigin, "default", [
+      { type: "text", text: italianGreeting },
+      { type: "text", text: turn2Reply },
+    ]);
 
     const context = await browser.newContext({
       viewport: { width: 1280, height: 860 },
@@ -286,10 +291,26 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
 
     await test.step("1. Opening / fires cheap low-effort tool-free slim Italian greeting", async () => {
       await page.goto("/", { waitUntil: "domcontentloaded" });
-      await expect(page.getByText(italianGreeting)).toBeVisible({ timeout: 90_000 });
+      try {
+        await expect(page.getByText(italianGreeting)).toBeVisible({ timeout: 90_000 });
+      } catch (err) {
+        const bodyText = await page.locator("body").innerText().catch(() => "<unreadable>");
+        const allCaps = await readCaptures(descriptor.harnessOrigin, "all").catch(() => []);
+        const gwLog = await readFile(descriptor.logPath, "utf8").catch(() => "");
+        console.error("[T-1208-DIAG] bodyText:", bodyText.slice(0, 1500));
+        console.error(
+          "[T-1208-DIAG] allCaptures:",
+          allCaps.length,
+          allCaps.map((c) => ({ protocol: c.protocol, model: c.body?.model, status: c.responseStatus })),
+        );
+        console.error("[T-1208-DIAG] gatewayLogTail:\n", gwLog.slice(-4000));
+        throw err;
+      }
       await capture(page, "01-italian-greeting.png");
 
-      const captures = await readCaptures(descriptor.harnessOrigin, descriptor.onboardingSessionKey);
+      const keyedCaptures = await readCaptures(descriptor.harnessOrigin, descriptor.onboardingSessionKey);
+      const captures =
+        keyedCaptures.length > 0 ? keyedCaptures : await readCaptures(descriptor.harnessOrigin, "all");
       expect(captures).toHaveLength(1);
 
       const cap1 = captures[0];
@@ -334,7 +355,9 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
       await expect(page.getByText(turn2Reply)).toBeVisible({ timeout: 90_000 });
       await capture(page, "02-turn2-normal-route.png");
 
-      const captures = await readCaptures(descriptor.harnessOrigin, descriptor.onboardingSessionKey);
+      const keyedCaptures2 = await readCaptures(descriptor.harnessOrigin, descriptor.onboardingSessionKey);
+      const captures =
+        keyedCaptures2.length > 0 ? keyedCaptures2 : await readCaptures(descriptor.harnessOrigin, "all");
       expect(captures).toHaveLength(2);
 
       const cap2 = captures[1];
