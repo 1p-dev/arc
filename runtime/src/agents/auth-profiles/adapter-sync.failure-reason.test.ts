@@ -14,7 +14,10 @@ import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliprox
 import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
 import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
-import { resetRouterManagementHoldsForTests } from "../../gateway/router-panel/management-hold.js";
+import {
+  guardRouterManagementFetch,
+  resetRouterManagementHoldsForTests,
+} from "../../gateway/router-panel/management-hold.js";
 import { createRouterPanelRpcHandlers, type RouterPanelStatusResponse } from "../../gateway/router-panel/rpc.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { readRouterSyncFailure, resetRouterSyncFailuresForTests } from "../providers/router-sync-failure.js";
@@ -229,6 +232,31 @@ describe("a router's account sync says why it could not read the management API"
 
   it("a read that works says nothing", async () => {
     linkedKey = GOOD_KEY;
+    await sync();
+    expect((await panelStatus())?.syncFailure).toBeUndefined();
+  });
+
+  it("a key another read already got refused (discovery, usage) reads as key_refused, with nothing sent by the sync", async () => {
+    // The shared hold, set by some other management read meeting the 401 first.
+    const other = guardRouterManagementFetch({ provider: "cliproxy", managementKey: BAD_KEY, fetchFn: fetch });
+    router.answer.now = "refused";
+    await other.fetchFn(`${router.root}/v0/management/auth-files`);
+    expect(other.heldUntil()).toBeDefined();
+    const sentBefore = router.hits.length;
+
+    await sync();
+
+    expect(router.hits).toHaveLength(sentBefore);
+    expect((await panelStatus())?.syncFailure).toBe("key_refused");
+  });
+
+  it("the same key reading again after a failure clears the reason", async () => {
+    linkedKey = GOOD_KEY;
+    router.answer.now = "hang";
+    await sync();
+    expect((await panelStatus())?.syncFailure).toBe("unreachable");
+
+    router.answer.now = "ok";
     await sync();
     expect((await panelStatus())?.syncFailure).toBeUndefined();
   });
