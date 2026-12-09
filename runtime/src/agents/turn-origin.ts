@@ -939,13 +939,15 @@ export function narrowNoticeOriginForSession(params: {
 
 /**
  * The origin and scheduled-job lineage a runtime-authored notice (such as `open-wait`, `stale-wait`, or a pre-roll
- * `journal-wait` time wake) carries into `sessionKey`, derived strictly from the immutable session ceiling of
- * `sessionKey` narrowed by every session in `sourceSessionKeys`. Never widens an outside or unrecorded non-dashboard
- * session; fails closed (no origin) if any session is outside or unreadable.
+ * `journal-wait` time wake) carries into `sessionKey`, derived from the immutable session ceiling AND latest turn
+ * stamp (`readLastTurnStamp`) of `sessionKey` and every session in `sourceSessionKeys`, and narrowed by `runId` when
+ * given (e.g. an ended run for `open-wait`). Never widens an outside session, a session whose latest turn was outside
+ * or unstamped, or an unrecorded non-dashboard session; fails closed (no origin) if any side is outside or unreadable.
  */
 export function runtimeNoticeOriginForSession(params: {
   sessionKey: string;
   sourceSessionKeys?: readonly string[];
+  runId?: string;
 }): { origin?: MessageOrigin } & ScheduledJobsStamp {
   const keys = [params.sessionKey, ...(params.sourceSessionKeys ?? [])]
     .map((key) => key.trim())
@@ -968,8 +970,33 @@ export function runtimeNoticeOriginForSession(params: {
       outside = true;
       continue;
     }
-    const resolved: MessageOrigin = ceiling.origin ?? "operator";
+    let resolved: MessageOrigin = ceiling.origin ?? "operator";
+    const latest = readLastTurnStamp(key);
+    jobCarriers.push(latest);
+    if (latest.recorded) {
+      if (latest.origin === undefined) {
+        outside = true;
+        continue;
+      }
+      resolved = moreOutsideOrigin(resolved, latest.origin) ?? latest.origin;
+    }
     origin = origin === undefined ? resolved : moreOutsideOrigin(origin, resolved);
+  }
+  const runId = params.runId?.trim();
+  if (runId) {
+    const run = heldTurnOrigins.get(runId)?.origin ?? endedTurnOrigins.get(runId);
+    if (run) {
+      jobCarriers.push(scheduledJobsStamp(run));
+      if (run.unreadable) {
+        unreadable = true;
+      }
+      const runOrigin = turnProvenanceStamp(run).origin;
+      if (runOrigin === undefined) {
+        outside = true;
+      } else {
+        origin = origin === undefined ? runOrigin : moreOutsideOrigin(origin, runOrigin);
+      }
+    }
   }
   const jobs = mergeScheduledJobsCarriers(...jobCarriers);
   return turnProvenanceStamp({

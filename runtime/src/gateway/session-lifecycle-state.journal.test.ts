@@ -202,7 +202,12 @@ describe("a run's end and the session's open waits", () => {
     });
     mocks.harness.mockReturnValue(false);
 
-    expect(mocks.openWaits).toHaveBeenCalledWith({ sessionKey: "agent:arc-coder:acp:h1", row, runStartedAt: 7 });
+    expect(mocks.openWaits).toHaveBeenCalledWith({
+      sessionKey: "agent:arc-coder:acp:h1",
+      row,
+      runStartedAt: 7,
+      runId: "run-1",
+    });
     expect(mocks.workerOverload).toHaveBeenCalledWith({ sessionKey: "agent:arc-coder:acp:h1", row });
   });
 
@@ -215,7 +220,12 @@ describe("a run's end and the session's open waits", () => {
       event: { ts: 9, runId: "run-1", data: { phase: "end", endedAt: 8 } },
     });
 
-    expect(mocks.openWaits).toHaveBeenCalledWith({ sessionKey: "agent:main:subagent:w1", row, runStartedAt: 5 });
+    expect(mocks.openWaits).toHaveBeenCalledWith({
+      sessionKey: "agent:main:subagent:w1",
+      row,
+      runStartedAt: 5,
+      runId: "run-1",
+    });
     expect(mocks.workerOverload).toHaveBeenCalledWith({ sessionKey: "agent:main:subagent:w1", row });
     expect(mocks.notice.mock.invocationCallOrder[0]).toBeLessThan(mocks.openWaits.mock.invocationCallOrder[0]);
   });

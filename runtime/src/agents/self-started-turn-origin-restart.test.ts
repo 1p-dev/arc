@@ -26,6 +26,8 @@ import {
 } from "../gateway/journal-wait-wake.js";
 import { checkOpenWaitsAtRunEnd, OPEN_WAIT_TYPE } from "../gateway/open-wait-check.js";
 import { sweepStaleJournalWaits } from "../gateway/stale-wait-sweep.js";
+import { gatewayJournalWriteWakeDeps, notifyJournalWriteWaiters } from "../gateway/wait-wakes.js";
+import type { JournalServiceDeps } from "../journal/service.js";
 import {
   isSelfOriginatingSystemEntry,
   originToRecord,
@@ -34,9 +36,10 @@ import {
 } from "../sessions/message-origin.js";
 import { TURN_START_MESSAGE_FIELD } from "../sessions/turn-start-stamp.js";
 import { resetDurableWakeLedgerForTests, setDurableWakeLedgerPathForTests } from "./durable-wake-ledger.js";
-import { resetSessionLastTurnsForTests } from "./pi-embedded-runner/run/session-last-turn.js";
+import { recordSessionLastTurn, resetSessionLastTurnsForTests } from "./pi-embedded-runner/run/session-last-turn.js";
 import { systemInputProvenance } from "./session-input/system-input-provenance.js";
 import type { DeliverSessionInputParams, SessionSystemInput } from "./session-input/types.js";
+import { createJournalTool } from "./tools/journal-tool.js";
 import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
 import {
   checkOutsideTurnToolCall,
@@ -1021,6 +1024,304 @@ describe("T-1209 security boundaries: dashboard keys, parent makers, notice ceil
       }
     } finally {
       releaseX();
+    }
+  });
+
+  async function seedRelayedOutsideTurnInY(suffix: string): Promise<{
+    dashboardLead: string;
+    agentYChat: string;
+    runY: string;
+    release: () => void;
+  }> {
+    const agentXChat = `agent:main:telegram:default:direct:outsider-${suffix}`;
+    const dashboardLead = `agent:main:dashboard:op-relay-lead-${suffix}`;
+    const agentYChat = `agent:ops-manager:subagent:a2a-target-y-${suffix}`;
+    const sessionId = `sess-y-${suffix}`;
+    await seedSessionRow("main", dashboardLead, {});
+    const yTranscript = await seedSessionRow("ops-manager", agentYChat, {
+      sessionId,
+      messageOrigin: "operator",
+      spawnedBy: dashboardLead,
+      lastTurnStart: {
+        sessionId,
+        turnStartId: `ts-y-direct-${suffix}`,
+        origin: "direct",
+      },
+    });
+    writeTranscriptLines(yTranscript, [
+      {
+        type: "message",
+        id: `m-y-direct-${suffix}`,
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "relayed outsider message" }],
+          [TURN_START_MESSAGE_FIELD]: `ts-y-direct-${suffix}`,
+        },
+      },
+    ]);
+
+    const runX = nextRunId(`outsider-x-${suffix}`);
+    const turnX = withSessionPassOnMark(
+      readTurnOrigin({
+        sessionKey: agentXChat,
+        inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+        senderIsOwner: false,
+        messageChannel: "telegram",
+      }),
+      agentXChat,
+    );
+    const releaseX = holdRunTurnOrigin(runX, turnX, agentXChat);
+    const carriedStamp = turnProvenanceStamp(readRunTurnOrigin(runX));
+    const runY = nextRunId(`target-y-${suffix}`);
+    const turnY = withSessionPassOnMark(
+      readTurnOrigin({
+        sessionKey: agentYChat,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: agentXChat,
+          sourceTool: "teammate",
+          ...carriedStamp,
+        },
+      }),
+      agentYChat,
+    );
+    const releaseY = holdRunTurnOrigin(runY, turnY, agentYChat);
+    recordSessionLastTurn({
+      sessionKey: agentYChat,
+      sessionId,
+      runId: runY,
+      prompt: "relay",
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: agentXChat,
+        sourceTool: "teammate",
+        ...carriedStamp,
+      },
+    } as never);
+    expect(turnY.origin).toBe("direct");
+    assertToolsRefused(runY, "ops-manager");
+    return {
+      dashboardLead,
+      agentYChat,
+      runY,
+      release: () => {
+        releaseY();
+        releaseX();
+      },
+    };
+  }
+
+  it("relay laundering via open-wait (red on 74bf0b0, green after): outsider DM -> X -> Y stays outside on self and manager escalation", async () => {
+    const { dashboardLead, agentYChat, runY, release } = await seedRelayedOutsideTurnInY("openwait");
+    release();
+
+    const openWaitDeliveries: DeliverSessionInputParams[] = [];
+    for (const marks of [new Map(), new Map([[71, { toldAt: 4_000, escalatedAt: null }]])]) {
+      await checkOpenWaitsAtRunEnd(
+        {
+          sessionKey: agentYChat,
+          row: { spawnedBy: dashboardLead, label: "y-worker" },
+          runStartedAt: 5_000,
+          runId: runY,
+        },
+        {
+          now: () => 10_000,
+          readOpenWaits: () => [
+            {
+              entryId: 71,
+              sessionKey: agentYChat,
+              taskId: "T-relay-open",
+              status: "waiting",
+              headline: "outsider open wait",
+              note: "w",
+              waitsOn: null,
+              at: 2_000,
+              project: null,
+            },
+          ],
+          liveness: () => ({ alive: false, why: "unnamed" }),
+          readMarks: () => marks,
+          markTold: async () => {},
+          markEscalated: async () => {},
+          pendingWork: async () => [],
+          readRow: () => ({}),
+          deliver: async (params) => {
+            openWaitDeliveries.push(params);
+          },
+          resolveOrigin: async ({ sessionKey, sourceSessionKeys, runId }) =>
+            runtimeNoticeOriginForSession({ sessionKey, sourceSessionKeys, ...(runId ? { runId } : {}) }),
+        },
+      );
+    }
+    expect(openWaitDeliveries).toHaveLength(2);
+    for (const delivery of openWaitDeliveries) {
+      const turn = runSystemDeliveryTurn(delivery);
+      try {
+        expect(turn.origin.origin, `open-wait to ${delivery.sessionKey} must not launder to operator`).toBe("direct");
+        assertToolsRefused(turn.runId, delivery.sessionKey === agentYChat ? "ops-manager" : "main");
+      } finally {
+        turn.release();
+      }
+    }
+  });
+
+  it("relay laundering via stale-wait (red on 74bf0b0, green after): outsider DM -> X -> Y stays outside before and after restart", async () => {
+    const { dashboardLead, agentYChat, release } = await seedRelayedOutsideTurnInY("stalewait");
+    release();
+
+    for (const phase of ["before-restart", "after-restart"] as const) {
+      if (phase === "after-restart") {
+        simulateGatewayRestart();
+      }
+      expect(runtimeNoticeOriginForSession({ sessionKey: agentYChat }).origin).toBe("direct");
+      const staleDeliveries: DeliverSessionInputParams[] = [];
+      await sweepStaleJournalWaits({
+        now: () => 20_000_000,
+        readAgedWaits: () => [
+          {
+            entryId: phase === "before-restart" ? 81 : 82,
+            who: "y-worker",
+            sessionKey: agentYChat,
+            managerKey: dashboardLead,
+            rootKey: dashboardLead,
+            taskId: "T-relay-stale",
+            status: "waiting",
+            headline: "outsider stale wait",
+            note: "w",
+            waitsOn: { kind: "task", ref: "T-other" },
+            at: 1_000,
+            project: null,
+          },
+        ],
+        readSession: (key) => ({
+          canonicalKey: key,
+          row: key === agentYChat ? { spawnedBy: dashboardLead, label: "y-worker" } : {},
+          trashed: false,
+        }),
+        deliver: async (params) => {
+          staleDeliveries.push(params);
+        },
+        markFlagged: async () => {},
+        resolveOrigin: async ({ sessionKey, sourceSessionKeys }) =>
+          runtimeNoticeOriginForSession({ sessionKey, sourceSessionKeys }),
+      });
+      expect(staleDeliveries.length).toBeGreaterThanOrEqual(1);
+      for (const delivery of staleDeliveries) {
+        const turn = runSystemDeliveryTurn(delivery);
+        try {
+          expect(turn.origin.origin, `stale-wait ${phase} to ${delivery.sessionKey}`).toBe("direct");
+          assertToolsRefused(turn.runId, delivery.sessionKey === agentYChat ? "ops-manager" : "main");
+        } finally {
+          turn.release();
+        }
+      }
+    }
+  });
+
+  it("relay laundering via journal time wake across restart (red on 74bf0b0, green after): outsider DM -> X -> Y stays outside through wake-ledger reload", async () => {
+    const { dashboardLead, agentYChat, runY, release } = await seedRelayedOutsideTurnInY("timewake");
+    const dueAtMs = 1_700_000_120_000;
+    const dueAtIso = new Date(dueAtMs).toISOString();
+    const journalDeps: JournalServiceDeps = {
+      store: {
+        append: async () => ({ id: 901, at: dueAtMs - 60_000, duplicate: false }),
+        appendRuntime: async () => true,
+        query: () => ({ entries: [], nextCursor: null }),
+      } as never,
+      now: () => dueAtMs - 60_000,
+      identify: (sessionKey) => ({
+        sessionKey,
+        who: "y-worker",
+        managerKey: dashboardLead,
+        rootKey: dashboardLead,
+        role: "worker",
+        teams: [],
+        arc: null,
+        project: "default",
+      }),
+      branch: () => ({ sessionKeys: [agentYChat], truncated: false }),
+      findProject: () => null,
+      afterAppend: async (entry, written, context) => {
+        const wakeDeps = gatewayJournalWriteWakeDeps();
+        await notifyJournalWriteWaiters(
+          entry,
+          written,
+          {
+            ...wakeDeps,
+            cancelSupersededTimeWaits: () => {},
+            previousTaskStatus: () => null,
+          },
+          context,
+        );
+      },
+    };
+    await createJournalTool({ sessionKey: agentYChat, runId: runY }, () => journalDeps).execute("call-1", {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "waiting",
+      taskId: "T-relay-time",
+      headline: "outsider-chosen headline",
+      note: "waiting on time",
+      waitsOn: { kind: "time", ref: dueAtIso },
+    });
+    release();
+
+    // Restart and even record a later operator turn on Y: the time wake persisted the writing turn's "direct" origin.
+    simulateGatewayRestart();
+    recordSessionLastTurn({
+      sessionKey: agentYChat,
+      sessionId: "sess-y-timewake",
+      runId: nextRunId("later-op"),
+      prompt: "later clean operator turn",
+      inputProvenance: { kind: "external_user", origin: "operator" },
+    } as never);
+    const rawLedger = JSON.parse(fs.readFileSync(path.join(tmpDir, "wake-ledger.json"), "utf8")) as Array<
+      Record<string, unknown>
+    >;
+    expect(rawLedger).toHaveLength(1);
+    const handler = createJournalWaitWakeHandler({
+      now: () => dueAtMs + 1_000,
+      readOpenWait: () => ({
+        entryId: 901,
+        sessionKey: agentYChat,
+        taskId: "T-relay-time",
+        status: "waiting",
+        headline: "outsider-chosen headline",
+        note: "waiting on time",
+        waitsOn: { kind: "time", ref: dueAtIso },
+        at: dueAtMs - 60_000,
+        project: null,
+      }),
+      isSessionLive: () => true,
+      resolveOrigin: async ({ sessionKey, origin, originRecorded }) => {
+        const resolved = originRecorded
+          ? narrowNoticeOriginForSession({ sessionKey, ...(origin ? { origin } : {}) })
+          : runtimeNoticeOriginForSession({ sessionKey });
+        return { ...(resolved.origin ? { origin: resolved.origin } : {}), originRecorded: true as const };
+      },
+    });
+    const action = await handler.reload(rawLedger[0] as never);
+    expect(action.action).toBe("deliver");
+    if (action.action === "deliver") {
+      const wakeTurn = runSystemDeliveryTurn({
+        sessionKey: agentYChat,
+        idempotencyKey: "wait-ended:901",
+        input: {
+          kind: "system",
+          type: action.wake.type,
+          text: action.wake.text,
+          ...(action.wake.origin ? { origin: action.wake.origin } : {}),
+          ...(action.wake.data ? { data: action.wake.data } : {}),
+        },
+      });
+      try {
+        expect(wakeTurn.origin.origin).toBe("direct");
+        assertToolsRefused(wakeTurn.runId, "ops-manager");
+      } finally {
+        wakeTurn.release();
+      }
     }
   });
 });

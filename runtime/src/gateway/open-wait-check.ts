@@ -72,10 +72,11 @@ export type OpenWaitCheckDeps = {
   pendingWork: (sessionKey: string, row: SessionEndRow) => Promise<readonly PendingReason[]>;
   readRow: (sessionKey: string) => SessionEndRow | undefined;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
-  /** Computes the immutable-ceiling notice origin for `sessionKey` narrowed by `sourceSessionKeys`. */
+  /** Computes the notice origin for `sessionKey` narrowed by `sourceSessionKeys`, latest turn stamps, and optional ended `runId`. */
   resolveOrigin?: (params: {
     sessionKey: string;
     sourceSessionKeys?: readonly string[];
+    runId?: string;
   }) => Promise<OpenWaitNoticeOrigin>;
 };
 
@@ -147,9 +148,13 @@ export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {
       const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
       await deliverSystemSessionInput(params);
     },
-    resolveOrigin: async ({ sessionKey, sourceSessionKeys }) => {
+    resolveOrigin: async ({ sessionKey, sourceSessionKeys, runId }) => {
       const { runtimeNoticeOriginForSession } = await import("../agents/turn-origin.js");
-      return runtimeNoticeOriginForSession({ sessionKey, sourceSessionKeys });
+      return runtimeNoticeOriginForSession({
+        sessionKey,
+        sourceSessionKeys,
+        ...(runId ? { runId } : {}),
+      });
     },
   };
 }
@@ -182,7 +187,7 @@ function dataOf(sessionKey: string, waits: readonly CheckedWait[], to: "self" | 
  * turn given before it counts as read. Never throws.
  */
 export async function checkOpenWaitsAtRunEnd(
-  params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number },
+  params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number; runId?: string },
   deps: OpenWaitCheckDeps = gatewayOpenWaitDeps(),
 ): Promise<OpenWaitDecision> {
   const none: OpenWaitDecision = { tell: [], escalate: [] };
@@ -219,7 +224,11 @@ export async function checkOpenWaitsAtRunEnd(
         return undefined;
       }
       try {
-        const resolved = await deps.resolveOrigin({ sessionKey: targetSessionKey, sourceSessionKeys });
+        const resolved = await deps.resolveOrigin({
+          sessionKey: targetSessionKey,
+          sourceSessionKeys,
+          ...(params.runId ? { runId: params.runId } : {}),
+        });
         return { ...resolved, originRecorded: true };
       } catch {
         return { originRecorded: true };
