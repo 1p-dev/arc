@@ -1,7 +1,9 @@
 /**
  * The Google Cloud steps the Connections page and the agent show for one set
- * of choices. They must give an enable link for exactly the chosen services,
- * the instance's own callback to paste, and Internal, never External.
+ * of choices. They must follow Google's Personal-mode quick setup (never
+ * External, with no personal-Gmail dead end or app-password sending advice),
+ * give the instance's own callback to paste, and link to enable exactly the
+ * chosen services.
  */
 import { describe, expect, it } from "vitest";
 import { getGoogleWorkspaceConnectionRequirements } from "./google-workspace-config.js";
@@ -31,20 +33,41 @@ describe("Google Workspace setup guide", () => {
     const key = guideFor(["drive"]).find((step) => step.copy);
     expect(key?.copy).toEqual({ label: "Redirect address", value: CALLBACK });
     expect(key?.body).toContain("not Authorized JavaScript origins");
+    expect(key?.body).toContain("Download JSON");
   });
 
-  it("tells someone reusing a key to add the address, save, then add a secret, since Google never shows an old one again", () => {
-    const tip = guideFor(["gmail"]).at(-1)?.tip ?? "";
+  it("tells someone reusing their own Personal mode key to add the address, save, then add a secret, since Google never shows an old one again", () => {
+    const tip = guideFor(["gmail"]).find((step) => step.copy)?.tip ?? "";
+    expect(tip).toContain("Personal mode key for this account");
     expect(tip).toContain("click Save");
     expect(tip).toContain("Add secret");
     expect(tip.indexOf("click Save")).toBeLessThan(tip.indexOf("Add secret"));
   });
 
-  it("asks for an Internal app and says what a personal Gmail account can do instead", () => {
-    const screen = guideFor(["gmail"]).find((step) => step.title === "Set up the sign-in screen");
-    expect(screen?.body).toContain("choose Internal");
-    expect(screen?.body).not.toContain("External");
-    expect(screen?.tip).toContain("app password");
+  it("follows Google's Personal-mode quick setup with no Internal-only instruction or personal-Gmail dead end", () => {
+    const steps = guideFor(["gmail", "calendar"]);
+    const personal = steps[0];
+    const keyIndex = steps.findIndex((step) => step.copy);
+    const apisIndex = steps.findIndex((step) => step.title.startsWith("Turn on"));
+
+    expect(personal?.title).toContain("Personal mode");
+    expect(personal?.links).toEqual([
+      { label: "Open Personal mode setup", url: "https://console.cloud.google.com/auth/overview/personal" },
+    ]);
+    expect(personal?.body).toContain("Only the Google account that creates the app can authorise it");
+    expect(personal?.tip).toContain("company Google account");
+    expect(personal?.tip).toContain("admin may still have to allow");
+
+    expect(keyIndex).toBeGreaterThan(0);
+    expect(apisIndex).toBeGreaterThan(keyIndex);
+
+    const allText = steps
+      .flatMap((step) => [step.title, step.body ?? "", step.tip ?? "", ...(step.links ?? []).map((l) => l.label)])
+      .join("\n");
+    expect(allText).not.toContain("choose Internal");
+    expect(allText).not.toContain("External");
+    expect(allText).not.toContain("cannot connect");
+    expect(allText).not.toContain("app password");
   });
 
   it("links YouTube to the YouTube Data API v3 enable page", () => {
@@ -96,8 +119,8 @@ describe("Google Workspace setup guide", () => {
         { callbackUrl: "https://1p.localhost/oauth/google-workspace/callback" },
       ),
     );
-    expect(refused.at(-1)?.tip).toContain("Google will refuse this address");
-    expect(guideFor(["gmail"]).at(-1)?.tip).not.toContain("Google will refuse");
+    expect(refused.find((step) => step.copy)?.tip).toContain("Google will refuse this address");
+    expect(guideFor(["gmail"]).find((step) => step.copy)?.tip).not.toContain("Google will refuse");
   });
 
   it("refuses a plain http redirect address unless it is localhost, as Google does", () => {
