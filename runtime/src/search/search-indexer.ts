@@ -321,7 +321,14 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
   // otherwise has to fake the clock, and a shared fake clock lets one test's
   // sink fire inside another's.
   const WORKSPACE_DEBOUNCE_MS = readPositiveIntEnv("SEARCH_INDEXER_WORKSPACE_DEBOUNCE_MS", 10_000);
+  // Cap concurrent workspace doc crawls/builds so a post-restart burst of
+  // workspace.files.updated events (6+ workspaces firing together after boot)
+  // does not stack 6 simultaneous crawl+document heaps on top of startup RSS.
+  const WORKSPACE_REINDEX_CONCURRENCY = readPositiveIntEnv("SEARCH_INDEXER_WORKSPACE_CONCURRENCY", 2);
   const pendingWorkspaces = new Map<string, PendingWorkspaceReindex>();
+  const readyWorkspaceQueue: string[] = [];
+  const queuedWorkspaceIds = new Set<string>();
+  let activeWorkspaceReindexes = 0;
 
   // What the indexer holds for each workspace scope, as far as this process has
   // shipped it and the indexer has acknowledged: the whole-scope fingerprint (the
@@ -364,15 +371,37 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     if (!state) {
       return;
     }
-    if (state.dirty || state.timer || state.inFlight) {
+    if (state.dirty || state.timer || state.inFlight || queuedWorkspaceIds.has(workspaceId)) {
       return;
     }
     pendingWorkspaces.delete(workspaceId);
   }
 
+  function drainWorkspaceQueue(): void {
+    while (activeWorkspaceReindexes < WORKSPACE_REINDEX_CONCURRENCY && readyWorkspaceQueue.length > 0) {
+      const nextId = readyWorkspaceQueue.shift()!;
+      queuedWorkspaceIds.delete(nextId);
+      const state = pendingWorkspaces.get(nextId);
+      if (!state || state.inFlight || !state.dirty) {
+        maybeDeletePendingWorkspace(nextId);
+        continue;
+      }
+      void flushWorkspaceReindex(nextId);
+    }
+  }
+
+  function enqueueWorkspaceFlush(workspaceId: string): void {
+    if (queuedWorkspaceIds.has(workspaceId)) {
+      return;
+    }
+    queuedWorkspaceIds.add(workspaceId);
+    readyWorkspaceQueue.push(workspaceId);
+    drainWorkspaceQueue();
+  }
+
   function armWorkspaceTimer(workspaceId: string): void {
     const state = pendingWorkspaces.get(workspaceId);
-    if (!state || state.inFlight) {
+    if (!state || state.inFlight || queuedWorkspaceIds.has(workspaceId)) {
       return;
     }
     if (state.timer) {
@@ -384,7 +413,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         return;
       }
       current.timer = undefined;
-      void flushWorkspaceReindex(workspaceId);
+      enqueueWorkspaceFlush(workspaceId);
     }, WORKSPACE_DEBOUNCE_MS);
   }
 
@@ -399,6 +428,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     }
 
     state.dirty = false;
+    activeWorkspaceReindexes += 1;
     const hint: WorkspaceCrawlHint = state.changedPaths ? { changedPaths: [...state.changedPaths] } : {};
     state.changedPaths = new Set();
     forgetShippedScopesAfterFullReindex();
@@ -498,16 +528,17 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         );
       })
       .finally(() => {
+        activeWorkspaceReindexes = Math.max(0, activeWorkspaceReindexes - 1);
         const current = pendingWorkspaces.get(workspaceId);
-        if (!current || current.inFlight !== run) {
-          return;
+        if (current && current.inFlight === run) {
+          current.inFlight = undefined;
+          if (current.dirty) {
+            armWorkspaceTimer(workspaceId);
+          } else {
+            maybeDeletePendingWorkspace(workspaceId);
+          }
         }
-        current.inFlight = undefined;
-        if (current.dirty) {
-          armWorkspaceTimer(workspaceId);
-          return;
-        }
-        maybeDeletePendingWorkspace(workspaceId);
+        drainWorkspaceQueue();
       });
     state.inFlight = run;
     await run;
@@ -532,7 +563,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     }
     state.dirty = true;
     pendingWorkspaces.set(workspaceId, state);
-    if (state.inFlight) {
+    if (state.inFlight || queuedWorkspaceIds.has(workspaceId)) {
       return;
     }
     armWorkspaceTimer(workspaceId);
