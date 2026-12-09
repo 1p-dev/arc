@@ -557,7 +557,7 @@ describe("createGmailApiTransport — token renewal, probe, errors and secret sa
     const secondRaw = Buffer.from((JSON.parse(secondPost.body!) as { raw: string }).raw, "base64url");
     const parsedSecond = await simpleParser(secondRaw);
     expect(parsedSecond.inReplyTo).toBe("<gmail-real-1@mail.example.com>");
-    expect(parsedSecond.references).toEqual(["<gmail-real-1@mail.example.com>"]);
+    expect(parsedSecond.references).toBe("<gmail-real-1@mail.example.com>");
   });
 
   it("skips messages.get for gmail.send-only tokens and falls back cleanly if metadata lookup fails", async () => {
