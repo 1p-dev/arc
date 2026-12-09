@@ -4,7 +4,7 @@ import type {
   SessionInputOrigin,
 } from "../agents/session-input/types.js";
 import type { OAuthProvider } from "../orchestration/types.js";
-import type { ConnectionClientCapability } from "../plugins/types.js";
+import type { ConnectionClientAdapterId, ConnectionClientCapability } from "../plugins/types.js";
 import type { VaultRef } from "../vault/types.js";
 import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
 import type { TokenFreeLinkRule } from "./answer-links.js";

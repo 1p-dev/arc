@@ -392,32 +392,58 @@ export function ConnectDialog({
                   </ul>
                 </div>
               )}
-              {manifest.id === "google-workspace" && (
+              {manifest.id === "google-workspace" ? (
                 <p className="text-xs text-muted-foreground">
-                  Includes sending email with Gmail, Calendar, and Drive files you pick. Receiving email in an inbox isn&apos;t included here. Choose &ldquo;Use your own app&rdquo; below if you need a full mailbox.
+                  Reading your inbox isn&apos;t included. To let your agent read mail too,{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-[var(--brand)] underline-offset-2 hover:underline disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    use your own app
+                  </button>{" "}
+                  (Personal mode).
+                </p>
+              ) : manifest.id === "microsoft-365" ? (
+                <p className="text-xs text-muted-foreground">
+                  Reading your inbox isn&apos;t included. To let your agent read mail too,{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-[var(--brand)] underline-offset-2 hover:underline disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    use your own app
+                  </button>
+                  .
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Want to connect directly?{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-[var(--brand)] underline-offset-2 hover:underline disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    Use your own app
+                  </button>
+                  .
                 </p>
               )}
-              {manifest.id === "microsoft-365" && (
-                <p className="text-xs text-muted-foreground">
-                  Includes sending email with Outlook. Receiving email in an inbox isn&apos;t included here. Choose &ldquo;Use your own app&rdquo; below if you need a full mailbox.
-                </p>
-              )}
-              <div className="pt-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="link"
-                  className="h-auto px-0 text-xs text-muted-foreground"
-                  disabled={busy}
-                  onClick={() => {
-                    setError(null);
-                    setUsingOwnApp(true);
-                    setPhase({ kind: "form", index: 0 });
-                  }}
-                >
-                  Use your own app
-                </Button>
-              </div>
             </div>
           ) : !drawable ? (
             <p className="text-sm text-muted-foreground">

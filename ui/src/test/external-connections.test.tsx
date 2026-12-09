@@ -660,14 +660,15 @@ describe("the Connections page", () => {
     expect(within(dialog).getByText("Send Gmail")).toBeTruthy();
     expect(within(dialog).getByText("Calendar")).toBeTruthy();
     expect(within(dialog).getByText("Drive files you pick")).toBeTruthy();
-    expect(
-      within(dialog).getByText(/Receiving email in an inbox isn't included here\. Choose .Use your own app. below if you need a full mailbox\./i),
-    ).toBeTruthy();
+    expect(within(dialog).getByText(/Reading your inbox isn't included\. To let your agent read mail too,/i)).toBeTruthy();
+    expect(within(dialog).getByText(/\(Personal mode\)\./)).toBeTruthy();
     expect(within(dialog).queryByLabelText("App key")).toBeNull();
     expect(within(dialog).queryByLabelText("App secret")).toBeNull();
 
-    // Switching to "Use your own app" shows the own-app form, and Back returns to one-click
-    fireEvent.click(within(dialog).getByRole("button", { name: "Use your own app" }));
+    // Switching to "use your own app" shows the own-app form, and Back returns to one-click
+    const ownAppButtons = within(dialog).getAllByRole("button", { name: /^use your own app$/i });
+    expect(ownAppButtons).toHaveLength(1);
+    fireEvent.click(ownAppButtons[0]);
     expect(await within(dialog).findByLabelText(/App key/i)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
 

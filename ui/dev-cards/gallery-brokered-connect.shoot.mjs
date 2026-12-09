@@ -39,7 +39,7 @@ async function shoot(fileName, query, afterLoad) {
 await shoot("01-connections-page-brokered-present.png", "mode=present");
 await shoot("02-google-dialog-brokered-present.png", "mode=present&open=google-workspace");
 await shoot("03-google-dialog-use-own-app.png", "mode=present&open=google-workspace", async (page) => {
-  await page.getByRole("button", { name: "Use your own app" }).click();
+  await page.getByRole("button", { name: /^use your own app$/i }).click();
 });
 await shoot("04-google-dialog-brokered-absent.png", "mode=absent&open=google-workspace");
 await shoot("05-google-dialog-mayoffer-declined.png", "mode=declined&open=google-workspace");
