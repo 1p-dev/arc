@@ -69,6 +69,8 @@ To stage a whole folder of exported parts, call `import_archive` with `workspace
 
 **Leaving out chats by kind:** `import_plan` and `import_apply` take `exceptKinds` (`"cron"`, `"helper"`, `"user"`) to leave out cron runs, helper chats (subagents and other spawned runs), or user chats. A left-out chat's child chats go with it, and the confirm card counts what is left out by kind. Pass the same `exceptKinds` to `import_apply` as to `import_plan`.
 
+**Leaving out one chat by title:** call `backup_status` with `importId` (and optionally `chatKind` or `chatProject`) and read the chat's `key` (`chat:<sessionKey>`) from `brings.chats`, paging with `chatsCursor` if needed. Then pass that key in `import_plan`'s `except`.
+
 **On an Arc in use, your import merges.** A full backup (`fullRestore: true` in `backup_status`) carries this instance's own settings, the `instance` part. There you never apply it, so the rest of a full backup merges into an instance already in use. `backup_status` then shows a `not_fresh` blocker with `mergeStillPossible: true`: call `import_plan` as for any archive. Leave the `instance` part out of `select` and the id maps, because naming it is refused.
 
 **Leftovers:** `import_cancel` discards an import that will not be applied, such as one staged twice or a backup no longer wanted. It deletes the uploaded parts and the extracted copy, which can be gigabytes, and keeps the record as cancelled. It is refused while a pull still brings the parts, while the import is checked or applied, and once it is applied.
@@ -116,6 +118,8 @@ In the tools:
 **Plan with what was agreed, then say it back in your message beside the card:** where each project goes, which spaces and workspaces are kept or replaced, what is left out, and how clashes are handled. The card is the one yes.
 
 **Never send the operator to a page,** the Restore tab included: you do every step here. On a merge, imported scheduled tasks, flow schedules and jobs come in switched off, and the card counts them.
+
+When the card says imported scheduled tasks deliver to a channel this Arc doesn't have, tell the operator they still arrive switched off with their delivery intact. Switched on, each reports "delivery channel <x> isn't set up here" until that channel is connected or its delivery is changed.
 
 **What the card shows**, in the tool's words:
 
