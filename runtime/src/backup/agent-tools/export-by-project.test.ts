@@ -34,7 +34,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importChats, listChats } from "../../chat-catalog/store.js";
 import { resolveSessionTranscriptPath } from "../../config/sessions/paths.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -63,6 +63,7 @@ import { forgetImportUnlock, unlockImport } from "../import-unlock.js";
 import { BACKUP_SCHEMA_VERSION, validateManifestProjectIds, type MasterManifestV6 } from "../manifest.js";
 import { preparedSetDir } from "../prepared-set.js";
 import { getExport, getImport } from "../registry.js";
+import { configureScheduledTaskAdapter, type PortableScheduledTask } from "../scheduled-task-adapter.js";
 import { buildBackupStatusOutput, readBackupStatusSnapshot } from "../status-tool.js";
 import { EXPORT_FILE_MODE } from "./export-file-writer.js";
 import { resolveExportProjectsScope } from "./export-project-scope.js";
@@ -170,12 +171,23 @@ describe("T-1208 backup_export projects scope", () => {
   let exportOutWorkspaceRoot: string;
   let vaultStore: VaultStore;
   let vaultService: VaultService;
+  let scheduledTasks: Map<string, PortableScheduledTask>;
   const savedEnv: Record<string, string | undefined> = {};
   const unlockIds: string[] = [];
 
   function initArcEnv(subName: string): void {
     closeOrchestrationDb();
     closePlayerOneDb();
+    scheduledTasks = new Map();
+    configureScheduledTaskAdapter({
+      list: async () => [...scheduledTasks.values()],
+      getJob: (id) => scheduledTasks.get(id),
+      restorePortable: async (job) => {
+        scheduledTasks.set(job.id, { ...job });
+        return job;
+      },
+      remove: async (id) => ({ removed: scheduledTasks.delete(id) }),
+    });
     const arcRoot = path.join(root, subName);
     stateDir = path.join(arcRoot, "state");
     configHome = path.join(arcRoot, "config-home");
@@ -310,6 +322,7 @@ describe("T-1208 backup_export projects scope", () => {
     for (const id of unlockIds) {
       forgetImportUnlock(id);
     }
+    configureScheduledTaskAdapter(null);
     vi.restoreAllMocks();
     vaultStore.close();
     closeOrchestrationDb();
@@ -348,6 +361,11 @@ describe("T-1208 backup_export projects scope", () => {
     seedChat(alpha.id, "agent:main:alpha-chat-1", "sess-alpha-1", "Alpha Planning", "Hello from Alpha");
     seedChat(beta.id, "agent:main:beta-chat-1", "sess-beta-1", "Beta Planning", "Hello from Beta");
 
+    scheduledTasks.set("task-alpha-1", { id: "task-alpha-1", name: "Alpha Daily", agentId: "main", enabled: true });
+    scheduledTasks.set("task-beta-1", { id: "task-beta-1", name: "Beta Daily", agentId: "main", enabled: true });
+    setProjectLink({ projectId: alpha.id, entityType: "scheduled_task", entityId: "task-alpha-1", access: "manage" });
+    setProjectLink({ projectId: beta.id, entityType: "scheduled_task", entityId: "task-beta-1", access: "manage" });
+
     await createProjectSkill({
       projectId: alpha.id,
       library: "skills",
@@ -380,7 +398,7 @@ describe("T-1208 backup_export projects scope", () => {
       return;
     }
     expect(outcome.projects).toEqual([{ id: alpha.id, name: "Alpha" }]);
-    expect(outcome.counts).toMatchObject({ workspace: 1, chat: 1, projectSkill: 1 });
+    expect(outcome.counts).toMatchObject({ workspace: 1, chat: 1, projectSkill: 1, scheduledTask: 1 });
     expect(outcome.counts?.instance).toBeUndefined();
 
     await waitForExportReady(outcome.exportId);
@@ -391,10 +409,12 @@ describe("T-1208 backup_export projects scope", () => {
     const entityKeys = manifest.entities.map((e) => `${e.type}:${e.id}`);
     expect(entityKeys).toContain("workspace:ws-alpha");
     expect(entityKeys).toContain("chat:agent:main:alpha-chat-1");
+    expect(entityKeys).toContain("scheduledTask:task-alpha-1");
     expect(entityKeys.some((k) => k.startsWith("projectSkill:") && k.includes("alpha-helper"))).toBe(true);
     // Beta's items and the instance singleton must not be packed.
     expect(entityKeys).not.toContain("workspace:ws-beta");
     expect(entityKeys).not.toContain("chat:agent:main:beta-chat-1");
+    expect(entityKeys).not.toContain("scheduledTask:task-beta-1");
     expect(entityKeys.some((k) => k.includes("beta-helper"))).toBe(false);
     expect(entityKeys).not.toContain("instance:instance");
 
@@ -403,7 +423,7 @@ describe("T-1208 backup_export projects scope", () => {
     const statusOut = buildBackupStatusOutput(snapshot);
     const entry = statusOut.backups.find((b) => b.exportId === outcome.exportId);
     expect(entry?.kind).toBe("selective");
-    expect(entry?.counts).toMatchObject({ workspace: 1, chat: 1, projectSkill: 1 });
+    expect(entry?.counts).toMatchObject({ workspace: 1, chat: 1, projectSkill: 1, scheduledTask: 1 });
     expect(JSON.stringify(statusOut)).not.toContain(MOVE_CODE_CANARY);
     expect(JSON.stringify(statusOut)).not.toContain("/__files__/");
   });
@@ -484,7 +504,16 @@ describe("T-1208 backup_export projects scope", () => {
 
   it("refuses unknown and ambiguous project names in plain words naming the matches, without minting any Vault item", async () => {
     const first = createProject({ name: "Shared Name" });
-    const second = createProject({ name: "Shared Name" });
+    // Seed a duplicate-named project row directly (as legacy DBs or NFKC variants can hold).
+    const secondId = "bbbbbbbb-0000-4000-8000-000000000002";
+    const nowIso = new Date().toISOString();
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, default_workspace_id, created_at, updated_at)
+         VALUES (?, ?, NULL, 'default', NULL, NULL, ?, ?)`,
+      )
+      .run(secondId, "Shared Name", nowIso, nowIso);
+    const second = getProject(secondId)!;
     createProject({ name: "Alpha Core" });
 
     const mintSpy = vi.spyOn(vaultGenerate, "generateVaultSecretValue");
