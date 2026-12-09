@@ -240,6 +240,7 @@ describe("T-1208 backup_export projects scope", () => {
     ];
     writeFileSync(transcriptPath, `${lines.join("\n")}\n`, "utf8");
     setSessionProjectId(sessionKey, projectId);
+    const nowIso = new Date().toISOString();
     importChats([
       {
         sessionKey,
@@ -247,7 +248,8 @@ describe("T-1208 backup_export projects scope", () => {
         sessionId,
         title,
         firstText: bodyText,
-        updatedAt: new Date().toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
       },
     ]);
   }
