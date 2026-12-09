@@ -356,16 +356,15 @@ describe("the onboarding opening line (operator ruling, 2026-10-16)", () => {
     expect(ONBOARDING_OPENING_LINE).toBe("Hey, I've got no name right now. What would you like to call me?");
   });
 
-  it("is the playbook's whole first message, sent after the silent preflight and before the language question", () => {
+  it("is the playbook's whole first message, sent with no preflight before it and before the language question", () => {
     const bootstrap = readFileSync(join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"), "utf-8");
     const stage1 = bootstrap.split("## Stage 1: basic questions")[1]?.split("## Save what you learned")[0] ?? "";
-    const preflight = stage1.indexOf("silently load what this flow needs");
     const opening = stage1.indexOf(`> "${ONBOARDING_OPENING_LINE}"`);
     const naming = stage1.indexOf("1. **Your name** (the question you just opened with)");
     const language = stage1.indexOf("2. **Language.**");
 
-    expect(preflight).toBeGreaterThan(-1);
-    expect(opening).toBeGreaterThan(preflight);
+    expect(opening).toBeGreaterThan(-1);
+    expect(stage1.slice(0, opening)).not.toMatch(/silently load|skills_load|tools_load|operator_notes/u);
     expect(naming).toBeGreaterThan(opening);
     expect(language).toBeGreaterThan(naming);
     expect(stage1).toContain("exactly this and nothing else");
