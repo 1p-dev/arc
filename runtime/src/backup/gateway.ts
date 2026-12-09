@@ -5,7 +5,11 @@
 //   registerBackupGatewayMethods(api, { platformVersion });
 
 import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
-import { isPlatformCallerClient, redactBackupExportForPlatformCaller } from "../gateway/platform-caller.js";
+import {
+  isPlatformCallerClient,
+  redactBackupExportForPlatformCaller,
+  type PlatformCallerConnection,
+} from "../gateway/platform-caller.js";
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { writeAudit } from "./audit.js";
@@ -60,6 +64,7 @@ export interface GatewayApi {
               localHostOperator?: boolean;
               localRuntimeCapability?: unknown;
               platformToken?: unknown;
+              platformCaller?: PlatformCallerConnection;
             } | null;
           })
         | null;

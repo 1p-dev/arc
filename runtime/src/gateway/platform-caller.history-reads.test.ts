@@ -1046,7 +1046,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
         const swRes = await callHealth(swClient, cached);
         expect(swRes.sessions.recent).toEqual([]);
         expect(swRes.agents[0]?.sessions.recent).toEqual([]);
-        expect((swRes.agents[0]?.heartbeat as { prompt?: string }).prompt).toBeUndefined();
+        expect((swRes.agents[0]?.heartbeat as { prompt?: string } | undefined)?.prompt).toBeUndefined();
         expect(swRes.idleCompactionFailures).toBeUndefined();
         expect(JSON.stringify(swRes)).not.toContain(MAIN_KEY);
         expect(JSON.stringify(swRes)).not.toContain(secretPrompt);
@@ -1054,7 +1054,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
 
       const opRes = await callHealth(makeOperatorClient(), fakeHealth);
       expect(opRes.sessions.recent[0]?.key).toBe(MAIN_KEY);
-      expect((opRes.agents[0]?.heartbeat as { prompt?: string }).prompt).toBe(secretPrompt);
+      expect((opRes.agents[0]?.heartbeat as { prompt?: string } | undefined)?.prompt).toBe(secretPrompt);
     });
 
     test("system.queues.status redacts operator session lanes and turns.holds for software while keeping software's own session lane", async () => {
@@ -1119,7 +1119,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
         scope: { kind: "instance" },
         selection: { chats: [MAIN_KEY, "agent:main:dashboard:secret-chat"], agents: "all" },
         exclude: { chats: ["agent:main:dashboard:excluded-chat"] },
-        flags: { includeSecrets: false },
+        flags: { includeSecrets: false, includeDependencies: false, includeWorkspaceFiles: false },
         startedBySessionKey: MAIN_KEY,
       });
 
