@@ -1048,28 +1048,39 @@ function shouldProbePrimaryDuringCooldown(params: {
 }
 
 /**
- * Milliseconds until the soonest cooldown among the profiles this run touched
- * expires, for the `Retry-After` a terminal failure hands its transport.
+ * Milliseconds until the EARLIEST moment any candidate of the chain can be tried again, for the `Retry-After` a
+ * terminal failure hands its transport (T-1208).
  *
- * Returns undefined when nothing is cooled or every recorded window has already
- * passed: the failure was then something other than a capacity ceiling, and
- * inventing a wait would tell a client to sit out an outage it could retry
- * through. Callers must treat undefined as "no honest hint", not "retry now".
+ * Each candidate has its own horizon: the soonest of its accounts, each read for that candidate's model. The chain's
+ * answer is the earliest of those. A candidate with no active window (it failed on a short rate limit nothing
+ * recorded, or on something that is not a cooldown at all) has no stated horizon, and an unknown one may be back at
+ * once: the chain then has no honest hint, so the answer is undefined, never the longest window of another candidate
+ * (a weekly cap on one model made a whole chain tell its caller to wait a day while another model was one retry away).
+ *
+ * Returns undefined when nothing is cooled or any candidate has no active window. Callers must treat undefined as
+ * "no honest hint", not "retry now".
  */
 function resolveTerminalRetryAfterMs(params: {
   authStore: ReturnType<typeof ensureAuthProfileStore> | null;
-  profileIds: string[];
+  candidates: ReadonlyArray<{ model: string; profileIds: readonly string[] }>;
   now?: number;
 }): number | undefined {
-  if (!params.authStore || params.profileIds.length === 0) {
+  if (!params.authStore || params.candidates.length === 0) {
     return undefined;
   }
-  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
-  if (soonest === null || !Number.isFinite(soonest)) {
-    return undefined;
+  const now = params.now ?? Date.now();
+  let earliest: number | undefined;
+  for (const candidate of params.candidates) {
+    const soonest =
+      candidate.profileIds.length === 0
+        ? null
+        : getSoonestCooldownExpiry(params.authStore, [...candidate.profileIds], candidate.model, now);
+    if (soonest === null || !Number.isFinite(soonest) || soonest <= now) {
+      return undefined;
+    }
+    earliest = earliest === undefined ? soonest : Math.min(earliest, soonest);
   }
-  const remaining = soonest - (params.now ?? Date.now());
-  return remaining > 0 ? remaining : undefined;
+  return earliest === undefined ? undefined : earliest - now;
 }
 
 /** @internal – exposed for unit tests only */
@@ -1404,11 +1415,10 @@ export async function runWithModelFallback<T>(params: {
   let lastError: unknown;
   let fallbackTransitionAttempt = 0;
   const cooldownProbeUsedProviders = new Set<string>();
-  // Every auth profile this run considered, across all candidate providers.
-  // If the run ends terminally we take the soonest cooldown expiry over this
-  // union as the honest "come back at" hint -- the first moment ANY account in
-  // the chain can serve a turn again.
-  const consideredProfileIds = new Set<string>();
+  // Every auth profile this run considered, grouped by the candidate that could use it. If the run ends terminally the
+  // honest "come back at" hint is the earliest any ONE candidate can be tried again, which a flat union of accounts
+  // cannot say (T-1208).
+  const consideredCandidates: Array<{ model: string; profileIds: string[] }> = [];
   // The requested primary was deferred on context fit: the one displacement
   // that produces no attempt and no decision line, so nothing else records it.
   let requestedPrimaryDeferredOnFit = false;
@@ -1802,9 +1812,7 @@ export async function runWithModelFallback<T>(params: {
         });
         continue;
       }
-      for (const id of profileIds) {
-        consideredProfileIds.add(id);
-      }
+      consideredCandidates.push({ model: candidate.model, profileIds: [...profileIds] });
       const isAnyProfileAvailable = profileIds.some(
         (id) =>
           !isProfileInCooldown(authStore, id) &&
@@ -2369,7 +2377,7 @@ export async function runWithModelFallback<T>(params: {
     }),
     retryAfterMs: resolveTerminalRetryAfterMs({
       authStore,
-      profileIds: [...consideredProfileIds],
+      candidates: consideredCandidates,
     }),
     lastError,
   });
