@@ -400,9 +400,10 @@ export async function cleanRoutingOfRemovedProvider(
         preserveModelSwitchesFor.add(provider);
       }
     }
-    const { switchesDeleted, kindOrderDeleted } = await deps.deleteModelRows(removed, {
-      ...(preserveModelSwitchesFor.size > 0 ? { preserveModelSwitchesFor } : {}),
-    });
+    const { switchesDeleted, kindOrderDeleted } = await deps.deleteModelRows(
+      removed,
+      preserveModelSwitchesFor.size > 0 ? { preserveModelSwitchesFor } : undefined,
+    );
     if (chains === 0 && flagsCleared.length === 0 && switchesDeleted === 0 && kindOrderDeleted === 0) {
       return undefined;
     }
