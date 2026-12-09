@@ -309,6 +309,8 @@ export type ConnectionMailboxAccessToken = {
   accessToken: string; // secret-scan-ok: short-lived mailbox sign-in token
   expiresAt: number;
   accountEmail?: string;
+  /** Granted OAuth scopes on the connection, non-secret metadata (e.g. so Gmail API send knows if metadata reads are permitted). */
+  scopes?: string[];
 };
 
 /** A connected account as the page and any agent see it: no credential material. */

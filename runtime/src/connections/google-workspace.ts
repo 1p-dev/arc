@@ -643,6 +643,7 @@ async function mailboxAccessToken(
     return {
       accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
       expiresAt: projected.expiresAt,
+      scopes: [...bundle.scopes],
       ...(accountEmail ? { accountEmail } : {}),
     };
   } finally {

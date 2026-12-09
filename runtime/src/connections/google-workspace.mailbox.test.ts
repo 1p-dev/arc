@@ -85,7 +85,7 @@ describe("Gmail as an email inbox", () => {
       const { adapter, projectBundle } = adapterHolding(bundleWith([scope]));
       await expect(
         adapter.mailboxAccessToken?.({ connectionId: "item-1", purpose: "send", forceRefresh: true }),
-      ).resolves.toMatchObject({ accessToken: "short-lived", expiresAt: 99 });
+      ).resolves.toMatchObject({ accessToken: "short-lived", expiresAt: 99, scopes: [scope] });
       expect(projectBundle).toHaveBeenCalledWith(expect.objectContaining({ forceRefresh: true }));
 
       // Default (mailbox / IMAP) still demands https://mail.google.com/ only.
