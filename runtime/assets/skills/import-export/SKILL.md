@@ -161,11 +161,13 @@ Pulling a full backup into an Arc already in use works as a merge (`import_plan`
 
 ## Restoring onto a fresh Arc
 
-**On a fresh Arc, a full backup restores whole with one operator confirmation.** Call `import_plan` with no choices (`{ importId }`). When the Arc is fresh, `import_plan` returns `fullRestore: true`. Fresh here means it holds only what a new Arc starts with, onboarding's own chat, an empty Notes workspace, this chat, the connected AI provider accounts and model routing with the Vault items they use (the backup's replace them, and the card says so), and the move-code and unlock Vault items this import used. Any other chat, a workspace with files or any other Vault item makes it not fresh, and `import_plan` then plans a merge and says what it found. Do not create extra chats, Vault items, channels, or projects before calling `import_apply`.
+**On a fresh Arc, a full backup restores whole with one operator confirmation.** Call `import_plan` with no choices (`{ importId }`). When the Arc is fresh, `import_plan` returns `fullRestore: true`. Fresh here means it holds only what a new Arc starts with, onboarding's own chat, an empty Notes workspace, this chat, the connected AI provider accounts and model routing with the Vault items they use (the backup's replace them, and the card says so), and the move-code and unlock Vault items this import used, plus notes this chat saved and backup codes left from an earlier export or move. Any other chat, a workspace with files or any other Vault item makes it not fresh, and `import_plan` then plans a merge and says what it found. Do not create extra chats, Vault items, channels, or projects before calling `import_apply`.
 
-If a full restore is refused as not fresh, tell the operator exactly what is in the way (for example an older backup code in the Vault, or a chat made here) and ask whether to clear it and restore, or merge instead. Never switch to a merge without asking.
+If a full restore is refused as not fresh, tell the operator exactly what is in the way (for example another Vault item, a note written by another chat, or a chat made here) and ask whether to clear it and restore, or merge instead. Never switch to a merge without asking.
 
-On a new Arc, a note or skill saved before the full restore makes it not fresh: save after the restore.
+Notes this chat saves (save_memory on a skill) don't block a full restore, but a note written by another chat, by hand or by an import does, and so does a custom skill. If a full restore is refused for a note, name it and ask.
+
+Leftover backup codes from an earlier export or move don't block a full restore, so leave them; never delete a backup code this chat didn't make.
 
 On a fresh Arc, skip the questions about where things go: the full restore takes no choices.
 
