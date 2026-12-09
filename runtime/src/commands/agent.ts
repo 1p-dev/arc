@@ -2467,7 +2467,13 @@ async function agentCommandInternalAdmitted(
         });
       }
       if (!pinRan && route.primaryProfileId) {
-        return [route.primaryProfileId];
+        return resolvePayerAffinityProfiles({
+          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          profileId: route.primaryProfileId,
+          provider,
+          modelId: model,
+          includeSameConnectionSiblings: true,
+        });
       }
       return undefined;
     })();

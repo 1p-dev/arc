@@ -9,6 +9,7 @@ import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/
 import { readPlayerOneProviderAccountLimit } from "../../../extensions/player-one-provider/refusal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "../auth-profiles/model-cooldowns.js";
+import { selectAuthProfile } from "../auth-profiles/select.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
@@ -114,13 +115,25 @@ beforeAll(async () => {
         res.end(REAL_KEY_CONCURRENCY_BODY);
         return;
       }
-      if (model === "gpt-6.2-astra") {
+      if (model === "gpt-6.2-astra" || model === "a8/gpt-6.2-astra") {
         if (fakeMode === "model_cooldown") {
+          const body =
+            model === "a8/gpt-6.2-astra"
+              ? JSON.stringify({
+                  error: {
+                    code: "model_cooldown",
+                    last_upstream_error: "usage_limit_reached",
+                    message: "All credentials for model a8/gpt-6.2-astra are cooling down",
+                    model: "a8/gpt-6.2-astra",
+                    reset_seconds: MODEL_COOLDOWN_RESET_SECONDS,
+                  },
+                })
+              : REAL_MODEL_COOLDOWN_BODY;
           res.writeHead(429, {
             "content-type": "application/json",
             "retry-after": String(MODEL_COOLDOWN_RESET_SECONDS),
           });
-          res.end(REAL_MODEL_COOLDOWN_BODY);
+          res.end(body);
           return;
         }
         if (fakeMode === "upstream_anthropic_rate_limit") {
@@ -219,11 +232,16 @@ function makeClientKeyRouterStore(provider: "cliproxy" | "player-one-provider", 
         type: "api_key",
         provider,
         key: ROUTER_TEST_KEY,
-        ownerBilling: { mode: "flat_rate", setAt: "2026-12-09T22:00:00Z" },
       },
     },
-    accountPlaces: {
-      [profileId]: { chat: "routable" },
+    accountPlace: {
+      [profileId]: "routable",
+    },
+    ownerBilling: {
+      [profileId]: {
+        default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" },
+        models: {},
+      },
     },
     arcUse: {
       [profileId]: ARC_USE_ON,
@@ -354,6 +372,40 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
     expect(isProfileModelInCooldown(store, "cliproxy:default", "claude-sonnet-5-5")).toBe(false);
   });
 
+  it("treats 429 model_cooldown on a prefixed/denied model (a8/gpt-6.2-astra) as per-model only, never cooling the connection or provider", async () => {
+    fakeMode = "model_cooldown";
+    const store = makeClientKeyRouterStore("cliproxy");
+    saveAuthProfileStore(store, tempDir);
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["cliproxy:default"],
+      strategy: { kind: "inherit" },
+    });
+
+    const res = await runWithModelFallback({
+      cfg: {} as PlayerOneConfig,
+      provider: "cliproxy",
+      model: "a8/gpt-6.2-astra",
+      agentDir: tempDir,
+      fallbacksOverride: ["cliproxy/claude-sonnet-5-5"],
+      run: async (provider, model) =>
+        await callFakeRouter({
+          provider,
+          model,
+          profileId: "cliproxy:default",
+          store,
+          agentDir: tempDir,
+        }),
+    });
+
+    expect(res.model).toBe("claude-sonnet-5-5");
+    expect(isProfileInCooldown(store, "cliproxy:default")).toBe(false);
+    expect(getActiveModelCooldown(store, "cliproxy:default", "a8/gpt-6.2-astra")?.reason).toBe("model_cooldown");
+    expect(isProfileModelInCooldown(store, "cliproxy:default", "claude-sonnet-5-5")).toBe(false);
+  });
+
   it("cools only the exhausted model on Player One Provider (both default and plan profiles) while other models keep serving", async () => {
     for (const suffix of ["default", "plan-pro"] as const) {
       recordedRequests = [];
@@ -461,6 +513,161 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
     expect(isProfileModelInCooldown(store, "openai-codex:via:cliproxy:a6", "gpt-6-sol", now)).toBe(false);
     const cd = getActiveModelCooldown(store, "openai-codex:via:cliproxy:a6", "gpt-6.2-astra", now);
     expect(cd?.until).toBe(now + CODEX_RESETS_IN_SECONDS * 1000);
+  });
+
+  it("rotates to a healthy sibling :via: account on the same router when one :via: account hits its weekly usage limit", async () => {
+    const d3Profile = "anthropic:via:cliproxy:d3";
+    const d1Profile = "anthropic:via:cliproxy:d1";
+    const directProfile = "anthropic:api";
+    const limitUntil = Date.now() + 3 * 60 * 60 * 1000;
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": {
+          type: "api_key",
+          provider: "cliproxy",
+          key: ROUTER_TEST_KEY,
+        },
+        [d3Profile]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: ROUTER_TEST_KEY,
+          email: "d3@example.com",
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "d3",
+            ref: "claude-d3.json",
+            label: "CLIProxyAPI",
+          },
+        },
+        [d1Profile]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: ROUTER_TEST_KEY,
+          email: "d1@example.com",
+          accountKind: "subscription",
+          servedModels: ["claude-sonnet-5-5"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "d1",
+            ref: "claude-d1.json",
+            label: "CLIProxyAPI",
+          },
+        },
+        [directProfile]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: ROUTER_TEST_KEY,
+        },
+      },
+      accountPlace: {
+        [d3Profile]: "routable",
+        [d1Profile]: "routable",
+        [directProfile]: "routable",
+      },
+      ownerBilling: {
+        [d3Profile]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" }, models: {} },
+        [d1Profile]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" }, models: {} },
+      },
+      arcUse: {
+        [d3Profile]: ARC_USE_ON,
+        [d1Profile]: ARC_USE_ON,
+        [directProfile]: ARC_USE_ON,
+      },
+      usageStats: {
+        [d3Profile]: {
+          errorCount: 1,
+          usageCooldownUntil: limitUntil,
+          usageCooldownReason: "weekly-limit",
+        },
+      },
+    };
+    saveAuthProfileStore(store, tempDir);
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: [d3Profile, d1Profile, directProfile],
+      strategy: { kind: "inherit" },
+    });
+
+    // 1) Default route carrying `route.primaryProfileId = d3` (not a manual `/model` pick):
+    //    must rotate to healthy sibling `d1` on the same router instead of failing with
+    //    "Provider anthropic is in cooldown: Your Claude account (d3 · via CLIProxyAPI) hit its weekly usage limit".
+    const observedPrimary: Array<{ allowed?: readonly string[]; selected?: string }> = [];
+    const primaryRes = await runWithModelFallback({
+      cfg: {} as PlayerOneConfig,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      primaryAllowedProfileIds: [d3Profile],
+      agentDir: tempDir,
+      fallbacksOverride: [],
+      run: async (provider, model, opts) => {
+        const picked = selectAuthProfile({
+          store,
+          provider,
+          modelId: model,
+          allowedProfiles: opts?.allowedProfileIds,
+          routableFor: "chat",
+        });
+        observedPrimary.push({ allowed: opts?.allowedProfileIds, selected: picked.profileId });
+        return await callFakeRouter({
+          provider,
+          model,
+          profileId: picked.profileId ?? d1Profile,
+          store,
+          agentDir: tempDir,
+        });
+      },
+    });
+    expect(primaryRes.provider).toBe("anthropic");
+    expect(primaryRes.model).toBe("claude-sonnet-5-5");
+    expect(primaryRes.result).toContain("served by claude-sonnet-5-5");
+    expect(observedPrimary).toHaveLength(1);
+    expect(observedPrimary[0]?.selected).toBe(d1Profile);
+    expect(observedPrimary[0]?.allowed).toContain(d1Profile);
+    expect(observedPrimary[0]?.allowed).not.toContain(directProfile);
+
+    // 2) Fallback candidate carrying `@d3` (`!isPrimary`): also rotates to healthy sibling `d1` on the same router.
+    const observedFallback: Array<{ allowed?: readonly string[]; selected?: string }> = [];
+    const fallbackRes = await runWithModelFallback({
+      cfg: {} as PlayerOneConfig,
+      provider: "openai-codex",
+      model: "gpt-6.2-astra",
+      agentDir: tempDir,
+      fallbacksOverride: [`anthropic/claude-sonnet-5-5@${d3Profile}`],
+      run: async (provider, model, opts) => {
+        if (provider === "openai-codex") {
+          throw new FailoverError("429 usage limit", { reason: "rate_limit", provider, model, status: 429 });
+        }
+        const picked = selectAuthProfile({
+          store,
+          provider,
+          modelId: model,
+          allowedProfiles: opts?.allowedProfileIds,
+          routableFor: "chat",
+        });
+        observedFallback.push({ allowed: opts?.allowedProfileIds, selected: picked.profileId });
+        return await callFakeRouter({
+          provider,
+          model,
+          profileId: picked.profileId ?? d1Profile,
+          store,
+          agentDir: tempDir,
+        });
+      },
+    });
+    expect(fallbackRes.provider).toBe("anthropic");
+    expect(fallbackRes.model).toBe("claude-sonnet-5-5");
+    expect(observedFallback).toHaveLength(1);
+    expect(observedFallback[0]?.selected).toBe(d1Profile);
+    expect(observedFallback[0]?.allowed).not.toContain(directProfile);
   });
 
   it("still cools the whole profile on a 401 auth refusal and on cpa-key-billing key-wide quota exhaustion", async () => {

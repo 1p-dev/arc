@@ -409,6 +409,7 @@ function extractEmbeddedHttpStatus(message: string | undefined): number | undefi
   }
   const leading =
     /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(trimmed) ??
+    /^\((\d{3})\)\s*:?/u.exec(trimmed) ??
     /^[a-z][\w\s.-]*?\berror\s*\((\d{3})\)\s*:?/iu.exec(trimmed);
   if (leading?.[1]) {
     const code = Number(leading[1]);

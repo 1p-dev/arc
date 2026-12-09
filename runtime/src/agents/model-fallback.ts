@@ -1670,7 +1670,11 @@ export async function runWithModelFallback<T>(params: {
               profileIds: candidate.allowedProfileIds,
               provider: candidate.provider,
               modelId: candidate.model,
-              includeSameConnectionSiblings: params.pickedModel === true && isPrimary,
+              // A `:via:` account's limit cools only that account; failover still walks healthy
+              // same-router siblings serving this model (plans/router-accounts/plan.md, D-1201).
+              // `resolvePayerAffinityProfiles` keeps direct accounts, other routers, disabled/off
+              // accounts, and `noAccountRotation` vendors (D-1126) strictly excluded.
+              includeSameConnectionSiblings: true,
             })
           : [...candidate.allowedProfileIds]
         : undefined;

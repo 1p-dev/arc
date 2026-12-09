@@ -408,7 +408,14 @@ export function classifyClientKeyRouterFailure(params: {
   now: number;
 }): ClientKeyRouterFailureClassification | undefined {
   const rawMessage = params.message?.trim() ?? "";
-  const effectiveStatus = params.status ?? (rawMessage ? extractLeadingHttpStatus(rawMessage)?.code : undefined);
+  const bareParenStatus = /^\((\d{3})\)\s*:?/u.exec(rawMessage);
+  const parsedParenStatus = bareParenStatus?.[1] ? Number(bareParenStatus[1]) : undefined;
+  const effectiveStatus =
+    params.status ??
+    (rawMessage ? extractLeadingHttpStatus(rawMessage)?.code : undefined) ??
+    (parsedParenStatus !== undefined && parsedParenStatus >= 400 && parsedParenStatus <= 599
+      ? parsedParenStatus
+      : undefined);
   const envelope = parseRouterErrorEnvelope(rawMessage);
   const effectiveCode = envelope?.code ?? params.code?.trim();
   const effectiveType = envelope?.type;
