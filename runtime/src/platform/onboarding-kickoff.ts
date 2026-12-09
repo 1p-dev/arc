@@ -19,10 +19,13 @@ import type {
   SessionInputDeliveryStatusResult,
   SessionInputReceiptStatus,
 } from "../agents/session-input/types.js";
+import { readOperatorCardFacts, type OperatorCardFacts } from "../infra/operator-card-facts.js";
+import { readOperatorLanguageHint } from "../infra/operator-language.js";
+import { readOperatorTimeZoneHint } from "../infra/operator-time-zone.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
+import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
 
-export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
-export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";
+export { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY };
 
 /**
  * Stable idempotency key for the single initial kickoff of an onboarding
@@ -34,18 +37,62 @@ export function initialOnboardingKickoffKey(sessionId: string): string {
   return `onboarding-kickoff:${sessionId}:initial`;
 }
 
-/**
- * The main agent's first words to a new operator, right after the kickoff
- * card (operator ruling, 2026-10-16): it has no name yet, and naming it is the
- * first thing onboarding asks. The model sends it, not the runtime, because
- * the first-run playbook (`ops/deploy/templates/BOOTSTRAP.md`, pinned to this
- * text by `platform-tests/unit/onboarding-kickoff.test.ts`) quietly loads its
- * tools before it, and renders it in the browser's language when that is not
- * English.
- */
-export const ONBOARDING_OPENING_LINE = "Hey, I've got no name right now. What would you like to call me?";
+export const ONBOARDING_KICKOFF_TEXT = `The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md. If you have not said anything in this chat yet, your first message is its opening line: "${ONBOARDING_OPENING_LINE}" Send only that opening line with no tool calls or warm-up steps.`;
 
-export const ONBOARDING_KICKOFF_TEXT = `The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md. If you have not said anything in this chat yet, your first message is its opening line: "${ONBOARDING_OPENING_LINE}"`;
+export type OnboardingKickoffHints = {
+  languageHint?: string;
+  timezoneHint?: string;
+  cardLanguage?: string;
+  cardTimezone?: string;
+};
+
+function normalizeHint(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/**
+ * Build the kickoff system-entry text, carrying browser language and time-zone
+ * hints so the first greeting can translate into the operator's language
+ * without running a pre-greeting tool call.
+ */
+export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): string {
+  const languageHint = normalizeHint(hints.languageHint);
+  const timezoneHint = normalizeHint(hints.timezoneHint);
+  const cardLanguage = normalizeHint(hints.cardLanguage);
+  const cardTimezone = normalizeHint(hints.cardTimezone);
+
+  const lines = [ONBOARDING_KICKOFF_TEXT];
+  const browserParts: string[] = [];
+  if (languageHint) {
+    browserParts.push(`languageHint=${languageHint}`);
+  }
+  if (timezoneHint) {
+    browserParts.push(`timezoneHint=${timezoneHint}`);
+  }
+  if (browserParts.length > 0) {
+    lines.push(`Browser hints (unconfirmed — confirm with the operator during setup): ${browserParts.join(", ")}.`);
+  }
+
+  const cardParts: string[] = [];
+  if (cardLanguage) {
+    cardParts.push(`language=${cardLanguage}`);
+  }
+  if (cardTimezone) {
+    cardParts.push(`timezone=${cardTimezone}`);
+  }
+  if (cardParts.length > 0) {
+    lines.push(`Operator card already has: ${cardParts.join(", ")}.`);
+  }
+
+  const effectiveLanguage = cardLanguage ?? languageHint;
+  if (effectiveLanguage && effectiveLanguage.toLowerCase() !== "en") {
+    lines.push(
+      `Because the operator's language is "${effectiveLanguage}" (not English), send that opening line translated naturally into "${effectiveLanguage}" instead of English.`,
+    );
+  }
+  return lines.join("\n");
+}
 
 const TERMINAL_ONBOARDING_TYPES = new Set([
   "api-error",
@@ -246,8 +293,15 @@ type CheckSessionInputDeliveryStatus = (
 type EnsureOnboardingKickoffDependencies = {
   /** Explicit operator "Try again" click; mount-time calls must leave this false. */
   retry?: boolean;
+  /** Optional validated browser language hint (ISO 639-1) passed from the UI kickoff request. */
+  languageHint?: string;
+  /** Optional validated browser IANA time-zone hint passed from the UI kickoff request. */
+  timezoneHint?: string;
   ensureSession?: EnsureSession;
   inspectTranscript?: typeof inspectOnboardingTranscript;
+  readLanguageHint?: () => string | undefined;
+  readTimeZoneHint?: () => string | undefined;
+  readCardFacts?: () => OperatorCardFacts | undefined;
   /**
    * Queue check against `session_input_queue` so a concurrent reload before the
    * transcript append sees the pending delivery and skips without re-delivering.
@@ -298,13 +352,27 @@ export async function ensureOnboardingKickoff(
     attempt += 1;
   }
 
+  const languageHint =
+    normalizeHint(dependencies.languageHint) ??
+    normalizeHint((dependencies.readLanguageHint ?? readOperatorLanguageHint)());
+  const timezoneHint =
+    normalizeHint(dependencies.timezoneHint) ??
+    normalizeHint((dependencies.readTimeZoneHint ?? readOperatorTimeZoneHint)());
+  const card = (dependencies.readCardFacts ?? readOperatorCardFacts)();
+  const text = buildOnboardingKickoffText({
+    languageHint,
+    timezoneHint,
+    cardLanguage: card?.language,
+    cardTimezone: card?.timezone,
+  });
+
   const receipt = await deliver({
     sessionKey: ONBOARDING_SESSION_KEY,
     idempotencyKey,
     input: {
       kind: "system",
       type: ONBOARDING_KICKOFF_TYPE,
-      text: ONBOARDING_KICKOFF_TEXT,
+      text,
       severity: "info",
       rollupKey: "onboarding:kickoff",
       modelContextLimit: 1,
@@ -312,6 +380,8 @@ export async function ensureOnboardingKickoff(
         source: "onboarding",
         event: "kickoff",
         attempt,
+        ...(languageHint ? { languageHint } : {}),
+        ...(timezoneHint ? { timezoneHint } : {}),
       },
     },
     steerMode: "defer",

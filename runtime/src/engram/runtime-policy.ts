@@ -117,7 +117,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "tool-call-recovery",
   "prepared-agent-task",
   "prepared-agent-result",
-  "onboarding-kickoff",
+  // `onboarding-kickoff` is intentionally tool-free (T-1208): the first
+  // greeting runs on a cheap model at low effort with a slim prompt and zero
+  // tool schemas so no warm-up calls run before the opening line. Turn 2 (the
+  // operator's first reply) runs on the normal route with full tools.
   // The operator pressed "Clean up storage": the turn exists to measure and
   // reclaim, so a tool-free turn would be an agent that can only apologise.
   "storage-cleanup-requested",
