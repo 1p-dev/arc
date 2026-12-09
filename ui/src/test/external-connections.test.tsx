@@ -660,14 +660,15 @@ describe("the Connections page", () => {
     expect(within(dialog).getByText("Send Gmail")).toBeTruthy();
     expect(within(dialog).getByText("Calendar")).toBeTruthy();
     expect(within(dialog).getByText("Drive files you pick")).toBeTruthy();
-    expect(within(dialog).getByText(/Reading your inbox isn't included\. To let your agent read mail too,/i)).toBeTruthy();
-    expect(within(dialog).getByText(/\(Personal mode\)\./)).toBeTruthy();
+    const ownAppButtons = within(dialog).getAllByRole("button", { name: /^use your own app$/i });
+    expect(ownAppButtons).toHaveLength(1);
+    expect(ownAppButtons[0].closest("p")?.textContent).toBe(
+      "Reading your inbox isn't included. To let your agent read mail too, use your own app (Personal mode).",
+    );
     expect(within(dialog).queryByLabelText("App key")).toBeNull();
     expect(within(dialog).queryByLabelText("App secret")).toBeNull();
 
     // Switching to "use your own app" shows the own-app form, and Back returns to one-click
-    const ownAppButtons = within(dialog).getAllByRole("button", { name: /^use your own app$/i });
-    expect(ownAppButtons).toHaveLength(1);
     fireEvent.click(ownAppButtons[0]);
     expect(await within(dialog).findByLabelText(/App key/i)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
@@ -682,6 +683,39 @@ describe("the Connections page", () => {
     );
     expect(captureVaultMaterial).not.toHaveBeenCalled();
     expect(await within(dialog).findByRole("link", { name: /Continue with Google/i })).toBeTruthy();
+  });
+
+  it("renders exact spaced inline own-app copy for Microsoft 365 and storage adapters", async () => {
+    const m365Brokered: ConnectionManifest = {
+      id: "microsoft-365",
+      label: "Microsoft 365",
+      description: "Connect Outlook.",
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["email.send"] },
+      presentation: { group: "accounts", gives: ["email"], brand: "Microsoft" },
+      setup: dropbox.setup,
+    };
+    const dropboxBrokered: ConnectionManifest = {
+      ...dropbox,
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["storage"] },
+    };
+    answers({
+      "connections.catalogue": { adapters: [m365Brokered, dropboxBrokered], signIn: { ready: true }, ownerAgentId: "main" },
+    });
+    page();
+
+    const connectButtons = await screen.findAllByRole("button", { name: "Connect" });
+    fireEvent.click(connectButtons[0]);
+    const m365Dialog = await screen.findByRole("dialog");
+    expect(within(m365Dialog).getByRole("button", { name: "use your own app" }).closest("p")?.textContent).toBe(
+      "Reading your inbox isn't included. To let your agent read mail too, use your own app.",
+    );
+    fireEvent.keyDown(m365Dialog, { key: "Escape" });
+
+    fireEvent.click(connectButtons[1]);
+    const dbxDialog = await screen.findByRole("dialog");
+    expect(within(dbxDialog).getByRole("button", { name: "Use your own app" }).closest("p")?.textContent).toBe(
+      "Want to connect directly? Use your own app.",
+    );
   });
 
   it("shows the own-app path with the one-line reason when mayOffer declines", async () => {

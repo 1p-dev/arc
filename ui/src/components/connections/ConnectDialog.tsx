@@ -359,6 +359,11 @@ export function ConnectDialog({
         className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         style={style}
         aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          if (phase.kind === "managed") {
+            event.preventDefault();
+          }
+        }}
       >
         <div className="h-1 w-full shrink-0 bg-[var(--brand)]" aria-hidden="true" />
         <DialogHeader className="shrink-0 space-y-3 px-5 pb-4 pt-5 text-left sm:px-6">
@@ -394,27 +399,11 @@ export function ConnectDialog({
               )}
               {manifest.id === "google-workspace" ? (
                 <p className="text-xs text-muted-foreground">
-                  Reading your inbox isn&apos;t included. To let your agent read mail too,{" "}
+                  {"Reading your inbox isn't included. To let your agent read mail too,"}
+                  {" "}
                   <button
                     type="button"
-                    className="font-medium text-[var(--brand)] underline-offset-2 hover:underline disabled:opacity-50"
-                    disabled={busy}
-                    onClick={() => {
-                      setError(null);
-                      setUsingOwnApp(true);
-                      setPhase({ kind: "form", index: 0 });
-                    }}
-                  >
-                    use your own app
-                  </button>{" "}
-                  (Personal mode).
-                </p>
-              ) : manifest.id === "microsoft-365" ? (
-                <p className="text-xs text-muted-foreground">
-                  Reading your inbox isn&apos;t included. To let your agent read mail too,{" "}
-                  <button
-                    type="button"
-                    className="font-medium text-[var(--brand)] underline-offset-2 hover:underline disabled:opacity-50"
+                    className="inline rounded-sm font-medium text-[var(--brand)] underline-offset-2 hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     disabled={busy}
                     onClick={() => {
                       setError(null);
@@ -424,14 +413,34 @@ export function ConnectDialog({
                   >
                     use your own app
                   </button>
-                  .
+                  {" "}
+                  {"(Personal mode)."}
+                </p>
+              ) : manifest.id === "microsoft-365" ? (
+                <p className="text-xs text-muted-foreground">
+                  {"Reading your inbox isn't included. To let your agent read mail too,"}
+                  {" "}
+                  <button
+                    type="button"
+                    className="inline rounded-sm font-medium text-[var(--brand)] underline-offset-2 hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    use your own app
+                  </button>
+                  {"."}
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Want to connect directly?{" "}
+                  {"Want to connect directly?"}
+                  {" "}
                   <button
                     type="button"
-                    className="font-medium text-[var(--brand)] underline-offset-2 hover:underline disabled:opacity-50"
+                    className="inline rounded-sm font-medium text-[var(--brand)] underline-offset-2 hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     disabled={busy}
                     onClick={() => {
                       setError(null);
@@ -441,7 +450,7 @@ export function ConnectDialog({
                   >
                     Use your own app
                   </button>
-                  .
+                  {"."}
                 </p>
               )}
             </div>
