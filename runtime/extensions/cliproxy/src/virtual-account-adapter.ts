@@ -29,6 +29,7 @@ import {
   classifyCliProxyWireError,
   clearCliProxyConnectionHealth,
   getCliProxyConnectionHealth,
+  getCliProxyManagementHold,
   readHeaderCaseInsensitive,
   recordCliProxyManagementHold,
 } from "./virtual-account-errors.js";
@@ -399,10 +400,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         timeoutMs: conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS,
         fetchFn,
       });
-      const managementHold = heldUntil();
-      if (managementHold !== undefined) {
-        recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
-      }
+      recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), conn.now?.() ?? Date.now());
       if (!read.ok) {
         throw new Error(read.error);
       }
@@ -439,10 +437,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         fetchFn,
         assignments,
       });
-      const managementHold = heldUntil();
-      if (managementHold !== undefined) {
-        recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
-      }
+      recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), conn.now?.() ?? Date.now());
       const mapped = written.results.map((entry) => ({
         ref: entry.ref,
         prefix: entry.prefix,
@@ -523,10 +518,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
             fetchFn,
             ...(conn.now ? { now: conn.now } : {}),
           });
-          const managementHold = heldUntil();
-          if (managementHold !== undefined) {
-            recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
-          }
+          recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), conn.now?.() ?? Date.now());
           const formattedPlan = formatObservedAdapterPlan(provider, fallback.plan ?? conn.planHint);
           const { plan: _rawPlan, ...fallbackRest } = fallback;
           return {
@@ -551,10 +543,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
           fetchFn,
           ...(conn.now ? { now: conn.now } : {}),
         });
-        const managementHold = heldUntil();
-        if (managementHold !== undefined) {
-          recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
-        }
+        recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), conn.now?.() ?? Date.now());
         const formattedPlan = formatObservedAdapterPlan(provider, snapshot.plan ?? conn.planHint);
         const { plan: _rawPlan, ...snapshotRest } = snapshot;
         return {
@@ -576,6 +565,10 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
 
     connectionHealth(connectionProfileId: string, now?: number): AdapterConnectionHealth {
       return getCliProxyConnectionHealth(connectionProfileId, now);
+    },
+
+    managementHold(connectionProfileId: string, now?: number): { until: number } | undefined {
+      return getCliProxyManagementHold(connectionProfileId, now);
     },
 
     async onDisconnect(conn: AdapterConnectionContext): Promise<void> {
@@ -602,12 +595,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
       }
 
       const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
-      const recordHold = () => {
-        const hold = heldUntil();
-        if (hold !== undefined) {
-          recordCliProxyManagementHold(conn.connectionProfileId, hold, now);
-        }
-      };
+      const recordHold = () => recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), now);
 
       if (heldUntil() !== undefined) {
         recordHold();
@@ -767,12 +755,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         };
       }
       const { fetchFn, heldUntil } = resolveGuardedManagementFetch(conn);
-      const recordHold = () => {
-        const hold = heldUntil();
-        if (hold !== undefined) {
-          recordCliProxyManagementHold(conn.connectionProfileId, hold, now);
-        }
-      };
+      const recordHold = () => recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), now);
       if (heldUntil() !== undefined) {
         recordHold();
         return {

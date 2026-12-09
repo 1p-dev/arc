@@ -62,9 +62,32 @@ const CHAT_FAILURES: Record<ProviderProbeStatus, AccountTestFailure | undefined>
   unknown: "failed",
 };
 
+/**
+ * A failed chat test's line: the presented advice, then the reason Arc logged (T-1209). The generic advice ("review
+ * the diagnostic detail") named a detail that only the account window's Details toggle showed, so a row's Test read
+ * "Claude request failed" with no reason while the log had one.
+ */
+function chatFailureMessage(answer: ChatTestAnswer): string | undefined {
+  const advice = answer.issue?.message ?? answer.error;
+  const detail = answer.issue?.detail;
+  if (!detail || !advice || advice.includes(detail)) {
+    return advice ?? detail;
+  }
+  return `${advice} ${/[.!?]$/u.test(detail) ? detail : `${detail}.`}`;
+}
+
+/** The account window reads the issue's message first: it carries the logged reason too, and Details no longer repeats it. */
+function withReasonInMessage(issue: ProviderIssue, message: string | undefined): ProviderIssue {
+  if (!message || !issue.detail || !message.includes(issue.detail) || issue.message.includes(issue.detail)) {
+    return issue;
+  }
+  const { detail: _shown, ...rest } = issue;
+  return { ...rest, message };
+}
+
 function chatResult(target: AccountTestTarget, answer: ChatTestAnswer): AccountTestResult {
   const ok = answer.status === "ok";
-  const message = answer.issue?.message ?? answer.error;
+  const message = chatFailureMessage(answer);
   return {
     ok,
     provider: target.provider,
@@ -75,7 +98,7 @@ function chatResult(target: AccountTestTarget, answer: ChatTestAnswer): AccountT
     model: answer.model,
     ...(ok ? {} : { reason: CHAT_FAILURES[answer.status] ?? "failed" }),
     ...(!ok && message ? { message } : {}),
-    ...(answer.issue ? { issue: answer.issue } : {}),
+    ...(answer.issue ? { issue: withReasonInMessage(answer.issue, message) } : {}),
   };
 }
 

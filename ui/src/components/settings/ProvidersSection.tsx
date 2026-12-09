@@ -269,6 +269,8 @@ type ProviderInfo = {
   via?: VirtualAccountVia;
   /** Router connection unreachable / 20 s backoff indicator, when reported on onboard.status. */
   routerDown?: boolean;
+  /** The router refused its management key: usage and sync wait until then (epoch ms); chat is unaffected. */
+  routerManagementHeldUntil?: number;
   /** Upstream adapter reports this synced account is switched off in its manager. */
   disabledInRouter?: boolean;
   /** The vendor suspended this account (router or Arc's last call says so); appealUrl is https-only. */
@@ -2565,6 +2567,9 @@ export function ProvidersSection({
           providerSwitchedOff: router.providerSwitchedOff === true,
           operatorDisabled: Boolean(standingOperatorDisable(router)),
           unreachable: router.routerDown === true || accountIssues[router.id]?.reason === "unknown",
+          ...(router.routerManagementHeldUntil !== undefined
+            ? { managementHeldUntil: router.routerManagementHeldUntil }
+            : {}),
           unpinnedPoolOn,
           syncing: syncingRouter === router.provider,
         };

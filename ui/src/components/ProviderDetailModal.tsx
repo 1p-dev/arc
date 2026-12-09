@@ -52,6 +52,7 @@ import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
+import { managementHeldSentence } from "@/lib/routerManagementHold";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 
 /**
@@ -106,6 +107,7 @@ function accountWindowFacts(
   credential: { authType?: string; keyPreview?: string; source?: string } | undefined,
   address: AddressFact | undefined,
   viaLabel: string | undefined,
+  managementHeldUntil?: number,
 ): AccountFacts {
   if (viaLabel) {
     const built = account ? buildAccountFacts(account) : { billing: [], groups: [] };
@@ -116,7 +118,12 @@ function accountWindowFacts(
         {
           title: "Connection",
           description: "How Arc reaches this account.",
-          facts: [{ label: "Through", value: viaLabel }],
+          facts: [
+            { label: "Through", value: viaLabel },
+            ...(managementHeldUntil !== undefined
+              ? [{ label: "Management key", value: managementHeldSentence(managementHeldUntil, Date.now()) }]
+              : []),
+          ],
         },
       ],
     };
@@ -205,6 +212,7 @@ export function ProviderDetailModal({
   address,
   statusBadge,
   viaLabel,
+  routerManagementHeldUntil,
   actions,
   usedFor,
   focusSection,
@@ -278,6 +286,8 @@ export function ProviderDetailModal({
   statusBadge?: ReactNode;
   /** Transport label for a synced virtual account (e.g. "CLIProxyAPI"): shows "Through CLIProxyAPI" and hides router-connection-only controls. */
   viaLabel?: string;
+  /** The account's router refused its management key until then (epoch ms): said beside "Through"; chat is unaffected. */
+  routerManagementHeldUntil?: number;
   /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove / Managed in). */
   actions?: AccountDetailActions;
   /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
@@ -331,7 +341,7 @@ export function ProviderDetailModal({
   const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
   const facts = managedByPlayerOne
     ? withManagedConnection(accountWindowFacts(account, undefined, undefined, resolvedViaLabel))
-    : accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel);
+    : accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel, routerManagementHeldUntil);
   const effectiveUses = uses ?? effectiveUsedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;

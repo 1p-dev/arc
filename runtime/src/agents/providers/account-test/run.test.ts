@@ -89,6 +89,39 @@ describe("an account's Test runs the test its provider defines", () => {
     expect(result.issue?.title).toBe("Z.AI balance exhausted");
   });
 
+  it("puts the reason Arc logged on a failed chat test's line, not only the generic advice (T-1209)", async () => {
+    const logged = "Router connection cliproxy:default is temporarily unavailable (connection_unreachable).";
+    const result = await runAccountTest(
+      { provider: "anthropic", account: "anthropic:via:cliproxy:a6" },
+      deps({
+        chatModel: () => ({ provider: "anthropic", model: "claude-haiku-5-5" }),
+        chatTest: async () => ({
+          provider: "anthropic",
+          model: "anthropic/claude-haiku-5-5",
+          status: "unknown",
+          reason: "unknown",
+          error: logged,
+          latencyMs: 20,
+          issue: {
+            reason: "unknown",
+            severity: "error",
+            title: "Claude request failed",
+            message: "Review the provider setup and the diagnostic detail, then test it again.",
+            action: "review_setup",
+            actionLabel: "Review provider setup",
+            attention: false,
+            detail: logged,
+          },
+        }),
+      }),
+    );
+    expect(result.ok).toBe(false);
+    // The routing row shows `message`; the account window shows `issue.message`: both carry the reason.
+    expect(result.message).toContain(logged);
+    expect(result.issue?.message).toContain(logged);
+    expect(result.issue?.title).toBe("Claude request failed");
+  });
+
   it("runs a provider's own test on exactly this account's key and endpoint (Brave has no chat model)", async () => {
     const own = vi.fn<ProviderAccountTest>(async () => ({
       ok: true,

@@ -13,6 +13,7 @@ import {
 import { routerLocationLabel } from "@/lib/accountPoolDisplay";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
+import { managementHeldSentence } from "@/lib/routerManagementHold";
 import { cn } from "@/lib/utils";
 
 export type RouterConnectionCardItem = {
@@ -27,6 +28,8 @@ export type RouterConnectionCardItem = {
   operatorDisabled?: boolean;
   unreachable?: boolean;
   unreachableUntil?: number;
+  /** The router refused the management key: usage and sync wait until then (epoch ms). Chat still goes out. */
+  managementHeldUntil?: number;
   unpinnedPoolOn?: boolean;
   syncing?: boolean;
 };
@@ -214,6 +217,16 @@ function RouterCard({
           </Button>
         </div>
       </div>
+
+      {router.managementHeldUntil !== undefined ? (
+        <p
+          className="mt-2.5 flex items-start gap-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground"
+          data-router-management-held={router.provider}
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+          <span>{managementHeldSentence(router.managementHeldUntil, Date.now())}</span>
+        </p>
+      ) : null}
 
       {heldAccounts.length > 0 ? (
         <ul

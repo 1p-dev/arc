@@ -20,7 +20,7 @@ const MAX_TRACKED_CONNECTIONS = 128;
 const MAX_UPSTREAM_ERROR_CHARS = 240;
 
 type ConnectionHold = {
-  reason: "connection_unreachable" | "management_held";
+  reason: "connection_unreachable";
   until: number;
   detail?: string;
   /** The router refused Arc's own key (`AdapterConnectionHealth.clientKeyRejected`). */
@@ -28,6 +28,12 @@ type ConnectionHold = {
 };
 
 const connectionHolds = new Map<string, ConnectionHold>();
+/**
+ * The router refused the connection's management key: until when management reads stay unsent (T-1209). Kept apart
+ * from `connectionHolds` on purpose: chat and Test go out with the client key, which the refusal says nothing about
+ * (router-accounts plan 01, "management reads only"), so this hold is shown, never routed on.
+ */
+const managementHolds = new Map<string, number>();
 
 function connectionKey(connectionProfileId: string): string {
   return connectionProfileId.trim().toLowerCase();
@@ -73,27 +79,59 @@ export function recordCliProxyConnectionUnreachable(
   );
 }
 
-/** Record an active management-key rejection/ban hold on a router connection for `connectionHealth`. */
+/**
+ * Mirror the management key's hold onto its connection after a management call: held while the key is held, and
+ * cleared as soon as the connection's current key is not (a relinked key that reads, or a hold that ran out), so a
+ * stale refusal never outlives the key it was about.
+ */
 export function recordCliProxyManagementHold(
   connectionProfileId: string,
-  until: number,
+  until: number | undefined,
   now: number = Date.now(),
 ): void {
-  if (typeof until !== "number" || !Number.isFinite(until) || until <= now) {
+  const key = connectionKey(connectionProfileId);
+  if (!key) {
     return;
   }
-  storeConnectionHold(connectionProfileId, { reason: "management_held", until }, now);
+  if (typeof until !== "number" || !Number.isFinite(until) || until <= now) {
+    managementHolds.delete(key);
+    return;
+  }
+  if (managementHolds.size >= MAX_TRACKED_CONNECTIONS && !managementHolds.has(key)) {
+    for (const [existingKey, existingUntil] of managementHolds) {
+      if (existingUntil <= now) {
+        managementHolds.delete(existingKey);
+      }
+    }
+  }
+  managementHolds.set(key, until);
 }
 
-/** Report connection-level health for a CLIProxyAPI connection profile, pruning expired holds on read. */
+/** Until when the router's management key is held for this connection (epoch ms), for display only. */
+export function getCliProxyManagementHold(
+  connectionProfileId: string,
+  now: number = Date.now(),
+): { until: number } | undefined {
+  const key = connectionKey(connectionProfileId);
+  const until = key ? managementHolds.get(key) : undefined;
+  if (until === undefined) {
+    return undefined;
+  }
+  if (until <= now) {
+    managementHolds.delete(key);
+    return undefined;
+  }
+  return { until };
+}
+
+/**
+ * Report connection-level health for a CLIProxyAPI connection profile, pruning expired holds on read. Only the
+ * router being unreachable or refusing the client key counts: a management hold never blocks model traffic.
+ */
 export function getCliProxyConnectionHealth(
   connectionProfileId: string,
   now: number = Date.now(),
-  managementHeldUntil?: number,
 ): AdapterConnectionHealth {
-  if (typeof managementHeldUntil === "number" && Number.isFinite(managementHeldUntil) && managementHeldUntil > now) {
-    return { healthy: false, reason: "management_held", until: managementHeldUntil };
-  }
   const key = connectionKey(connectionProfileId);
   if (!key) {
     return { healthy: true };
@@ -115,13 +153,15 @@ export function getCliProxyConnectionHealth(
   };
 }
 
-/** Clear one connection's health hold (on disconnect) or all holds (in tests). */
+/** Clear one connection's holds, health and management (on disconnect), or all of them (in tests). */
 export function clearCliProxyConnectionHealth(connectionProfileId?: string): void {
   if (!connectionProfileId) {
     connectionHolds.clear();
+    managementHolds.clear();
     return;
   }
   connectionHolds.delete(connectionKey(connectionProfileId));
+  managementHolds.delete(connectionKey(connectionProfileId));
 }
 
 /** Read one header value case-insensitively from either a `Headers` instance or a plain record. */
