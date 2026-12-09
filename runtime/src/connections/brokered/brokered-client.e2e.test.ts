@@ -14,6 +14,7 @@ import type { ConnectionClientCapability, ConnectionClientRegistration } from ".
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
+import type { VaultAuthorizationContext, VaultUseBinding, VaultUseSession } from "../../vault/types.js";
 import { saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
 import { serializeGoogleWorkspaceOAuthBundle } from "../google-workspace-oauth.js";
 import { createConnectionOAuthHttpHandler } from "../http.js";
@@ -252,7 +253,8 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     const apiCalls: Array<{ url: string; auth: string | null }> = [];
     const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
-      apiCalls.push({ url: String(input), auth: headers.get("authorization") });
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      apiCalls.push({ url, auth: headers.get("authorization") });
       return new Response(JSON.stringify({ id: "msg-1" }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -398,18 +400,18 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
           maxResponseBytes: 1024,
           responseMode: "full",
         },
-      } as any,
-      session: { itemId: acct.connectionRef.id, itemVersion: 2, consumer: "google-workspace" } as any,
-      context: { consumer: "google-workspace" } as any,
+      } as unknown as VaultUseBinding,
+      session: { itemId: acct.connectionRef.id, itemVersion: 2, consumer: "google-workspace" } as unknown as VaultUseSession,
+      context: { consumer: "google-workspace" } as unknown as VaultAuthorizationContext,
     });
     expect(projectedToken.toString("utf8")).toBe(SECRET_ACCESS_REFRESHED);
 
     await expect(
       projectConnectionBrokerMaterial({
         material: storedAfterRotate,
-        binding: { id: "b-bad", itemId: acct.connectionRef.id, consumer: "other-consumer" } as any,
-        session: { itemId: acct.connectionRef.id, itemVersion: 2, consumer: "other-consumer" } as any,
-        context: { consumer: "other-consumer" } as any,
+        binding: { id: "b-bad", itemId: acct.connectionRef.id, consumer: "other-consumer" } as unknown as VaultUseBinding,
+        session: { itemId: acct.connectionRef.id, itemVersion: 2, consumer: "other-consumer" } as unknown as VaultUseSession,
+        context: { consumer: "other-consumer" } as unknown as VaultAuthorizationContext,
       }),
     ).rejects.toThrow(/requires the Google Workspace consumer/);
 

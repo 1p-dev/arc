@@ -305,14 +305,18 @@ export async function startBrokeredConnection(input: {
     const code = safeBrokeredErrorCode(error, "start_failed");
     deps.logger?.warn(`[connections:${adapter}] brokered start failed code=${code}`);
     if (code === "host_not_verified") {
+      // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.
       throw new Error("This installation's public hostname is not verified for one-click sign-in.");
     }
     if (code === "instance_disabled") {
+      // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.
       throw new Error("One-click sign-in is disabled for this installation.");
     }
     if (code === "rate_limited") {
+      // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.
       throw new Error("Too many sign-in attempts. Please wait a moment and try again.");
     }
+    // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.
     throw new Error(`Could not start ${BROKERED_ADAPTER_LABELS[adapter]} sign-in. Please try again.`);
   }
 
@@ -513,7 +517,7 @@ function brokeredItemMetadata(input: {
   };
   const sources = [...new Map([...primary, ...(provenance?.sources ?? []), intentSource].map((s) => [s.sourceId, s])).values()];
   return {
-    ...(input.existing ?? {}),
+    ...input.existing,
     title: input.accountEmail ? `${noun} (${input.accountEmail})` : (input.existing?.title ?? noun),
     description: `Connected ${label} account`,
     kind: "oauth-bundle",
@@ -799,6 +803,7 @@ export async function disconnectBrokeredConnection(input: {
   } catch (error) {
     const code = safeBrokeredErrorCode(error, "revoke_failed");
     input.logger?.warn(`[connections:${adapter}] brokered revoke failed code=${code}; Vault item kept`);
+    // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking blobs or tokens.
     throw new Error(`Could not finish disconnecting ${label}. Please try again.`);
   }
 
