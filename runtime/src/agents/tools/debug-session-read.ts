@@ -15,7 +15,7 @@ import {
 } from "../../sessions/transcript-read.js";
 import { DebugSessionReadInput } from "./registry/tool-schemas.js";
 import { fencePublicChatListField } from "./sessions-public-chat.js";
-import { gateChatRead, projectPublicChatDebugEntry } from "./transcript-read-gate.js";
+import { gateChatRead, isSessionTranscriptFile, projectPublicChatDebugEntry } from "./transcript-read-gate.js";
 
 /**
  * `requesterAgentId` is the calling agent: a public sandboxed agent's
@@ -60,6 +60,20 @@ export function createDebugSessionReadTool(requesterAgentId: string) {
       let resolvedSessionId = paramSessionId;
 
       // Strategy 1: direct transcript file path (from job trace output)
+      if (paramTranscriptFile !== undefined && !isSessionTranscriptFile(paramTranscriptFile)) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "transcript_file_not_accepted",
+                message:
+                  "transcriptFile must be a session transcript (.jsonl) in an agent's sessions folder. Pass sessionKey instead.",
+              }),
+            },
+          ],
+        };
+      }
       if (paramTranscriptFile) {
         try {
           await fs.access(paramTranscriptFile);

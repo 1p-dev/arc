@@ -77,6 +77,7 @@ import { deliverMattermostReplyPayload } from "./reply-delivery.js";
 import { sendMessageMattermost } from "./send.js";
 import { cleanupSlashCommands } from "./slash-commands.js";
 import { deactivateSlashCommands, getSlashCommandState } from "./slash-state.js";
+import { resolveMattermostSystemEventOrigin } from "./system-event-origin.js";
 
 export { evaluateMattermostMentionGate, mapMattermostChannelTypeToChatType } from "./monitor-gating.js";
 export type { MattermostMentionGateInput, MattermostRequireMentionResolverInput } from "./monitor-gating.js";
@@ -373,6 +374,17 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           replyToMode,
           threadRootId: post.root_id,
         }).sessionKey;
+      },
+      resolveSystemEventOrigin: async ({ channelId, userId, sessionKey }) => {
+        const channelInfo = await resolveChannelInfo(channelId);
+        const kind = channelInfo?.type ? mapMattermostChannelTypeToChatType(channelInfo.type) : undefined;
+        return resolveMattermostSystemEventOrigin({
+          cfg,
+          accountId: account.accountId,
+          chatType: kind,
+          senderId: userId,
+          sessionKey,
+        });
       },
       dispatchButtonClick: async (opts) => {
         const channelInfo = await resolveChannelInfo(opts.channelId);
@@ -1491,6 +1503,13 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     core.system.enqueueSystemEvent(eventText, {
       sessionKey,
       contextKey: `mattermost:reaction:${postId}:${emojiName}:${userId}:${action}`,
+      origin: resolveMattermostSystemEventOrigin({
+        cfg,
+        accountId: account.accountId,
+        chatType: kind,
+        senderId: userId,
+        sessionKey,
+      }),
     });
 
     logVerboseMessage(`mattermost reaction: ${action} by ${userId} on ${postId}`);

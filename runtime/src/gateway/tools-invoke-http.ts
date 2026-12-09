@@ -24,6 +24,7 @@ import {
   sendMethodNotAllowed,
 } from "./http-common.js";
 import { getBearerToken, wireHeaderReader } from "./http-utils.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -123,6 +124,8 @@ export async function handleToolsInvokeHttpRequest(
     trustedProxies: opts.trustedProxies ?? cfg.gateway?.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback ?? cfg.gateway?.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
+    platformCallerScope: WRITE_SCOPE,
+    platformCallerRoute: "POST /tools/invoke",
   });
   if (!authResult.ok) {
     sendGatewayAuthFailure(res, authResult);

@@ -3,7 +3,7 @@ import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE, type ImportChatKind } from "./full-contracts.js";
 import { connectedMemoryIdsToRestore, plannedConnectedMemoryPlaces } from "./import-connected-memories.js";
-import { isManifestGlobalLinkEntityType, validateManifestProjectIds } from "./manifest.js";
+import { isManifestGlobalLinkEntityType, parseDepId, validateManifestProjectIds } from "./manifest.js";
 import type {
   EntityType,
   ManifestEntity,
@@ -14,6 +14,7 @@ import type {
   MasterManifestV2,
   ProjectEntityType,
 } from "./manifest.js";
+import { isValidOrphanAgentId } from "./orphan-agent.js";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;
@@ -71,6 +72,8 @@ export type PlannedProject = {
   targetProjectId: string;
   /** True when no project with the target id exists here yet: the apply creates it. */
   create: boolean;
+  /** True when matched automatically to a single project here with the same name. */
+  matchedByName?: true;
 };
 
 export type PlannedProjectDefaultWorkspace = {
@@ -83,6 +86,7 @@ export type PlannedProjectDefaultWorkspace = {
 export type ImportWarning = {
   code:
     | "missing_dependency"
+    | "orphan_agent"
     | "unmapped_project"
     | "skipped_dependency"
     | "duplicate_target"
@@ -97,7 +101,13 @@ export type ImportWarning = {
   foldProjectSlug?: string;
   sourceName?: string;
   candidateSourceIds?: string[];
+  candidateProjects?: Array<{ id: string; name: string }>;
   blocking: boolean;
+};
+
+export type ExcludedDependencyConflict = {
+  excludedKey: string;
+  requiredBy: string[];
 };
 
 export type ImportPlan = {
@@ -114,6 +124,8 @@ export type ImportPlan = {
   connectedMemoryIds?: string[];
   /** Chats left out by `exceptChatKinds` (including their child chats), counted by kind; absent when none were left out. */
   excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** Explicitly excluded non-chat items that at least one kept item depends on; absent when none conflict. */
+  excludedDependencyConflicts?: ExcludedDependencyConflict[];
   /** Declared flow schedule triggers across planned flows (covered by planDigest, switched off on merge). */
   flowScheduleCount?: number;
   /** Active jobs across planned jobs (covered by planDigest, switched off on merge). */
@@ -217,6 +229,7 @@ function membershipEntityKey(membership: Pick<ManifestMembership, "entityType" |
 export function buildImportPlan(input: {
   manifest: MasterManifestV2;
   selectedEntityKeys?: string[];
+  exceptEntityKeys?: readonly string[];
   exceptChatKinds?: readonly ImportChatKind[];
   projectIdMap: Record<string, string>;
   resolutions?: Record<string, EntityImportResolution>;
@@ -227,6 +240,14 @@ export function buildImportPlan(input: {
   liveProjectIds?: ReadonlySet<string>;
   /** The names this instance's own memory spaces answer to, lower-cased, which no connected memory's places take. */
   instanceSpaceNames?: ReadonlySet<string>;
+  /** Source project ids matched automatically to a single project here with the same name. */
+  matchedByNameProjectIds?: ReadonlySet<string>;
+  /** Source projects left unmapped because two or more projects here share their name. */
+  ambiguousProjects?: ReadonlyMap<string, { sourceName: string; candidates: Array<{ id: string; name: string }> }>;
+  /** Keys that were present in the archive manifest but dropped as unrestorable/corrupt: never treated as soft orphan agents. */
+  unrestorableKeys?: ReadonlySet<string>;
+  /** Agent ids known anywhere on the target Arc (roster, harness, profile, session layer): never treated as soft orphans. */
+  knownTargetAgentIds?: ReadonlySet<string>;
 }): ImportPlan {
   validateManifestProjectIds(input.manifest);
   for (const [sourceProjectId, targetProjectId] of Object.entries(input.projectIdMap)) {
@@ -236,15 +257,19 @@ export function buildImportPlan(input: {
   const entityByKey = new Map(input.manifest.entities.map((entity) => [entityKey(entity), entity]));
   const selected = input.selectedEntityKeys ?? [...entityByKey.keys()];
 
-  // Chats left out by kind, plus every descendant child chat reachable through
-  // their `chat:*` dependencies (`pack-chats.ts` records child chats as deps).
+  // Chats left out by kind or by explicit `except`, plus every descendant child
+  // chat reachable through their `chat:*` dependencies (`pack-chats.ts` records
+  // child chats as deps). `excludedChatKinds` counts only kind-filtered chats so
+  // explicit `except` chats are tracked separately without double-counting.
   const exceptKindsSet = new Set(input.exceptChatKinds ?? []);
+  const kindExcludedChatKeys = new Set<string>();
   const excludedChatKeys = new Set<string>();
   const excludedChatKinds: Partial<Record<ImportChatKind, number>> = {};
   if (exceptKindsSet.size > 0) {
     const queue: string[] = [];
     for (const [key, entity] of entityByKey) {
       if (entity.type === "chat" && exceptKindsSet.has(chatKindOf(entity.id))) {
+        kindExcludedChatKeys.add(key);
         excludedChatKeys.add(key);
         queue.push(key);
       }
@@ -253,16 +278,17 @@ export function buildImportPlan(input: {
       const currentKey = queue.pop()!;
       const current = entityByKey.get(currentKey);
       for (const dependency of current?.deps ?? []) {
-        if (!dependency.startsWith("chat:") || excludedChatKeys.has(dependency)) {
+        if (!dependency.startsWith("chat:") || kindExcludedChatKeys.has(dependency)) {
           continue;
         }
         if (entityByKey.has(dependency)) {
+          kindExcludedChatKeys.add(dependency);
           excludedChatKeys.add(dependency);
           queue.push(dependency);
         }
       }
     }
-    if (excludedChatKeys.size > 0) {
+    if (kindExcludedChatKeys.size > 0) {
       // Count only chats that would otherwise have been brought in (selected or
       // child chats of a selected chat), so unselected archive chats are not
       // reported as left out by kind.
@@ -288,7 +314,7 @@ export function buildImportPlan(input: {
           }
         }
       }
-      for (const key of excludedChatKeys) {
+      for (const key of kindExcludedChatKeys) {
         if (!reachableChats.has(key)) {
           continue;
         }
@@ -300,9 +326,39 @@ export function buildImportPlan(input: {
       }
     }
   }
+  const explicitExceptNonChatKeys = new Set<string>();
+  const explicitChatQueue: string[] = [];
+  for (const key of input.exceptEntityKeys ?? []) {
+    const entity = entityByKey.get(key);
+    if (!entity || isInstanceTypeKey(key)) {
+      continue;
+    }
+    if (entity.type === "chat") {
+      if (!excludedChatKeys.has(key)) {
+        excludedChatKeys.add(key);
+        explicitChatQueue.push(key);
+      }
+    } else {
+      explicitExceptNonChatKeys.add(key);
+    }
+  }
+  while (explicitChatQueue.length > 0) {
+    const currentKey = explicitChatQueue.pop()!;
+    const current = entityByKey.get(currentKey);
+    for (const dependency of current?.deps ?? []) {
+      if (!dependency.startsWith("chat:") || excludedChatKeys.has(dependency)) {
+        continue;
+      }
+      if (entityByKey.has(dependency)) {
+        excludedChatKeys.add(dependency);
+        explicitChatQueue.push(dependency);
+      }
+    }
+  }
 
   const included = new Set<string>();
   const dependencyReasons = new Map<string, string>();
+  const excludedDepRequiredBy = new Map<string, Set<string>>();
   const warnings: ImportWarning[] = [];
 
   const visit = (key: string, requiredBy?: string): void => {
@@ -315,14 +371,28 @@ export function buildImportPlan(input: {
     if (requiredBy !== undefined && isInstanceTypeKey(key) && !selected.includes(key)) {
       return;
     }
+    // An explicitly left-out non-chat item is never pulled back in silently;
+    // record every kept item that depends on it so planning refuses cleanly.
+    if (requiredBy !== undefined && explicitExceptNonChatKeys.has(key)) {
+      const callers = excludedDepRequiredBy.get(key) ?? new Set<string>();
+      callers.add(requiredBy);
+      excludedDepRequiredBy.set(key, callers);
+      return;
+    }
     const entity = entityByKey.get(key);
     if (!entity) {
       if (!input.liveDependencyIdByKey?.[key]) {
+        const parsed = parseDepId(key);
+        const isOrphanAgent =
+          parsed?.type === "agent" &&
+          isValidOrphanAgentId(parsed.id) &&
+          !input.unrestorableKeys?.has(key) &&
+          !input.knownTargetAgentIds?.has(parsed.id);
         warnings.push({
-          code: "missing_dependency",
+          code: isOrphanAgent ? "orphan_agent" : "missing_dependency",
           entityKey: requiredBy,
           dependencyKey: key,
-          blocking: true,
+          blocking: !isOrphanAgent,
         });
       }
       return;
@@ -408,10 +478,12 @@ export function buildImportPlan(input: {
       const source = parseProjectSkillEntityId(entity.id);
       const targetProjectId = input.projectIdMap[source.projectId];
       if (!targetProjectId) {
+        const ambiguous = input.ambiguousProjects?.get(source.projectId);
         warnings.push({
           code: "unmapped_project",
           sourceProjectId: source.projectId,
           entityKey: key,
+          ...(ambiguous ? { sourceName: ambiguous.sourceName, candidateProjects: ambiguous.candidates } : {}),
           blocking: true,
         });
       } else {
@@ -525,10 +597,12 @@ export function buildImportPlan(input: {
     }
     const targetProjectId = input.projectIdMap[membership.sourceProjectId];
     if (!targetProjectId) {
+      const ambiguous = input.ambiguousProjects?.get(membership.sourceProjectId);
       warnings.push({
         code: "unmapped_project",
         sourceProjectId: membership.sourceProjectId,
         entityKey: key,
+        ...(ambiguous ? { sourceName: ambiguous.sourceName, candidateProjects: ambiguous.candidates } : {}),
         blocking: true,
       });
       continue;
@@ -658,12 +732,14 @@ export function buildImportPlan(input: {
     }
     const targetProjectId = input.projectIdMap[connection.sourceProjectId];
     if (!targetProjectId) {
+      const ambiguous = input.ambiguousProjects?.get(connection.sourceProjectId);
       warnings.push({
         code: "unmapped_project",
         sourceProjectId: connection.sourceProjectId,
         foldProjectId: connection.foldProjectId,
         foldProjectSlug: connection.foldProjectSlug,
         sourceName: connection.sourceName,
+        ...(ambiguous ? { candidateProjects: ambiguous.candidates } : {}),
         blocking: true,
       });
       continue;
@@ -712,14 +788,24 @@ export function buildImportPlan(input: {
     if (!restoredProjectIds.has(project.sourceId) || !targetProjectId) {
       return [];
     }
+    const create = input.liveProjectIds !== undefined && !input.liveProjectIds.has(targetProjectId);
+    const matchedByName = !create && input.matchedByNameProjectIds?.has(project.sourceId) === true;
     return [
       {
         sourceProjectId: project.sourceId,
         targetProjectId,
-        create: input.liveProjectIds !== undefined && !input.liveProjectIds.has(targetProjectId),
+        create,
+        ...(matchedByName ? { matchedByName: true as const } : {}),
       },
     ];
   });
+
+  const excludedDependencyConflicts: ExcludedDependencyConflict[] = [...excludedDepRequiredBy.entries()]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([excludedKey, requiredBy]) => ({
+      excludedKey,
+      requiredBy: [...requiredBy].toSorted(),
+    }));
 
   return {
     projectIdMap: { ...input.projectIdMap },
@@ -732,6 +818,7 @@ export function buildImportPlan(input: {
     foldSourceConnections: [...plannedFoldSourceByTarget.values()],
     ...(connectedMemoryIds.size > 0 ? { connectedMemoryIds: [...connectedMemoryIds] } : {}),
     ...(Object.keys(excludedChatKinds).length > 0 ? { excludedChatKinds } : {}),
+    ...(excludedDependencyConflicts.length > 0 ? { excludedDependencyConflicts } : {}),
     warnings,
   };
 }

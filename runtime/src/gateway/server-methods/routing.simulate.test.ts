@@ -39,7 +39,7 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { setProvidersDbPathForTests } = await import("../../agents/providers/store.js");
+const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
 const { flushRouterCaches, resolveRoute } = await import("../../agents/routing/router.js");
 const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } =
   await import("../../agents/routing/store.js");
@@ -99,6 +99,11 @@ describe("routing.test simulator", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "routing-simulate-"));
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
+    // Connect the providers the stubbed catalogue's models are on, in this test's
+    // own providers.db: the router keeps only connected providers' rows.
+    for (const id of ["anthropic", "openai"]) {
+      upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
+    }
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue(catalogueOf([KNOWN_A, KNOWN_B]));

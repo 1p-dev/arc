@@ -439,6 +439,8 @@ export const VAULT_READ_AUDIT_ACTIONS: ReadonlySet<string> = new Set([
   "harness_mcp_value",
   // An agent's backup import was unlocked with a code it named as a Vault item.
   "backup_unlock",
+  // An agent's backup pull read a move code it named as a Vault item.
+  "backup_move_code",
   // Metadata and listings.
   "item_get",
   "item_list",

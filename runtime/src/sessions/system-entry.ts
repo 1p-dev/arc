@@ -204,6 +204,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "team-chat-undelivered",
   "job-completion", // a delegated job finished and its originating chat should resume
   "job-cancelled", // a delegated job was cancelled and its originating chat should resume
+  // A backup or import started by an agent chat completed, failed, needed
+  // attention or was discarded (`backup/job-notice.ts`): sent once to the
+  // starting chat so the agent can pick up without a waiting loop. A turn with
+  // the chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. The
+  // chat draws no card for it: the agent's reply is the report.
+  "backup-job",
   // A copy of a Memory Space to another memory provider, started on a card in
   // this chat, ended (done or failed), or a restart cut it off
   // (`memory-providers/copy-report.ts`): the counts, the provider's refusals
@@ -690,6 +696,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "connection-status": "keep", // an account connected, or stopped working
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled
+  "backup-job": "keep", // how an agent-started backup or import ended
   "memory-copy": "keep", // how a migration of a Memory Space to another provider ended
   "timer-callback": "keep", // what a scheduled callback asked for
   lock: "omit", // a lock changed hands; the locks table is the record

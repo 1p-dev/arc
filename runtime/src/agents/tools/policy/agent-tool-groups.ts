@@ -175,17 +175,22 @@ export const TOOLS_TEAMS = ["team_list"];
 
 export const TOOLS_TEAM_ADMIN = ["team_admin"];
 
-// The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
-// the Backups page's import for any active agent, ruled 2026-11-10. Owner-only in-tool, and every apply waits for
-// the operator's press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent
-// never writes the instance's chats.
+// The import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md,
+// D-1208-backup-status-for-every-importing-agent): the Backups page's import tools and read-only
+// `backup_status` for every active agent. Owner-only in-tool, and every apply waits for the operator's
+// press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent never
+// reads or writes the instance's backups or chats.
 export const TOOLS_IMPORT_EXPORT = [
   "import_conversations",
   "import_archive",
+  "import_pull",
   "import_plan",
   "import_apply",
   "import_cancel",
   "import_unlock",
+  "backup_export",
+  "backup_export_discard",
+  "backup_status",
 ];
 
 export const TOOLS_MANAGEMENT = [
@@ -200,11 +205,6 @@ export const TOOLS_MANAGEMENT = [
   // Requests signed with this instance's identity, to destinations only the
   // operator approves (signed-requests/). Owner-only in the tool itself.
   "signed_request",
-  // Backups, restores and moves between instances, read-only with deep links
-  // (private-repo/1p/plans/backup-restore/sections/03-full-export-import.md, decision 9). Owner-only in
-  // the tool itself. Starting a backup, issuing a move code, entering a
-  // passphrase, restoring and Go live stay in the operator's UI.
-  "backup_status",
   ...TOOLS_PROJECT_ADMIN,
 ];
 

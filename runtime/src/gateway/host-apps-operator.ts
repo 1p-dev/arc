@@ -29,6 +29,7 @@ import type {
 } from "../plugins/host-apps-bridge.js";
 import { operatorExtensionCallerId } from "../plugins/operator-callers.js";
 import { deleteOperatorSecret, generateOperatorSecret, isOperatorSecretOwnedBy } from "../vault/operator-secrets.js";
+import { registerPlatformCallerCheckerFor } from "./platform-caller.js";
 import { isCliProxyProviderRecord, readRouterPanelMeta } from "./router-panel/config.js";
 import { disconnectGate } from "./server-methods/disconnect-references.js";
 import { removeProviderAfterGates } from "./server-methods/providers.js";
@@ -199,6 +200,13 @@ export function createHostAppsOperatorBridge(deps: HostAppsOperatorDeps = {}): H
       } catch (error) {
         return unavailable("deleteOperatorSecret", error);
       }
+    },
+    registerPlatformCallerChecker: (caller, checker) => {
+      const pluginId = operatorExtensionCallerId(caller);
+      if (!pluginId) {
+        return operatorOnly();
+      }
+      return registerPlatformCallerCheckerFor(pluginId, checker);
     },
   };
 }

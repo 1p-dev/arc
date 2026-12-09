@@ -25,6 +25,7 @@ import {
 import type { ReauthProof } from "@/gateway/backupContracts";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { additionsSummary, entitySummary } from "./export-summary";
+import { BackupCodeReveal } from "@/components/settings/vault/BackupCodeReveal";
 import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
 import { SET_DOWNLOAD_ICONS, SetDownloadButton, setDownloadChoices, useSetDownload } from "./set-download";
@@ -441,6 +442,29 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
             ) : null}
             {detail && !failed && (detail.skippedCount > 0 || detail.warningCount > 0) ? (
               <ExportNotes exportId={item.exportId} skippedCount={detail.skippedCount} warningCount={detail.warningCount} variant="line" />
+            ) : null}
+            {status === "ready" && detail?.backupCodes && (detail.backupCodes.unlock || detail.backupCodes.move) ? (
+              <div className="mt-1.5 space-y-1.5" data-row-backup-codes>
+                {detail.backupCodes.move ? (
+                  <BackupCodeReveal
+                    compact
+                    itemId={detail.backupCodes.move.itemId}
+                    label="Move backup code"
+                    expired={
+                      detail.backupCodes.move.expiresAt
+                        ? Date.parse(detail.backupCodes.move.expiresAt) <= Date.now()
+                        : false
+                    }
+                  />
+                ) : null}
+                {detail.backupCodes.unlock ? (
+                  <BackupCodeReveal
+                    compact
+                    itemId={detail.backupCodes.unlock.itemId}
+                    label="Unlock backup code"
+                  />
+                ) : null}
+              </div>
             ) : null}
           </div>
           <div className="flex basis-full items-center justify-start gap-1 pl-8 sm:basis-auto sm:justify-end sm:pl-0">

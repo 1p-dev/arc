@@ -358,4 +358,47 @@ describe("the per-chat wake budget and the ledger together", () => {
     });
     expect(listDurableWakes()).toHaveLength(8 - 2);
   });
+
+  it("preserves starting turn origin across restart reload and deferred wake summaries", async () => {
+    const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: "d1",
+      status: "queued" as const,
+    }));
+    registerExecExitWake(session({ id: "exec-restart-api", origin: "api" }));
+    pidAlive.mockReturnValue(false);
+
+    const summary = await reloadDurableWakes({ gapMs: 0, send: createExecWakeSend(deliver as never) });
+    expect(summary.delivered).toBe(1);
+    expect(deliver.mock.calls[0]?.[0]).toMatchObject({
+      input: {
+        type: "exec-event",
+        origin: "api",
+      },
+    });
+
+    // Exhaust the 6-wake budget with operator wakes, then defer an outside wake and verify the summary carries the outside origin.
+    const send = createExecWakeSend(deliver as never);
+    for (let i = 0; i < 6; i += 1) {
+      await send({
+        sessionKey: "agent:ops:main",
+        idempotencyKey: execWakeIdempotencyKey(`op-${i}`),
+        wake: { type: "exec-event", text: `Exec completed (op-${i})`, origin: "operator" },
+      });
+    }
+    const deferredOutcome = await send({
+      sessionKey: "agent:ops:main",
+      idempotencyKey: execWakeIdempotencyKey("ext-deferred"),
+      wake: { type: "exec-event", text: "Exec completed (ext-deferred)", origin: "api" },
+    });
+    expect(deferredOutcome).toBe("deferred");
+
+    await flushExecWakeSummaryForTests("agent:ops:main", deliver);
+    expect(deliver.mock.calls.at(-1)?.[0]).toMatchObject({
+      idempotencyKey: expect.stringContaining("exec-completion-summary:"),
+      input: {
+        type: "exec-event",
+        origin: "api",
+      },
+    });
+  });
 });

@@ -57,7 +57,12 @@ vi.mock("../registry.js", async (importOriginal) => ({
   updateImportStatus: vi.fn(),
 }));
 vi.mock("../import-background.js", () => ({ hasBackgroundWork: () => false }));
-vi.mock("../restore-state.js", () => ({ noteImportUnlocked: () => undefined, unreleasedHold: () => false }));
+const patchRestoreState = vi.hoisted(() => vi.fn());
+vi.mock("../restore-state.js", () => ({
+  noteImportUnlocked: () => undefined,
+  unreleasedHold: () => false,
+  patchRestoreState,
+}));
 // Every line any subsystem logs, to grep a secret out of.
 const logged = vi.hoisted(() => [] as string[]);
 vi.mock("../../logging/subsystem.js", () => ({
@@ -116,6 +121,7 @@ describe("an agent's unlock", () => {
     root = mkdtempSync(path.join(tmpdir(), "agent-unlock-"));
     writeAudit.mockClear();
     staged.refreshStagedImport.mockClear();
+    patchRestoreState.mockClear();
     logged.length = 0;
   });
 
@@ -291,6 +297,51 @@ describe("an agent's unlock", () => {
       ),
     ).resolves.toMatchObject({ ok: false, refusal: "not_found" });
     expect(resolveVaultItem).not.toHaveBeenCalled();
+  });
+  it("records unlockVaultItemId only after a successful vault unlock on that import, never on typed code, failure, or page unlock", async () => {
+    const first = newImport();
+    const second = newImport();
+    await writeEncryptedPart(first.dir);
+    await writeEncryptedPart(second.dir);
+
+    // Wrong passphrase with a Vault ref must NOT record unlockVaultItemId.
+    const wrong = await unlockForAgent(
+      { importId: first.importId, unlock: { vaultRef: "vault:{item-wrong}" }, vault, actor: "agent:main" },
+      { resolveVaultItem: async () => Buffer.from(WRONG) },
+    );
+    expect(wrong.ok).toBe(false);
+    expect(patchRestoreState).not.toHaveBeenCalled();
+
+    // Successful Vault unlock on first import records exact item id for first import only.
+    const okFirst = await unlockForAgent(
+      { importId: first.importId, unlock: { vaultRef: "vault:{item-1}" }, vault, actor: "agent:main" },
+      { resolveVaultItem: async () => Buffer.from(PASSPHRASE) },
+    );
+    expect(okFirst).toEqual({ ok: true, source: "vault" });
+    expect(patchRestoreState).toHaveBeenCalledWith(first.importId, { unlockVaultItemId: "item-1" });
+
+    // Unlocking a second import with a different Vault item patches only the second import.
+    patchRestoreState.mockClear();
+    const okSecond = await unlockForAgent(
+      { importId: second.importId, unlock: { vaultRef: "vault:{item-2}" }, vault, actor: "agent:main" },
+      { resolveVaultItem: async () => Buffer.from(PASSPHRASE) },
+    );
+    expect(okSecond).toEqual({ ok: true, source: "vault" });
+    expect(patchRestoreState).toHaveBeenCalledTimes(1);
+    expect(patchRestoreState).toHaveBeenCalledWith(second.importId, { unlockVaultItemId: "item-2" });
+
+    // Typed code unlock clears/sets null rather than exempting any Vault item.
+    patchRestoreState.mockClear();
+    const third = newImport();
+    await writeEncryptedPart(third.dir);
+    const okTyped = await unlockForAgent({
+      importId: third.importId,
+      unlock: { code: PASSPHRASE },
+      vault,
+      actor: "agent:main",
+    });
+    expect(okTyped).toEqual({ ok: true, source: "typed" });
+    expect(patchRestoreState).toHaveBeenCalledWith(third.importId, { unlockVaultItemId: null });
   });
 });
 

@@ -76,6 +76,7 @@ import { startAppliedStagingSweep } from "../../backup/applied-staging-sweep.js"
 // runtime's one-time handler-map snapshot, which is why backup.* surfaced as
 // "unknown method". Keep these eager.
 import { registerBackupGatewayMethods } from "../../backup/gateway.js";
+import { scheduleRestoreReconcile } from "../../backup/restore-reconcile-gate.js";
 import { startBackupTtlCleaner } from "../../backup/ttl-cleaner.js";
 // Flow runtime v3 + v4 wiring (each is a small registerXxx(api) call;
 // keeping them inline keeps the boot order obvious to a reader).
@@ -818,16 +819,18 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // Owned, not cancelled: registration runs once per process, so a reconcile
   // skipped at close would wait for the next process; close waits for it.
   bootJobs.start("backup:restore-reconcile", () =>
-    bootRun("backup:restore-reconcile", async () => {
-      try {
-        const { reconcileRestoreAfterBoot } = await import("../../backup/restore-reconcile.js");
-        await reconcileRestoreAfterBoot();
-      } catch (err) {
-        api.logger?.error?.(
-          `[backup] restore reconcile failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-        );
-      }
-    }),
+    scheduleRestoreReconcile(() =>
+      bootRun("backup:restore-reconcile", async () => {
+        try {
+          const { reconcileRestoreAfterBoot } = await import("../../backup/restore-reconcile.js");
+          await reconcileRestoreAfterBoot();
+        } catch (err) {
+          api.logger?.error?.(
+            `[backup] restore reconcile failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+          );
+        }
+      }),
+    ),
   );
 
   // --- Runtime methods ---

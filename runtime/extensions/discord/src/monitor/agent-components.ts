@@ -98,6 +98,7 @@ import { formatDiscordUserTag } from "./format.js";
 import { buildDiscordInboundAccessContext, buildDiscordGroupSystemPrompt } from "./inbound-context.js";
 import { buildDirectLabel, buildGuildLabel } from "./reply-context.js";
 import { deliverDiscordReply } from "./reply-delivery.js";
+import { resolveDiscordSystemEventOrigin } from "./system-event-origin.js";
 import { sendTyping } from "./typing.js";
 
 /**
@@ -973,6 +974,13 @@ export class AgentComponentButton extends Button {
     enqueueSystemEvent(eventText, {
       sessionKey: route.sessionKey,
       contextKey: `discord:agent-button:${channelId}:${componentId}:${userId}`,
+      origin: resolveDiscordSystemEventOrigin({
+        cfg: this.ctx.cfg,
+        accountId: this.ctx.accountId,
+        isDirectMessage,
+        senderId: userId,
+        sessionKey: route.sessionKey,
+      }),
     });
 
     await ackComponentInteraction({ interaction, replyOpts, label: "agent button" });
@@ -1057,6 +1065,13 @@ export class AgentSelectMenu extends StringSelectMenu {
     enqueueSystemEvent(eventText, {
       sessionKey: route.sessionKey,
       contextKey: `discord:agent-select:${channelId}:${componentId}:${userId}`,
+      origin: resolveDiscordSystemEventOrigin({
+        cfg: this.ctx.cfg,
+        accountId: this.ctx.accountId,
+        isDirectMessage,
+        senderId: userId,
+        sessionKey: route.sessionKey,
+      }),
     });
 
     await ackComponentInteraction({ interaction, replyOpts, label: "agent select" });
