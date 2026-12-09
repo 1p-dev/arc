@@ -46,7 +46,7 @@ import {
   DEFAULT_PROJECT_ID,
   createProject,
   getProject,
-  listProjectLinks,
+  listLinksForProject,
   setProjectLink,
   setSessionProjectId,
 } from "../../projects/store.js";
@@ -247,7 +247,7 @@ describe("T-1208 backup_export projects scope", () => {
         sessionId,
         title,
         firstText: bodyText,
-        updatedAt: Date.now(),
+        updatedAt: new Date().toISOString(),
       },
     ]);
   }
@@ -350,13 +350,15 @@ describe("T-1208 backup_export projects scope", () => {
       projectId: alpha.id,
       library: "skills",
       name: "alpha-helper",
-      files: [{ path: "SKILL.md", content: "---\nname: alpha-helper\ndescription: Alpha skill\n---\nAlpha body\n" }],
+      files: [
+        { filePath: "SKILL.md", content: "---\nname: alpha-helper\ndescription: Alpha skill\n---\nAlpha body\n" },
+      ],
     });
     await createProjectSkill({
       projectId: beta.id,
       library: "skills",
       name: "beta-helper",
-      files: [{ path: "SKILL.md", content: "---\nname: beta-helper\ndescription: Beta skill\n---\nBeta body\n" }],
+      files: [{ filePath: "SKILL.md", content: "---\nname: beta-helper\ndescription: Beta skill\n---\nBeta body\n" }],
     });
 
     const outcome = await startAgentExport(
@@ -667,7 +669,9 @@ describe("T-1208 backup_export projects scope", () => {
       projectId: srcAlpha.id,
       library: "skills",
       name: "alpha-skill",
-      files: [{ path: "SKILL.md", content: "---\nname: alpha-skill\ndescription: Alpha skill\n---\nAlpha guide\n" }],
+      files: [
+        { filePath: "SKILL.md", content: "---\nname: alpha-skill\ndescription: Alpha skill\n---\nAlpha guide\n" },
+      ],
     });
 
     const exported = await startAgentExport(
@@ -705,7 +709,7 @@ describe("T-1208 backup_export projects scope", () => {
       access: "manage",
     });
 
-    const imp = createImportRecord("agent:main", { encrypted: true });
+    const imp = createImportRecord("agent:main");
     unlockIds.push(imp.id);
     const staging = importStagingDir(imp.id);
     for (const rel of writtenPartFiles) {
@@ -716,7 +720,7 @@ describe("T-1208 backup_export projects scope", () => {
     }
 
     // Unlock using the passphrase (as carried from Vault), then preview -> plan -> apply.
-    const unlocked = await unlockImport(imp.id, PASSPHRASE_CANARY, "agent:main");
+    const unlocked = await unlockImport({ importId: imp.id, passphrase: PASSPHRASE_CANARY, actor: "agent:main" });
     expect(unlocked.ok).toBe(true);
     startPreview(imp.id);
     await settledBackgroundWork(imp.id);
@@ -725,21 +729,19 @@ describe("T-1208 backup_export projects scope", () => {
     const planned = await planWithLiveDependencies(imp.id, {}, { sessionKey: "agent:main:main" });
     expect(planned.fullRestore).toBe(false);
     // Same-name project match from #1102 maps source Alpha -> target Alpha automatically.
-    const mappedAlpha = planned.plan.projects?.find((p) => p.sourceId === srcAlpha.id);
-    expect(mappedAlpha?.targetId).toBe(targetAlpha.id);
-    expect(mappedAlpha?.create).toBe(false);
-    expect(mappedAlpha?.matchedByName).toBe(true);
+    const mappedAlpha = planned.organisation.projects.find((p) => p.from === "Alpha");
+    expect(mappedAlpha).toEqual({ from: "Alpha", to: "Alpha", isNew: false, matchedByName: true });
 
     await startApply(imp.id, {
       resolution: planned.resolution,
-      expectedPlanDigest: planned.plan.planDigest,
+      planDigest: planned.plan.planDigest,
       actor: "agent:main",
     });
     await settledBackgroundWork(imp.id);
     expect(getImport(imp.id)?.status).toBe("applied");
 
     // Imported workspace, chat, and project skill all landed under targetAlpha.id; NotExported is absent; Existing untouched.
-    const targetAlphaLinks = listProjectLinks(targetAlpha.id);
+    const targetAlphaLinks = listLinksForProject(targetAlpha.id);
     expect(targetAlphaLinks.some((l) => l.entityType === "workspace" && l.entityId === "ws-src-alpha")).toBe(true);
     expect(readFileSync(path.join(workspaceBase, "ws-src-alpha", "hello.txt"), "utf8")).toBe("from source alpha");
     expect(existsSync(path.join(workspaceBase, "ws-src-other"))).toBe(false);
@@ -751,7 +753,7 @@ describe("T-1208 backup_export projects scope", () => {
     const alphaSkills = await listProjectSkills(targetAlpha.id);
     expect(alphaSkills.some((s) => s.name === "alpha-skill")).toBe(true);
 
-    const existingLinks = listProjectLinks(targetExisting.id);
+    const existingLinks = listLinksForProject(targetExisting.id);
     expect(existingLinks.some((l) => l.entityType === "workspace" && l.entityId === "ws-target-existing")).toBe(true);
   });
 
@@ -809,7 +811,7 @@ describe("T-1208 backup_export projects scope", () => {
 
     // Switch to a completely fresh target Arc.
     initArcEnv("target-arc-fresh");
-    const imp = createImportRecord("agent:main", { encrypted: false });
+    const imp = createImportRecord("agent:main");
     const staging = importStagingDir(imp.id);
     for (const partName of partNames) {
       const dest = path.join(staging, partName);
@@ -842,7 +844,7 @@ describe("T-1208 backup_export projects scope", () => {
     // Apply the merge: both Holding and Europe are created with Holding > Europe parent link preserved.
     await startApply(imp.id, {
       resolution: planned.resolution,
-      expectedPlanDigest: planned.plan.planDigest,
+      planDigest: planned.plan.planDigest,
       actor: "agent:main",
     });
     await settledBackgroundWork(imp.id);
@@ -851,10 +853,10 @@ describe("T-1208 backup_export projects scope", () => {
     expect(getProject(holding.id)?.parentId).toBeNull();
     expect(getProject(europe.id)?.parentId).toBe(holding.id);
     expect(getProject(gamma.id)).toBeNull();
-    expect(listProjectLinks(holding.id).some((l) => l.entityType === "workspace" && l.entityId === "ws-shared")).toBe(
-      true,
-    );
-    expect(listProjectLinks(europe.id).some((l) => l.entityType === "workspace" && l.entityId === "ws-europe")).toBe(
+    expect(
+      listLinksForProject(holding.id).some((l) => l.entityType === "workspace" && l.entityId === "ws-shared"),
+    ).toBe(true);
+    expect(listLinksForProject(europe.id).some((l) => l.entityType === "workspace" && l.entityId === "ws-europe")).toBe(
       true,
     );
   });

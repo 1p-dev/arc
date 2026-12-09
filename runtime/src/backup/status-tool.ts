@@ -257,7 +257,7 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     const counts = preparedSetSummary(exportId)?.counts ?? null;
     return {
       ...overview,
-      ...(progress ?? {}),
+      ...progress,
       ...(counts ? { counts } : {}),
     };
   },
