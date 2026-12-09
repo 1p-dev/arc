@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { loadConfig } from "../config/config.js";
+import { clearConfigCache, loadConfig } from "../config/config.js";
 import { SessionStore, resolveStorePath } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
 import { createUiCardsHandlers } from "../ui-cards/rpc.js";
@@ -239,29 +239,30 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     const cfgPath = path.join(tmpDir, "config.json");
     fs.writeFileSync(cfgPath, JSON.stringify({}), "utf8");
     process.env.PLAYER_ONE_CONFIG_PATH = cfgPath;
+    clearConfigCache();
 
     const cfg = loadConfig();
     storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
 
-    await SessionStore.update(storePath, MAIN_KEY, async () => ({
+    await SessionStore.upsert(storePath, MAIN_KEY, {
       sessionId: "sess-main-operator",
       updatedAt: Date.now(),
       messageOrigin: "operator",
       startedBy: "operator",
-    }));
-    await SessionStore.update(storePath, OWN_KEY, async () => ({
+    });
+    await SessionStore.upsert(storePath, OWN_KEY, {
       sessionId: "sess-software-own",
       updatedAt: Date.now(),
       messageOrigin: "api",
       startedBy: `software:${ACTOR_A}`,
-    }));
-    await SessionStore.update(storePath, OTHER_ACTOR_KEY, async () => ({
+    });
+    await SessionStore.upsert(storePath, OTHER_ACTOR_KEY, {
       sessionId: "sess-software-other",
       updatedAt: Date.now(),
       messageOrigin: "api",
       startedBy: `software:${ACTOR_B}`,
-    }));
+    });
 
     await appendAssistantMessageToSessionTranscript({
       sessionKey: MAIN_KEY,
@@ -295,6 +296,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
     } else {
       process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
     }
+    clearConfigCache();
     fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
@@ -513,7 +515,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
             sessionIsStale: () => false,
             replaceSession: vi.fn(),
             deleteBySession: vi.fn(),
-            listStalePending: () => [],
+            listPending: () => [],
           } as never,
           rebuild: () => null,
         }),

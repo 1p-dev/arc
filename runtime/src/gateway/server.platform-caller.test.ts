@@ -3,7 +3,7 @@ import { WebSocket } from "ws";
 import { loadConfig } from "../config/config.js";
 import { SessionStore, resolveStorePath } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
-import { emitAgentEvent } from "../infra/agent-events.js";
+import { emitAgentEvent, registerAgentRunContext, resetAgentRunContextForTest } from "../infra/agent-events.js";
 import { publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
 import { rawDataToString } from "../infra/ws.js";
 import type { PlatformCallerCheckInput, PlatformCallerCheckResult } from "../plugins/host-apps-bridge.js";
@@ -81,6 +81,7 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
       ws.close();
     }
     clearPlatformCallerCheckerForTest();
+    resetAgentRunContextForTest();
     setProcessPlatformTokenVerifier(null);
     started.ws.close();
     await started.server.close();
@@ -535,18 +536,18 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     const missingKey = "agent:main:software:live-missing-1";
     const cfg = loadConfig();
     const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
-    await SessionStore.update(storePath, mainKey, async () => ({
+    await SessionStore.upsert(storePath, mainKey, {
       sessionId: "sess-live-main",
       updatedAt: Date.now(),
       messageOrigin: "operator",
       startedBy: "operator",
-    }));
-    await SessionStore.update(storePath, ownKey, async () => ({
+    });
+    await SessionStore.upsert(storePath, ownKey, {
       sessionId: "sess-live-own",
       updatedAt: Date.now(),
       messageOrigin: "api",
       startedBy: "software:product:fold",
-    }));
+    });
     await appendAssistantMessageToSessionTranscript({
       sessionKey: mainKey,
       text: "live operator private text",
@@ -596,6 +597,8 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
     // Clear initial handshake events and emit live agent events for both agent:main:main and ownKey.
     swEvents.length = 0;
     opEvents.length = 0;
+    registerAgentRunContext("live-main-run", { sessionKey: mainKey, isControlUiVisible: true });
+    registerAgentRunContext("live-own-run", { sessionKey: ownKey, isControlUiVisible: true });
     emitAgentEvent({
       runId: "live-main-run",
       sessionKey: mainKey,
