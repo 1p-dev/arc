@@ -173,12 +173,14 @@ test.describe("T-1209: real Accounts click disconnect removes 1p.json, models.js
   test.setTimeout(BOOT_TIMEOUT_MS);
 
   test.beforeAll(async () => {
+    test.setTimeout(BOOT_TIMEOUT_MS + 60_000);
     await rm(SHOT_DIR, { recursive: true, force: true });
     await mkdir(SHOT_DIR, { recursive: true });
     envInfo = await startHarness();
   });
 
   test.afterAll(async () => {
+    test.setTimeout(180_000);
     if (harness && harness.pid && harness.exitCode === null) {
       try {
         process.kill(-harness.pid, "SIGTERM");
