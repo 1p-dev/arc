@@ -48,6 +48,8 @@ Always set `filters.allowFrom` to the user's own address plus any addresses they
 
 Pick the matching section below.
 
+On a hosted install the mail ports are blocked, and a send fails with "The mail ports are blocked on this hosting; use Google sign-in instead." An app password still reads mail there. For sending from Gmail, connect it through `google-workspace` (Personal mode), and mail goes out through the Gmail API as `email-send` describes.
+
 ### Step 2: Tell them where to get the app password, then prompt
 
 Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then show a form card, adapted from the `fields` recipe: the two cards below are ready to send.
@@ -187,7 +189,7 @@ If the connection later needs redoing (the account reports *sign-in refused: the
 
 #### Gmail with the Google connection (agent-facing)
 
-A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It needs the connection's inbox option on, which gives Arc full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. An app password stays a fine answer.
+A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It signs in to the same mail servers, so on a hosted install it reads but cannot send. It needs the connection's inbox option on, which gives Arc full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. For reading, an app password stays a fine answer.
 
 1. Connect Google Workspace with Gmail selected and `options: { gmailMailbox: true }`; they can do it on the [Connections page](/admin/connections). A connection made without it has to be reconnected with it on.
 2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
@@ -202,13 +204,13 @@ outbound: { smtp: { host: "smtp.gmail.com", port: 465, secure: true, user: "<add
 
 ### Step 4: Check it connected (silent)
 
-There is no reload call. The `config.patch` in Step 3 applies the account itself: it restarts only the email channel (the reply shows `restart.hot: true`), or, when this is the first channel ever set up on the instance, the runtime (the reply shows a restart scheduled). If the patch is refused, correct what the message names and patch again. If the inbox then fails to connect (the channel health line shows the account failing, or the Step 5 test mail never arrives), say *"that didn't connect — likely the password isn't an app password yet. Want me to try again?"* and re-prompt. Don't quote the raw error.
+There is no reload call. The `config.patch` in Step 3 applies the account itself: it restarts only the email channel (the reply shows `restart.hot: true`), or, when this is the first channel ever set up on the instance, the runtime (the reply shows a restart scheduled). If the patch is refused, correct what the message names and patch again. If the inbox then fails to connect (the channel health line shows the account failing, or the Step 5 test mail never arrives), read its error before saying anything. A refused sign-in means the password: re-prompt for an app password. A timeout, `ENETUNREACH` or `EHOSTUNREACH` is the network, and never shows that a route is impossible: tell the operator the exact error and stop.
 
 ### Step 5: Tell them you're ready
 
 > *"Your inbox is connected. Send yourself a test email from another address and I'll see it. (Only mail from you will reach me until you tell me to allow other senders.)"*
 
-Behind the scenes you can also run `operator_channel_config({ action: "test", channel: "email", accountId: "<short-label>" })` to send a test email through the operator-channel plumbing. Don't announce that.
+To check sending, send a short test from the new inbox to its own address through `email-send`. `operator_channel_config` tests the operator's alert route, not an inbox.
 
 ---
 
@@ -447,7 +449,8 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `SMTP sign-in with the mailbox connection was refused` | Authenticated SMTP is off for the mailbox in Exchange Online | *"Your mailbox isn't allowed to send through apps yet. Your Microsoft 365 admin can turn on Authenticated SMTP for it."* |
 | `Email credentials could not be resolved` | The saved password is gone, disabled, or this account's access to it was revoked. One account only; the others keep running | *"I can't get at the saved password for that inbox any more. Want to enter it again?"* |
 | `Email account configuration is invalid` | That one account's settings are malformed. The rest of the channel is unaffected | *"That inbox's settings got into a bad state. Want me to set it up again?"* |
-| Connection timeout | Firewall or wrong port | *"Couldn't reach the server. The network might be blocking it — want to try again?"* |
+| "The mail ports are blocked on this hosting; use Google sign-in instead." | A hosted install, whose mail ports are blocked | Say it as it is. Reading with the app password still works; for Gmail sending, connect Google (`google-workspace`, Personal mode) |
+| A timeout, `ENETUNREACH` or `EHOSTUNREACH` | The install has no network route to the mail server | *"This install can't reach your mail server."* Give the exact error and stop: it is not a wrong password, and not a reason to call any route impossible |
 | Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, then flip back once the backlog is in |
 | Sends succeed but replies go to spam | Missing SPF/DKIM on `from` address | *"Your replies are landing in spam. Your domain needs a couple of email-authentication records — want me to walk you through that?"* |
 | Attachments rejected | `blockExt` or `maxSizeMb` | *"That attachment was too big / a blocked file type. Want me to allow it?"* |
@@ -463,5 +466,6 @@ Tell the operator which native reference is now unused and ask them to delete it
 - Don't leave `allowFrom: []`.
 - Don't set `requireDmarc: "strict"` for mixed-sender inboxes — many legit small senders don't publish DMARC.
 - Don't store the password as a plain string in config — always via the vault's secretRef.
-- Don't try Gmail without 2FA — app passwords require it.
+- Don't try Gmail without 2FA — app passwords require it. If Google's app-passwords page says the setting is not available, 2-Step Verification is usually off.
+- Don't save a note to this skill about a failure whose cause you haven't found. Notes are for fixes that worked.
 - Don't volunteer system-risk warnings to the operator (no "the runtime may fail", "manual file edits required", etc.). If a step is risky, do it carefully — don't make them share the worry.

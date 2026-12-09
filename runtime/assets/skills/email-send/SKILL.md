@@ -58,7 +58,7 @@ Verify a send by the **actual send** (and receipt if you can), never by `operato
 
 Only for a Gmail-API feature a plain send can't give -- apply a **label**, act on a specific **thread**, bulk **triage**. Route through `google-workspace`, which names the leaf and loads `gws-shared` first.
 
-**Sending through the Gmail API (`gws-gmail-send`) works only when the operator has connected Google Workspace with their own Google login**, which is hard to set up and few have. Use it only when they ask for it and it is connected; otherwise the delivery is the `oc_message` tool, and the Gmail API does only the label, thread or triage operation.
+**Sending through the Gmail API (`gws-gmail-send`) works only when the operator has connected Google Workspace with their own Google login**, which is hard to set up and few have. Use it only when they ask for it and it is connected; otherwise the delivery is the `oc_message` tool, and the Gmail API does only the label, thread or triage operation. On a hosted install, where an inbox send fails with "The mail ports are blocked on this hosting; use Google sign-in instead.", a Gmail send goes through the Gmail API, once Google is connected through `google-workspace`.
 
 ## Not this skill
 
