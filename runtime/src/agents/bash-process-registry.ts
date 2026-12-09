@@ -9,6 +9,7 @@ import {
   redactKnownCredentials,
 } from "../infra/exec-output-redaction.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 
 const DEFAULT_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -80,6 +81,8 @@ export interface ProcessSession {
    * approved `system.run` on a node host is never registered, so it has none.
    */
   sessionKey?: string;
+  /** Origin of the turn that started this exec run, carried onto its completion wake (`sessions/message-origin.ts`). */
+  origin?: MessageOrigin;
   notifyOnExit?: boolean;
   notifyOnExitEmptySuccess?: boolean;
   completionCallbackRegistered?: boolean;

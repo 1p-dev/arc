@@ -17,23 +17,51 @@
 //     hand-made archive meets the refusal, and it would otherwise write
 //     credentials of its author's choosing into live rows.
 
+import { existsSync, readFileSync } from "node:fs";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { getMemorySystem } from "../../knowledge/memory-systems.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { getProject, listProjects } from "../../projects/store.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { getApplier } from "../apply.js";
 import {
+  checkFresh,
+  hasUsableProviderCredentials,
+  type FreshCheckOwnTraces,
+  type FreshCheckSources,
+} from "../fresh-check.js";
+import {
+  INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_TYPE,
   type EntityTypeV7,
+  type FreshCheckResult,
   type ImportChatKind,
   type ImportPlanResponse,
   type ImportResolutionV7,
+  type InstanceBundle,
 } from "../full-contracts.js";
-import { planImportV7WithOperations, requirePreviewed, startApply } from "../import-background.js";
-import { importStagingDir, isImportEncrypted, readMasterManifest } from "../import-staging.js";
+import { StagedArchive, safeStagingPath } from "../import-archive.js";
+import {
+  INSTANCE_ENTITY_KEY,
+  isInstanceSingleton,
+  planImportV7WithOperations,
+  requirePreviewed,
+  startApply,
+  type StartApplyOptions,
+} from "../import-background.js";
+import {
+  importExtractDir,
+  importStagingDir,
+  isImportEncrypted,
+  listStagedPartPaths,
+  readMasterManifest,
+} from "../import-staging.js";
 import type { EntityDiff } from "../import-types.js";
 import { isMasterManifestV2 } from "../manifest.js";
+import { isPullImport, pullSourceHost } from "../move/readers.js";
+import { orphanAgentCountsByKind } from "../orphan-agent.js";
 import { getImport } from "../registry.js";
+import { readRestoreState } from "../restore-state.js";
 import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
 
 export type AgentResolutionInput = {
@@ -53,6 +81,10 @@ export type AgentPlan = {
   plan: ImportPlanResponse;
   resolution: ImportResolutionV7;
   kinds: KindCounts;
+  /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `plan.excludedChatKinds`). */
+  leftOutByKind: Record<string, number>;
+  /** Planned (`create`/`overwrite`) items whose owning agent no longer exists (`orphan_agent`), counted by entity kind. */
+  orphanAgentByKind: Record<string, number>;
   fullRestore: boolean;
   flowScheduleCount: number;
   activeJobCount: number;
@@ -61,7 +93,32 @@ export type AgentPlan = {
   autoMapped: Record<string, string>;
   /** Where the items go and the clash rules, as the confirm card names them. */
   organisation: ImportOrganisation;
+  /** Where the backup comes from: proven host for a pull, or archive's own label for uploaded parts. */
+  source: { kind: "pull" | "archive"; label: string | null };
+  /** True when the plan overwrites at least one built-in item on the target. */
+  replacesBuiltIns: boolean;
+  /** True when this import was unlocked using a Vault item on this Arc. */
+  hasUnlockVaultItem: boolean;
+  /** True when this import's move code came from a Vault item on this Arc. */
+  hasMoveCodeVaultItem: boolean;
+  /** True when a full restore will leave usable AI provider credentials on the restored Arc (always true for merges). */
+  hasProviderKeys: boolean;
+  /** Chats in the backup kept (not restored) during a full restore because the asking chat stays. */
+  skippedCollidingChats: Array<{ sessionKey: string; name: string }>;
+  /** Live freshness result when the archive carries `instance:instance`, else null. */
+  fresh: FreshCheckResult | null;
+  /** The trusted own-traces set used to check freshness, to pass through to apply. */
+  ownTraces?: FreshCheckOwnTraces;
 };
+
+export interface AgentPlanOptions {
+  /** Calling chat's session key (from trusted tool context, never from params). */
+  sessionKey?: string;
+  /** Test seam for live freshness reads (defaults to `checkFresh`'s live stores). */
+  freshSources?: Partial<FreshCheckSources>;
+  /** Explicit own-traces override (defaults to `agentOwnTraces(importId, sessionKey)`). */
+  ownTraces?: FreshCheckOwnTraces;
+}
 
 /** Why an agent's import was refused before any plan: the `instance` part asked for, or a choice that cannot be made. */
 export class AgentImportRefusal extends Error {
@@ -95,6 +152,59 @@ function archiveProjects(importId: string): Map<string, string> {
 
 function refuse(message: string): never {
   throw new AgentImportRefusal(message, "invalid_choice");
+}
+
+const MAX_CONFLICT_DEPENDENTS = 5;
+
+function formatConflictItem(key: string, nameOf: ReadonlyMap<string, string>): string {
+  const rawName = nameOf.get(key);
+  const cleanName = rawName ? quoted(rawName) : "";
+  return cleanName && cleanName !== key ? `${key} ("${cleanName}")` : key;
+}
+
+function checkExcludedDependencyConflicts(
+  conflicts: ReadonlyArray<{ excludedKey: string; requiredBy: string[] }>,
+  nameOf: ReadonlyMap<string, string>,
+): void {
+  if (conflicts.length === 0) {
+    return;
+  }
+  const first = conflicts[0];
+  const item = formatConflictItem(first.excludedKey, nameOf);
+  const shown = first.requiredBy.slice(0, MAX_CONFLICT_DEPENDENTS).map((key) => formatConflictItem(key, nameOf));
+  const more = first.requiredBy.length - shown.length;
+  const neededBy = more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+  refuse(`${item} is needed by ${neededBy}: leave those out too, or keep it.`);
+}
+
+function leftOutCountsByKind(
+  diff: readonly EntityDiff[],
+  operations: ReadonlyArray<{ sourceKey: string }>,
+  excludedChatKinds: Partial<Record<ImportChatKind, number>> | undefined,
+): Record<string, number> {
+  const plannedKeys = new Set(operations.map((entity) => entity.sourceKey));
+  const counts: Record<string, number> = {};
+  let chatsCountedByKindFilter = 0;
+  for (const count of Object.values(excludedChatKinds ?? {})) {
+    chatsCountedByKindFilter += count ?? 0;
+  }
+  let leftOutChatsTotal = 0;
+  for (const entity of diff) {
+    const key = `${entity.type}:${entity.id}`;
+    if (plannedKeys.has(key) || isInstanceKey(key)) {
+      continue;
+    }
+    if (entity.type === "chat") {
+      leftOutChatsTotal += 1;
+    } else {
+      counts[entity.type] = (counts[entity.type] ?? 0) + 1;
+    }
+  }
+  const extraLeftOutChats = Math.max(0, leftOutChatsTotal - chatsCountedByKindFilter);
+  if (extraLeftOutChats > 0) {
+    counts.chat = extraLeftOutChats;
+  }
+  return counts;
 }
 
 /**
@@ -188,13 +298,260 @@ function checkedCollisionsByType(
 export const INSTANCE_REFUSAL =
   "An agent's import merges: this instance's own settings (the instance part) are never applied. Plan again without naming the instance part, and everything else in the backup merges.";
 
+export const FRESH_FULL_RESTORE_CHOICES_REFUSAL =
+  'On a fresh Arc a full backup restores whole: call import_plan with no choices. To bring in only part as a merge (this Arc keeps its own settings), add "instance:instance" to except with your choices.';
+
 /**
- * Whether an agent may apply the `instance` part of this import, a full
- * restore. Never for now: an agent's import always merges. The wider agent
- * backup plan may allow it for a fresh instance here, and nowhere else.
+ * The narrow own-traces exception set for `checkFresh` on an agent restore:
+ * the single asking chat (from trusted `ctx.sessionKey`, never tool params),
+ * the exact move-code and unlock Vault items recorded server-side on this
+ * import (`restoreJson.moveCodeVaultItemId`, `restoreJson.unlockVaultItemId`),
+ * and `allowSetupTraces: true` (built ONLY here, never from tool params or on
+ * the Backups page) for first-run setup traces needed before an agent can run.
  */
-export function agentAppliesInstance(_importId: string): boolean {
-  return false;
+export function agentOwnTraces(importId: string, sessionKey?: string): FreshCheckOwnTraces {
+  const chatSessionKey = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : undefined;
+  const rec = getImport(importId);
+  const state = rec ? readRestoreState(rec) : null;
+  const unlockVaultItemId = state?.unlockVaultItemId?.trim() || undefined;
+  const moveCodeVaultItemId = state?.moveCodeVaultItemId?.trim() || undefined;
+  return {
+    ...(chatSessionKey ? { chatSessionKey } : {}),
+    ...(unlockVaultItemId ? { unlockVaultItemId } : {}),
+    ...(moveCodeVaultItemId ? { moveCodeVaultItemId } : {}),
+    allowSetupTraces: true,
+  };
+}
+
+const AUTH_PROFILES_ARCHIVE_REL_PATH = "agents/default/agent/auth-profiles.json";
+
+/**
+ * Decides whether a full restore of `importId` will leave the restored Arc
+ * with at least one usable AI provider credential.
+ *
+ * Rule: inspect the backup's own `home/agents/default/agent/auth-profiles.json`
+ * (never guessed from `includesSecrets` alone). A vault-sourced credential ref
+ * counts as usable ONLY when its Vault item id is carried in the backup's
+ * `instance/vault/items.jsonl` OR already exists in this target Arc's Vault.
+ * Secret buffers are zeroed immediately after parsing. Fails closed (`false`)
+ * if the bundle or auth-profiles cannot be read.
+ */
+export async function backupHasUsableProviderKeys(
+  importId: string,
+  options: Pick<AgentPlanOptions, "freshSources"> = {},
+): Promise<boolean> {
+  const master = readMasterManifest(importStagingDir(importId));
+  const instanceEntity = master?.entities.find(isInstanceSingleton);
+  if (!master || !instanceEntity) {
+    return false;
+  }
+  const extractDir = importExtractDir(importId);
+  const bundlePath = instanceEntity.path || INSTANCE_ARCHIVE_PATHS.primary;
+  let bundle: InstanceBundle | null = null;
+  try {
+    const absBundle = safeStagingPath(extractDir, bundlePath);
+    if (existsSync(absBundle)) {
+      bundle = JSON.parse(readFileSync(absBundle, "utf-8")) as InstanceBundle;
+    }
+  } catch {
+    bundle = null;
+  }
+
+  const parts = listStagedPartPaths(importId);
+  let archive: StagedArchive | null = null;
+  try {
+    if (parts.length > 0) {
+      archive = await StagedArchive.open(importId, parts, master.exportId ?? null);
+    }
+    if (!bundle && archive?.has(bundlePath)) {
+      const rawBundle = await archive.readBuffer(bundlePath, 16 * 1024 * 1024);
+      bundle = JSON.parse(rawBundle.toString("utf-8")) as InstanceBundle;
+    }
+    if (!bundle) {
+      return false;
+    }
+    const authEntry = bundle.files.find((file) => file.root === "home" && file.path === AUTH_PROFILES_ARCHIVE_REL_PATH);
+    if (!authEntry) {
+      return false;
+    }
+
+    let authBuf: Buffer | null = null;
+    let parsedAuth: Partial<AuthProfileStore> | null = null;
+    try {
+      if (archive?.has(authEntry.archivePath)) {
+        authBuf = await archive.readBuffer(authEntry.archivePath, 16 * 1024 * 1024);
+      } else {
+        const extractedAuth = safeStagingPath(extractDir, authEntry.archivePath);
+        if (existsSync(extractedAuth)) {
+          authBuf = readFileSync(extractedAuth);
+        }
+      }
+      if (!authBuf) {
+        return false;
+      }
+      parsedAuth = JSON.parse(authBuf.toString("utf-8")) as Partial<AuthProfileStore>;
+    } catch {
+      return false;
+    } finally {
+      authBuf?.fill(0);
+    }
+
+    const profiles =
+      parsedAuth && typeof parsedAuth === "object" && parsedAuth.profiles && typeof parsedAuth.profiles === "object"
+        ? parsedAuth.profiles
+        : {};
+    if (Object.keys(profiles).length === 0) {
+      return false;
+    }
+
+    const availableVaultIds = new Set<string>();
+    const vaultArchivePath = bundle.vault?.archivePath;
+    if (vaultArchivePath) {
+      let vaultBuf: Buffer | null = null;
+      try {
+        if (archive?.has(vaultArchivePath)) {
+          vaultBuf = await archive.readBuffer(vaultArchivePath, 32 * 1024 * 1024);
+        } else {
+          const extractedVault = safeStagingPath(extractDir, vaultArchivePath);
+          if (existsSync(extractedVault)) {
+            vaultBuf = readFileSync(extractedVault);
+          }
+        }
+        if (vaultBuf) {
+          for (const line of vaultBuf.toString("utf-8").split("\n")) {
+            const trimmed = line.trim();
+            if (!trimmed) {
+              continue;
+            }
+            try {
+              const row = JSON.parse(trimmed) as { item?: { id?: unknown }; id?: unknown };
+              const id = typeof row.item?.id === "string" ? row.item.id : typeof row.id === "string" ? row.id : "";
+              if (id.trim()) {
+                availableVaultIds.add(id.trim());
+              }
+            } catch {
+              // Skip malformed line.
+            }
+          }
+        }
+      } catch {
+        // Unreadable backup vault lines contribute no IDs.
+      } finally {
+        vaultBuf?.fill(0);
+      }
+    }
+
+    try {
+      if (options.freshSources?.vaultItems) {
+        for (const item of await options.freshSources.vaultItems()) {
+          if (item.id?.trim()) {
+            availableVaultIds.add(item.id.trim());
+          }
+        }
+      } else {
+        const { getVaultService } = await import("../../vault/runtime.js");
+        const service = await getVaultService();
+        const items = await service.listItems({
+          principalType: "operator",
+          principalId: "backup-restore",
+          consumer: "backup-restore",
+          purpose: "check backup provider vault references",
+          operator: true,
+        });
+        for (const item of items) {
+          if (item.id?.trim()) {
+            availableVaultIds.add(item.id.trim());
+          }
+        }
+      }
+    } catch {
+      // Fail closed: unreadable target vault contributes no IDs.
+    }
+
+    return hasUsableProviderCredentials(profiles, availableVaultIds, parsedAuth.usageStats);
+  } catch {
+    return false;
+  } finally {
+    archive?.close();
+  }
+}
+
+/** True only when both the staged master manifest and the previewed restorable diff carry `instance:instance`. */
+function archiveHasInstanceSingleton(importId: string): boolean {
+  const master = readMasterManifest(importStagingDir(importId));
+  return Boolean(master?.entities.some(isInstanceSingleton)) && diffOfImport(importId).some(isInstanceSingleton);
+}
+
+export interface AgentInstanceDecision {
+  applies: boolean;
+  fresh: FreshCheckResult | null;
+  ownTraces: FreshCheckOwnTraces | undefined;
+}
+
+/**
+ * Single decision gate for whether an agent's plan applies `instance:instance`
+ * (a full restore). Used by both `planWithLiveDependencies` and
+ * `agentAppliesInstance` so there is never a second copy of the rule.
+ */
+export async function evaluateAgentInstanceRestore(
+  importId: string,
+  options: AgentPlanOptions & { except?: readonly string[] } = {},
+): Promise<AgentInstanceDecision> {
+  const ownTraces = options.ownTraces ?? agentOwnTraces(importId, options.sessionKey);
+  if (!archiveHasInstanceSingleton(importId)) {
+    return { applies: false, fresh: null, ownTraces };
+  }
+  const fresh = await checkFresh(options.freshSources, undefined, ownTraces);
+  const explicitMerge = options.except?.includes(INSTANCE_ENTITY_KEY) === true;
+  return { applies: !explicitMerge && fresh.fresh === true, fresh, ownTraces };
+}
+
+/**
+ * Whether an agent may apply the `instance` part of this import (a full
+ * restore): thin wrapper over `evaluateAgentInstanceRestore`.
+ */
+export async function agentAppliesInstance(
+  importId: string,
+  options: AgentPlanOptions & { except?: readonly string[] } = {},
+): Promise<boolean> {
+  return (await evaluateAgentInstanceRestore(importId, options)).applies;
+}
+
+/** True when any choice narrows or reorganises the backup instead of restoring it whole. */
+function hasPartialOrMergeChoices(input: AgentResolutionInput): boolean {
+  return Boolean(
+    (input.select && input.select.length > 0) ||
+    (input.except && input.except.length > 0) ||
+    (input.exceptKinds && input.exceptKinds.length > 0) ||
+    (input.projectNames && Object.keys(input.projectNames).length > 0) ||
+    (input.projectIdMap && Object.keys(input.projectIdMap).length > 0) ||
+    (input.entityIdMap && Object.keys(input.entityIdMap).length > 0) ||
+    (input.collisionsByType && Object.keys(input.collisionsByType).length > 0) ||
+    input.collisions === "overwrite",
+  );
+}
+
+/** True when the caller explicitly named an `instance` key in select, maps or per-type clash rules. */
+function namesInstanceChoice(input: AgentResolutionInput): boolean {
+  const named = [
+    ...(input.select ?? []),
+    ...Object.entries(input.entityIdMap ?? {}).flat(),
+    ...Object.entries(input.projectIdMap ?? {}).flat(),
+  ];
+  const byTypeNamesInstance = Object.keys(input.collisionsByType ?? {}).some(
+    (kind) => kind.trim().toLowerCase() === INSTANCE_ENTITY_TYPE,
+  );
+  return byTypeNamesInstance || named.some(isInstanceKey);
+}
+
+/** Source label shown on the confirm card: proven host for a pull, archive label for uploaded parts. */
+function backupSourceOf(importId: string): { kind: "pull" | "archive"; label: string | null } {
+  if (isPullImport(importId)) {
+    return { kind: "pull", label: pullSourceHost(importId) };
+  }
+  const rec = getImport(importId);
+  const preview = rec ? readRestoreState(rec).preview : null;
+  return { kind: "archive", label: preview?.summary.sourceInstanceLabel ?? null };
 }
 
 /** True for a `<type>:<id>` key of the `instance` type, however it is spaced or cased. */
@@ -290,13 +647,28 @@ export function secretsRefusal(facts: { includesSecrets: boolean; encrypted: boo
  * plan once more with those mappings. The resolution returned is the one the
  * plan was built from: apply needs it again, with the digest.
  */
-export function planWithLiveDependencies(importId: string, input: AgentResolutionInput): AgentPlan {
+export async function planWithLiveDependencies(
+  importId: string,
+  input: AgentResolutionInput,
+  options: AgentPlanOptions = {},
+): Promise<AgentPlan> {
   // An unknown import, or one not yet previewed, says so: the choices are read
   // against its preview, which it does not have yet.
   requirePreviewed(importId);
+  if (input.select && input.select.length > 0 && input.except && input.except.length > 0) {
+    refuse("Pass either select or except, not both.");
+  }
   const archiveKeys = archiveKeysOf(importId);
   checkExceptKeys(input.except, new Set(archiveKeys));
-  const mergeOnly = agentAppliesInstance(importId) ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };
+  const decision = await evaluateAgentInstanceRestore(importId, { ...options, except: input.except });
+  const { applies: appliesInstance, fresh, ownTraces } = decision;
+  if (appliesInstance && hasPartialOrMergeChoices(input)) {
+    if (namesInstanceChoice(input)) {
+      throw new AgentImportRefusal(INSTANCE_REFUSAL);
+    }
+    throw new AgentImportRefusal(FRESH_FULL_RESTORE_CHOICES_REFUSAL, "invalid_choice");
+  }
+  const mergeOnly = appliesInstance ? null : { instanceKeys: archiveKeys.filter(isInstanceKey) };
   const diff = diffOfImport(importId);
   const projects = archiveProjects(importId);
   const projectNames = checkedProjectNames(input.projectNames ?? {}, projects, input.projectIdMap ?? {});
@@ -307,10 +679,14 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
     ...(Object.keys(clash.exceptions).length > 0 ? { collisionExceptions: clash.exceptions } : {}),
   });
   let resolution = merge(input);
-  let planned = planImportV7WithOperations(importId, resolution);
+  // Live `checkFresh(..., ownTraces)` already decided freshness above, so skip
+  // only a cached preview `not_fresh` blocker (computed without ownTraces for the page).
+  const planOpts = { skipCachedNotFresh: Boolean(appliesInstance && ownTraces) };
+  let planned = planImportV7WithOperations(importId, resolution, planOpts);
   const autoMapped: Record<string, string> = {};
   for (const warning of planned.response.warnings) {
-    const key = warning.code === "missing_dependency" ? warning.dependencyKey : undefined;
+    const key =
+      warning.code === "missing_dependency" || warning.code === "orphan_agent" ? warning.dependencyKey : undefined;
     const agentId = key && !(key in (input.entityIdMap ?? {})) ? liveAgent(key) : null;
     if (key && agentId) {
       autoMapped[key] = agentId;
@@ -318,7 +694,7 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
   }
   if (Object.keys(autoMapped).length > 0) {
     resolution = merge({ ...input, entityIdMap: { ...autoMapped, ...input.entityIdMap } });
-    planned = planImportV7WithOperations(importId, resolution);
+    planned = planImportV7WithOperations(importId, resolution, planOpts);
   }
   // Whatever the choices, a plan that would still apply an `instance` entity
   // is refused before any card. A guard: the selection (resolveV7Resolution)
@@ -332,20 +708,48 @@ export function planWithLiveDependencies(importId: string, input: AgentResolutio
   ) {
     throw new AgentImportRefusal(INSTANCE_REFUSAL);
   }
+  const nameOf = new Map(diff.map((entity) => [`${entity.type}:${entity.id}`, entity.name]));
+  checkExcludedDependencyConflicts(planned.excludedDependencyConflicts, nameOf);
   checkNewProjectNames(planned.projects, resolution, projects);
   // The flag apply hands the appliers, read where apply reads it: the staged
   // master manifest, not the summary beside it, which an archive could word differently.
   const includesSecrets = readMasterManifest(importStagingDir(importId))?.flags.includeSecrets === true; // secret-scan-ok: a flag name, not a credential
+  const leftOutByKind = leftOutCountsByKind(diff, planned.operations, planned.response.excludedChatKinds);
+  const appliedKeys = new Set(
+    planned.operations
+      .filter((entity) => entity.operation === "create" || entity.operation === "overwrite")
+      .map((entity) => entity.sourceKey),
+  );
+  const orphanAgentByKind = orphanAgentCountsByKind(planned.response.warnings, appliedKeys) as Record<string, number>;
+  const skippedCollidingChats = planned.fullRestore
+    ? planned.operations
+        .filter((entity) => entity.sourceKey.startsWith("chat:") && entity.operation === "keep")
+        .map((entity) => ({
+          sessionKey: entity.targetId,
+          name: nameOf.get(entity.sourceKey) ?? entity.targetId,
+        }))
+    : [];
+  const hasProviderKeys = planned.fullRestore ? await backupHasUsableProviderKeys(importId, options) : true;
   return {
     plan: planned.response,
     resolution,
     kinds: countsByKind(planned.operations),
+    leftOutByKind,
+    orphanAgentByKind,
     fullRestore: planned.fullRestore,
     flowScheduleCount: planned.flowScheduleCount,
     activeJobCount: planned.activeJobCount,
     includesSecrets,
     autoMapped,
     organisation: organisationOf({ planned, resolution, diff, projects, byKind: clash.byKind }),
+    source: backupSourceOf(importId),
+    replacesBuiltIns: planned.fullRestore && planned.operations.some((entity) => entity.operation === "overwrite"),
+    hasUnlockVaultItem: Boolean(ownTraces?.unlockVaultItemId),
+    hasMoveCodeVaultItem: Boolean(ownTraces?.moveCodeVaultItemId),
+    hasProviderKeys,
+    skippedCollidingChats,
+    fresh,
+    ...(ownTraces ? { ownTraces } : {}),
   };
 }
 
@@ -402,7 +806,8 @@ const NAMED_WHEN_REPLACED: ReadonlySet<string> = new Set(["memorySystem", "works
 
 /** Where the plan puts things and what it does on a clash, read from the plan itself. */
 export function organisationOf(params: {
-  planned: ReturnType<typeof planImportV7WithOperations>;
+  planned: Omit<ReturnType<typeof planImportV7WithOperations>, "excludedDependencyConflicts"> &
+    Partial<Pick<ReturnType<typeof planImportV7WithOperations>, "excludedDependencyConflicts">>;
   resolution: ImportResolutionV7;
   diff: readonly EntityDiff[];
   projects: ReadonlyMap<string, string>;
@@ -419,7 +824,12 @@ export function organisationOf(params: {
       const from = projects.get(project.sourceProjectId) ?? project.sourceProjectId;
       return project.create
         ? { from, to: resolution.projectCreateNames?.[project.sourceProjectId] ?? from, isNew: true }
-        : { from, to: getProject(project.targetProjectId)?.name ?? project.targetProjectId, isNew: false };
+        : {
+            from,
+            to: getProject(project.targetProjectId)?.name ?? project.targetProjectId,
+            isNew: false,
+            ...(project.matchedByName ? { matchedByName: true as const } : {}),
+          };
     }),
     clash: { byDefault: resolution.defaultCollision, byKind: params.byKind },
     replaced: planned.operations
@@ -445,7 +855,11 @@ export async function applyPlanned(params: {
   planDigest: string;
   includesSecrets: boolean;
   actor: string;
+  sessionKey?: string;
   approvingTurn?: TurnOrigin;
+  ownTraces?: FreshCheckOwnTraces;
+  autoGoLive?: boolean;
+  applyOptions?: StartApplyOptions;
 }): Promise<void> {
   // The page's apply door refuses anything but a previewed import; so does this one.
   if (getImport(params.importId)?.status !== "previewed") {
@@ -458,10 +872,26 @@ export async function applyPlanned(params: {
   if (refusal) {
     throw new Error(refusal);
   }
-  await startApply(params.importId, {
-    resolution: params.resolution,
-    planDigest: params.planDigest,
-    actor: params.actor,
-    ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
-  });
+  const checks =
+    params.applyOptions?.checks || params.ownTraces
+      ? {
+          ...params.applyOptions?.checks,
+          ...(params.ownTraces ? { ownTraces: params.ownTraces } : {}),
+        }
+      : undefined;
+  await startApply(
+    params.importId,
+    {
+      resolution: params.resolution,
+      planDigest: params.planDigest,
+      actor: params.actor,
+      ...(params.sessionKey ? { startedBySessionKey: params.sessionKey } : {}),
+      ...(params.approvingTurn ? { approvingTurn: params.approvingTurn } : {}),
+      ...(params.autoGoLive ? { autoGoLive: true } : {}),
+    },
+    {
+      ...params.applyOptions,
+      ...(checks ? { checks } : {}),
+    },
+  );
 }

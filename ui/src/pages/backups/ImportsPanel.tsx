@@ -139,6 +139,16 @@ function describePlanWarning(warning: ImportWarning, projectName: (sourceProject
     const matches = candidateCount ? `${candidateCount} local Fold sources match it` : "more than one local Fold source matches it";
     return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
   }
+  if (warning.code === "orphan_agent") {
+    const item = warning.entityKey ?? "An item";
+    const agent = warning.dependencyKey?.replace(/^agent:/, "") || "a deleted agent";
+    return `${item} comes in as it is (its agent ‘${agent}’ no longer exists).`;
+  }
+  if (warning.code === "unmapped_project" && warning.candidateProjects && warning.candidateProjects.length > 0) {
+    const project = warning.sourceProjectId ? `‘${projectName(warning.sourceProjectId)}’` : "A project";
+    const names = warning.candidateProjects.map((candidate) => `‘${candidate.name}’`).join(", ");
+    return `${project} matches more than one project here (${names}); choose which project it goes into or create a new one.`;
+  }
   return `${warning.code}: ${warning.entityKey ?? warning.sourceProjectId ?? "archive"}`;
 }
 

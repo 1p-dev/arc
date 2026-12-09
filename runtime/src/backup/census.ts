@@ -1114,6 +1114,9 @@ export const CENSUS: readonly CensusEntry[] = [
   configKey("cli", "instance", "CLI settings."),
 ];
 
+/** Marker stored as the auto-created personal Notes workspace's description (`ui/src/lib/notes-api.ts`). */
+export const PERSONAL_NOTES_WORKSPACE_DESCRIPTION = "__personal_notes__";
+
 /**
  * What a new tenant boots with: the definition of fresh. A full restore goes
  * only into an instance whose candidate lists hold nothing beyond these (lane
@@ -1167,6 +1170,12 @@ export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
     id: "memory-systems",
     reason: "The shared Memory Spaces workspace (`ensureMemorySystemsWorkspace`).",
   },
+  {
+    entityType: "workspace",
+    by: "description",
+    id: PERSONAL_NOTES_WORKSPACE_DESCRIPTION,
+    reason: "The empty personal Notes workspace the Web UI creates on first connect (`ensureNotesWorkspace`).",
+  },
   ...Object.values(CORE_PRIMARY_MEMORY_IDENTITIES).flatMap((identity): CensusBootDefault[] => [
     {
       entityType: "memorySystem",
@@ -1189,11 +1198,15 @@ export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
   },
 ];
 
-/** What a Workspace is matched by against the boot defaults, besides its id: its row's slug, owning agent and kind. */
+/** What a Workspace is matched by against the boot defaults, besides its id: its row's slug, owning agent, kind, marker description, manual flag, and emptiness on disk. */
 export interface WorkspaceFacts {
   slug: string | null;
   agentId: string | null;
   kind: string | null;
+  description?: string | null;
+  isManual?: boolean;
+  /** True only when the workspace's folder on disk holds no entries (checked by `fresh-check.ts` for `__personal_notes__`). */
+  isEmpty?: boolean;
 }
 
 function bootDefaultMatches(pattern: string, value: string | null | undefined): boolean {
@@ -1231,6 +1244,18 @@ export function bootDefaultKey(type: EntityType, id: string, workspace?: Workspa
         break;
       case "ownerAgent":
         value = type === "workspace" && workspace?.kind === "agent" ? workspace.agentId : null;
+        break;
+      case "description":
+        // Auto-created personal Notes workspace: exact marker description, non-manual, unowned standalone workspace.
+        // Never matched by name or slug; `fresh-check.ts` also requires `isEmpty === true` so user notes never pass.
+        value =
+          type === "workspace" &&
+          workspace != null &&
+          workspace.agentId == null &&
+          (workspace.kind == null || workspace.kind === "workspace") &&
+          workspace.isManual !== true
+            ? (workspace.description ?? null)
+            : null;
         break;
     }
     if (bootDefaultMatches(entry.id, value)) {

@@ -238,7 +238,7 @@ export function findPull(sourcePeerId: string, exportId: string): PullRecord | n
 }
 
 /** Pulls whose parts are moving or about to: the ones the timer asks the old instance about. */
-const MOVING_PULL_STATES: readonly PullState[] = ["claiming", "waitingForParts", "pulling"];
+export const MOVING_PULL_STATES: readonly PullState[] = ["claiming", "waitingForParts", "pulling"];
 /** Pulls that have not ended: moving, or claimed and waiting for the operator to confirm. */
 export const OPEN_PULL_STATES: readonly PullState[] = [...MOVING_PULL_STATES, "awaitingConfirmation"];
 

@@ -22,18 +22,29 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
-import { PENDING_RESTORE_JOURNAL_PATH } from "./full-contracts.js";
+import { hasLiveUsableProviderCredentials } from "./fresh-check.js";
+import { PENDING_RESTORE_JOURNAL_PATH, type ImportGoLiveResponse } from "./full-contracts.js";
+import { emitImportEvent } from "./job-events.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
+import { goLive, type GoLiveDeps } from "./restore-golive.js";
+import { armRestoreReconcileGate, whenRestoreReconcileSettled } from "./restore-reconcile-gate.js";
 import {
   RESTORE_HOLD_MARKER_PATH,
   resolveRestoreRoots,
   resolveUnderRoot,
   type RestoreRootDirs,
 } from "./restore-roots.js";
-import { patchRestoreState, unreleasedHold } from "./restore-state.js";
+import { patchRestoreState, readRestoreState, unreleasedHold } from "./restore-state.js";
 
 const log = getTaggedLogger("backup-restore");
+
+export {
+  armRestoreReconcileGate,
+  scheduleRestoreReconcile,
+  whenRestoreReconcileSettled,
+} from "./restore-reconcile-gate.js";
 
 /** What the reconcile starts after a restore; each has a live default, and tests pass their own. */
 export interface ReconcileDeps {
@@ -106,12 +117,15 @@ export function settleInterruptedImports(): number {
     if (rec.status === "previewing") {
       updateImportStatus(rec.id, "staged", { error: "A restart interrupted the preview; preview again." });
       patchRestoreState(rec.id, { phase: "checking", preview: null });
+      emitImportEvent({ kind: "settled", importId: rec.id, status: "staged", phase: "checking" });
     } else {
       // The transaction rolled back with the process, but files written
       // outside it may remain, which is what needs_attention says.
       updateImportStatus(rec.id, "needs_attention", { error: "A restart interrupted the apply." });
       patchRestoreState(rec.id, { phase: "done" });
       writeAudit("system", "import.needs_attention", rec.id, { error: "interrupted by a restart" });
+      emitImportEvent({ kind: "settled", importId: rec.id, status: "needs_attention", phase: "done" });
+      void notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "needs_attention" });
     }
   }
   return interrupted.length;
@@ -185,6 +199,8 @@ export function settleHoldMarker(roots: RestoreRootDirs = resolveRestoreRoots())
     });
     patchRestoreState(rec.id, { phase: "done" });
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", error: "outcome not recorded" });
+    emitImportEvent({ kind: "settled", importId: rec.id, status: "needs_attention", phase: "done" });
+    void notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "needs_attention" });
     rec = getImport(rec.id);
   }
   if (!rec || !unreleasedHold(rec)) {
@@ -202,16 +218,113 @@ export async function reconcileRestoreAfterBoot(
   deps: Partial<ReconcileDeps> = {},
   roots: RestoreRootDirs = resolveRestoreRoots(),
 ): Promise<{ importId: string; rebuilds: Promise<void> } | null> {
-  settleInterruptedImports();
+  const releaseGate = armRestoreReconcileGate();
   try {
-    return await reconcileOutcome(deps, roots);
-  } finally {
+    settleInterruptedImports();
     try {
-      settleHoldMarker(roots);
+      return await reconcileOutcome(deps, roots);
+    } finally {
+      try {
+        settleHoldMarker(roots);
+      } catch (error) {
+        log.warn(
+          { evt: "restore-hold-marker-settle-failed", error: String(error) },
+          "could not settle the hold marker",
+        );
+      }
+    }
+  } finally {
+    releaseGate();
+  }
+}
+
+/**
+ * Post-sidecar boot entry point: waits for any queued or running boot
+ * reconcile pass to settle, then runs pending one-shot auto Go live.
+ */
+export async function runBootAutoGoLive(
+  deps: Partial<GoLiveDeps> = {},
+  options: { goLiveFn?: typeof goLive; now?: () => Date } = {},
+): Promise<Array<{ importId: string; result: ImportGoLiveResponse }>> {
+  await whenRestoreReconcileSettled();
+  return runPendingAutoGoLive(deps, options);
+}
+
+/**
+ * Runs Go live once for any cleanly applied full restore whose `autoGoLive`
+ * marker was set by an agent's verified one-yes `import_apply`. Invoked after
+ * `startGatewaySidecars` with the gateway's own `startChannels` so it uses the
+ * exact same Go live path as `backup.import.golive`. Never runs on
+ * `needs_attention`, failed, merged, or page-applied imports.
+ */
+export async function runPendingAutoGoLive(
+  deps: Partial<GoLiveDeps> = {},
+  options: { goLiveFn?: typeof goLive; now?: () => Date; hasUsableProviders?: () => Promise<boolean> } = {},
+): Promise<Array<{ importId: string; result: ImportGoLiveResponse }>> {
+  const runGoLive = options.goLiveFn ?? goLive;
+  const checkProviders = options.hasUsableProviders ?? hasLiveUsableProviderCredentials;
+  const ran: Array<{ importId: string; result: ImportGoLiveResponse }> = [];
+  for (const rec of listImportsByStatus(["applied"])) {
+    const state = readRestoreState(rec);
+    if (!state.autoGoLive || !state.hold || state.hold.releasedAt) {
+      continue;
+    }
+    const { actor } = state.autoGoLive;
+    // Clear one-shot before calling goLive so a restart or error cannot fire it twice.
+    patchRestoreState(rec.id, { autoGoLive: null });
+    const hasProviders = await checkProviders().catch(() => false);
+    const noProviderHint = hasProviders ? "" : " Connect an AI provider to continue in this chat.";
+    try {
+      const result = await runGoLive(rec.id, actor, deps, options.now);
+      ran.push({ importId: rec.id, result });
+      if (result.failed.length > 0) {
+        const failedSummary = result.failed.join("; ");
+        const refreshed = getImport(rec.id);
+        const stillHeld = Boolean(refreshed && unreleasedHold(refreshed));
+        await notifyBackupJobEnded({
+          kind: "import",
+          id: rec.id,
+          outcome: "needs_attention",
+          error: `Go live could not switch on everything: ${failedSummary}`,
+          detail:
+            (stillHeld
+              ? `Go live only partly succeeded (${failedSummary}), and some restored channels or automations are still held off. Check backup_status and tell the operator.`
+              : `Go live only partly succeeded (${failedSummary}). Check backup_status and tell the operator which items still need attention.`) +
+            noProviderHint,
+          transcriptOnly: !hasProviders,
+        });
+      } else {
+        await notifyBackupJobEnded({
+          kind: "import",
+          id: rec.id,
+          outcome: "completed",
+          detail:
+            (result.restarting
+              ? "Go live succeeded; a follow-up restart was triggered to finish loading restored extensions."
+              : "Go live succeeded: restored channels and automations are now active.") + noProviderHint,
+          transcriptOnly: !hasProviders,
+        });
+      }
     } catch (error) {
-      log.warn({ evt: "restore-hold-marker-settle-failed", error: String(error) }, "could not settle the hold marker");
+      const reason = error instanceof Error ? error.message : String(error);
+      log.warn(
+        { evt: "restore-auto-golive-failed", importId: rec.id, error: reason },
+        "auto go-live after full restore failed",
+      );
+      updateImportStatus(rec.id, "applied", { error: `Go live failed: ${reason}` });
+      await notifyBackupJobEnded({
+        kind: "import",
+        id: rec.id,
+        outcome: "failed",
+        error: `Go live failed: ${reason}`,
+        detail:
+          "The backup applied, but automatic Go live failed so restored channels and automations are still held off. Check backup_status for the error and tell the operator so they can resolve it and finish Go live." +
+          noProviderHint,
+        transcriptOnly: !hasProviders,
+      });
     }
   }
+  return ran;
 }
 
 async function reconcileOutcome(
@@ -237,6 +350,8 @@ async function reconcileOutcome(
     updateImportStatus(rec.id, "failed", { error: outcome.detail ?? `The restore was refused (${outcome.refused}).` });
     patchRestoreState(rec.id, { phase: "done" });
     writeAudit("system", "import.failed", rec.id, { stage: "boot", refused: outcome.refused, detail: outcome.detail });
+    emitImportEvent({ kind: "settled", importId: rec.id, status: "failed", phase: "done" });
+    await notifyBackupJobEnded({ kind: "import", id: rec.id, outcome: "failed" });
     return { importId: rec.id, rebuilds: Promise.resolve() };
   }
   if (outcome.ok) {
@@ -253,6 +368,22 @@ async function reconcileOutcome(
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", failedSteps: outcome.failedSteps });
   }
   patchRestoreState(rec.id, { phase: "reconciling" });
+  emitImportEvent({
+    kind: "settled",
+    importId: rec.id,
+    status: outcome.ok ? "applied" : "needs_attention",
+    phase: "reconciling",
+  });
+  const stateBeforeNotice = readRestoreState(rec);
+  const deferNoticeForAutoGoLive =
+    outcome.ok && Boolean(stateBeforeNotice.autoGoLive && stateBeforeNotice.hold && !stateBeforeNotice.hold.releasedAt);
+  if (!deferNoticeForAutoGoLive) {
+    await notifyBackupJobEnded({
+      kind: "import",
+      id: rec.id,
+      outcome: outcome.ok ? "completed" : "needs_attention",
+    });
+  }
   const rebuilds = startRebuilds(rec.id, rec.resolutionJson, { ...liveDeps, ...deps });
   return { importId: rec.id, rebuilds };
 }

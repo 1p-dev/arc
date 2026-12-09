@@ -13,6 +13,8 @@ export interface EntityDiff {
   name: string;
   action: "new" | "collision" | "missing_dep";
   missing?: string[]; // for missing_dep
+  /** Soft dependencies on deleted/unregistered agents absent from both archive and target. */
+  orphanAgents?: string[];
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
   chatKind?: ImportChatKind;
@@ -43,6 +45,8 @@ export interface ImportResolution {
   missingDeps: "abort" | "skip";
   /** Optional logical subset. Dependencies are closure-added by the planner. */
   selectedEntityKeys?: string[];
+  /** Entity keys explicitly left out by `selection: { mode: "all", except }`. */
+  exceptEntityKeys?: string[];
   /** Chat kinds to leave out (`cron`, `helper`, `user`); a left-out chat's child chats go with it. */
   exceptChatKinds?: ImportChatKind[];
   /** Confirmed source-project to target-project mappings. */

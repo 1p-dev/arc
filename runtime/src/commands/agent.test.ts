@@ -76,7 +76,12 @@ import {
 } from "../infra/agent-events.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
-import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
+import {
+  enqueueSystemEvent,
+  peekSystemEventEntries,
+  peekSystemEvents,
+  resetSystemEventsForTest,
+} from "../infra/system-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
@@ -199,6 +204,21 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(fn, { prefix: "player-one-agent-" });
 }
 
+const CONNECTED_IN_MOCK_CONFIG = ["anthropic", "openai"];
+
+/** The providers an agent-defaults override names, in its model or its models map. */
+function providersNamedBy(overrides: { model?: unknown; models?: Record<string, unknown> } | undefined): string[] {
+  const model = overrides?.model;
+  const refs = [
+    ...Object.keys(overrides?.models ?? {}),
+    ...(typeof model === "string" ? [model] : []),
+    ...(model && typeof model === "object"
+      ? [(model as { primary?: string }).primary ?? "", ...((model as { fallbacks?: string[] }).fallbacks ?? [])]
+      : []),
+  ];
+  return refs.map((ref) => ref.split("/")[0] ?? "").filter((provider) => provider.length > 0);
+}
+
 function mockConfig(
   home: string,
   storePath: string,
@@ -219,6 +239,15 @@ function mockConfig(
     session: { store: storePath, mainKey: "main" },
     channels: {
       telegram: telegramOverrides ? { ...telegramOverrides } : undefined,
+    },
+    // The providers these runs route to are connected: the router keeps only connected providers' rows.
+    auth: {
+      profiles: Object.fromEntries(
+        [...new Set([...CONNECTED_IN_MOCK_CONFIG, ...providersNamedBy(agentOverrides)])].map((provider) => [
+          `${provider}:default`,
+          { provider, mode: "api_key" },
+        ]),
+      ),
     },
   } as PlayerOneConfig;
   configSpy.mockReturnValue(cfg);
@@ -488,6 +517,50 @@ describe("agentCommand", () => {
     });
   });
 
+  it("isolates inside and outside queued system events by turn origin in agentCommand", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:queued-origin-isolation";
+      writeSessionStoreSeed(store, { [sessionKey]: { sessionId: "queued-origin-session", updatedAt: Date.now() } });
+      mockConfig(home, store);
+      resetSystemEventsForTest();
+
+      enqueueSystemEvent("Operator setting notice", { sessionKey, origin: "operator" });
+      enqueueSystemEvent("Software wake payload", { sessionKey, origin: "api" });
+
+      await agentCommand(
+        {
+          message: "operator turn",
+          sessionKey,
+          inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+        },
+        runtime,
+      );
+
+      const opEntry = getLastEmbeddedCall()?.inboundSystemEntries?.find((entry) => entry.type === "system-events");
+      expect(opEntry?.text).toContain("System: ");
+      expect(opEntry?.text).toContain("Operator setting notice");
+      expect(opEntry?.text).not.toContain("Software wake payload");
+      expect(peekSystemEventEntries(sessionKey, { originClass: "outside" })).toHaveLength(1);
+
+      enqueueSystemEvent("Operator follow-up notice", { sessionKey, origin: "operator" });
+      await agentCommand(
+        {
+          message: "software turn",
+          sessionKey,
+          inputProvenance: { kind: "external_user", sourceChannel: "platform-caller", origin: "api" },
+        },
+        runtime,
+      );
+
+      const swEntry = getLastEmbeddedCall()?.inboundSystemEntries?.find((entry) => entry.type === "system-events");
+      expect(swEntry?.text).toContain("System (untrusted): ");
+      expect(swEntry?.text).toContain("Software wake payload");
+      expect(swEntry?.text).not.toContain("Operator follow-up notice");
+      expect(peekSystemEventEntries(sessionKey, { originClass: "inside" })).toHaveLength(1);
+    });
+  });
+
   it("sets runtime snapshots from source config before embedded agent run", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
@@ -500,6 +573,8 @@ describe("agentCommand", () => {
           },
         },
         session: { store, mainKey: "main" },
+        // A key on a config row is retired on load, so the account is what connects OpenAI.
+        auth: { profiles: { "openai:default": { provider: "openai", mode: "api_key" } } },
         models: {
           providers: {
             openai: {
@@ -514,8 +589,8 @@ describe("agentCommand", () => {
           },
         },
       } as unknown as PlayerOneConfig;
-      // OpenAI is the connected provider here (a key, no models): the chain
-      // names a model on it, since a chain on an unconnected provider is
+      // OpenAI is the connected provider here (an account, no models): the
+      // chain names a model on it, since a chain on an unconnected provider is
       // dropped and there is no platform default model.
       seedRoutingDefaultChain(["openai/test-model"]);
       const sourceConfig = {
@@ -2673,7 +2748,9 @@ describe("agentCommand", () => {
       // out unattended work (agents/model-picks.ts): Fold, which no person
       // watches, gets no model rather than another account's.
       seedRoutingDefaultChain(["nvidia/deepseek-ai/deepseek-v4.1-flash"]);
-      mockConfig(home, store);
+      const cfg = mockConfig(home, store);
+      // The account the chain names is connected; its terms, not a missing connection, are what refuse the job.
+      cfg.auth = { profiles: { ...cfg.auth?.profiles, "nvidia:default": { provider: "nvidia", mode: "api_key" } } };
       await expect(
         agentCommand(
           {

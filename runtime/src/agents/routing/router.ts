@@ -1331,10 +1331,15 @@ function connectedProviderIds(cfg: PlayerOneConfig): string[] {
  * never dispatch, and the run dies at startup instead of falling through to a
  * provider the operator actually connected (old tracker #345).
  *
- * FAIL-OPEN on an empty connected set. No visible connection means the signals
- * are missing, not that the instance has no providers, and filtering every
- * chain there would strand the tenant on the platform constant -- the exact
- * collapse the first attempt at the implicit-chain fix caused (2026-07-22).
+ * No exception for an empty connected set, and none for Default Pool: every
+ * pool runs this same filter (D-1205). The 2026-07-22 collapse that once
+ * justified failing open came from reading `cfg.models.providers` alone;
+ * `resolveProviderConnectivity` now reads config rows, providers.db, auth
+ * profiles and stored accounts, so an empty set means nothing is connected,
+ * and the route ends in "no provider is connected" rather than a pick on a
+ * provider with no account. One kind is not read: host cloud credentials
+ * (the AWS chain for amazon-bedrock, ADC for google-vertex and
+ * anthropic-vertex) count only through a config or providers.db row.
  *
  * `report` OFF for capability chains: those are catalogue-derived, so curated
  * models the operator never connected are EXPECTED filtering, and reporting
@@ -1474,8 +1479,6 @@ function notRoutableDrop(params: {
 function restrictToConnectedProviders(params: {
   chain: CompiledChain;
   connected: ReadonlySet<string>;
-  /** True when raw connectivity reported at least one provider before pool/extension filtering. */
-  hadConnectionData?: boolean;
   /** The operator-off set: a drop for one of these is intent, not a missing
    * connection, and is reported as `provider_disabled` (#488). */
   disabled?: ReadonlySet<string>;
@@ -1499,15 +1502,7 @@ function restrictToConnectedProviders(params: {
     chain: params.chain,
     report: params.report,
     drop: (ref, key, index, profileId) => {
-      const noConnectionData =
-        params.connected.size === 0 &&
-        !params.hadConnectionData &&
-        // Knowing no connections at all fails open only outside a payer fence (`isHardPoolFenceId`), as before.
-        !(params.activePool && isHardPoolFenceId(params.activePool.id));
-      if (noConnectionData || params.connected.has(ref.provider)) {
-        if (noConnectionData && params.checkAvailability?.(ref, profileId) === "managed_only") {
-          return { reason: "provider_not_connected" };
-        }
+      if (params.connected.has(ref.provider)) {
         return params.judge
           ? notRoutableDrop({
               judge: params.judge,
@@ -2346,7 +2341,7 @@ function resolveNeedChain(params: {
   cfg: PlayerOneConfig;
   need: RoutingNeed;
   compiled: CompiledRoutes;
-  connected: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string>; hadConnectionData?: boolean };
+  connected: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
   account: RoutingContext["account"];
   attended: boolean;
   /** The route the context gets without its need: its primary is the job's account and own model. */
@@ -2377,14 +2372,34 @@ function resolveNeedChain(params: {
           return { ref: primary, ...(thinking ? { thinking } : {}) };
         })()
       : undefined;
+  // An account outside the pool's connected set has nothing to pick from, whichever pool and however few are
+  // connected: say why, not that its models miss the need. The set is the pool's, so a provider connected on the
+  // instance but with no account in this pool is told that. With a model of its own, the job keeps it as before.
+  const account = normalizeProviderId(provider);
+  if (!sessionModel && !params.connected.set.has(account)) {
+    const connectedElsewhere =
+      params.activePool !== undefined &&
+      resolveProviderConnectivity(params.cfg).ids.some((id) => normalizeProviderId(id) === account);
+    return {
+      chain: empty,
+      pick: {
+        need: params.need,
+        account: { provider: account, ...(named?.profileId ? { profileId: named.profileId } : {}) },
+        source: "none",
+        refused: connectedElsewhere
+          ? `${account} has no account in ${params.activePool?.name ?? "this pool"}`
+          : `${account} is not connected`,
+        refusedBy: "no-model",
+      },
+    };
+  }
   const pick = pickFor(params.need, {
     cfg: params.cfg,
     account: { provider, ...(named?.profileId ? { profileId: named.profileId } : {}) },
     ...(sessionModel ? { sessionModel } : {}),
     attended: params.attended,
     usable: (ref) =>
-      (params.connected.set.size === 0 || params.connected.set.has(ref.provider)) &&
-      !params.compiled.unavailable.has(modelKey(ref.provider, ref.model)),
+      params.connected.set.has(ref.provider) && !params.compiled.unavailable.has(modelKey(ref.provider, ref.model)),
     // A need is a choice Player One makes by itself: the rule, on the job's own account.
     routable: (ref) =>
       params.judge({
@@ -2411,7 +2426,6 @@ function resolveNeedChain(params: {
   const chain = restrictToConnectedProviders({
     chain: { ...compiled, dropped: [] },
     connected: params.connected.set,
-    hadConnectionData: params.connected.hadConnectionData,
     disabled: params.connected.disabled,
     report: false,
     ...(params.activePool ? { activePool: params.activePool } : {}),
@@ -2629,7 +2643,6 @@ type ResolutionFacts = {
     ids: string[];
     set: ReadonlySet<string>;
     disabled: ReadonlySet<string>;
-    hadConnectionData: boolean;
   };
   /** The providers kept out for chat among them, read on first ask. */
   keptOut: () => KeptOutProviders;
@@ -2657,16 +2670,13 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activeP
     }
     return storeMemo;
   };
-  let connections:
-    | { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string>; hadConnectionData: boolean }
-    | undefined;
+  let connections: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> } | undefined;
   const connected = () => {
     if (!connections) {
       const connectivity = resolveProviderConnectivity(cfg);
-      const hadConnectionData = connectivity.ids.length > 0;
       const store = readStoreOnce();
       const ids = connectivity.ids.filter((id) => providerServesChatInPool(id, activePool, store));
-      connections = { ids, set: new Set(ids), disabled: connectivity.disabled, hadConnectionData };
+      connections = { ids, set: new Set(ids), disabled: connectivity.disabled };
     }
     return connections;
   };
@@ -2849,16 +2859,14 @@ function appendLastResortQuarantined(params: {
   // Reached only when there is something to restore, so the providers read
   // stays off the per-message path. Provider connectivity is a hard fact
   // rather than a cached guess: retrying a model whose provider is not
-  // connected cannot succeed. An empty set means "no connection data", which
-  // restrictToConnectedProviders also treats as "do not filter".
+  // connected cannot succeed, and an empty set means nothing is: nothing is
+  // restored.
   const connected = new Set(connectedProviderIds(params.cfg));
   const restored = candidates.filter((entryRef) => {
     const { model: bareKey, profile: profileId } = splitTrailingAuthProfile(entryRef);
     const ref = splitRouteKey(bareKey);
     return (
-      ref !== undefined &&
-      (connected.size === 0 || connected.has(ref.provider)) &&
-      params.judge(profileId ? { ...ref, profileId } : ref).routable
+      ref !== undefined && connected.has(ref.provider) && params.judge(profileId ? { ...ref, profileId } : ref).routable
     );
   });
   if (restored.length === 0) {
@@ -3047,7 +3055,6 @@ function resolveRouteTier(params: {
         restrictToConnectedProviders({
           chain: rule.chain,
           connected: connected().set,
-          hadConnectionData: connected().hadConnectionData,
           disabled: connected().disabled,
           report: !rule.catalogueDerived,
           judge,
@@ -3154,7 +3161,6 @@ function resolveBelowNeedTiers(params: {
     ids: string[];
     set: ReadonlySet<string>;
     disabled: ReadonlySet<string>;
-    hadConnectionData: boolean;
   };
   judge: ChatRowJudge;
   checkAvailability: RowAvailabilityCheck;
@@ -3185,7 +3191,6 @@ function resolveBelowNeedTiers(params: {
       restrictToConnectedProviders({
         chain: resolved,
         connected: connected().set,
-        hadConnectionData: connected().hadConnectionData,
         disabled: connected().disabled,
         report: false,
         judge,
@@ -3218,7 +3223,6 @@ function resolveBelowNeedTiers(params: {
         ? restrictToConnectedProviders({
             chain: resolvedPoolChain,
             connected: connected().set,
-            hadConnectionData: connected().hadConnectionData,
             disabled: connected().disabled,
             report: true,
             judge,
@@ -3247,7 +3251,6 @@ function resolveBelowNeedTiers(params: {
       ? restrictToConnectedProviders({
           chain: compiled.defaultChain,
           connected: connected().set,
-          hadConnectionData: connected().hadConnectionData,
           disabled: connected().disabled,
           report: true,
           judge,

@@ -141,13 +141,15 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import { createBackupExportDiscardTool, createBackupExportTool } from "../../backup/agent-tools/export-tools.js";
 import {
   createImportApplyTool,
   createImportArchiveTool,
   createImportCancelTool,
-  createImportUnlockTool,
   createImportConversationsTool,
   createImportPlanTool,
+  createImportPullTool,
+  createImportUnlockTool,
 } from "../../backup/agent-tools/import-tools.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
@@ -869,18 +871,21 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createMemorySystemSettingsSetTool());
   api.registerTool(() => createEngramStatusTool());
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
-  // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
-  api.registerTool(() => createBackupStatusTool());
+  // decision 9; D-1208-backup-status-for-every-importing-agent). Owner-only, any active agent
+  // (TOOLS_IMPORT_EXPORT); nothing that moves data or secrets.
+  api.registerTool((ctx) => createBackupStatusTool({ sessionKey: ctx.sessionKey }));
   // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
   // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
   const importContext = (ctx: PlayerOnePluginToolContext) => ({
     sessionKey: ctx.sessionKey,
     agentId: ctx.agentId,
+    senderIsOwner: ctx.senderIsOwner,
+    operatorDeviceTurn: ctx.operatorDeviceTurn,
     runId: ctx.runId,
     platformVersion: getPlayerOneBuildInfo().commit,
-    // An unlock code given as a Vault item is resolved as this agent, from the
-    // same tool context `oc_vault` is built from, never from the call. No
-    // operator or harness field: an agent's own `use` grant decides.
+    // Codes given as Vault items are resolved as this agent, from the same
+    // tool context `oc_vault` is built from, never from the call. No operator
+    // or harness field: an agent's own `use` grant decides.
     vault: {
       agentId: ctx.agentId,
       sessionKey: ctx.sessionKey,
@@ -888,13 +893,23 @@ export function installCoreAgentTools(): void {
       senderIsOwner: ctx.senderIsOwner,
       config: ctx.config,
     },
+    workspaceCaller: workspaceCallerContext(ctx),
   });
   api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
   api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
-  api.registerTool(() => createImportPlanTool());
+  api.registerTool((ctx) => createImportPullTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportPlanTool(importContext(ctx)));
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
   api.registerTool((ctx) => createImportUnlockTool(importContext(ctx)));
+  const exportContext = (ctx: PlayerOnePluginToolContext) => ({
+    ...importContext(ctx),
+    senderIsOwner: ctx.senderIsOwner,
+    operatorDeviceTurn: ctx.operatorDeviceTurn,
+    workspaceCaller: workspaceCallerContext(ctx),
+  });
+  api.registerTool((ctx) => createBackupExportTool(exportContext(ctx)));
+  api.registerTool((ctx) => createBackupExportDiscardTool(exportContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

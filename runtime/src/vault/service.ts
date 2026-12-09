@@ -12,11 +12,23 @@ import {
   registeredFlowWebhookLookup,
 } from "./flow-webhook-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
+import { generateVaultSecretValue } from "./generate.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
-import { isUserPromptCapturedVaultItem, operatorOnlyMetadataChange, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
+import {
+  BACKUP_EXPORT_SOURCE_TYPE,
+  BACKUP_MOVE_CODE_TAG,
+  BACKUP_MOVE_SOURCE_TYPE,
+  BACKUP_UNLOCK_CODE_TAG,
+  hasBackupCodeSourceType,
+  isBackupCodeVaultItem,
+  isUserPromptCapturedVaultItem,
+  operatorOnlyMetadataChange,
+  ROUTER_MINTED_SOURCE_TYPE,
+  stripBackupCodeProvenance,
+} from "./provenance.js";
 import { routerMintedEndpoint } from "./provider-credential-destination.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
@@ -47,6 +59,7 @@ import type {
   VaultItemMetadata,
   VaultItemProvenance,
   VaultPrincipalType,
+  VaultRef,
   VaultStoredItem,
   VaultUseBinding,
   VaultUseLimits,
@@ -615,6 +628,10 @@ export class VaultService {
     ) {
       this.#deny(context, "create", undefined, "provenance_source_fixed");
     }
+    // Backup unlock and move codes are written exclusively by `mintBackupPassphrase` and `storeBackupMoveCode`.
+    if (hasBackupCodeSourceType(input.metadata)) {
+      this.#deny(context, "create", undefined, "provenance_source_fixed");
+    }
     const initialAccess =
       input.initialAccess ?? (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
     const created = await this.#store.createItem({
@@ -728,6 +745,7 @@ export class VaultService {
     await this.#ensureInitialized();
     const result = await this.#store.importItem({
       ...input,
+      metadata: stripBackupCodeProvenance(input.metadata),
       importedBy: input.importedBy ?? actorFromContext(context),
     });
     if (result.status === "imported") {
@@ -1661,6 +1679,7 @@ export class VaultService {
     this.#requireOperator(context, "credential_validation_link", itemId);
     const current = await this.#managedItemOrDeny(itemId, context, "credential_validation_link");
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    this.#requireMetadataTransition(context, "credential_validation_link", current, metadata);
     if (current.currentVersion !== expectedVersion) {
       throw new Error("Vault item changed during provider credential validation");
     }
@@ -2018,6 +2037,175 @@ export class VaultService {
     }
     const value = await this.#store.getMaterial(item.id);
     this.#audit(context, "harness_mcp_value", "allowed", item.id);
+    return value;
+  }
+
+  /**
+   * Mints a fresh backup unlock passphrase using the Vault's own generator and
+   * stores it as an operator-owned item with no agent or harness grants
+   * (`backup/agent-tools/export-vault.ts`, D-1207). Neither the agent nor the
+   * user picks the value; the returned `material` Buffer goes straight into
+   * `BackupPassphrase` in memory and is zeroed immediately by the caller.
+   */
+  async mintBackupPassphrase(
+    context: VaultAuthorizationContext,
+    input: {
+      title: string;
+      description?: string;
+      projectId?: string;
+      exportId?: string;
+      tags?: string[];
+    },
+  ): Promise<{ item: VaultStoredItem; ref: VaultRef; commandRef: string; material: Buffer }> {
+    this.#requireOperator(context, "backup_export_passphrase");
+    await this.#ensureInitialized();
+    const projectId = input.projectId?.trim() || context.projectId?.trim() || undefined;
+    const generated = generateVaultSecretValue({ length: 32, format: "base64url" });
+    const material = Buffer.from(generated, "utf8");
+    const storeCopy = Buffer.from(material);
+    try {
+      const created = await this.#store.createItem({
+        metadata: {
+          kind: "password",
+          exposure: "secure-only",
+          title: input.title,
+          ...(input.description ? { description: input.description } : {}),
+          tags: [BACKUP_UNLOCK_CODE_TAG, ...(input.tags ?? [])],
+          aliases: [],
+          provenance: {
+            sourceType: BACKUP_EXPORT_SOURCE_TYPE,
+            ...(input.exportId ? { sourceId: input.exportId } : {}),
+          },
+        },
+        material: storeCopy,
+        projectId,
+        accessMode: "operator-managed",
+        creator: {
+          principalType: "operator",
+          principalId: context.principalId || "backup-export",
+          ...(projectId ? { projectId } : {}),
+        },
+      });
+      const item = (await this.#store.getItem(created.id)) ?? created;
+      this.#indexItem(item);
+      this.#audit(context, "backup_export_passphrase", "allowed", item.id);
+      return {
+        item,
+        ref: { source: "vault", provider: "player-one", id: item.id },
+        commandRef: `vault:{${item.id}}`,
+        material,
+      };
+    } catch (error) {
+      material.fill(0);
+      throw error;
+    } finally {
+      storeCopy.fill(0);
+    }
+  }
+
+  /**
+   * Stores a freshly issued backup move code as an operator-owned Vault item
+   * with no agent or harness grants, expiring with the code (`MOVE_CODE_TTL_MS`).
+   * Returns only the Vault reference; the value is never echoed back.
+   */
+  async storeBackupMoveCode(
+    context: VaultAuthorizationContext,
+    input: {
+      code: string;
+      title: string;
+      description?: string;
+      projectId?: string;
+      exportId: string;
+      expiresAt: number;
+      tags?: string[];
+    },
+  ): Promise<{ item: VaultStoredItem; ref: VaultRef; commandRef: string }> {
+    this.#requireOperator(context, "backup_move_code_mint");
+    await this.#ensureInitialized();
+    if (typeof input.code !== "string" || input.code.length === 0) {
+      this.#deny(context, "backup_move_code_mint", undefined, "invalid_move_code");
+    }
+    const projectId = input.projectId?.trim() || context.projectId?.trim() || undefined;
+    const material = Buffer.from(input.code, "utf8");
+    try {
+      const created = await this.#store.createItem({
+        metadata: {
+          kind: "secret-text",
+          exposure: "secure-only",
+          title: input.title,
+          ...(input.description ? { description: input.description } : {}),
+          tags: [BACKUP_MOVE_CODE_TAG, ...(input.tags ?? [])],
+          aliases: [],
+          provenance: {
+            sourceType: BACKUP_MOVE_SOURCE_TYPE,
+            sourceId: input.exportId,
+          },
+        },
+        material,
+        expiresAt: input.expiresAt,
+        projectId,
+        accessMode: "operator-managed",
+        creator: {
+          principalType: "operator",
+          principalId: context.principalId || "backup-export",
+          ...(projectId ? { projectId } : {}),
+        },
+      });
+      const item = (await this.#store.getItem(created.id)) ?? created;
+      this.#indexItem(item);
+      this.#audit(context, "backup_move_code_mint", "allowed", item.id);
+      return {
+        item,
+        ref: { source: "vault", provider: "player-one", id: item.id },
+        commandRef: `vault:{${item.id}}`,
+      };
+    } finally {
+      material.fill(0);
+    }
+  }
+
+  /**
+   * Reveals a minted backup unlock code or live move code exclusively to a
+   * signed-in administrator's browser session (`verifySignedInAdminBrowser`,
+   * called by `backup.export.revealCode`). Refuses every non-operator caller,
+   * every non-backup Vault item, inactive items, and expired move codes.
+   * Never reachable from agent tools or `oc_vault_manage`.
+   */
+  async readBackupCodeForOperator(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    this.#requireOperator(context, "backup_code_reveal", itemId);
+    await this.#ensureInitialized();
+    const item = await this.#store.getItem(itemId);
+    if (!item || item.status !== "active") {
+      this.#deny(context, "backup_code_reveal", undefined, "not_found");
+    }
+    if (!isBackupCodeVaultItem(item.metadata)) {
+      this.#deny(context, "backup_code_reveal", item.id, "not_backup_code");
+    }
+    if (item.expiresAt !== undefined && item.expiresAt <= Date.now()) {
+      this.#deny(context, "backup_code_reveal", item.id, "expired");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "backup_code_reveal", "allowed", item.id);
+    return value;
+  }
+
+  /**
+   * Resolves a backup move code named as a Vault item by an agent pulling a
+   * backup (`backup/agent-tools/import-pull*`, decision D-1207). Mirrors
+   * `resolveForBackupUnlock`: agent or harness principal only, refuses operator
+   * contexts, requires a `use` grant, and audits every outcome under its own
+   * `backup_move_code` action.
+   */
+  async resolveForBackupMoveCode(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    if ((context.principalType !== "agent" && context.principalType !== "harness") || context.operator === true) {
+      this.#deny(context, "backup_move_code", undefined, "agent_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "backup_move_code");
+    if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
+      this.#deny(context, "backup_move_code", item.id, "policy_denied");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "backup_move_code", "allowed", item.id);
     return value;
   }
 
@@ -2385,6 +2573,16 @@ export class VaultService {
     }
     if (isUserPromptCapturedVaultItem(current.metadata) && !isUserPromptCapturedVaultItem(next)) {
       this.#deny(context, action, current.id, "capture_marker_required");
+    }
+    // No caller (operator included) may turn an ordinary item into a minted backup code,
+    // or alter the provenance sourceType of a minted backup code after creation.
+    const wasBackupCode = hasBackupCodeSourceType(current.metadata);
+    const nextBackupCode = hasBackupCodeSourceType(next);
+    if (
+      nextBackupCode !== wasBackupCode ||
+      (wasBackupCode && next.provenance?.sourceType.trim() !== current.metadata.provenance?.sourceType.trim())
+    ) {
+      this.#deny(context, action, current.id, "provenance_source_fixed");
     }
     // Only the operator names an item's provider, says it was typed or linked on Accounts, or changes its exposure
     // (`operatorOnlyMetadataChange`). `oc_vault_manage` runs as the operator in the operator's own turn, so it holds

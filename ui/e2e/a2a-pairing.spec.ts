@@ -18,12 +18,13 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * Author: lane `{01u}`. `runtime/test/a2a/pairing-journey.e2e.test.ts` walks
  * the same journey through the RPCs; this walks it through the UI, which is the
  * only thing that proves the page and not just the contract it was built from.
- * A person does the three halves no machine may: reads a code out of one
- * browser, types it into the other, and -- since the key-binding review -- says
- * back in the first one that the other person accepted it. That third act is
- * what makes the code mean anything on the asking side; without it the page
- * imported by itself on an unsigned "approved" and anybody who owned the link
- * could answer it.
+ * A person does the halves no machine may: copies the pairing code out of the
+ * asking browser and pastes it into the approving browser's Requests tab.
+ * Under pairing wire 4 (`d891792549`), the asking installation proves
+ * possession of the secret first and the approving installation returns an
+ * owner proof bound to the same secret, so the asking page verifies the proof
+ * on its poll beat and imports automatically without an extra confirmation
+ * click.
  *
  * Opt-in, because it costs two full-boot runtimes (about 80 seconds and 800 MB
  * each) and a browser:
@@ -90,29 +91,46 @@ async function capture(page: Page, name: string): Promise<void> {
 
 type TabLabel = "Shared by you" | "Requests" | "Shared with you" | "Pairing" | "People & agents";
 
+const SHARING_SECTIONS_NAV = "Sharing sections";
+
 /**
  * The page is tabbed, and each tab is a route. Move the way a person does, by
- * the strip, and wait for the header to name the tab before touching its rows.
+ * the "Sharing sections" strip, and wait for that tab to mark itself current
+ * before touching its rows.
  *
  * THE STRIP FOLDS WHAT DOES NOT FIT into a "More tabs" popover, and with the
  * Admin menu and the assist panel open it does not all fit at this width. So a
  * tab that is not on the strip is looked for behind that button, which is what
  * a person does.
  *
- * By role and name rather than by an attribute: the strip keeps a hidden copy
- * of every tab to measure with, which an attribute selector would also match.
- * By the start of the name, because Requests carries its count in it.
+ * By role and name rather than by an attribute: the strip keeps an
+ * `aria-hidden` copy of every tab to measure with, which an attribute selector
+ * would also match while `getByRole` ignores it. By the start of the name,
+ * because Requests carries its count in it.
  */
 async function openTab(page: Page, label: TabLabel): Promise<void> {
-  const tab = page.getByRole("button", { name: new RegExp(`^${label}`) });
-  if (!(await tab.isVisible())) await page.getByRole("button", { name: "More tabs" }).click();
-  await tab.click();
+  const name = new RegExp(`^${label}`);
+  const strip = page.getByRole("navigation", { name: SHARING_SECTIONS_NAV });
+  const inStrip = strip.getByRole("button", { name });
+  if (await inStrip.isVisible()) {
+    await inStrip.click();
+  } else {
+    await strip.getByRole("button", { name: "More tabs" }).click();
+    await page.getByRole("button", { name }).click();
+  }
   await expectTab(page, label);
 }
 
-/** The header names the open tab, whatever the strip has had to fold away. */
+/**
+ * The page heading is always "Sharing" (`CONNECTIONS_PAGE_LABEL`); the open
+ * tab stays pinned in the "Sharing sections" strip with `aria-current="page"`.
+ */
 async function expectTab(page: Page, label: TabLabel): Promise<void> {
-  await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible({ timeout: 60_000 });
+  const tab = page
+    .getByRole("navigation", { name: SHARING_SECTIONS_NAV })
+    .getByRole("button", { name: new RegExp(`^${label}`) });
+  await expect(tab).toBeVisible({ timeout: 60_000 });
+  await expect(tab).toHaveAttribute("aria-current", "page", { timeout: 60_000 });
 }
 
 /** The phone the mobile project is pinned to (`playwright.config.ts`), so these shots compare with its. */
@@ -308,7 +326,7 @@ test.describe("two instances pair through the Sharing page", () => {
     });
   });
 
-  test("publish, ask, read a code out, get it wrong, get it right, confirm, and revoke", async ({ browser }) => {
+  test("publish, ask, copy the code, get it wrong, get it right, import on proof, and revoke", async ({ browser }) => {
     test.setTimeout(20 * 60 * 1000);
 
     const alphaContext = await browser.newContext();
@@ -366,7 +384,7 @@ test.describe("two instances pair through the Sharing page", () => {
       await capture(beta, "beta-card-before-asking");
     });
 
-    await test.step("beta pastes the link and is given a code to read out", async () => {
+    await test.step("beta pastes the link and is given a code to send", async () => {
       await beta.getByRole("button", { name: "Ask for access" }).click();
       // WHERE IT WENT, as the installation and nothing after it: the address
       // behind the request names alpha's private id for its agent, and the link
@@ -374,10 +392,12 @@ test.describe("two instances pair through the Sharing page", () => {
       const where = beta.locator("[data-a2a-request-origin]").first();
       await expect(where).toHaveText(new URL(shareUrl).origin, { timeout: 30_000 });
       await expect(beta.locator("[data-a2a-request]").first()).not.toContainText("__a2a__");
-      const codeBlock = beta.getByText("Read this out to them");
+      const codeBlock = beta.getByText("Your code for this request");
       await expect(codeBlock).toBeVisible({ timeout: 60_000 });
-      code = (await beta.locator("p.font-mono").first().innerText()).trim();
+      code = (await beta.locator("[data-a2a-pairing-code]").first().innerText()).trim();
       expect(code.length).toBeGreaterThan(4);
+      // Nothing is imported before alpha approves with the code.
+      await expect(beta.locator("[data-a2a-imported]")).toHaveCount(0);
       await capture(beta, "beta-code");
     });
 
@@ -400,7 +420,7 @@ test.describe("two instances pair through the Sharing page", () => {
     });
 
     await test.step("a wrong code is refused in words, and costs a try", async () => {
-      await alpha.getByLabel("Code they read out").fill("ZZZZZ-ZZZZZ");
+      await alpha.getByLabel("Code they sent you").fill("ZZZZZ-ZZZZZ");
       await alpha.getByRole("button", { name: "Approve" }).click();
       const refusal = alpha.getByRole("alert").first();
       await expect(refusal).toBeVisible({ timeout: 30_000 });
@@ -414,7 +434,7 @@ test.describe("two instances pair through the Sharing page", () => {
     });
 
     await test.step("the right code approves it", async () => {
-      await alpha.getByLabel("Code they read out").fill(code);
+      await alpha.getByLabel("Code they sent you").fill(code);
       await alpha.getByRole("button", { name: "Approve" }).click();
       await expect(alpha.getByText("Nothing is waiting for you")).toBeVisible({ timeout: 60_000 });
       // The approval is a row under Who has access, on the Pairing tab with
@@ -424,34 +444,13 @@ test.describe("two instances pair through the Sharing page", () => {
       await capture(alpha, "alpha-approved");
     });
 
-    await test.step("beta is told they approved, and nothing is imported until a person says so", async () => {
-      // THE SECOND HUMAN ACT, and the step this spec exists to prove. The page
-      // polls `a2a.pair.poll` every five seconds while a code is on screen, and
-      // that call reports and imports nothing: before the key-binding review it
-      // was the claim, and the agent landed here by itself on the other side's
-      // unsigned word. What the person sees is that they have approved and a
-      // button that says what pressing it means.
-      const approvedNotice = beta.getByText("They have approved on their side.");
-      await expect(approvedNotice).toBeVisible({ timeout: 60_000 });
-      // And the sentence that makes the code worth reading out: what to ask,
-      // and that "no request here" means stop.
-      await expect(beta.getByText(/did a request from you arrive/)).toBeVisible();
-      await expect(beta.getByText(/stop here and do not finish it/)).toBeVisible();
-      // Nothing has arrived yet, which is the whole point of the split. Asked
-      // of the roster row itself: this used to read `getByText(/cannot be
-      // messaged from this installation yet/)` and count zero, which the flip
-      // to available dispatch turned into an assertion that cannot fail,
-      // because the sentence it counted no longer exists anywhere.
-      await expect(beta.locator("[data-a2a-imported]")).toHaveCount(0);
-      await capture(beta, "beta-approved-awaiting-confirmation");
-    });
-
     let importedAgentId = "";
-    let importedAgentName = "";
 
-    await test.step("beta's person confirms the code was accepted, and the agent arrives", async () => {
-      await beta.getByRole("button", { name: "They said the code was accepted" }).click();
-
+    await test.step("beta verifies alpha's approval on its poll beat and the agent arrives", async () => {
+      // Under pairing wire 4, `a2a.pair.poll` runs on a 5 s beat while a code is
+      // showing, verifies alpha's owner proof, and `a2a.pair.claim` verifies it
+      // again before importing automatically -- no extra human press is needed.
+      //
       // What arriving MEANS, asserted on the row rather than on a sentence.
       // Until 2026-09-20 this waited for "cannot be messaged from this
       // installation yet", which was true only while remote dispatch was
@@ -467,30 +466,30 @@ test.describe("two instances pair through the Sharing page", () => {
 
       importedAgentId = (await importedRow.getAttribute("data-a2a-imported")) ?? "";
       expect(importedAgentId).not.toBe("");
-      importedAgentName = (await importedRow.locator("p").first().innerText()).trim();
-      // Both guarded, and the name is the one that matters: the next step
-      // asserts the composer's notice CONTAINS this string, and `toContainText("")`
-      // passes against anything at all.
+      const importedAgentName = (await importedRow.locator("p").first().innerText()).trim();
       expect(importedAgentName).not.toBe("");
       await capture(beta, "beta-imported");
     });
 
-    await test.step("its chat says the messages leave this instance", async () => {
+    await test.step("its new chat says the agent is shared and runs on their instance", async () => {
       // A new chat pre-selected to the imported agent: `/chat/<agent-id>` is a
       // deep link to a BLANK chat (Index.tsx disambiguates the splat), so this
       // opens no session, sends nothing and needs no model -- there is none in
-      // this harness. The composer's notice is the other half of the badge:
-      // the same execution kind decides both, and this one is what a person
-      // reads before they type.
+      // this harness. Since 2026-09-23 (`9213c60`), the composer's
+      // `ExternalAudienceNotice` shows only once a chat has started; on the
+      // new-chat page `NewChatAgentNote` says the agent is shared and names
+      // the installation it runs on.
       await beta.goto(`/chat/${encodeURIComponent(importedAgentId)}`, {
         waitUntil: "domcontentloaded",
       });
-      const notice = beta.locator("[data-external-audience-notice]");
-      await expect(notice).toBeVisible({ timeout: 60_000 });
-      // Under the roster's own display name, read from the row rather than
-      // hard-coded, so a rename on either side cannot make this pass by luck.
-      await expect(notice).toContainText(importedAgentName);
-      await capture(beta, "beta-composer-external-audience");
+      // Dismiss the one-time beta announcement modal on a fresh browser context
+      // so the page behind it is interactive and visible in the screenshot.
+      await beta.getByRole("button", { name: "Got it" }).click({ timeout: 5_000 }).catch(() => {});
+      const note = beta.locator("[data-new-chat-remote-agent-note]");
+      await expect(note).toBeVisible({ timeout: 60_000 });
+      await expect(note).toContainText(new URL(instances.alpha.httpUrl).host, { timeout: 30_000 });
+      await expect(note).toContainText(/runs on their instance/i);
+      await capture(beta, "beta-new-chat-remote-note");
     });
 
     await test.step("the shared agent carries its share name and beta's own copy of the picture", async () => {

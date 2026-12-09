@@ -312,7 +312,8 @@ export async function runReplyAgent(params: {
     (isStreaming || joinsStartingTurn) &&
     !opts?.images?.length &&
     sessionCtx.SenderIdentityUnverified !== true &&
-    sessionCtx.SenderIsApp !== true;
+    sessionCtx.SenderIsApp !== true &&
+    sessionCtx.SenderIsSoftware !== true;
   if (steerEligible) {
     // Pure steer consumes the message mid-run; steer-backlog also enqueues a
     // followup below, so drain/lost tracking (which would double-requeue)

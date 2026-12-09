@@ -557,7 +557,9 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       await expect(
         runEmbeddedPiAgent({
           ...overflowBaseRunParams,
-          config: {},
+          // Anthropic connected (an auth profile): the router keeps only
+          // connected providers' chain rows, so the seeded chain needs one.
+          config: { auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } } },
         }),
       ).rejects.toBe(normalized);
     } finally {
