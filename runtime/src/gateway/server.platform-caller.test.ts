@@ -584,6 +584,9 @@ describe("software caller over a live gateway WebSocket and HTTP server", () => 
       }
     });
 
+    const opHello = await connectReq(started.ws);
+    expect(opHello.ok, opHello.error?.message).toBe(true);
+
     const hello = await connectReq(swWs, {
       skipDefaultAuth: true,
       device: null,

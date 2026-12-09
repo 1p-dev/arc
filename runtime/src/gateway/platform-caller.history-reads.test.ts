@@ -493,7 +493,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
         state: "open",
         round: 1,
         revision: 1,
-        components: [],
+        spec: { components: [] },
       } as unknown as CardRecord;
       const ownCard: CardRecord = {
         uiId: "card-in-own",
@@ -501,7 +501,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
         state: "open",
         round: 1,
         revision: 1,
-        components: [],
+        spec: { components: [] },
       } as unknown as CardRecord;
       const cards = new Map<string, CardRecord>([
         [mainCard.uiId, mainCard],
