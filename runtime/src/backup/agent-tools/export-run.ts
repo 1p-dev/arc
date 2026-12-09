@@ -17,12 +17,15 @@
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listProjects } from "../../projects/store.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import { VERSION } from "../../version.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { writeAudit } from "../audit.js";
+import { countSelection } from "../estimate.js";
 import { BackupStartError, cancelBackupStart, FULL_BACKUP_FLAGS, startBackup } from "../full-backup.js";
+import type { EntityTypeV7 } from "../full-contracts.js";
 import { notifyBackupJobEnded } from "../job-notice.js";
 import type { ExportFlags, ExportScope, Selection } from "../manifest.js";
 import { backupMove } from "../move/consumer.js";
@@ -47,6 +50,13 @@ import {
   type ExportFileWriterDeps,
 } from "./export-file-writer.js";
 import {
+  nonZeroEntityCounts,
+  resolveExportProjectsScope,
+  type ProjectLookupEntry,
+  type ProjectsExportScopeInput,
+  type ResolvedExportProject,
+} from "./export-project-scope.js";
+import {
   deleteUnusedMintedItem,
   ExportVaultUnavailableError,
   mintExportUnlockCode,
@@ -55,6 +65,8 @@ import {
   storeExportMoveCode,
   type ExportVaultDeps,
 } from "./export-vault.js";
+
+export type { ProjectsExportScopeInput, ResolvedExportProject } from "./export-project-scope.js";
 
 const log = createSubsystemLogger("backup");
 
@@ -70,9 +82,11 @@ export type ChosenExportScopeInput = {
   includeAgentSkills?: boolean;
 };
 
+export type ExportScopeInput = "full" | ChosenExportScopeInput | ProjectsExportScopeInput;
+
 export type AgentExportInput = {
-  /** Fresh export scope (`"full"` or chosen items). Mutually exclusive with `exportId`. */
-  scope?: "full" | ChosenExportScopeInput;
+  /** Fresh export scope (`"full"`, `projects`, or chosen items). Mutually exclusive with `exportId`. */
+  scope?: ExportScopeInput;
   /** Existing ready export id to mint a fresh move code for or write to a workspace folder. */
   exportId?: string;
   includeSecrets: boolean;
@@ -101,6 +115,8 @@ export type AgentExportOutcome =
       mode: "wholeSet";
       includesSecrets: boolean;
       encrypted: boolean;
+      projects?: ResolvedExportProject[];
+      counts?: Partial<Record<EntityTypeV7, number>>;
       unlockCode?: AgentExportVaultRefInfo;
       moveCode?: AgentExportVaultRefInfo;
       workspaceId?: string;
@@ -112,6 +128,7 @@ export type AgentExportOutcome =
       ok: false;
       code: string;
       message: string;
+      matches?: ResolvedExportProject[];
     };
 
 export type AgentExportDiscardOutcome =
@@ -123,6 +140,8 @@ export type AgentExportRunDeps = {
   fileWriter?: ExportFileWriterDeps;
   moveSource?: () => Pick<MoveSource, "availability" | "issueForActor" | "revoke">;
   startBackupFn?: typeof startBackup;
+  listProjectsFn?: () => readonly ProjectLookupEntry[];
+  countSelectionFn?: typeof countSelection;
 };
 
 function pendingDeliveries(): Map<string, Promise<void>> {
@@ -172,21 +191,65 @@ function safeErrorCode(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function resolveScopeAndFlags(
-  scopeInput: "full" | ChosenExportScopeInput,
+type ResolvedExportRequest =
+  | {
+      ok: true;
+      scope: ExportScope;
+      selection?: Selection;
+      exclude?: SelectionExclusions;
+      flags: ExportFlags;
+      projects?: ResolvedExportProject[];
+      counts?: Partial<Record<EntityTypeV7, number>>;
+    }
+  | {
+      ok: false;
+      code: string;
+      message: string;
+      matches?: ResolvedExportProject[];
+    };
+
+async function resolveScopeAndFlags(
+  scopeInput: ExportScopeInput,
   includeSecrets: boolean,
-): { scope: ExportScope; selection?: Selection; exclude?: SelectionExclusions; flags: ExportFlags } {
+  deps: AgentExportRunDeps,
+): Promise<ResolvedExportRequest> {
   if (scopeInput === "full") {
     return {
+      ok: true,
       scope: { kind: "instance" },
       flags: { ...FULL_BACKUP_FLAGS, includeSecrets }, // secret-scan-ok: a boolean flag name
     };
+  }
+  if (scopeInput.kind === "projects") {
+    const liveProjects = (deps.listProjectsFn ?? listProjects)();
+    const resolved = resolveExportProjectsScope(scopeInput, liveProjects, includeSecrets);
+    if (!resolved.ok) {
+      return resolved;
+    }
+    try {
+      const rawCounts = await (deps.countSelectionFn ?? countSelection)(resolved.scope, resolved.selection);
+      return {
+        ok: true,
+        scope: resolved.scope,
+        selection: resolved.selection,
+        flags: resolved.flags,
+        projects: resolved.projects,
+        counts: nonZeroEntityCounts(rawCounts),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        code: "invalid_scope",
+        message: safeErrorMessage(error, "Could not resolve items in the selected project scope."),
+      };
+    }
   }
   const exportScope: ExportScope =
     scopeInput.kind === "project"
       ? { kind: "project", projectId: scopeInput.projectId ?? "" }
       : { kind: "allProjects" };
   return {
+    ok: true,
     scope: exportScope,
     selection: scopeInput.selection,
     ...(scopeInput.exclude ? { exclude: scopeInput.exclude } : {}),
@@ -241,6 +304,8 @@ async function deliverExistingReadyExport(
       ? { vaultRef: prevDelivery.unlockCodeRef, title: prevDelivery.unlockCodeTitle }
       : undefined;
   const isEncrypted = preparedSetEncrypted(existing.id);
+  const readySummary = preparedSetSummary(existing.id);
+  const readyCounts = readySummary?.counts ? nonZeroEntityCounts(readySummary.counts) : undefined;
 
   if (params.for === "move") {
     const projectId = resolveExportProjectId(params.vault, params.sessionKey, deps.vault);
@@ -276,6 +341,7 @@ async function deliverExistingReadyExport(
         mode: "wholeSet",
         includesSecrets: existing.flags.includeSecrets, // secret-scan-ok: a flag name, not a credential
         encrypted: isEncrypted,
+        ...(readyCounts ? { counts: readyCounts } : {}),
         ...(unlockInfo ? { unlockCode: unlockInfo } : {}),
         moveCode: { vaultRef: stored.vaultRef, title: stored.title, expiresAt: stored.expiresAt },
         delivery: "ready",
@@ -328,6 +394,7 @@ async function deliverExistingReadyExport(
       mode: "wholeSet",
       includesSecrets: existing.flags.includeSecrets, // secret-scan-ok: a flag name, not a credential
       encrypted: true,
+      ...(readyCounts ? { counts: readyCounts } : {}),
       ...(unlockInfo ? { unlockCode: unlockInfo } : {}),
       workspaceId: written.workspaceId,
       folder: written.folder,
@@ -407,6 +474,14 @@ export async function startAgentExport(
     }
   }
 
+  // Resolve scope (including project lookup and counts) before minting any Vault item
+  // so an unknown or ambiguous project name never leaves an unused Vault entry behind.
+  const resolvedRequest = await resolveScopeAndFlags(params.scope, params.includeSecrets, deps);
+  if (!resolvedRequest.ok) {
+    return resolvedRequest;
+  }
+  const { scope, selection, exclude, flags, projects: resolvedProjects, counts } = resolvedRequest;
+
   // Capture projectId and instanceName synchronously in this turn, never from a later turn.
   const projectId = resolveExportProjectId(params.vault, params.sessionKey, deps.vault);
   const instanceName = await (deps.vault?.resolveInstanceName ?? resolveExportInstanceName)();
@@ -434,7 +509,6 @@ export async function startAgentExport(
     }
   }
 
-  const { scope, selection, exclude, flags } = resolveScopeAndFlags(params.scope, params.includeSecrets);
   const baseDelivery: ExportAgentDelivery = {
     target: params.for,
     state: "pending",
@@ -515,6 +589,8 @@ export async function startAgentExport(
     mode: "wholeSet",
     includesSecrets: params.includeSecrets, // secret-scan-ok: a flag name, not a credential
     encrypted: encryptWithVault,
+    ...(resolvedProjects ? { projects: resolvedProjects } : {}),
+    ...(counts ? { counts } : {}),
     ...(minted ? { unlockCode: { vaultRef: minted.vaultRef, title: minted.title } } : {}),
     ...(validatedWorkspace
       ? { workspaceId: params.workspaceId!.trim(), folder: validatedWorkspace.relativeFolder }
@@ -682,7 +758,7 @@ export type HostStartExportInput = {
   for: ExportDeliveryTarget;
   includeSecrets: boolean;
   outDir?: string;
-  scope?: "full" | ChosenExportScopeInput;
+  scope?: ExportScopeInput;
   platformVersion?: string;
 };
 
@@ -739,6 +815,12 @@ export async function hostStartExport(
     }
   }
 
+  const resolvedRequest = await resolveScopeAndFlags(scopeInput, params.includeSecrets, deps);
+  if (!resolvedRequest.ok) {
+    return resolvedRequest;
+  }
+  const { scope, selection, exclude, flags, projects: resolvedProjects, counts } = resolvedRequest;
+
   // Per design ruling (option a + option i): EVERY hostStart export (both --for file
   // and --for move, with or without --secrets) ALWAYS encrypts with a Vault-minted
   // operator passphrase, so no local process can produce plaintext instance exports
@@ -763,7 +845,6 @@ export async function hostStartExport(
     }
   }
 
-  const { scope, selection, exclude, flags } = resolveScopeAndFlags(scopeInput, params.includeSecrets);
   const baseDelivery: ExportAgentDelivery = {
     target: params.for,
     state: "pending",
@@ -831,6 +912,8 @@ export async function hostStartExport(
     mode: "wholeSet",
     includesSecrets: params.includeSecrets, // secret-scan-ok: a flag name, not a credential
     encrypted: encryptWithVault,
+    ...(resolvedProjects ? { projects: resolvedProjects } : {}),
+    ...(counts ? { counts } : {}),
     ...(minted ? { unlockCode: { vaultRef: minted.vaultRef, title: minted.title } } : {}),
     ...(validatedOutDir ? { folder: validatedOutDir } : {}),
     delivery: "pending",

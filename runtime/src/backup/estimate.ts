@@ -336,7 +336,9 @@ export function normaliseSizingRequest(request: SizingRequest): SizingRequest {
   const scope: ExportEstimateRequest["scope"] =
     request.scope.kind === "project"
       ? { kind: "project", projectId: String(request.scope.projectId) }
-      : { kind: request.scope.kind };
+      : request.scope.kind === "projects"
+        ? { kind: "projects", projectIds: [...new Set(request.scope.projectIds.map(String))].toSorted() }
+        : { kind: request.scope.kind };
   const flags = request.flags as Partial<Record<keyof ExportFlags, unknown>>;
   return {
     scope,

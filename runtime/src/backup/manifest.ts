@@ -35,6 +35,7 @@ export const MAX_ARCHIVE_ENTRIES = 500_000;
  */
 export type ExportScope =
   | { kind: "project"; projectId: string }
+  | { kind: "projects"; projectIds: string[] }
   | { kind: "allProjects" }
   | { kind: "global" }
   | { kind: "instance" };
@@ -385,6 +386,13 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
 
   if (manifest.scope.kind === "project") {
     assertProjectId(manifest.scope.projectId);
+  } else if (manifest.scope.kind === "projects") {
+    if (!Array.isArray(manifest.scope.projectIds) || manifest.scope.projectIds.length === 0) {
+      throw new Error("invalid_project_id");
+    }
+    for (const projectId of manifest.scope.projectIds) {
+      assertProjectId(projectId);
+    }
   }
   const poolIdPattern = /^[a-z0-9][a-z0-9._-]{0,119}$/;
   for (const project of manifest.projects) {

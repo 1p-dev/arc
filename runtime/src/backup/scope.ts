@@ -42,6 +42,34 @@ export function instanceScopeSelection(): Selection {
   return selection;
 }
 
+/**
+ * The selection keys a project-bundle export covers, matching the Backups page's
+ * Projects panel (`ui/src/pages/backups/ProjectsPanel.tsx`). Teams are omitted
+ * because they have no portable packer (`isCarriedMembership`).
+ */
+export const PROJECT_BUNDLE_BASE_SELECTION_KEYS = [
+  "projectSkills",
+  "agents",
+  "workspaces",
+  "memorySystems",
+  "flows",
+  "jobs",
+  "scheduledTasks",
+  "contactLists",
+] as const satisfies readonly (keyof Selection)[];
+
+/** Selection for exporting one or more whole projects through the same project graph as the Backups page. */
+export function projectBundleSelection(options: { includeChats?: boolean } = {}): Selection {
+  const selection: Selection = {};
+  for (const key of PROJECT_BUNDLE_BASE_SELECTION_KEYS) {
+    (selection as Record<string, "all">)[key] = "all";
+  }
+  if (options.includeChats !== false) {
+    selection.chats = "all";
+  }
+  return selection;
+}
+
 /** Ids left out of a selection key that stays `"all"` (server-side select all). */
 export type SelectionExclusions = NonNullable<ExportStartRequest["exclude"]>;
 
@@ -347,6 +375,9 @@ export function scopeEligibleIds(
 export function scopeRequiredProjectIds(scope: ExportScope, graph: ExportProjectGraph): string[] {
   if (scope.kind === "project") {
     return [scope.projectId];
+  }
+  if (scope.kind === "projects") {
+    return [...scope.projectIds];
   }
   if (scope.kind === "instance") {
     return graph.projects.map((project) => project.sourceId);

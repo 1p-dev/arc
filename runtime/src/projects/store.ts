@@ -1970,9 +1970,28 @@ export function flowProjectEntityId(workspaceId: string, flowName: string): stri
  * reconstructed from the target instance's own agent rules. */
 export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnapshot {
   const db = getPlayerOneDb();
-  const projectIds = scope.kind === "project" ? [assertProjectId(scope.projectId)] : allProjectIds(db);
+  let projectIds: string[];
   if (scope.kind === "project") {
-    requireProject(db, projectIds[0]);
+    const id = assertProjectId(scope.projectId);
+    requireProject(db, id);
+    projectIds = [id];
+  } else if (scope.kind === "projects") {
+    if (!Array.isArray(scope.projectIds) || scope.projectIds.length === 0) {
+      throw new Error("project_id_required");
+    }
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const rawId of scope.projectIds) {
+      const id = assertProjectId(rawId);
+      if (!seen.has(id)) {
+        seen.add(id);
+        requireProject(db, id);
+        unique.push(id);
+      }
+    }
+    projectIds = unique;
+  } else {
+    projectIds = allProjectIds(db);
   }
 
   const placeholders = projectIds.map(() => "?").join(", ");

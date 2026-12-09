@@ -205,7 +205,10 @@ export type ProjectsChangedEvent = {
   previousParentId?: string | null;
 };
 
-export type ProjectGraphScope = { kind: "project"; projectId: string } | { kind: "allProjects" };
+export type ProjectGraphScope =
+  | { kind: "project"; projectId: string }
+  | { kind: "projects"; projectIds: string[] }
+  | { kind: "allProjects" };
 
 export type ProjectGraphProject = {
   sourceId: string;

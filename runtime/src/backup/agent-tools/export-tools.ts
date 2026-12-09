@@ -18,7 +18,12 @@ import type { VaultToolContext } from "../../vault/access.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import type { Selection } from "../manifest.js";
 import type { SelectionExclusions } from "../scope.js";
-import type { ChosenExportScopeInput, ExportDeliveryTarget } from "./export-run.js";
+import type {
+  ChosenExportScopeInput,
+  ExportDeliveryTarget,
+  ExportScopeInput,
+  ProjectsExportScopeInput,
+} from "./export-run.js";
 import { exportTurnRefusal, type ExportTurnGateDeps } from "./export-turn-gate.js";
 
 const loadRuntime = createLazyRuntimeModule(() => import("./export-tools.runtime.js"));
@@ -46,11 +51,34 @@ function text(params: Record<string, unknown>, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function parseChosenScope(raw: unknown): ChosenExportScopeInput | null {
+function parseProjectsScope(obj: Record<string, unknown>): ProjectsExportScopeInput | null {
+  if (!Array.isArray(obj.projects) || obj.projects.length === 0) {
+    return null;
+  }
+  const projects: string[] = [];
+  for (const entry of obj.projects) {
+    if (typeof entry !== "string") {
+      return null;
+    }
+    projects.push(entry);
+  }
+  return {
+    kind: "projects",
+    projects,
+    ...(typeof obj.includeWorkspaceFiles === "boolean" ? { includeWorkspaceFiles: obj.includeWorkspaceFiles } : {}),
+    ...(typeof obj.includeAgentSkills === "boolean" ? { includeAgentSkills: obj.includeAgentSkills } : {}),
+    ...(typeof obj.includeChats === "boolean" ? { includeChats: obj.includeChats } : {}),
+  };
+}
+
+function parseObjectScope(raw: unknown): ChosenExportScopeInput | ProjectsExportScopeInput | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
   const obj = raw as Record<string, unknown>;
+  if (obj.kind === "projects") {
+    return parseProjectsScope(obj);
+  }
   const kind = obj.kind === "project" ? "project" : obj.kind === "allProjects" ? "allProjects" : null;
   if (!kind) {
     return null;
@@ -98,6 +126,10 @@ function exportRemedy(code: string): string {
       return "Find the exportId with backup_status and call again.";
     case "built_on_other_version":
       return "This export was prepared on a different Arc build. Call backup_export again with scope to make a fresh export, and discard the old one with backup_export_discard.";
+    case "project_not_found":
+      return 'Check the exact project name or id and call backup_export again with scope: { kind: "projects", projects: ["<id or exact name>"] }.';
+    case "ambiguous_project":
+      return 'Pass the exact project id from the matching projects list in scope: { kind: "projects", projects: ["<project-id>"] }.';
     case "not_ready":
       return "Follow the export with backup_status until it finishes, then call backup_export with exportId if needed.";
     default:
@@ -146,9 +178,26 @@ export function createBackupExportTool(ctx: ExportToolContext): AnyAgentTool {
       properties: {
         scope: {
           description:
-            'What to export: "full" for a full instance backup, or an object { kind: "allProjects" | "project", projectId?, selection, exclude?, includeDependencies?, includeWorkspaceFiles?, includeAgentSkills? } for chosen items. Omit only when passing exportId to mint a fresh move code or write files for a ready export.',
+            'What to export: "full" for a full instance backup, { kind: "projects", projects: ["<id or exact name>", ...], includeWorkspaceFiles?, includeAgentSkills?, includeChats? } for one or more whole projects, or { kind: "allProjects" | "project", projectId?, selection, exclude?, includeDependencies?, includeWorkspaceFiles?, includeAgentSkills? } for chosen items. Omit only when passing exportId to mint a fresh move code or write files for a ready export.',
           oneOf: [
             { type: "string", enum: ["full"] },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "projects"],
+              properties: {
+                kind: { type: "string", enum: ["projects"] },
+                projects: {
+                  type: "array",
+                  minItems: 1,
+                  items: { type: "string" },
+                  description: "Project ids or exact project names to export with everything each project holds.",
+                },
+                includeWorkspaceFiles: { type: "boolean" },
+                includeAgentSkills: { type: "boolean" },
+                includeChats: { type: "boolean" },
+              },
+            },
             {
               type: "object",
               additionalProperties: false,
@@ -213,18 +262,20 @@ export function createBackupExportTool(ctx: ExportToolContext): AnyAgentTool {
         });
       }
       const exportId = text(params, "exportId") || undefined;
-      let scope: "full" | ChosenExportScopeInput | undefined;
+      let scope: ExportScopeInput | undefined;
       if (params.scope !== undefined) {
         if (params.scope === "full") {
           scope = "full";
         } else {
-          const parsed = parseChosenScope(params.scope);
+          const parsed = parseObjectScope(params.scope);
           if (!parsed) {
             return errorResult({
               tool: "backup_export",
               kind: "unsupported",
-              message: 'scope must be "full" or { kind: "allProjects" | "project", selection }.',
-              remedy: 'Pass scope: "full" or a valid chosen-items scope object.',
+              message:
+                'scope must be "full", { kind: "projects", projects: ["<id or name>"] }, or { kind: "allProjects" | "project", selection }.',
+              remedy:
+                'Pass scope: "full", scope: { kind: "projects", projects: ["<id or exact name>"] }, or a valid chosen-items scope object.',
             });
           }
           scope = parsed;
@@ -257,7 +308,7 @@ export function createBackupExportTool(ctx: ExportToolContext): AnyAgentTool {
               : "unsupported",
           message: outcome.message,
           remedy: exportRemedy(outcome.code),
-          details: { code: outcome.code },
+          details: { code: outcome.code, ...(outcome.matches ? { matches: outcome.matches } : {}) },
         });
       }
       return jsonResult({
@@ -268,6 +319,8 @@ export function createBackupExportTool(ctx: ExportToolContext): AnyAgentTool {
         includesSecrets: outcome.includesSecrets, // secret-scan-ok: a flag name, not a credential
         encrypted: outcome.encrypted,
         delivery: outcome.delivery,
+        ...(outcome.projects ? { projects: outcome.projects } : {}),
+        ...(outcome.counts ? { counts: outcome.counts } : {}),
         ...(outcome.unlockCode ? { unlockCode: outcome.unlockCode } : {}),
         ...(outcome.moveCode ? { moveCode: outcome.moveCode } : {}),
         ...(outcome.workspaceId ? { workspaceId: outcome.workspaceId } : {}),
