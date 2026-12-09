@@ -162,7 +162,7 @@ export function resolveRequestedBrokeredCapabilities(
   if (adapter === "google-workspace") {
     if (options.gmailMailbox === true) {
       throw new Error(
-        "Gmail mailbox access (IMAP/SMTP) requires connecting with your own app. One-click Google sign-in supports sending mail via Gmail, Calendar, and picked Drive files.",
+        "Receiving Gmail in an inbox requires connecting with your own app. One-click Google sign-in includes sending email with Gmail, Calendar, and Drive files you pick.",
       );
     }
     if (Array.isArray(options.capabilities) && options.capabilities.length > 0) {
@@ -170,7 +170,7 @@ export function resolveRequestedBrokeredCapabilities(
         .map((entry) => (typeof entry === "string" ? entry.trim() : ""))
         .filter((entry): entry is ConnectionClientCapability => isBrokeredCapability(entry) && offeredSet.has(entry));
       if (requested.length === 0) {
-        throw new Error("Choose at least one supported capability for Google Workspace.");
+        throw new Error("Choose at least one option for Google Workspace.");
       }
       return [...new Set(requested)];
     }
@@ -221,16 +221,16 @@ function brokeredReturnHost(adapter: ConnectionClientAdapterId, callbackUrlOverr
 
 function validateAuthorizationUrl(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) {
-    throw new Error("Connection client did not return a valid sign-in address.");
+    throw new Error("Could not get a valid sign-in address. Please try again.");
   }
   let parsed: URL;
   try {
     parsed = new URL(value.trim());
   } catch {
-    throw new Error("Connection client did not return a valid sign-in address.");
+    throw new Error("Could not get a valid sign-in address. Please try again.");
   }
   if (parsed.protocol !== "https:") {
-    throw new Error("Connection client sign-in address must use https.");
+    throw new Error("The sign-in address must use https.");
   }
   return parsed.toString();
 }
@@ -266,14 +266,18 @@ export async function startBrokeredConnection(input: {
     logger: deps.logger,
   });
   if (!offer.available) {
-    throw new Error(`No managed sign-in client is registered for ${BROKERED_ADAPTER_LABELS[adapter]}.`);
+    throw new Error(
+      `One-click sign-in is not set up for ${BROKERED_ADAPTER_LABELS[adapter]}. Connect with your own app instead.`,
+    );
   }
   if (!offer.offer) {
     throw new Error(offer.reason);
   }
   const client = findConnectionClientById(offer.clientId, deps.clients);
   if (!client) {
-    throw new Error(`Managed sign-in client "${offer.clientId}" is not available.`);
+    throw new Error(
+      `One-click sign-in for ${BROKERED_ADAPTER_LABELS[adapter]} is not available right now. Please try again, or connect with your own app.`,
+    );
   }
 
   const capabilities = resolveRequestedBrokeredCapabilities(adapter, offer.capabilities, input.options);
@@ -306,11 +310,11 @@ export async function startBrokeredConnection(input: {
     deps.logger?.warn(`[connections:${adapter}] brokered start failed code=${code}`);
     if (code === "host_not_verified") {
       // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.
-      throw new Error("This installation's public hostname is not verified for one-click sign-in.");
+      throw new Error("This installation's web address is not verified for one-click sign-in yet.");
     }
     if (code === "instance_disabled") {
       // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.
-      throw new Error("One-click sign-in is disabled for this installation.");
+      throw new Error("One-click sign-in is turned off for this installation.");
     }
     if (code === "rate_limited") {
       // oxlint-disable-next-line preserve-caught-error -- omit raw client error to avoid leaking secrets or blobs.

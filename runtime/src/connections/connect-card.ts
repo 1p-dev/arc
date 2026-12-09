@@ -21,7 +21,7 @@ export function connectCard(manifest: Pick<ConnectionManifest, "id" | "label" | 
         {
           id: "what",
           component: "Text",
-          text: `${manifest.label} is not connected yet. Sign in in your browser — no app setup needed.`,
+          text: `${manifest.label} is not connected yet. Sign in in your browser: no app setup needed.`,
         },
         { id: "go", component: "Link", href: connectPagePath(manifest.id), label: `Connect ${manifest.label}` },
       ],

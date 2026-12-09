@@ -54,10 +54,10 @@ export function toBrokeredRefreshError(error: unknown, adapter: string, label: s
     return new ConnectionFailure("needs_reconnect", `${label} connection needs to be reconnected`, adapter);
   }
   if (code === "instance_disabled") {
-    return new Error(`${label} managed sign-in is disabled for this installation`);
+    return new Error(`One-click sign-in for ${label} is turned off for this installation.`);
   }
   if (code === "provider_unavailable" || code === "unavailable" || code === "rate_limited" || code === "unauthenticated") {
-    return new Error(`${label} sign-in service is temporarily unavailable`);
+    return new Error(`${label} sign-in is temporarily unavailable. Please try again.`);
   }
-  return new Error(`${label} access token refresh failed`);
+  return new Error(`Could not refresh ${label} sign-in. Please try again.`);
 }

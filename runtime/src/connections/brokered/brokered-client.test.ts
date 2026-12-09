@@ -647,7 +647,11 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
 
     const dropboxEntry = listPayload.notConnected.find((e) => e.adapter === "dropbox")!;
     expect(dropboxEntry.brokered).toMatchObject({ offered: true, clientId: "managed-oauth" });
-    expect(dropboxEntry.connectCard.components.some((c) => c.text?.includes("no app setup needed"))).toBe(true);
+    expect(
+      dropboxEntry.connectCard.components.some(
+        (c) => c.text === "Dropbox is not connected yet. Sign in in your browser: no app setup needed.",
+      ),
+    ).toBe(true);
 
     // Brokered start refused for google-workspace with reason
     await expect(

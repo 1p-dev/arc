@@ -332,7 +332,7 @@ export function ConnectDialog({
             : `Sign in with ${brand.name}`;
   const description =
     phase.kind === "managed"
-      ? `Sign in with your ${brand.name} account — no app setup needed.`
+      ? `Sign in with your ${brand.name} account: no app setup needed.`
       : phase.kind === "review"
         ? "Confirm the exact endpoints, scopes, and HTTP access before locking them into Vault."
         : phase.kind === "form" && step?.form.description
@@ -381,7 +381,7 @@ export function ConnectDialog({
               {managedCapabilities.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-muted-foreground">What this connects</p>
-                  <ul className="flex flex-wrap gap-2" aria-label="Included capabilities">
+                  <ul className="flex flex-wrap gap-2" aria-label="What this connects">
                     {managedCapabilities.map((cap) => (
                       <li key={cap} className="inline-flex items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium">
                         {managedCapabilityLabel(manifest.id, cap)}
@@ -392,12 +392,12 @@ export function ConnectDialog({
               )}
               {manifest.id === "google-workspace" && (
                 <p className="text-xs text-muted-foreground">
-                  Includes sending email with Gmail, Calendar, and Drive files you pick. Receiving email in an inbox (IMAP/SMTP) isn&apos;t included here — choose &ldquo;Use your own app&rdquo; below if you need a full mailbox.
+                  Includes sending email with Gmail, Calendar, and Drive files you pick. Receiving email in an inbox isn&apos;t included here. Choose &ldquo;Use your own app&rdquo; below if you need a full mailbox.
                 </p>
               )}
               {manifest.id === "microsoft-365" && (
                 <p className="text-xs text-muted-foreground">
-                  Includes sending email with Outlook. Receiving email in an inbox (IMAP/SMTP) requires connecting with your own app.
+                  Includes sending email with Outlook. Receiving email in an inbox isn&apos;t included here. Choose &ldquo;Use your own app&rdquo; below if you need a full mailbox.
                 </p>
               )}
               <div className="pt-1">

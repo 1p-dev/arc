@@ -656,11 +656,13 @@ describe("the Connections page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/no app setup needed/i)).toBeTruthy();
+    expect(within(dialog).getByText("Sign in with your Google account: no app setup needed.")).toBeTruthy();
     expect(within(dialog).getByText("Send Gmail")).toBeTruthy();
     expect(within(dialog).getByText("Calendar")).toBeTruthy();
-    expect(within(dialog).getByText("Picked Drive files")).toBeTruthy();
-    expect(within(dialog).getByText(/Receiving email in an inbox \(IMAP\/SMTP\) isn't included/i)).toBeTruthy();
+    expect(within(dialog).getByText("Drive files you pick")).toBeTruthy();
+    expect(
+      within(dialog).getByText(/Receiving email in an inbox isn't included here\. Choose .Use your own app. below if you need a full mailbox\./i),
+    ).toBeTruthy();
     expect(within(dialog).queryByLabelText("App key")).toBeNull();
     expect(within(dialog).queryByLabelText("App secret")).toBeNull();
 
@@ -730,7 +732,7 @@ describe("the Connections page", () => {
     });
     page();
     expect(await screen.findByText("ada@example.test")).toBeTruthy(); // pii-ok: test fixture
-    expect(screen.getByText("Send Gmail · Picked Drive files")).toBeTruthy();
+    expect(screen.getByText("Send Gmail · Drive files you pick")).toBeTruthy();
   });
 });
 

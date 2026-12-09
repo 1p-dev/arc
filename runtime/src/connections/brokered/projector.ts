@@ -220,7 +220,7 @@ export class BrokeredAccessTokenProjector {
     const label = BROKERED_ADAPTER_LABELS[bundle.provider];
     const client = findConnectionClientById(bundle.clientId, this.#resolveClients());
     if (!client) {
-      throw new Error(`${label} managed sign-in client "${bundle.clientId}" is not available`);
+      throw new Error(`One-click sign-in for ${label} is not available right now.`);
     }
 
     let result: Awaited<ReturnType<ConnectionClientRegistration["accessToken"]>>;
@@ -245,7 +245,7 @@ export class BrokeredAccessTokenProjector {
     const expiresAt = typeof result?.expiresAt === "number" && Number.isFinite(result.expiresAt) ? result.expiresAt : 0;
     if (!accessToken || expiresAt <= 0) {
       this.#logger?.warn(`[connections:${bundle.provider}] brokered token refresh returned invalid payload`);
-      throw new Error(`${label} access token refresh failed`);
+      throw new Error(`Could not refresh ${label} sign-in. Please try again.`);
     }
 
     let stored = current;
@@ -253,7 +253,7 @@ export class BrokeredAccessTokenProjector {
       const rotatedBlob = normalizeOpaqueBlob(result.connection); // secret-scan-ok
       if (!rotatedBlob) {
         this.#logger?.warn(`[connections:${bundle.provider}] brokered token refresh returned invalid rotated blob`);
-        throw new Error(`${label} access token refresh failed`);
+        throw new Error(`Could not refresh ${label} sign-in. Please try again.`);
       }
       if (rotatedBlob !== bundle.connection) {
         const rotated = serializeBrokeredConnectionBundle({

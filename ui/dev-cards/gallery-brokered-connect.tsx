@@ -277,7 +277,7 @@ function CardsView() {
   const presentCard = makeConnectCardRecord(
     "ui_connect_present",
     "Connect Google Workspace",
-    ["Google Workspace is not connected yet. Sign in in your browser — no app setup needed."],
+    ["Google Workspace is not connected yet. Sign in in your browser: no app setup needed."],
     "Connect Google Workspace",
   );
   const declinedCard = makeConnectCardRecord(

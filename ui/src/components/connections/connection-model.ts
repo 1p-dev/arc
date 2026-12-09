@@ -244,7 +244,7 @@ export function managedCapabilityLabel(adapter: string, capability: string): str
     return "Send email";
   }
   if (capability === "calendar") return "Calendar";
-  if (capability === "drive.picked") return "Picked Drive files";
+  if (capability === "drive.picked") return "Drive files you pick";
   if (capability === "storage") {
     if (adapter === "onedrive") return "OneDrive files";
     if (adapter === "dropbox") return "Dropbox files";
