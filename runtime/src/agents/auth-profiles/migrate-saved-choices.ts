@@ -119,7 +119,7 @@ function isVirtualAccountRoutableForChat(
     return false;
   }
   const opDisable = store.operatorDisabled?.[profileId];
-  if (opDisable && (opDisable.until === null || opDisable.until > now)) {
+  if (opDisable && (opDisable.until == null || opDisable.until > now)) {
     return false;
   }
   const stats = store.usageStats?.[profileId];
