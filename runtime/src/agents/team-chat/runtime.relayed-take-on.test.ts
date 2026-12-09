@@ -127,6 +127,18 @@ const config = {
   tools: { sessions: { visibility: "all" } },
 } as PlayerOneConfig;
 
+function allowOutsideRelayTarget(fromSessionKey: string, targetSessionKey: string): void {
+  const fromAgentId = fromSessionKey.split(":")[1];
+  const entry = config.agents?.list?.find((agent) => agent.id === fromAgentId);
+  if (!entry) {
+    return;
+  }
+  const existing = entry.outsideRelayTargets ?? [];
+  if (!existing.includes(targetSessionKey)) {
+    entry.outsideRelayTargets = [...existing, targetSessionKey];
+  }
+}
+
 const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
   deliveryId: "delivery-1",
   status: "queued" as const,
@@ -214,6 +226,9 @@ afterEach(() => {
   hoisted.harnesses.clear();
   hoisted.cronJobs.length = 0;
   hoisted.cards.length = 0;
+  for (const agent of config.agents?.list ?? []) {
+    delete agent.outsideRelayTargets;
+  }
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -323,6 +338,7 @@ function entering(sessionKey: string, extra: Record<string, unknown> = {}): Turn
  * delivered: the relay, end to end.
  */
 async function relay(from: string, origin: TurnOrigin, to: string, text = DM_TEXT): Promise<TurnOrigin> {
+  allowOutsideRelayTarget(from, to);
   const sent = (await runtimeOf(from, holdTurn(from, origin))({ action: "send", sessionKey: to, message: text }))
     .details as Details;
   expect(sent.status, JSON.stringify(sent)).toBe("accepted");
@@ -632,6 +648,16 @@ describe("every other relayed turn is refused as before, with no confirm and no 
 
   it("the contact's own chat, sending to the harness itself", async () => {
     await expectRefused(DM, entering(DM), expect.any(String) as unknown as string);
+  });
+
+  it("the contact's own chat, sending to an unconfigured :subagent: session", async () => {
+    const unrelated = "agent:main:subagent:a2a-lead-session";
+    hoisted.rows.set(unrelated, { sessionId: "s-unrelated", spawnedBy: LAUNCHER, messageOrigin: "operator" });
+    const sent = (
+      await runtimeOf(DM, holdTurn(DM, entering(DM)))({ action: "send", sessionKey: unrelated, message: DM_TEXT })
+    ).details as Details;
+    expect(sent.status).toBe("forbidden");
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it("an inside agent that is sandboxed", async () => {
