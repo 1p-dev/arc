@@ -2554,6 +2554,9 @@ export function ProvidersSection({
         const usedForRows = usedFor[router.id]?.rows ?? [];
         const unpinnedPoolOn =
           usedForRows.length > 0 ? usedForRows.some((entry) => entry.routable) : undefined;
+        const chatOn =
+          usedForRows.length > 0 ? usedForRows.some((entry) => entry.kind === "chat" && entry.routable) : undefined;
+        const st = accountStatusOf(router);
         return {
           id: router.id,
           provider: router.provider,
@@ -2566,10 +2569,13 @@ export function ProvidersSection({
           operatorDisabled: Boolean(standingOperatorDisable(router)),
           unreachable: router.routerDown === true || accountIssues[router.id]?.reason === "unknown",
           unpinnedPoolOn,
+          stepOffered: st.stepOffered,
+          chatOn,
           syncing: syncingRouter === router.provider,
         };
       }),
-    [routerConnections, accountEntries, usedFor, accountIssues, syncingRouter],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- accountStatusOf reads current render state
+    [routerConnections, accountEntries, usedFor, accountIssues, syncingRouter, cooldowns, signedOutAccounts, nowMs],
   );
   const detailProvider = detailProviderId ? (providers.find((row) => row.id === detailProviderId) ?? null) : null;
   const detailRouterInstanceId = detailProvider?.via?.connectionProfileId?.split(":")[0];
@@ -2764,6 +2770,7 @@ export function ProvidersSection({
       needsAddress: Boolean(!isVia && p.needsAddress && p.source === "profile"),
       onSetAddress: !isVia && p.needsAddress && p.source === "profile" ? () => openAddress(p) : undefined,
       stepOffered,
+      stepOfferedChatOff: answer ? answer.rows.some((row) => row.kind === "chat" && !row.routable) : true,
       onChooseUsedFor: stepOffered ? () => openStep(p) : undefined,
       removing: removing === p.id,
       poolName: poolsSupported && activePool ? activePool.name : undefined,
@@ -2863,6 +2870,10 @@ export function ProvidersSection({
             if (target) void handleSyncRouter(target, { fromRow: true });
           }}
           onOpenSettings={(routerId) => openDetail(routerId)}
+          onFinishSetup={(routerId) => {
+            const target = routerConnections.find((r) => r.id === routerId);
+            if (target) openStep(target);
+          }}
         />
       ) : null}
 
