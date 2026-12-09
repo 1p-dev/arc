@@ -140,6 +140,27 @@ describe("models reorder", () => {
     expect(String(result.note)).not.toContain("can add to a bill");
   });
 
+  it("says on Listening on calls that dictation and calls follow it, voice notes follow Transcription, and where one choice sets both", async () => {
+    const payload = state.payload as { purposes: Record<string, unknown> };
+    payload.purposes["realtime-transcription"] = {
+      providers: [],
+      lists: {
+        routable: [row("openai/gpt-transcribe"), row("elevenlabs/scribe_v2_realtime")],
+        notRoutable: [],
+        off: [],
+        customised: false,
+      },
+    };
+    const result = await run({ action: "reorder", kind: "call-listening", order: ["elevenlabs/scribe_v2_realtime"] });
+    expect(result).toMatchObject({ status: "ok", order: ["elevenlabs/scribe_v2_realtime", "openai/gpt-transcribe"] });
+    const note = String(result.note);
+    expect(note).toContain("Live dictation in the chat box listens with this list too");
+    expect(note).toContain("voice notes and recordings follow the Transcription models list (kind=transcription)");
+    expect(note).toContain('"Service for voice notes and dictation"');
+    const speech = await run({ action: "reorder", kind: "spoken-replies", order: ["microsoft"] });
+    expect(String(speech.note)).not.toContain("dictation");
+  });
+
   it("reorders no Live calls, whose order decides no call now, and says where a call's choices live", async () => {
     const result = await run({ action: "reorder", kind: "live-voice", order: "elevenlabs" });
     expect(result).toMatchObject({ error: "list_retired" });
