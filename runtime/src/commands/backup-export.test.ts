@@ -43,7 +43,12 @@ import {
 import type { ManifestSummaryV7 } from "../backup/full-contracts.js";
 import { registerBackupGatewayMethods, type GatewayApi } from "../backup/gateway.js";
 import { beginPreparedSet, finishPreparedSet, preparedSetDir, registerFinalizedPart } from "../backup/prepared-set.js";
-import { NO_SIGN_IN_REVEAL_MESSAGE, verifySignedInAdminBrowser, type BrowserRevealClient } from "../backup/reauth.js";
+import {
+  NO_SIGN_IN_REVEAL_MESSAGE,
+  SIGN_IN_REQUIRED_REVEAL_MESSAGE,
+  verifySignedInAdminBrowser,
+  type BrowserRevealClient,
+} from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
@@ -675,13 +680,13 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       // 3) No device on connection (token-only), device with no session, and non-admin user all refused.
       const noDevice = await invokeReveal(unlockItemId, { connect: { scopes: ["operator.admin"] } });
       expect(noDevice.ok).toBe(false);
-      expect(noDevice.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+      expect(noDevice.error).toEqual({ code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE });
 
       const unknownDevice = await invokeReveal(unlockItemId, {
         connect: { scopes: ["operator.admin"], device: { id: "unpaired-device" } },
       });
       expect(unknownDevice.ok).toBe(false);
-      expect(unknownDevice.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+      expect(unknownDevice.error).toEqual({ code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE });
 
       const nonAdmin = await invokeReveal(unlockItemId, {
         connect: { scopes: ["operator.admin"], device: { id: "browser-member-dev" } },
@@ -768,6 +773,49 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     } finally {
       setProcessPlayerOneAuthServiceForTest(undefined);
     }
+  });
+
+  it("distinguishes no-sign-in Arc from missing device id and unsigned-in device in verifySignedInAdminBrowser", () => {
+    const authService = {
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "signed-in-admin" ? { id: "u-admin", username: "admin", role: "admin", isSeedUser: false } : null,
+    } as unknown as PlayerOneAuthService;
+
+    // 1) No auth service on this Arc -> NO_SIGN_IN_REVEAL_MESSAGE.
+    expect(
+      verifySignedInAdminBrowser({
+        client: { connect: { scopes: ["operator.admin"], device: { id: "any-device" } } },
+        service: null,
+      }),
+    ).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: NO_SIGN_IN_REVEAL_MESSAGE,
+    });
+
+    // 2) Auth service exists, but connection has no device id -> browser sign-in prompt.
+    expect(
+      verifySignedInAdminBrowser({
+        client: { connect: { scopes: ["operator.admin"] } },
+        service: authService,
+      }),
+    ).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: "Sign in as an administrator in the browser to view this backup code.",
+    });
+
+    // 3) Auth service exists, device id present, but no signed-in user for that device -> browser sign-in prompt.
+    expect(
+      verifySignedInAdminBrowser({
+        client: { connect: { scopes: ["operator.admin"], device: { id: "unsigned-device" } } },
+        service: authService,
+      }),
+    ).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: "Sign in as an administrator in the browser to view this backup code.",
+    });
   });
 
   it("keeps readBackupCodeForOperator and backup.export.revealCode unreachable from agent tools and plugin-sdk", () => {
