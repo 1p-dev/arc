@@ -101,7 +101,7 @@ import {
   resolveChatRunExpiresAtMs,
 } from "../chat-abort.js";
 import { type ChatImageContent, parseMessageWithAttachments } from "../chat-attachments.js";
-import { readHistoryPage } from "../chat-history-index.js";
+import { readHistoryPageAsync } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
 import {
@@ -1048,7 +1048,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       : undefined;
     const historyPage =
       sessionId && transcriptPath
-        ? readHistoryPage(sessionId, transcriptPath, {
+        ? await readHistoryPageAsync(sessionId, transcriptPath, {
             limit: max,
             // The entry is the version's authority, not the transcript header.
             ...(entry?.playerOneSessionVersion !== undefined

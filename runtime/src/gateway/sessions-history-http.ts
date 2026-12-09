@@ -14,7 +14,7 @@ import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
-import { getIndexHeadersBySessionIds, missingHistoryRev, readHistoryPage } from "./chat-history-index.js";
+import { getIndexHeadersBySessionIds, missingHistoryRev, readHistoryPageAsync } from "./chat-history-index.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import {
   EMPTY_REPORT_REV,
@@ -174,7 +174,7 @@ function resolveCursorSeq(cursor: string | undefined): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function paginateSessionMessages(
+async function paginateSessionMessages(
   sessionId: string,
   transcriptPath: string | undefined,
   limit: number,
@@ -182,7 +182,7 @@ function paginateSessionMessages(
   after: number | undefined,
   /** The entry's version, the index's authority over the transcript header. */
   playerOneSessionVersion?: number,
-): PaginatedSessionHistory {
+): Promise<PaginatedSessionHistory> {
   if (!transcriptPath) {
     return {
       items: [],
@@ -197,7 +197,7 @@ function paginateSessionMessages(
     };
   }
   const before = resolveCursorSeq(cursor);
-  const page = readHistoryPage(sessionId, transcriptPath, {
+  const page = await readHistoryPageAsync(sessionId, transcriptPath, {
     limit,
     ...(before === undefined ? {} : { before }),
     ...(after === undefined ? {} : { after }),
@@ -605,7 +605,7 @@ export async function handleSessionHistoryHttpRequest(
       after,
       entry.playerOneSessionVersion,
     );
-  const history = readCurrentHistory();
+  const history = await readCurrentHistory();
 
   const transcriptCandidates = new Set(
     resolveSessionTranscriptCandidates(entry.sessionId, target.storePath, entry.sessionFile, target.agentId)
@@ -635,8 +635,44 @@ export async function handleSessionHistoryHttpRequest(
     }
   }, 15_000);
 
+  let sseClosed = false;
+  let sseRefreshing = false;
+  let sseRefreshPending = false;
+  const triggerSseHistoryRefresh = () => {
+    if (sseClosed || res.writableEnded) {
+      return;
+    }
+    if (sseRefreshing) {
+      sseRefreshPending = true;
+      return;
+    }
+    sseRefreshing = true;
+    void (async () => {
+      try {
+        do {
+          sseRefreshPending = false;
+          if (sseClosed || res.writableEnded) {
+            return;
+          }
+          sentHistory = await readCurrentHistory();
+          if (sseClosed || res.writableEnded) {
+            return;
+          }
+          sseWrite(res, "history", {
+            sessionKey: target.canonicalKey,
+            ...sentHistory,
+          });
+        } while (sseRefreshPending && !sseClosed && !res.writableEnded);
+      } catch {
+        // Transcript vanished or changed while the SSE client disconnected.
+      } finally {
+        sseRefreshing = false;
+      }
+    })();
+  };
+
   const unsubscribe = onSessionTranscriptUpdate((update) => {
-    if (res.writableEnded) {
+    if (sseClosed || res.writableEnded) {
       return;
     }
     const updatePath = canonicalizePath(update.sessionFile);
@@ -664,14 +700,11 @@ export async function handleSessionHistoryHttpRequest(
         return;
       }
     }
-    sentHistory = readCurrentHistory();
-    sseWrite(res, "history", {
-      sessionKey: target.canonicalKey,
-      ...sentHistory,
-    });
+    triggerSseHistoryRefresh();
   });
 
   const cleanup = () => {
+    sseClosed = true;
     clearInterval(heartbeat);
     unsubscribe();
   };
