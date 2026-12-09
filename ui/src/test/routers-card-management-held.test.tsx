@@ -67,4 +67,20 @@ describe("Routers card: a refused management key (T-1209)", () => {
     rerender(<RoutersConnectionBlock routers={[ROUTER]} onSync={vi.fn()} onOpenSettings={vi.fn()} />);
     expect(document.querySelector("[data-router-management-held]")).toBeNull();
   });
+
+  it("shows the Allow wait first and the held key under it when both apply (#1186 merged)", () => {
+    render(
+      <RoutersConnectionBlock
+        routers={[{ ...ROUTER, stepOffered: true, chatOn: false, managementHeldUntil: Date.now() + 60 * 60 * 1000 }]}
+        onSync={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onFinishSetup={vi.fn()}
+      />,
+    );
+    const allow = document.querySelector('[data-router-allow-wait="cliproxy:default"]');
+    const held = document.querySelector('[data-router-management-held="cliproxy"]');
+    expect(allow).not.toBeNull();
+    expect(held).not.toBeNull();
+    expect(allow!.compareDocumentPosition(held!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

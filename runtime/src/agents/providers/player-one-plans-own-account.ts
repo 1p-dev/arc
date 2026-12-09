@@ -17,9 +17,11 @@ import {
   PLAYER_ONE_TRIAL_PROVIDER_ID,
   playerOnePlanIdOfProfile,
   playerOnePlanProviderForTier,
+  playerOnePlanProviderOfProfile,
 } from "../../canon/player-one-plans.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePlanEvent } from "../../plugin-sdk/player-one-plans.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { dropSentEvents, queuePlanEvent, sendPendingPlanEventsWithSent } from "./player-one-plan-events.js";
 import { isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
@@ -66,10 +68,18 @@ export async function removePlayerOnePlansForOwnAccount(
   const local = await withPlayerOnePlanLock(async () => {
     // Read again inside the lock: a check that ran meanwhile may have changed the plan accounts.
     const store = readStore();
-    const heldPlanIds = heldTrial(store.profiles).flatMap((id) => playerOnePlanIdOfProfile(id) ?? []);
+    const heldProfiles = heldTrial(store.profiles);
+    const heldPlanIds = heldProfiles.flatMap((id) => playerOnePlanIdOfProfile(id) ?? []);
     if (heldPlanIds.length === 0) {
       return { status: "no-plans" as const };
     }
+    const removedPlanProviders = [
+      ...new Set(
+        heldProfiles
+          .map((id) => playerOnePlanProviderOfProfile(id))
+          .filter((provider): provider is string => Boolean(provider)),
+      ),
+    ];
     if (
       !isRoutableOwnChatAccount(store, profileId, {
         switchedOffProviders: d.switchedOffProviders(),
@@ -80,6 +90,13 @@ export async function removePlayerOnePlansForOwnAccount(
       return { status: "not-routable-own-chat-account" as const };
     }
     await removePlanAccounts(await d.getVaultService(), heldPlanIds, d);
+    const remainingProfiles = readStore().profiles;
+    const remainingProviders = new Set(
+      Object.values(remainingProfiles)
+        .map((cred) => (typeof cred?.provider === "string" ? normalizeProviderId(cred.provider) : ""))
+        .filter(Boolean),
+    );
+    await d.cleanRemovedPlanProviderRouting(removedPlanProviders, (provider) => remainingProviders.has(provider));
     const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
     // A plan the last check listed without a key goes too, so a later check that brings its key does not add it.
     const planIds = sortedUnion(

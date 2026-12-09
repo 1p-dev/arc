@@ -17,6 +17,14 @@ import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles.js";
+import {
+  closeRoutingStore,
+  readModelSwitches,
+  readRoutingTable,
+  setModelSwitch,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../routing/store.js";
 import { removePlayerOnePlansForOwnAccount } from "./player-one-plans-own-account.js";
 import { hasRoutableOwnChatAccount, isOwnChatAccount, isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import { readPlayerOnePlanMarker, runPlayerOnePlanCheck, type PlayerOnePlanDeps } from "./player-one-plans.js";
@@ -59,6 +67,8 @@ describe("own account connected: Player One AI removed", () => {
 
   beforeEach(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-plans-own-"));
+    closeRoutingStore();
+    setRoutingDbPathForTests(path.join(root, "routing.db"));
     store = new VaultStore({
       dbPath: path.join(root, "vault.db"),
       keyProvider: new StaticVaultKeyProvider({
@@ -109,6 +119,8 @@ describe("own account connected: Player One AI removed", () => {
   });
 
   afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
     store.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -542,5 +554,19 @@ describe("own account connected: Player One AI removed", () => {
     expect(await nudge2).toMatchObject({ status: "ok", added: [] });
     expect(order).toEqual(["first", "step-1", "step-2"]);
     expect(planProfiles()).toEqual(["player-one-trial:plan-pro"]);
+  });
+
+  it("removes stale player-one-trial rows from Default order after Allow removes trial plans while keeping trial switches (T-1209)", async () => {
+    await withPlans();
+    writeRoutingTable({
+      default: { models: ["player-one-trial/player-one-ai", "cliproxy/claude-sonnet-5-5"] },
+    });
+    setModelSwitch("chat", "player-one-trial/player-one-ai", "never");
+
+    const result = await connect("cliproxy:default", keyAccount("cliproxy"));
+    expect(result).toMatchObject({ status: "removed", planIds: ["pro", "trial"] });
+    expect(readRoutingTable().default).toEqual({ models: ["cliproxy/claude-sonnet-5-5"] });
+    // Per two-player-one-extensions 04-hosted-router.md, trial switches stay so "Use this plan" restores them.
+    expect(readModelSwitches("chat").blocked).toEqual(["player-one-trial/player-one-ai"]);
   });
 });
