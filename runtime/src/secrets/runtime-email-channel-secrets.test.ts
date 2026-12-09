@@ -144,6 +144,31 @@ describe("email channel secret runtime (#501)", () => {
     expect(snapshot.warnings.filter((warning) => warning.path.startsWith("channels.email."))).toEqual([]);
   });
 
+  it("handles a Google Workspace oauth2 account with no outbound.smtp block and produces no warnings", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: emailChannelConfig({
+        gmail: {
+          address: "jane@example.com",
+          auth: {
+            mode: "oauth2",
+            provider: "google-workspace",
+            connectionRef: { source: "connection", provider: "player-one", adapter: "google-workspace", id: "itm_gw" },
+          },
+          outbound: { from: "Jane <jane@example.com>" },
+        },
+      }),
+      env: {},
+      agentDirs: ["/tmp/player-one-agent-main"],
+      loadAuthStore: emptyAuthStore,
+    });
+    const channels = snapshot.config.channels as {
+      email: { accounts: Record<string, { outbound: { smtp?: unknown }; auth: unknown }> };
+    };
+    expect(channels.email.accounts.gmail?.outbound.smtp).toBeUndefined();
+    expect(channels.email.accounts.gmail?.auth).toMatchObject({ mode: "oauth2", provider: "google-workspace" });
+    expect(snapshot.warnings.filter((warning) => warning.path.startsWith("channels.email."))).toEqual([]);
+  });
+
   it("targets the account-scoped integration principal for a vault-backed email password", () => {
     const targets = collectConfigVaultGrantTargets(
       emailChannelConfig({
