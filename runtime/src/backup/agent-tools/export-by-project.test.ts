@@ -774,8 +774,12 @@ describe("T-1208 backup_export projects scope", () => {
     // Imported workspace, chat, and project skill all landed under targetAlpha.id; NotExported is absent; Existing untouched.
     const targetAlphaLinks = listLinksForProject(targetAlpha.id);
     expect(targetAlphaLinks.some((l) => l.entityType === "workspace" && l.entityId === "ws-src-alpha")).toBe(true);
-    expect(readFileSync(path.join(workspaceBase, "ws-src-alpha", "hello.txt"), "utf8")).toBe("from source alpha");
-    expect(existsSync(path.join(workspaceBase, "ws-src-other"))).toBe(false);
+    const restoredWs = getOrchestrationDb()
+      .prepare("SELECT localPath FROM workspaces WHERE id = ?")
+      .get("ws-src-alpha") as { localPath: string } | undefined;
+    expect(restoredWs?.localPath).toBeTruthy();
+    expect(readFileSync(path.join(restoredWs!.localPath, "hello.txt"), "utf8")).toBe("from source alpha");
+    expect(getOrchestrationDb().prepare("SELECT id FROM workspaces WHERE id = ?").get("ws-src-other")).toBeUndefined();
 
     const alphaChats = listChats({ projectId: targetAlpha.id });
     expect(alphaChats.some((c) => c.title === "Alpha Thread")).toBe(true);
