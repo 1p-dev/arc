@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
-import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { writeAccountPool, writeAgentPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
@@ -131,6 +131,9 @@ describe("routing.test's pool report", () => {
 
   it("reports the default tier on the route and in the answer, for a route that names a model", async () => {
     writeRoutingTable({ default: { models: [KNOWN_A] } });
+    // Since #1000 no pool fails open on an empty connected set: a chain keeps a model only on a connected provider,
+    // so the instance needs the model's provider (a core chat one) for this route to have a primary.
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
 
     const answer = await ask({ agentId: "main" });
 
