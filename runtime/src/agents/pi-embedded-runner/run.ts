@@ -3383,7 +3383,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     const status =
                       resolveFailoverStatus(assistantFailoverReason ?? "unknown") ??
                       (isTimeoutErrorMessage(message) ? 408 : undefined);
-                    const assistantCooldownUntil = assistantFailureVerdict?.cooldownUntil;
+                    const assistantCooldownUntil =
+                      assistantFailureVerdict && !assistantFailureVerdict.rescued
+                        ? assistantFailureVerdict.cooldownUntil
+                        : undefined;
                     const assistantRetryAfterMs =
                       assistantCooldownUntil !== undefined && assistantCooldownUntil > Date.now()
                         ? assistantCooldownUntil - Date.now()
