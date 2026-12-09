@@ -351,7 +351,26 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
       await composer.fill("Chiamami Nova");
       await composer.press("Enter");
 
-      await expect(page.getByText(turn2Reply)).toBeVisible({ timeout: 90_000 });
+      try {
+        await expect(page.getByText(turn2Reply)).toBeVisible({ timeout: 90_000 });
+      } catch (err) {
+        const bodyText = await page.locator("body").innerText().catch(() => "<unreadable>");
+        const allCaps = await readProxyCaptures(descriptor.controlUrl).catch(() => []);
+        const gwLog = await readFile(descriptor.logPath, "utf8").catch(() => "");
+        console.error("[T-1208-DIAG-T2] bodyText:", bodyText.slice(0, 1500));
+        console.error(
+          "[T-1208-DIAG-T2] allCaptures:",
+          allCaps.length,
+          allCaps.map((c) => ({
+            protocol: c.protocol,
+            model: c.body?.model,
+            tools: (c.body?.tools ?? []).length,
+            status: c.responseStatus,
+          })),
+        );
+        console.error("[T-1208-DIAG-T2] gatewayLogTail:\n", gwLog.slice(-4000));
+        throw err;
+      }
       await capture(page, "02-turn2-normal-route.png");
 
       const captures = await readProxyCaptures(descriptor.controlUrl);

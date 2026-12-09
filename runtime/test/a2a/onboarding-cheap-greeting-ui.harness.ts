@@ -121,7 +121,21 @@ async function startProxyAndControlServer(params: {
           const rawBody = await readStreamText(req);
           const parsed = JSON.parse(rawBody) as Record<string, unknown>;
           const originalModel = typeof parsed.model === "string" ? parsed.model : HARNESS_ANTHROPIC_MODEL;
-          const forwardedBody = JSON.stringify({ ...parsed, model: HARNESS_ANTHROPIC_MODEL });
+          // Real Claude Opus 5.5 has a 1M context window and excludes
+          // `defer_loading: true` tools from input tokens; the harness's
+          // `anthropic-128k` row has a 128k cap and estimates tokens from raw
+          // JSON length, so drop deferred-only tool definitions on the harness
+          // hop while recording the exact unmodified request in `captures`.
+          const rawTools = Array.isArray(parsed.tools) ? parsed.tools : undefined;
+          const forwardedTools = rawTools?.filter(
+            (tool) =>
+              !(tool && typeof tool === "object" && (tool as { defer_loading?: unknown }).defer_loading === true),
+          );
+          const forwardedBody = JSON.stringify({
+            ...parsed,
+            model: HARNESS_ANTHROPIC_MODEL,
+            ...(forwardedTools !== undefined ? { tools: forwardedTools } : {}),
+          });
 
           const upstream = await fetch(`${params.harnessOrigin}${url.pathname}${url.search}`, {
             method: "POST",
