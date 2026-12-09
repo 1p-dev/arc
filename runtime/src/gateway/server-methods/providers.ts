@@ -15,6 +15,7 @@ import { notifyAdapterOnDisconnect, virtualAccountProfilesOf } from "../../agent
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
+import { reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import {
   getAuthStoreLoadError,
   loadAuthProfileStore,
@@ -1760,6 +1761,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         forgetProviderDiscovery(parsed.value.id);
       }
       pruneDiscoveredRowsToLiveRouters();
+      // Place the new account in its pool now, before the discovery below reads its key (T-1209, Example Org). The
+      // key lookup reads the Default Pool's list, and the watcher that places a new account runs 250 ms after this
+      // write, so the first discovery found no account, sent no key, took a 401 and backed off for minutes. Same
+      // call the watcher makes (and `pools.setAddTarget`): it only adds accounts that sit in no pool.
+      reconcileAccountPoolMembership();
       // A per-key router is listed whatever its stored flag: fetch the new account's own list now.
       if (discovery || providerListsModelsPerKey({ id: parsed.value.id, type: parsed.value.type })) {
         // A connect writes the credential, which is exactly the event a refused
