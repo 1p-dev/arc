@@ -20,7 +20,7 @@ import type { ResolvedRoute } from "../../agents/routing/router.js";
 import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/pool-read.js";
-import { getProject } from "../../projects/store.js";
+import { getProject, listProjectsForEntity } from "../../projects/store.js";
 import type { Project } from "../../projects/types.js";
 
 const log = createSubsystemLogger("gateway/routing");
@@ -187,4 +187,30 @@ export function withNamedProject(
     return context;
   }
   return { ...context, projectId: named.projectId };
+}
+
+/**
+ * When a simulation names an agent without a chat or project (for example
+ * `routing simulate agentId=local-lead`), derive its project if the agent
+ * belongs to exactly one project. Multi-project agents (such as `main`) keep
+ * `projectId` unset so the simulator never guesses between projects.
+ */
+export function withSimulatedAgentProject(
+  context: RoutingContext,
+  deps: { listAgentProjects?: (agentId: string) => ReadonlyArray<{ id: string }> } = {},
+): RoutingContext {
+  if (context.projectId || !context.agentId) {
+    return context;
+  }
+  try {
+    const projects = (deps.listAgentProjects ?? ((agentId) => listProjectsForEntity("agent", agentId)))(
+      context.agentId,
+    );
+    if (projects.length === 1 && projects[0]?.id) {
+      return { ...context, projectId: projects[0].id };
+    }
+  } catch (err) {
+    log.warn(`evt=routing-test-agent-project-unreadable agent=${context.agentId} error=${String(err)}`);
+  }
+  return context;
 }
