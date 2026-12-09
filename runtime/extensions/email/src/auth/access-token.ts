@@ -54,7 +54,7 @@ export function createConnectionAccessTokenProvider(
     throw new Error(`email account ${account.accountId} does not sign in with OAuth`);
   }
   return async ({ renew, purpose }) => {
-    let token: { accessToken: string; expiresAt: number };
+    let token: { accessToken: string; expiresAt: number; scopes?: string[] };
     try {
       token = await connections().mailboxAccessToken({
         connectionRef: auth.connectionRef,
@@ -75,6 +75,10 @@ export function createConnectionAccessTokenProvider(
     if (!token?.accessToken) {
       throw new EmailOAuthTokenError("OAUTH_TOKEN_UNAVAILABLE", account.address);
     }
-    return { accessToken: token.accessToken, expiresAt: token.expiresAt }; // secret-scan-ok: short-lived token handed to the sign-in
+    return {
+      accessToken: token.accessToken, // secret-scan-ok: short-lived token handed to the sign-in
+      expiresAt: token.expiresAt,
+      ...(token.scopes ? { scopes: token.scopes } : {}),
+    };
   };
 }

@@ -2,6 +2,7 @@ import { simpleParser } from "mailparser";
 import { describe, expect, it, vi } from "vitest";
 import { EmailOAuthTokenError, createConnectionAccessTokenProvider } from "../src/auth/access-token.js";
 import {
+  GMAIL_API_MESSAGES_URL,
   GMAIL_API_SEND_URL,
   GMAIL_API_UPLOAD_URL,
   GmailApiSendError,
@@ -442,5 +443,152 @@ describe("createGmailApiTransport — token renewal, probe, errors and secret sa
       warnSpy.mockRestore();
       errSpy.mockRestore();
     }
+  });
+
+  it("stops after exactly one forced 401 refresh and leaks neither token when retry also returns 401", async () => {
+    const tokenA = "ya29.attack-token-A"; // secret-scan-ok: fixture
+    const tokenB = "ya29.attack-token-B"; // secret-scan-ok: fixture
+    const provider = vi.fn(async ({ renew }: { renew: boolean }) => ({
+      accessToken: renew ? tokenB : tokenA, // secret-scan-ok: fixture
+      expiresAt: Date.now() + 60_000,
+    }));
+    const fetchMock = vi.fn(async () => jsonResponse({ error: { message: `bad token ${tokenA} ${tokenB}` } }, 401));
+    const transport = createGmailApiTransport(googleAccount(), {
+      accessToken: provider,
+      fetch: fetchMock as unknown as typeof globalThis.fetch,
+    });
+    const err = await transport.send(sampleInput()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GmailApiSendError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider.mock.calls.map((c) => c[0])).toEqual([
+      { renew: false, purpose: "send" },
+      { renew: true, purpose: "send" },
+    ]);
+    const text = `${(err as Error).message} ${JSON.stringify(err)} ${String((err as Error).stack)}`;
+    expect(text).not.toContain(tokenA);
+    expect(text).not.toContain(tokenB);
+  });
+
+  it("retries once without threadId when Gmail returns 404 or a 400 naming threadId and replaces the stored dead id", async () => {
+    for (const staleResponse of [
+      { status: 404, body: { error: { code: 404, status: "NOT_FOUND" } } },
+      { status: 400, body: { error: { code: 400, message: "Invalid threadId value" } } },
+    ]) {
+      const seenBodies: Array<{ threadId?: string }> = [];
+      const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { threadId?: string };
+        seenBodies.push(body);
+        if (body.threadId === "gone-thread") {
+          return jsonResponse(staleResponse.body, staleResponse.status);
+        }
+        return jsonResponse({ id: "new-id", threadId: "fresh-thread" }, 200);
+      });
+      const acct = googleAccount();
+      const transport = createGmailApiTransport(acct, {
+        accessToken: async () => ({ accessToken: "tok", expiresAt: Date.now() + 60_000 }), // secret-scan-ok: fixture
+        fetch: fetchMock as unknown as typeof globalThis.fetch,
+      });
+      const threadStore = new InMemoryThreadStore();
+      await threadStore.set("s-peer", {
+        root: "r@example.com",
+        lastMessageId: "r@example.com",
+        references: ["r@example.com"],
+        gmailThreadId: "gone-thread",
+        updatedAt: Date.now(),
+      });
+      const outcome = await sendEmail(
+        { account: acct, transport, threadStore },
+        { sessionKey: "s-peer", to: [{ address: "a@example.com" }], subject: "Hello again", body: "Body" },
+      );
+      expect(outcome.smtp.threadId).toBe("fresh-thread");
+      expect(seenBodies.map((b) => b.threadId)).toEqual(["gone-thread", undefined]);
+      expect((await threadStore.get("s-peer"))?.gmailThreadId).toBe("fresh-thread");
+    }
+  });
+
+  it("reads back Gmail's delivered Message-ID via messages.get when scopes can read, and threads replies against it", async () => {
+    const calls: Array<{ method: string; url: string; body?: string }> = [];
+    let sendCount = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const urlStr = String(url);
+      calls.push({ method, url: urlStr, body: typeof init?.body === "string" ? init.body : undefined });
+      if (method === "POST") {
+        sendCount += 1;
+        return jsonResponse({ id: `gmail-id-${sendCount}`, threadId: "gmail-thr-live" });
+      }
+      if (urlStr === `${GMAIL_API_MESSAGES_URL}/gmail-id-1?format=metadata&metadataHeaders=Message-ID`) {
+        return jsonResponse({
+          id: "gmail-id-1",
+          payload: { headers: [{ name: "Message-ID", value: "<gmail-real-1@mail.example.com>" }] },
+        });
+      }
+      return jsonResponse({
+        id: "gmail-id-2",
+        payload: { headers: [{ name: "Message-Id", value: "<gmail-real-2@mail.example.com>" }] },
+      });
+    });
+
+    const acct = googleAccount();
+    const transport = createGmailApiTransport(acct, {
+      accessToken: async () => ({
+        accessToken: "tok-read", // secret-scan-ok: fixture
+        expiresAt: Date.now() + 60_000,
+        scopes: ["https://mail.google.com/"],
+      }),
+      fetch: fetchMock as unknown as typeof globalThis.fetch,
+    });
+    const threadStore = new InMemoryThreadStore();
+
+    const first = await sendEmail(
+      { account: acct, transport, threadStore },
+      { sessionKey: "s-msg-id", to: [{ address: "alice@example.com" }], subject: "Hello", body: "One" },
+    );
+    expect(first.messageId).toBe("<gmail-real-1@mail.example.com>");
+    expect((await threadStore.get("s-msg-id"))?.lastMessageId).toBe("gmail-real-1@mail.example.com");
+
+    const second = await sendEmail(
+      { account: acct, transport, threadStore },
+      { sessionKey: "s-msg-id", to: [{ address: "alice@example.com" }], subject: "Re: Hello", body: "Two" },
+    );
+    expect(second.messageId).toBe("<gmail-real-2@mail.example.com>");
+    const secondPost = calls.filter((c) => c.method === "POST")[1]!;
+    const secondRaw = Buffer.from((JSON.parse(secondPost.body!) as { raw: string }).raw, "base64url");
+    const parsedSecond = await simpleParser(secondRaw);
+    expect(parsedSecond.inReplyTo).toBe("<gmail-real-1@mail.example.com>");
+    expect(parsedSecond.references).toEqual(["<gmail-real-1@mail.example.com>"]);
+  });
+
+  it("skips messages.get for gmail.send-only tokens and falls back cleanly if metadata lookup fails", async () => {
+    const sendOnlyFetch = vi.fn(async () => jsonResponse({ id: "gmail-id-sendonly", threadId: "thr-so" }));
+    const sendOnlyTransport = createGmailApiTransport(googleAccount(), {
+      accessToken: async () => ({
+        accessToken: "tok-so", // secret-scan-ok: fixture
+        expiresAt: Date.now() + 60_000,
+        scopes: ["https://www.googleapis.com/auth/gmail.send"],
+      }),
+      fetch: sendOnlyFetch as unknown as typeof globalThis.fetch,
+    });
+    const sendOnlyRes = await sendOnlyTransport.send(sampleInput());
+    expect(sendOnlyRes.messageId).toBe("<msg-42@example.com>");
+    expect(sendOnlyFetch).toHaveBeenCalledTimes(1);
+
+    // Even with a read scope, a failed metadata lookup must never fail an already-delivered send.
+    const failingMetaFetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id: "gmail-id-meta-err", threadId: "thr-me" }))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: 500 } }, 500));
+    const metaFallbackTransport = createGmailApiTransport(googleAccount(), {
+      accessToken: async () => ({
+        accessToken: "tok-mod", // secret-scan-ok: fixture
+        expiresAt: Date.now() + 60_000,
+        scopes: ["https://www.googleapis.com/auth/gmail.modify"],
+      }),
+      fetch: failingMetaFetch as unknown as typeof globalThis.fetch,
+    });
+    const metaFallbackRes = await metaFallbackTransport.send(sampleInput());
+    expect(metaFallbackRes.messageId).toBe("<msg-42@example.com>");
+    expect(failingMetaFetch).toHaveBeenCalledTimes(2);
   });
 });

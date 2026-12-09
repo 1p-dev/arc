@@ -27,7 +27,7 @@ export type ThreadRecord = {
 };
 
 export type ThreadAppendOptions = {
-  gmailThreadId?: string;
+  gmailThreadId?: string | null;
 };
 
 export interface ThreadStore {
@@ -52,7 +52,7 @@ export class InMemoryThreadStore implements ThreadStore {
 
   async append(sessionKey: string, messageId: string, opts?: ThreadAppendOptions): Promise<ThreadRecord> {
     const existing = this.map.get(sessionKey);
-    const gmailThreadId = opts?.gmailThreadId || existing?.gmailThreadId;
+    const gmailThreadId = opts?.gmailThreadId === null ? undefined : opts?.gmailThreadId || existing?.gmailThreadId;
     if (!existing) {
       const fresh: ThreadRecord = {
         root: messageId,
@@ -149,7 +149,7 @@ export class JsonFileThreadStore implements ThreadStore {
     let result!: ThreadRecord;
     await this.enqueueWrite(() => {
       const existing = cache.get(sessionKey);
-      const gmailThreadId = opts?.gmailThreadId || existing?.gmailThreadId;
+      const gmailThreadId = opts?.gmailThreadId === null ? undefined : opts?.gmailThreadId || existing?.gmailThreadId;
       if (!existing) {
         result = {
           root: messageId,

@@ -19,6 +19,21 @@ import {
 
 export const GMAIL_API_SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
 export const GMAIL_API_UPLOAD_URL = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send";
+export const GMAIL_API_MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
+
+/**
+ * Gmail scopes that allow `users.messages.get?format=metadata` so we can read
+ * back the RFC Message-ID Gmail actually delivered (Gmail may replace our
+ * generated Message-ID with `<...@mail.gmail.com>`). A `gmail.send`-only
+ * connection (future one-click brokered Google) cannot call `messages.get`, so
+ * it keeps our generated Message-ID without making a metadata request.
+ */
+const GMAIL_METADATA_READ_SCOPES = new Set([
+  "https://mail.google.com/",
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.metadata",
+]);
 
 /**
  * Raw RFC 822 size threshold above which we switch from the JSON `raw` endpoint
@@ -28,6 +43,7 @@ export const GMAIL_API_UPLOAD_URL = "https://gmail.googleapis.com/upload/gmail/v
 export const GMAIL_API_JSON_MAX_BYTES = Math.floor(3.5 * 1024 * 1024);
 
 const SEND_TIMEOUT_MS = 60_000;
+const METADATA_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BODY_BYTES = 64 * 1024;
 
 export type GmailApiSendErrorCode =
@@ -310,6 +326,52 @@ async function readBoundedText(response: Response): Promise<string> {
   }
 }
 
+function canReadGmailMessageMetadata(scopes: readonly string[] | undefined): boolean {
+  return Boolean(scopes?.some((scope) => GMAIL_METADATA_READ_SCOPES.has(scope)));
+}
+
+/**
+ * Gmail returns 404 when a stored `threadId` no longer exists in the mailbox
+ * (deleted thread, or the account now points at another Google connection), and
+ * may return 400 naming `threadId`/`thread` for an invalid thread id.
+ */
+function isStaleThreadError(status: number, bodyText: string): boolean {
+  if (status === 404) return true;
+  if (status === 400) {
+    return /\bthread(?:id)?\b/i.test(bodyText);
+  }
+  return false;
+}
+
+function extractDeliveredMessageId(bodyText: string): string | undefined {
+  try {
+    const parsed = JSON.parse(bodyText) as {
+      payload?: { headers?: Array<{ name?: unknown; value?: unknown }> };
+    };
+    const headers = parsed?.payload?.headers;
+    if (!Array.isArray(headers)) return undefined;
+    for (const header of headers) {
+      if (typeof header?.name !== "string" || header.name.toLowerCase() !== "message-id") {
+        continue;
+      }
+      if (typeof header.value !== "string") continue;
+      const trimmed = header.value.trim();
+      // oxlint-disable-next-line no-control-regex -- reject CR/LF/NUL in a Message-ID header value.
+      if (trimmed && trimmed.length <= 1_024 && !/[\r\n\0]/u.test(trimmed)) {
+        return trimmed;
+      }
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type AcquiredSendToken = {
+  accessToken: string; // secret-scan-ok: short-lived token handed to the Gmail API request
+  scopes?: string[];
+};
+
 export function createGmailApiTransport(
   _account: ResolvedEmailAccount,
   deps?: GmailApiTransportDeps,
@@ -319,14 +381,14 @@ export function createGmailApiTransport(
   const jsonMaxBytes = deps?.jsonMaxBytes ?? GMAIL_API_JSON_MAX_BYTES;
   const accessTokenProvider = deps?.accessToken;
 
-  async function acquireSendToken(renew: boolean): Promise<string> {
+  async function acquireSendToken(renew: boolean): Promise<AcquiredSendToken> {
     if (!accessTokenProvider) {
       throw new GmailApiSendError(
         "GMAIL_TOKEN_UNAVAILABLE",
         "Gmail send failed: no Google connection token source is configured for this account.",
       );
     }
-    let token: { accessToken: string; expiresAt: number };
+    let token: { accessToken: string; expiresAt: number; scopes?: string[] };
     try {
       token = await accessTokenProvider({ renew, purpose: "send" });
     } catch (err) {
@@ -338,33 +400,28 @@ export function createGmailApiTransport(
         "Gmail send failed: a sign-in token could not be obtained from the Google connection.",
       );
     }
-    return token.accessToken; // secret-scan-ok: short-lived token handed to the Gmail API request
+    return {
+      accessToken: token.accessToken, // secret-scan-ok: short-lived token handed to the Gmail API request
+      ...(token.scopes ? { scopes: token.scopes } : {}),
+    };
   }
 
-  async function postOnce(
-    payload: GmailRequestPayload,
-    token: string,
+  async function requestOnce(
+    url: string,
+    init: RequestInit,
+    reqTimeoutMs: number,
+    auditContext: string,
   ): Promise<{ ok: boolean; status: number; bodyText: string }> {
-    const init: RequestInit = {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`, // secret-scan-ok: short-lived request header
-        "Content-Type": payload.contentType,
-      },
-      body: payload.body,
-      redirect: "error",
-    };
-
     if (fetchOverride) {
       const controller = new AbortController();
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, timeoutMs);
+      }, reqTimeoutMs);
       timer.unref?.();
       try {
-        const response = await fetchOverride(payload.url, { ...init, signal: controller.signal });
+        const response = await fetchOverride(url, { ...init, signal: controller.signal });
         const bodyText = await readBoundedText(response);
         return { ok: response.ok, status: response.status, bodyText };
       } catch (err) {
@@ -377,11 +434,11 @@ export function createGmailApiTransport(
     let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
     try {
       guarded = await fetchWithSsrFGuard({
-        url: payload.url,
+        url,
         init,
-        timeoutMs,
+        timeoutMs: reqTimeoutMs,
         maxRedirects: 0,
-        auditContext: "email-gmail-api-send",
+        auditContext,
       });
     } catch (err) {
       throw classifyNetworkError(err, false);
@@ -394,18 +451,75 @@ export function createGmailApiTransport(
     }
   }
 
+  async function postOnce(
+    payload: GmailRequestPayload,
+    token: string,
+  ): Promise<{ ok: boolean; status: number; bodyText: string }> {
+    return await requestOnce(
+      payload.url,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`, // secret-scan-ok: short-lived request header
+          "Content-Type": payload.contentType,
+        },
+        body: payload.body,
+        redirect: "error",
+      },
+      timeoutMs,
+      "email-gmail-api-send",
+    );
+  }
+
+  async function fetchDeliveredMessageId(gmailId: string, token: string): Promise<string | undefined> {
+    try {
+      const url = `${GMAIL_API_MESSAGES_URL}/${encodeURIComponent(gmailId)}?format=metadata&metadataHeaders=Message-ID`;
+      const res = await requestOnce(
+        url,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`, // secret-scan-ok: short-lived request header
+          },
+          redirect: "error",
+        },
+        Math.min(timeoutMs, METADATA_TIMEOUT_MS),
+        "email-gmail-api-message-metadata",
+      );
+      if (!res.ok) return undefined;
+      return extractDeliveredMessageId(res.bodyText);
+    } catch {
+      // The message is already delivered; never fail a send on a best-effort metadata lookup.
+      return undefined;
+    }
+  }
+
   return {
     async send(input: OutboundTransportSendInput): Promise<OutboundTransportSendResult> {
       // Acquire and scope-check the token before composing or hitting Gmail, so a
       // missing send scope is refused without any network call.
       let token = await acquireSendToken(false); // secret-scan-ok: short-lived token for Gmail API send
+      let refreshed = false;
       const { raw, messageId } = await composeRawRfc822(input);
       const payload = buildGmailSendRequest(raw, input.threadId, jsonMaxBytes);
 
-      let response = await postOnce(payload, token);
-      if (response.status === 401) {
-        token = await acquireSendToken(true); // secret-scan-ok: forced-refresh retry after 401
-        response = await postOnce(payload, token);
+      const postWithSingleAuthRetry = async (req: GmailRequestPayload) => {
+        let res = await postOnce(req, token.accessToken);
+        if (res.status === 401 && !refreshed) {
+          refreshed = true;
+          token = await acquireSendToken(true); // secret-scan-ok: forced-refresh retry after 401
+          res = await postOnce(req, token.accessToken);
+        }
+        return res;
+      };
+
+      let response = await postWithSingleAuthRetry(payload);
+      // A stale or foreign threadId (deleted thread, or account switched to another
+      // Google connection) would otherwise wedge every subsequent send to this peer.
+      // Retry once without threadId; RFC In-Reply-To/References stay in `raw`.
+      if (!response.ok && input.threadId && isStaleThreadError(response.status, response.bodyText)) {
+        const fallbackPayload = buildGmailSendRequest(raw, undefined, jsonMaxBytes);
+        response = await postWithSingleAuthRetry(fallbackPayload);
       }
 
       if (!response.ok) {
@@ -426,13 +540,24 @@ export function createGmailApiTransport(
         // 2xx already accepted the message; do not fail after delivery.
       }
 
+      // Gmail may replace our generated Message-ID with its own `<...@mail.gmail.com>`
+      // id. When the connection holds a Gmail read scope (`gmail.modify`, `gmail.readonly`,
+      // `gmail.metadata`, or `mail.google.com`), read back the delivered Message-ID so
+      // later In-Reply-To/References match what recipients received. A `gmail.send`-only
+      // connection (such as one-click brokered Google) cannot read messages, so keep our
+      // generated Message-ID without issuing a metadata GET.
+      const deliveredMessageId =
+        gmailId && canReadGmailMessageMetadata(token.scopes)
+          ? await fetchDeliveredMessageId(gmailId, token.accessToken)
+          : undefined;
+
       const accepted = [
         ...input.to.map((r) => r.address),
         ...(input.cc?.map((r) => r.address) ?? []),
         ...(input.bcc?.map((r) => r.address) ?? []),
       ];
       return {
-        messageId,
+        messageId: deliveredMessageId ?? messageId,
         accepted,
         rejected: [],
         response: gmailId ? `250 Gmail API id=${gmailId}` : "250 Gmail API",

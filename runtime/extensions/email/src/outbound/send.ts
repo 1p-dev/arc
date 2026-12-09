@@ -83,7 +83,7 @@ export async function sendEmail(ctx: OutboundSendContext, msg: OutboundSendInput
     attachments: msg.attachments,
   });
 
-  const sentMessageId = unbracket(headers["Message-ID"]);
+  const sentMessageId = unbracket(result.messageId || headers["Message-ID"]);
   await ctx.threadStore.append(
     msg.sessionKey,
     sentMessageId,

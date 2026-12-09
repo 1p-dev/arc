@@ -53,10 +53,12 @@ export type ResolvedEmailAccount = {
   };
 };
 
-/** A short-lived mailbox sign-in token for XOAUTH2. Never persisted. */
+/** A short-lived mailbox sign-in token for XOAUTH2 or HTTPS API send. Never persisted. */
 export type EmailAccessToken = {
   accessToken: string; // secret-scan-ok: short-lived sign-in token
   expiresAt: number;
+  /** Granted OAuth scopes on the underlying connection, when known. */
+  scopes?: string[];
 };
 
 /** Which mailbox operation needs the token: full IMAP/SMTP XOAUTH2 or HTTPS API send. */
