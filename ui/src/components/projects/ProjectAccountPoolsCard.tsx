@@ -143,7 +143,7 @@ export function ProjectAccountPoolsCard({
       ) : (
         <div className="mt-5 space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="project-default-pool-select" className="text-xs font-medium">
+            <Label htmlFor="project-default-pool-select" className="block text-xs font-medium">
               Default pool
             </Label>
             <AccountPoolChooser
