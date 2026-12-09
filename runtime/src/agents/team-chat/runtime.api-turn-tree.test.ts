@@ -139,6 +139,11 @@ beforeEach(() => {
     spawnedBy: "agent:main:main",
     messageOrigin: "cron",
   });
+  hoisted.rows.set("agent:researcher:subagent:api-sibling-under-main", {
+    sessionId: "s-api-sib-main",
+    spawnedBy: "agent:main:main",
+    messageOrigin: "api",
+  });
 
   // Software session tree
   hoisted.rows.set("agent:pubbot:software:1", { sessionId: "s-sw-1" });
@@ -278,6 +283,16 @@ describe("team-chat targets on api turns (T-b491e53fd0ad)", () => {
       })
     ).details as Record<string, unknown>;
     expect(pivotSibling.status).toBe("forbidden");
+
+    // Sibling under agent:main:main positively stamped messageOrigin: "api" — only the root's
+    // messageOrigin === "api" check can refuse this lateral hop across an operator-owned tree (kills M6).
+    const pivotApiSiblingUnderMain = (
+      await makeTeammateSend("agent:researcher:subagent:op-worker", apiTurn).execute("c-sib-api", {
+        sessionKey: "agent:researcher:subagent:api-sibling-under-main",
+        message: "pivot to api-stamped sibling under main",
+      })
+    ).details as Record<string, unknown>;
+    expect(pivotApiSiblingUnderMain.status).toBe("forbidden");
 
     // Even if an api turn ran directly in agent:main:main (pre-#1151), it cannot target
     // an operator-origin child, an unstamped legacy/dashboard child, or a cron child.
