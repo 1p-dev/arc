@@ -12,6 +12,7 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { listAudit } from "./audit.js";
 import type { FreshCheckSources } from "./fresh-check.js";
 import {
@@ -50,7 +51,7 @@ import {
   type ExportRecord,
   type ImportRecord,
 } from "./registry.js";
-import { readRestoreState } from "./restore-state.js";
+import { readRestoreState, type ImportRestoreState } from "./restore-state.js";
 import { waitForBackupJob, type BackupWaitMode, type BackupWaitOutcome, type BackupWaitRequest } from "./wait-job.js";
 
 export { scrubBackupStatusText } from "./progress.js";
@@ -81,6 +82,22 @@ const UNRESTORABLE_PAGE = 50;
 const BRINGS_PAGE = 50;
 /** Maximum characters kept for one display name in `brings`. */
 const MAX_BRINGS_NAME = 200;
+/** How many diff items to scan between event-loop turn budget checks. */
+const DIFF_YIELD_STRIDE = 64;
+
+/** Per-ImportRecord caches so one `backup_status` call parses `restoreJson` and `diffJson` at most once. */
+const parsedRestoreStateCache = new WeakMap<ImportRecord, ImportRestoreState>();
+const parsedDiffCache = new WeakMap<ImportRecord, EntityDiff[] | null>();
+
+function cachedRestoreState(record: ImportRecord): ImportRestoreState {
+  const existing = parsedRestoreStateCache.get(record);
+  if (existing) {
+    return existing;
+  }
+  const parsed = readRestoreState(record);
+  parsedRestoreStateCache.set(record, parsed);
+  return parsed;
+}
 
 /** Statuses in which no current preview is ready (a re-preview leaves stale `diffJson` until it settles). */
 const PRE_PREVIEW_STATUSES: ReadonlySet<string> = new Set(["uploading", "staged", "previewing"]);
@@ -277,20 +294,14 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     return await buildImportStatusResponse(record);
   },
   async unrestorable(record, cursor) {
-    const [{ readRestoreState }, { pageItemProblems }] = await Promise.all([
-      import("./restore-state.js"),
-      import("./paging.js"),
-    ]);
-    const state = readRestoreState(record);
+    const { pageItemProblems } = await import("./paging.js");
+    const state = cachedRestoreState(record);
     // An import previewed before every item was kept has the summary's first names only.
     const items = state.itemProblems ?? state.preview?.itemProblems ?? [];
     return pageItemProblems(items, { cursor, limit: UNRESTORABLE_PAGE });
   },
   async brings(record, cursor, chatOptions) {
-    const [{ readRestoreState }, { pageBringsChats, pageBringsItems }] = await Promise.all([
-      import("./restore-state.js"),
-      import("./paging.js"),
-    ]);
+    const { pageBringsChats, pageBringsItems } = await import("./paging.js");
     const pageNamed = <T>(run: () => T, param: "bringsCursor" | "chatsCursor"): T => {
       try {
         return run();
@@ -310,7 +321,7 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       }
       return null;
     }
-    const state = readRestoreState(record);
+    const state = cachedRestoreState(record);
     const diff = parseDiffEntities(record);
     if (!state.preview && !diff) {
       if (cursor !== undefined) {
@@ -325,7 +336,12 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       [];
     const totals = { projects: 0, agents: 0, memorySpaces: 0, workspaces: 0 };
     const projectNameById = new Map<string, string | null>();
-    for (const project of state.preview?.projects ?? []) {
+    const previewProjects = state.preview?.projects ?? [];
+    for (let i = 0; i < previewProjects.length; i += 1) {
+      if (i > 0 && i % DIFF_YIELD_STRIDE === 0) {
+        await yieldTurnIfDue();
+      }
+      const project = previewProjects[i];
       const name = scrubBringsName(project.name);
       projectNameById.set(project.sourceId, name);
       if (name === null) {
@@ -346,32 +362,37 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
     };
     const rawChatProject = chatOptions?.project?.trim() || undefined;
     const chatProjectKey = rawChatProject ? projectNameKey(rawChatProject) : null;
-    const chatEntries: BringsChatEntry[] = [];
-    for (const entity of diff ?? []) {
+    const kindMatchedChats: Array<{
+      id: string;
+      kind: ImportChatKind;
+      hasChatTitle: boolean;
+      rawChatTitle: string | null;
+      hasProjectId: boolean;
+      rawProjectId: string | null;
+    }> = [];
+    const diffEntities = diff ?? [];
+    for (let i = 0; i < diffEntities.length; i += 1) {
+      if (i > 0 && i % DIFF_YIELD_STRIDE === 0) {
+        await yieldTurnIfDue();
+      }
+      const entity = diffEntities[i];
       if (entity.type === "chat") {
         const kind = entity.chatKind ?? chatKindOf(entity.id);
         if (chatOptions?.kind && kind !== chatOptions.kind) {
           continue;
         }
+        const hasChatTitle = Object.hasOwn(entity, "chatTitle") && entity.chatTitle !== undefined;
+        const rawChatTitle = typeof entity.chatTitle === "string" ? entity.chatTitle : null;
+        const hasProjectId = Object.hasOwn(entity, "projectId") && entity.projectId !== undefined;
         const rawProjectId =
           typeof entity.projectId === "string" && entity.projectId.trim() ? entity.projectId.trim() : null;
-        const projectName = rawProjectId ? (projectNameById.get(rawProjectId) ?? null) : null;
-        if (rawChatProject && chatProjectKey) {
-          const idMatches = rawProjectId !== null && rawProjectId === rawChatProject;
-          const nameMatches = projectName !== null && projectNameKey(projectName) === chatProjectKey;
-          if (!idMatches && !nameMatches) {
-            continue;
-          }
-        }
-        // Fail closed: only an explicit title read from `chat.json` is shown;
-        // never fall back to `entity.name`, which may carry `firstText`.
-        const title = typeof entity.chatTitle === "string" ? scrubBringsName(entity.chatTitle) : null;
-        chatEntries.push({
-          key: scrubBackupStatusText(`chat:${entity.id}`),
-          title,
+        kindMatchedChats.push({
+          id: entity.id,
           kind,
-          projectId: rawProjectId ? scrubBackupStatusText(rawProjectId) : null,
-          projectName,
+          hasChatTitle,
+          rawChatTitle,
+          hasProjectId,
+          rawProjectId,
         });
         continue;
       }
@@ -386,12 +407,51 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
       totals[group] += 1;
       grouped[group].push({ id: entity.id, name });
     }
+    // Pre-#1136 previews lack `chatTitle` / `projectId` on diff rows. Filter
+    // strictly on the `projectId` recorded in `diffJson` (failing closed for
+    // legacy rows with no `projectId` key) so staged fallback stays strictly
+    // page-bounded (<= BRINGS_PAGE files) on every call, including `chatProject`.
+    const chatEntries: BringsChatEntry[] = [];
+    const candidateByEntry = new WeakMap<BringsChatEntry, (typeof kindMatchedChats)[number]>();
+    for (let i = 0; i < kindMatchedChats.length; i += 1) {
+      if (i > 0 && i % DIFF_YIELD_STRIDE === 0) {
+        await yieldTurnIfDue();
+      }
+      const chat = kindMatchedChats[i];
+      if (rawChatProject && chatProjectKey) {
+        const effectiveProjectId = chat.hasProjectId ? chat.rawProjectId : null;
+        const projectName = effectiveProjectId ? (projectNameById.get(effectiveProjectId) ?? null) : null;
+        const idMatches = effectiveProjectId !== null && effectiveProjectId === rawChatProject;
+        const nameMatches = projectName !== null && projectNameKey(projectName) === chatProjectKey;
+        if (!idMatches && !nameMatches) {
+          continue;
+        }
+      }
+      // Defer title/project scrubbing and staged chat.json fallback until after
+      // paging so per-chat formatting only runs on the <= 50 items shown.
+      const entry: BringsChatEntry = {
+        key: scrubBackupStatusText(`chat:${chat.id}`),
+        title: null,
+        kind: chat.kind,
+        projectId: null,
+        projectName: null,
+      };
+      candidateByEntry.set(entry, chat);
+      chatEntries.push(entry);
+    }
     for (const group of ["agents", "memorySpaces", "workspaces"] as const) {
-      for (const item of grouped[group]) {
+      const groupItems = grouped[group];
+      for (let i = 0; i < groupItems.length; i += 1) {
+        if (i > 0 && i % DIFF_YIELD_STRIDE === 0) {
+          await yieldTurnIfDue();
+        }
+        const item = groupItems[i];
         entries.push({ group, id: item.id, name: item.name });
       }
     }
+    await yieldTurnIfDue();
     const page = pageNamed(() => pageBringsItems(entries, { cursor, limit: BRINGS_PAGE }), "bringsCursor");
+    await yieldTurnIfDue();
     const chatsPage = pageNamed(
       () =>
         pageBringsChats(chatEntries, {
@@ -401,6 +461,35 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
         }),
       "chatsCursor",
     );
+    const pageNeedHydrateIds: string[] = [];
+    for (const item of chatsPage.items) {
+      const candidate = candidateByEntry.get(item);
+      if (!candidate) {
+        continue;
+      }
+      if (!candidate.hasChatTitle || !candidate.hasProjectId) {
+        pageNeedHydrateIds.push(candidate.id);
+      }
+    }
+    let pageHydrated: Map<string, { chatTitle: string | null; projectId?: string }> | null = null;
+    if (pageNeedHydrateIds.length > 0) {
+      const { readStagedChatMetaForImport } = await import("./staged-chat-meta.js");
+      pageHydrated = await readStagedChatMetaForImport(record.id, pageNeedHydrateIds);
+    }
+    for (const item of chatsPage.items) {
+      const candidate = candidateByEntry.get(item);
+      if (!candidate) {
+        continue;
+      }
+      const staged = pageHydrated?.get(candidate.id);
+      // Fail closed: only an explicit title recorded in `diffJson` or read
+      // from staged `chat.json` is shown; never fall back to `entity.name`.
+      const rawTitle = candidate.hasChatTitle ? candidate.rawChatTitle : (staged?.chatTitle ?? null);
+      const effectiveProjectId = candidate.hasProjectId ? candidate.rawProjectId : (staged?.projectId ?? null);
+      item.title = typeof rawTitle === "string" ? scrubBringsName(rawTitle) : null;
+      item.projectId = effectiveProjectId ? scrubBackupStatusText(effectiveProjectId) : null;
+      item.projectName = effectiveProjectId ? (projectNameById.get(effectiveProjectId) ?? null) : null;
+    }
     const out: BackupStatusImportBrings = {
       projects: [],
       agents: [],
@@ -419,20 +508,29 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
 };
 
 function parseDiffEntities(record: ImportRecord): EntityDiff[] | null {
-  if (!record.diffJson) {
-    return null;
+  if (parsedDiffCache.has(record)) {
+    return parsedDiffCache.get(record) ?? null;
   }
-  try {
-    const parsed = JSON.parse(record.diffJson) as unknown;
-    return Array.isArray(parsed) ? (parsed as EntityDiff[]) : null;
-  } catch {
-    return null;
+  let result: EntityDiff[] | null = null;
+  if (record.diffJson) {
+    try {
+      const parsed = JSON.parse(record.diffJson) as unknown;
+      result = Array.isArray(parsed) ? (parsed as EntityDiff[]) : null;
+    } catch {
+      result = null;
+    }
   }
+  parsedDiffCache.set(record, result);
+  return result;
 }
 
-function chatKindCountsFromDiff(diff: readonly EntityDiff[]): Record<ImportChatKind, number> {
+async function chatKindCountsFromDiff(diff: readonly EntityDiff[]): Promise<Record<ImportChatKind, number>> {
   const counts: Record<ImportChatKind, number> = { cron: 0, helper: 0, user: 0 };
-  for (const entity of diff) {
+  for (let i = 0; i < diff.length; i += 1) {
+    if (i > 0 && i % DIFF_YIELD_STRIDE === 0) {
+      await yieldTurnIfDue();
+    }
+    const entity = diff[i];
     if (entity.type === "chat") {
       counts[entity.chatKind ?? chatKindOf(entity.id)] += 1;
     }
@@ -541,7 +639,7 @@ async function importSource(
     readUnrestorable(),
     readBrings(),
   ]);
-  const restoreState = readRestoreState(record);
+  const restoreState = cachedRestoreState(record);
   // Read-only live fresh recomputation for agent callers: the cached preview's
   // `not_fresh` blocker was computed without agent own-traces for the Backups
   // page, so recompute it strictly in memory with this calling session's own
@@ -552,11 +650,8 @@ async function importSource(
     rawStatus.status === "previewed" &&
     rawStatus.preview?.blockers?.some((blocker) => blocker.code === "not_fresh")
   ) {
-    const [{ checkFresh }, { agentOwnTraces }] = await Promise.all([
-      import("./fresh-check.js"),
-      import("./agent-tools/import-plan-run.js"),
-    ]);
-    const liveFresh = await checkFresh(freshSources, undefined, agentOwnTraces(record.id, sessionKey));
+    const { checkFresh, ownTracesFromRestoreState } = await import("./fresh-check.js");
+    const liveFresh = await checkFresh(freshSources, undefined, ownTracesFromRestoreState(restoreState, sessionKey));
     const nextBlockers = rawStatus.preview.blockers.flatMap((blocker) => {
       if (blocker.code !== "not_fresh") {
         return [blocker];
@@ -580,7 +675,7 @@ async function importSource(
       chatKindCounts = status.preview.chatKindCounts;
     } else {
       const diff = parseDiffEntities(record);
-      chatKindCounts = diff ? chatKindCountsFromDiff(diff) : null;
+      chatKindCounts = diff ? await chatKindCountsFromDiff(diff) : null;
     }
   }
   const bytes =

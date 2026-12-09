@@ -288,4 +288,29 @@ describe("listFlows keeps what the disk says is unchanged", () => {
     const flows = await listFlows({ workspaceId: "ws-0" });
     expect(flows.map((flow) => flow.name)).toEqual(["only"]);
   });
+
+  it("skips node_modules inside flow directories without changing the flows found", async () => {
+    const baseline = view(await listFlows());
+    resetFlowListingCacheForTests();
+    const withoutNodeModulesBefore = { ...flowListingCounters };
+    await listFlows();
+    const withoutNodeModulesReads = work(withoutNodeModulesBefore).folderReads;
+
+    // Seed a deep vendored node_modules tree inside a flow directory.
+    const nmRoot = path.join(root, "ws-0", "flows", "flow-0", "node_modules");
+    for (let pkg = 0; pkg < 15; pkg += 1) {
+      const dir = path.join(nmRoot, `pkg-${pkg}`, "dist", "lib");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "index.js"), "module.exports = 1;\n");
+    }
+    ageFolders();
+
+    resetFlowListingCacheForTests();
+    const withNodeModulesBefore = { ...flowListingCounters };
+    const withNodeModules = view(await listFlows());
+    const withNodeModulesReads = work(withNodeModulesBefore).folderReads;
+
+    expect(withNodeModules).toEqual(baseline);
+    expect(withNodeModulesReads).toBe(withoutNodeModulesReads);
+  });
 });

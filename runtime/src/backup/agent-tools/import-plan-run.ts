@@ -27,6 +27,7 @@ import { getApplier } from "../apply.js";
 import {
   checkFresh,
   hasUsableProviderCredentials,
+  ownTracesFromRestoreState,
   type FreshCheckOwnTraces,
   type FreshCheckSources,
 } from "../fresh-check.js";
@@ -314,17 +315,9 @@ export const FRESH_FULL_RESTORE_CHOICES_REFUSAL =
  * the Backups page) for first-run setup traces needed before an agent can run.
  */
 export function agentOwnTraces(importId: string, sessionKey?: string): FreshCheckOwnTraces {
-  const chatSessionKey = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : undefined;
   const rec = getImport(importId);
   const state = rec ? readRestoreState(rec) : null;
-  const unlockVaultItemId = state?.unlockVaultItemId?.trim() || undefined;
-  const moveCodeVaultItemId = state?.moveCodeVaultItemId?.trim() || undefined;
-  return {
-    ...(chatSessionKey ? { chatSessionKey } : {}),
-    ...(unlockVaultItemId ? { unlockVaultItemId } : {}),
-    ...(moveCodeVaultItemId ? { moveCodeVaultItemId } : {}),
-    allowSetupTraces: true,
-  };
+  return ownTracesFromRestoreState(state, sessionKey);
 }
 
 const AUTH_PROFILES_ARCHIVE_REL_PATH = "agents/default/agent/auth-profiles.json";

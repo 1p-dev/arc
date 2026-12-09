@@ -1213,4 +1213,71 @@ describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
     ).toBe(true);
     expect(hasUsableProviderCredentials({}, new Set(["v-key-1"]))).toBe(false);
   });
+
+  it("yields between checks and hoists noteWriters once across many custom skills", async () => {
+    const world = newTenant();
+    world.candidates.skill = Array.from({ length: 80 }, (_, index) => ({
+      id: `custom-skill-${index}`,
+      name: `custom-skill-${index}`,
+    }));
+    const burnMs = (ms: number): void => {
+      const until = performance.now() + ms;
+      while (performance.now() < until) {
+        // simulate synchronous disk/SQLite read on a busy host
+      }
+    };
+    let noteWritersCalls = 0;
+    const baseSources = sources(world);
+    const slowSources: Partial<FreshCheckSources> = {
+      ...baseSources,
+      noteWriters: () => {
+        noteWritersCalls += 1;
+        return world.noteWriters;
+      },
+      hostedSites: () => {
+        burnMs(25);
+        return [];
+      },
+      installedHooks: () => {
+        burnMs(25);
+        return [];
+      },
+      installedPlugins: () => {
+        burnMs(25);
+        return [];
+      },
+      phoneLines: () => {
+        burnMs(25);
+        return [];
+      },
+      teamChat: () => {
+        burnMs(25);
+        return [];
+      },
+      modelRouting: () => {
+        burnMs(25);
+        return [];
+      },
+      providerConnections: () => {
+        burnMs(25);
+        return [];
+      },
+      teams: () => {
+        burnMs(25);
+        return [];
+      },
+    };
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+    }, 5);
+    try {
+      const result = await checkFresh(slowSources, at, { chatSessionKey: "agent:main:aa:asking" });
+      expect(result.fresh).toBe(false);
+    } finally {
+      clearInterval(timer);
+    }
+    expect(noteWritersCalls).toBe(1);
+    expect(ticks).toBeGreaterThan(0);
+  });
 });

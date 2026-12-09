@@ -48,6 +48,7 @@ import { ONBOARDING_SESSION_KEY } from "../platform/onboarding-kickoff.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { listTeamRecords } from "../teams/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
@@ -156,6 +157,27 @@ export interface FreshCheckOwnTraces {
   allowSetupTraces?: boolean;
 }
 
+/**
+ * Pure builder for the trusted own-traces set an agent restore or live
+ * `backup_status` freshness check exempts (calling chat, recorded unlock/move
+ * Vault items from `restoreJson`, and first-run setup traces). Kept here so
+ * `status-tool.ts` never imports `import-plan-run.ts` / `apply.ts`.
+ */
+export function ownTracesFromRestoreState(
+  state: { unlockVaultItemId?: string | null; moveCodeVaultItemId?: string | null } | null | undefined,
+  sessionKey?: string,
+): FreshCheckOwnTraces {
+  const chatSessionKey = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : undefined;
+  const unlockVaultItemId = state?.unlockVaultItemId?.trim() || undefined;
+  const moveCodeVaultItemId = state?.moveCodeVaultItemId?.trim() || undefined;
+  return {
+    ...(chatSessionKey ? { chatSessionKey } : {}),
+    ...(unlockVaultItemId ? { unlockVaultItemId } : {}),
+    ...(moveCodeVaultItemId ? { moveCodeVaultItemId } : {}),
+    allowSetupTraces: true,
+  };
+}
+
 /** Where the check reads. Every reader has a default over the live stores; tests pass their own world. */
 export interface FreshCheckSources {
   listCandidates: (type: EntityType, projectIds: readonly string[]) => Promise<ListedEntity[]>;
@@ -245,9 +267,13 @@ function isOwnSkillNotes(
   id: string,
   askingChatKey: string,
   canonicalize: (k: string) => string,
+  allNoteWriters: readonly SkillNoteWriterRow[] | null,
 ) {
+  if (!allNoteWriters) {
+    return false;
+  }
   try {
-    const rows = read.noteWriters().filter((row) => row.skill === id);
+    const rows = allNoteWriters.filter((row) => row.skill === id);
     const newest = rows.at(-1);
     if (!newest || rows.some((row) => row.sessionKey === UNKNOWN_NOTE_WRITER)) {
       return false;
@@ -326,20 +352,38 @@ export async function checkFresh(
   }
 
   const projectIds = projects.map((project) => project.id);
+  await yieldTurnIfDue();
   const workspaceFacts = read.workspaceFacts();
   for (const type of FRESH_CHECK_ENTITY_TYPES) {
+    await yieldTurnIfDue();
     const candidates = await read.listCandidates(type, projectIds);
-    const beyond = candidates.filter(
-      (candidate) =>
+    let skillNoteWriters: readonly SkillNoteWriterRow[] | null = null;
+    if (type === "skill" && canonicalizeChat && askingChatKey !== null && candidates.length > 0) {
+      try {
+        skillNoteWriters = read.noteWriters();
+      } catch {
+        skillNoteWriters = null;
+      }
+    }
+    const beyond: ListedEntity[] = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      if (type === "skill" || (i > 0 && i % 64 === 0)) {
+        await yieldTurnIfDue();
+      }
+      const candidate = candidates[i];
+      if (
         !isBootDefault(type, candidate, workspaceFacts) &&
         !(type === "chat" && canonicalizeChat && exemptChatKeys.has(canonicalizeChat(candidate.id))) &&
         !(
           type === "skill" &&
           canonicalizeChat &&
           askingChatKey !== null &&
-          isOwnSkillNotes(read, candidate.id, askingChatKey, canonicalizeChat)
-        ),
-    );
+          isOwnSkillNotes(read, candidate.id, askingChatKey, canonicalizeChat, skillNoteWriters)
+        )
+      ) {
+        beyond.push(candidate);
+      }
+    }
     if (beyond.length > 0) {
       findings.push(
         finding(
@@ -350,6 +394,7 @@ export async function checkFresh(
     }
   }
 
+  await yieldTurnIfDue();
   const channelAccounts = listConfiguredChannelAccounts(read.channels());
   if (channelAccounts.length > 0) {
     findings.push(
@@ -361,12 +406,14 @@ export async function checkFresh(
   }
 
   if (!allowSetup) {
+    await yieldTurnIfDue();
     const providerAccounts = await read.providerAccountIds();
     if (providerAccounts.length > 0) {
       findings.push(finding(storeArea("providerAccounts"), providerAccounts));
     }
   }
 
+  await yieldTurnIfDue();
   const apiKeys = read
     .apiKeys()
     .filter((key) => key.revokedAt === null && !RUNTIME_SERVICE_KEY_NAMES.has(key.name))
@@ -375,6 +422,7 @@ export async function checkFresh(
     findings.push(finding(storeArea("apiKeys"), apiKeys));
   }
 
+  await yieldTurnIfDue();
   let vaultItems: string[];
   try {
     vaultItems = (await read.vaultItems())
@@ -400,6 +448,7 @@ export async function checkFresh(
     if (allowSetup && AGENT_SETUP_EXEMPT_LISTED_STORES.has(store)) {
       continue;
     }
+    await yieldTurnIfDue();
     let names: string[];
     try {
       names = await read[store]();
