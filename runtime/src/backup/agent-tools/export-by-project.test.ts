@@ -17,7 +17,18 @@
 //   parent-child relationship preserved, and full restore is refused even on a fresh Arc
 // - Manifest archive-boundary validation rejects crafted `projects` scopes
 
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,11 +60,7 @@ import type { FreshCheckSources } from "../fresh-check.js";
 import { settledBackgroundWork, startApply, startPreview } from "../import-background.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "../import-staging.js";
 import { forgetImportUnlock, unlockImport } from "../import-unlock.js";
-import {
-  BACKUP_SCHEMA_VERSION,
-  validateManifestProjectIds,
-  type MasterManifestV6,
-} from "../manifest.js";
+import { BACKUP_SCHEMA_VERSION, validateManifestProjectIds, type MasterManifestV6 } from "../manifest.js";
 import { preparedSetDir } from "../prepared-set.js";
 import { getExport, getImport } from "../registry.js";
 import { buildBackupStatusOutput, readBackupStatusSnapshot } from "../status-tool.js";
@@ -559,14 +566,26 @@ describe("T-1208 backup_export projects scope", () => {
     for (const badCtx of [
       ownerTurnCtx({ senderIsOwner: false }),
       ownerTurnCtx({
-        turnGateDeps: { hasLocalPrincipal: () => true, resolveHarnessId: () => undefined, resolveDeviceDenial: () => "hosted-chat" },
+        turnGateDeps: {
+          hasLocalPrincipal: () => true,
+          resolveHarnessId: () => undefined,
+          resolveDeviceDenial: () => "hosted-chat",
+        },
       }),
       ownerTurnCtx({
-        turnGateDeps: { hasLocalPrincipal: () => false, resolveHarnessId: () => undefined, resolveDeviceDenial: () => undefined },
+        turnGateDeps: {
+          hasLocalPrincipal: () => false,
+          resolveHarnessId: () => undefined,
+          resolveDeviceDenial: () => undefined,
+        },
       }),
       ownerTurnCtx({
         agentId: "claude",
-        turnGateDeps: { hasLocalPrincipal: () => true, resolveHarnessId: () => "claude", resolveDeviceDenial: () => undefined },
+        turnGateDeps: {
+          hasLocalPrincipal: () => true,
+          resolveHarnessId: () => "claude",
+          resolveDeviceDenial: () => undefined,
+        },
       }),
     ]) {
       const tool = createBackupExportTool(badCtx);
