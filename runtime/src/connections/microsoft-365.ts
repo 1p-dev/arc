@@ -46,6 +46,7 @@ import type {
   ConnectionDelivery,
   ConnectionItemView,
   ConnectionMailboxAccessToken,
+  ConnectionMailboxTokenPurpose,
   ConnectionManifest,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
@@ -105,7 +106,11 @@ export type Microsoft365ConnectionAdapterDependencies = {
 };
 
 export type Microsoft365ConnectionAdapter = ConnectionAdapter & {
-  mailboxAccessToken(input: { connectionId: string; forceRefresh?: boolean }): Promise<ConnectionMailboxAccessToken>;
+  mailboxAccessToken(input: {
+    connectionId: string;
+    forceRefresh?: boolean;
+    purpose?: ConnectionMailboxTokenPurpose;
+  }): Promise<ConnectionMailboxAccessToken>;
 };
 
 type Microsoft365Options = {
@@ -930,7 +935,7 @@ async function disconnect(
  * put on the item when the mailbox was connected.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; forceRefresh?: boolean },
+  input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: AdapterDeps,
 ): Promise<ConnectionMailboxAccessToken> {
   const id = optionalText(input.connectionId, 200);

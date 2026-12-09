@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { EmailAuthConfigSchema } from "../../extensions/email/src/config-schema.js";
-import { GMAIL_MAILBOX, googleWorkspaceScopes, normalizeGoogleWorkspaceOptions } from "./google-workspace-config.js";
+import {
+  GMAIL_MAILBOX,
+  GMAIL_SEND_SCOPES,
+  googleWorkspaceScopes,
+  normalizeGoogleWorkspaceOptions,
+} from "./google-workspace-config.js";
 import { serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
+import { createConnectionService } from "./service.js";
 
 const bundleWith = (scopes: string[]) =>
   serializeGoogleWorkspaceOAuthBundle({
@@ -72,6 +78,63 @@ describe("Gmail as an email inbox", () => {
   it("says to reconnect when it is not a connection at all", async () => {
     const { adapter } = adapterHolding(bundleWith([GMAIL_MAILBOX.scope]), "credential-bundle");
     await expect(adapter.mailboxAccessToken?.({ connectionId: "item-1" })).rejects.toThrow(/needs to be reconnected/);
+  });
+
+  it("grants a send-purpose token for any send-capable Gmail scope without loosening mailbox (IMAP) checks", async () => {
+    for (const scope of GMAIL_SEND_SCOPES) {
+      const { adapter, projectBundle } = adapterHolding(bundleWith([scope]));
+      await expect(
+        adapter.mailboxAccessToken?.({ connectionId: "item-1", purpose: "send", forceRefresh: true }),
+      ).resolves.toMatchObject({ accessToken: "short-lived", expiresAt: 99 });
+      expect(projectBundle).toHaveBeenCalledWith(expect.objectContaining({ forceRefresh: true }));
+
+      // Default (mailbox / IMAP) still demands https://mail.google.com/ only.
+      if (scope !== GMAIL_MAILBOX.scope) {
+        projectBundle.mockClear();
+        await expect(adapter.mailboxAccessToken?.({ connectionId: "item-1" })).rejects.toThrow(
+          /needs to be reconnected/,
+        );
+        await expect(adapter.mailboxAccessToken?.({ connectionId: "item-1", purpose: "mailbox" })).rejects.toThrow(
+          /needs to be reconnected/,
+        );
+        expect(projectBundle).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("refuses a send-purpose token before projection when no send-capable scope is granted", async () => {
+    for (const scopes of [
+      ["openid"],
+      ["https://www.googleapis.com/auth/gmail.readonly"],
+      ["https://www.googleapis.com/auth/calendar"],
+    ]) {
+      const { adapter, projectBundle } = adapterHolding(bundleWith(scopes));
+      await expect(adapter.mailboxAccessToken?.({ connectionId: "item-1", purpose: "send" })).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        message: expect.stringContaining("lacks permission to send"),
+      });
+      expect(projectBundle).not.toHaveBeenCalled();
+    }
+  });
+
+  it("forwards purpose through ConnectionService.runtime.mailboxAccessToken and rejects invalid purposes", async () => {
+    const { adapter } = adapterHolding(bundleWith(["https://www.googleapis.com/auth/gmail.send"]));
+    const service = createConnectionService({ adapters: [adapter] });
+    const connectionRef = {
+      source: "connection" as const,
+      provider: "player-one" as const,
+      adapter: "google-workspace",
+      id: "item-1",
+    };
+    await expect(service.runtime.mailboxAccessToken({ connectionRef, purpose: "send" })).resolves.toMatchObject({
+      accessToken: "short-lived",
+      expiresAt: 99,
+    });
+    await expect(service.runtime.mailboxAccessToken({ connectionRef })).rejects.toThrow(/needs to be reconnected/);
+    await expect(service.runtime.mailboxAccessToken({ connectionRef, purpose: "bogus" as never })).rejects.toThrow(
+      /purpose must be mailbox or send/,
+    );
   });
 
   it("lets an email account name a Google connection, and still refuses any other adapter", () => {
