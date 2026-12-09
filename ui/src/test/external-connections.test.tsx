@@ -634,6 +634,104 @@ describe("the Connections page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Ask the assistant" }));
     expect(openWithPrompt).toHaveBeenCalledWith(expect.stringContaining("Dropbox"), { mode: "send" });
   });
+
+  it("opens one-click Connect when a managed client is offered, keeps own-app behind Use your own app, and explains Google mailbox limit", async () => {
+    const googleBrokered: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["email.send", "calendar", "drive.picked"] },
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleBrokered], signIn: { ready: true }, ownerAgentId: "main" },
+      "connections.start": {
+        connectionId: "intent-brokered-1",
+        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+        clientKind: "brokered",
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/no app setup needed/i)).toBeTruthy();
+    expect(within(dialog).getByText("Send Gmail")).toBeTruthy();
+    expect(within(dialog).getByText("Calendar")).toBeTruthy();
+    expect(within(dialog).getByText("Picked Drive files")).toBeTruthy();
+    expect(within(dialog).getByText(/Receiving email in an inbox \(IMAP\/SMTP\) isn't included/i)).toBeTruthy();
+    expect(within(dialog).queryByLabelText("App key")).toBeNull();
+    expect(within(dialog).queryByLabelText("App secret")).toBeNull();
+
+    // Switching to "Use your own app" shows the own-app form, and Back returns to one-click
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use your own app" }));
+    expect(await within(dialog).findByLabelText(/App key/i)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+
+    // Clicking "Continue with Google" starts without credentialItemId and goes straight to sign-in
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue with Google" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("connections.start", {
+        adapter: "google-workspace",
+        options: {},
+      }),
+    );
+    expect(captureVaultMaterial).not.toHaveBeenCalled();
+    expect(await within(dialog).findByRole("link", { name: /Continue with Google/i })).toBeTruthy();
+  });
+
+  it("shows the own-app path with the one-line reason when mayOffer declines", async () => {
+    const reason = "Connect an AI provider before using one-click Google sign-in.";
+    const googleDeclined: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      brokered: { offered: false, reason },
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleDeclined], signIn: { ready: true }, ownerAgentId: "main" },
+    });
+    page();
+    expect(await screen.findByText(reason)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(reason)).toBeTruthy();
+    expect(within(dialog).getByLabelText(/App key/i)).toBeTruthy();
+  });
+
+  it("displays only the granted capabilities on a connected brokered account", async () => {
+    const googleBrokered: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["email.send", "calendar", "drive.picked"] },
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleBrokered], signIn: { ready: true }, ownerAgentId: "main" },
+      "connections.list": {
+        connections: [
+          {
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            clientKind: "brokered",
+            grantedCapabilities: ["email.send", "drive.picked"],
+            connectionRef: { id: "item-g-1" },
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["email", "storage"],
+          },
+        ],
+      },
+    });
+    page();
+    expect(await screen.findByText("ada@example.test")).toBeTruthy(); // pii-ok: test fixture
+    expect(screen.getByText("Send Gmail · Picked Drive files")).toBeTruthy();
+  });
 });
 
 describe("the page's rules", () => {
