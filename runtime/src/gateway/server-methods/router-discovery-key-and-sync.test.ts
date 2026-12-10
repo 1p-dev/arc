@@ -338,6 +338,7 @@ let vaultStore: VaultStore;
 let keyErrors: string[] = [];
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
+  "PLAYER_ONE_HOME",
   "PLAYER_ONE_STATE_DIR",
   "PLAYER_ONE_AGENT_DIR",
   "PLAYER_ONE_CONFIG_PATH",
@@ -517,9 +518,10 @@ beforeEach(async () => {
     savedEnv[key] = process.env[key];
   }
   root = fs.mkdtempSync(path.join(os.tmpdir(), "router-discovery-key-sync-"));
+  process.env.PLAYER_ONE_HOME = root;
   process.env.PLAYER_ONE_STATE_DIR = root;
   process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, PLAYER_ONE_CONFIG_FILENAME);
-  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
   process.env.PLAYER_ONE_TEST_ROUTING_DB = path.join(root, "routing.db");
   recheckAuthSingleStoreEnabled();
   canonicalAuthDir = resolvePlayerOneCanonicalAuthDir();
