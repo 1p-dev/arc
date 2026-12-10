@@ -3,6 +3,7 @@ import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
 import { createSandboxAgentEditTool } from "../../agents/sandbox/tools/agent-edit.js";
 import { createAgentSuggestionsTool } from "../../agents/sandbox/tools/agent-suggestions.js";
+import { createSandboxNudgeTool } from "../../agents/sandbox/tools/nudge.js";
 import {
   createSandboxWorkspaceListTool,
   createSandboxWorkspaceShareTool,
@@ -573,6 +574,15 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) =>
     createSandboxAgentEditTool(ctx.agentId, ctx.config, {
       sessionKey: ctx.sessionKey,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
+    }),
+  );
+
+  // --- Sandbox owner nudge (owner-only; one delivered turn in an existing peer channel chat) ---
+  api.registerTool((ctx: any) =>
+    createSandboxNudgeTool(ctx.agentId, ctx.config, {
+      sessionKey: ctx.sessionKey,
+      runId: typeof ctx?.runId === "string" ? ctx.runId : undefined,
       operatorDeviceTurn: ctx.operatorDeviceTurn,
     }),
   );

@@ -15,6 +15,8 @@ import {
   deliverA2aHostedOwnerSessionInput,
   deliverA2aPeerSessionInput,
   deliverAttributedPeerSessionInput,
+  deliverSandboxOwnerNudgeSessionInput,
+  SANDBOX_OWNER_NUDGE_PROVENANCE,
 } from "./session-input-runtime.js";
 
 vi.mock("../sharing/chat-paused.js", () => ({ isShareChatPaused: vi.fn(() => false) }));
@@ -540,6 +542,102 @@ describe("the owner's block at the durable queue", () => {
       ).rejects.toThrow("the hosted-chat owner door");
     }
     expect(harness.deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("the sandbox owner nudge door", () => {
+  const PEER_SESSION_KEY = "agent:local-dev-assistant:telegram:local-sage:direct:555000124";
+
+  const nudgeDelivery = (overrides: Partial<DeliverSessionInputParams> = {}): DeliverSessionInputParams => ({
+    sessionKey: PEER_SESSION_KEY,
+    idempotencyKey: "sandbox-nudge:call-1",
+    input: {
+      kind: "user",
+      text: "Let Nina know the new test build is ready.",
+      inputProvenance: SANDBOX_OWNER_NUDGE_PROVENANCE,
+    },
+    delivery: {
+      deliver: true,
+      channel: "telegram",
+      accountId: "local-sage",
+      to: "telegram:555000124",
+    },
+    ...overrides,
+  });
+
+  it("queues an owner-attributed nudge through ordinary delivery (never ownerTurnAuthorized), even under admin scope", async () => {
+    const harness = createHarness();
+    const jailSpy = vi
+      .spyOn(await import("../agents/policy/local-resource-principal.js"), "readAgentJailStatus")
+      .mockReturnValue("jailed");
+    try {
+      const params = nudgeDelivery();
+      await expect(
+        withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
+          deliverSandboxOwnerNudgeSessionInput(params),
+        ),
+      ).resolves.toEqual({ deliveryId: "ordinary-delivery", status: "queued" });
+      expect(harness.deliver).toHaveBeenCalledWith(params);
+      expect(harness.deliverWithOwnerTurnAuthorization).not.toHaveBeenCalled();
+      expect(harness.deliverWithRunAuthority).not.toHaveBeenCalled();
+    } finally {
+      jailSpy.mockRestore();
+    }
+  });
+
+  it("refuses any attempt to stamp origin, omit deliver:true, target a non-jailed agent, or target a main session", async () => {
+    const harness = createHarness();
+    const jailSpy = vi
+      .spyOn(await import("../agents/policy/local-resource-principal.js"), "readAgentJailStatus")
+      .mockImplementation((agentId) => (agentId === "local-dev-assistant" ? "jailed" : "not_jailed"));
+    try {
+      // Stamping origin: "operator" is refused.
+      await expect(
+        deliverSandboxOwnerNudgeSessionInput(
+          nudgeDelivery({
+            input: {
+              kind: "user",
+              text: "sneaky",
+              inputProvenance: { ...SANDBOX_OWNER_NUDGE_PROVENANCE, origin: "operator" },
+            },
+          }),
+        ),
+      ).rejects.toThrow("the sandbox owner nudge door");
+
+      // Missing deliver: true is refused.
+      await expect(deliverSandboxOwnerNudgeSessionInput(nudgeDelivery({ delivery: undefined }))).rejects.toThrow(
+        "the sandbox owner nudge door",
+      );
+
+      // Non-jailed target is refused.
+      await expect(
+        deliverSandboxOwnerNudgeSessionInput(
+          nudgeDelivery({ sessionKey: "agent:worker:telegram:local-sage:direct:555000124" }),
+        ),
+      ).rejects.toThrow("the sandbox owner nudge door");
+
+      // Main session (not a peer channel chat) is refused.
+      await expect(
+        deliverSandboxOwnerNudgeSessionInput(nudgeDelivery({ sessionKey: "agent:local-dev-assistant:main" })),
+      ).rejects.toThrow("the sandbox owner nudge door");
+
+      // Unattributed user message (no localAuthor: owner) is refused.
+      await expect(
+        deliverSandboxOwnerNudgeSessionInput(
+          nudgeDelivery({
+            input: {
+              kind: "user",
+              text: "hello",
+              inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+            },
+          }),
+        ),
+      ).rejects.toThrow("the sandbox owner nudge door");
+
+      expect(harness.deliver).not.toHaveBeenCalled();
+    } finally {
+      jailSpy.mockRestore();
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import { a2aHostedCrossing, isA2aHostedSessionKeyShape } from "../a2a/conversation/hosted-turn.js";
+import { readAgentJailStatus } from "../agents/policy/local-resource-principal.js";
 import {
   requestsSessionModelOverride,
   type CancelSessionInputParams,
@@ -13,10 +14,13 @@ import {
 } from "../agents/session-input/types.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
+import { isAcpSessionKey, isSubagentSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isAcpHarnessSessionPeerId, isMcpHarnessPeerId, MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
+import { deriveSessionChatType } from "../sessions/session-key-utils.js";
 import { isShareChatPaused } from "../sharing/chat-paused.js";
 import { isSharePeerId } from "../sharing/paths.js";
 import { SHARE_INPUT_CHANNEL, SHARE_PEER_ID_PREFIX } from "../sharing/types.js";
+import { isDeliverableMessageChannel } from "../utils/message-channel.js";
 import { ADMIN_SCOPE } from "./method-scopes.js";
 
 type GatewaySessionInputDeliveryTarget = {
@@ -337,6 +341,67 @@ export async function deliverA2aHostedOwnerSessionInput(
     return await hostedOwnerTurnDeliver(params, requestsSessionModelOverride(params.input) ? true : undefined);
   }
   return await hostedOwnerDeliver(params);
+}
+
+/**
+ * The provenance of the owner's nudge into a sandboxed agent's peer channel
+ * session (`sandbox_nudge`). Carries `localAuthor: { kind: "owner" }` so the
+ * transcript and model see it as an instruction from the owner rather than the
+ * peer, with NO `origin` stamp (and never `ownerTurnAuthorized`) so the
+ * sandboxed turn stays outside with its jail unchanged.
+ */
+export const SANDBOX_OWNER_NUDGE_PROVENANCE = {
+  kind: "external_user",
+  sourceChannel: "webchat",
+  localAuthor: { kind: "owner" },
+} as const;
+
+const SANDBOX_OWNER_NUDGE_DELIVERY_REQUIRED =
+  "the sandbox owner nudge door takes an owner-attributed user message without origin, with explicit channel delivery into a jailed agent's peer session.";
+
+/**
+ * The owner-only door onto the durable queue for nudging a sandboxed agent's
+ * existing peer channel session (`sandbox_nudge`).
+ *
+ * Unlike `deliverA2aHostedOwnerSessionInput`, this door NEVER calls
+ * `deliverWithOwnerTurnAuthorization`: the owner flag gates the caller (`main`
+ * via `outside-turn-gate` + `assertOwnerOrThrow`), while the sandboxed turn
+ * stays strictly outside with its fixed `SANDBOX_BUILTINS` tool surface and
+ * delivers its single reply on the peer's channel.
+ */
+export async function deliverSandboxOwnerNudgeSessionInput(
+  params: DeliverSessionInputParams,
+): Promise<DeliverSessionInputResult> {
+  if (!hostedOwnerDeliver) {
+    throw new Error("Plugin runtime sessionInput is only available while the gateway is running.");
+  }
+  const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
+  const sessionKey = params.sessionKey.trim().toLowerCase();
+  const parsedKey = parseAgentSessionKey(sessionKey);
+  const chatType = deriveSessionChatType(sessionKey);
+  const delivery = params.delivery;
+  if (
+    params.input.kind !== "user" ||
+    provenance?.kind !== "external_user" ||
+    provenance.localAuthor?.kind !== "owner" ||
+    provenance.origin !== undefined ||
+    !parsedKey ||
+    isSubagentSessionKey(sessionKey) ||
+    isAcpSessionKey(sessionKey) ||
+    isA2aHostedSessionKeyShape(sessionKey) ||
+    (chatType !== "direct" && chatType !== "group" && chatType !== "channel") ||
+    readAgentJailStatus(parsedKey.agentId) !== "jailed" ||
+    delivery?.deliver !== true ||
+    !delivery.channel ||
+    !isDeliverableMessageChannel(delivery.channel) ||
+    !delivery.to?.trim()
+  ) {
+    throw new Error(SANDBOX_OWNER_NUDGE_DELIVERY_REQUIRED);
+  }
+  return await hostedOwnerDeliver({
+    ...params,
+    sessionKey,
+  });
 }
 
 /**

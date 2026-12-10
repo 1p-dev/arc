@@ -651,6 +651,15 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
         return false;
       }
+      // An owner nudge carrying explicit channel delivery (`sandbox_nudge`) must run
+      // as its own single turn with `deliver: true`, never merged into an active run.
+      if (
+        item.payload.delivery?.deliver === true &&
+        item.payload.input.kind === "user" &&
+        item.payload.input.inputProvenance?.localAuthor?.kind === "owner"
+      ) {
+        return false;
+      }
       const loaded = loadSessionEntry(item.sessionKey);
       const targetAgentId = assertSessionInputAgentAvailable({
         cfg: loaded.cfg,
