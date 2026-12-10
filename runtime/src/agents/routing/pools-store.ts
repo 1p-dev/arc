@@ -7,6 +7,7 @@
  */
 
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
+import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import {
   isPoolFenceSeen,
@@ -69,6 +70,8 @@ export type AccountPool = {
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   /** Optional model-selection strategy when work runs in this pool. */
   strategy: AccountPoolStrategy;
+  /** Optional per-pool account placement strategy override; undefined inherits install-wide `auth.placement.strategy`. */
+  placement?: PlacementStrategy;
 };
 
 type AccountPoolRow = {
@@ -78,6 +81,7 @@ type AccountPoolRow = {
   account_order_json: string;
   disabled_kinds_json: string | null;
   strategy_json: string;
+  placement?: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -183,8 +187,35 @@ function parseStoredDisabledKinds(raw: string | null): Partial<Record<RoutingKin
   }
 }
 
+/** Validate and normalize an optional per-pool placement strategy (`null`/`undefined` = inherit install-wide). */
+export function normalizeAccountPoolPlacement(value: unknown): PlacementStrategy | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    throw new Error("invalid_account_pool_placement");
+  }
+  const normalized = value.trim().toLowerCase();
+  if ((PLACEMENT_STRATEGIES as readonly string[]).includes(normalized)) {
+    return normalized as PlacementStrategy;
+  }
+  throw new Error("invalid_account_pool_placement");
+}
+
+function parseStoredPlacement(raw: string | null | undefined): PlacementStrategy | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return normalizeAccountPoolPlacement(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 function rowToAccountPool(row: AccountPoolRow): AccountPool {
   const disabledKinds = parseStoredDisabledKinds(row.disabled_kinds_json);
+  const placement = parseStoredPlacement(row.placement);
   return {
     id: row.id,
     name: row.name,
@@ -192,6 +223,7 @@ function rowToAccountPool(row: AccountPoolRow): AccountPool {
     accountOrder: parseStoredAccountOrder(row.account_order_json),
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy: parseStoredStrategy(row.strategy_json),
+    ...(placement ? { placement } : {}),
   };
 }
 
@@ -318,7 +350,7 @@ export function listAccountPools(): AccountPool[] {
   }
   const rows = handle
     .stmt(
-      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json
+      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement
        FROM account_pools
        ORDER BY is_default DESC, position ASC, created_at ASC, id ASC`,
     )
@@ -338,7 +370,7 @@ export function readAccountPool(id: string): AccountPool | undefined {
   }
   const row = handle
     .stmt(
-      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json
+      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement
        FROM account_pools
        WHERE id = ?`,
     )
@@ -370,6 +402,7 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
   const accountOrder = normalizeAccountPoolOrder(Array.isArray(pool.accountOrder) ? pool.accountOrder : []);
   const disabledKinds = normalizeAccountPoolDisabledKinds(pool.disabledKinds);
   const strategy = normalizeAccountPoolStrategy(pool.strategy);
+  const placement = normalizeAccountPoolPlacement(pool.placement);
   const now = opts?.now ?? Date.now();
 
   handle.db.exec("BEGIN IMMEDIATE");
@@ -393,14 +426,15 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
     handle.db
       .prepare(
         `INSERT INTO account_pools
-           (id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            is_default = excluded.is_default,
            account_order_json = excluded.account_order_json,
            disabled_kinds_json = excluded.disabled_kinds_json,
            strategy_json = excluded.strategy_json,
+           placement = excluded.placement,
            position = excluded.position,
            updated_at = excluded.updated_at`,
       )
@@ -411,6 +445,7 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
         JSON.stringify(accountOrder),
         disabledKinds ? JSON.stringify(disabledKinds) : null,
         JSON.stringify(strategy),
+        placement ?? null,
         position,
         createdAt,
         now,
@@ -429,6 +464,7 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
     accountOrder,
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy,
+    ...(placement ? { placement } : {}),
   };
 }
 

@@ -378,6 +378,33 @@ describe("the databases a restore replaces whole", () => {
     }
   });
 
+  it("treats a Default Pool placement override as operator-customized and NULL placement as fresh", () => {
+    const { db, done } = database(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE account_pools (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        account_order_json TEXT NOT NULL,
+        disabled_kinds_json TEXT,
+        strategy_json TEXT NOT NULL,
+        placement TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      INSERT INTO account_pools VALUES ('default', 'Default Pool', 1, '[]', NULL, '{"kind":"inherit"}', NULL, 0, 1, 1);
+    `);
+    try {
+      expect(operatorRoutingEntries(db)).toEqual([]);
+      db.exec(`UPDATE account_pools SET placement = 'fill' WHERE id = 'default';`);
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool"]);
+    } finally {
+      done();
+    }
+  });
+
   it("finds the provider connections a person made, never the ones the boot seeded or the plan check wrote", () => {
     const { db, done } = database(`
       CREATE TABLE providers (id TEXT PRIMARY KEY, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,

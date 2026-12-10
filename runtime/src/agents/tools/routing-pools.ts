@@ -19,6 +19,7 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import {
   type ActivePoolResolutionDeps,
   checkCrossPayerPoolAccess,
@@ -32,12 +33,13 @@ import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   normalizeAccountPoolId,
+  normalizeAccountPoolPlacement,
   readAccountPool,
 } from "../routing/pools-store.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
-export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability"] as const;
+export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability", "set_pool_placement"] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
 
 export function isRoutingPoolAction(value: unknown): value is RoutingPoolAction {
@@ -239,6 +241,47 @@ export async function runRoutingPoolAction(
       allowedPools,
       ...formatProjectPoolFields(inspectedProject),
     });
+  }
+
+  if (action === "set_pool_placement") {
+    let poolId: string;
+    try {
+      poolId = normalizeAccountPoolId(params.poolId);
+    } catch {
+      return err("invalid_params", "set_pool_placement requires a valid poolId (e.g. 'default', 'g1').");
+    }
+    if (!("placement" in params) || params.placement === undefined) {
+      return err(
+        "invalid_params",
+        `set_pool_placement requires placement: one of ${PLACEMENT_STRATEGIES.join(", ")}, 'inherit', or null.`,
+      );
+    }
+    let nextPlacement: PlacementStrategy | null;
+    if (params.placement === null || params.placement === "" || params.placement === "inherit") {
+      nextPlacement = null;
+    } else {
+      try {
+        nextPlacement = normalizeAccountPoolPlacement(params.placement) ?? null;
+      } catch {
+        return err(
+          "invalid_params",
+          `Invalid placement "${String(params.placement)}": use ${PLACEMENT_STRATEGIES.join(", ")}, 'inherit', or null.`,
+        );
+      }
+    }
+    try {
+      const updated = await rpc<{ pool?: AccountPool }>("pools.update", {
+        id: poolId,
+        placement: nextPlacement,
+      });
+      return ok({
+        poolId: updated.pool?.id ?? poolId,
+        placement: updated.pool?.placement ?? null,
+        ...(updated.pool ? { pool: updated.pool } : {}),
+      });
+    } catch (error) {
+      return err("update_failed", error instanceof Error ? error.message : String(error));
+    }
   }
 
   const project = sessionProject;

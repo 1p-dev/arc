@@ -1554,7 +1554,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // placement.
                   chooseMove: (available) =>
                     effectivePreferredProfileId && !params.compactOnly && movesAtLimit(effectivePreferredProfileId)
-                      ? placeMovingSession({ cfg: params.config, store: authStore, provider, among: available })
+                      ? placeMovingSession({
+                          cfg: params.config,
+                          store: authStore,
+                          provider,
+                          among: available,
+                          ...(activePoolId ? { poolId: activePoolId } : {}),
+                        })
                       : undefined,
                 });
                 announceTerminalExclusions(sel.order);

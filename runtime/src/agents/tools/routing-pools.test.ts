@@ -464,3 +464,47 @@ describe("project account pool end-to-end (assign_pool -> approve -> project_get
     });
   });
 });
+
+describe("routing tool set_pool_placement", () => {
+  it("sets a pool's placement via pools.update, clears on inherit/null, and rejects invalid inputs", async () => {
+    const rpc = vi.fn(async (_method: string, params: Record<string, unknown>) => ({
+      pool: {
+        id: String(params.id),
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:default"],
+        strategy: { kind: "inherit" },
+        ...(params.placement ? { placement: params.placement } : {}),
+      },
+    }));
+
+    const setFill = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: "fill" },
+      { rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]> },
+    );
+    expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
+    expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: "fill" });
+
+    const clearInherit = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: "inherit" },
+      { rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]> },
+    );
+    expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+    expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: null });
+
+    const clearNull = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: null },
+      { rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]> },
+    );
+    expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+
+    const badPlacement = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "invalid" }, {});
+    expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
+
+    const missingPool = await runRoutingPoolAction("set_pool_placement", { placement: "fill" }, {});
+    expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
+  });
+});

@@ -181,9 +181,60 @@ describe("spread", () => {
 });
 
 describe("fill", () => {
-  it("keeps today's order: the first account takes every session", () => {
-    const placed = placeMany("fill", [candidate("a:d2", { windows: windows(80) }), candidate("a:d4")], 3);
+  it("keeps today's order: the first account takes every session, even past stopNewAt (90%)", () => {
+    const placed = placeMany("fill", [candidate("a:d2", { windows: windows(92) }), candidate("a:d4")], 3);
     expect(placed).toEqual(["a:d2", "a:d2", "a:d2"]);
+  });
+
+  it("skips a candidate whose fresh counted window is at or past 100%, taking the next in order", () => {
+    const chosen5h = placeAccount({
+      strategy: "fill",
+      candidates: [
+        candidate("anthropic:via:cliproxy:a2", { windows: windows(100, 40) }),
+        candidate("anthropic:default", { windows: windows(5, 10) }),
+      ],
+    });
+    expect(chosen5h).toEqual({ profileId: "anthropic:default", allPastStop: false });
+
+    const chosenWeek = placeAccount({
+      strategy: "fill",
+      candidates: [
+        candidate("anthropic:via:cliproxy:a2", { windows: windows(10, 100) }),
+        candidate("anthropic:default", { windows: windows(5, 10) }),
+      ],
+    });
+    expect(chosenWeek).toEqual({ profileId: "anthropic:default", allPastStop: false });
+  });
+
+  it("does not skip on a stale or unread 100% reading under fill", () => {
+    const stale = placeAccount({
+      strategy: "fill",
+      candidates: [
+        candidate("anthropic:via:cliproxy:a2", { windows: windows(100), fresh: false }),
+        candidate("anthropic:default", { windows: windows(0) }),
+      ],
+    });
+    expect(stale).toEqual({ profileId: "anthropic:via:cliproxy:a2", allPastStop: false });
+
+    const unread = placeAccount({
+      strategy: "fill",
+      candidates: [
+        candidate("anthropic:via:cliproxy:a2", { windows: undefined }),
+        candidate("anthropic:default", { windows: windows(0) }),
+      ],
+    });
+    expect(unread).toEqual({ profileId: "anthropic:via:cliproxy:a2", allPastStop: false });
+  });
+
+  it("falls back to the first candidate with allPastStop when every candidate reads 100%", () => {
+    const chosen = placeAccount({
+      strategy: "fill",
+      candidates: [
+        candidate("anthropic:via:cliproxy:a2", { windows: windows(100) }),
+        candidate("anthropic:default", { windows: windows(100) }),
+      ],
+    });
+    expect(chosen).toEqual({ profileId: "anthropic:via:cliproxy:a2", allPastStop: true });
   });
 });
 

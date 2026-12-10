@@ -16,6 +16,9 @@ import { subscribeModelCatalogRevision } from "./modelCatalogRevision";
 export const DEFAULT_POOL_ID = "default";
 export const DEFAULT_POOL_NAME = "Default Pool";
 
+export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve"] as const;
+export type AccountPoolPlacement = (typeof ACCOUNT_POOL_PLACEMENTS)[number];
+
 export type AccountPoolStrategy =
   | { kind: "inherit" }
   | { kind: "profile"; profileId: string }
@@ -28,6 +31,8 @@ export type AccountPool = {
   accountOrder: string[];
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy: AccountPoolStrategy;
+  /** Optional per-pool account placement strategy; undefined inherits install-wide placement. */
+  placement?: AccountPoolPlacement;
   readyCount?: number;
   accountCount: number;
   /**
@@ -50,6 +55,7 @@ export type CreateAccountPoolInput = {
   accountOrder?: string[];
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy?: AccountPoolStrategy;
+  placement?: AccountPoolPlacement | null;
 };
 
 export type UpdateAccountPoolInput = {
@@ -58,6 +64,7 @@ export type UpdateAccountPoolInput = {
   accountOrder?: string[];
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy?: AccountPoolStrategy;
+  placement?: AccountPoolPlacement | null;
 };
 
 export type AssignProjectAccountPoolsInput = {
@@ -116,6 +123,14 @@ export function parseDisabledKinds(raw: unknown): Partial<Record<RoutingKind, tr
   return count > 0 ? out : undefined;
 }
 
+export function parseAccountPoolPlacement(raw: unknown): AccountPoolPlacement | undefined {
+  if (typeof raw !== "string") return undefined;
+  const normalized = raw.trim().toLowerCase();
+  return (ACCOUNT_POOL_PLACEMENTS as readonly string[]).includes(normalized)
+    ? (normalized as AccountPoolPlacement)
+    : undefined;
+}
+
 export function parseAccountPool(raw: unknown): AccountPool | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
@@ -127,6 +142,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     : [];
   const disabledKinds = parseDisabledKinds(raw.disabledKinds);
   const strategy = parseAccountPoolStrategy(raw.strategy);
+  const placement = parseAccountPoolPlacement(raw.placement);
   const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
   const accountCount =
     typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
@@ -138,6 +154,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     accountOrder,
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy,
+    ...(placement ? { placement } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
     ...(payerSummary ? { payerSummary } : {}),
@@ -203,6 +220,7 @@ export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPo
     ...(input.accountOrder !== undefined ? { accountOrder: input.accountOrder } : {}),
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+    ...(input.placement !== undefined ? { placement: input.placement } : {}),
   });
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not create pool.");
@@ -296,6 +314,7 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
     ...(input.accountOrder !== undefined ? { accountOrder: input.accountOrder } : {}),
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+    ...(input.placement !== undefined ? { placement: input.placement } : {}),
   });
   throwIfOrphans(res);
   if (!res?.ok) {

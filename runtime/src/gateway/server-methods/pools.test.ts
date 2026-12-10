@@ -205,6 +205,36 @@ describe("pools.* RPC handlers", () => {
     });
   });
 
+  it("supports placement on pools.create, pools.update (set, preserve, clear), and pools.list", async () => {
+    const created = await invoke("pools.create", {
+      name: "G1",
+      accountOrder: ["anthropic:sub"],
+      placement: "fill",
+    });
+    expect(created.ok).toBe(true);
+    expect(created.payload?.pool).toMatchObject({ id: "g1", placement: "fill" });
+
+    // pools.list includes placement.
+    const listed = await invoke("pools.list");
+    expect(listed.ok).toBe(true);
+    const g1Row = (listed.payload?.pools as Array<{ id: string; placement?: string }>).find((p) => p.id === "g1");
+    expect(g1Row?.placement).toBe("fill");
+
+    // Updating another field preserves placement.
+    const renamed = await invoke("pools.update", { id: "g1", name: "G1 Main" });
+    expect(renamed.ok).toBe(true);
+    expect(renamed.payload?.pool).toMatchObject({ id: "g1", name: "G1 Main", placement: "fill" });
+
+    // Passing placement: null clears back to inherit.
+    const cleared = await invoke("pools.update", { id: "g1", placement: null });
+    expect(cleared.ok).toBe(true);
+    expect((cleared.payload?.pool as Record<string, unknown> | undefined)?.placement).toBeUndefined();
+
+    // Invalid placement is rejected on create and update.
+    expect((await invoke("pools.create", { name: "Bad", placement: "random" })).ok).toBe(false);
+    expect((await invoke("pools.update", { id: "g1", placement: "random" })).ok).toBe(false);
+  });
+
   it("refuses deleting Default Pool and cleans up agent + project references when deleting a named pool", async () => {
     const refuseDefault = await invoke("pools.delete", { id: "default" });
     expect(refuseDefault.ok).toBe(false);

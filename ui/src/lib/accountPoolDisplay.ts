@@ -1,4 +1,4 @@
-import type { AccountPool, AccountPoolStrategy } from "@/gateway/accountPools";
+import type { AccountPool, AccountPoolPlacement, AccountPoolStrategy } from "@/gateway/accountPools";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
 import { providerDisplayName } from "@/lib/provider-display";
@@ -375,6 +375,14 @@ export function summarizePoolStrategy(
     return match ? match.label : strategy.profileId;
   }
   return "Follow default routing";
+}
+
+/** Concise human summary of a pool's account placement strategy override. */
+export function summarizePoolPlacement(placement: AccountPoolPlacement | undefined): string {
+  if (placement === "fill") return "Fill (use order first)";
+  if (placement === "spread") return "Spread";
+  if (placement === "reserve") return "Reserve";
+  return "Inherit default";
 }
 
 /** Short location label for a router card ("Local" for loopback addresses, else hostname). */

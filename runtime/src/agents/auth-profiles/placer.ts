@@ -141,6 +141,13 @@ function isPastStop(weighed: Weighed): boolean {
   return weighed.windows.some((w) => w.usedPercent >= weighed.candidate.profile.stopNewAt);
 }
 
+/** True when a candidate has a fresh counted window reading at or past 100% (real limit reached). */
+function isAtLimit(candidate: PlacementCandidate): boolean {
+  return (
+    isKnown(candidate) && countedWindows(candidate.profile, candidate.windows ?? []).some((w) => w.usedPercent >= 100)
+  );
+}
+
 /** Lower is more room: the primary window's use plus the recent placements, over the plan's weight. */
 function score(weighed: Weighed): number {
   const { profile, recentPlacements } = weighed.candidate;
@@ -169,7 +176,11 @@ export function placeAccount(params: PlaceAccountParams): Placement {
     return { profileId: undefined, allPastStop: false };
   }
   if (strategy === "fill") {
-    return { profileId: candidates[0].profileId, allPastStop: false };
+    const open = candidates.find((c) => !isAtLimit(c));
+    if (open) {
+      return { profileId: open.profileId, allPastStop: false };
+    }
+    return { profileId: candidates[0].profileId, allPastStop: true };
   }
   const reserve = strategy === "reserve" ? params.reserve : undefined;
   if (reserve && !reserve.mayUse) {

@@ -27,6 +27,8 @@ export type HarnessPlacement = {
   cfg?: PlayerOneConfig;
   /** The harness's own list of this provider's accounts, in the operator's order: the only candidates. */
   listed: readonly string[];
+  /** Bound Account Pool id, when the harness runs on a pool (so per-pool placement override applies). */
+  poolId?: string;
   now: number;
   /** The session's role in its arc, for a strategy that keeps room for managers. */
   role?: string;
@@ -45,6 +47,7 @@ const defaultPlacer: HarnessPlacer = (params) =>
     provider: params.provider,
     ...(params.cfg ? { cfg: params.cfg } : {}),
     listed: params.listed,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     now: params.now,
     mayUseReserved: params.role === "manager",
     ...(params.deps ? { deps: { ...liveDeps(params.cfg), ...params.deps } } : {}),
