@@ -166,4 +166,43 @@ describe("Gmail as an email inbox", () => {
       false,
     );
   });
+
+  it("rejects bad options or a missing callback URL on own-app start before any Vault call", async () => {
+    const vaultSpy = {
+      checkItemAccess: vi.fn(),
+      getManagedItem: vi.fn(),
+      grantItem: vi.fn(),
+      resolveForIntegration: vi.fn(),
+    };
+    const caller = { agentId: "main", projectId: "project-1", sessionKey: "agent:main:test-chat" };
+    const ref = { source: "vault" as const, provider: "player-one" as const, id: "google-client-1" };
+
+    const adapter = createGoogleWorkspaceConnectionAdapter({
+      callbackUrl: "https://tenant.example.test/oauth/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as never,
+      service: vaultSpy as never,
+      connectionClients: [],
+    });
+    await expect(adapter.start({ credentialRef: ref, options: {}, caller })).rejects.toThrow(/service/iu);
+    await expect(
+      adapter.start({ credentialRef: ref, options: { services: ["not-a-service"] }, caller }),
+    ).rejects.toThrow(/unsupported|service/iu);
+
+    const noCallback = createGoogleWorkspaceConnectionAdapter({
+      env: {},
+      deliver: vi.fn(),
+      store: {} as never,
+      service: vaultSpy as never,
+      connectionClients: [],
+    });
+    await expect(
+      noCallback.start({ credentialRef: ref, options: { services: ["calendar"] }, caller }),
+    ).rejects.toThrow(/https|callback|public/iu);
+
+    expect(vaultSpy.checkItemAccess).not.toHaveBeenCalled();
+    expect(vaultSpy.getManagedItem).not.toHaveBeenCalled();
+    expect(vaultSpy.grantItem).not.toHaveBeenCalled();
+    expect(vaultSpy.resolveForIntegration).not.toHaveBeenCalled();
+  });
 });

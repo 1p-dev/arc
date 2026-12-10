@@ -9,7 +9,7 @@ import {
   isBrokeredConnectionBundle,
   parseBrokeredConnectionBundle,
 } from "./brokered/bundle.js";
-import { findConnectionClientById } from "./brokered/client-registry.js";
+import { findConnectionClientById, findConnectionClientForAdapter } from "./brokered/client-registry.js";
 import { disconnectBrokeredConnection, startBrokeredConnection } from "./brokered/flow.js";
 import { BrokeredAccessTokenProjector } from "./brokered/projector.js";
 import { aggregateDriveReadiness } from "./cloud-drive/readiness.js";
@@ -780,6 +780,19 @@ async function startConnection(
   const projectId = optionalText(input.caller.projectId, 200);
   const origin = normalizeConnectionOrigin(input.caller.origin);
   const ref = parseVaultRef(input.credentialRef);
+  const brokeredClientRegistered = Boolean(
+    findConnectionClientForAdapter(GOOGLE_WORKSPACE_ADAPTER_ID, deps.connectionClients),
+  );
+  // Keep main's own-app error order (requirements and callbackUrl before Vault) when no brokered
+  // Google client is registered. When one is registered, defer until we know the item is not a
+  // brokered reconnect (which passes `capabilities` rather than `services`).
+  let requirements = brokeredClientRegistered
+    ? undefined
+    : getGoogleWorkspaceConnectionRequirements(input.options, {
+        callbackUrl: callbackUrl(deps),
+      });
+  const now = (deps.now ?? Date.now)();
+  const expiresAt = now + INTENT_TTL_MS;
   const service = deps.service ?? (await getVaultService());
   const authorisedItem = await requireVaultUse(service, input.caller, ref.id);
   const management = connectionOperatorContext(authorisedItem.projectId);
@@ -802,11 +815,9 @@ async function startConnection(
       },
     });
   }
-  const requirements = getGoogleWorkspaceConnectionRequirements(input.options, {
+  requirements ??= getGoogleWorkspaceConnectionRequirements(input.options, {
     callbackUrl: callbackUrl(deps),
   });
-  const now = (deps.now ?? Date.now)();
-  const expiresAt = now + INTENT_TTL_MS;
   const clientSource = assertGoogleOAuthClientSource(item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,

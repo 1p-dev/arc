@@ -1315,4 +1315,39 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(afterAccounts.filter((entry) => entry.adapter === "onedrive")).toHaveLength(1);
     assertNoSecretsLeaked(logs);
   });
+
+  it("reconnects an existing brokered Google Workspace item via credentialRef without own-app services option", async () => {
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+
+    const { service, handler } = makeService();
+    const caller = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
+
+    const initial = await service.runtime.start({
+      adapter: "google-workspace",
+      options: { capabilities: ["email.send"] },
+      caller,
+    });
+    await completeViaConfirmPage(handler, String(initial.connectionId));
+
+    const accounts = await service.runtime.list();
+    const googleAccount = accounts.find((entry) => entry.adapter === "google-workspace")!;
+    const reconnected = await service.runtime.start({
+      adapter: "google-workspace",
+      credentialRef: { source: "vault", provider: "player-one", id: googleAccount.connectionRef.id },
+      options: { capabilities: ["email.send", "calendar"] },
+      caller,
+    });
+    expect(reconnected).toMatchObject({
+      clientKind: "brokered",
+      clientId: "managed-oauth",
+      capabilities: ["email.send", "calendar"],
+    });
+    expect(String(reconnected.authorizationUrl)).toContain("https://connect.example.test/go/");
+    await completeViaConfirmPage(handler, String(reconnected.connectionId));
+
+    const afterAccounts = await service.runtime.list();
+    expect(afterAccounts.filter((entry) => entry.adapter === "google-workspace")).toHaveLength(1);
+    assertNoSecretsLeaked(logs);
+  });
 });
