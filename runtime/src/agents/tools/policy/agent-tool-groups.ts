@@ -583,6 +583,11 @@ export const TOOLS_ANY_ACTIVE = [
   // holder is the run's own session; break is refused in-tool to a turn without the operator's
   // authority. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn.
   "lock",
+  // Stored display names for arc divisions (T-1210): loadable by every active
+  // agent through the `arc` toolset, never force-loaded or hinted. NOT in
+  // SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed,
+  // outside, or cross-instance turn.
+  "division_rename",
   // A one-use URL a run on another machine posts its result to, which reaches the run's own session as a notice
   // (run-notice/): loadable by every active agent by name or search, never force-loaded or hinted. NOT in
   // SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn, as lock is.

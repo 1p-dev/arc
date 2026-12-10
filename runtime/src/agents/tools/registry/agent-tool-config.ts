@@ -245,6 +245,9 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v26 → v27 (2026-12-10): `sandbox_nudge` added to `TOOLS_ANY_ACTIVE` (T-1210): prompts a sandboxed
  *   agent to take one delivered turn in an existing peer chat from any owner-flagged turn. Loadable
  *   only, by name or search; the re-resolve lets existing active agents load it.
+ * v27 → v28 (2026-12-10): `division_rename` added to `TOOLS_ANY_ACTIVE` (T-1210): sets or clears
+ *   a division's stored display name on the arc map without changing its id. Loadable only, by
+ *   name, search or the `arc` toolset; the re-resolve lets existing active agents load it.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -252,7 +255,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 27;
+export const TOOL_CONFIG_VERSION = 28;
 
 /**
  * A name a migration writes as another in a stored override, mapped to the

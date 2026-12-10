@@ -93,6 +93,7 @@ import {
   createWorkerStatusTool,
 } from "../../agents/tools/jobs/workers.js";
 import { createJournalTool } from "../../agents/tools/journal-tool.js";
+import { createDivisionRenameTool } from "../../agents/tools/division-rename-tool.js";
 import { createLockTool } from "../../agents/tools/lock-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createMachinesTool } from "../../agents/tools/machines-tool.js";
@@ -338,6 +339,18 @@ export function installCoreAgentTools(): void {
       sessionKey: ctx.sessionKey,
       sandboxed: ctx.sandboxed,
       senderIsOwner: ctx.senderIsOwner,
+    }),
+  );
+  // Stored display names for arc divisions (T-1210): loadable by every active
+  // agent through the `arc` toolset, never force-loaded; authority and inside-turn
+  // checks run in-tool.
+  api.registerTool((ctx) =>
+    createDivisionRenameTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
     }),
   );
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice

@@ -812,6 +812,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "leave" },
     "Which chat wrote each shared skill's NOTES.md (T-1207, the fresh check). The rows name the source's sessions, and session keys are not unique across Arcs, so they never travel and no importer writes them.",
   ),
+  table(
+    "1p.db",
+    "arc_divisions",
+    { owner: "instance" },
+    "Stored display names for arc divisions, keyed by arc root chat and division id (T-1210); travels with the instance.",
+  ),
   table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
   table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
   table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),

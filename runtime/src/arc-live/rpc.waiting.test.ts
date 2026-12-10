@@ -94,6 +94,22 @@ describe("arc.waiting", () => {
     expect(answer.payload).toMatchObject({ ok: true, items: [], truncated: true });
   });
 
+  it("uses stored division display names on waiting items while keeping division ids intact", async () => {
+    const { deps } = await liveDeps([
+      { sessionKey: KEYS.mgr, at: 200, status: "blocked", taskId: "T-2", note: "no deploy key" },
+    ]);
+    deps.readDivisionNames = (rootKey) => (rootKey === KEYS.main ? new Map([[DIVISION, "Platform"]]) : new Map());
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      { sessionKey: KEYS.main },
+    );
+    expect(answer.payload).toMatchObject({
+      ok: true,
+      items: [{ divisionId: DIVISION, divisionName: "Platform" }],
+    });
+  });
+
   it("answers unknown_session for a chat the catalogue does not hold", async () => {
     const { deps } = await liveDeps();
     const answer = await call(

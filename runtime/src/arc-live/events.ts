@@ -46,7 +46,7 @@ export type ArcChange =
       entry: ArcChangedEntry;
     }
   | { what: "session"; sessionKey: string; reason: "status-line" | "run" | "question" }
-  | { what: "division"; sessionKey: string; divisionIds: string[]; reason: "placed" | "moved" };
+  | { what: "division"; sessionKey: string; divisionIds: string[]; reason: "placed" | "moved" | "renamed" };
 
 /** What the browser receives: the change and when it was announced. */
 export type ArcChangedPayload = ArcChange & { ts: number };

@@ -18,16 +18,22 @@ function divisionNameOf(id: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function shown(text: string): string {
-  return text.replace(DIVISION_IDS, divisionNameOf);
+function shown(text: string, divisionNames?: ReadonlyMap<string, string>): string {
+  return text.replace(DIVISION_IDS, (id) => divisionNames?.get(id)?.trim() || divisionNameOf(id));
 }
 
 /** `words` already trimmed and lower-cased; an empty search holds every record. */
-export function recordHolds(record: ParsedRecord, words: string): boolean {
+export function recordHolds(
+  record: ParsedRecord,
+  words: string,
+  divisionNames?: ReadonlyMap<string, string>,
+): boolean {
   if (!words) {
     return true;
   }
   const titled = record.title && record.title !== record.id;
   const texts = [titled ? record.title : record.summary, record.owner ?? "", record.id];
-  return texts.some((text) => text.toLowerCase().includes(words) || shown(text).toLowerCase().includes(words));
+  return texts.some(
+    (text) => text.toLowerCase().includes(words) || shown(text, divisionNames).toLowerCase().includes(words),
+  );
 }
