@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache } from "../config/io.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { createFilePermissionRequestPendingStore, createPermissionRequestHost } from "../permission-requests/host.js";
 import {
   configurePermissionRequests,
@@ -80,13 +81,17 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
   it("reads, writes, blocks defaults with [], and clears with null through the Agents page RPCs", async () => {
     const handlers = new Map<
       string,
-      (ctx: { params?: unknown; client?: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown
+      (ctx: {
+        params?: unknown;
+        client?: GatewayClient | null;
+        respond: (ok: boolean, payload?: unknown) => void;
+      }) => unknown
     >();
     registerOutsideRelayTargetsRpcs({
       registerGatewayMethod: (name, handler) => handlers.set(name, handler),
     });
 
-    const call = async (method: string, params: Record<string, unknown>, client?: unknown) => {
+    const call = async (method: string, params: Record<string, unknown>, client?: GatewayClient | null) => {
       let result: { ok: boolean; payload?: any } | undefined;
       await handlers.get(method)!({
         params,
@@ -145,11 +150,9 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
     expect(missing.payload.error).toBe("agent_not_found");
 
     // Defence in depth: an agent gateway-client connection is refused structurally.
-    const fromAgent = await call(
-      "agent.outsideRelayTargets.set",
-      { agentId: "local-lead", targets: [LEAD_A] },
-      { connect: { client: { id: "gateway-client", mode: "backend", displayName: "agent" } } },
-    );
+    const fromAgent = await call("agent.outsideRelayTargets.set", { agentId: "local-lead", targets: [LEAD_A] }, {
+      connect: { client: { id: "gateway-client", mode: "backend", displayName: "agent" } },
+    } as unknown as GatewayClient);
     expect(fromAgent.ok).toBe(false);
     expect(fromAgent.payload.error).toBe("operator_only");
     expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
