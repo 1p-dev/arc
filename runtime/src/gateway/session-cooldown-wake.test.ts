@@ -306,7 +306,8 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     registerSessionCooldownWakeHandler(deps);
     const key = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: RESET_AT, since: T0 }, deps);
 
-    const result = await haltSessionBranch({
+    // The halt yields a `setImmediate` per session, which this suite's fake timers hold until they are stepped.
+    const halting = haltSessionBranch({
       sessionKey: LEAD_KEY,
       includeSelf: true,
       stopperKey: "agent:main:main",
@@ -336,6 +337,14 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
       },
     });
 
+    let settled = false;
+    void halting.then(() => {
+      settled = true;
+    });
+    for (let step = 0; step < 20 && !settled; step += 1) {
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    const result = await halting;
     expect(result.halted).toContain(WORKER_KEY);
     expect(result.left).not.toContain(WORKER_KEY);
     expect(workerRow.haltedAt).toBe(T0 + 60_000);
