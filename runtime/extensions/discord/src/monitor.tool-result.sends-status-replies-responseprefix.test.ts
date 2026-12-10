@@ -1,6 +1,6 @@
 import type { Client } from "@buape/carbon";
-import { MessageType } from "@buape/carbon";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChannelType, MessageType } from "@buape/carbon";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dispatchMock,
   loadConfigMock,
@@ -9,19 +9,15 @@ import {
   updateLastRouteMock,
   upsertPairingRequestMock,
 } from "./monitor.tool-result.test-harness.js";
+import { createDiscordMessageHandler, type DiscordMessageHandlerWithLifecycle } from "./monitor/message-handler.js";
+import { __resetDiscordChannelInfoCacheForTest } from "./monitor/message-utils.js";
+import { createNoopThreadBindingManager } from "./monitor/thread-bindings.js";
 
 type Config = ReturnType<typeof import("../../../src/config/config.js").loadConfig>;
-let ChannelType: typeof import("@buape/carbon").ChannelType;
-let createDiscordMessageHandler: typeof import("./monitor/message-handler.js").createDiscordMessageHandler;
-let __resetDiscordChannelInfoCacheForTest: typeof import("./monitor/message-utils.js").__resetDiscordChannelInfoCacheForTest;
-let createNoopThreadBindingManager: typeof import("./monitor/thread-bindings.js").createNoopThreadBindingManager;
 
-beforeEach(async () => {
-  vi.resetModules();
-  ({ ChannelType } = await import("@buape/carbon"));
-  ({ createDiscordMessageHandler } = await import("./monitor/message-handler.js"));
-  ({ __resetDiscordChannelInfoCacheForTest } = await import("./monitor/message-utils.js"));
-  ({ createNoopThreadBindingManager } = await import("./monitor/thread-bindings.js"));
+const activeHandlers: DiscordMessageHandlerWithLifecycle[] = [];
+
+beforeEach(() => {
   __resetDiscordChannelInfoCacheForTest();
   sendMock.mockClear().mockResolvedValue(undefined);
   updateLastRouteMock.mockClear();
@@ -32,6 +28,12 @@ beforeEach(async () => {
   readAllowFromStoreMock.mockClear().mockResolvedValue([]);
   upsertPairingRequestMock.mockClear().mockResolvedValue({ code: "PAIRCODE", created: true });
   loadConfigMock.mockClear().mockReturnValue(BASE_CFG);
+});
+
+afterEach(() => {
+  while (activeHandlers.length > 0) {
+    activeHandlers.pop()?.deactivate();
+  }
 });
 
 const BASE_CFG: Config = {
@@ -92,7 +94,9 @@ function createHandlerBaseConfig(
 
 async function createDmHandler(opts: { cfg: Config; runtimeError?: (err: unknown) => void }) {
   loadConfigMock.mockReturnValue(opts.cfg);
-  return createDiscordMessageHandler(createHandlerBaseConfig(opts.cfg, opts.runtimeError));
+  const handler = createDiscordMessageHandler(createHandlerBaseConfig(opts.cfg, opts.runtimeError));
+  activeHandlers.push(handler);
+  return handler;
 }
 
 function createDmClient() {
@@ -106,12 +110,14 @@ function createDmClient() {
 
 async function createCategoryGuildHandler(runtimeError?: (err: unknown) => void) {
   loadConfigMock.mockReturnValue(CATEGORY_GUILD_CFG);
-  return createDiscordMessageHandler({
+  const handler = createDiscordMessageHandler({
     ...createHandlerBaseConfig(CATEGORY_GUILD_CFG, runtimeError),
     guildEntries: {
       "*": { requireMention: false, channels: { c1: { allow: true } } },
     },
   });
+  activeHandlers.push(handler);
+  return handler;
 }
 
 function createCategoryGuildClient() {
