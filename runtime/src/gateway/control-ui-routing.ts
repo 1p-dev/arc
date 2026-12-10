@@ -119,6 +119,7 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/chat",
   "/connect-device",
   "/connect-phone",
+  "/connections",
   "/cron",
   "/dashboard",
   "/debug",

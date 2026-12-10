@@ -157,7 +157,12 @@ function isSameOriginPost(req: IncomingMessage): boolean {
   }
   const originHeader = req.headers.origin;
   const hostHeader = req.headers.host;
-  if (typeof originHeader !== "string" || !originHeader.trim() || typeof hostHeader !== "string" || !hostHeader.trim()) {
+  if (
+    typeof originHeader !== "string" ||
+    !originHeader.trim() ||
+    typeof hostHeader !== "string" ||
+    !hostHeader.trim()
+  ) {
     return false;
   }
   let parsedOrigin: URL;
@@ -193,7 +198,12 @@ async function readFinishPostBody(req: IncomingMessage): Promise<Record<string, 
       }
       const record = parsed as Record<string, unknown>;
       return {
-        intent: typeof record.intent === "string" ? record.intent : typeof record.intentId === "string" ? record.intentId : "",
+        intent:
+          typeof record.intent === "string"
+            ? record.intent
+            : typeof record.intentId === "string"
+              ? record.intentId
+              : "",
         action: typeof record.action === "string" ? record.action : "",
         csrfToken: typeof record.csrfToken === "string" ? record.csrfToken : "",
       };
@@ -275,7 +285,8 @@ export function createConnectionOAuthHttpHandler(input: {
           cfinCookie,
           isOperatorSession: operatorOk,
         });
-        const clearCookie = "clearCookie" in inspected && inspected.clearCookie ? clearBrokeredConfirmCookie() : undefined;
+        const clearCookie =
+          "clearCookie" in inspected && inspected.clearCookie ? clearBrokeredConfirmCookie() : undefined;
         if (wantsJson(req)) {
           switch (inspected.kind) {
             case "confirm":
@@ -315,7 +326,12 @@ export function createConnectionOAuthHttpHandler(input: {
               );
               return true;
             case "already_complete":
-              sendJson(res, 200, { status: "already_complete", adapter: inspected.adapter, label: inspected.label }, clearCookie);
+              sendJson(
+                res,
+                200,
+                { status: "already_complete", adapter: inspected.adapter, label: inspected.label },
+                clearCookie,
+              );
               return true;
             case "not_found":
               sendJson(
@@ -408,7 +424,8 @@ export function createConnectionOAuthHttpHandler(input: {
           csrfToken: body.csrfToken,
           isOperatorSession: true,
         });
-        const clearCookie = "clearCookie" in submitted && submitted.clearCookie ? clearBrokeredConfirmCookie() : undefined;
+        const clearCookie =
+          "clearCookie" in submitted && submitted.clearCookie ? clearBrokeredConfirmCookie() : undefined;
         if (wantsJson(req)) {
           switch (submitted.kind) {
             case "connected":
@@ -425,10 +442,18 @@ export function createConnectionOAuthHttpHandler(input: {
               );
               return true;
             case "cancelled":
-              sendJson(res, 200, { status: "cancelled", adapter: submitted.adapter, label: submitted.label }, clearCookie);
+              sendJson(
+                res,
+                200,
+                { status: "cancelled", adapter: submitted.adapter, label: submitted.label },
+                clearCookie,
+              );
               return true;
             case "unauthorized":
-              sendJson(res, 401, { error: "sign_in_required", message: "Sign in to this install to finish connecting" });
+              sendJson(res, 401, {
+                error: "sign_in_required",
+                message: "Sign in to this install to finish connecting",
+              });
               return true;
             case "invalid_csrf":
               sendJson(res, 403, { error: "invalid_csrf", message: "Invalid confirmation token." });
@@ -458,7 +483,10 @@ export function createConnectionOAuthHttpHandler(input: {
               );
               return true;
             case "not_found":
-              sendJson(res, 404, { error: "not_found", message: "This pending connection has expired or does not exist." });
+              sendJson(res, 404, {
+                error: "not_found",
+                message: "This pending connection has expired or does not exist.",
+              });
               return true;
           }
         }

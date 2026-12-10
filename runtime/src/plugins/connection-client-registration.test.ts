@@ -140,7 +140,7 @@ describe("api.registerConnectionClient", () => {
     expect(registry.diagnostics).toContainEqual(
       expect.objectContaining({
         level: "error",
-        message: expect.stringContaining('not declared in manifest connectionClients'),
+        message: expect.stringContaining("not declared in manifest connectionClients"),
       }),
     );
   });

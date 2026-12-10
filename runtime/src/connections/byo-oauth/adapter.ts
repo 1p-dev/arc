@@ -12,7 +12,13 @@ import { BrokeredAccessTokenProjector } from "../brokered/projector.js";
 import { ConnectionFailure } from "../failures.js";
 import { connectionOperatorContext, optionalEmail, optionalText, parseVaultRef } from "../google-workspace-config.js";
 import { connectionVisibleToProject } from "../project-visibility.js";
-import type { ConnectionAccount, ConnectionAdapter, ConnectionCallerContext, ConnectionItemView, ConnectionUseSpec } from "../types.js";
+import type {
+  ConnectionAccount,
+  ConnectionAdapter,
+  ConnectionCallerContext,
+  ConnectionItemView,
+  ConnectionUseSpec,
+} from "../types.js";
 import { byoTokenEnvAlias, registerByoBroker } from "./broker.js";
 import { parseByoOAuthBundle, serializeByoClientMaterial } from "./bundle.js";
 import { handleOAuthCallback } from "./callback.js";
@@ -366,7 +372,10 @@ export function createByoOAuthConnectionAdapter(
     start: async (input) => await startConnection(context, input),
     ...(brokeredAdapterId
       ? {
-          startWithoutCredential: async (input: { options: Record<string, unknown>; caller: ConnectionCallerContext }) =>
+          startWithoutCredential: async (input: {
+            options: Record<string, unknown>;
+            caller: ConnectionCallerContext;
+          }) =>
             await startBrokeredConnection({
               adapter: brokeredAdapterId,
               options: input.options,
