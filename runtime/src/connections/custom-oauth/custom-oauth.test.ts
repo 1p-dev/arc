@@ -18,8 +18,10 @@ import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import { saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
 import { intentStore } from "../cloud-drive/cloud-drive.test-helpers.js";
+import { ConnectionFailure } from "../failures.js";
 import { assertGoogleOAuthClientSource } from "../google-workspace-client.js";
 import { projectConnectionBrokerMaterial } from "../material-projector.js";
+import { connectionOwnerAgentId } from "../owner-agent.js";
 import { providerRequest } from "../provider-request.js";
 import { CONNECTIONS_PAGE_SESSION } from "../runtime.js";
 import { createConnectionService } from "../service.js";
@@ -1312,5 +1314,377 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     expect(pkce.take("state-3", 15_000)).toBe("verifier-3");
     // Single-use: second take returns undefined.
     expect(pkce.take("state-3", 15_000)).toBeUndefined();
+  });
+});
+
+describe("custom OAuth validateItemUse before Vault grant", () => {
+  const WRONG_CAPABILITY_MESSAGE = "Custom OAuth connections expose only the 'api' capability.";
+  const INVALID_ACCESS_MESSAGE = "access must be 'readonly' or 'readwrite'.";
+  const CUSTOM_OAUTH_REF = {
+    source: "connection" as const,
+    provider: "player-one" as const,
+    adapter: CUSTOM_OAUTH_ADAPTER_ID,
+    id: "custom-oauth-item-1",
+  };
+
+  function connectedCustomOAuthService(input: { alreadyGranted: boolean }) {
+    const config = baseConfig();
+    const material = serializeCustomOAuthBundle({
+      ...config,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET, // secret-scan-ok: test fixture
+      refreshToken: REFRESH_TOKEN, // secret-scan-ok: test fixture
+    });
+    const storedItem = {
+      id: CUSTOM_OAUTH_REF.id,
+      projectId: "project-1",
+      status: "active",
+      currentVersion: 1,
+      metadata: {
+        kind: "oauth-bundle",
+        title: config.name,
+        tags: [CUSTOM_OAUTH_ADAPTER_ID, "oauth"],
+        aliases: [],
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "custom-oauth-oauth:validate-use-test",
+          provider: CUSTOM_OAUTH_ADAPTER_ID,
+          consumers: [CUSTOM_OAUTH_ADAPTER_ID],
+        },
+      },
+    };
+    const itemView = {
+      id: storedItem.id,
+      projectId: storedItem.projectId,
+      status: storedItem.status,
+      kind: storedItem.metadata.kind,
+      tags: storedItem.metadata.tags,
+      currentVersion: storedItem.currentVersion,
+      provenance: storedItem.metadata.provenance,
+    };
+    let granted = input.alreadyGranted;
+    const grantItem = vi.fn(async () => {
+      granted = true;
+      return { id: "grant-1" };
+    });
+    const checkItemAccess = vi.fn(async () => {
+      if (!granted) {
+        throw new VaultAccessDeniedError();
+      }
+      return { allowed: true as const, item: itemView };
+    });
+    const getManagedItem = vi.fn(async () => storedItem);
+    const resolveForIntegration = vi.fn(async () => Buffer.from(material));
+    const requestUse = vi.fn(async () => ({
+      status: "already-granted" as const,
+      binding: { id: "binding-custom-oauth" },
+    }));
+    const fetch = vi.fn<typeof globalThis.fetch>(async (requestInput) => {
+      const url = textFromUnknown(requestInput);
+      if (url === config.tokenUrl) {
+        return new Response(
+          JSON.stringify({
+            access_token: ACCESS_TOKEN, // secret-scan-ok: test fixture
+            expires_in: 3600,
+            token_type: "Bearer",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ items: [{ title: "Sub 1" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/oauth/google-workspace/callback",
+      callbackUrls: { [CUSTOM_OAUTH_ADAPTER_ID]: "https://tenant.example.test/oauth/custom-oauth/callback" },
+      deliver: vi.fn(),
+      fetch,
+      now: () => 5_000,
+      store: intentStore() as never,
+      service: {
+        checkItemAccess,
+        getManagedItem,
+        grantItem,
+        resolveForIntegration,
+        requestUse,
+      } as unknown as VaultService,
+    });
+    return { service, grantItem, checkItemAccess, getManagedItem, resolveForIntegration, requestUse, fetch };
+  }
+
+  it("refuses a non-api capability and invalid access for an owner without a grant, never calling grantItem or resolving material", async () => {
+    const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedCustomOAuthService({
+      alreadyGranted: false,
+    });
+    const ownerCaller = {
+      agentId: connectionOwnerAgentId(),
+      projectId: "project-1",
+      sessionKey: "agent:main:test-chat",
+    };
+
+    const useCapabilityError = await service.runtime
+      .prepareUse({ connectionRef: CUSTOM_OAUTH_REF, capability: "mail", caller: ownerCaller })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(useCapabilityError).toBeInstanceOf(ConnectionFailure);
+    expect(useCapabilityError).toMatchObject({
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: WRONG_CAPABILITY_MESSAGE,
+    });
+
+    const requestCapabilityError = await service.runtime
+      .request({
+        connectionRef: CUSTOM_OAUTH_REF,
+        capability: "mail",
+        method: "GET",
+        path: "/youtube/v3/subscriptions",
+        caller: ownerCaller,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(requestCapabilityError).toBeInstanceOf(ConnectionFailure);
+    expect(requestCapabilityError).toMatchObject({
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: WRONG_CAPABILITY_MESSAGE,
+    });
+
+    const useAccessError = await service.runtime
+      .prepareUse({ connectionRef: CUSTOM_OAUTH_REF, capability: "api", access: "admin", caller: ownerCaller })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(useAccessError).toBeInstanceOf(ConnectionFailure);
+    expect(useAccessError).toMatchObject({
+      code: "invalid_request",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: INVALID_ACCESS_MESSAGE,
+    });
+
+    const requestAccessError = await service.runtime
+      .request({
+        connectionRef: CUSTOM_OAUTH_REF,
+        capability: "api",
+        access: "admin",
+        method: "GET",
+        path: "/youtube/v3/subscriptions",
+        caller: ownerCaller,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(requestAccessError).toBeInstanceOf(ConnectionFailure);
+    expect(requestAccessError).toMatchObject({
+      code: "invalid_request",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: INVALID_ACCESS_MESSAGE,
+    });
+
+    expect(grantItem).not.toHaveBeenCalled();
+    expect(resolveForIntegration).not.toHaveBeenCalled();
+    expect(requestUse).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a non-api capability and invalid access for an owner with a grant already, without resolving material", async () => {
+    const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedCustomOAuthService({
+      alreadyGranted: true,
+    });
+    const ownerCaller = {
+      agentId: connectionOwnerAgentId(),
+      projectId: "project-1",
+      sessionKey: "agent:main:test-chat",
+    };
+
+    await expect(
+      service.runtime.prepareUse({ connectionRef: CUSTOM_OAUTH_REF, capability: "mail", caller: ownerCaller }),
+    ).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: WRONG_CAPABILITY_MESSAGE,
+    });
+
+    await expect(
+      service.runtime.request({
+        connectionRef: CUSTOM_OAUTH_REF,
+        capability: "mail",
+        method: "GET",
+        path: "/youtube/v3/subscriptions",
+        caller: ownerCaller,
+      }),
+    ).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: WRONG_CAPABILITY_MESSAGE,
+    });
+
+    await expect(
+      service.runtime.prepareUse({
+        connectionRef: CUSTOM_OAUTH_REF,
+        capability: "api",
+        access: "admin",
+        caller: ownerCaller,
+      }),
+    ).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "invalid_request",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: INVALID_ACCESS_MESSAGE,
+    });
+
+    await expect(
+      service.runtime.request({
+        connectionRef: CUSTOM_OAUTH_REF,
+        capability: "api",
+        access: "admin",
+        method: "GET",
+        path: "/youtube/v3/subscriptions",
+        caller: ownerCaller,
+      }),
+    ).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "invalid_request",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: INVALID_ACCESS_MESSAGE,
+    });
+
+    expect(grantItem).not.toHaveBeenCalled();
+    expect(resolveForIntegration).not.toHaveBeenCalled();
+    expect(requestUse).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("returns VaultAccessDeniedError for a non-owner or cross-project caller with no grant or resolve", async () => {
+    const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedCustomOAuthService({
+      alreadyGranted: false,
+    });
+    const otherProjectOwner = {
+      agentId: connectionOwnerAgentId(),
+      projectId: "other-project",
+      sessionKey: "agent:main:test-chat",
+    };
+    const nonOwnerWorker = {
+      agentId: "worker",
+      projectId: "project-1",
+      sessionKey: "agent:worker:test-chat",
+    };
+
+    for (const caller of [otherProjectOwner, nonOwnerWorker]) {
+      for (const capability of ["mail", "api"]) {
+        await expect(
+          service.runtime.prepareUse({ connectionRef: CUSTOM_OAUTH_REF, capability, caller }),
+        ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+        await expect(
+          service.runtime.request({
+            connectionRef: CUSTOM_OAUTH_REF,
+            capability,
+            method: "GET",
+            path: "/youtube/v3/subscriptions",
+            caller,
+          }),
+        ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+      }
+    }
+
+    expect(grantItem).not.toHaveBeenCalled();
+    expect(resolveForIntegration).not.toHaveBeenCalled();
+    expect(requestUse).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the api capability unchanged for an owner: writes the grant and returns the use spec and request response", async () => {
+    const ownerCaller = {
+      agentId: connectionOwnerAgentId(),
+      projectId: "project-1",
+      sessionKey: "agent:main:test-chat",
+    };
+
+    const forUse = connectedCustomOAuthService({ alreadyGranted: false });
+    await expect(
+      forUse.service.runtime.prepareUse({ connectionRef: CUSTOM_OAUTH_REF, capability: "api", caller: ownerCaller }),
+    ).resolves.toMatchObject({
+      status: "ready",
+      connectionRef: CUSTOM_OAUTH_REF,
+      bindingId: "binding-custom-oauth",
+      consumer: CUSTOM_OAUTH_ADAPTER_ID,
+    });
+    expect(forUse.grantItem).toHaveBeenCalledTimes(1);
+    expect(forUse.requestUse).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        itemId: CUSTOM_OAUTH_REF.id,
+        policy: expect.objectContaining({
+          host: "youtube.googleapis.com",
+          methods: ["GET", "HEAD"],
+          pathPrefixes: ["/youtube/v3/"],
+          transport: "proxy",
+        }),
+      }),
+    );
+
+    const forRequest = connectedCustomOAuthService({ alreadyGranted: false });
+    const response = await forRequest.service.runtime.request({
+      connectionRef: CUSTOM_OAUTH_REF,
+      capability: "api",
+      method: "GET",
+      path: "/youtube/v3/subscriptions",
+      caller: ownerCaller,
+    });
+    expect(response.status).toBe(200);
+    expect(forRequest.grantItem).toHaveBeenCalledTimes(1);
+    expect(forRequest.fetch).toHaveBeenCalledWith(
+      "https://youtube.googleapis.com/youtube/v3/subscriptions",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("also validates capability and access at the top of useForItem before resolving material", async () => {
+    const resolveForIntegration = vi.fn(async () => Buffer.alloc(0));
+    const adapter = createCustomOAuthConnectionAdapter({
+      deliver: vi.fn(),
+      store: intentStore() as never,
+      callbackUrls: { [CUSTOM_OAUTH_ADAPTER_ID]: "https://tenant.example.test/oauth/custom-oauth/callback" },
+      service: { resolveForIntegration } as unknown as VaultService,
+    });
+    const item = {
+      id: CUSTOM_OAUTH_REF.id,
+      projectId: "project-1",
+      status: "active" as const,
+      kind: "oauth-bundle" as const,
+      tags: [CUSTOM_OAUTH_ADAPTER_ID, "oauth"],
+      currentVersion: 1,
+      provenance: { provider: CUSTOM_OAUTH_ADAPTER_ID },
+    };
+
+    const useForItem = adapter.useForItem;
+    expect(useForItem).toBeDefined();
+    if (!useForItem) {
+      return;
+    }
+
+    await expect(useForItem({ item, capability: "mail" })).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: WRONG_CAPABILITY_MESSAGE,
+    });
+    await expect(useForItem({ item, capability: "api", access: "admin" })).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "invalid_request",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: INVALID_ACCESS_MESSAGE,
+    });
+    expect(resolveForIntegration).not.toHaveBeenCalled();
   });
 });
