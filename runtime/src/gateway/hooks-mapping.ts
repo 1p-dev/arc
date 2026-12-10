@@ -177,7 +177,7 @@ export async function applyHookMappings(
       return { ok: true, action: null, skipped: true };
     }
     const merged = mergeAction(base.action, override, mapping.action);
-    if (!merged.ok) {
+    if (!merged.ok || merged.action === null) {
       return merged;
     }
     return { ...merged, mappingId: mapping.id };

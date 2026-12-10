@@ -629,6 +629,7 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
       await hookTools.teammate.execute("f4-start-child", {
         action: "start",
         agentId: "ops",
+        title: "Inspect alert",
         message: "Child started from hook",
       })
     ).details as Record<string, unknown>;
@@ -657,25 +658,31 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
     expect(deliverMock).not.toHaveBeenCalled();
   });
 
-  it("F4: keeps the woken turn outside for non-operator, ACP-backed, hosted, and shared-chat configured targets", async () => {
-    const targets = [
+  it("F4: refuses ACP targets outright and keeps the woken turn outside for non-operator, hosted, and shared-chat configured targets", async () => {
+    const outsideTargets = [
       NON_OPERATOR_CONTACT_TARGET,
       NON_OPERATOR_HOOK_TARGET,
       UNRECORDED_TARGET,
       OUTSIDE_JOB_TARGET,
-      ACP_META_TARGET,
       HOSTED_TARGET,
       SHARED_GROUP_TARGET,
     ];
     const cfg = makeConfig({
-      outsideRelayTargets: targets,
+      outsideRelayTargets: [...outsideTargets, ACP_META_TARGET],
       trustedRelayHooks: [GRAFANA_HOOK_ID],
     });
     const hookRunId = "run-hook-guarded-targets";
     startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
     const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
 
-    for (const target of targets) {
+    // ACP-backed target is refused outright by the harness guard before delivery.
+    const acpRefused = (
+      await hookTools.teammateSend.execute("send-acp-meta", { sessionKey: ACP_META_TARGET, message: "alert" })
+    ).details as Record<string, unknown>;
+    expect(acpRefused.status).toBe("forbidden");
+    expect(deliverMock).not.toHaveBeenCalled();
+
+    for (const target of outsideTargets) {
       const sent = (await hookTools.teammateSend.execute(`send-${target}`, { sessionKey: target, message: "alert" }))
         .details as Record<string, unknown>;
       expect(sent.status, target).toBe("accepted");

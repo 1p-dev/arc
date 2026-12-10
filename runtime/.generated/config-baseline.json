@@ -6102,6 +6102,26 @@
       "hasChildren": false
     },
     {
+      "path": "agents.list.*.trustedRelayHooks",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "agents.list.*.trustedRelayHooks.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "agents.list.*.workspace",
       "kind": "core",
       "type": "string",
