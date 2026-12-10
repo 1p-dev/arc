@@ -685,7 +685,9 @@ describe("Microsoft 365 connection adapter", () => {
       const getManagedItem = vi.fn(async () => storedItem);
       const resolveForIntegration = vi.fn(async () => Buffer.from(material));
       const requestUse = vi.fn(async () => ({ status: "already-granted" as const, binding: { id: "binding-m365" } }));
-      const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 202 }));
+      const fetch = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(JSON.stringify({ ok: true }), { status: 202 }),
+      );
       const connectionClients: readonly ConnectionClientRegistration[] | undefined = input.brokered
         ? [
             {
@@ -920,10 +922,13 @@ describe("Microsoft 365 connection adapter", () => {
         caller: ownerCaller,
       });
       expect(response.status).toBe(202);
-      expect(withSend.fetch).toHaveBeenCalledWith(
-        "https://graph.microsoft.com/v1.0/me/sendMail",
-        expect.objectContaining({ method: "POST" }),
-      );
+      expect(withSend.fetch).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = withSend.fetch.mock.calls[0]!;
+      const calledHref =
+        calledUrl instanceof URL ? calledUrl.href : typeof calledUrl === "string" ? calledUrl : calledUrl.url;
+      expect(calledHref).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
+      expect(calledInit?.method).toBe("POST");
+      expect(new Headers(calledInit?.headers).get("authorization")).toBe("Bearer graph-access-token"); // secret-scan-ok: fixture
     });
   });
 });
