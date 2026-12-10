@@ -17,7 +17,7 @@ export type ConnectionField = {
   label: string;
   description?: string;
   required?: boolean;
-  default?: string;
+  default?: string | boolean;
   options?: ConnectionFieldOption[];
   min?: number;
   max?: number;
@@ -163,8 +163,8 @@ export function initialValues(steps: ConnectionStep[]): FieldValues {
   for (const step of steps) {
     for (const field of step.form.fields) {
       if (field.type === "multi-choice") values[field.id] = [];
-      else if (field.type === "confirm") values[field.id] = false;
-      else values[field.id] = field.default ?? "";
+      else if (field.type === "confirm") values[field.id] = typeof field.default === "boolean" ? field.default : false;
+      else values[field.id] = typeof field.default === "string" ? field.default : "";
     }
   }
   return values;

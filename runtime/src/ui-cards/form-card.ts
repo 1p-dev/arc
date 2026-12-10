@@ -10,7 +10,7 @@
  *   text         -> TextField      value bound to /answers/<id>, variant shortText
  *   choice       -> ChoicePicker   value bound to /answers/<id> (string), variant mutuallyExclusive
  *   multi-choice -> ChoicePicker   value bound to /answers/<id> (string[]), variant multipleSelection
- *   confirm      -> ConfirmField   value bound to /answers/<id> (boolean, null until pressed)
+ *   confirm      -> ConfirmField   value bound to /answers/<id> (boolean, default or null until pressed)
  *   secret       -> VaultField     value bound to /__vault/<id>; `persist` carries the whole
  *                                  "Save permanently" offer, its checkbox label and default included;
  *                                  `variant: "longText"` takes a secret of several lines (a key, a
@@ -37,7 +37,7 @@ export type FormCardField = {
   label: string;
   description?: string;
   required?: boolean;
-  default?: string;
+  default?: string | boolean;
   options?: FormCardOption[];
   allowCustom?: boolean;
   min?: number;
@@ -98,11 +98,11 @@ function initialAnswer(field: FormCardField): unknown {
   switch (field.type) {
     case "text":
     case "choice":
-      return field.default ?? "";
+      return typeof field.default === "string" ? field.default : "";
     case "multi-choice":
       return [];
     case "confirm":
-      return null;
+      return typeof field.default === "boolean" ? field.default : null;
     case "key-value":
       return {};
     case "secret":
@@ -110,13 +110,16 @@ function initialAnswer(field: FormCardField): unknown {
   }
 }
 
-/** Submit is hidden when the click itself is the answer: a lone confirm, or a lone choice with no default and no custom answer. */
+/** Submit is hidden when the click itself is the answer: a lone confirm with no default, or a lone choice with no default and no custom answer. */
 export function formAutoSubmits(fields: readonly FormCardField[]): boolean {
   if (fields.length !== 1) {
     return false;
   }
   const [field] = fields;
-  return field.type === "confirm" || (field.type === "choice" && !field.allowCustom && !field.default);
+  return (
+    (field.type === "confirm" && field.default === undefined) ||
+    (field.type === "choice" && !field.allowCustom && !field.default)
+  );
 }
 
 function fieldComponent(index: number, field: FormCardField): FormCard["components"][number] {

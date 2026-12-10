@@ -37,8 +37,17 @@ describe("Google Workspace options form", () => {
       label: "Gmail settings: filters and vacation reply",
       description: GMAIL_SETTINGS.description,
       required: false,
+      default: false,
       advanced: true,
       showWhen: { field: "services", includes: "gmail" },
+      confirmLabel: "Turn on",
+      denyLabel: "Leave off",
+    });
+    expect(fields.at(-1)).toMatchObject({
+      type: "confirm",
+      id: "gmailMailbox",
+      required: false,
+      default: false,
       confirmLabel: "Turn on",
       denyLabel: "Leave off",
     });
@@ -110,7 +119,8 @@ describe("Google Workspace options form", () => {
   });
 
   it("draws Gmail settings on the card as its own confirm, with its labels, after the access level", () => {
-    const fields = formCard(optionsForm()).components.filter((component) => component.id.startsWith("field-"));
+    const card = formCard(optionsForm());
+    const fields = card.components.filter((component) => component.id.startsWith("field-"));
     expect(fields.map((component) => component.component)).toEqual([
       "ChoicePicker",
       "ChoicePicker",
@@ -122,5 +132,23 @@ describe("Google Workspace options form", () => {
     expect(fields.at(-1)).toMatchObject({ confirmLabel: "Turn on", denyLabel: "Leave off" });
     expect(fields.at(-2)?.value).toEqual({ path: "/answers/gmailSettings" });
     expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailMailbox" });
+    expect(card.data.answers.gmailSettings).toBe(false);
+    expect(card.data.answers.gmailMailbox).toBe(false);
+
+    // Confirm fields with no explicit default keep null (so required confirms still hold submit,
+    // and lone confirms still auto-submit).
+    const undated = formCard({
+      title: "Sure?",
+      fields: [{ type: "confirm", id: "ok", label: "Proceed?", required: true }],
+    });
+    expect(undated.data.answers.ok).toBeNull();
+    expect(undated.components[0]).toMatchObject({ component: "FormFlow", autoSubmit: true });
+
+    const defaulted = formCard({
+      title: "Optional",
+      fields: [{ type: "confirm", id: "opt", label: "Enable?", default: false }],
+    });
+    expect(defaulted.data.answers.opt).toBe(false);
+    expect(defaulted.components[0]).not.toHaveProperty("autoSubmit");
   });
 });
