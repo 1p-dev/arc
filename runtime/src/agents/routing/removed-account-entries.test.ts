@@ -10,6 +10,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import {
+  lookupMigratedModelRef,
+  lookupMigratedProfile,
+  writeMigratedModelRefs,
+  writeMigratedProfiles,
+} from "./migration-redirects.js";
+import {
   accountsNamedInRouting,
   chainEntryProfile,
   cleanRoutingAfterAccountsRemoved,
@@ -18,6 +24,7 @@ import {
   cleanRoutingOfRemovedAccounts,
   cleanRoutingOfRemovedProvider,
   routingNamingAccounts,
+  upstreamProvidersOfVirtualProfiles,
   withoutEntriesForProviders,
   withoutEntriesNaming,
 } from "./removed-account-entries.js";
@@ -368,13 +375,81 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     }
   });
 
-  it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows", async () => {
+  it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows or migration redirects", async () => {
     writeRoutingTable({
       default: { models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"] },
     });
+    writeMigratedProfiles({ "cliproxy:a1": "anthropic:via:cliproxy:a1" });
+    writeMigratedModelRefs({
+      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+
     expect(await cleanRoutingOfAccountsNotInStore(new Set(["anthropic:default"]))).toBeUndefined();
     expect(readRoutingTable().default).toEqual({
       models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"],
     });
+    // No boot heal: stale migration redirects stay untouched until an operator disconnect or read-time guard handles them.
+    expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    );
+  });
+
+  it("extracts unique normalized upstream providers only from virtual :via: profile ids", () => {
+    expect(
+      upstreamProvidersOfVirtualProfiles([
+        "cliproxy:default",
+        "anthropic:via:cliproxy:a1",
+        "Anthropic:via:cliproxy:a2",
+        "openai-codex:via:cliproxy:a8",
+        "anthropic:direct",
+      ]),
+    ).toEqual(["anthropic", "openai-codex"]);
+  });
+
+  it("prunes migration redirects on cleanRoutingAfterAccountsRemoved even when no routing rule named @profile", async () => {
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+      "work-router:b1": "anthropic:via:cliproxy:b1",
+    });
+    writeMigratedModelRefs({
+      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      "work-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    });
+
+    const cleaned = await cleanRoutingAfterAccountsRemoved(["cliproxy:default", "anthropic:via:cliproxy:a1"], {
+      readTable: readRoutingTable,
+      rewriteChains: async () => 0,
+      clearFlags: () => [],
+      profileIdsInStore: () => new Set(["work-router:default", "anthropic:via:cliproxy:b1"]),
+    });
+
+    expect(cleaned).toBeUndefined();
+    expect(lookupMigratedProfile("cliproxy:a1")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBeUndefined();
+    expect(lookupMigratedProfile("work-router:b1")).toBe("anthropic:via:cliproxy:b1");
+    expect(lookupMigratedModelRef("work-router/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    );
+  });
+
+  it("prunes v1 bare-target migration redirects on cleanRoutingAfterProviderRemoved while failing closed for live providers", async () => {
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    writeMigratedModelRefs({
+      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5",
+      "work-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    });
+
+    const cleaned = await cleanRoutingAfterProviderRemoved(["cliproxy"], {
+      hasRemainingProfiles: (id) => id === "anthropic" || id === "work-router",
+      hasConfigProvider: () => false,
+    });
+
+    expect(cleaned).toBeDefined();
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBeUndefined();
+    expect(lookupMigratedModelRef("work-router/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    );
   });
 });
