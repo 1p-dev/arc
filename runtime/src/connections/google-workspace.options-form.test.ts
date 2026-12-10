@@ -123,4 +123,54 @@ describe("Google Workspace options form", () => {
     expect(fields.at(-2)?.value).toEqual({ path: "/answers/gmailSettings" });
     expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailMailbox" });
   });
+
+  it("uses personal-Gmail-friendly labels on the manifest, options form, inbox option and upload card", () => {
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.label).toBe("Google Workspace");
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.description).toBe(
+      "Connect one Google account, Gmail or Workspace, for the Google apps you choose.",
+    );
+
+    const options = optionsForm();
+    expect(options.title).toBe("Connect your Google account");
+    expect(options.fields.find((field) => field.id === "administrator")).toMatchObject({
+      label: "Who does the Google page",
+      description: "For your own Gmail or Google account, that's you.",
+      options: [
+        { value: "self", label: "I can do this" },
+        { value: "another", label: "Someone else, such as your admin" },
+        { value: "unsure", label: "I am not sure" },
+      ],
+    });
+    expect(options.fields.find((field) => field.id === "instanceScope")).toMatchObject({
+      label: "Arc installs",
+      description: "Just this Arc, or several?",
+      options: [
+        { value: "current", label: "Just this one" },
+        { value: "multiple", label: "Several" },
+      ],
+    });
+
+    expect(GMAIL_MAILBOX.label).toBe("Let agents read this inbox");
+    expect(GMAIL_MAILBOX.description).toBe(
+      "Agents read the mail that arrives here, signed in with Google, with no app password. Google allows this only with full access to the mailbox, deleting included. Sending works without it. Off unless you turn it on; needs Gmail with read and write access.",
+    );
+    expect(GMAIL_MAILBOX.afterConnect.description).toBe(
+      "Google lets Arc read the mailbox now. The inbox itself is not set up yet: the assistant does that next, with no app password.",
+    );
+    expect(GMAIL_MAILBOX.afterConnect.assistantPrompt).toBe(
+      "Set up the email inbox for {account} with the Google connection I just connected, signing in with that connection and no app password. Let only mail from my own address reach an agent, and send nothing.",
+    );
+
+    const uploadForm = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.setup.steps.find(
+      (entry) => entry.stage === "credentials",
+    )?.form;
+    expect(uploadForm?.title).toBe("Add the file from Google");
+    expect(uploadForm?.description).toBe(
+      "After the steps below, add the file you downloaded from Google. It goes straight to Arc's encrypted vault, and the assistant never sees it.",
+    );
+    expect(uploadForm?.fields.find((field) => field.id === "credentialRef")).toMatchObject({
+      label: "The file from Google",
+      description: "Choose the file, or paste all of it.",
+    });
+  });
 });
