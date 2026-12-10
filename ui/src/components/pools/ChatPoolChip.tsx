@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useMemo, useState, type ButtonHTMLAttributes } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ExternalLink, Layers } from "lucide-react";
-import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
+import { ExternalLink, Layers } from "lucide-react";
+import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { TOUCH_REACH, WARN_TEXT } from "@/components/chat/model-picker/pickerStyles";
 import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettingsRoute";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
@@ -28,40 +28,30 @@ const Trigger = forwardRef<
       aria-busy={!ready}
       data-composer-pool-trigger
       data-pool-quiet={quiet ? "true" : undefined}
+      data-pool-name={name}
       className={cn(
-        // The model picker's 28px trigger beside it, so the two read as one family.
-        "relative inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
+        // Icon-only 28px trigger beside the model picker so the pool name never crowds a narrow composer.
+        "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] transition-colors",
         "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
         danger ? WARN_TEXT : quiet ? "text-muted-foreground" : "text-foreground",
         !ready && "invisible",
         className,
       )}
     >
-      <span aria-hidden className={cn(TOUCH_REACH, "inset-x-0 -inset-y-2")} />
-      <span className="sr-only">Account pool: </span>
-      <Layers className="h-4 w-4 shrink-0" aria-hidden />
-      <span data-composer-pool-label className="min-w-0 truncate">
-        {name}
+      <span aria-hidden className={cn(TOUCH_REACH, "-inset-2")} />
+      <span className="sr-only">
+        Account pool: {name}
+        {tag ? `, ${tag}` : ""}
       </span>
-      {tag ? (
-        <>
-          <span aria-hidden className="h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]" />
-          <span className="sr-only">, </span>
-          <span data-composer-pool-tag className="shrink-0 font-normal text-muted-foreground">
-            {tag}
-          </span>
-        </>
-      ) : null}
-      <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+      <Layers className="h-4 w-4 shrink-0" aria-hidden />
     </button>
   );
 });
 
 /**
- * The composer's account pool chip, beside the model picker: quiet "Default" while no chat, agent or project pool is
- * set, and the pool's name with where it came from ("G1 · Chat") when one is. It opens the unified chooser as a
- * popover (a sheet on a phone). A pick writes at once, asking first when it is outside the project's allowed pools;
- * on a chat that has not started it rides the first message. Not drawn on a runtime that has no pools.
+ * The composer's account pool icon, beside the model picker: muted while on the Default tier and full foreground when a
+ * pool is chosen. Never shows the pool name in the composer (the name lives in its tooltip and popover menu), and stays
+ * hidden when only one pool exists (unless the chat points at a deleted pool) or on a runtime without pools.
  */
 export function ChatPoolChip({ sessionKey }: { sessionKey: string | null }) {
   // A composer drawn outside a chat model (a tree with no model picker either) has no pool to choose.
@@ -88,8 +78,8 @@ function ChatPoolChipInner({
   const apply = useCallback((poolId: string | null) => chat.selectPool(poolId), [chat]);
   const { pick, dialog } = usePoolPick({ pools, value, context, coversChildren, apply });
 
-  if (!supported) return null;
   const active = context.activePool;
+  if (!supported || (pools.length <= 1 && (active?.exists ?? true))) return null;
   const shown = chipPresentation(active);
   // What clearing the chat's own pool lands on: what the chat would follow, or, when it follows already, what it is on.
   const inheritTarget: PoolFallback | null =
@@ -109,9 +99,8 @@ function ChatPoolChipInner({
   const withTooltip = (node: React.ReactElement) => (
     <ComposerActionTooltip
       icon={<Layers className="h-4 w-4" />}
-      title="Account pool"
+      title={active ? `Account pool: ${active.name}` : "Account pool"}
       description={active ? `${inForceSentence(active)} Choose which pool's accounts run this chat.` : "Choose which pool's accounts run this chat."}
-      delayMs={EXPANDING_CONTROL_TOOLTIP_DELAY_MS}
       suppressed={open || active === null}
     >
       {node}
@@ -128,7 +117,7 @@ function ChatPoolChipInner({
   return (
     <>
       {/* A hairline between the model picker and this chip, as in the approved picture. */}
-      <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
+      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
       <ResponsivePopover
         open={open}
         onOpenChange={setOpen}

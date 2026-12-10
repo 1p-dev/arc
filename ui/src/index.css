@@ -2807,7 +2807,8 @@ html[data-presentation="sidebar"] {
 /* The context gauge (the compaction button) is a thumb target below the
    tablet breakpoint (`min-w-[44px] min-h-[44px] sm:min-w-0`), which the
    panel always is: the same 2rem as every other round button here. */
-[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-gauge] button {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-gauge] button,
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-pool] :is(button, a) {
   height: 2rem;
   width: 2rem;
   min-height: 2rem;

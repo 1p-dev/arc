@@ -446,6 +446,78 @@ describe("a narrow room shows the model alone (B63)", () => {
       expect(always.visibility).toBeUndefined();
     }
   });
+
+  it("clips the whole model, effort and routing line with an ellipsis inside the trigger at narrow widths", async () => {
+    mocks.ctx = chatModel({
+      activeEffort: "high",
+      activeEffortIsOverride: true,
+      routeDecision: { source: "default_pool", label: "Default Pool order" },
+    });
+    renderInRoom();
+    expect(classes(trigger())).toContain("max-w-full");
+    const run = trigger().querySelector<HTMLElement>("[data-composer-model-text]")!;
+    expect(run).toBeTruthy();
+    expect(run).toContainElement(trigger().querySelector("[data-composer-model-label]")!);
+    expect(run).toContainElement(effortLabel());
+    expect(run).toContainElement(trigger().querySelector("[data-composer-model-actor]")!);
+    const { always } = await compiled(run);
+    expect(always.overflow).toBe("hidden");
+    expect(always["text-overflow"]).toBe("ellipsis");
+    expect(always["white-space"]).toBe("nowrap");
+    expect(always["min-width"]).toBe("0px");
+  });
+
+  it("drops a trailing part and its bullet when it cannot show at least a few letters, while keeping it when enough room exists", () => {
+    const callbacks: Array<() => void> = [];
+    const OriginalRO = globalThis.ResizeObserver;
+    class FakeRO {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(() => cb([], this as unknown as ResizeObserver));
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = FakeRO as unknown as typeof ResizeObserver;
+    try {
+      mocks.ctx = chatModel({
+        activeEffort: "high",
+        activeEffortIsOverride: true,
+        routeDecision: { source: "default_pool", label: "Default order" },
+      });
+      renderInRoom();
+      const run = trigger().querySelector<HTMLElement>("[data-composer-model-text]")!;
+      const parts = Array.from(run.querySelectorAll<HTMLElement>("[data-composer-model-part]"));
+      expect(parts).toHaveLength(2);
+      const [effortPart, actorPart] = parts;
+      const effortText = effortPart.querySelector<HTMLElement>("[data-composer-part-text]")!;
+      const actorText = actorPart.querySelector<HTMLElement>("[data-composer-part-text]")!;
+
+      let runClientWidth = 160;
+      Object.defineProperty(run, "clientWidth", { configurable: true, get: () => runClientWidth });
+      Object.defineProperty(run, "scrollWidth", {
+        configurable: true,
+        get: () => (actorPart.dataset.partClipped === "true" ? 134 : 209),
+      });
+      run.getBoundingClientRect = () => ({ left: 20, right: 20 + runClientWidth, width: runClientWidth, top: 0, bottom: 16, height: 16, x: 20, y: 0, toJSON: () => ({}) });
+      effortText.getBoundingClientRect = () => ({ left: 120, right: 146, width: 26, top: 0, bottom: 16, height: 16, x: 120, y: 0, toJSON: () => ({}) });
+      // At 160px wide, only 11px of the trailing actor text fits -> drop it and its bullet.
+      actorText.getBoundingClientRect = () => ({ left: 169, right: 229, width: 60, top: 0, bottom: 16, height: 16, x: 169, y: 0, toJSON: () => ({}) });
+
+      for (const cb of callbacks) cb();
+      expect(actorPart.getAttribute("data-part-clipped")).toBe("true");
+      expect(effortPart.getAttribute("data-part-clipped")).toBeNull();
+      expect(classes(actorPart)).toContain("data-[part-clipped=true]:sr-only");
+
+      // At 197px wide, 48px of the actor text fits -> keep it so it truncates cleanly ("Default…").
+      runClientWidth = 197;
+      for (const cb of callbacks) cb();
+      expect(actorPart.getAttribute("data-part-clipped")).toBeNull();
+      expect(effortPart.getAttribute("data-part-clipped")).toBeNull();
+    } finally {
+      globalThis.ResizeObserver = OriginalRO;
+    }
+  });
 });
 
 describe("the panel", () => {
