@@ -181,7 +181,7 @@ describe("division_rename tool", () => {
       status: "forbidden",
     });
 
-    holdRunTurnOrigin("r-outside", { origin: "outside", passedOn: false }, ROOT);
+    holdRunTurnOrigin("r-outside", { origin: "contact", passedOn: false }, ROOT);
     const outside = createDivisionRenameTool({ sessionKey: ROOT, sandboxed: false, runId: "r-outside" });
     expect(detailsOf(await outside.execute("out", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
       status: "forbidden",
