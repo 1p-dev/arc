@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { emitArcChanged } from "../arc-live/events.js";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { ensureArcDivisionsSchema } from "../player-one-db/arc-divisions-schema.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 
 /**
  * Stored display names for arc divisions (`arc_divisions` in 1p.db, T-1210).
@@ -18,6 +18,16 @@ export const MAX_DIVISION_DISPLAY_NAME_CHARS = 64;
 
 export type NormalizedDivisionDisplayName = { ok: true; name: string | null } | { ok: false; error: string };
 
+function hasControlChars(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if ((code >= 0 && code <= 8) || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Validate and normalize a division display name. Collapses whitespace and
  * rejects control characters; an empty string means clear back to the
@@ -27,7 +37,7 @@ export function normalizeDivisionDisplayName(raw: unknown): NormalizedDivisionDi
   if (typeof raw !== "string") {
     return { ok: false, error: "name must be a string (pass an empty string to clear it)." };
   }
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(raw)) {
+  if (hasControlChars(raw)) {
     return { ok: false, error: "name must not contain control characters." };
   }
   const cleaned = raw.replace(/\s+/g, " ").trim();

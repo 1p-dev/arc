@@ -6,12 +6,12 @@ import { onArcChanged, type ArcChangedPayload } from "../../arc-live/events.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { readArcDivisionName } from "../../sessions/arc-division-names.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
-import { clearConfirmTokens } from "../confirm/store.js";
-import { setRunTurnOriginForTest } from "../turn-origin.js";
+import { clearConfirmTokensForTest } from "../confirm/tokens.js";
+import { getDefaultConfig, getEffectiveToolsConfig, type AgentRoleHint } from "../prompt-config/config.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { createDivisionRenameTool, DIVISION_RENAME_TOOL_NAME } from "./division-rename-tool.js";
 import { TOOLS_ANY_ACTIVE } from "./policy/agent-tool-groups.js";
 import { toolSummaryLine } from "./policy/tools-load.js";
-import { getDefaultConfig, getEffectiveToolsConfig, type AgentRoleHint } from "./registry/agent-tool-config.js";
 import { tableSummaryFor } from "./registry/tool-summaries.js";
 import { getToolset } from "./registry/toolsets.js";
 
@@ -73,7 +73,12 @@ function seedArc(): void {
   mockTree.rows.clear();
   mockTree.leads.clear();
   mockTree.rows.set(ROOT, {});
-  mockTree.rows.set(ABOVE_MGR, { spawnedBy: ROOT, role: "manager", arcTeam: "arc-000000000000", arcTeamsLed: ["arc-000000000000"] });
+  mockTree.rows.set(ABOVE_MGR, {
+    spawnedBy: ROOT,
+    role: "manager",
+    arcTeam: "arc-000000000000",
+    arcTeamsLed: ["arc-000000000000"],
+  });
   mockTree.rows.set(LEAD, { spawnedBy: ABOVE_MGR, role: "manager", arcTeam: DIVISION, arcTeamsLed: [DIVISION] });
   mockTree.rows.set(CO_MGR, { spawnedBy: ABOVE_MGR, role: "manager", arcTeam: DIVISION });
   mockTree.rows.set(WORKER, { spawnedBy: LEAD, role: "worker", arcTeam: DIVISION });
@@ -84,7 +89,7 @@ function seedArc(): void {
 }
 
 function insideTool(sessionKey: string, runId = `run-${sessionKey}`) {
-  setRunTurnOriginForTest(runId, "operator");
+  holdRunTurnOrigin(runId, { origin: "operator", passedOn: false }, sessionKey);
   return createDivisionRenameTool({
     sessionKey,
     sandboxed: false,
@@ -101,12 +106,14 @@ function detailsOf(result: { details?: unknown }): Record<string, unknown> {
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "division-rename-tool-"));
   setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
-  clearConfirmTokens();
+  clearConfirmTokensForTest();
+  resetRunTurnOriginsForTest();
   seedArc();
 });
 
 afterEach(() => {
-  clearConfirmTokens();
+  clearConfirmTokensForTest();
+  resetRunTurnOriginsForTest();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
   fs.rmSync(tempDir, { recursive: true, force: true });
@@ -135,7 +142,11 @@ describe("division_rename tool", () => {
 
       // Division lead updates it
       const r3 = detailsOf(await insideTool(LEAD).execute("c3", { arcDivision: DIVISION, name: "Local Platform" }));
-      expect(r3).toMatchObject({ status: "renamed", displayName: "Local Platform", previousDisplayName: "Core Platform" });
+      expect(r3).toMatchObject({
+        status: "renamed",
+        displayName: "Local Platform",
+        previousDisplayName: "Core Platform",
+      });
 
       // Co-manager clears it with empty string
       const r4 = detailsOf(await insideTool(CO_MGR).execute("c4", { arcDivision: DIVISION, name: "" }));
@@ -154,7 +165,9 @@ describe("division_rename tool", () => {
   });
 
   it("refuses workers, unrelated branch managers, and sandboxed or outside turns", async () => {
-    expect(detailsOf(await insideTool(WORKER).execute("w1", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+    expect(
+      detailsOf(await insideTool(WORKER).execute("w1", { arcDivision: DIVISION, name: "Platform" })),
+    ).toMatchObject({
       status: "not_manager",
     });
     expect(
@@ -168,7 +181,7 @@ describe("division_rename tool", () => {
       status: "forbidden",
     });
 
-    setRunTurnOriginForTest("r-outside", "outside");
+    holdRunTurnOrigin("r-outside", { origin: "outside", passedOn: false }, ROOT);
     const outside = createDivisionRenameTool({ sessionKey: ROOT, sandboxed: false, runId: "r-outside" });
     expect(detailsOf(await outside.execute("out", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
       status: "forbidden",

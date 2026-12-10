@@ -28,6 +28,7 @@ import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
 import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
+import { createDivisionRenameTool } from "../../agents/tools/division-rename-tool.js";
 import {
   createToolCreateTool,
   createToolListTool,
@@ -93,7 +94,6 @@ import {
   createWorkerStatusTool,
 } from "../../agents/tools/jobs/workers.js";
 import { createJournalTool } from "../../agents/tools/journal-tool.js";
-import { createDivisionRenameTool } from "../../agents/tools/division-rename-tool.js";
 import { createLockTool } from "../../agents/tools/lock-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createMachinesTool } from "../../agents/tools/machines-tool.js";

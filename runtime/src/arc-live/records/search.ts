@@ -23,11 +23,7 @@ function shown(text: string, divisionNames?: ReadonlyMap<string, string>): strin
 }
 
 /** `words` already trimmed and lower-cased; an empty search holds every record. */
-export function recordHolds(
-  record: ParsedRecord,
-  words: string,
-  divisionNames?: ReadonlyMap<string, string>,
-): boolean {
+export function recordHolds(record: ParsedRecord, words: string, divisionNames?: ReadonlyMap<string, string>): boolean {
   if (!words) {
     return true;
   }
