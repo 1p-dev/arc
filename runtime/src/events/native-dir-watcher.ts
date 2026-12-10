@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
-import { isWithin, relativeWithin } from "../canon/paths.js";
+import { relativeWithin } from "../canon/paths.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { buildParcelWatcherIgnorePatterns, isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 
@@ -208,6 +208,8 @@ const MAX_RETRY_BACKOFF_MS = 10 * 60_000;
 const DEFAULT_CHOKIDAR_MAX_ENTRIES = 50_000;
 const MAX_DIR_EXPAND_DEPTH = 24;
 const DIR_EXPAND_YIELD_EVERY = 100;
+const SUB_SUBSCRIBE_CONCURRENCY = 16;
+const UNSUBSCRIBE_SLICE_SIZE = 64;
 const SEED_PARSE_YIELD_EVERY = 500;
 const DIFF_FILTER_YIELD_EVERY = 1_000;
 // Strictly above @parcel/watcher's 500 ms C++ debounce so post-burst readdir
@@ -465,6 +467,195 @@ async function sweepStaleSnapshotTemps(snapshotFile: string): Promise<void> {
   }
 }
 
+type SubSubscriptionEntry = {
+  readonly path: string;
+  active: boolean;
+  sub: ParcelWatcherSubscription | null;
+};
+
+type SubTrieNode = {
+  parent: SubTrieNode | null;
+  key: string;
+  entry: SubSubscriptionEntry | null;
+  /** Number of active entries at this node and all its descendants. */
+  count: number;
+  children: Map<string, SubTrieNode>;
+};
+
+function createSubTrieNode(parent: SubTrieNode | null, key: string): SubTrieNode {
+  return { parent, key, entry: null, count: 0, children: new Map() };
+}
+
+/**
+ * Segment-indexed prefix tree for Linux `@parcel/watcher` sub-subscriptions.
+ *
+ * Keeps lookup (`has`/`reserve`) in O(depth) with zero `path.resolve` calls and
+ * teardown (`teardownUnder`) in O(depth + k) where `k` is the exact number of
+ * subscriptions removed under the deleted prefix, avoiding O(deletes × subs)
+ * full-map scans during bulk deletes.
+ */
+function createSubSubscriptionIndex() {
+  const rootNode = createSubTrieNode(null, "");
+  const sep = nodePath.sep;
+
+  function findNode(normalizedPath: string): SubTrieNode | null {
+    const len = normalizedPath.length;
+    let node: SubTrieNode = rootNode;
+    let start = 0;
+    while (start < len) {
+      const idx = normalizedPath.indexOf(sep, start);
+      const end = idx === -1 ? len : idx;
+      if (end > start) {
+        const child = node.children.get(normalizedPath.slice(start, end));
+        if (!child) {
+          return null;
+        }
+        node = child;
+      }
+      if (idx === -1) {
+        break;
+      }
+      start = idx + 1;
+    }
+    return node;
+  }
+
+  function decrementAncestors(startNode: SubTrieNode | null, delta: number): void {
+    let cur = startNode;
+    while (cur) {
+      cur.count -= delta;
+      const parent = cur.parent;
+      if (cur.count === 0 && parent) {
+        parent.children.delete(cur.key);
+      }
+      cur = parent;
+    }
+  }
+
+  function collectSubtreeEntries(startNode: SubTrieNode, onRemoved: (entry: SubSubscriptionEntry) => void): void {
+    const stack: SubTrieNode[] = [startNode];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (node.entry) {
+        const entry = node.entry;
+        node.entry = null;
+        entry.active = false;
+        onRemoved(entry);
+      }
+      if (node.children.size > 0) {
+        for (const child of node.children.values()) {
+          stack.push(child);
+        }
+        node.children.clear();
+      }
+      node.count = 0;
+    }
+  }
+
+  return {
+    get size(): number {
+      return rootNode.count;
+    },
+    has(normalizedPath: string): boolean {
+      if (rootNode.count === 0) {
+        return false;
+      }
+      const node = findNode(normalizedPath);
+      return node !== null && node.entry !== null;
+    },
+    reserve(normalizedPath: string): SubSubscriptionEntry | null {
+      const len = normalizedPath.length;
+      let node: SubTrieNode = rootNode;
+      let start = 0;
+      while (start < len) {
+        const idx = normalizedPath.indexOf(sep, start);
+        const end = idx === -1 ? len : idx;
+        if (end > start) {
+          const seg = normalizedPath.slice(start, end);
+          let child = node.children.get(seg);
+          if (!child) {
+            child = createSubTrieNode(node, seg);
+            node.children.set(seg, child);
+          }
+          node = child;
+        }
+        if (idx === -1) {
+          break;
+        }
+        start = idx + 1;
+      }
+      if (node.entry !== null) {
+        return null;
+      }
+      const entry: SubSubscriptionEntry = { path: normalizedPath, active: true, sub: null };
+      node.entry = entry;
+      let anc: SubTrieNode | null = node;
+      while (anc) {
+        anc.count += 1;
+        anc = anc.parent;
+      }
+      return entry;
+    },
+    removeExact(normalizedPath: string, expected: SubSubscriptionEntry): boolean {
+      const node = findNode(normalizedPath);
+      if (!node || node.entry !== expected) {
+        return false;
+      }
+      node.entry = null;
+      expected.active = false;
+      decrementAncestors(node, 1);
+      return true;
+    },
+    teardownUnder(normalizedPrefix: string, onRemoved: (entry: SubSubscriptionEntry) => void): number {
+      if (rootNode.count === 0) {
+        return 0;
+      }
+      const target = findNode(normalizedPrefix);
+      if (!target || target.count === 0) {
+        return 0;
+      }
+      const removed = target.count;
+      if (target === rootNode) {
+        collectSubtreeEntries(rootNode, onRemoved);
+        return removed;
+      }
+      const parent = target.parent!;
+      parent.children.delete(target.key);
+      target.parent = null;
+      decrementAncestors(parent, removed);
+      collectSubtreeEntries(target, onRemoved);
+      return removed;
+    },
+    teardownStrictDescendants(normalizedPrefix: string, onRemoved: (entry: SubSubscriptionEntry) => void): number {
+      if (rootNode.count === 0) {
+        return 0;
+      }
+      const target = findNode(normalizedPrefix);
+      if (!target || target.children.size === 0) {
+        return 0;
+      }
+      const removed = target.count - (target.entry ? 1 : 0);
+      if (removed <= 0) {
+        return 0;
+      }
+      const detachedChildren = Array.from(target.children.values());
+      target.children.clear();
+      decrementAncestors(target, removed);
+      for (const child of detachedChildren) {
+        child.parent = null;
+        collectSubtreeEntries(child, onRemoved);
+      }
+      return removed;
+    },
+    clearAll(onRemoved: (entry: SubSubscriptionEntry) => void): void {
+      if (rootNode.count === 0) {
+        return;
+      }
+      collectSubtreeEntries(rootNode, onRemoved);
+    },
+  };
+}
+
 /**
  * Start watching `options.root` with `@parcel/watcher` (default) or bounded
  * `chokidar` fallback.
@@ -518,16 +709,25 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   // - `knownDirs` + `dirChildren` mirror the watched tree (seeded from parcel's
   //   already-in-memory `DirTree` at startup, zero extra disk walk) so deleting
   //   or moving out a folder emits per-file deletes for every descendant.
-  // - `subSubscriptions` holds sub-watchers for newly moved-in / burst-created
-  //   subdirectories that Linux `InotifyBackend` did not recursively watch.
+  // - `nativelyWatchedDirs` tracks directories already watched by `root` or an
+  //   active sub-subscription (via initial seed or native `create` events) so
+  //   `expandCreatedDirectory` does not attach redundant overlapping sub-watchers.
+  // - `subSubscriptions` holds a prefix-indexed tree of sub-watchers for newly
+  //   moved-in / burst-created subdirectories that Linux `InotifyBackend` did
+  //   not recursively watch.
   const knownDirs = new Set<string>();
   const dirChildren = new Map<string, Set<string>>();
-  const subSubscriptions = new Map<string, ParcelWatcherSubscription>();
-  const subscribingDirs = new Set<string>();
+  const nativelyWatchedDirs = new Set<string>();
+  const subSubscriptions = createSubSubscriptionIndex();
+  const pendingUnsubscribes: ParcelWatcherSubscription[] = [];
+  let pendingUnsubHead = 0;
+  let drainingUnsubscribes = false;
   /** Directories with subfolders that were renamed/moved away (guards against stale Linux inotify watches). */
   const movedDirPrefixes = new Set<string>();
-  /** Paths whose delete was already emitted by `untrackTreeInto` in the current burst (dedup only). */
+  /** Paths whose delete was already emitted in the current burst (dedup across overlapping watches/expansions). */
   const burstEmittedDeletes = new Set<string>();
+  /** Paths whose create was already emitted by `expandCreatedDirectory` in the current burst (dedup only). */
+  const burstEmittedCreates = new Set<string>();
   /** Parent directories touched by deletes or creates in the current burst (for real-disk readdir reconciliation). */
   const burstTouchedParents = new Set<string>();
   /** True when the active burst included at least one native `create` event (distinguishes move from `rm -rf`). */
@@ -552,6 +752,61 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   const queue: DirWatchEvent[] = [];
   let queueHead = 0;
   let draining = false;
+  const drainWaiters: Array<() => void> = [];
+
+  function notifyDrainWaitersIfIdle(): void {
+    if (queueHead < queue.length || rawQueueHead < rawQueue.length || draining) {
+      return;
+    }
+    if (drainWaiters.length > 0) {
+      const waiters = drainWaiters.splice(0);
+      for (const resolve of waiters) {
+        resolve();
+      }
+    }
+  }
+
+  function waitForDrain(): Promise<void> {
+    if (closed || (!draining && queueHead >= queue.length && rawQueueHead >= rawQueue.length)) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      drainWaiters.push(resolve);
+    });
+  }
+
+  function enqueueUnsubscribe(sub: ParcelWatcherSubscription): void {
+    if (closed) {
+      void sub.unsubscribe().catch(() => {});
+      return;
+    }
+    pendingUnsubscribes.push(sub);
+    if (!drainingUnsubscribes) {
+      drainingUnsubscribes = true;
+      setImmediate(drainUnsubscribeSlice);
+    }
+  }
+
+  function drainUnsubscribeSlice(): void {
+    drainingUnsubscribes = false;
+    if (pendingUnsubHead >= pendingUnsubscribes.length) {
+      pendingUnsubscribes.length = 0;
+      pendingUnsubHead = 0;
+      return;
+    }
+    const end = Math.min(pendingUnsubscribes.length, pendingUnsubHead + UNSUBSCRIBE_SLICE_SIZE);
+    for (let i = pendingUnsubHead; i < end; i++) {
+      void pendingUnsubscribes[i].unsubscribe().catch(() => {});
+    }
+    pendingUnsubHead = end;
+    if (pendingUnsubHead >= pendingUnsubscribes.length) {
+      pendingUnsubscribes.length = 0;
+      pendingUnsubHead = 0;
+    } else if (!closed) {
+      drainingUnsubscribes = true;
+      setImmediate(drainUnsubscribeSlice);
+    }
+  }
 
   function toCallerPath(nativePath: string): string {
     const abs = nodePath.resolve(nativePath);
@@ -618,6 +873,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
     }
     if (!knownDirs.has(callerPath)) {
+      if (opts?.recordEmitted) {
+        burstEmittedDeletes.add(callerPath);
+      }
       out.push({ type: "delete", path: callerPath, isDirectory: false });
       return;
     }
@@ -627,6 +885,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     while (stack.length > 0) {
       const dir = stack.pop()!;
       knownDirs.delete(dir);
+      nativelyWatchedDirs.delete(dir);
       const kids = dirChildren.get(dir);
       dirChildren.delete(dir);
       if (kids) {
@@ -641,7 +900,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           }
         }
       }
-      if (opts?.recordEmitted && dir !== callerPath) {
+      if (opts?.recordEmitted) {
         burstEmittedDeletes.add(dir);
       }
       dirDeletes.push({ type: "delete", path: dir, isDirectory: true });
@@ -659,21 +918,31 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     if (movedDirPrefixes.size === 0) {
       return false;
     }
-    for (const pref of movedDirPrefixes) {
-      if (callerPath === pref || isWithin(pref, callerPath, { realpath: false })) {
+    let cur = callerPath;
+    while (true) {
+      if (movedDirPrefixes.has(cur)) {
         return true;
       }
+      if (cur === resolvedRoot) {
+        return false;
+      }
+      const parent = nodePath.dirname(cur);
+      if (parent === cur) {
+        return false;
+      }
+      cur = parent;
     }
-    return false;
   }
 
   function teardownSubSubscriptionsUnder(callerPrefix: string): void {
-    for (const [subPath, sub] of Array.from(subSubscriptions.entries())) {
-      if (subPath === callerPrefix || isWithin(callerPrefix, subPath, { realpath: false })) {
-        subSubscriptions.delete(subPath);
-        void sub.unsubscribe().catch(() => {});
+    subSubscriptions.teardownUnder(callerPrefix, (entry) => {
+      nativelyWatchedDirs.delete(entry.path);
+      if (entry.sub) {
+        const sub = entry.sub;
+        entry.sub = null;
+        enqueueUnsubscribe(sub);
       }
-    }
+    });
   }
 
   async function seedKnownTreeFromParcel(parcel: ParcelWatcherModule): Promise<void> {
@@ -701,6 +970,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             return;
           }
           trackEntry(callerPath, isDir);
+          if (isDir) {
+            nativelyWatchedDirs.add(callerPath);
+          }
         },
         { yieldEvery: SEED_PARSE_YIELD_EVERY, isCancelled: () => closed },
       );
@@ -714,16 +986,19 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
   }
 
-  async function ensureSubSubscription(callerDir: string, subscribeDir: string): Promise<void> {
-    if (closed || !parcelModule || subSubscriptions.has(callerDir) || subscribingDirs.has(callerDir)) {
-      return;
+  async function ensureSubSubscription(callerDir: string, subscribeDir: string): Promise<boolean> {
+    if (closed || !parcelModule || nativelyWatchedDirs.has(callerDir)) {
+      return false;
     }
-    subscribingDirs.add(callerDir);
+    const entry = subSubscriptions.reserve(callerDir);
+    if (!entry) {
+      return false;
+    }
     try {
       const sub = await parcelModule.subscribe(
         subscribeDir,
         (err, events) => {
-          if (closed) {
+          if (closed || !entry.active) {
             return;
           }
           if (err) {
@@ -751,15 +1026,27 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         },
         { ignore: activeIgnorePatterns },
       );
-      if (closed) {
-        void sub.unsubscribe().catch(() => {});
-        return;
+      if (closed || !entry.active) {
+        subSubscriptions.removeExact(callerDir, entry);
+        enqueueUnsubscribe(sub);
+        return false;
       }
-      subSubscriptions.set(callerDir, sub);
+      entry.sub = sub;
+      nativelyWatchedDirs.add(callerDir);
+      // Tear down any strict descendant sub-subscriptions that raced ahead of
+      // this ancestor subscription: `sub` watches the entire subtree recursively.
+      subSubscriptions.teardownStrictDescendants(callerDir, (desc) => {
+        if (desc.sub) {
+          const descSub = desc.sub;
+          desc.sub = null;
+          enqueueUnsubscribe(descSub);
+        }
+      });
+      return true;
     } catch {
       // Directory may have vanished mid-burst or hit ENOSPC; handled via live events / catch-up.
-    } finally {
-      subscribingDirs.delete(callerDir);
+      subSubscriptions.removeExact(callerDir, entry);
+      return false;
     }
   }
 
@@ -782,10 +1069,13 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
 
       // Attach sub-subscriptions to immediate non-ignored real subdirectories
-      // BEFORE walking them so any file written during or after the walk is
-      // guaranteed to be seen (zero race window).
+      // that are NOT already natively watched by the root or an existing
+      // subscription, BEFORE walking them so any file written during or after
+      // the walk is guaranteed to be seen (zero race window) without creating
+      // overlapping subscriptions.
       const immediateSubdirs: Array<{ callerPath: string; subscribePath: string }> = [];
-      for (const entry of topEntries) {
+      for (let i = 0; i < topEntries.length; i++) {
+        const entry = topEntries[i];
         if (!entry.isDirectory() || entry.isSymbolicLink()) {
           continue;
         }
@@ -794,21 +1084,43 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         if (childRel && isIgnoredRel(childRel)) {
           continue;
         }
+        if (nativelyWatchedDirs.has(childCaller) || subSubscriptions.has(childCaller)) {
+          continue;
+        }
         immediateSubdirs.push({
           callerPath: childCaller,
           subscribePath: nodePath.join(subscribeDir, entry.name),
         });
+        if ((i + 1) % SEED_PARSE_YIELD_EVERY === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (closed) {
+            return;
+          }
+        }
       }
-      if (immediateSubdirs.length > 0) {
-        await Promise.all(immediateSubdirs.map((d) => ensureSubSubscription(d.callerPath, d.subscribePath)));
+      const newlySubscribedSubdirs = new Set<string>();
+      for (let i = 0; i < immediateSubdirs.length; i += SUB_SUBSCRIBE_CONCURRENCY) {
+        if (closed) {
+          return;
+        }
+        const batch = immediateSubdirs.slice(i, i + SUB_SUBSCRIBE_CONCURRENCY);
+        const results = await Promise.all(batch.map((d) => ensureSubSubscription(d.callerPath, d.subscribePath)));
+        for (let j = 0; j < batch.length; j++) {
+          if (results[j]) {
+            newlySubscribedSubdirs.add(batch[j].callerPath);
+          }
+        }
+        if (i + SUB_SUBSCRIBE_CONCURRENCY < immediateSubdirs.length) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
       }
       if (closed) {
         return;
       }
 
       // Async sliced BFS walk of the newly created directory tree.
-      const stack: Array<{ callerPath: string; subscribePath: string; depth: number }> = [
-        { callerPath: callerDir, subscribePath: subscribeDir, depth: baseDepth },
+      const stack: Array<{ callerPath: string; subscribePath: string; depth: number; underNewSub: boolean }> = [
+        { callerPath: callerDir, subscribePath: subscribeDir, depth: baseDepth, underNewSub: false },
       ];
       const discovered: DirWatchEvent[] = [];
       let visited = 0;
@@ -828,13 +1140,32 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             continue;
           }
           const isRealDir = entry.isDirectory() && !entry.isSymbolicLink();
-          trackEntry(childCaller, isRealDir);
-          discovered.push({ type: "create", path: childCaller, isDirectory: isRealDir });
-          if (isRealDir && current.depth + 1 <= MAX_DIR_EXPAND_DEPTH) {
+          const alreadyTracked = isRealDir
+            ? knownDirs.has(childCaller)
+            : (dirChildren.get(current.callerPath)?.has(childCaller) ?? false);
+          const isNewlySubbed = isRealDir && newlySubscribedSubdirs.has(childCaller);
+          // Skip subdirectories already natively watched (unless we just
+          // created their sub-subscription in this call): their own native
+          // create event already scheduled `expandCreatedDirectory` for them.
+          const skipWatchedSubdir = isRealDir && nativelyWatchedDirs.has(childCaller) && !isNewlySubbed;
+          if (!alreadyTracked) {
+            trackEntry(childCaller, isRealDir);
+            burstEmittedDeletes.delete(childCaller);
+            burstEmittedCreates.add(childCaller);
+            discovered.push({ type: "create", path: childCaller, isDirectory: isRealDir });
+          }
+          if (isRealDir && !skipWatchedSubdir && current.depth + 1 <= MAX_DIR_EXPAND_DEPTH) {
+            const childUnderNewSub = current.underNewSub || isNewlySubbed;
+            if (current.underNewSub) {
+              // Descendant of a newly subscribed immediate subdir is recursively
+              // watched by that sub-subscription.
+              nativelyWatchedDirs.add(childCaller);
+            }
             stack.push({
               callerPath: childCaller,
               subscribePath: nodePath.join(current.subscribePath, entry.name),
               depth: current.depth + 1,
+              underNewSub: childUnderNewSub,
             });
           }
           visited += 1;
@@ -859,6 +1190,18 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
     } finally {
       pendingDirExpansions = Math.max(0, pendingDirExpansions - 1);
+      if (
+        !closed &&
+        pendingDirExpansions === 0 &&
+        !draining &&
+        queueHead >= queue.length &&
+        rawQueueHead >= rawQueue.length &&
+        burstTouchedParents.size === 0
+      ) {
+        burstEmittedDeletes.clear();
+        burstEmittedCreates.clear();
+        burstSawCreate = false;
+      }
     }
   }
 
@@ -875,9 +1218,12 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
 
     for (const ev of filtered) {
       if (ev.type === "delete") {
-        // Deduplicate native deletes for descendants already expanded by
-        // `untrackTreeInto` during this burst — never drops an un-emitted path.
-        if (burstEmittedDeletes.delete(ev.path)) {
+        burstEmittedCreates.delete(ev.path);
+        // Deduplicate native deletes already emitted during this burst (either
+        // by `untrackTreeInto` expansion or by an overlapping parent/sub
+        // watch) — never drops an un-emitted path or a delete after recreate.
+        if (burstEmittedDeletes.has(ev.path)) {
+          teardownSubSubscriptionsUnder(ev.path);
           continue;
         }
         // Guard against ghost deletes fired by stale Linux inotify watches on
@@ -920,6 +1266,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
 
       if (ev.type === "create") {
+        burstEmittedDeletes.delete(ev.path);
         const subPath = toSubscribePath(ev.path);
         let st: fs.Stats;
         try {
@@ -937,11 +1284,17 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         // isTracked`) still pass through.
         const isRealDir = st.isDirectory() && !st.isSymbolicLink();
         trackEntry(ev.path, isRealDir);
+        if (isRealDir) {
+          nativelyWatchedDirs.add(ev.path);
+        }
         const parentDir = nodePath.dirname(ev.path);
         if (parentDir === resolvedRoot || knownDirs.has(parentDir)) {
           burstTouchedParents.add(parentDir);
         }
-        queue.push({ type: "create", path: ev.path, isDirectory: isRealDir });
+        if (!burstEmittedCreates.has(ev.path)) {
+          burstEmittedCreates.add(ev.path);
+          queue.push({ type: "create", path: ev.path, isDirectory: isRealDir });
+        }
         if (isRealDir) {
           dirsToExpand.push({ callerPath: ev.path, subscribePath: subPath });
         }
@@ -949,6 +1302,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
 
       // update: drop ghost updates under moved prefixes when the old path does not exist.
+      burstEmittedDeletes.delete(ev.path);
       if (isUnderMovedDirPrefix(ev.path)) {
         try {
           fs.lstatSync(toSubscribePath(ev.path));
@@ -1014,13 +1368,17 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     if (!closed && (queueHead < queue.length || rawQueueHead < rawQueue.length)) {
       draining = true;
       setImmediate(drainSlice);
-    } else if (!closed && expandLinuxFolders) {
-      if (burstTouchedParents.size > 0) {
-        schedulePostBurstReconcile();
-      } else {
-        burstEmittedDeletes.clear();
-        burstSawCreate = false;
+    } else {
+      if (!closed && expandLinuxFolders) {
+        if (burstTouchedParents.size > 0) {
+          schedulePostBurstReconcile();
+        } else if (pendingDirExpansions === 0) {
+          burstEmittedDeletes.clear();
+          burstEmittedCreates.clear();
+          burstSawCreate = false;
+        }
       }
+      notifyDrainWaitersIfIdle();
     }
   }
 
@@ -1064,6 +1422,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     const parents = Array.from(burstTouchedParents);
     burstTouchedParents.clear();
     burstEmittedDeletes.clear();
+    burstEmittedCreates.clear();
     burstSawCreate = false;
 
     try {
@@ -1076,6 +1435,13 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         for (const dir of parents) {
           if (closed) {
             return;
+          }
+          ops += 1;
+          if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            if (closed) {
+              return;
+            }
           }
           if (dir !== resolvedRoot && !knownDirs.has(dir)) {
             continue;
@@ -1242,6 +1608,16 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     return out;
   }
 
+  function scheduleDrain(): void {
+    if (closed || draining) {
+      return;
+    }
+    if (queueHead < queue.length || rawQueueHead < rawQueue.length) {
+      draining = true;
+      setImmediate(drainSlice);
+    }
+  }
+
   function enqueueFilteredEvents(filtered: readonly DirWatchEvent[]): void {
     if (closed || filtered.length === 0) {
       return;
@@ -1249,9 +1625,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     for (const ev of filtered) {
       queue.push(ev);
     }
-    if ((queueHead < queue.length || rawQueueHead < rawQueue.length) && !draining) {
-      drainSlice();
-    }
+    scheduleDrain();
   }
 
   function enqueueNativeEvents(rawEvents: readonly ParcelWatcherEvent[]): void {
@@ -1266,9 +1640,10 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
       rawQueue.push(ev);
     }
-    if (!draining) {
-      drainSlice();
-    }
+    // Never drain synchronously inside the native callback: multiple
+    // overlapping/burst callbacks would otherwise bypass `sliceSize` and pin
+    // the event loop before libuv can poll I/O or run `setImmediate`.
+    scheduleDrain();
   }
 
   function isReadyToCommitSnapshot(): boolean {
@@ -1472,6 +1847,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         activityEpoch += 1;
         dirtySinceSnapshot = true;
         enqueueFilteredEvents(filtered);
+        await waitForDrain();
       }
       return;
     }
@@ -1569,7 +1945,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             }
             if (Array.isArray(events) && events.length > 0) {
               if (bufferingLive) {
-                bufferedLive.push(...events);
+                for (const ev of events) {
+                  bufferedLive.push(ev);
+                }
               } else {
                 enqueueNativeEvents(events);
               }
@@ -1671,6 +2049,8 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       rawQueueHead = 0;
       queue.length = 0;
       queueHead = 0;
+      draining = false;
+      notifyDrainWaitersIfIdle();
       if (snapshotTimer) {
         clearInterval(snapshotTimer);
         snapshotTimer = null;
@@ -1693,14 +2073,25 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           /* teardown error is not actionable */
         }
       }
-      const extraSubs = [...subSubscriptions.values()];
-      subSubscriptions.clear();
-      for (const extra of extraSubs) {
-        try {
-          await extra.unsubscribe();
-        } catch {
-          /* teardown error is not actionable */
+      const extraSubs: ParcelWatcherSubscription[] = [];
+      subSubscriptions.clearAll((entry) => {
+        if (entry.sub) {
+          extraSubs.push(entry.sub);
+          entry.sub = null;
         }
+      });
+      if (pendingUnsubHead < pendingUnsubscribes.length) {
+        for (let i = pendingUnsubHead; i < pendingUnsubscribes.length; i++) {
+          extraSubs.push(pendingUnsubscribes[i]);
+        }
+      }
+      pendingUnsubscribes.length = 0;
+      pendingUnsubHead = 0;
+      drainingUnsubscribes = false;
+      nativelyWatchedDirs.clear();
+      for (let i = 0; i < extraSubs.length; i += UNSUBSCRIBE_SLICE_SIZE) {
+        const batch = extraSubs.slice(i, i + UNSUBSCRIBE_SLICE_SIZE);
+        await Promise.allSettled(batch.map((extra) => extra.unsubscribe()));
       }
       const fw = fallbackWatcher;
       fallbackWatcher = null;
