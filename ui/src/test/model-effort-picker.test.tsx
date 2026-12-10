@@ -446,6 +446,26 @@ describe("a narrow room shows the model alone (B63)", () => {
       expect(always.visibility).toBeUndefined();
     }
   });
+
+  it("clips the whole model, effort and routing line with an ellipsis inside the trigger at narrow widths", async () => {
+    mocks.ctx = chatModel({
+      activeEffort: "high",
+      activeEffortIsOverride: true,
+      routeDecision: { source: "default_pool", label: "Default Pool order" },
+    });
+    renderInRoom();
+    expect(classes(trigger())).toContain("max-w-full");
+    const run = trigger().querySelector<HTMLElement>("[data-composer-model-text]")!;
+    expect(run).toBeTruthy();
+    expect(run).toContainElement(trigger().querySelector("[data-composer-model-label]")!);
+    expect(run).toContainElement(effortLabel());
+    expect(run).toContainElement(trigger().querySelector("[data-composer-model-actor]")!);
+    const { always } = await compiled(run);
+    expect(always.overflow).toBe("hidden");
+    expect(always["text-overflow"]).toBe("ellipsis");
+    expect(always["white-space"]).toBe("nowrap");
+    expect(always["min-width"]).toBe("0px");
+  });
 });
 
 describe("the panel", () => {

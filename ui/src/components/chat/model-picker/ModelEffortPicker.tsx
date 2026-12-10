@@ -253,7 +253,7 @@ const PickerTrigger = forwardRef<
       className={cn(
         // The mock's 28px trigger on every surface, its letter spacing
         // inherited from the 14px body; a finger gets the touch reach below.
-        "relative inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
+        "relative inline-flex h-7 max-w-full min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
         "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
         state.fallback || state.needsSelection ? WARN_TEXT : "text-foreground",
         !visible && "invisible",
@@ -269,70 +269,74 @@ const PickerTrigger = forwardRef<
           <span className="sr-only">(applies from the next turn) </span>
         </>
       )}
-      <span data-composer-model-label className="min-w-0 truncate">
-        {modelText}
+      {/* One truncating inline run so model, effort and routing reason clip with an ellipsis inside the trigger
+          instead of overflowing onto sibling composer controls at narrow widths. */}
+      <span data-composer-model-text className="min-w-0 truncate">
+        <span data-composer-model-label>
+          {modelText}
+        </span>
+        {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
+        {/* In a narrow room (B63) the dot goes and the word is hidden visually
+            only: the name still reads "<model>, <effort>" and the handoff
+            still finds the word. */}
+        {effortText && (
+          <>
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span data-composer-effort-label className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
+              {effortText}
+            </span>
+          </>
+        )}
+        {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
+            hidden while Auto or a legacy fallback serves. */}
+        {decisionLabel && (
+          <>
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span data-composer-model-actor className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
+              {decisionLabel}
+            </span>
+          </>
+        )}
+        {/* Per-turn temporary fallback: indicates the temporary fallback model
+            without erasing the session's pinned model label above. */}
+        {temporaryFallback && !state.fallback && (
+          <>
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span
+              data-composer-temporary-fallback
+              className={cn("inline-flex items-center gap-1 align-middle font-normal", WARN_TEXT)}
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
+            </span>
+          </>
+        )}
+        {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
+        {state.servedBilling && !state.needsSelection && (
+          <>
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span data-composer-model-billing className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}>
+              {state.servedBilling}
+            </span>
+          </>
+        )}
       </span>
-      {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
-      {/* In a narrow room (B63) the dot goes and the word is hidden visually
-          only: the name still reads "<model>, <effort>" and the handoff
-          still finds the word. */}
-      {effortText && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span data-composer-effort-label className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
-            {effortText}
-          </span>
-        </>
-      )}
-      {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
-          hidden while Auto or a legacy fallback serves. */}
-      {decisionLabel && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span data-composer-model-actor className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
-            {decisionLabel}
-          </span>
-        </>
-      )}
-      {/* Per-turn temporary fallback: indicates the temporary fallback model
-          without erasing the session's pinned model label above. */}
-      {temporaryFallback && !state.fallback && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span
-            data-composer-temporary-fallback
-            className={cn("inline-flex shrink-0 items-center gap-1 font-normal", WARN_TEXT)}
-          >
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
-          </span>
-        </>
-      )}
-      {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
-      {state.servedBilling && !state.needsSelection && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span data-composer-model-billing className={cn("shrink-0 font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}>
-            {state.servedBilling}
-          </span>
-        </>
-      )}
       {state.fast && (
         <>
           <Zap className={cn("h-4 w-4 shrink-0", WARN_TEXT)} aria-hidden />

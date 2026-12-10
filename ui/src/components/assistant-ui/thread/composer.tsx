@@ -2078,8 +2078,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         <div data-composer-model className="flex min-w-0 shrink items-center">
                           <ModelEffortPicker harness={harnessModels} onOpen={refreshHarnessModels} />
                         </div>
-                        {/* A harness chat runs on its harness's own pool: named here, set on Admin > Harnesses. */}
-                        <div data-composer-pool className="flex min-w-0 shrink items-center">
+                        {/* A harness chat runs on its harness's own pool: icon-only here, set on Admin > Harnesses. */}
+                        <div data-composer-pool className="flex shrink-0 items-center empty:hidden">
                           <HarnessPoolChip harness={harnessModels.harness} />
                         </div>
                       </ComposerModelControlsReveal>
@@ -2095,7 +2095,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       {/* The account pool chip beside the model picker: which pool's accounts run this chat. Pass a
                           session key only once the chat actually exists; a blank chat's client-minted key has no
                           This chat › Account pool tab in Chat settings. */}
-                      <div data-composer-pool className="flex min-w-0 shrink items-center">
+                      <div data-composer-pool className="flex shrink-0 items-center empty:hidden">
                         <ChatPoolChip sessionKey={started || currentSessionRow ? (composerSessionKey ?? null) : null} />
                       </div>
                       <div data-composer-gauge className={isMobile ? "hidden" : "contents"}>

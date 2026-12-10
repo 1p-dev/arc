@@ -255,11 +255,11 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await rpc("sessions.create", { key: sessionKey, agentId: AGENT_ID, projectId: project.id });
       const chatPath = `/chat/${sessionKey.replaceAll(":", "/")}`;
 
-      // 1. The chip is a quiet Default while nothing sets a pool.
+      // 1. The chip is a quiet icon while nothing sets a pool, naming Default in its accessible label.
       await page.goto(chatPath, { waitUntil: "domcontentloaded" });
       const chip = page.locator("[data-composer-pool-trigger]");
       await expect(chip).toBeVisible({ timeout: 60_000 });
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("Default");
+      await expect(chip).toHaveAttribute("data-pool-name", "Default");
       await expect(chip).toHaveAttribute("data-pool-quiet", "true");
       const before = await readRoute({ chatSessionKey: sessionKey });
       expect(before.route?.poolId).toBe("default");
@@ -303,10 +303,10 @@ test.describe("unified account pool chooser (T-1208)", () => {
       // The session row itself carries the pick, stored as the operator's own choice.
       expect(await readSessionRow(sessionKey)).toMatchObject({ poolId: envInfo.g1PoolId, poolAssignedBy: "operator" });
 
-      // The composer chip follows, with where the pool came from.
+      // The composer chip follows, icon-only at full strength.
       await page.goto(chatPath, { waitUntil: "domcontentloaded" });
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 30_000 });
-      await expect(chip.locator("[data-composer-pool-tag]")).toHaveText("Chat");
+      await expect(chip).toHaveAttribute("data-pool-name", "G1", { timeout: 30_000 });
+      await expect(chip).toHaveAccessibleName("Account pool: G1, Chat");
       await expect(chip).not.toHaveAttribute("data-pool-quiet", "true");
       await capture(page, "chat-chip-g1");
 
@@ -316,7 +316,7 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await expect(list.locator(`[data-pool-option="${envInfo.g1PoolId}"]`)).toContainText("In force");
       await list.locator('[data-pool-option="inherit"]').click();
       await expect(page.getByRole("alertdialog")).toHaveCount(0);
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("Default", { timeout: 15_000 });
+      await expect(chip).toHaveAttribute("data-pool-name", "Default", { timeout: 15_000 });
       const cleared = await readRoute({ chatSessionKey: sessionKey });
       expect(cleared.route?.poolId).toBe("default");
       expect(cleared.sessionPool).toBeNull();
@@ -392,7 +392,7 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await page.goto(`/chat/${AGENT_ID}`, { waitUntil: "domcontentloaded" });
       const chip = page.locator("[data-composer-pool-trigger]");
       await expect(chip).toBeVisible({ timeout: 60_000 });
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("Default");
+      await expect(chip).toHaveAttribute("data-pool-name", "Default");
 
       // The home page can open its one-time news over a blank chat's composer (the beta announcement, the model
       // catalogue's news). Each is read once per operator, and is not what this spec is about: press Got it.
@@ -415,10 +415,10 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await expect(dialog).toContainText("Use G1 outside");
       await dialog.getByRole("button", { name: /^Use G1$/ }).click();
       // Nothing is written yet, and the chat already has its key, with its route answered: the pick stays on the chip.
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 15_000 });
-      await expect(chip.locator("[data-composer-pool-tag]")).toHaveText("Chat");
+      await expect(chip).toHaveAttribute("data-pool-name", "G1", { timeout: 15_000 });
+      await expect(chip).toHaveAccessibleName("Account pool: G1, Chat");
       await page.waitForTimeout(1500);
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1");
+      await expect(chip).toHaveAttribute("data-pool-name", "G1");
       await capture(page, "blank-chat-g1-before-send");
 
       // The first message carries it. No model answers in this harness, but the chat's row is stored before the turn.
@@ -433,8 +433,8 @@ test.describe("unified account pool chooser (T-1208)", () => {
       expect(await readSessionRow(sessionKey)).toMatchObject({ poolAssignedBy: "operator" });
       const route = await readRoute({ chatSessionKey: sessionKey });
       expect(route.activePool).toMatchObject({ id: envInfo.g1PoolId, source: "session_explicit" });
-      // The chat's own route now says so, and the chip still reads G1.
-      await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 30_000 });
+      // The chat's own route now says so, and the chip still reflects G1.
+      await expect(chip).toHaveAttribute("data-pool-name", "G1", { timeout: 30_000 });
       await capture(page, "blank-chat-g1-after-send");
     } finally {
       await context.close();
@@ -493,7 +493,7 @@ test.describe("unified account pool chooser (T-1208)", () => {
 
         // The chip with G1 in force, and its popover.
         await page.goto(chatPath, { waitUntil: "domcontentloaded" });
-        await expect(chip.locator("[data-composer-pool-label]")).toHaveText("G1", { timeout: 30_000 });
+        await expect(chip).toHaveAttribute("data-pool-name", "G1", { timeout: 30_000 });
         await chip.click();
         await expect(list).toBeVisible();
         await settled("popover-g1");

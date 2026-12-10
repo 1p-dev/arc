@@ -424,9 +424,30 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const t1207 = query.get("t1207") ?? "";
   const p1Provider = query.get("p1provider") === "1";
   const refusePatch = query.get("refuse") === "1";
+  const poolsMode = query.get("pools") ?? "";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
-  const [provider, model] = (honest || t1207 === "1" || p1Provider ? "anthropic/claude-opus-5-5" : routed).split("/");
+  const [provider, model] = (honest || t1207 === "1" || p1Provider || poolsMode ? "anthropic/claude-opus-5-5" : routed).split("/");
+  const defaultPool = {
+    id: "default",
+    name: "Default Pool",
+    isDefault: true,
+    accountOrder: ["anthropic:default"],
+    strategy: { kind: "inherit" },
+    accountCount: 19,
+    readyCount: 19,
+    payerSummary: "Default Pool (instance default accounts)",
+  };
+  const g1Pool = {
+    id: "g1",
+    name: "G1",
+    isDefault: false,
+    accountOrder: ["anthropic:g1"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+    readyCount: 1,
+    payerSummary: "G1 (g1)",
+  };
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
     const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
     const activeModels =
@@ -472,11 +493,72 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
         entry: p && m ? { providerOverride: p, modelOverride: m } : {},
       });
     }
+    if (method === "pools.list" && poolsMode) {
+      return reply(method, {
+        defaultPoolId: "default",
+        pools: poolsMode === "1" ? [defaultPool] : [defaultPool, g1Pool],
+        agentPools: {},
+      });
+    }
     if (method === "routing.test") {
+      const poolContext = poolsMode
+        ? poolsMode === "2-g1"
+          ? {
+              activePool: {
+                id: "g1",
+                name: "G1",
+                source: "session_explicit",
+                exists: true,
+                payerSummary: g1Pool.payerSummary,
+                inheritedFallback: { id: "default", name: "Default Pool", source: "default" },
+              },
+              sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
+              projectPoolPolicy: {
+                projectId: "p1",
+                projectName: "Example Org",
+                defaultPoolId: null,
+                allowedPools: ["default"],
+                effectiveAllowedPools: ["default"],
+              },
+            }
+          : {
+              activePool: {
+                id: "default",
+                name: "Default Pool",
+                source: "default",
+                exists: true,
+                payerSummary: defaultPool.payerSummary,
+                inheritedFallback: null,
+              },
+              sessionPool: null,
+              projectPoolPolicy: {
+                projectId: "p1",
+                projectName: "Example Org",
+                defaultPoolId: null,
+                allowedPools: ["default"],
+                effectiveAllowedPools: ["default"],
+              },
+            }
+        : {};
       return reply(method, {
         route: { primary: { provider, model }, ...(autoPick ? { autoPick: true } : {}) },
         effort: [{ model: `${provider}/${model}`, level: "high", source: "model-default" }],
         chosenBy: ROUTED_CHOSEN_BY[chosen] ?? null,
+        ...poolContext,
+        ...(poolsMode && chosen === "default-order"
+          ? {
+              routeDecision: {
+                source: "default_pool",
+                label: "Default Pool order",
+                effectiveModel: {
+                  provider,
+                  model,
+                  label: "Claude Opus 5.5",
+                  effort: "high",
+                },
+              },
+            }
+          : {}),
         ...(honest
           ? {
               routeDecision: {

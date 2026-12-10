@@ -12,6 +12,7 @@ const state = vi.hoisted(() => {
     gateway: { status: "connected", request, on: vi.fn(() => () => {}) },
     chat: null as null | Record<string, unknown>,
     selectPool: vi.fn(async () => true),
+    harnessView: { poolId: "g1", poolName: "G1", transportMode: "custom-endpoint" } as Record<string, unknown> | null,
     settingsAreas: [{ id: "chat", sections: [{ id: "account-pool" }] }] as Array<{ id: string; sections: Array<{ id: string }> }>,
   };
 });
@@ -19,6 +20,9 @@ const state = vi.hoisted(() => {
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
   useGatewayStatus: () => ({ status: "connected" }),
+}));
+vi.mock("@/gateway/harnessPool", () => ({
+  useHarnessPool: () => ({ view: state.harnessView }),
 }));
 vi.mock("@/contexts/ChatModelContext", () => ({ useChatModelOptional: () => state.chat }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -32,6 +36,7 @@ vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
 }));
 
 import { ChatPoolChip } from "@/components/pools/ChatPoolChip";
+import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
 
 // The pools of mai, by name. The project, Example Org, allows only the Default Pool.
 const POOLS = [
@@ -103,29 +108,109 @@ async function trigger(container: HTMLElement) {
 }
 
 describe("the composer's account pool chip", () => {
-  it("is a quiet Default while no chat, agent or project pool is set", async () => {
+  it("is icon-only and quiet while no chat, agent or project pool is set, with the name in its accessible label and tooltip", async () => {
     const { container } = renderChip();
     const chip = await trigger(container);
-    expect(chip.querySelector("[data-composer-pool-label]")?.textContent).toBe("Default");
-    expect(chip.getAttribute("data-pool-quiet")).toBe("true");
+    expect(chip.querySelector("[data-composer-pool-label]")).toBeNull();
     expect(chip.querySelector("[data-composer-pool-tag]")).toBeNull();
+    expect(chip.getAttribute("data-pool-name")).toBe("Default");
+    expect(chip.getAttribute("data-pool-quiet")).toBe("true");
+    expect(chip).toHaveAccessibleName("Account pool: Default");
+    // Only screen-reader text lives inside the icon button; no visible text span.
+    const visibleSpans = Array.from(chip.querySelectorAll("span")).filter(
+      (span) => !span.classList.contains("sr-only") && span.getAttribute("aria-hidden") !== "true",
+    );
+    expect(visibleSpans).toEqual([]);
+
+    fireEvent.focus(chip);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("Account pool: Default Pool");
+    expect(tooltip.textContent).toContain("Default Pool is in force");
   });
 
-  it("names the pool and where it came from once a pool is set on the chat", async () => {
+  it("stays icon-only and full strength once a pool is set on the chat, with the pool name in its tooltip", async () => {
     setChat(G1_CONTEXT);
     const { container } = renderChip();
     const chip = await trigger(container);
-    expect(chip.querySelector("[data-composer-pool-label]")?.textContent).toBe("G1");
-    expect(chip.querySelector("[data-composer-pool-tag]")?.textContent).toBe("Chat");
+    expect(chip.querySelector("[data-composer-pool-label]")).toBeNull();
+    expect(chip.querySelector("[data-composer-pool-tag]")).toBeNull();
+    expect(chip.getAttribute("data-pool-name")).toBe("G1");
     expect(chip.getAttribute("data-pool-quiet")).toBeNull();
+    expect(chip).toHaveAccessibleName("Account pool: G1, Chat");
+
+    fireEvent.focus(chip);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("Account pool: G1");
+    expect(tooltip.textContent).toContain("G1 is in force: set on this chat.");
   });
 
-  it("shows a pool picked before the first message as the chat's own", async () => {
+  it("reflects a pool picked before the first message on the icon trigger", async () => {
     setChat(DEFAULT_CONTEXT, { poolId: "g1", coversChildren: true });
     const { container } = renderChip(null);
     const chip = await trigger(container);
-    expect(chip.querySelector("[data-composer-pool-label]")?.textContent).toBe("G1");
-    expect(chip.querySelector("[data-composer-pool-tag]")?.textContent).toBe("Chat");
+    expect(chip.querySelector("[data-composer-pool-label]")).toBeNull();
+    expect(chip.getAttribute("data-pool-name")).toBe("G1");
+    expect(chip.getAttribute("data-pool-quiet")).toBeNull();
+    expect(chip).toHaveAccessibleName("Account pool: G1, Chat");
+  });
+
+  it("is hidden when only one pool exists, unless the chat points at a deleted pool", async () => {
+    state.request.mockImplementation(async (method: string) =>
+      method === "pools.list"
+        ? { ok: true, payload: { defaultPoolId: "default", pools: [POOLS[0]], agentPools: {} } }
+        : { ok: false, error: { message: `unknown method: ${method}` } },
+    );
+    const single = renderChip();
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("pools.list", {}));
+    expect(single.container.querySelector("[data-composer-pool-trigger]")).toBeNull();
+    cleanup();
+
+    setChat({
+      ...DEFAULT_CONTEXT,
+      activePool: {
+        id: "gone",
+        name: "gone",
+        source: "session_explicit",
+        exists: false,
+        payerSummary: null,
+        inheritedFallback: { id: "default", name: "Default Pool", source: "default" },
+      },
+      sessionPool: { poolId: "gone", assignedBy: "operator", coversChildren: true },
+    });
+    const dangling = renderChip();
+    const chip = await trigger(dangling.container);
+    expect(chip).toHaveAccessibleName("Account pool: gone, Deleted");
+  });
+
+  it("hides HarnessPoolChip with one pool and renders icon-only with two or more pools", async () => {
+    state.request.mockImplementation(async (method: string) =>
+      method === "pools.list"
+        ? { ok: true, payload: { defaultPoolId: "default", pools: [POOLS[0]], agentPools: {} } }
+        : { ok: false, error: { message: `unknown method: ${method}` } },
+    );
+    const single = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude-code" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("pools.list", {}));
+    expect(single.container.querySelector("[data-composer-pool-trigger]")).toBeNull();
+    cleanup();
+
+    state.request.mockImplementation(async (method: string) =>
+      method === "pools.list"
+        ? { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } }
+        : { ok: false, error: { message: `unknown method: ${method}` } },
+    );
+    const multi = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude-code" />
+      </MemoryRouter>,
+    );
+    const link = await trigger(multi.container);
+    expect(link.querySelector("[data-composer-pool-label]")).toBeNull();
+    expect(link.getAttribute("data-pool-name")).toBe("G1");
+    expect(link).toHaveAccessibleName("Account pool: G1");
   });
 
   it("opens the chooser with the pool in force marked, and Chat settings and Accounts & Pools beneath", async () => {
