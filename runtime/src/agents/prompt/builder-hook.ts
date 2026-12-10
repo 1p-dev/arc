@@ -74,6 +74,7 @@ import {
 } from "./file-blocks.js";
 import { buildJobContext } from "./job-context.js";
 import { renderLegacyPreloadDirective } from "./legacy-preload-directive.js";
+import { buildOnboardingGreetingPrompt, isOnboardingGreetingPromptTurn } from "./onboarding-greeting-prompt.js";
 import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekickReach } from "./sidekick-lines.js";
@@ -323,6 +324,33 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // Config-driven prompt suppression (replaces hardcoded passthrough check).
     if (shouldSuppressBasePrompt(promptConfig)) {
       return { systemPrompt: "." };
+    }
+
+    // Slim first-greeting prompt for fresh-install onboarding (T-1208): while
+    // `onboarded === false`, the single `onboarding-kickoff` turn gets host
+    // guard rules, concise greeting instructions, and a compact Runtime footer
+    // without loading the full `main` skill/tool/bootstrap prompt. Turn 2+
+    // carries no `onboarding-kickoff` entry and builds the normal full prompt.
+    if (
+      isOnboardingGreetingPromptTurn({
+        sessionKey,
+        inputSystemEntryType: typeof ctx.inputSystemEntryType === "string" ? ctx.inputSystemEntryType : undefined,
+        workspaceDir,
+      })
+    ) {
+      const greetingAgentName = agentNameFrom({
+        agentId: agentEntry?.id ?? agentId,
+        card: readAgentCardName(agentEntry?.id ?? agentId),
+      });
+      const greetingTimeZoneLine = operatorFactsWithheld ? "" : buildOperatorTimeZoneLine();
+      return buildOnboardingGreetingPrompt({
+        hostRulesRun: promptFileRun(renderHostRuleBlocks(getOperatorExtensions().packages)),
+        agentFriendlyName: greetingAgentName,
+        agentId,
+        promptSource,
+        channel: gatewayChannel ?? promptSource,
+        operatorTimeZoneLine: greetingTimeZoneLine || undefined,
+      });
     }
 
     // Update gate directive -- empty for non-main agents, non-main turns,

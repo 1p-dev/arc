@@ -224,6 +224,39 @@ export function rankedWalk(input: SelectorInput): HydratePlan {
     return { judged, ...placement };
   });
 
+  // Rescue below-threshold rows as pointers for any named source that cleared
+  // no row at or above `thresholds.lower`, so unrelated unnamed hits never
+  // drop a named source to zero.
+  const floor = input.thresholds.floor;
+  const floorRows = input.thresholds.floorRows ?? 0;
+  if (floor !== undefined && floorRows > 0) {
+    const namedSourceKey = (decision: HydrateDecision) =>
+      decision.judged.candidate.sources.find((tag) => tag.startsWith("fold:")) ?? decision.judged.candidate.source;
+    const representedSources = new Set<string>();
+    for (const decision of decisions) {
+      if (decision.judged.candidate.named && decision.action !== "below") {
+        representedSources.add(namedSourceKey(decision));
+      }
+    }
+    const rescuedPerSource = new Map<string, number>();
+    for (let index = 0; index < decisions.length; index++) {
+      const decision = decisions[index];
+      if (decision.action !== "below" || !decision.judged.candidate.named) {
+        continue;
+      }
+      const source = namedSourceKey(decision);
+      if (representedSources.has(source) || decision.judged.probability < floor) {
+        continue;
+      }
+      const taken = rescuedPerSource.get(source) ?? 0;
+      if (taken >= floorRows) {
+        continue;
+      }
+      decisions[index] = { ...decision, action: "pointer", reason: "below-threshold", bytes: 0 };
+      rescuedPerSource.set(source, taken + 1);
+    }
+  }
+
   return {
     decisions,
     account: {

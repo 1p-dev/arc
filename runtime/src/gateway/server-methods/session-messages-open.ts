@@ -7,7 +7,7 @@ import {
   validateSessionsMessagesOpenParams,
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
-import { readChatHistoryPage } from "./chat-history-page.js";
+import { readChatHistoryPageAsync, type ChatHistoryPageReadResult } from "./chat-history-page.js";
 import { isSessionWorkInFlight, resolveChatActivitySnapshot } from "./chat.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -61,9 +61,9 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
     const { canonicalKey } = loadSessionEntry(key);
     const added = context.subscribeSessionMessageEvents(connId, canonicalKey);
     prioritizeSessionLocator(canonicalKey, "watched");
-    let historyResult: ReturnType<typeof readChatHistoryPage>;
+    let historyResult: ChatHistoryPageReadResult;
     try {
-      historyResult = readChatHistoryPage({
+      historyResult = await readChatHistoryPageAsync({
         sessionKey: canonicalKey,
         maxBytes: CHAT_OPEN_MAX_HISTORY_BYTES,
         ...(limit !== undefined ? { limit } : {}),

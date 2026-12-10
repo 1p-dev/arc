@@ -789,7 +789,7 @@ describe("EmailChannelRuntime with an oauth2 account (#723)", () => {
             mode: "imap",
             imap: { ...(support.inbound as { mode: "imap"; imap: Record<string, unknown> }).imap, pass: undefined },
           } as EmailChannelConfig["accounts"][string]["inbound"],
-          outbound: { ...support.outbound, smtp: { ...support.outbound.smtp, pass: undefined } },
+          outbound: { ...support.outbound, smtp: { ...support.outbound.smtp!, pass: undefined } },
         },
       },
     };
@@ -822,5 +822,88 @@ describe("EmailChannelRuntime with an oauth2 account (#723)", () => {
       expect.objectContaining({ accountId: "support", auth: expect.objectContaining({ mode: "oauth2" }) }),
     );
     expect(seenAuth[0]).toEqual({ user: "support@example.com", accessToken: "tok-host" });
+  });
+
+  it("routes Google Workspace oauth2 sends through the Gmail HTTPS API with no SMTP settings", async () => {
+    const googleConfig: EmailChannelConfig = {
+      defaultAccount: "gmail",
+      accounts: {
+        gmail: {
+          address: "jane@example.com",
+          displayName: "Jane",
+          auth: {
+            mode: "oauth2",
+            provider: "google-workspace",
+            connectionRef: {
+              source: "connection",
+              provider: "player-one",
+              adapter: "google-workspace",
+              id: "itm_google",
+            },
+          },
+          outbound: {
+            replyToMode: "thread",
+            from: "Jane <jane@example.com>",
+          },
+          quoteStrip: true,
+          filters: {
+            requireDmarc: "off",
+            rejectAutoSubmitted: true,
+            rejectListUnsubscribe: false,
+            allowFrom: [],
+            blockSubject: [],
+            blockBody: [],
+            attachment: { maxSizeMb: 25, blockExt: [] },
+            rateLimit: {},
+          },
+          bounce: { surfaceToOperator: true, markTaskFailed: true, retainDays: 30 },
+          preserveSubaddress: false,
+        },
+      },
+    };
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: "gmail-1", threadId: "gmail-thr-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const tokenCalls: Array<{ renew: boolean; purpose?: string }> = [];
+    const rt = new EmailChannelRuntime({
+      channelConfig: googleConfig,
+      agentIdFor: () => "main",
+      alerts: new InMemoryAlertEmitter(),
+      dispatch: async () => {},
+      gmailFetch: fetchMock as unknown as typeof globalThis.fetch,
+      accessTokenFor: () => async (input) => {
+        tokenCalls.push(input);
+        return { accessToken: "gmail-send-tok", expiresAt: Date.now() + 3_600_000 }; // secret-scan-ok: fixture
+      },
+      threadStoreFor: () => new InMemoryThreadStore(),
+      stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-gmail-")),
+    });
+    try {
+      await rt.start();
+      const outcome = await rt.send("gmail", {
+        sessionKey: "agent:main:email:dm:bob@example.com",
+        to: [{ address: "bob@example.com" }],
+        subject: "Via API",
+        body: "Hello over HTTPS",
+      });
+      expect(outcome.smtp.threadId).toBe("gmail-thr-1");
+      expect(tokenCalls).toEqual([{ renew: false, purpose: "send" }]);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(rt.getAccountStatus("gmail")).toMatchObject({
+        running: true,
+        connected: true,
+        healthState: "connected",
+        lastError: null,
+      });
+    } finally {
+      await rt.stop();
+    }
   });
 });

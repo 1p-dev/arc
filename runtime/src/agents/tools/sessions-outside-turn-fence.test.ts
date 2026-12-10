@@ -280,7 +280,11 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
         cfg: {},
         storePath: "",
         store: {},
-        entry: { sessionId: `s-${key}`, updatedAt: 1 },
+        entry: {
+          sessionId: `s-${key}`,
+          updatedAt: 1,
+          ...(key === OWN_CHILD_SESSION ? { spawnedBy: VISITOR_SESSION } : {}),
+        },
         canonicalKey: key,
       })) as never,
     });
@@ -336,7 +340,11 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
         cfg: {},
         storePath: "",
         store: {},
-        entry: { sessionId: `s-${key}`, updatedAt: 1 },
+        entry: {
+          sessionId: `s-${key}`,
+          updatedAt: 1,
+          ...(key === OWN_CHILD_SESSION ? { spawnedBy: VISITOR_SESSION } : {}),
+        },
         canonicalKey: key,
       })) as never,
     };

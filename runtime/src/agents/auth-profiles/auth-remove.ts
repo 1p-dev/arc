@@ -20,6 +20,7 @@ import {
   resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
 } from "../../canon/paths.js";
+import { readConfigFileSnapshot } from "../../config/io.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
 import {
@@ -33,8 +34,9 @@ import {
 } from "../../gateway/router-panel/config.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { forgetRouterKeyRotation } from "../providers/router-key-rotation.js";
-import { getProvider } from "../providers/store.js";
+import { getProvider, readProviders } from "../providers/store.js";
 import { clearVanishedRouterCopyPoolsForConnection } from "../routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { accountBackfillAttempts } from "./account-identity.js";
@@ -42,14 +44,22 @@ import type { Logger } from "./account-identity.js";
 import {
   isVirtualOrRouterDerivedProfile,
   notifyAdapterOnDisconnect,
+  resolveVirtualAccountAdapterForProvider,
   virtualAccountProfilesOf,
 } from "./adapter-sync.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
-import { removeProfileReferencesFromConfig } from "./config-profile-references.js";
+import {
+  findProviderConfigEntries,
+  type ProviderConfigEntriesMatch,
+  removeProfileReferencesFromConfig,
+  removeProviderEntriesFromConfig,
+  type StoredProfileOwnershipView,
+} from "./config-profile-references.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
-import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
+import { loadAuthProfileStore, loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 /** Why a router's derived account can't be removed on its own. */
 export const ROUTER_DERIVED_REMOVE_REFUSED =
@@ -59,6 +69,196 @@ export const ROUTER_DERIVED_REMOVE_REFUSED =
 export function routerDerivedRemoveConfirmText(count: number): string {
   const accounts = count === 1 ? "1 account" : `${count} accounts`;
   return `This is the router's own account, and ${accounts} behind the router come from it. Remove it together with them? (Send the remove again with removeDerivedCount: ${count}.)`;
+}
+
+function resolveLiveConfigOwnershipContext(params: {
+  providerIds: readonly string[];
+  profileIds?: readonly string[];
+  storedProfiles?: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+}): {
+  storedProfiles: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+  activeAdapterIds: Set<string>;
+} {
+  let storedProfiles: Readonly<Record<string, StoredProfileOwnershipView | undefined>> = params.storedProfiles ?? {};
+  if (params.storedProfiles === undefined) {
+    try {
+      storedProfiles = loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles ?? {};
+    } catch {
+      storedProfiles = {};
+    }
+  }
+  const targetProviderSet = new Set<string>();
+  for (const raw of params.providerIds) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    targetProviderSet.add(trimmed.toLowerCase());
+    targetProviderSet.add(normalizeProviderId(trimmed));
+  }
+  const removedProfiles = new Set((params.profileIds ?? []).map((id) => id.trim()).filter(Boolean));
+  const activeAdapterIds = new Set<string>();
+
+  try {
+    for (const row of readProviders()) {
+      const idLower = row.id.trim().toLowerCase();
+      const idNorm = normalizeProviderId(row.id);
+      if (targetProviderSet.has(idLower) || targetProviderSet.has(idNorm)) {
+        continue;
+      }
+      if (idLower) {
+        activeAdapterIds.add(idLower);
+      }
+      if (idNorm) {
+        activeAdapterIds.add(idNorm);
+      }
+      const typeLower = row.type?.trim().toLowerCase();
+      if (typeLower) {
+        activeAdapterIds.add(typeLower);
+      }
+      const adapterId = resolveVirtualAccountAdapterForProvider(row.id, row)?.id?.trim().toLowerCase();
+      if (adapterId) {
+        activeAdapterIds.add(adapterId);
+      }
+    }
+  } catch {
+    // providers.db may be unavailable in isolated unit tests
+  }
+
+  for (const [profileId, cred] of Object.entries(storedProfiles)) {
+    if (removedProfiles.has(profileId)) {
+      continue;
+    }
+    if (isVirtualAccountCredential(cred as Parameters<typeof isVirtualAccountCredential>[0])) {
+      const via = (cred as { via: { adapter: string; connectionProfileId: string } }).via;
+      if (!removedProfiles.has(via.connectionProfileId.trim())) {
+        const adapterLower = via.adapter.trim().toLowerCase();
+        if (adapterLower) {
+          activeAdapterIds.add(adapterLower);
+        }
+      }
+    }
+  }
+
+  return { storedProfiles, activeAdapterIds };
+}
+
+/**
+ * Inspect the RAW `1p.json` on disk (before `applyProvidersOverlay`) for any entries belonging to a
+ * disconnecting provider or account (`models.providers.<id>`, `auth.profiles.*`, `auth.order.*`).
+ * Returns empty lists when the config file is absent or unreadable.
+ */
+export async function readProviderConfigEntries(params: {
+  providerIds: readonly string[];
+  profileIds?: readonly string[];
+  includeProviderWide: boolean;
+  storedProfiles?: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+}): Promise<ProviderConfigEntriesMatch> {
+  try {
+    const snapshot = await readConfigFileSnapshot();
+    if (!snapshot.exists || !snapshot.parsed || typeof snapshot.parsed !== "object") {
+      return { entries: [], modelsProviderKeys: [], authProfileKeys: [], authOrderKeys: [] };
+    }
+    const ownership = resolveLiveConfigOwnershipContext({
+      providerIds: params.providerIds,
+      profileIds: params.profileIds,
+      storedProfiles: params.storedProfiles,
+    });
+    return findProviderConfigEntries(snapshot.parsed as Record<string, unknown>, {
+      providerIds: params.providerIds,
+      profileIds: params.profileIds,
+      includeProviderWide: params.includeProviderWide,
+      storedProfiles: ownership.storedProfiles,
+      activeAdapterIds: ownership.activeAdapterIds,
+    });
+  } catch {
+    return { entries: [], modelsProviderKeys: [], authProfileKeys: [], authOrderKeys: [] };
+  }
+}
+
+/**
+ * Remove a disconnecting provider's `1p.json` entries (`models.providers.<id>`, `auth.profiles.*`, `auth.order.*`)
+ * through Player One's locked config transaction, plus any non-aliasing legacy config copies.
+ * When `allowedEntries` is supplied, only entries in that confirmed set are removed; newly appeared entries
+ * are left untouched and returned in `skippedEntries`.
+ */
+export async function removeProviderConfigEntries(params: {
+  providerIds: readonly string[];
+  profileIds?: readonly string[];
+  removeProviderWide: boolean;
+  allowedEntries?: readonly string[];
+  storedProfiles?: Readonly<Record<string, StoredProfileOwnershipView | undefined>>;
+  stateDir: string;
+  log?: Pick<Logger, "info" | "warn">;
+}): Promise<{ removedEntries: string[]; skippedEntries: string[]; removedModelsProvider: boolean; failed: boolean }> {
+  const canonicalConfigPath = getConfigPath();
+  const ownership = resolveLiveConfigOwnershipContext({
+    providerIds: params.providerIds,
+    profileIds: params.profileIds,
+    storedProfiles: params.storedProfiles,
+  });
+  let removedEntries: string[] = [];
+  let skippedEntries: string[] = [];
+  let failed = false;
+  try {
+    const outcome = await mutateConfigFile(
+      (config) => {
+        const res = removeProviderEntriesFromConfig(config, {
+          providerIds: params.providerIds,
+          profileIds: params.profileIds,
+          removeProviderWide: params.removeProviderWide,
+          allowedEntries: params.allowedEntries,
+          storedProfiles: ownership.storedProfiles,
+          activeAdapterIds: ownership.activeAdapterIds,
+        });
+        removedEntries = res.removedEntries;
+        skippedEntries = res.skippedEntries;
+        return removedEntries.length > 0 ? true : SKIP_WRITE;
+      },
+      { label: "provider-disconnect-config-cleanup" },
+    );
+    if (outcome !== SKIP_WRITE && removedEntries.length > 0) {
+      params.log?.info(
+        `Removed provider config entries (${removedEntries.join(", ")}) from ${path.basename(canonicalConfigPath)}`,
+      );
+    }
+    if (skippedEntries.length > 0) {
+      params.log?.warn(
+        `Left unconfirmed provider config entries (${skippedEntries.join(", ")}) untouched in ${path.basename(canonicalConfigPath)}`,
+      );
+    }
+  } catch (err) {
+    params.log?.warn(`Failed to patch ${path.basename(canonicalConfigPath)}: ${textFromUnknown(err)}`);
+    removedEntries = [];
+    skippedEntries = [];
+    failed = true;
+  }
+
+  for (const configPath of findLegacyConfigFiles(params.stateDir, canonicalConfigPath)) {
+    try {
+      const raw = fs.readFileSync(configPath, "utf-8");
+      const config = JSON.parse(raw);
+      const legacy = removeProviderEntriesFromConfig(config, {
+        providerIds: params.providerIds,
+        profileIds: params.profileIds,
+        removeProviderWide: params.removeProviderWide,
+        allowedEntries: params.allowedEntries,
+        storedProfiles: ownership.storedProfiles,
+        activeAdapterIds: ownership.activeAdapterIds,
+      });
+      if (legacy.removedEntries.length > 0) {
+        writeLegacyConfigCopySync(configPath, config);
+        params.log?.info(
+          `Removed provider config entries (${legacy.removedEntries.join(", ")}) from ${path.basename(configPath)}`,
+        );
+      }
+    } catch (err) {
+      params.log?.warn(`Failed to patch ${path.basename(configPath)}: ${textFromUnknown(err)}`);
+    }
+  }
+
+  const removedModelsProvider = removedEntries.some((entry) => entry.startsWith("models.providers."));
+  return { removedEntries, skippedEntries, removedModelsProvider, failed };
 }
 
 /**
@@ -76,7 +276,7 @@ export async function handleOnboardAuthRemove(params: {
   stateDir: string;
   log: Logger;
 }): Promise<
-  | { ok: true; routerClientKeyLeftovers?: RouterClientKeyLeftover[] }
+  | { ok: true; routerClientKeyLeftovers?: RouterClientKeyLeftover[]; configCleanupFailed?: true }
   | { ok: false; error: string; confirm?: RouterDerivedRemoveConfirm }
 > {
   const { stateDir, log } = params;
@@ -271,18 +471,25 @@ export async function handleOnboardAuthRemove(params: {
   // Canonical config under the lock with a snapshot refresh (#139): a raw
   // removal was invisible to the running runtime and its next own write could
   // resurrect the deleted profile entry on disk.
+  const profileIdsToRemoveFromConfig = [profileId, ...derivedProfiles];
   const canonicalConfigPath = getConfigPath();
+  let configCleanupFailed = false;
   try {
     const outcome = await mutateConfigFile(
       (config) => {
-        return removeProfileReferencesFromConfig(config, profileId) ? true : SKIP_WRITE;
+        let changed = false;
+        for (const id of profileIdsToRemoveFromConfig) {
+          changed = removeProfileReferencesFromConfig(config, id) || changed;
+        }
+        return changed ? true : SKIP_WRITE;
       },
       { label: "auth-profile-remove" },
     );
     if (outcome !== SKIP_WRITE) {
-      log.info(`Removed profile ${profileId} from ${path.basename(canonicalConfigPath)}`);
+      log.info(`Removed profile ${profileIdsToRemoveFromConfig.join(", ")} from ${path.basename(canonicalConfigPath)}`);
     }
   } catch (err) {
+    configCleanupFailed = true;
     log.warn(`Failed to patch ${path.basename(canonicalConfigPath)}: ${textFromUnknown(err)}`);
   }
   // Legacy copies stay on the best-effort raw path (not the live config).
@@ -290,11 +497,14 @@ export async function handleOnboardAuthRemove(params: {
     try {
       const raw = fs.readFileSync(configPath, "utf-8");
       const config = JSON.parse(raw);
-      const fileChanged = removeProfileReferencesFromConfig(config, profileId);
+      let fileChanged = false;
+      for (const id of profileIdsToRemoveFromConfig) {
+        fileChanged = removeProfileReferencesFromConfig(config, id) || fileChanged;
+      }
 
       if (fileChanged) {
         writeLegacyConfigCopySync(configPath, config);
-        log.info(`Removed profile ${profileId} from ${path.basename(configPath)}`);
+        log.info(`Removed profile ${profileIdsToRemoveFromConfig.join(", ")} from ${path.basename(configPath)}`);
       }
     } catch (err) {
       log.warn(`Failed to patch ${path.basename(configPath)}: ${textFromUnknown(err)}`);
@@ -309,5 +519,6 @@ export async function handleOnboardAuthRemove(params: {
   return {
     ok: true,
     ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
+    ...(configCleanupFailed ? { configCleanupFailed: true } : {}),
   };
 }

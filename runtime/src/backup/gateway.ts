@@ -57,6 +57,7 @@ export interface GatewayApi {
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
       client?:
         | (ReauthClient & {
+            connId?: string;
             connect?: { scopes?: unknown } | null;
             internal?: {
               apiKeyCaller?: unknown;
@@ -415,18 +416,45 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // of localHostOperator, localRuntimeCapability, app, apiKeyCaller, or platformToken)
   // and reveals ONLY live Vault items minted as backup codes (`backup-export` /
   // `backup-move` provenance + matching tag). Unreachable from agent tools or oc_vault_manage.
+  const auditRevealRefusal = async (params: {
+    client: Parameters<Parameters<GatewayApi["registerGatewayMethod"]>[1]>[0]["client"];
+    code: string;
+    rawItemId?: unknown;
+  }): Promise<void> => {
+    try {
+      const { recordBackupCodeRevealRefusal } = await import("./reveal-audit.js");
+      await recordBackupCodeRevealRefusal(params);
+    } catch {
+      // Never let an audit write failure alter the refusal or throw out of the handler.
+    }
+  };
+
   api.registerGatewayMethod("backup.export.revealCode", async ({ params, respond, client }) => {
     if (!holdsAdmin(client)) {
+      await auditRevealRefusal({
+        client,
+        code: "INVALID_REQUEST",
+        rawItemId: params?.itemId,
+      });
       respond(false, undefined, { code: "INVALID_REQUEST", message: `missing scope: ${ADMIN_SCOPE}` });
       return;
     }
     const browser = verifySignedInAdminBrowser({ client });
     if (!browser.ok) {
+      await auditRevealRefusal({
+        client,
+        code: browser.code,
+        rawItemId: params?.itemId,
+      });
       respond(false, undefined, { code: browser.code, message: browser.message });
       return;
     }
     const itemId = textFromUnknown(params?.itemId ?? "").trim();
     if (!itemId) {
+      await auditRevealRefusal({
+        client,
+        code: "invalid_request",
+      });
       respond(false, undefined, { code: "invalid_request", message: "A backup code item id is required." });
       return;
     }
@@ -472,6 +500,11 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         respond(false, undefined, { code: "access_denied", message: "This backup code cannot be revealed." });
         return;
       }
+      await auditRevealRefusal({
+        client,
+        code: "vault_unavailable",
+        rawItemId: itemId,
+      });
       respond(false, undefined, { code: "vault_unavailable", message: "The Vault is not available." });
     } finally {
       buf?.fill(0);

@@ -126,6 +126,11 @@ export type AgentConfig = {
     /** Per-agent default model for spawned sub-agents (string or {primary,fallbacks}). */
     model?: AgentModelConfig;
   };
+  /**
+   * Canonical `:subagent:` session keys this agent may relay outside turns to via team chat
+   * (overrides `agents.defaults.outsideRelayTargets`; non-subagent entries are ignored).
+   */
+  outsideRelayTargets?: string[];
   /** Optional per-agent sandbox overrides. */
   sandbox?: AgentSandboxConfig;
   /** Optional per-agent stream params (e.g. cacheRetention, temperature). */

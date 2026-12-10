@@ -294,6 +294,27 @@ export function hasTeamChatThreadFrom(fromSessionKey: string, toSessionKey: stri
   );
 }
 
+/**
+ * Whether `openerSessionKey` itself opened a team-chat thread to `targetSessionKey`
+ * (checked against `requester_session_key`, `target_session_key`, and `created_by` in
+ * the runtime's own thread store). Used to derive the allowed outside relay target for
+ * a reply without trusting anything the outside turn supplies.
+ */
+export function hasTeamChatThreadOpenedBy(openerSessionKey: string, targetSessionKey: string): boolean {
+  const store = open();
+  const opener = openerSessionKey.trim();
+  const target = targetSessionKey.trim();
+  if (!store || !opener || !target) {
+    return false;
+  }
+  return (
+    stmt(
+      store,
+      "SELECT 1 AS hit FROM team_chat_threads WHERE requester_session_key = ? AND target_session_key = ? AND created_by = ? LIMIT 1",
+    ).get(opener, target, opener) !== undefined
+  );
+}
+
 export function findPairTeamChatThread(params: {
   requesterSessionKey: string;
   targetAgentId: string;

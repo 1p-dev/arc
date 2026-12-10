@@ -18,7 +18,7 @@ import { resolveCallerIdentity } from "../api-key-caller.js";
 import { harnessChannelChatKey, harnessStartedChat } from "../harness-chat-ownership.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
-import { readChatHistoryPage } from "./chat-history-page.js";
+import { readChatHistoryPage, readChatHistoryPageAsync, type ChatHistoryPagePayload } from "./chat-history-page.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -183,42 +183,17 @@ function isOwnRow(message: unknown, peerId: string): boolean {
   return record.role === "user" && readRemotePeerAuthor(record.provenance)?.peerId === peerId;
 }
 
-/**
- * One chat's rows for the inbox, newest page first: a small one, and the larger
- * one only when the small one does not reach back to `floorTs`.
- */
-function readChatRows(params: {
-  chat: string;
-  peerId: string;
-  floorTs: number;
-  waitingOnly: boolean;
-}): ChatRead | null {
+function reachesInboxFloor(messages: unknown[], floorTs: number): boolean {
+  const oldest = readHistoryMarker(messages[0]);
+  return oldest?.ts !== undefined && oldest.ts < floorTs;
+}
+
+function collectChatRowsFromPage(
+  page: ChatHistoryPagePayload,
+  params: { chat: string; peerId: string; floorTs: number; waitingOnly: boolean },
+): ChatRead {
   const { chat, peerId } = params;
-  let page = readChatHistoryPage({
-    sessionKey: chat,
-    limit: INBOX_READ_LIMITS.probeRows,
-    maxBytes: INBOX_READ_LIMITS.probeBytes,
-  });
-  if (!page.ok) {
-    return null;
-  }
-  // Strictly below the floor: rows written in the floor's own millisecond may
-  // still come after the cursor, so the page has to hold all of them.
-  const reachesFloor = (messages: unknown[]) => {
-    const oldest = readHistoryMarker(messages[0]);
-    return oldest?.ts !== undefined && oldest.ts < params.floorTs;
-  };
-  if (page.payload.hasMore && !reachesFloor(page.payload.messages)) {
-    const larger = readChatHistoryPage({
-      sessionKey: chat,
-      limit: INBOX_READ_LIMITS.pageRows,
-      maxBytes: INBOX_READ_LIMITS.pageBytes,
-    });
-    if (larger.ok) {
-      page = larger;
-    }
-  }
-  const { messages, hasMore } = page.payload;
+  const { messages, hasMore } = page;
   const agent = parseAgentSessionKey(chat)?.agentId ?? "";
   const order = chatOrderKey(chat);
   const rows: ChatRead["rows"] = [];
@@ -252,11 +227,116 @@ function readChatRows(params: {
       position: { ts: marker.ts, chat: order, seq: marker.seq },
     });
   }
-  return { rows, truncated: hasMore && !reachesFloor(messages) };
+  return { rows, truncated: hasMore && !reachesInboxFloor(messages, params.floorTs) };
+}
+
+/**
+ * One chat's rows for the inbox, newest page first: a small one, and the larger
+ * one only when the small one does not reach back to `floorTs`.
+ */
+function readChatRows(params: {
+  chat: string;
+  peerId: string;
+  floorTs: number;
+  waitingOnly: boolean;
+}): ChatRead | null {
+  const { chat } = params;
+  let page = readChatHistoryPage({
+    sessionKey: chat,
+    limit: INBOX_READ_LIMITS.probeRows,
+    maxBytes: INBOX_READ_LIMITS.probeBytes,
+  });
+  if (!page.ok) {
+    return null;
+  }
+  // Strictly below the floor: rows written in the floor's own millisecond may
+  // still come after the cursor, so the page has to hold all of them.
+  if (page.payload.hasMore && !reachesInboxFloor(page.payload.messages, params.floorTs)) {
+    const larger = readChatHistoryPage({
+      sessionKey: chat,
+      limit: INBOX_READ_LIMITS.pageRows,
+      maxBytes: INBOX_READ_LIMITS.pageBytes,
+    });
+    if (larger.ok) {
+      page = larger;
+    }
+  }
+  return collectChatRowsFromPage(page.payload, params);
+}
+
+async function readChatRowsAsync(params: {
+  chat: string;
+  peerId: string;
+  floorTs: number;
+  waitingOnly: boolean;
+}): Promise<ChatRead | null> {
+  const { chat } = params;
+  let page = await readChatHistoryPageAsync({
+    sessionKey: chat,
+    limit: INBOX_READ_LIMITS.probeRows,
+    maxBytes: INBOX_READ_LIMITS.probeBytes,
+  });
+  if (!page.ok) {
+    return null;
+  }
+  if (page.payload.hasMore && !reachesInboxFloor(page.payload.messages, params.floorTs)) {
+    const larger = await readChatHistoryPageAsync({
+      sessionKey: chat,
+      limit: INBOX_READ_LIMITS.pageRows,
+      maxBytes: INBOX_READ_LIMITS.pageBytes,
+    });
+    if (larger.ok) {
+      page = larger;
+    }
+  }
+  return collectChatRowsFromPage(page.payload, params);
 }
 
 function clampInteger(value: unknown, fallback: number, max: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? Math.min(value, max) : fallback;
+}
+
+function finalizeInboxRead(params: {
+  ready: Array<InboxRow & { position: Position }>;
+  truncated: string[];
+  after: Position | undefined;
+  horizon: Position;
+  limit: number;
+  maxBytes: number;
+}): InboxReadResult {
+  const { ready, truncated, after, horizon, limit, maxBytes } = params;
+  ready.sort((a, b) => comparePositions(a.position, b.position));
+
+  // With a cursor, the oldest first, so the next read carries on from the last
+  // one returned; without one, the newest, since older waiting work is stale.
+  const picked: typeof ready = [];
+  let bytes = 0;
+  const ordered = after ? ready : ready.toReversed();
+  for (const row of ordered) {
+    const size = Buffer.byteLength(row.text, "utf8");
+    if (picked.length > 0 && (picked.length >= limit || bytes + size > maxBytes)) {
+      break;
+    }
+    picked.push(row);
+    bytes += size;
+  }
+  if (!after) {
+    picked.reverse();
+  }
+  const more = after !== undefined && picked.length < ready.length;
+  // Never behind the cursor it was given, so a clock that stepped back cannot
+  // hand the same rows out twice.
+  const reached = more ? picked[picked.length - 1].position : horizon;
+  const cursor = after && comparePositions(after, reached) > 0 ? after : reached;
+  return {
+    ok: true,
+    payload: {
+      rows: picked.map(({ position: _position, ...row }) => row),
+      cursor: encodeInboxCursor(cursor),
+      more,
+      ...(truncated.length > 0 ? { truncated } : {}),
+    },
+  };
 }
 
 /** The inbox of one harness key. `now` is the clock, for tests. */
@@ -303,42 +383,58 @@ export function readHarnessInbox(params: {
       ready.push(row);
     }
   }
-  ready.sort((a, b) => comparePositions(a.position, b.position));
+  return finalizeInboxRead({ ready, truncated, after, horizon, limit, maxBytes });
+}
 
-  // With a cursor, the oldest first, so the next read carries on from the last
-  // one returned; without one, the newest, since older waiting work is stale.
-  const picked: typeof ready = [];
-  let bytes = 0;
-  const ordered = after ? ready : ready.toReversed();
-  for (const row of ordered) {
-    const size = Buffer.byteLength(row.text, "utf8");
-    if (picked.length > 0 && (picked.length >= limit || bytes + size > maxBytes)) {
-      break;
+/** Non-blocking counterpart to `readHarnessInbox` for the gateway RPC handler. */
+export async function readHarnessInboxAsync(params: {
+  keyId: string;
+  after?: string;
+  limit?: number;
+  maxBytes?: number;
+  now?: number;
+}): Promise<InboxReadResult> {
+  const after = params.after === undefined ? undefined : decodeInboxCursor(params.after);
+  if (params.after !== undefined && !after) {
+    return { ok: false, message: "after must be a cursor a previous inbox read returned" };
+  }
+  const now = params.now ?? Date.now();
+  const limit = clampInteger(params.limit, INBOX_READ_LIMITS.defaultRows, INBOX_READ_LIMITS.maxRows);
+  const maxBytes = clampInteger(params.maxBytes, INBOX_READ_LIMITS.defaultBytes, INBOX_READ_LIMITS.maxBytes);
+  const horizon: Position = { ts: now - INBOX_READ_LIMITS.settleMs, ...END_OF_MILLISECOND };
+  const floorTs = after ? after.ts : now - INBOX_READ_LIMITS.lookbackMs;
+  const peerId = mcpHarnessPeerId(params.keyId);
+
+  const channelChats = harnessChannelChats(params.keyId);
+  const chats = [
+    ...channelChats,
+    ...startedChatsActiveSince(params.keyId, floorTs - INBOX_READ_LIMITS.activitySlackMs, new Set(channelChats)),
+  ];
+  const ready: Array<InboxRow & { position: Position }> = [];
+  const truncated: string[] = [];
+  for (const chat of chats) {
+    const read = await readChatRowsAsync({ chat, peerId, floorTs, waitingOnly: !after });
+    if (!read) {
+      continue;
     }
-    picked.push(row);
-    bytes += size;
+    if (after && read.truncated) {
+      truncated.push(chat);
+    }
+    for (const row of read.rows) {
+      if (comparePositions(row.position, horizon) > 0) {
+        continue;
+      }
+      if (after && comparePositions(row.position, after) <= 0) {
+        continue;
+      }
+      ready.push(row);
+    }
   }
-  if (!after) {
-    picked.reverse();
-  }
-  const more = after !== undefined && picked.length < ready.length;
-  // Never behind the cursor it was given, so a clock that stepped back cannot
-  // hand the same rows out twice.
-  const reached = more ? picked[picked.length - 1].position : horizon;
-  const cursor = after && comparePositions(after, reached) > 0 ? after : reached;
-  return {
-    ok: true,
-    payload: {
-      rows: picked.map(({ position: _position, ...row }) => row),
-      cursor: encodeInboxCursor(cursor),
-      more,
-      ...(truncated.length > 0 ? { truncated } : {}),
-    },
-  };
+  return finalizeInboxRead({ ready, truncated, after, horizon, limit, maxBytes });
 }
 
 export const inboxHandlers: GatewayRequestHandlers = {
-  "inbox.read": ({ params, respond, client }) => {
+  "inbox.read": async ({ params, respond, client }) => {
     const identity = resolveCallerIdentity(client);
     if (identity.kind !== "api-key") {
       respond(
@@ -357,7 +453,7 @@ export const inboxHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "after must be a string cursor"));
       return;
     }
-    const result = readHarnessInbox({
+    const result = await readHarnessInboxAsync({
       keyId: identity.caller.keyId,
       ...(p.after !== undefined ? { after: p.after } : {}),
       ...(typeof p.limit === "number" ? { limit: p.limit } : {}),

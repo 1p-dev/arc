@@ -37,6 +37,9 @@ export type AccountPoolsHarnessDescriptor = {
   /** Loopback bridge exposing real gateway RPC reads (`GET /pools`, `GET /onboard-status`) and a short list of set-up writes and one read (`POST /rpc`). */
   controlUrl: string;
   g1PoolId: string;
+  /** Instance state dir and 1p.json path so E2E specs can assert on-disk persistence cleanly. */
+  stateDir: string;
+  configPath: string;
 };
 
 /** The gateway calls `POST /rpc` on the control server will make (set-up writes, and one read of a chat's row); anything else is refused. */
@@ -45,6 +48,11 @@ const CONTROL_RPC_ALLOWLIST: ReadonlySet<string> = new Set([
   "sessions.list",
   "pools.assignProject",
   "pools.assignAgent",
+  "config.get",
+  "config.patch",
+  "providers.list",
+  "models.list",
+  "models.flushCaches",
 ]);
 
 async function startControlServer(instance: PlayerOneInstance): Promise<{
@@ -240,6 +248,8 @@ async function main(): Promise<void> {
       fakeOAuthUrl: fakeOAuth.baseUrl,
       controlUrl: control.baseUrl,
       g1PoolId,
+      stateDir: instance.stateDir,
+      configPath: instance.configPath,
     };
     await writeFile(descriptorPath, `${JSON.stringify(descriptor, null, 2)}\n`, "utf8");
     process.stdout.write(`account-pools-ui-harness ready ${descriptorPath}\n`);

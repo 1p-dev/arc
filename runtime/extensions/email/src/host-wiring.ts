@@ -55,6 +55,7 @@ import { runInboundPipeline, type InboundOutcome, type PipelineContext } from ".
 import { createEmailWebhookHandler, defaultEmailWebhookPath } from "./inbound/webhook-ingress.js";
 import { logDomain, redactAddresses } from "./log-address.js";
 import type { OperatorAlertEmitter } from "./operator-alerts.js";
+import { createGmailApiTransport, isGmailApiOutboundAccount } from "./outbound/gmail-api-adapter.js";
 import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
 import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
 import { getEmailRuntime, hasEmailRuntime } from "./runtime.js";
@@ -75,6 +76,8 @@ export type EmailChannelRuntimeOptions = {
   imapClientFactory?: ImapClientFactory;
   /** Override for tests. */
   transportFor?: (account: ResolvedEmailAccount) => SmtpTransport;
+  /** Override Gmail API HTTP fetch for tests. */
+  gmailFetch?: typeof globalThis.fetch;
   /** Where an oauth2 account's sign-in tokens come from. The captured gateway runtime when omitted. */
   accessTokenFor?: (account: ResolvedEmailAccount) => EmailAccessTokenProvider;
   /** Override for tests. */
@@ -382,7 +385,14 @@ export class EmailChannelRuntime {
     const generation = (this.accountGenerations.get(accountId) ?? 0) + 1;
     this.accountGenerations.set(accountId, generation);
     const accessToken = account.auth?.mode === "oauth2" ? this.accessTokenProviderFor(account) : undefined; // secret-scan-ok: a provider function, not a value
-    const transport = this.opts.transportFor?.(account) ?? createNodemailerTransport(account, { accessToken });
+    const transport =
+      this.opts.transportFor?.(account) ??
+      (isGmailApiOutboundAccount(account)
+        ? createGmailApiTransport(account, {
+            accessToken,
+            ...(this.opts.gmailFetch ? { fetch: this.opts.gmailFetch } : {}),
+          })
+        : createNodemailerTransport(account, { accessToken }));
     const threadStore =
       this.opts.threadStoreFor?.(account) ?? new JsonFileThreadStore(this.defaultThreadStorePath(accountId));
 

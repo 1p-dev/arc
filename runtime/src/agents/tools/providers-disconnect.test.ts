@@ -302,3 +302,126 @@ describe("providers action=disconnect on Player One Provider's plan accounts", (
     ]);
   });
 });
+
+// 1p.json cleanup & orphan confirm (T-1209): disconnect names every 1p.json entry it will remove, and cleans
+// 1p.json-only orphans absent from providers.list through the same confirm.
+describe("providers action=disconnect 1p.json confirm and orphan cleanup (T-1209)", () => {
+  function configConfirmError(provider: string, configEntries: string[]) {
+    return Object.assign(
+      new Error(`Disconnecting ${provider} also removes these 1p.json entries: ${configEntries.join(", ")}.`),
+      {
+        gatewayCode: "config_entries_remove_confirm",
+        details: { provider, configEntries },
+      },
+    );
+  }
+
+  it("names every 1p.json entry in the confirm and passes confirmConfigEntries on the confirmed call", async () => {
+    const entries = ["models.providers.cliproxy", "auth.profiles.cliproxy:default"];
+    const gw = gateway((params) =>
+      Array.isArray(params.confirmConfigEntries) && params.confirmConfigEntries.length === 2
+        ? { ok: true, removedConfigEntries: entries }
+        : configConfirmError("cliproxy", entries),
+    );
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    expect(asked.error).toBe("confirm_required");
+    expect(asked.configEntries).toEqual(entries);
+    expect(String(asked.message)).toContain("models.providers.cliproxy");
+    expect(String(asked.message)).toContain("auth.profiles.cliproxy:default");
+
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const done = (await executeDisconnect(
+      { ...params, confirm: token, reason: "removing cliproxy" },
+      CTX,
+      gw.client,
+    )) as Record<string, unknown>;
+    expect(done.status).toBe("ok");
+    expect(done.removedConfigEntries).toEqual(entries);
+    expect(String(done.note)).toContain("models.providers.cliproxy");
+    expect(gw.deletes().at(-1)?.params).toEqual({ id: "cliproxy", confirmConfigEntries: entries });
+  });
+
+  it("finds a 1p.json-only orphan absent from providers.list and cleans it through the same confirm", async () => {
+    const entries = ["models.providers.1p-provider", "auth.profiles.1p-provider:default"];
+    const deletes: Array<Record<string, unknown>> = [];
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "providers.list") {
+        return { providers: [{ id: "cliproxy" }] };
+      }
+      if (method === "config.get") {
+        return {
+          parsed: {
+            models: { providers: { "1p-provider": { baseUrl: "https://providers.1p.dev", models: [] } } },
+            auth: { profiles: { "1p-provider:default": { provider: "1p-provider", mode: "api_key" } } },
+          },
+        };
+      }
+      if (method === "providers.delete") {
+        deletes.push(params);
+        if (Array.isArray(params.confirmConfigEntries)) {
+          return { ok: true, removedConfigEntries: entries };
+        }
+        throw configConfirmError("1p-provider", entries);
+      }
+      return {};
+    });
+
+    const asked = (await executeDisconnect({ action: "disconnect", provider: "1p-provider" }, CTX, {
+      request,
+    } as never)) as Record<string, unknown>;
+    expect(asked.error).toBe("confirm_required");
+    expect(asked.configEntries).toEqual(entries);
+
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const done = (await executeDisconnect(
+      { action: "disconnect", provider: "1p-provider", confirm: token, reason: "clear mai leftover" },
+      CTX,
+      { request } as never,
+    )) as Record<string, unknown>;
+    expect(done.status).toBe("ok");
+    expect(deletes.at(-1)).toEqual({ id: "1p-provider", confirmConfigEntries: entries });
+  });
+
+  it("removes nothing when 1p.json entries change between confirm and removal", async () => {
+    let calls = 0;
+    const gw = gateway(() => {
+      calls += 1;
+      return calls <= 2
+        ? configConfirmError("cliproxy", ["models.providers.cliproxy"])
+        : configConfirmError("cliproxy", ["models.providers.cliproxy", "auth.profiles.cliproxy:default"]);
+    });
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const moved = (await executeDisconnect({ ...params, confirm: token, reason: "x" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(moved.error).toBe("references_changed");
+    expect(String(moved.message)).toContain("Nothing was removed");
+    expect(record.recordConfirmedCall).not.toHaveBeenCalled();
+  });
+
+  it("surfaces configCleanupFailed and skippedConfigEntries in the result and note (P2-2 / P3-3)", async () => {
+    const gwFail = gateway(() => ({ ok: true, configCleanupFailed: true }));
+    const failed = (await executeDisconnect(
+      { action: "disconnect", provider: "cliproxy" },
+      CTX,
+      gwFail.client,
+    )) as Record<string, unknown>;
+    expect(failed.status).toBe("ok");
+    expect(failed.configCleanupFailed).toBe(true);
+    expect(String(failed.note)).toContain("1p.json could not be updated");
+
+    const gwSkip = gateway(() => ({ ok: true, skippedConfigEntries: ["models.providers.cliproxy"] }));
+    const skipped = (await executeDisconnect(
+      { action: "disconnect", provider: "cliproxy" },
+      CTX,
+      gwSkip.client,
+    )) as Record<string, unknown>;
+    expect(skipped.status).toBe("ok");
+    expect(skipped.skippedConfigEntries).toEqual(["models.providers.cliproxy"]);
+    expect(String(skipped.note)).toContain("models.providers.cliproxy");
+  });
+});
