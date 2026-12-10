@@ -198,6 +198,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/sandbox/suggestions/legacy-file.ts",
   "agents/sandbox/sandboxed-agents.ts",
   "agents/sandbox/tools/agent-edit.ts",
+  "agents/sandbox/tools/nudge.ts",
   "agents/sandbox/tools/workspace-share.ts",
   "agents/skills/agent-skill-role.ts",
   "agents/skills/declared-status.ts",
