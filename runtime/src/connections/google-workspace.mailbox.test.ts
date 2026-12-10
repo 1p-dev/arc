@@ -196,9 +196,9 @@ describe("Gmail as an email inbox", () => {
       service: vaultSpy as never,
       connectionClients: [],
     });
-    await expect(
-      noCallback.start({ credentialRef: ref, options: { services: ["calendar"] }, caller }),
-    ).rejects.toThrow(/https|callback|public/iu);
+    await expect(noCallback.start({ credentialRef: ref, options: { services: ["calendar"] }, caller })).rejects.toThrow(
+      /https|callback|public/iu,
+    );
 
     expect(vaultSpy.checkItemAccess).not.toHaveBeenCalled();
     expect(vaultSpy.getManagedItem).not.toHaveBeenCalled();

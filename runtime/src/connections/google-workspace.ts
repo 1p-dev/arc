@@ -992,9 +992,7 @@ async function describeGoogleAccount(
   item: ConnectionItemView,
   deps: GoogleWorkspaceConnectionAdapterDependencies,
 ): Promise<
-  Partial<
-    Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">
-  >
+  Partial<Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">>
 > {
   if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
     return {};

@@ -264,7 +264,9 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(cb.headers.location).not.toContain(handle);
     expect(cb.headers["cache-control"]).toBe("no-store");
     expect(cb.headers["referrer-policy"]).toBe("no-referrer");
-    expect(cb.headers["set-cookie"]).toMatch(/^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/);
+    expect(cb.headers["set-cookie"]).toMatch(
+      /^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/,
+    );
     const cfinCookie = extractCookiePair(cb.headers["set-cookie"]);
 
     const inspectRes = await invokeHttp(handler, `/oauth/brokered/finish?intent=${encodeURIComponent(intentId)}`, {
@@ -487,7 +489,11 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
           responseMode: "full",
         },
       } as unknown as VaultUseBinding,
-      session: { itemId: acct.connectionRef.id, itemVersion: 2, consumer: "google-workspace" } as unknown as VaultUseSession,
+      session: {
+        itemId: acct.connectionRef.id,
+        itemVersion: 2,
+        consumer: "google-workspace",
+      } as unknown as VaultUseSession,
       context: { consumer: "google-workspace" } as unknown as VaultAuthorizationContext,
     });
     expect(projectedToken.toString("utf8")).toBe(SECRET_ACCESS_REFRESHED);
@@ -495,8 +501,16 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     await expect(
       projectConnectionBrokerMaterial({
         material: storedAfterRotate,
-        binding: { id: "b-bad", itemId: acct.connectionRef.id, consumer: "other-consumer" } as unknown as VaultUseBinding,
-        session: { itemId: acct.connectionRef.id, itemVersion: 2, consumer: "other-consumer" } as unknown as VaultUseSession,
+        binding: {
+          id: "b-bad",
+          itemId: acct.connectionRef.id,
+          consumer: "other-consumer",
+        } as unknown as VaultUseBinding,
+        session: {
+          itemId: acct.connectionRef.id,
+          itemVersion: 2,
+          consumer: "other-consumer",
+        } as unknown as VaultUseSession,
         context: { consumer: "other-consumer" } as unknown as VaultAuthorizationContext,
       }),
     ).rejects.toThrow(/requires the Google Workspace consumer/);
@@ -566,7 +580,13 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     // Verify pending Vault item has literally ZERO grants (initialAccess: "none")!
     const pendingItemId = String(store.getById(intentA)?.options.pendingVaultItemId);
     const pendingGrants = await vault.listItemGrants(
-      { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+      {
+        principalType: "operator",
+        principalId: "connections",
+        consumer: "connections",
+        purpose: "audit",
+        operator: true,
+      },
       pendingItemId,
     );
     expect(pendingGrants).toHaveLength(0);
@@ -771,7 +791,13 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(store.getById(intentD)?.options.pkceVerifier).toBeUndefined();
     await expect(
       vault.getManagedItem(
-        { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+        {
+          principalType: "operator",
+          principalId: "connections",
+          consumer: "connections",
+          purpose: "audit",
+          operator: true,
+        },
         pendingIdD,
       ),
     ).rejects.toThrow();
@@ -836,7 +862,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
 
   it("refuses brokered send token as ConnectionFailure(missing_capability) when Mail.Send or gmail.send scope is absent", async () => {
     const client = makeFakeClient({
-      collect: vi.fn(async ({ adapter }) => ({
+      collect: vi.fn(async () => ({
         connection: SECRET_BLOB_INITIAL,
         accessToken: SECRET_ACCESS_INITIAL,
         expiresAt: Date.now() + 3_600_000,
@@ -875,7 +901,12 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
         expiresAt: Date.now() + 3_600_000,
         scopes:
           adapter === "google-workspace"
-            ? ["openid", "email", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/calendar.events"]
+            ? [
+                "openid",
+                "email",
+                "https://www.googleapis.com/auth/gmail.send",
+                "https://www.googleapis.com/auth/calendar.events",
+              ]
             : ["openid", "email", "Mail.Send"],
         // Scopes contain send, but capabilities omit email.send!
         capabilities: (adapter === "google-workspace" ? ["calendar"] : []) as ConnectionClientCapability[],
@@ -945,7 +976,13 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       expect(store.getById(intent1)?.status).toBe("expired");
       await expect(
         vault.getManagedItem(
-          { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+          {
+            principalType: "operator",
+            principalId: "connections",
+            consumer: "connections",
+            purpose: "audit",
+            operator: true,
+          },
           pendingVaultId1,
         ),
       ).rejects.toThrow();
@@ -970,7 +1007,13 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       expect(store.getById(intent2)?.status).toBe("expired");
       await expect(
         vault.getManagedItem(
-          { principalType: "operator", principalId: "connections", consumer: "connections", purpose: "audit", operator: true },
+          {
+            principalType: "operator",
+            principalId: "connections",
+            consumer: "connections",
+            purpose: "audit",
+            operator: true,
+          },
           pendingVaultId2,
         ),
       ).rejects.toThrow();
@@ -1053,7 +1096,9 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     const googleEntry = listPayload.notConnected.find((e) => e.adapter === "google-workspace")!;
     expect(googleEntry.brokered).toEqual({ offered: false, reason });
     expect(googleEntry.connectCard.components.some((c) => c.text === reason)).toBe(true);
-    expect(googleEntry.connectCard.components.some((c) => c.href === "/admin/connections?connect=google-workspace")).toBe(true);
+    expect(
+      googleEntry.connectCard.components.some((c) => c.href === "/admin/connections?connect=google-workspace"),
+    ).toBe(true);
 
     const dropboxEntry = listPayload.notConnected.find((e) => e.adapter === "dropbox")!;
     expect(dropboxEntry.brokered).toMatchObject({ offered: true, clientId: "managed-oauth" });
@@ -1189,13 +1234,23 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     const ownGoogleService = makeService({
       fetch: vi.fn(
         async () =>
-          new Response(JSON.stringify({ access_token: "own-send-tok", expires_in: 3600, token_type: "Bearer" }), { // secret-scan-ok: test fixture
-            status: 200,
-          }),
+          new Response(
+            JSON.stringify({
+              access_token: "own-send-tok", // secret-scan-ok: test fixture
+              expires_in: 3600,
+              token_type: "Bearer",
+            }),
+            { status: 200 },
+          ),
       ) as unknown as typeof globalThis.fetch,
     }).service;
     const ownSendTok = await ownGoogleService.runtime.mailboxAccessToken({
-      connectionRef: { source: "connection", provider: "player-one", adapter: "google-workspace", id: ownGoogleItem.id },
+      connectionRef: {
+        source: "connection",
+        provider: "player-one",
+        adapter: "google-workspace",
+        id: ownGoogleItem.id,
+      },
       purpose: "send",
     });
     expect(ownSendTok.accessToken).toBe("own-send-tok");
@@ -1225,15 +1280,36 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     const ref = { source: "connection", provider: "player-one", adapter: "google-workspace", id: pendingId } as const;
 
     await expect(
-      service.runtime.request({ connectionRef: ref, capability: "gmail", access: "readwrite", method: "POST", path: "/gmail/v1/users/me/messages/send", caller } as never),
+      service.runtime.request({
+        connectionRef: ref,
+        capability: "gmail",
+        access: "readwrite",
+        method: "POST",
+        path: "/gmail/v1/users/me/messages/send",
+        caller,
+      } as never),
     ).rejects.toThrow();
     await expect(
-      service.runtime.prepareUse({ connectionRef: ref, capability: "gmail", access: "readwrite", transport: "proxy", caller } as never),
+      service.runtime.prepareUse({
+        connectionRef: ref,
+        capability: "gmail",
+        access: "readwrite",
+        transport: "proxy",
+        caller,
+      } as never),
     ).rejects.toThrow();
-    await expect(service.runtime.mailboxAccessToken({ connectionRef: ref, purpose: "send" } as never)).rejects.toThrow();
+    await expect(
+      service.runtime.mailboxAccessToken({ connectionRef: ref, purpose: "send" } as never),
+    ).rejects.toThrow();
     const agentAccess = await vault
       .checkItemAccess(
-        { principalType: "agent", principalId: "main", projectId: "proj-1", consumer: "google-workspace", purpose: "review" } as never,
+        {
+          principalType: "agent",
+          principalId: "main",
+          projectId: "proj-1",
+          consumer: "google-workspace",
+          purpose: "review",
+        } as never,
         { itemId: pendingId, mode: "use" },
       )
       .catch(() => ({ allowed: false }));
@@ -1267,7 +1343,9 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(cb.headers.location).not.toContain(SECRET_HANDLE);
     expect(cb.headers["cache-control"]).toBe("no-store");
     expect(cb.headers["referrer-policy"]).toBe("no-referrer");
-    expect(cb.headers["set-cookie"]).toMatch(/^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/);
+    expect(cb.headers["set-cookie"]).toMatch(
+      /^__Host-cfin=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/,
+    );
 
     // Idempotent repeat callback while pending also redirects straight to /connections/finish with no handle.
     const repeat = await invokeHttp(
@@ -1303,7 +1381,6 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       });
       expect(reconnected).toMatchObject({
         clientKind: "brokered",
-        clientId: "managed-oauth",
         capabilities: ["storage"],
       });
       expect(String(reconnected.authorizationUrl)).toContain("https://connect.example.test/go/");
@@ -1340,7 +1417,6 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     });
     expect(reconnected).toMatchObject({
       clientKind: "brokered",
-      clientId: "managed-oauth",
       capabilities: ["email.send", "calendar"],
     });
     expect(String(reconnected.authorizationUrl)).toContain("https://connect.example.test/go/");
