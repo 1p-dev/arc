@@ -148,7 +148,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
       setDraft("");
       return;
     }
-    const next = [...base, candidate].toSorted();
+    const next = [...base, candidate].sort();
     const ok = await persist(next, "Outside relay targets saved");
     if (ok) {
       setDraft("");
