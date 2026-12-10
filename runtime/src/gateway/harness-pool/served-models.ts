@@ -228,7 +228,8 @@ export async function readHarnessEndpointModels(params: {
   }
   const listed = await (params.listServed ?? requireProtocolProxyModelSource())(params.cfg);
   const poolScope =
-    params.poolScope ?? (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
+    params.poolScope ??
+    (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
   const pool = createPoolLookup({
     harness: params.harness,
     cfg: params.cfg,

@@ -18,7 +18,11 @@
  */
 
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
-import { billingPhraseOfStoredProfile, isPlaceStepOpen, readAccountPlace } from "../../agents/auth-profiles/routability.js";
+import {
+  billingPhraseOfStoredProfile,
+  isPlaceStepOpen,
+  readAccountPlace,
+} from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
 import { emptyFailClosedPool } from "../../agents/routing/active-pool.js";
@@ -131,10 +135,7 @@ export function accountConsentedForHarnessPool(params: {
 }
 
 /** Best-effort read of the harness's own record for legacy billing `yes` entries when an explicit pool applies. */
-function bestEffortHarnessRecord(
-  harness: string,
-  deps: EffectiveHarnessPoolDeps,
-): HarnessPoolRecord | undefined {
+function bestEffortHarnessRecord(harness: string, deps: EffectiveHarnessPoolDeps): HarnessPoolRecord | undefined {
   try {
     if (deps.readHarnessRecord) {
       return deps.readHarnessRecord(harness);

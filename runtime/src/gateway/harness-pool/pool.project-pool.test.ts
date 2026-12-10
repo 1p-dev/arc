@@ -8,11 +8,7 @@ import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provide
 import { sessionPlacements } from "../../agents/auth-profiles/placement-recent.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  writeAccountPool,
-  writeAgentPool,
-} from "../../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool, writeAgentPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -161,8 +157,18 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
       projectId: "local-one",
     };
 
-    const pool1 = openHarnessPool({ apiKeyId: caller1.keyId, provider: "anthropic", caller: caller1, store: () => store });
-    const pool2 = openHarnessPool({ apiKeyId: caller2.keyId, provider: "anthropic", caller: caller2, store: () => store });
+    const pool1 = openHarnessPool({
+      apiKeyId: caller1.keyId,
+      provider: "anthropic",
+      caller: caller1,
+      store: () => store,
+    });
+    const pool2 = openHarnessPool({
+      apiKeyId: caller2.keyId,
+      provider: "anthropic",
+      caller: caller2,
+      store: () => store,
+    });
 
     expect(pool1.walkOptions.poolId).toBe("g1");
     expect(pool1.walkOptions.listed).toEqual(["anthropic:default", "anthropic:via:cliproxy:a2"]);
@@ -316,13 +322,25 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
     const poolX = openHarnessPool({
       apiKeyId: "ak_x",
       provider: "anthropic",
-      caller: { keyId: "ak_x", sessionKey: "agent:claude-x:acp:1", harness: "claude", agentId: "claude-x", projectId: "one-p" },
+      caller: {
+        keyId: "ak_x",
+        sessionKey: "agent:claude-x:acp:1",
+        harness: "claude",
+        agentId: "claude-x",
+        projectId: "one-p",
+      },
       store: () => store,
     });
     const poolY = openHarnessPool({
       apiKeyId: "ak_y",
       provider: "anthropic",
-      caller: { keyId: "ak_y", sessionKey: "agent:claude-y:acp:1", harness: "claude", agentId: "claude-y", projectId: "one-p" },
+      caller: {
+        keyId: "ak_y",
+        sessionKey: "agent:claude-y:acp:1",
+        harness: "claude",
+        agentId: "claude-y",
+        projectId: "one-p",
+      },
       store: () => store,
     });
     expect(poolX.walkOptions.poolId).toBe("pool-x");
@@ -416,7 +434,6 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
       familyHarnessesOf: (p) => (p === "anthropic" ? ["claude"] : p === "openai-codex" ? ["codex"] : []),
       readCandidates: () => ({
         profile: "mixed",
-        builtIn: false,
         providers: ["openai-codex", "anthropic"],
         models: [
           { provider: "openai-codex", id: "gpt-6.2-sol" },
@@ -457,7 +474,7 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
         accountConversations: { anthropic: "conv-1" },
       },
       request: {
-        headers: new Headers(),
+        headers: {},
         body: { metadata: { user_id: "user_abc_account__session_conv-1" } },
       },
       store: () => store,

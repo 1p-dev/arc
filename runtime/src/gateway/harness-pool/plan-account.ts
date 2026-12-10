@@ -135,7 +135,8 @@ export function harnessPoolRoutingAccount(params: {
   }
   const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
   const scope =
-    params.poolScope ?? (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
+    params.poolScope ??
+    (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
   const list = params.readList
     ? params.readList(params.harness, store, params.cfg)
     : readEffectiveHarnessListedAccounts({
