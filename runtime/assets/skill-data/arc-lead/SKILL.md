@@ -69,7 +69,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 Handing work on
 - [ ] The intent clear: what, why, done when (asked if not)
 - [ ] Its file written in the asker's words; on the list as one line: active, its owner, its round and a link
-- [ ] To the worker that needs to learn the least, with a link and its memory list
+- [ ] To the worker that needs to learn the least, with a link, the plan(s) that shaped this ground if there are any, and its whole memory list, the arc's own space included
 - [ ] Journal: handed on, to whom
 
 A worker checks in
