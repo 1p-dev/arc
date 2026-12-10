@@ -382,7 +382,7 @@ export function summarizePoolPlacement(placement: AccountPoolPlacement | undefin
   if (placement === "fill") return "Fill (use order first)";
   if (placement === "spread") return "Spread";
   if (placement === "reserve") return "Reserve";
-  return "Inherit default";
+  return "Inherit install setting";
 }
 
 /** Short location label for a router card ("Local" for loopback addresses, else hostname). */

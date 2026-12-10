@@ -37,7 +37,11 @@ import {
   readAccountPool,
 } from "../routing/pools-store.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
-import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import {
+  describeOperatorDeviceDenial,
+  type OperatorDeviceTurn,
+  resolveOperatorDeviceDenial,
+} from "./policy/operator-devices.js";
 
 export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability", "set_pool_placement"] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
@@ -244,6 +248,19 @@ export async function runRoutingPoolAction(
   }
 
   if (action === "set_pool_placement") {
+    const turn: OperatorDeviceTurn = {
+      ...(deps.operatorDeviceTurn ?? {}),
+      ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+      ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+      turnAct: true,
+    };
+    const denial = resolveOperatorDeviceDenial(turn);
+    if (denial) {
+      return err(
+        "operator_only",
+        `Refused: pool placement can only be changed on an operator turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+      );
+    }
     let poolId: string;
     try {
       poolId = normalizeAccountPoolId(params.poolId);

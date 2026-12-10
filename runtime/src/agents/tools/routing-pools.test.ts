@@ -466,7 +466,68 @@ describe("project account pool end-to-end (assign_pool -> approve -> project_get
 });
 
 describe("routing tool set_pool_placement", () => {
-  it("sets a pool's placement via pools.update, clears on inherit/null, and rejects invalid inputs", async () => {
+  const operatorTurn = {
+    sessionKey: "agent:main:aa:operator-chat",
+    origin: { origin: "operator" as const, passedOn: false },
+  };
+
+  it("refuses non-operator turns with operator_only and makes no rpc call", async () => {
+    const rpc = vi.fn(async () => ({ pool: { id: "g1" } }));
+    const rpcTyped = rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>;
+
+    const noTurn = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: "fill" },
+      { rpc: rpcTyped },
+    );
+    expect(noTurn).toMatchObject({ status: "error", error: "operator_only" });
+
+    const cronTurn = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "default", placement: "fill" },
+      {
+        sessionKey: "agent:main:aa:operator-chat",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:operator-chat",
+          origin: { origin: "cron", passedOn: false },
+        },
+        rpc: rpcTyped,
+      },
+    );
+    expect(cronTurn).toMatchObject({ status: "error", error: "operator_only" });
+
+    const passedOnTurn = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: "fill" },
+      {
+        sessionKey: "agent:main:aa:operator-chat",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:operator-chat",
+          origin: { passedOn: true },
+        },
+        rpc: rpcTyped,
+      },
+    );
+    expect(passedOnTurn).toMatchObject({ status: "error", error: "operator_only" });
+
+    const harnessTurn = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: "fill" },
+      {
+        sessionKey: "agent:main:acp:harness-1",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:acp:harness-1",
+          origin: { origin: "operator", passedOn: false },
+        },
+        rpc: rpcTyped,
+      },
+    );
+    expect(harnessTurn).toMatchObject({ status: "error", error: "operator_only" });
+
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("sets a pool's placement via pools.update on an operator turn, clears on inherit/null, and rejects invalid inputs", async () => {
     const rpc = vi.fn(async (_method: string, params: Record<string, unknown>) => ({
       pool: {
         id: String(params.id),
@@ -477,34 +538,35 @@ describe("routing tool set_pool_placement", () => {
         ...(params.placement ? { placement: params.placement } : {}),
       },
     }));
+    const deps = {
+      sessionKey: operatorTurn.sessionKey,
+      operatorDeviceTurn: operatorTurn,
+      rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+    };
 
-    const setFill = await runRoutingPoolAction(
-      "set_pool_placement",
-      { poolId: "g1", placement: "fill" },
-      { rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]> },
-    );
+    const setFill = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "fill" }, deps);
     expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
     expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: "fill" });
 
-    const clearInherit = await runRoutingPoolAction(
-      "set_pool_placement",
-      { poolId: "g1", placement: "inherit" },
-      { rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]> },
-    );
+    const clearInherit = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "inherit" }, deps);
     expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
     expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: null });
 
-    const clearNull = await runRoutingPoolAction(
-      "set_pool_placement",
-      { poolId: "g1", placement: null },
-      { rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]> },
-    );
+    const clearNull = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: null }, deps);
     expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
 
-    const badPlacement = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "invalid" }, {});
+    const badPlacement = await runRoutingPoolAction(
+      "set_pool_placement",
+      { poolId: "g1", placement: "invalid" },
+      { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+    );
     expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
 
-    const missingPool = await runRoutingPoolAction("set_pool_placement", { placement: "fill" }, {});
+    const missingPool = await runRoutingPoolAction(
+      "set_pool_placement",
+      { placement: "fill" },
+      { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+    );
     expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
   });
 });

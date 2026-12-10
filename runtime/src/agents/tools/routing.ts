@@ -1009,11 +1009,19 @@ export function createRoutingTool(registrationCtx?: {
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown; runId?: unknown }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const runId = typeof ctx?.runId === "string" && ctx.runId.trim() ? ctx.runId.trim() : undefined;
       const action = typeof params.action === "string" ? params.action : "get";
       if (isRoutingPoolAction(action)) {
+        const operatorDeviceTurn =
+          registrationCtx?.operatorDeviceTurn || runId
+            ? {
+                ...(registrationCtx?.operatorDeviceTurn ?? {}),
+                ...(runId && !registrationCtx?.operatorDeviceTurn?.runId ? { runId } : {}),
+              }
+            : undefined;
         return await runRoutingPoolAction(action, params, {
           ...(sessionKey ? { sessionKey } : {}),
-          ...(registrationCtx?.operatorDeviceTurn ? { operatorDeviceTurn: registrationCtx.operatorDeviceTurn } : {}),
+          ...(operatorDeviceTurn ? { operatorDeviceTurn } : {}),
         });
       }
       if (isRoutingProfileAction(action)) {

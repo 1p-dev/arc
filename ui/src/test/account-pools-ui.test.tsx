@@ -407,7 +407,7 @@ describe("Admin Accounts & Pools UI", () => {
     const modal = await screen.findByRole("dialog");
     expect(modal.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
     expect(modal.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
-    expect(modal.querySelector("[data-pool-placement-select]")).not.toBeNull();
+    expect(modal.querySelector("[data-pool-placement-select]")?.textContent).toContain("Inherit install setting");
   });
 
   it("shows Account placement in the pool header summary when overridden and saves placement via pools.update", async () => {
