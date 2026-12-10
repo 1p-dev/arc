@@ -567,6 +567,17 @@ export type ConnectionAdapter = {
   /** When true, `providerRequest` also rejects `//`, `.`, control chars, and encoded `%2e`/`%2f`/`%5c` in paths. */
   strictRequestPath?: boolean;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
+  /**
+   * Optional metadata-only check run before `discoverConnectionItem` writes an unasked
+   * owner/flow grant and before `useForItem` resolves Vault material. Throw a `ConnectionFailure`
+   * (or an `Error`, normalized to `missing_capability`) when this item cannot serve the request.
+   */
+  validateItemUse?(input: {
+    item: ConnectionItemView;
+    capability: string;
+    access?: ConnectionAccess;
+    transport?: "structured" | "proxy";
+  }): void;
   /** Per-item use spec for adapters whose pinned host, path prefixes, and methods live inside each Vault bundle. */
   useForItem?(input: {
     item: ConnectionItemView;

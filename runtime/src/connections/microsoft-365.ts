@@ -1065,10 +1065,7 @@ async function mailboxAccessToken(
   }
 }
 
-async function microsoft365UseForItem(
-  input: { item: ConnectionItemView; capability: string; transport?: "structured" | "proxy" },
-  deps: AdapterDeps,
-): Promise<ConnectionUseSpec> {
+function validateMicrosoft365ItemUse(input: { item: ConnectionItemView; capability: string }): void {
   if (!input.item.tags.includes(BROKERED_CLIENT_TAG)) {
     throw new Error(
       "Microsoft 365 mailbox connections are used by the email channel and are not projected through the Vault broker",
@@ -1082,6 +1079,13 @@ async function microsoft365UseForItem(
       MICROSOFT_365_ADAPTER_ID,
     );
   }
+}
+
+async function microsoft365UseForItem(
+  input: { item: ConnectionItemView; capability: string; transport?: "structured" | "proxy" },
+  deps: AdapterDeps,
+): Promise<ConnectionUseSpec> {
+  validateMicrosoft365ItemUse(input);
   const service = deps.service ?? (await getVaultService());
   let material: Buffer | undefined;
   try {
@@ -1231,6 +1235,7 @@ export function createMicrosoft365ConnectionAdapter(
         "Microsoft 365 mailbox connections are used by the email channel and are not projected through the Vault broker",
       );
     },
+    validateItemUse: (input) => validateMicrosoft365ItemUse(input),
     useForItem: async (input) => await microsoft365UseForItem(input, deps),
     requestToken: async ({ item }) => {
       const token = await mailboxAccessToken({ connectionId: item.id, purpose: "send" }, deps);

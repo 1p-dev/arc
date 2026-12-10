@@ -2,7 +2,7 @@ import { isFlowRuntimePrincipalId } from "../flowdown/runtime/principal-id.js";
 import type { ConnectionClientRegistration } from "../plugins/types.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
-import type { VaultAuthorizationContext, VaultPrincipalType } from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultPrincipalType, VaultStoredItem } from "../vault/types.js";
 import { evaluateBrokeredOffer } from "./brokered/client-registry.js";
 import {
   handleBrokeredOAuthCallback,
@@ -42,9 +42,11 @@ import type {
   BrokeredFinishSubmitResult,
   BrokeredOAuthCallbackInput,
   BrokeredOAuthCallbackResult,
+  ConnectionAccess,
   ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
+  ConnectionItemView,
   ConnectionRef,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
@@ -145,10 +147,23 @@ function unaskedGrantPrincipal(
   return undefined;
 }
 
+function normalizeUseError(error: unknown, adapterId: string): ConnectionFailure {
+  return error instanceof ConnectionFailure
+    ? error
+    : new ConnectionFailure(
+        "missing_capability",
+        error instanceof Error ? error.message : "That is not something this connection gives.",
+        adapterId,
+      );
+}
+
 async function discoverConnectionItem(params: {
   vault: VaultService;
   adapter: ConnectionAdapter;
   ref: ConnectionRef;
+  capability: string;
+  access?: ConnectionAccess;
+  transport?: "structured" | "proxy";
   caller: ConnectionCallerContext;
   context: VaultAuthorizationContext;
 }) {
@@ -171,30 +186,45 @@ async function discoverConnectionItem(params: {
   if (!(accessError instanceof VaultAccessDeniedError) || !projectId || !principal) {
     throw accessError;
   }
+  const management: VaultAuthorizationContext = {
+    principalType: "operator",
+    principalId: "connections",
+    projectId,
+    consumer: "connections",
+    purpose: "maintain the owner's access to a connected account",
+    operator: true,
+  };
+  let item: VaultStoredItem;
   try {
-    const management: VaultAuthorizationContext = {
-      principalType: "operator",
-      principalId: "connections",
-      projectId,
-      consumer: "connections",
-      purpose: "maintain the owner's access to a connected account",
-      operator: true,
-    };
-    const item = await params.vault.getManagedItem(management, params.ref.id);
-    if (
-      item.projectId !== projectId ||
-      !params.adapter.acceptsConnectionItem({
-        id: item.id,
-        projectId: item.projectId,
-        status: item.status,
-        kind: item.metadata.kind,
-        tags: item.metadata.tags,
-        currentVersion: item.currentVersion,
-        provenance: item.metadata.provenance,
-      })
-    ) {
-      throw accessError;
+    item = await params.vault.getManagedItem(management, params.ref.id);
+  } catch {
+    throw accessError;
+  }
+  const view: ConnectionItemView = {
+    id: item.id,
+    projectId: item.projectId,
+    status: item.status,
+    kind: item.metadata.kind,
+    tags: item.metadata.tags,
+    currentVersion: item.currentVersion,
+    provenance: item.metadata.provenance,
+  };
+  if (item.projectId !== projectId || !params.adapter.acceptsConnectionItem(view)) {
+    throw accessError;
+  }
+  if (params.adapter.validateItemUse) {
+    try {
+      params.adapter.validateItemUse({
+        item: view,
+        capability: params.capability,
+        access: params.access,
+        transport: params.transport,
+      });
+    } catch (error) {
+      throw normalizeUseError(error, params.ref.adapter);
     }
+  }
+  try {
     // Writing the same grant twice returns the first, so there is nothing to look up before it.
     await params.vault.grantItem(management, {
       itemId: item.id,
@@ -284,13 +314,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           transport: params.transport,
         });
       } catch (error) {
-        throw error instanceof ConnectionFailure
-          ? error
-          : new ConnectionFailure(
-              "missing_capability",
-              error instanceof Error ? error.message : "That is not something this connection gives.",
-              ref.adapter,
-            );
+        throw normalizeUseError(error, ref.adapter);
       }
     }
     const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
@@ -299,6 +323,9 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       vault,
       adapter,
       ref,
+      capability: params.capability,
+      access: params.access,
+      transport: params.transport,
       caller: params.caller,
       context: discovery,
     });
@@ -309,6 +336,18 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         ref.adapter,
       );
     }
+    if (adapter.validateItemUse) {
+      try {
+        adapter.validateItemUse({
+          item: access.item,
+          capability: params.capability,
+          access: params.access,
+          transport: params.transport,
+        });
+      } catch (error) {
+        throw normalizeUseError(error, ref.adapter);
+      }
+    }
     if (adapter.useForItem) {
       try {
         spec = await adapter.useForItem({
@@ -318,13 +357,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           transport: params.transport,
         });
       } catch (error) {
-        throw error instanceof ConnectionFailure
-          ? error
-          : new ConnectionFailure(
-              "missing_capability",
-              error instanceof Error ? error.message : "That is not something this connection gives.",
-              ref.adapter,
-            );
+        throw normalizeUseError(error, ref.adapter);
       }
     }
     if (!spec) {
