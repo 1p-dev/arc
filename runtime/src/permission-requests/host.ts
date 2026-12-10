@@ -259,6 +259,10 @@ async function checkChange(
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
+  if (change.kind === "outside-relay-targets") {
+    const { checkOutsideRelayTargetsRequest } = await import("../agents/outside-relay-targets.js");
+    return checkOutsideRelayTargetsRequest(target.id, change);
+  }
   return null;
 }
 
@@ -434,6 +438,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // Cross-payer pool assignment approved by the operator on the card (D-1203).
           const { applyPoolAssignRequest } = await import("../agents/routing/pool-assign-request.js");
           await applyPoolAssignRequest(change);
+          return;
+        }
+        case "outside-relay-targets": {
+          // Per-agent outside relay targets approved by the operator on the card (T-1210).
+          const { applyOutsideRelayTargetsRequest } = await import("../agents/outside-relay-targets.js");
+          await applyOutsideRelayTargetsRequest({ agentId: record.targetId, change });
           return;
         }
         default: {

@@ -1,4 +1,5 @@
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { isCanonicalSubagentKey } from "../../canon/outside-relay-targets.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -11,7 +12,7 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
-import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
+import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
@@ -68,21 +69,6 @@ export type AgentChatToolContext = {
 
 const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
   "Outside turns may only message their own session tree or a configured outside relay target. Use operator_notify or operator_ask to reach the operator.";
-
-/**
- * True only for a canonical, well-formed `agent:<id>:subagent:<id>` key with no
- * wildcards. Non-subagent keys (operator `main`, `dashboard:*`, `aa:*`,
- * `webchat:*`, channel DMs, `:acp:`, bare `subagent:*`, or `*`) are never
- * valid outside relay targets.
- */
-function isCanonicalSubagentKey(sessionKey: string | undefined | null): boolean {
-  const folded = normalizeSessionKey(sessionKey);
-  if (!folded || !isWellFormedSessionKey(folded) || folded.includes("*")) {
-    return false;
-  }
-  const parsed = parseAgentSessionKey(folded);
-  return Boolean(parsed && parsed.rest.startsWith("subagent:"));
-}
 
 function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAgentId: string): Set<string> {
   const rawTargets =

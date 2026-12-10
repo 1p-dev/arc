@@ -39,6 +39,8 @@ const ADVERTISED = [
   "agent.harness.models",
   "agent.harness.set",
   "agent.identity.get",
+  "agent.outsideRelayTargets.get",
+  "agent.outsideRelayTargets.set",
   "agent.profile.update",
   "agent.sandbox.list",
   "agent.templates.get",

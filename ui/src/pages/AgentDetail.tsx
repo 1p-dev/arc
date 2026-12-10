@@ -739,7 +739,7 @@ function AgentDetailContent({
             )}
 
             {displaySettingsSubTab === "computer" && harnessControls && agentId && (
-              <HarnessComputerSection agentId={agentId} harness={harnessControls.harness} />
+              <HarnessComputerSection agentId={agentId} agentName={name} harness={harnessControls.harness} />
             )}
 
             {displaySettingsSubTab === "models" && !harnessControls && (

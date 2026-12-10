@@ -615,6 +615,11 @@ export function installCoreAgentTools(): void {
     createSiteAdminTool(
       typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
       typeof ctx?.runId === "string" ? ctx.runId : undefined,
+      undefined,
+      {
+        agentId: typeof ctx?.agentId === "string" ? ctx.agentId : undefined,
+        operatorDeviceTurn: ctx?.operatorDeviceTurn,
+      },
     ),
   );
   api.registerTool((ctx: any) => createServeFileTool(workspaceCallerContext(ctx)));

@@ -24,6 +24,11 @@ import {
   describePermissionChange,
 } from "../../canon/exec-permission-modes.js";
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
+import {
+  normalizeOutsideRelayTargetsValue,
+  readCanonicalOutsideRelayTargets,
+  sameOutsideRelayTargets,
+} from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
@@ -43,6 +48,7 @@ import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { PUSH_AGENT_WRITE_REFUSAL, changedOperatorOnlyPushPaths } from "../../push/config-write-guard.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -79,6 +85,8 @@ import {
   withoutGeneratedConfigMeta,
   type ConfigDiff,
 } from "./config-diff.js";
+import { askForAccess } from "./permission-request-tool.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import {
   type AgentCardFields,
   agentCardFieldsChanged,
@@ -214,6 +222,12 @@ const SiteAdminInput = {
           type: "array",
           items: { type: "string" },
           description: "Provision skills list (replaces existing).",
+        },
+        outsideRelayTargets: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            "Canonical agent:<id>:subagent:<id> session keys that this agent's outside turns (webhooks, cron, email, contacts) may message, or null to clear the per-agent override. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
         },
       },
     },
@@ -746,6 +760,10 @@ const TOOL_POLICY_AUTHORITY_MESSAGE =
 
 function agentToolPolicyUpdateKeys(updates: Record<string, any>): string[] {
   return Object.keys(updates).filter((key) => key === "tools" || key.startsWith("tools."));
+}
+
+function outsideRelayTargetsUpdateKeys(updates: Record<string, any>): string[] {
+  return Object.keys(updates).filter((key) => key === "outsideRelayTargets" || key.startsWith("outsideRelayTargets."));
 }
 
 function toolPolicyAuthorityError(keys: string[]): {
@@ -1377,7 +1395,18 @@ const SITE_ADMIN_STORES: SiteAdminDeps = {
   neverPretend: () => new Set([DEFAULT_PROJECT_ID, getSessionProjectId(resolveMainSessionKeyFromConfig())]),
 };
 
-export function createSiteAdminTool(sessionKey?: string, runId?: string, deps: SiteAdminDeps = SITE_ADMIN_STORES) {
+/** Caller context passed by the tool registrar for operator-confirm cards. */
+export type SiteAdminCallerContext = {
+  agentId?: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+};
+
+export function createSiteAdminTool(
+  sessionKey?: string,
+  runId?: string,
+  deps: SiteAdminDeps = SITE_ADMIN_STORES,
+  caller?: SiteAdminCallerContext,
+) {
   return {
     name: "site_admin",
     label: "Site Administration",
@@ -1421,6 +1450,89 @@ export function createSiteAdminTool(sessionKey?: string, runId?: string, deps: S
         }
 
         case "update_agent": {
+          const relayKeys = updates && typeof updates === "object" ? outsideRelayTargetsUpdateKeys(updates) : [];
+          if (relayKeys.length > 0) {
+            if (!agentId) {
+              return err("missing_param", "agentId is required for update_agent");
+            }
+            const agent = findAgent(config, agentId);
+            if (!agent) {
+              return err("agent_not_found", `No agent with id '${agentId}'`);
+            }
+            if (agentId === ENGRAM_AGENT_ID) {
+              return err(
+                "protected_system_agent",
+                "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
+              );
+            }
+            if (relayKeys.some((key) => key !== "outsideRelayTargets")) {
+              return err(
+                "invalid_param",
+                "Pass the whole outsideRelayTargets array (or null to clear) rather than dotted paths.",
+              );
+            }
+            if (Object.keys(updates!).length > 1) {
+              return err(
+                "invalid_param",
+                "outsideRelayTargets requires operator approval on a confirm card and must be its own update_agent call; update other fields separately.",
+              );
+            }
+            const normalizedTargets = normalizeOutsideRelayTargetsValue(updates!.outsideRelayTargets);
+            if (!normalizedTargets.ok) {
+              return err("invalid_param", normalizedTargets.reason);
+            }
+            const currentTargets = readCanonicalOutsideRelayTargets(agent.outsideRelayTargets);
+            const inheritedDefaults =
+              readCanonicalOutsideRelayTargets(config?.agents?.defaults?.outsideRelayTargets) ?? [];
+            if (sameOutsideRelayTargets(currentTargets, normalizedTargets.targets)) {
+              return ok({
+                agentId,
+                changed: [],
+                rejected: [],
+                message: "No changes needed -- outsideRelayTargets already matches.",
+              });
+            }
+            const trimmedSession = sessionKey?.trim() || undefined;
+            const requesterId =
+              caller?.agentId?.trim() || (trimmedSession ? parseAgentSessionKey(trimmedSession)?.agentId : undefined);
+            if (!trimmedSession || !requesterId) {
+              return err(
+                "operator_only",
+                "outsideRelayTargets can only be requested from an active operator chat so the operator can confirm on a card. Nothing was changed.",
+              );
+            }
+            const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+            const asked = await askForAccess({
+              requesterId,
+              targetId: agentId,
+              change: {
+                kind: "outside-relay-targets",
+                targets: normalizedTargets.targets,
+                expectedPrevious: currentTargets,
+                ...(normalizedTargets.targets === null && inheritedDefaults.length > 0 ? { inheritedDefaults } : {}),
+              },
+              reason,
+              sessionKey: trimmedSession,
+              operatorDeviceTurn: caller?.operatorDeviceTurn ?? {
+                sessionKey: trimmedSession,
+                agentId: requesterId,
+                runId,
+              },
+            });
+            if (!asked.ok) {
+              return err("operator_only", asked.message, asked.denial ? { denial: asked.denial } : undefined);
+            }
+            return ok({
+              status: "pending",
+              agentId,
+              outsideRelayTargets: normalizedTargets.targets,
+              requestId: asked.requestId,
+              question: asked.question,
+              ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+              message: asked.message,
+            });
+          }
+
           const unresolved = await unresolvedAddedSkills(config, agentId!, updates);
           if (unresolved.length > 0) {
             return err("unresolved_skills", unresolvedSkillsMessage(unresolved), { unresolved });
@@ -1631,6 +1743,13 @@ export function createSiteAdminTool(sessionKey?: string, runId?: string, deps: S
             if (toolPolicyKeys.length > 0) {
               const rejection = toolPolicyAuthorityError(toolPolicyKeys);
               return err(rejection.error, `ops[${i}]: ${rejection.message}`);
+            }
+            const relayKeys = outsideRelayTargetsUpdateKeys(op.updates ?? {});
+            if (relayKeys.length > 0) {
+              return err(
+                "operator_only",
+                `ops[${i}]: outsideRelayTargets requires operator approval on a confirm card; call site_admin update_agent directly with outsideRelayTargets alone, not inside a batch.`,
+              );
             }
             const unresolved = await unresolvedAddedSkills(config, op.agentId, op.updates);
             if (unresolved.length > 0) {

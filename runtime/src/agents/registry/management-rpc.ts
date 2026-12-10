@@ -29,6 +29,7 @@ import type { HarnessCreator } from "../agent-harness/creation.js";
 import { registerHarnessAgentRpcs } from "../agent-harness/rpc.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
+import { registerOutsideRelayTargetsRpcs } from "../outside-relay-targets.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
 import { flowEditorSessions } from "../session-directives/flow-editor.js";
 import { forgeActiveSessions } from "../session-directives/forge.js";
@@ -112,6 +113,8 @@ export type AgentManagementHost = {
 function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // A harness agent's settings on its page (agents/agent-harness/rpc.ts).
   registerHarnessAgentRpcs(api);
+  // Operator-only per-agent outsideRelayTargets settings (agents/outside-relay-targets.ts).
+  registerOutsideRelayTargetsRpcs(api);
   // A chat started from a page (the Forge gallery, the flow editor) shows what
   // it was started for as a tab beside the chat, opened as the person's own
   // (private-repo/1p/plans/panels/ ruling 27). A refusal is logged and the chat goes on.
