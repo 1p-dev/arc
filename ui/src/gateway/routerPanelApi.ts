@@ -57,14 +57,22 @@ export interface RouterPanelAccountsView {
 }
 
 /** The runtime's `RouterSyncFailure` (`agents/providers/router-sync-failure.ts`). */
-export type RouterSyncFailure = "no_key" | "key_refused" | "redirect_to_signin" | "unreachable";
+export type RouterSyncFailure =
+  | "no_key"
+  | "key_refused"
+  | "redirect_to_signin"
+  | "unreachable"
+  | "client_key_refused"
+  | "client_key_missing";
 
-/** What the Routers card says for each reason the accounts are not listed (T-1209). */
+/** What the Routers card says for each reason accounts or models are not listed (T-1209, T-1210). */
 export const ROUTER_SYNC_FAILURE_TEXT: Record<RouterSyncFailure, string> = {
   no_key: "No management key.",
   key_refused: "Management key refused.",
   redirect_to_signin: "The router's admin API is behind a sign-in page, so its accounts can't be listed.",
   unreachable: "Management not reachable.",
+  client_key_refused: "Client key refused. Models could not be listed.",
+  client_key_missing: "Router needs a client key. Models could not be listed.",
 };
 
 export interface RouterPanelStatus {

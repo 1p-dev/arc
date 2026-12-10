@@ -11,9 +11,16 @@
  */
 
 import type { RouterNamingResult } from "../../agents/auth-profiles/adapter-naming.js";
-import { syncRouterProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
+import {
+  providerDiscoveryAuthFailure,
+  syncRouterProviderDiscoveryNow,
+} from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
-import { readRouterSyncFailure, type RouterSyncFailure } from "../../agents/providers/router-sync-failure.js";
+import {
+  readRouterSyncFailure,
+  recordRouterSyncFailure,
+  type RouterSyncFailure,
+} from "../../agents/providers/router-sync-failure.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -186,10 +193,18 @@ async function computeRouterPanelStatus(
   if (accounts) {
     status.accounts = accounts;
   }
-  // Said before any early return below, so every card that reads the status can say why accounts are missing.
-  const syncFailure = meta?.managementKeyVaultItemId
+  // Said before any early return below, so every card that reads the status can say why accounts or models are missing.
+  const managementSyncFailure = meta?.managementKeyVaultItemId
     ? readRouterSyncFailure(instanceId, meta.managementKeyVaultItemId)
     : "no_key";
+  const discoveryAuthFailure = providerDiscoveryAuthFailure(instanceId);
+  const discoverySyncFailure: RouterSyncFailure | undefined =
+    discoveryAuthFailure === "needs_key"
+      ? "client_key_missing"
+      : discoveryAuthFailure === "refused"
+        ? "client_key_refused"
+        : undefined;
+  const syncFailure = managementSyncFailure ?? discoverySyncFailure;
   if (syncFailure) {
     status.syncFailure = syncFailure;
   }
@@ -487,7 +502,19 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       }
       const syncResult = await (deps.syncRouter ?? syncRouterThroughRuntime)(instanceId);
       const read: "ok" | "failed" = syncResult?.read ?? "ok";
+      const managementKeyItemId = readRouterPanelMeta(record.meta)?.managementKeyVaultItemId;
+      if (
+        read === "failed" &&
+        managementKeyItemId &&
+        !readRouterSyncFailure(instanceId, managementKeyItemId) &&
+        !providerDiscoveryAuthFailure(instanceId)
+      ) {
+        recordRouterSyncFailure({ provider: instanceId, reason: "unreachable", managementKeyItemId });
+      }
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      if (read === "failed" && !status.syncFailure) {
+        status.syncFailure = "unreachable";
+      }
       log.info(`evt=router_panel_synced instanceId=${instanceId} read=${read}`);
       respond(true, { ok: true, instanceId, read, status }, undefined);
     },
