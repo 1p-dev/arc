@@ -7,7 +7,12 @@ import { loadConfig } from "../../config/config.js";
 import { resolveOutboundChannelPlugin } from "../../infra/outbound/channel-resolution.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
-import { ensureOutboundSessionEntry, resolveOutboundSessionRoute } from "../../infra/outbound/outbound-session.js";
+import {
+  ensureOutboundSessionEntry,
+  isTelegramUnresolvedHandleTarget,
+  resolveOutboundSessionRoute,
+  resolveTelegramDeliveredMirrorRoute,
+} from "../../infra/outbound/outbound-session.js";
 import { normalizeReplyPayloadsForDelivery } from "../../infra/outbound/payloads.js";
 import { buildOutboundSessionContext } from "../../infra/outbound/session-context.js";
 import { maybeResolveIdLikeTarget } from "../../infra/outbound/target-resolver.js";
@@ -225,13 +230,18 @@ export const sendHandlers: GatewayRequestHandlers = {
           throw new Error(`Unable to resolve the ${channel} conversation for ${deliveryTarget}`);
         }
         const routeAgentId = route.agentId ?? effectiveAgentId;
-        await ensureOutboundSessionEntry({
-          cfg,
-          agentId: routeAgentId,
-          channel,
-          accountId,
-          route,
-        });
+        const deferTelegramHandleEntry = isTelegramUnresolvedHandleTarget(channel, deliveryTarget);
+        if (!deferTelegramHandleEntry) {
+          await ensureOutboundSessionEntry({
+            cfg,
+            agentId: routeAgentId,
+            channel,
+            accountId,
+            route,
+          });
+        }
+        let mirroredSessionKey = route.sessionKey;
+        let mirroredAgentId = routeAgentId;
         const outboundSession = buildOutboundSessionContext({
           cfg,
           agentId: routeAgentId,
@@ -253,6 +263,36 @@ export const sendHandlers: GatewayRequestHandlers = {
             text: mirrorText || message,
             mediaUrls: mirrorMediaUrls.length > 0 ? mirrorMediaUrls : undefined,
             idempotencyKey: idem,
+            ...(deferTelegramHandleEntry
+              ? {
+                  resolveAfterDelivery: async (delivered) => {
+                    const rekeyed = await resolveTelegramDeliveredMirrorRoute({
+                      cfg,
+                      agentId: routeAgentId,
+                      accountId,
+                      originalTarget: deliveryTarget,
+                      deliveredChatId: delivered?.chatId,
+                      threadId,
+                    });
+                    if (rekeyed) {
+                      mirroredSessionKey = rekeyed.sessionKey;
+                      mirroredAgentId = rekeyed.agentId ?? routeAgentId;
+                      return {
+                        sessionKey: mirroredSessionKey,
+                        agentId: mirroredAgentId,
+                      };
+                    }
+                    await ensureOutboundSessionEntry({
+                      cfg,
+                      agentId: routeAgentId,
+                      channel,
+                      accountId,
+                      route,
+                    });
+                    return null;
+                  },
+                }
+              : {}),
           },
         });
 
@@ -264,8 +304,8 @@ export const sendHandlers: GatewayRequestHandlers = {
           runId: idem,
           messageId: result.messageId,
           channel,
-          agentId: routeAgentId,
-          sessionKey: route.sessionKey,
+          agentId: mirroredAgentId,
+          sessionKey: mirroredSessionKey,
         };
         if ("chatId" in result) {
           payload.chatId = result.chatId;

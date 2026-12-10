@@ -4,6 +4,14 @@ export type OutboundMirror = {
   text?: string;
   mediaUrls?: string[];
   idempotencyKey?: string;
+  /**
+   * Optional post-delivery route refinement (e.g. re-keying a Telegram
+   * `@username` send to the numeric `chatId` returned by the Telegram API so
+   * the mirrored line lands in the same session as inbound messages).
+   */
+  resolveAfterDelivery?: (
+    delivered: { chatId?: unknown } | undefined,
+  ) => Promise<{ sessionKey: string; agentId?: string } | null>;
 };
 
 export type DeliveryMirror = OutboundMirror & {

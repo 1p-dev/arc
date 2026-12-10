@@ -1,5 +1,5 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { resolveDefaultAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { readNumberParam, readStringArrayParam, readStringParam } from "../../agents/tools/common.js";
 import { parseReplyDirectives } from "../../auto-reply/reply/reply-directives.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
@@ -44,7 +44,12 @@ import {
   shouldApplyCrossContextMarker,
 } from "./outbound-policy.js";
 import { executePollAction, executeSendAction } from "./outbound-send-service.js";
-import { ensureOutboundSessionEntry, resolveOutboundSessionRoute } from "./outbound-session.js";
+import {
+  ensureOutboundSessionEntry,
+  isTelegramUnresolvedHandleTarget,
+  resolveOutboundSessionRoute,
+  resolveTelegramDeliveredMirrorRoute,
+} from "./outbound-session.js";
 import { resolveChannelTarget, type ResolvedMessagingTarget } from "./target-resolver.js";
 import { extractToolPayload } from "./tool-payload.js";
 
@@ -567,6 +572,36 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
               agentId: outboundRoute.agentId ?? agentId,
               text: message,
               mediaUrls: mirrorMediaUrls,
+              ...(isTelegramUnresolvedHandleTarget(channel, to)
+                ? {
+                    resolveAfterDelivery: async (delivered) => {
+                      const fallbackAgentId = outboundRoute.agentId ?? agentId ?? resolveDefaultAgentId(cfg);
+                      const rekeyed = await resolveTelegramDeliveredMirrorRoute({
+                        cfg,
+                        agentId: fallbackAgentId,
+                        accountId,
+                        originalTarget: to,
+                        deliveredChatId: delivered?.chatId,
+                        replyToId,
+                        threadId: resolvedThreadId,
+                      });
+                      if (rekeyed) {
+                        return {
+                          sessionKey: rekeyed.sessionKey,
+                          agentId: rekeyed.agentId ?? fallbackAgentId,
+                        };
+                      }
+                      await ensureOutboundSessionEntry({
+                        cfg,
+                        agentId: fallbackAgentId,
+                        channel,
+                        accountId,
+                        route: outboundRoute,
+                      });
+                      return null;
+                    },
+                  }
+                : {}),
             }
           : undefined,
       abortSignal,

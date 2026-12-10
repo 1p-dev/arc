@@ -237,6 +237,41 @@ describe("deliverOutboundPayloads lifecycle", () => {
     );
   });
 
+  it("passes configured storePath and applies resolveAfterDelivery chatId when mirroring", async () => {
+    const sendTelegram = vi.fn().mockResolvedValue({ messageId: "78", chatId: "555000124" });
+    const resolveAfterDelivery = vi.fn(async (delivered: { chatId?: unknown } | undefined) => ({
+      sessionKey: `agent:local-dev-assistant:telegram:local-sage:direct:${String(delivered?.chatId)}`,
+      agentId: "local-dev-assistant",
+    }));
+
+    await deliverOutboundPayloads({
+      cfg: {
+        session: { store: "/tmp/custom-store/{agentId}/sessions.json" },
+        channels: { telegram: { botToken: "tok-1" } },
+      },
+      channel: "telegram",
+      to: "@nina_tester",
+      payloads: [{ text: "hello nina" }],
+      deps: { sendTelegram },
+      mirror: {
+        sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:@nina_tester",
+        agentId: "local-dev-assistant",
+        text: "hello nina",
+        resolveAfterDelivery,
+      },
+    });
+
+    expect(resolveAfterDelivery).toHaveBeenCalledWith({ chatId: "555000124" });
+    expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "local-dev-assistant",
+        sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:555000124",
+        storePath: "/tmp/custom-store/local-dev-assistant/sessions.json",
+        text: "hello nina",
+      }),
+    );
+  });
+
   it("emits message_sent success for text-only deliveries", async () => {
     hookMocks.runner.hasHooks.mockReturnValue(true);
     const sendWhatsApp = vi.fn().mockResolvedValue({ messageId: "w1", toJid: "jid" });
