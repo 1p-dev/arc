@@ -1015,7 +1015,7 @@ export function createRoutingTool(registrationCtx?: {
         const operatorDeviceTurn =
           registrationCtx?.operatorDeviceTurn || runId
             ? {
-                ...(registrationCtx?.operatorDeviceTurn ?? {}),
+                ...registrationCtx?.operatorDeviceTurn,
                 ...(runId && !registrationCtx?.operatorDeviceTurn?.runId ? { runId } : {}),
               }
             : undefined;

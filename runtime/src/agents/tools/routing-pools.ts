@@ -251,7 +251,7 @@ export async function runRoutingPoolAction(
 
   if (action === "set_pool_placement") {
     const turn: OperatorDeviceTurn = {
-      ...(deps.operatorDeviceTurn ?? {}),
+      ...deps.operatorDeviceTurn,
       ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
       ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
       turnAct: true,
