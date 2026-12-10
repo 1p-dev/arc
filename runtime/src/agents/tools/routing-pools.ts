@@ -19,6 +19,7 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { turnIsInside } from "../../sessions/message-origin.js";
 import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import {
   type ActivePoolResolutionDeps,
@@ -36,6 +37,7 @@ import {
   normalizeAccountPoolPlacement,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
 import {
   describeOperatorDeviceDenial,
@@ -258,7 +260,7 @@ export async function runRoutingPoolAction(
     if (denial) {
       return err(
         "operator_only",
-        `Refused: pool placement can only be changed on an operator turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+        `Refused: pool placement can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
       );
     }
     let poolId: string;
@@ -287,19 +289,74 @@ export async function runRoutingPoolAction(
         );
       }
     }
-    try {
-      const updated = await rpc<{ pool?: AccountPool }>("pools.update", {
-        id: poolId,
+
+    const origin = turn.origin ?? (turn.runId?.trim() ? readRunTurnOrigin(turn.runId.trim()) : { passedOn: true });
+    const isDirectOperatorTurn =
+      turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
+    if (isDirectOperatorTurn) {
+      try {
+        const updated = await rpc<{ pool?: AccountPool }>("pools.update", {
+          id: poolId,
+          placement: nextPlacement,
+        });
+        return ok({
+          poolId: updated.pool?.id ?? poolId,
+          placement: updated.pool?.placement ?? null,
+          ...(updated.pool ? { pool: updated.pool } : {}),
+        });
+      } catch (error) {
+        return err("update_failed", error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    // Agent, teammate, or scheduled-job turns raise a `pool-assign` confirm card instead of mutating pools silently.
+    const targetPool = resolvePoolSummary(poolId, readPool);
+    if (!targetPool) {
+      return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
+    }
+    const payerSummary = describePoolPayer(targetPool);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : nextPlacement
+          ? `Set account placement for ${targetPool.name} (${payerSummary}) to ${nextPlacement}.`
+          : `Reset account placement for ${targetPool.name} (${payerSummary}) to inherit the install setting.`;
+    const ask = deps.askAccess ?? askForAccess;
+    const asked: AskForAccessResult = await ask({
+      requesterId: requesterAgentId,
+      change: {
+        kind: "pool-assign",
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        targetKind: "placement",
+        targetId: targetPool.id,
+        coversChildren: true,
+        placement: nextPlacement,
+      },
+      reason,
+      sessionKey: sessionKey || undefined,
+      operatorDeviceTurn: turn,
+    });
+    if (!asked.ok) {
+      return err("confirmation_refused", asked.message, {
+        requiresConfirmation: true,
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
         placement: nextPlacement,
       });
-      return ok({
-        poolId: updated.pool?.id ?? poolId,
-        placement: updated.pool?.placement ?? null,
-        ...(updated.pool ? { pool: updated.pool } : {}),
-      });
-    } catch (error) {
-      return err("update_failed", error instanceof Error ? error.message : String(error));
     }
+    return {
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: asked.requestId,
+      question: asked.question,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      placement: nextPlacement,
+    };
   }
 
   const project = sessionProject;

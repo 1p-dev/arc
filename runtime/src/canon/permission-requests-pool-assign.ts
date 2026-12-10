@@ -12,6 +12,8 @@
  */
 
 const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
+const POOL_ASSIGN_PLACEMENTS = ["spread", "fill", "reserve"] as const;
+export type PoolAssignPlacement = (typeof POOL_ASSIGN_PLACEMENTS)[number];
 
 export type PoolAssignRequestChange = {
   kind: "pool-assign";
@@ -21,12 +23,14 @@ export type PoolAssignRequestChange = {
   poolName: string;
   /** Plain-word summary of who pays for this pool. */
   payerSummary: string;
-  /** Whether the assignment targets a session/task, an agent default, or a project. */
-  targetKind: "session" | "agent" | "project";
-  /** Session key (`session`), agent ID (`agent`), or project ID (`project`). */
+  /** Whether the assignment targets a session/task, an agent default, a project, or a pool's placement strategy. */
+  targetKind: "session" | "agent" | "project" | "placement";
+  /** Session key (`session`), agent ID (`agent`), project ID (`project`), or pool ID (`placement`). */
   targetId: string;
   /** Whether approval covers this task and its delegated children. */
   coversChildren: boolean;
+  /** Placement scope only: explicit per-pool placement override (`null` clears to inherit the install setting). */
+  placement?: PoolAssignPlacement | null;
   /** Project ID where the cross-payer ask originated (or target project ID for `targetKind === "project"`). */
   projectId?: string;
   /** Project display name (optional). */
@@ -96,11 +100,14 @@ export function normalizePoolAssignRequestChange(
     return { ok: false, reason: "payerSummary must describe who pays for the requested pool in one line" };
   }
   const targetKind =
-    raw.targetKind === "session" || raw.targetKind === "agent" || raw.targetKind === "project"
+    raw.targetKind === "session" ||
+    raw.targetKind === "agent" ||
+    raw.targetKind === "project" ||
+    raw.targetKind === "placement"
       ? raw.targetKind
       : undefined;
   if (!targetKind) {
-    return { ok: false, reason: 'targetKind must be "session", "agent", or "project"' };
+    return { ok: false, reason: 'targetKind must be "session", "agent", "project", or "placement"' };
   }
   const targetId = typeof raw.targetId === "string" ? raw.targetId.trim() : "";
   if (!targetId || !TARGET_ID_PATTERN.test(targetId)) {
@@ -123,6 +130,26 @@ export function normalizePoolAssignRequestChange(
   let allowedPoolNames: Record<string, string> | undefined;
   let allowedPoolPayers: Record<string, string> | undefined;
   let previousAllowedPools: string[] | undefined;
+  let placement: PoolAssignPlacement | null | undefined;
+
+  if (targetKind === "placement") {
+    if (targetId.toLowerCase() !== poolId) {
+      return { ok: false, reason: "targetId must match poolId on a placement pool-assign request" };
+    }
+    if (!("placement" in raw) || raw.placement === undefined) {
+      return { ok: false, reason: 'placement pool-assign requires placement ("spread", "fill", "reserve", or null)' };
+    }
+    if (raw.placement === null) {
+      placement = null;
+    } else if (
+      typeof raw.placement === "string" &&
+      (POOL_ASSIGN_PLACEMENTS as readonly string[]).includes(raw.placement.trim().toLowerCase())
+    ) {
+      placement = raw.placement.trim().toLowerCase() as PoolAssignPlacement;
+    } else {
+      return { ok: false, reason: 'placement must be "spread", "fill", "reserve", or null' };
+    }
+  }
 
   if (targetKind === "project") {
     if ("defaultPoolId" in raw && raw.defaultPoolId !== undefined) {
@@ -213,6 +240,7 @@ export function normalizePoolAssignRequestChange(
       ...(allowedPoolNames ? { allowedPoolNames } : {}),
       ...(allowedPoolPayers ? { allowedPoolPayers } : {}),
       ...(previousAllowedPools ? { previousAllowedPools } : {}),
+      ...(placement !== undefined ? { placement } : {}),
     },
   };
 }
@@ -282,8 +310,19 @@ function describeProjectPoolChange(change: PoolAssignRequestChange): string {
   return parts.join(" and ");
 }
 
+function describePoolPlacementChange(change: PoolAssignRequestChange): string {
+  const target = `account pool ${change.poolName} (paid by ${change.payerSummary})`;
+  if (!change.placement) {
+    return `reset account placement for ${target} to inherit the install setting`;
+  }
+  return `set account placement for ${target} to ${change.placement}`;
+}
+
 /** What the change asks for, as the end of "Nova asks to <this>". */
 export function describePoolAssignChangeAsked(change: PoolAssignRequestChange): string {
+  if (change.targetKind === "placement") {
+    return describePoolPlacementChange(change);
+  }
   if (change.targetKind === "project") {
     return describeProjectPoolChange(change);
   }
@@ -301,8 +340,9 @@ export function describePoolAssignRequestOutcome(
   change: PoolAssignRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
-  if (change.targetKind === "project") {
-    const action = describeProjectPoolChange(change);
+  if (change.targetKind === "placement" || change.targetKind === "project") {
+    const action =
+      change.targetKind === "placement" ? describePoolPlacementChange(change) : describeProjectPoolChange(change);
     switch (status) {
       case "approved":
         return `The operator approved the request to ${action}. Continue the task.`;
