@@ -32,7 +32,9 @@ const { createTeammateTool } = await import("../tools/teammate-tool.js");
 const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
 const { API_TURN_TEAM_CHAT_TREE_REFUSAL } = await import("./api-turn-tree.js");
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
-const { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } = await import("./thread-store.js");
+const { checkAgentChatTargetAccess, resolveAgentChatToolContext } = await import("./target.js");
+const { closeTeamChatThreadStore, listPendingTeamChatPosts, openTeamChatThread, setTeamChatDbPathForTests } =
+  await import("./thread-store.js");
 
 const CONTACT_AGENT = "public-intake";
 const STRICT_AGENT = "strict-intake";
@@ -606,9 +608,28 @@ describe("T-1209 contact relay fence on outside turns", () => {
     const missingOriginWarns = hoisted.warns.filter((line) => line.includes("no origin stamp, treated as outside"));
     expect(missingOriginWarns.length).toBeGreaterThanOrEqual(2);
     for (const line of missingOriginWarns) {
-      expect(line).toContain(LEAD_SUBAGENT);
-      expect(line).toContain(OPS_UNRELATED);
+      expect(line).toContain(`session=${JSON.stringify(LEAD_SUBAGENT)}`);
+      expect(line).toContain(`target=${JSON.stringify(OPS_UNRELATED)}`);
+      expect(line).not.toContain("\n");
     }
+
+    // Keys containing control characters / newlines are JSON-quoted so they cannot split log lines.
+    hoisted.warns.length = 0;
+    const newlineTarget = "agent:ops:subagent:a2a-line1\nforged-log-line";
+    rows.set(newlineTarget, { sessionId: "s-newline-target", updatedAt: 1, spawnedBy: OPERATOR_MAIN });
+    const missingCtx = resolveAgentChatToolContext({
+      agentSessionKey: LEAD_SUBAGENT,
+      runId: "run-missing-origin-newline",
+      sandboxed: false,
+      config: cfg,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const newlineAccess = await checkAgentChatTargetAccess({ context: missingCtx, targetSessionKey: newlineTarget });
+    expect(newlineAccess.ok).toBe(false);
+    const newlineWarns = hoisted.warns.filter((line) => line.includes("no origin stamp, treated as outside"));
+    expect(newlineWarns).toHaveLength(1);
+    expect(newlineWarns[0]).toContain(`target=${JSON.stringify(newlineTarget)}`);
+    expect(newlineWarns[0]).not.toContain("\n");
 
     // Control: a normal outside turn that DOES carry an origin stamp (direct) does not emit the missing-origin warning.
     hoisted.warns.length = 0;
@@ -676,5 +697,34 @@ describe("T-1209 contact relay fence on outside turns", () => {
     expect(hop2Delivery?.input.kind === "user" ? hop2Delivery.input.inputProvenance?.origin : undefined).toBe(
       "operator",
     );
+
+    // 5. Sender-side outgoing descriptor on immediate send (runtime.ts) also carries origin="operator".
+    const sentMessages = sent.teamChatMessages as Array<{ provenance?: { origin?: string } }> | undefined;
+    expect(sentMessages?.[0]?.provenance?.origin).toBe("operator");
+
+    // 6. Busy-target / queued path (action="post" -> queueTeamChatPost, runtime-thread.ts): persisted post
+    //    and sender-side descriptor both carry origin="operator" (red if queued-path stamp is dropped).
+    const leadRuntime = createAgentChatRuntime({
+      agentSessionKey: LEAD_SUBAGENT,
+      runId: "run-op-lead",
+      sandboxed: false,
+      config: cfg,
+      callGateway: callGateway as never,
+      loadSessionEntry: loadSessionEntry as never,
+    });
+    const posted = (
+      await leadRuntime({
+        action: "post",
+        sessionKey: OPS_UNRELATED,
+        message: "Queued update for busy worker",
+      })
+    ).details as Record<string, unknown>;
+    expect(posted.status, JSON.stringify(posted)).toBe("posted");
+    const pendingPosts = listPendingTeamChatPosts(OPS_UNRELATED);
+    expect(pendingPosts).toHaveLength(1);
+    expect(pendingPosts[0]?.descriptor.provenance?.origin).toBe("operator");
+
+    const postedMessages = posted.teamChatMessages as Array<{ provenance?: { origin?: string } }> | undefined;
+    expect(postedMessages?.[0]?.provenance?.origin).toBe("operator");
   });
 });
