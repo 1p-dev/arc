@@ -34,7 +34,7 @@ import {
 } from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appCascadeFilter, appSenderFields } from "../../apps/permissions/index.js";
+import { appCascadeFilter, appIsTheOperator, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -101,7 +101,7 @@ import {
   resolveChatRunExpiresAtMs,
 } from "../chat-abort.js";
 import { type ChatImageContent, parseMessageWithAttachments } from "../chat-attachments.js";
-import { readHistoryPage } from "../chat-history-index.js";
+import { readHistoryPageAsync } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
 import {
@@ -1074,7 +1074,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       : undefined;
     const historyPage =
       sessionId && transcriptPath
-        ? readHistoryPage(sessionId, transcriptPath, {
+        ? await readHistoryPageAsync(sessionId, transcriptPath, {
             limit: max,
             // The entry is the version's authority, not the transcript header.
             ...(entry?.playerOneSessionVersion !== undefined
@@ -1801,12 +1801,15 @@ export const chatHandlers: GatewayRequestHandlers = {
             });
             const existing = store[primaryKey];
             const softwareStarter = isSoftwareCaller ? platformCallerSessionStarter(softwareActor) : "";
+            const nonOwnerAppNewSession = !existing && appIsTheOperator(client) === false;
             const merged = mergeSessionEntry(existing, {
               sessionId: existing?.sessionId ?? randomUUID(),
               updatedAt: Date.now(),
               ...(isSoftwareCaller && !existing && softwareStarter
                 ? { messageOrigin: "api" as const, startedBy: softwareStarter }
-                : {}),
+                : nonOwnerAppNewSession
+                  ? { messageOrigin: "api" as const }
+                  : {}),
             });
             store[primaryKey] = merged;
             return merged;
@@ -2105,6 +2108,36 @@ export const chatHandlers: GatewayRequestHandlers = {
           entry = ensured.entry;
         }
       }
+    } else if (appIsTheOperator(client) === false && !entry && storePath) {
+      // Match `sessions.create` and `agent`: a brand-new row created by a non-owner app starts with
+      // `messageOrigin: "api"` so an unrecorded `dashboard:*`/`aa:*` key cannot read as the operator's.
+      const newAppTarget = resolveGatewaySessionStoreTarget({
+        cfg,
+        key: rawSessionKey,
+      });
+      entry = await updateSessionStoreKeys({
+        storePath,
+        caller: "gateway:chat-app-session",
+        sessionKeys: newAppTarget.storeKeys,
+        mutate: (store) => {
+          const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+            cfg,
+            key: rawSessionKey,
+            store,
+          });
+          const existing = store[primaryKey];
+          if (existing) {
+            return existing;
+          }
+          const created = mergeSessionEntry(undefined, {
+            sessionId: randomUUID(),
+            updatedAt: Date.now(),
+            messageOrigin: "api" as const,
+          });
+          store[primaryKey] = created;
+          return created;
+        },
+      });
     }
 
     const persistServerOwnedFailure = async (failure: unknown) => {

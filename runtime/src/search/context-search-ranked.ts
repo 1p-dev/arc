@@ -40,6 +40,7 @@ import {
   RANKED_TOTAL_BUDGET,
   rankedSourceCap,
   RANKER_THRESHOLDS,
+  rescueNamedBelowThreshold,
   selectBelowThreshold,
   renderNothingFound,
   renderRankedResult,
@@ -52,7 +53,7 @@ import {
 } from "./context-search-rankers.js";
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
 import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
-import { foldSourceTag } from "./sources/refs.js";
+import { foldSourceSlug, foldSourceTag } from "./sources/refs.js";
 import { refsByFoldSlug } from "./sources/space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutProfile } from "./sources/types.js";
 import { shownCandidateId } from "./space-ref-ids.js";
@@ -284,51 +285,86 @@ const CATALOGUE_PROVIDERS = new Set(["skills", "tools", "toolsets", "flows", "tr
 /** Past this many Fold sources, the Searched line names only those with hits. */
 export const SEARCHED_FOLD_LISTED = 8;
 
+export type SearchedSourceCount = {
+  id: string;
+  shown: number;
+  /** Candidates this source produced before ranking; distinguishes "0 kept (N candidates)" from "0 candidates". */
+  candidates?: number;
+};
+
+function formatSearchedCount(shown: number, candidates?: number, extra?: string): string {
+  if (shown > 0) {
+    return extra ? `${shown} (${extra})` : String(shown);
+  }
+  if (candidates !== undefined && candidates > 0) {
+    const noun = candidates === 1 ? "candidate" : "candidates";
+    const detail = extra ? `${candidates} ${noun}; ${extra}` : `${candidates} ${noun}`;
+    return `0 kept (${detail})`;
+  }
+  return extra ? `0 candidates (${extra})` : "0 candidates";
+}
+
 /**
  * The line that says what was searched and how many shown rows each source
  * gave (operator ruling): every Fold source that ran, one that showed nothing
- * included, so the agent does not search it again; full text as one entry,
- * naming the one project whose chats it read when it was limited to one;
- * the built-in catalogues as one. Past eight Fold sources, those with hits and
- * a count of the rest.
+ * included, distinguishing `0 kept (N candidates)` (matched, then dropped by
+ * the ranker) from `0 candidates` (no matches returned); full text as one
+ * entry, naming the one project whose chats it read when it was limited to
+ * one; the built-in catalogues as one. Past eight Fold sources, those with
+ * hits and a count of the rest.
  */
 export function searchedNote(params: {
-  fold: ReadonlyArray<{ id: string; shown: number }>;
+  fold: ReadonlyArray<SearchedSourceCount>;
   fullText?: number;
+  fullTextCandidates?: number;
   /** The project full text's chats came from, when the search ran in one. */
   chatsProject?: string;
   catalogues?: number;
+  cataloguesCandidates?: number;
 }): string | null {
   const fold =
     params.fold.length > SEARCHED_FOLD_LISTED
-      ? [
-          ...params.fold.filter(({ shown }) => shown > 0).map(({ id, shown }) => `${id} ${shown}`),
-          `and ${params.fold.filter(({ shown }) => shown === 0).length} more with none`,
-        ]
-      : params.fold.map(({ id, shown }) => `${id} ${shown}`);
+      ? (() => {
+          const withHits = params.fold.filter(({ shown }) => shown > 0).map(({ id, shown }) => `${id} ${shown}`);
+          const dropped = params.fold.filter(({ shown, candidates }) => shown === 0 && (candidates ?? 0) > 0);
+          const empty = params.fold.filter(({ shown, candidates }) => shown === 0 && (candidates ?? 0) === 0);
+          const rest: string[] = [];
+          if (dropped.length > 0) {
+            const total = dropped.reduce((sum, entry) => sum + (entry.candidates ?? 0), 0);
+            rest.push(`${dropped.length} with 0 kept (${total} ${total === 1 ? "candidate" : "candidates"})`);
+          }
+          if (empty.length > 0) {
+            rest.push(`${empty.length} with 0 candidates`);
+          }
+          return [...withHits, ...(rest.length > 0 ? [`and ${rest.join(", ")}`] : [])];
+        })()
+      : params.fold.map(({ id, shown, candidates }) => `${id} ${formatSearchedCount(shown, candidates)}`);
   const parts = [
     ...fold,
     ...(params.fullText !== undefined
-      ? [`full-text ${params.fullText}${params.chatsProject ? ` (chats: ${params.chatsProject} only)` : ""}`]
+      ? [
+          `full-text ${formatSearchedCount(
+            params.fullText,
+            params.fullTextCandidates,
+            params.chatsProject ? `chats: ${params.chatsProject} only` : undefined,
+          )}`,
+        ]
       : []),
-    ...(params.catalogues !== undefined ? [`catalogues ${params.catalogues}`] : []),
+    ...(params.catalogues !== undefined
+      ? [`catalogues ${formatSearchedCount(params.catalogues, params.cataloguesCandidates)}`]
+      : []),
   ];
   return parts.length > 0 ? `Searched: ${parts.join(", ")}.` : null;
 }
 
-/**
- * The Searched line for this fan-out and these shown rows. A source counts
- * only when it ran and did not fail, so it is never also on the Not searched
- * line. A row merged from several sources counts for each of them.
- */
-export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]): string | null {
-  const failed = new Set(fan.rejectedLabels);
-  const ran = (label: string) => fan.strandRan.has(label) && !failed.has(label);
-  const sourceIdByTag = new Map(fan.foldSources.map((source) => [foldSourceTag(source), source.id]));
+function countBySourceGroup(
+  items: ReadonlyArray<{ sources: readonly string[] }>,
+  sourceIdByTag: ReadonlyMap<string, string>,
+): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const { candidate } of shown) {
+  for (const item of items) {
     const groups = new Set(
-      candidate.sources.map((provider) =>
+      item.sources.map((provider) =>
         provider === "fts5"
           ? "full-text"
           : CATALOGUE_PROVIDERS.has(provider)
@@ -340,18 +376,50 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
       counts.set(group, (counts.get(group) ?? 0) + 1);
     }
   }
+  return counts;
+}
+
+/**
+ * The Searched line for this fan-out, its shown rows and (when given) the
+ * candidates produced before ranking. A source counts only when it ran and did
+ * not fail, so it is never also on the Not searched line. A row merged from
+ * several sources counts for each of them.
+ */
+export function searchedNoteOf(
+  fan: FanOutRan,
+  shown: readonly RankedCandidate[],
+  candidates: readonly Candidate[] = [],
+): string | null {
+  const failed = new Set(fan.rejectedLabels);
+  const ran = (label: string) => fan.strandRan.has(label) && !failed.has(label);
+  const sourceIdByTag = new Map(fan.foldSources.map((source) => [foldSourceTag(source), source.id]));
+  const shownCounts = countBySourceGroup(
+    shown.map(({ candidate }) => candidate),
+    sourceIdByTag,
+  );
+  const candidateCounts = countBySourceGroup(candidates, sourceIdByTag);
   const catalogueRan = ["skills", "tools", "flows", "triggers", "agents", "forge_templates"].some(ran);
   return searchedNote({
     fold: fan.foldSources
       .filter((source) => ran(source.id))
       .map((source) => ({
         id: labelledName(fan.sourceRefs.get(source.id) ?? source.id, fan.spaceLabels),
-        shown: counts.get(source.id) ?? 0,
+        shown: shownCounts.get(source.id) ?? 0,
+        candidates: candidateCounts.get(source.id) ?? 0,
       })),
     ...(ran("fts5")
-      ? { fullText: counts.get("full-text") ?? 0, ...(fan.chatsProject ? { chatsProject: fan.chatsProject } : {}) }
+      ? {
+          fullText: shownCounts.get("full-text") ?? 0,
+          fullTextCandidates: candidateCounts.get("full-text") ?? 0,
+          ...(fan.chatsProject ? { chatsProject: fan.chatsProject } : {}),
+        }
       : {}),
-    ...(catalogueRan ? { catalogues: counts.get("catalogues") ?? 0 } : {}),
+    ...(catalogueRan
+      ? {
+          catalogues: shownCounts.get("catalogues") ?? 0,
+          cataloguesCandidates: candidateCounts.get("catalogues") ?? 0,
+        }
+      : {}),
   });
 }
 
@@ -409,6 +477,35 @@ function foldRootsOf(fan: FanOutRan): { roots: Map<string, string>; repos: Map<s
 }
 
 /**
+ * Each Fold source's display name (Memory Space title, else Fold source name
+ * when distinct from its slug and id), so the ranker reads which source or
+ * repository a file belongs to even when the path and summary omit it.
+ */
+function foldSourceNamesOf(fan: FanOutRan): Map<string, string> {
+  const titleBySourceId = new Map<string, string>();
+  for (const binding of fan.resourceSnapshot.memories ?? []) {
+    const title = binding.title?.trim();
+    if (title && !titleBySourceId.has(binding.sourceId)) {
+      titleBySourceId.set(binding.sourceId, title);
+    }
+  }
+  const names = new Map<string, string>();
+  for (const source of fan.foldSources) {
+    const slug = foldSourceSlug(source);
+    const title = titleBySourceId.get(source.id);
+    if (title && title !== slug && title !== source.id) {
+      names.set(slug, title);
+      continue;
+    }
+    const name = source.name.trim();
+    if (name && name !== slug && name !== source.id) {
+      names.set(slug, name);
+    }
+  }
+  return names;
+}
+
+/**
  * A row's label says when a Fold hit came from a Memory Space other than the
  * caller's own internal one: raw mode's "Memory sources" rule, one row at a
  * time, because it is a trust boundary.
@@ -456,7 +553,7 @@ export async function handleRankedSearch(
   if (sent.length === 0) {
     deps.log(buildRankedSearchLog({ outcome: "empty", overBudget, unjudgeable }));
     const told = explain(true);
-    const searched = searchedNoteOf(fan, []);
+    const searched = searchedNoteOf(fan, [], []);
     return withLead(
       renderNothingFound(
         [searched, notSearched].filter((note): note is string => !!note),
@@ -561,9 +658,11 @@ export async function gatherRankedCandidates(
   const workspaces: ReadonlyMap<string, IndexedWorkspace> =
     workspaceIds.length > 0 ? await deps.workspaces(workspaceIds) : new Map();
   const fold = foldRootsOf(fan);
+  const foldSourceNames = foldSourceNamesOf(fan);
   const { candidates, unjudgeable } = buildCandidates(results, {
     foldRoots: fold.roots,
     foldRepos: fold.repos,
+    ...(foldSourceNames.size > 0 ? { foldSourceNames } : {}),
     localiseFoldPath: (foldPath) => fromFoldPath(foldPath),
     workspaceRoots: new Map(
       [...workspaces].flatMap(
@@ -599,7 +698,14 @@ export async function gatherRankedCandidates(
         : undefined;
     return exact ? { ...candidate, exact } : candidate;
   });
-  return { kind: "candidates", fan, sent, overBudget, unjudgeable, notSearched: notSearchedNote(fan) };
+  return {
+    kind: "candidates",
+    fan,
+    sent,
+    overBudget,
+    unjudgeable,
+    notSearched: notSearchedNote(fan),
+  };
 }
 
 /** Steps four to six of a ranked search: the scores joined, the rows chosen, the result rendered. */
@@ -666,7 +772,10 @@ async function finishRankedSearch(input: {
   const cap = Math.min(MAX_SHOWN, resultCap(params.limit) ?? MAX_SHOWN);
   const regular = selectShown(selectable, thresholds, cap);
   const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds, cap) : undefined;
-  const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : regular;
+  const rescued =
+    regular.shown.length > 0 ? rescueNamedBelowThreshold(regular, namedSourceTags(fan), thresholds, cap) : undefined;
+  const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : (rescued ?? regular);
+  const namedBelowThreshold = rescued && rescued.rescuedCount > 0 ? thresholds.lower : undefined;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
   const spaceRefs = refsByFoldSlug(fan.foldSources, fan.sourceRefs);
   const rows: RankedRow[] = shown.map(({ candidate, probability, below }) => ({
@@ -694,7 +803,7 @@ async function finishRankedSearch(input: {
     // Every result that shows fenced chat text says once what the fence means.
     notes.push(UNTRUSTED_CHAT_NOTICE);
   }
-  const searched = searchedNoteOf(fan, shown);
+  const searched = searchedNoteOf(fan, shown, [...sent, ...overBudget]);
   if (searched) {
     notes.push(searched);
   }
@@ -729,6 +838,7 @@ async function finishRankedSearch(input: {
       rows,
       notes,
       ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
+      ...(namedBelowThreshold !== undefined ? { namedBelowThreshold } : {}),
       ...(cap === 0 ? { limitZero: true } : {}),
       explain: told.header,
     }),

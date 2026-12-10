@@ -65,7 +65,12 @@ import {
   type RoutingTable,
   withRouteAt,
 } from "./routing-chain-order.js";
-import { isRoutingPoolAction, ROUTING_POOL_ACTIONS, runRoutingPoolAction } from "./routing-pools.js";
+import {
+  isRoutingPoolAction,
+  lookupProjectByIdOrName,
+  ROUTING_POOL_ACTIONS,
+  runRoutingPoolAction,
+} from "./routing-pools.js";
 import { isRoutingProfileAction, ROUTING_PROFILE_ACTIONS, runRoutingProfileAction } from "./routing-profiles.js";
 import {
   AGENTS_MAY_ASK_SWITCH_NAME,
@@ -870,7 +875,7 @@ export function createRoutingTool(registrationCtx?: {
         projectId: {
           type: "string",
           description:
-            "pools / assign_pool (scope='project'): target project id or exact name. Defaults to the current chat's project.",
+            "pools / assign_pool (scope='project') / simulate: target project id or exact name. Defaults to the current chat's project for pools/assign_pool; for simulate, omit to derive from a single-project agentId.",
         },
         allowedPools: {
           type: ["array", "null"],
@@ -1092,6 +1097,19 @@ export function createRoutingTool(registrationCtx?: {
             }
             if (typeof params.channel === "string" && params.channel) {
               context.messageChannel = params.channel;
+            }
+            if (typeof params.projectId === "string" && params.projectId.trim()) {
+              const lookup = lookupProjectByIdOrName(params.projectId);
+              if (lookup.status === "ambiguous") {
+                return err(
+                  "ambiguous_project",
+                  `Project name "${params.projectId.trim()}" is ambiguous; pass the project id instead.`,
+                );
+              }
+              if (lookup.status === "not_found") {
+                return err("not_found", `Project "${params.projectId.trim()}" does not exist.`);
+              }
+              context.projectId = lookup.project.id;
             }
             if (context.surface === "voice") {
               context.voiceMode = true;

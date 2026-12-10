@@ -34,7 +34,7 @@ import {
 import { ErrorCodes, type ErrorShape, errorShape } from "../protocol/index.js";
 import { deliverAttributedPeerSessionInput } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
-import { readChatHistoryPage } from "./chat-history-page.js";
+import { readChatHistoryPageAsync } from "./chat-history-page.js";
 import {
   createHarnessModelDeps,
   drawHarnessModelNotice,
@@ -170,8 +170,8 @@ function harnessParticipant(caller: ApiKeyCaller): SessionParticipant {
   };
 }
 
-function readCursor(sessionKey: string): number {
-  const page = readChatHistoryPage({ sessionKey, limit: 1, after: Number.MAX_SAFE_INTEGER });
+async function readCursor(sessionKey: string): Promise<number> {
+  const page = await readChatHistoryPageAsync({ sessionKey, limit: 1, after: Number.MAX_SAFE_INTEGER });
   return page.ok ? page.payload.latestSeq : 0;
 }
 
@@ -413,7 +413,7 @@ async function deliverHarnessMessage(
   // queued, so no agent turn reads it.
   const command = speaker.modelCommand ? parseHarnessModelCommand(text) : undefined;
   if (command && speaker.modelCommand) {
-    const cursorBefore = readCursor(sessionKey);
+    const cursorBefore = await readCursor(sessionKey);
     const outcome = await runHarnessModelCommand({
       command,
       hasScope: speaker.modelCommand.hasScope,
@@ -441,7 +441,7 @@ async function deliverHarnessMessage(
     }
   }
 
-  const cursor = readCursor(sessionKey);
+  const cursor = await readCursor(sessionKey);
   const busy = deps.isChatBusy(sessionKey);
   const delivered = await deliverAttributedPeerSessionInput(
     {

@@ -91,11 +91,14 @@ export function buildHydratedQuestion(candidate: Candidate, withSituation = fals
   const size = sizeWording(candidate.sizeBytes);
   const cost = size ? `, at a cost of ${size} of its context` : "";
   const criteria = kindCriteria(candidate.kind);
+  const found = candidate.named
+    ? `Search found this ${guide.noun} in a source the caller explicitly named: ${candidate.text}`
+    : `Search found this ${guide.noun}: ${candidate.text}`;
   return {
     type: "noul",
     instructions:
       `${HYDRATE_READER} ${withSituation ? `${SITUATION_POINTER} ` : ""}${guide.whatItIs} ` +
-      `Search found this ${guide.noun}: ${candidate.text} ` +
+      `${found} ` +
       `Does the agent need this ${guide.noun} in hand for that${cost}?`,
     criteria: { true: criteria.true, false: `${criteria.false} Or ${IN_HAND_NO}.` },
   };
@@ -127,7 +130,8 @@ export function buildGroupRankingPrompt(
   const knowledge = keyed.some(({ candidate }) => !KIND_GUIDE[candidate.kind].action);
   const lines = keyed.map(({ key, candidate }) => {
     const size = sizeWording(candidate.sizeBytes);
-    return `${key} ${candidate.kind.padEnd(RANKING_KIND_COLUMN)}  ${size ? `[${size}] ` : ""}${candidate.text}`;
+    const named = candidate.named ? "[named source] " : "";
+    return `${key} ${candidate.kind.padEnd(RANKING_KIND_COLUMN)}  ${size ? `[${size}] ` : ""}${named}${candidate.text}`;
   });
   const where = situation
     ? [

@@ -345,3 +345,40 @@ describe("skills that teach searching or loading", () => {
     expect(isDiscoverySkill("website-builder")).toBe(false);
   });
 });
+
+describe("named-source below-threshold pointer rescue (T-1209)", () => {
+  const namedFile = (id: string, probability: number, source = "fold:g1-orders-coop") =>
+    item("file", id, probability, 2_000, { source, sources: [source], named: true });
+
+  it("keeps up to floorRows pointers for a named source when unrelated rows clear lower and its rows fall in floor..lower", () => {
+    const plan = walk(
+      [
+        tool("sandbox_search_get_file", 0.8),
+        namedFile("f1", 0.44),
+        namedFile("f2", 0.39),
+        namedFile("f3", 0.32),
+        namedFile("f4", 0.25),
+        namedFile("f5", 0.15),
+      ],
+      { thresholds: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 } },
+    );
+    expect(placed(plan)).toMatchObject({
+      f1: "pointer below-threshold 0",
+      f2: "pointer below-threshold 0",
+      f3: "pointer below-threshold 0",
+      f4: "below below-threshold 0",
+      f5: "below below-threshold 0",
+      sandbox_search_get_file: "attach fits 0",
+    });
+  });
+
+  it("does not rescue below-threshold rows when the named source already cleared lower", () => {
+    const plan = walk([namedFile("good", 0.6), namedFile("weak", 0.4)], {
+      thresholds: { upper: 0.7, lower: 0.5, floor: 0.2, floorRows: 3 },
+    });
+    expect(placed(plan)).toMatchObject({
+      good: "pointer lower-band 0",
+      weak: "below below-threshold 0",
+    });
+  });
+});

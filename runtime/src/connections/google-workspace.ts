@@ -23,6 +23,7 @@ import {
   googleSetupContext,
   googleWorkspaceIntentOptions,
   grantedGoogleWorkspaceAccess,
+  hasGmailSendScope,
   isGoogleWorkspaceCapability,
   isGoogleWorkspaceService,
   isReadOnlyGoogleWorkspaceService,
@@ -57,6 +58,7 @@ import type {
   ConnectionUseSpec,
   CloudDriveAccessToken,
   ConnectionMailboxAccessToken,
+  ConnectionMailboxTokenPurpose,
   CloudDriveReadiness,
 } from "./types.js";
 
@@ -590,11 +592,12 @@ async function driveAccessToken(
 }
 
 /**
- * A token for the email channel to sign in to Gmail's IMAP and SMTP. It reads as the gateway, not as
- * an agent, as a mailbox runs with no chat behind it; the account's config names the connection.
+ * A token for the email channel to sign in to Gmail's IMAP (`purpose: "mailbox"`, default) or send
+ * through the Gmail API (`purpose: "send"`). It reads as the gateway, not as an agent, as a mailbox
+ * runs with no chat behind it; the account's config names the connection.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; forceRefresh?: boolean },
+  input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
@@ -606,15 +609,28 @@ async function mailboxAccessToken(
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(connectionOperatorContext(), id);
   if (!isConnectedGoogleWorkspaceItem(item)) {
-    throw new Error("Google Workspace connection needs to be reconnected");
+    throw new ConnectionFailure(
+      "needs_reconnect",
+      "Google Workspace connection needs to be reconnected",
+      GOOGLE_WORKSPACE_ADAPTER_ID,
+    );
   }
   let material: Buffer | undefined;
   let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
-    if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
-      // Google would refuse the sign-in; reconnecting with the option on is what fixes it.
+    const purpose = input.purpose ?? "mailbox";
+    if (purpose === "send") {
+      if (!hasGmailSendScope(bundle.scopes)) {
+        throw new ConnectionFailure(
+          "missing_capability",
+          "Google Workspace connection lacks permission to send; needs to be reconnected with sending allowed",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
+      }
+    } else if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
+      // Google would refuse the IMAP sign-in; reconnecting with the inbox option on is what fixes it.
       throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
     }
     projected = await deps.accessTokenProjector.projectBundle({
@@ -627,6 +643,7 @@ async function mailboxAccessToken(
     return {
       accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
       expiresAt: projected.expiresAt,
+      scopes: [...bundle.scopes],
       ...(accountEmail ? { accountEmail } : {}),
     };
   } finally {

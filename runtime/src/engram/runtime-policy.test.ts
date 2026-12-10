@@ -123,7 +123,6 @@ describe("Engram runtime policy", () => {
       "cli-watchdog",
       "acp-progress",
       "tool-call-recovery",
-      "onboarding-kickoff",
       // The operator pressed Clean up storage: a tool-free turn here would be
       // an agent that can only apologise. Engram still gets no exception.
       "storage-cleanup-requested",
@@ -208,7 +207,13 @@ describe("Engram runtime policy", () => {
         admission: undefined,
       }),
     ).toBeUndefined();
-    for (const inputType of ["system-notice", "mode-change", "resource-pressure", "compaction-warning"] as const) {
+    for (const inputType of [
+      "system-notice",
+      "mode-change",
+      "resource-pressure",
+      "compaction-warning",
+      "onboarding-kickoff",
+    ] as const) {
       expect(
         resolveSystemEntryToolDisable({
           agentId: "main",

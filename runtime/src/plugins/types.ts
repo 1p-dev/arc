@@ -2617,6 +2617,12 @@ export type PluginHookAgentContext = {
    * surface a helper's turn is on from it (`routing/turn-surface.ts`).
    */
   inputProvenanceKind?: string;
+  /**
+   * The typed system entry starting this turn (`sessions/system-entry.ts`),
+   * present only when a turn is started by `inputSystemEntry` (for example
+   * `"onboarding-kickoff"`). Absent on operator and normal turns.
+   */
+  inputSystemEntryType?: string;
 };
 
 // before_model_resolve hook

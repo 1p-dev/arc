@@ -68,6 +68,50 @@ export const BACKUP_MOVE_CODE_TAG = "backup-move-code";
 
 const BACKUP_CODE_SOURCE_TYPES: ReadonlySet<string> = new Set([BACKUP_EXPORT_SOURCE_TYPE, BACKUP_MOVE_SOURCE_TYPE]);
 
+const REVEAL_AUDIT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REVEAL_AUDIT_SAFE_SHORT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const REVEAL_AUDIT_SAFE_DETAIL_CODE_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** Normalizes a refusal code for `backup_code_reveal` audit rows, preserving exact caller codes. */
+export function normalizeRevealRefusalDetailCode(code: unknown): string {
+  if (typeof code !== "string") {
+    return "refused";
+  }
+  const trimmed = code.trim();
+  return REVEAL_AUDIT_SAFE_DETAIL_CODE_RE.test(trimmed) ? trimmed : "refused";
+}
+
+/**
+ * Validates and bounds an item id for `backup_code_reveal` refusal audit rows.
+ * Accepts a strict UUID directly (real Vault item ids are UUIDs; 32-char
+ * base64url passphrases, move codes, tokens, and hostile strings never match),
+ * or resolves a safe short id only when it names an existing Vault item.
+ * Returns `undefined` for anything else so hostile or secret-like inputs are
+ * never echoed into `vault_audit`.
+ */
+export function sanitizeRevealAuditItemId(
+  raw: unknown,
+  resolveExistingItemId?: (candidate: string) => string | undefined,
+): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (REVEAL_AUDIT_UUID_RE.test(trimmed)) {
+    return trimmed;
+  }
+  if (resolveExistingItemId && REVEAL_AUDIT_SAFE_SHORT_ID_RE.test(trimmed)) {
+    const resolved = resolveExistingItemId(trimmed);
+    if (resolved && (REVEAL_AUDIT_UUID_RE.test(resolved) || REVEAL_AUDIT_SAFE_SHORT_ID_RE.test(resolved))) {
+      return resolved;
+    }
+  }
+  return undefined;
+}
+
 /** True when an item's primary or secondary provenance claims to be a minted backup code. */
 export function hasBackupCodeSourceType(metadata: Pick<VaultItemMetadata, "provenance">): boolean {
   const provenance = metadata.provenance;
