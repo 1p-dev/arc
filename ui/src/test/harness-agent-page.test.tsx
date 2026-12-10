@@ -53,6 +53,7 @@ vi.mock("@/gateway/jobsApi", () => ({
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ enabled: true, ready: true, scopeProjectId: undefined, selectedProject: undefined }),
+  useProjectOptional: () => null,
 }));
 vi.mock("@/contexts/SessionContext", () => ({ useSession: () => ({ setSelectedAgentId: vi.fn() }) }));
 vi.mock("@/contexts/DevModeContext", () => ({ useDevMode: () => ({ devMode: false }) }));
