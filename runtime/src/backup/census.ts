@@ -1148,32 +1148,40 @@ export const PERSONAL_NOTES_WORKSPACE_DESCRIPTION = "__personal_notes__";
  * the fresh check reads it through `DEFAULT_PROJECT_ID`.
  */
 export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
-  ...BUILTIN_PROFILES.map((profile): CensusBootDefault => ({
-    entityType: "agent",
-    by: "id",
-    id: profile.agentId,
-    reason: "A built-in agent every instance boots with (`BUILTIN_PROFILES`).",
-  })),
-  ...BUILTIN_PROFILES.map((profile): CensusBootDefault => ({
-    entityType: "workspace",
-    by: "ownerAgent",
-    id: profile.agentId,
-    reason: "A built-in agent's own workspace, registered at boot.",
-  })),
+  ...BUILTIN_PROFILES.map(
+    (profile): CensusBootDefault => ({
+      entityType: "agent",
+      by: "id",
+      id: profile.agentId,
+      reason: "A built-in agent every instance boots with (`BUILTIN_PROFILES`).",
+    }),
+  ),
+  ...BUILTIN_PROFILES.map(
+    (profile): CensusBootDefault => ({
+      entityType: "workspace",
+      by: "ownerAgent",
+      id: profile.agentId,
+      reason: "A built-in agent's own workspace, registered at boot.",
+    }),
+  ),
   // Claude Code and Codex are seeded on every instance at boot (`ensureCoreAgents`), so a new tenant holds them and
   // their homes: without these a full restore into a fresh instance is refused, and an import makes a second beside them.
-  ...SEEDED_HARNESS_AGENTS.map((seed): CensusBootDefault => ({
-    entityType: "agent",
-    by: "id",
-    id: seed.agentId,
-    reason: "A harness agent every instance seeds at boot (`SEEDED_HARNESS_AGENTS`).",
-  })),
-  ...SEEDED_HARNESS_AGENTS.map((seed): CensusBootDefault => ({
-    entityType: "workspace",
-    by: "ownerAgent",
-    id: seed.agentId,
-    reason: "A seeded harness agent's own home, registered at boot.",
-  })),
+  ...SEEDED_HARNESS_AGENTS.map(
+    (seed): CensusBootDefault => ({
+      entityType: "agent",
+      by: "id",
+      id: seed.agentId,
+      reason: "A harness agent every instance seeds at boot (`SEEDED_HARNESS_AGENTS`).",
+    }),
+  ),
+  ...SEEDED_HARNESS_AGENTS.map(
+    (seed): CensusBootDefault => ({
+      entityType: "workspace",
+      by: "ownerAgent",
+      id: seed.agentId,
+      reason: "A seeded harness agent's own home, registered at boot.",
+    }),
+  ),
   {
     entityType: "workspace",
     by: "slug",
