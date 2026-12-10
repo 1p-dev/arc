@@ -11,6 +11,7 @@ import {
   candidateOf,
   liveDeps,
   placeAmong,
+  resolvePlacementStrategy,
   type SessionPlacementDeps,
   settleSessionAccount,
 } from "./place-session-account.js";
@@ -28,6 +29,7 @@ export function placeMovingSession(params: {
   store: AuthProfileStore;
   provider: string;
   among: readonly string[];
+  poolId?: string;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
@@ -70,6 +72,10 @@ export function moveColdSessionAccount(params: {
   if (params.cacheColdAt === undefined || now < params.cacheColdAt) {
     return undefined;
   }
+  // Under `fill`, keep filling the active account up to its real limit or cooldown rather than moving off at stopNewAt.
+  if (resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined) === "fill") {
+    return undefined;
+  }
   const deps = params.deps ?? liveDeps(cfg);
   if (!isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
     return undefined;
@@ -92,6 +98,7 @@ export function moveColdSessionAccount(params: {
     store,
     provider,
     among: others,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     mayUseReserved: entry.role === "manager",
     now,
     deps,

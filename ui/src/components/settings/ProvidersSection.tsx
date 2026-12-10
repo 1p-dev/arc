@@ -1191,6 +1191,7 @@ export function ProvidersSection({
             accountOrder: payload.accountOrder,
             disabledKinds: payload.disabledKinds,
             strategy: payload.strategy,
+            ...(payload.placement !== null ? { placement: payload.placement } : {}),
           });
           setPools((prev) => [...prev.filter((p) => p.id !== created.id), created]);
           setActivePoolId(created.id);
@@ -1204,6 +1205,7 @@ export function ProvidersSection({
             accountOrder: payload.accountOrder,
             disabledKinds: payload.disabledKinds,
             strategy: payload.strategy,
+            placement: payload.placement,
           });
           setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
           setPoolModal(null);

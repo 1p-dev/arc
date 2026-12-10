@@ -15,13 +15,23 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import { getProject } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAgentPool } from "./pools-store.js";
+import { emitRouteEvent } from "./events.js";
+import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  readAccountPool,
+  seedDefaultAccountPoolFromLegacy,
+  writeAccountPool,
+  writeAgentPool,
+} from "./pools-store.js";
 import { assignProjectAccountPools } from "./project-pool-assign.js";
 
 const log = createSubsystemLogger("routing/pool-assign");
 
 export type ApplyPoolAssignDeps = {
   readPool?: typeof readAccountPool;
+  writePool?: typeof writeAccountPool;
   writeAgentPool?: typeof writeAgentPool;
   writeSessionPool?: (sessionKey: string, poolId: string, coversChildren: boolean) => Promise<void>;
   getProject?: (projectId: string) => { id: string; name?: string } | null;
@@ -79,6 +89,39 @@ export async function applyPoolAssignRequest(
 ): Promise<void> {
   const readPool = deps.readPool ?? readAccountPool;
   assertLivePoolMatches(change.poolId, change.poolName, readPool);
+
+  if (change.targetKind === "placement") {
+    const existing =
+      readPool(change.poolId) ??
+      (change.poolId === DEFAULT_ACCOUNT_POOL_ID
+        ? (seedDefaultAccountPoolFromLegacy().pool ?? {
+            id: DEFAULT_ACCOUNT_POOL_ID,
+            name: DEFAULT_ACCOUNT_POOL_NAME,
+            isDefault: true,
+            accountOrder: [],
+            strategy: { kind: "inherit" as const },
+          })
+        : undefined);
+    if (!existing) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: account pool ${change.poolName} (${change.poolId}) no longer exists.`,
+        "pool-missing",
+      );
+    }
+    const writePool = deps.writePool ?? writeAccountPool;
+    writePool({
+      ...existing,
+      placement: change.placement ?? undefined,
+    });
+    if (!deps.writePool) {
+      finishOperatorPoolsWrite();
+    }
+    emitRouteEvent({ type: "route.table_updated" });
+    log.info(
+      `evt=pool-assign-approved targetKind=placement pool=${change.poolId} placement=${change.placement ?? "inherit"}`,
+    );
+    return;
+  }
 
   if (change.targetKind === "project") {
     const readProject = deps.getProject ?? getProject;

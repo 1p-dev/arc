@@ -407,6 +407,81 @@ describe("Admin Accounts & Pools UI", () => {
     const modal = await screen.findByRole("dialog");
     expect(modal.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
     expect(modal.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
+    expect(modal.querySelector("[data-pool-placement-select]")?.textContent).toContain("Inherit install setting");
+  });
+
+  it("shows Account placement in the pool header summary when overridden and saves placement via pools.update", async () => {
+    let pools: Array<{
+      id: string;
+      name: string;
+      isDefault: boolean;
+      accountOrder: string[];
+      strategy: { kind: "inherit" };
+      placement?: "spread" | "fill" | "reserve";
+      accountCount: number;
+    }> = [
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:work"],
+        strategy: { kind: "inherit" },
+        accountCount: 1,
+      },
+      {
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["via:cliproxy:a1", "anthropic:work"],
+        strategy: { kind: "inherit" },
+        placement: "fill",
+        accountCount: 2,
+      },
+    ];
+    const updateCalls: Array<Record<string, unknown>> = [];
+
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: [DIRECT_CLAUDE, VIA_CLAUDE] } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") return { ok: true, payload: { defaultPoolId: "default", pools } };
+      if (method === "pools.update") {
+        updateCalls.push(params ?? {});
+        pools = pools.map((p) => {
+          if (p.id !== params?.id) return p;
+          const next = { ...p, ...(params as Record<string, unknown>) } as typeof p;
+          if (params?.placement === null) delete next.placement;
+          return next;
+        });
+        return { ok: true, payload: { pool: pools.find((p) => p.id === params?.id) } };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
+    // Default Pool has no override, so no summary bar is shown.
+    expect(container.querySelector("[data-pool-summary]")).toBeNull();
+
+    // Switch to G1: header summary displays the fill override.
+    fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
+    await waitFor(() =>
+      expect(container.querySelector("[data-pool-summary]")?.textContent).toContain("Account placement: Fill (use order first)"),
+    );
+
+    // Open Pool Settings modal for G1, verify placement select reflects Fill, and save.
+    fireEvent.click(container.querySelector("[data-pool-settings-trigger]")!);
+    const modal = await screen.findByRole("dialog");
+    const placementTrigger = modal.querySelector("[data-pool-placement-select]");
+    expect(placementTrigger?.textContent).toContain("Fill (use order first)");
+    fireEvent.click(modal.querySelector("[data-pool-save-button]")!);
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toMatchObject({ id: "g1", placement: "fill" });
   });
 
   it("renders router rows with via CLIProxyAPI + observed plan tier, direct rows with Direct + plan tier, and CLIProxyAPI filter chip", async () => {

@@ -5,6 +5,7 @@ import type { RoutingProfile } from "@/gateway/routingProfiles";
 import {
   ACCOUNT_FILTER_THRESHOLD,
   buildAccountFilterChips,
+  summarizePoolPlacement,
   summarizePoolStrategy,
   type PoolAccountDescriptor,
 } from "@/lib/accountPoolDisplay";
@@ -42,7 +43,8 @@ export function PoolHeaderStrip({
     : [];
   const strategyLabel = activePool ? summarizePoolStrategy(activePool.strategy, profiles) : null;
   const hasStrategyOrCaps =
-    activePool && (activePool.strategy.kind !== "inherit" || disabledKinds.length > 0);
+    activePool &&
+    (activePool.strategy.kind !== "inherit" || Boolean(activePool.placement) || disabledKinds.length > 0);
 
   return (
     <div className="space-y-2" data-pool-header-strip>
@@ -118,6 +120,12 @@ export function PoolHeaderStrip({
           {activePool.strategy.kind !== "inherit" && strategyLabel ? (
             <span>
               Routing strategy: <span className="font-medium text-foreground">{strategyLabel}</span>
+            </span>
+          ) : null}
+          {activePool.placement ? (
+            <span>
+              Account placement:{" "}
+              <span className="font-medium text-foreground">{summarizePoolPlacement(activePool.placement)}</span>
             </span>
           ) : null}
           {disabledKinds.length > 0 ? (

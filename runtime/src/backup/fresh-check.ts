@@ -623,13 +623,22 @@ function hasTable(db: DatabaseSync, table: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
 }
 
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return columns.some((entry) => entry.name === column);
+}
+
 function isOperatorCustomizedDefaultPool(pool: {
   name: string;
   account_order_json: string;
   disabled_kinds_json: string | null;
   strategy_json: string;
+  placement?: string | null;
 }): boolean {
   if (pool.name.trim() !== DEFAULT_ACCOUNT_POOL_NAME) {
+    return true;
+  }
+  if (typeof pool.placement === "string" && pool.placement.trim().length > 0) {
     return true;
   }
   try {
@@ -683,9 +692,10 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
     }
   }
   if (hasTable(db, "account_pools")) {
+    const selectPlacement = hasColumn(db, "account_pools", "placement") ? ", placement" : "";
     for (const pool of db
       .prepare(
-        `SELECT id, name, account_order_json, disabled_kinds_json, strategy_json
+        `SELECT id, name, account_order_json, disabled_kinds_json, strategy_json${selectPlacement}
          FROM account_pools
          ORDER BY is_default DESC, position ASC, id ASC`,
       )
@@ -695,6 +705,7 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
       account_order_json: string;
       disabled_kinds_json: string | null;
       strategy_json: string;
+      placement?: string | null;
     }>) {
       if (pool.id !== DEFAULT_ACCOUNT_POOL_ID || isOperatorCustomizedDefaultPool(pool)) {
         names.push(`pool ${pool.name || pool.id}`);

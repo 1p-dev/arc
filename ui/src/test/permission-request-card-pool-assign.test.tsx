@@ -99,6 +99,20 @@ describe("the pool-assign request card", () => {
     expect(container.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe("Agent helper and its tasks");
   });
 
+  it("renders a pool placement card with the pool name and target placement", () => {
+    const { container } = render(
+      card({
+        ...session,
+        targetKind: "placement",
+        targetId: "g1",
+        placement: "fill",
+      }),
+    );
+    expect(container.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "Account placement for G1: Fill (use order first)",
+    );
+  });
+
   it("falls back to the plain card when the ask is missing what the facts need", () => {
     const { container } = render(card({ kind: "pool-assign", poolId: "g1" }));
     expect(container.querySelector("[data-pool-payer-facts]")).toBeNull();

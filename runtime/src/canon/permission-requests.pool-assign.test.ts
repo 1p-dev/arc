@@ -268,4 +268,65 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     }
     expect(describePermissionChangeAsked(defaultProj.change)).toContain("applies to every chat with no project");
   });
+
+  it("normalizes and describes placement pool-assign requests", () => {
+    const fill = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "placement",
+      targetId: "g1",
+      coversChildren: true,
+      placement: "fill",
+    });
+    expect(fill.ok).toBe(true);
+    if (!fill.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(fill.change)).toContain("set account placement for account pool G1");
+    expect(describePermissionChangeAsked(fill.change)).toContain("to fill");
+
+    const reset = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "placement",
+      targetId: "g1",
+      coversChildren: true,
+      placement: null,
+    });
+    expect(reset.ok).toBe(true);
+    if (!reset.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(reset.change)).toContain("inherit the install setting");
+
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "g1",
+        poolName: "G1",
+        payerSummary: "G1 (g1)",
+        targetKind: "placement",
+        targetId: "other",
+        coversChildren: true,
+        placement: "fill",
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "g1",
+        poolName: "G1",
+        payerSummary: "G1 (g1)",
+        targetKind: "placement",
+        targetId: "g1",
+        coversChildren: true,
+        placement: "bogus",
+      }).ok,
+    ).toBe(false);
+  });
 });

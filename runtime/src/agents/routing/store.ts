@@ -306,6 +306,7 @@ function migrate(db: DatabaseSync): void {
       account_order_json TEXT NOT NULL,
       disabled_kinds_json TEXT,
       strategy_json TEXT NOT NULL,
+      placement TEXT,
       position INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
@@ -330,6 +331,8 @@ function migrate(db: DatabaseSync): void {
   // A rule's limit option (`onLimit`, harness scopes): added after the table; the previous image ignores it.
   addColumnIfMissing(db, "routing_rules", "on_limit", "TEXT");
   addColumnIfMissing(db, "routing_lists", "on_limit", "TEXT");
+  // Per-pool account placement override ("spread" | "fill" | "reserve"; NULL = inherit install-wide): added after the table; the previous image ignores it.
+  addColumnIfMissing(db, "account_pools", "placement", "TEXT");
   // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
   // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
   db.exec(`

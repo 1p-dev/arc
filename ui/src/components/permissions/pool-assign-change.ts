@@ -6,6 +6,8 @@
  */
 
 import { appliesToWords } from "@/components/pools/pool-chooser-model";
+import { parseAccountPoolPlacement, type AccountPoolPlacement } from "@/gateway/accountPools";
+import { summarizePoolPlacement } from "@/lib/accountPoolDisplay";
 
 export interface PoolAssignChange {
   kind: "pool-assign";
@@ -13,10 +15,12 @@ export interface PoolAssignChange {
   poolName: string;
   /** Who pays, one line, as the runtime wrote it. */
   payerSummary: string;
-  targetKind: "session" | "agent" | "project";
+  targetKind: "session" | "agent" | "project" | "placement";
   targetId: string;
   /** Whether approval covers the task's delegated children too. */
   coversChildren: boolean;
+  /** Placement scope only: target placement strategy (`null` clears to inherit install setting). */
+  placement?: AccountPoolPlacement | null;
   projectName?: string;
   /** Project scope only: the pools the project allowed before this change, by name where the ask named them. */
   previousAllowedPools?: string[];
@@ -41,9 +45,24 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
   const payerSummary = line(raw.payerSummary);
   const targetId = line(raw.targetId);
   const targetKind =
-    raw.targetKind === "session" || raw.targetKind === "agent" || raw.targetKind === "project" ? raw.targetKind : undefined;
+    raw.targetKind === "session" ||
+    raw.targetKind === "agent" ||
+    raw.targetKind === "project" ||
+    raw.targetKind === "placement"
+      ? raw.targetKind
+      : undefined;
   if (!poolId || !poolName || !payerSummary || !targetId || !targetKind || typeof raw.coversChildren !== "boolean") {
     return undefined;
+  }
+  let placement: AccountPoolPlacement | null | undefined;
+  if (targetKind === "placement") {
+    if (raw.placement === null) {
+      placement = null;
+    } else {
+      const parsed = parseAccountPoolPlacement(raw.placement);
+      if (!parsed) return undefined;
+      placement = parsed;
+    }
   }
   const projectName = line(raw.projectName) || undefined;
   const previous = Array.isArray(raw.previousAllowedPools)
@@ -58,6 +77,7 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
     targetKind,
     targetId,
     coversChildren: raw.coversChildren,
+    ...(placement !== undefined ? { placement } : {}),
     ...(projectName ? { projectName } : {}),
     ...(previous && previous.length > 0 ? { previousAllowedPools: previous } : {}),
     ...(allowedPoolNames ? { allowedPoolNames } : {}),
@@ -66,6 +86,9 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
 
 /** What the approval covers, as the card's "Applies to" row (the runtime's own scope words). */
 export function poolAssignAppliesTo(change: PoolAssignChange): string {
+  if (change.targetKind === "placement") {
+    return `Account placement for ${change.poolName}: ${summarizePoolPlacement(change.placement ?? undefined)}`;
+  }
   if (change.targetKind === "project") return projectScope(change);
   if (change.targetKind === "agent") {
     return `Agent ${change.targetId}${change.coversChildren ? " and its tasks" : ""}`;

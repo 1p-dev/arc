@@ -148,6 +148,67 @@ describe("account_pools store", () => {
         strategy: { kind: "profile", profileId: "   " },
       }),
     ).toThrow("invalid_account_pool_strategy_profile");
+
+    expect(() =>
+      writeAccountPool({
+        id: "pool-2",
+        name: "Pool #2",
+        isDefault: false,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
+        placement: "bogus" as never,
+      }),
+    ).toThrow("invalid_account_pool_placement");
+  });
+
+  it("persists optional placement overrides, clears to inherit when omitted, and migrates pre-placement tables", async () => {
+    const g1 = writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:default"],
+      strategy: { kind: "inherit" },
+      placement: "fill",
+    });
+    expect(g1.placement).toBe("fill");
+    expect(readAccountPool("g1")?.placement).toBe("fill");
+    expect(listAccountPools().find((p) => p.id === "g1")?.placement).toBe("fill");
+
+    // Clearing placement returns to undefined (inherit install-wide).
+    const cleared = writeAccountPool({ ...g1, placement: undefined });
+    expect(cleared.placement).toBeUndefined();
+    expect(readAccountPool("g1")?.placement).toBeUndefined();
+
+    // Upgrading an older routing.db without the placement column adds it via addColumnIfMissing.
+    setRoutingDbPathForTests(null);
+    const legacyDbPath = join(tempDir, "legacy-routing.db");
+    const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+    const { DatabaseSync } = requireNodeSqlite();
+    const legacyDb = new DatabaseSync(legacyDbPath);
+    legacyDb.exec(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      CREATE TABLE account_pools (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        account_order_json TEXT NOT NULL,
+        disabled_kinds_json TEXT,
+        strategy_json TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO account_pools VALUES ('g1', 'G1', 0, '["anthropic:a2"]', NULL, '{"kind":"inherit"}', 1, 1, 1);
+    `);
+    legacyDb.close();
+
+    setRoutingDbPathForTests(legacyDbPath);
+    const migrated = readAccountPool("g1");
+    expect(migrated?.placement).toBeUndefined();
+    const updated = writeAccountPool({ ...migrated!, placement: "fill" });
+    expect(updated.placement).toBe("fill");
+    expect(readAccountPool("g1")?.placement).toBe("fill");
   });
 });
 

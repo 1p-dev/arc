@@ -840,7 +840,7 @@ export function createRoutingTool(registrationCtx?: {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: manages ordered fallback chains and rules matching `agent`, `surface`, `voice`, `task`, `job`, `flow`, `channel`, and `scope` (first match wins; default chain is not inherited; changes apply from the next message). Load the `config-routing` skill for precedence, billing-order cards, outside-routing rules, and recipes. Actions: `get` (default) reads the full routing table and diagnostics. `simulate` previews the chain, billing, and passed-over rows for a context. `set_default`, `set_agent`, `set_rule` (by `ruleId`, `when`, `models` or `need`, optional `role` and `position`), and `set_chat` write routes (empty `models` clears; pass `need: 'fast'` or `'cheap'` instead of `models` to route by need). `remove_rule` deletes by `ruleId` or `ruleIds` (prefer `ruleIds` for batches). `set_provider_order` sets operator provider priority. `agents_may_ask` (`on: false`) turns off the outside-routing switch (only the operator turns it on). `set_auto_note` sets operator guidance for Auto when asked. `profiles`, `set_profile`, `remove_profile`, and `assign_profile` manage harness and agent routing profiles (a profile never adds accounts outside `harness_pools`). `pools`, `assign_pool` (`scope: 'session' | 'agent' | 'project'`), and `check_pool_capability` inspect and assign account pools (agent and project assignments, and cross-payer session assignments, raise an operator confirmation card). Chain format and safety stops: entries are `provider/model-id` with optional `[level]` (check `models(action=levels)` first). Putting a pay-per-use model or provider ahead of plan rows asks the operator on an approval card (`reason` required, even for main). Never put an outside-routing model on a route without the operator's recorded instruction (`instruction`) or approval card.",
+      "The Model Router: manages ordered fallback chains and rules matching `agent`, `surface`, `voice`, `task`, `job`, `flow`, `channel`, and `scope` (first match wins; default chain is not inherited; changes apply from the next message). Load the `config-routing` skill for precedence, billing-order cards, outside-routing rules, and recipes. Actions: `get` (default) reads the full routing table and diagnostics. `simulate` previews the chain, billing, and passed-over rows for a context. `set_default`, `set_agent`, `set_rule` (by `ruleId`, `when`, `models` or `need`, optional `role` and `position`), and `set_chat` write routes (empty `models` clears; pass `need: 'fast'` or `'cheap'` instead of `models` to route by need). `remove_rule` deletes by `ruleId` or `ruleIds` (prefer `ruleIds` for batches). `set_provider_order` sets operator provider priority. `agents_may_ask` (`on: false`) turns off the outside-routing switch (only the operator turns it on). `set_auto_note` sets operator guidance for Auto when asked. `profiles`, `set_profile`, `remove_profile`, and `assign_profile` manage harness and agent routing profiles (a profile never adds accounts outside `harness_pools`). `pools`, `assign_pool` (`scope: 'session' | 'agent' | 'project'`), `check_pool_capability`, and `set_pool_placement` (`poolId`, `placement: 'spread' | 'fill' | 'reserve' | 'inherit' | null`) inspect and configure account pools (agent and project assignments, and cross-payer session assignments, raise an operator confirmation card). Chain format and safety stops: entries are `provider/model-id` with optional `[level]` (check `models(action=levels)` first). Putting a pay-per-use model or provider ahead of plan rows asks the operator on an approval card (`reason` required, even for main). Never put an outside-routing model on a route without the operator's recorded instruction (`instruction`) or approval card.",
     parameters: {
       type: "object",
       properties: {
@@ -870,7 +870,12 @@ export function createRoutingTool(registrationCtx?: {
         poolId: {
           type: ["string", "null"],
           description:
-            "assign_pool / check_pool_capability: target account pool id (e.g. 'default', 'studio'). For scope='project', sets the project's defaultPoolId (pass null to clear to inherit Default Pool). Crossing outside the project's allowedPools raises an operator confirmation card.",
+            "assign_pool / check_pool_capability / set_pool_placement: target account pool id (e.g. 'default', 'studio'). For scope='project', sets the project's defaultPoolId (pass null to clear to inherit Default Pool). Crossing outside the project's allowedPools raises an operator confirmation card.",
+        },
+        placement: {
+          type: ["string", "null"],
+          description:
+            "set_pool_placement only: per-pool account placement strategy ('spread', 'fill', or 'reserve'), or 'inherit'/null to follow the install-wide setting.",
         },
         projectId: {
           type: "string",
@@ -1004,11 +1009,19 @@ export function createRoutingTool(registrationCtx?: {
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown; runId?: unknown }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const runId = typeof ctx?.runId === "string" && ctx.runId.trim() ? ctx.runId.trim() : undefined;
       const action = typeof params.action === "string" ? params.action : "get";
       if (isRoutingPoolAction(action)) {
+        const operatorDeviceTurn =
+          registrationCtx?.operatorDeviceTurn || runId
+            ? {
+                ...registrationCtx?.operatorDeviceTurn,
+                ...(runId && !registrationCtx?.operatorDeviceTurn?.runId ? { runId } : {}),
+              }
+            : undefined;
         return await runRoutingPoolAction(action, params, {
           ...(sessionKey ? { sessionKey } : {}),
-          ...(registrationCtx?.operatorDeviceTurn ? { operatorDeviceTurn: registrationCtx.operatorDeviceTurn } : {}),
+          ...(operatorDeviceTurn ? { operatorDeviceTurn } : {}),
         });
       }
       if (isRoutingProfileAction(action)) {

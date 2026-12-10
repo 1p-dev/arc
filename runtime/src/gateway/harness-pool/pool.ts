@@ -310,6 +310,7 @@ export function openHarnessPool(params: {
         provider,
         ...(cfg ? { cfg } : {}),
         listed,
+        ...(boundPoolId ? { poolId: boundPoolId } : {}),
         now: Date.now(),
         ...(caller.position?.role ? { role: caller.position.role } : {}),
         sessionKey: caller.sessionKey,

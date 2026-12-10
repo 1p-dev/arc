@@ -5,8 +5,8 @@
  * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId> }`;
  *   a row is `AccountPool & { readyCount?: number; accountCount: number; payerSummary: string }`, the payer in the
  *   words the cross-payer card uses (`describePoolPayer`)
- * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy? }` -> `{ pool: AccountPool }`
- * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy? }` -> `{ pool: AccountPool }`
+ * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
+ * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
  * - `pools.assignProject` (ADMIN): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
  * - `pools.assignAgent` (ADMIN): `{ agentId, poolId }` -> `{ ok: true }`
@@ -24,6 +24,7 @@
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
+import type { PlacementStrategy } from "../../agents/auth-profiles/placer.js";
 import { listPoolMemberCandidates, reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -53,6 +54,7 @@ import {
   normalizeAccountPoolDisabledKinds,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
+  normalizeAccountPoolPlacement,
   normalizeAccountPoolStrategy,
   readAccountPool,
   removeProfileFromNamedAccountPools,
@@ -309,6 +311,23 @@ const createPool: GatewayRequestHandler = ({ params, respond }) => {
       }
     }
 
+    let placement: PlacementStrategy | undefined;
+    if ("placement" in params && params.placement !== undefined) {
+      try {
+        placement = normalizeAccountPoolPlacement(params.placement);
+      } catch {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null).",
+          ),
+        );
+        return;
+      }
+    }
+
     const pool = writeAccountPool({
       id,
       name,
@@ -316,9 +335,12 @@ const createPool: GatewayRequestHandler = ({ params, respond }) => {
       accountOrder,
       ...(disabledKinds ? { disabledKinds } : {}),
       strategy,
+      ...(placement ? { placement } : {}),
     });
     finishOperatorPoolsWrite(store);
-    log.info(`evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind}`);
+    log.info(
+      `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
+    );
     respond(true, { pool }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -388,6 +410,23 @@ const updatePool: GatewayRequestHandler = ({ params, respond }) => {
       }
     }
 
+    let placement = existing.placement;
+    if ("placement" in params && params.placement !== undefined) {
+      try {
+        placement = normalizeAccountPoolPlacement(params.placement);
+      } catch {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null).",
+          ),
+        );
+        return;
+      }
+    }
+
     const orphans = orphansOfPoolChange(new Map([[existing.id, accountOrder]]));
     if (orphans.length > 0) {
       refuseOrphans(respond, orphans);
@@ -401,9 +440,12 @@ const updatePool: GatewayRequestHandler = ({ params, respond }) => {
       accountOrder,
       ...(disabledKinds ? { disabledKinds } : {}),
       strategy,
+      ...(placement ? { placement } : {}),
     });
     finishOperatorPoolsWrite(store);
-    log.info(`evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind}`);
+    log.info(
+      `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
+    );
     respond(true, { pool }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

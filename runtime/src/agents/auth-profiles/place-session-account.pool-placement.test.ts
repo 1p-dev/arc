@@ -1,0 +1,293 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { placeHarnessAccount } from "../../gateway/harness-pool/place.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../routing/store.js";
+import { moveColdSessionAccount, placeMovingSession, settleSessionAccountForTurn } from "./place-moving-session.js";
+import { placeSessionAccount, resolvePlacementStrategy, type SessionPlacementDeps } from "./place-session-account.js";
+import { RecentPlacements } from "./placement-recent.js";
+import type { AuthProfileStore } from "./types.js";
+
+const NOW = 1_796_900_000_000;
+const HOUR = 60 * 60_000;
+const MIN = 60_000;
+const MAX = { weight: 1, stopNewAt: 90, windows: ["5h", "Week"] } as const;
+
+const A2 = "anthropic:via:cliproxy:a2";
+const D1 = "anthropic:default";
+
+let tempDir = "";
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), "pool-fill-placement-"));
+  setRoutingDbPathForTests(join(tempDir, "routing.db"));
+});
+
+afterEach(() => {
+  setRoutingDbPathForTests(null);
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+function buildStore(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      [A2]: { type: "api_key", provider: "anthropic", key: "via-a2" },
+      [D1]: { type: "token", provider: "anthropic", token: "direct-d1" },
+      "anthropic:d2": { type: "token", provider: "anthropic", token: "d2" },
+      "anthropic:d4": { type: "token", provider: "anthropic", token: "d4" },
+      "anthropic:d1": { type: "token", provider: "anthropic", token: "d1" },
+    },
+    ...over,
+  };
+}
+
+function makeDeps(
+  usage: Record<string, number | { fiveHour: number; week?: number; fresh?: boolean }> = {},
+): SessionPlacementDeps {
+  return {
+    usageOf: (id) => {
+      const val = usage[id];
+      if (val === undefined) {
+        return undefined;
+      }
+      if (typeof val === "number") {
+        return {
+          windows: [
+            { label: "5h", usedPercent: val, accountWide: true },
+            { label: "Week", usedPercent: 10, accountWide: true },
+          ],
+          fresh: true,
+        };
+      }
+      return {
+        windows: [
+          { label: "5h", usedPercent: val.fiveHour, accountWide: true },
+          { label: "Week", usedPercent: val.week ?? 10, accountWide: true },
+        ],
+        fresh: val.fresh ?? true,
+      };
+    },
+    profileOf: () => MAX,
+    recent: new RecentPlacements(),
+    requestRead: () => {},
+  };
+}
+
+function seedPools(g1Placement: "fill" | "spread" | "reserve" | undefined): void {
+  writeAccountPool({
+    id: DEFAULT_ACCOUNT_POOL_ID,
+    name: DEFAULT_ACCOUNT_POOL_NAME,
+    isDefault: true,
+    accountOrder: ["anthropic:d2", "anthropic:d4", "anthropic:d1"],
+    strategy: { kind: "inherit" },
+  });
+  writeAccountPool({
+    id: "g1",
+    name: "G1",
+    isDefault: false,
+    accountOrder: [A2, D1],
+    strategy: { kind: "inherit" },
+    ...(g1Placement ? { placement: g1Placement } : {}),
+  });
+}
+
+function sessionRow(over: Partial<SessionEntry> = {}): SessionEntry {
+  return { sessionId: "sess-1", updatedAt: NOW - 10 * MIN, ...over };
+}
+
+describe("per-pool placement override (T-1210)", () => {
+  it("g1 on fill puts new sessions on a2, fails over to anthropic:default when a2 cools or reads 100%, and returns to a2 once clear", () => {
+    seedPools("fill");
+    const deps = makeDeps({ [A2]: 43, [D1]: 0 });
+
+    // Under fill, consecutive new sessions in g1 all land on a2 even though D1 has more room.
+    expect(placeSessionAccount({ store: buildStore(), provider: "anthropic", poolId: "g1", now: NOW, deps })).toBe(A2);
+    expect(placeSessionAccount({ store: buildStore(), provider: "anthropic", poolId: "g1", now: NOW, deps })).toBe(A2);
+    expect(placeSessionAccount({ store: buildStore(), provider: "anthropic", poolId: "g1", now: NOW, deps })).toBe(A2);
+
+    // Even past Max stopNewAt (90%), fill keeps filling a2 until its real limit or cooldown.
+    const nearFullDeps = makeDeps({ [A2]: 95, [D1]: 0 });
+    expect(
+      placeSessionAccount({ store: buildStore(), provider: "anthropic", poolId: "g1", now: NOW, deps: nearFullDeps }),
+    ).toBe(A2);
+
+    // When a2 enters cooldown, new sessions go to anthropic:default.
+    const cooledStore = buildStore({
+      usageStats: { [A2]: { usageCooldownUntil: NOW + HOUR } },
+    });
+    expect(placeSessionAccount({ store: cooledStore, provider: "anthropic", poolId: "g1", now: NOW, deps })).toBe(D1);
+
+    // When a2 is not cooling yet, a fresh 100% reading on a2 also sends new sessions to anthropic:default.
+    const meterFullDeps = makeDeps({ [A2]: 100, [D1]: 0 });
+    expect(
+      placeSessionAccount({ store: buildStore(), provider: "anthropic", poolId: "g1", now: NOW, deps: meterFullDeps }),
+    ).toBe(D1);
+
+    // Once a2's cooldown expires and its window resets, new sessions return to a2.
+    const recoveredDeps = makeDeps({ [A2]: 5, [D1]: 20 });
+    expect(
+      placeSessionAccount({
+        store: cooledStore,
+        provider: "anthropic",
+        poolId: "g1",
+        now: NOW + HOUR + MIN,
+        deps: recoveredDeps,
+      }),
+    ).toBe(A2);
+  });
+
+  it("does not cold-move a quiet session off a2 at 90% under fill, while Default Pool on spread still cold-moves", () => {
+    seedPools("fill");
+    const cold = NOW - MIN;
+
+    // g1 on fill: quiet cold session on a2 at 92% stays on a2 (keeps D1 clear).
+    const g1Row = sessionRow({
+      authProfileOverride: A2,
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 0,
+    });
+    const g1Moved = moveColdSessionAccount({
+      entry: g1Row,
+      store: buildStore(),
+      provider: "anthropic",
+      poolId: "g1",
+      cacheColdAt: cold,
+      now: NOW,
+      deps: makeDeps({ [A2]: 92, [D1]: 0 }),
+    });
+    expect(g1Moved).toBeUndefined();
+    expect(g1Row.authProfileOverride).toBe(A2);
+
+    // settleSessionAccountForTurn with coldMove also keeps g1 on a2 at 92%, and moves only when a2 cools.
+    expect(
+      settleSessionAccountForTurn({
+        entry: g1Row,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: makeDeps({ [A2]: 92, [D1]: 0 }),
+      }),
+    ).toBeUndefined();
+    expect(g1Row.authProfileOverride).toBe(A2);
+
+    // Default Pool (unset -> inherits spread): quiet cold session on d2 at 92% still moves to emptiest sibling.
+    const defaultRow = sessionRow({
+      authProfileOverride: "anthropic:d2",
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 0,
+    });
+    const defaultMoved = moveColdSessionAccount({
+      entry: defaultRow,
+      store: buildStore(),
+      provider: "anthropic",
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      cacheColdAt: cold,
+      now: NOW,
+      deps: makeDeps({ "anthropic:d2": 92, "anthropic:d4": 10, "anthropic:d1": 40 }),
+    });
+    expect(defaultMoved).toBe("anthropic:d4");
+    expect(defaultRow.authProfileOverride).toBe("anthropic:d4");
+  });
+
+  it("leaves other pools unchanged and inherits install-wide auth.placement.strategy when pool placement is unset", () => {
+    seedPools("fill");
+    const defaultDeps = makeDeps({ "anthropic:d2": 0, "anthropic:d4": 0, "anthropic:d1": 0 });
+    const defaultPicks = [1, 2, 3].map(() =>
+      placeSessionAccount({
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        now: NOW,
+        deps: defaultDeps,
+      }),
+    );
+    expect(defaultPicks).toEqual(["anthropic:d2", "anthropic:d4", "anthropic:d1"]);
+
+    // A pool with placement unset inherits the install-wide strategy.
+    seedPools(undefined);
+    const fillCfg = { auth: { placement: { strategy: "fill" } } } as PlayerOneConfig;
+    const spreadCfg = { auth: { placement: { strategy: "spread" } } } as PlayerOneConfig;
+    expect(resolvePlacementStrategy(fillCfg, { poolId: "g1" })).toBe("fill");
+    expect(resolvePlacementStrategy(spreadCfg, { poolId: "g1" })).toBe("spread");
+    expect(resolvePlacementStrategy(undefined, { poolId: "g1" })).toBe("spread");
+
+    const inheritDeps = makeDeps({ [A2]: 40, [D1]: 0 });
+    expect(
+      placeSessionAccount({
+        cfg: fillCfg,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        now: NOW,
+        deps: inheritDeps,
+      }),
+    ).toBe(A2);
+    expect(
+      placeSessionAccount({
+        cfg: spreadCfg,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        now: NOW,
+        deps: inheritDeps,
+      }),
+    ).toBe(D1);
+  });
+
+  it("applies pool placement to bound harness placement and moving sessions, while unbound harnesses inherit install-wide", () => {
+    seedPools("fill");
+    const harnessDeps = makeDeps({ [A2]: 60, [D1]: 0 });
+
+    // Harness bound to g1 uses g1's fill override (stays on a2, ignoring D1's extra room).
+    expect(
+      placeHarnessAccount({
+        store: buildStore(),
+        provider: "anthropic",
+        listed: [A2, D1],
+        poolId: "g1",
+        now: NOW,
+        sessionKey: "agent:coder:acp:1",
+        deps: harnessDeps,
+      }),
+    ).toBe(A2);
+
+    // Unbound legacy harness (listed without poolId) ignores Default Pool's placement override and inherits install-wide.
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: [A2, D1],
+      strategy: { kind: "inherit" },
+      placement: "fill",
+    });
+    expect(
+      placeHarnessAccount({
+        store: buildStore(),
+        provider: "anthropic",
+        listed: [A2, D1],
+        now: NOW,
+        sessionKey: "agent:coder:acp:2",
+        deps: harnessDeps,
+      }),
+    ).toBe(D1);
+
+    // placeMovingSession respects poolId placement (fill takes first available in order).
+    expect(
+      placeMovingSession({
+        store: buildStore(),
+        provider: "anthropic",
+        among: [A2, D1],
+        poolId: "g1",
+        now: NOW,
+        deps: makeDeps({ [A2]: 70, [D1]: 10 }),
+      }),
+    ).toBe(A2);
+  });
+});

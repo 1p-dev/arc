@@ -14,7 +14,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
-import { isPoolListFenced } from "../routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { readStoredAccounts } from "./accounts.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
@@ -72,8 +72,26 @@ export function liveDeps(cfg?: PlayerOneConfig): SessionPlacementDeps {
   };
 }
 
-/** The operator's placement setting (`auth.placement`), spread by default. */
-export function resolvePlacementStrategy(cfg?: PlayerOneConfig): PlacementStrategy {
+/**
+ * The effective placement strategy: a pool's own override (`account_pools.placement`) when set, otherwise the
+ * install-wide setting (`auth.placement.strategy`, spread by default). Unbound legacy harnesses (`listed: true`
+ * without `poolId`) inherit the install-wide setting without reading Default Pool.
+ */
+export function resolvePlacementStrategy(
+  cfg?: PlayerOneConfig,
+  opts?: { poolId?: string; listed?: boolean },
+): PlacementStrategy {
+  const poolId = opts?.poolId?.trim().toLowerCase() || (!opts?.listed ? DEFAULT_ACCOUNT_POOL_ID : undefined);
+  if (poolId) {
+    try {
+      const poolPlacement = readAccountPool(poolId)?.placement;
+      if (poolPlacement) {
+        return poolPlacement;
+      }
+    } catch {
+      // Fail open to the install-wide setting when routing.db is unavailable.
+    }
+  }
   return cfg?.auth?.placement?.strategy ?? DEFAULT_PLACEMENT_STRATEGY;
 }
 
@@ -120,7 +138,17 @@ export function placeSessionAccount(params: {
   if (available.length === 0) {
     return order[0];
   }
-  return placeAmong({ ...params, among: available, now, deps }).profileId;
+  return placeAmong({
+    cfg,
+    store,
+    provider,
+    among: available,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.listed ? { listed: true } : {}),
+    ...(params.mayUseReserved !== undefined ? { mayUseReserved: params.mayUseReserved } : {}),
+    now,
+    deps,
+  }).profileId;
 }
 
 export function candidateOf(params: {
@@ -146,6 +174,9 @@ export function placeAmong(params: {
   store: AuthProfileStore;
   provider: string;
   among: readonly string[];
+  poolId?: string;
+  /** True when placing over a harness's own `listed` accounts (so an unbound harness does not read Default Pool). */
+  listed?: boolean;
   mayUseReserved?: boolean;
   now: number;
   deps: SessionPlacementDeps;
@@ -160,7 +191,10 @@ export function placeAmong(params: {
   }
   const reserved = cfg?.auth?.placement?.reserve?.trim();
   const placement = placeAccount({
-    strategy: resolvePlacementStrategy(cfg),
+    strategy: resolvePlacementStrategy(cfg, {
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.listed ? { listed: true } : {}),
+    }),
     candidates,
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
   });

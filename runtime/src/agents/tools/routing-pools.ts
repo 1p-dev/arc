@@ -19,6 +19,8 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { turnIsInside } from "../../sessions/message-origin.js";
+import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import {
   type ActivePoolResolutionDeps,
   checkCrossPayerPoolAccess,
@@ -32,12 +34,18 @@ import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   normalizeAccountPoolId,
+  normalizeAccountPoolPlacement,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
-import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import {
+  describeOperatorDeviceDenial,
+  type OperatorDeviceTurn,
+  resolveOperatorDeviceDenial,
+} from "./policy/operator-devices.js";
 
-export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability"] as const;
+export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability", "set_pool_placement"] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
 
 export function isRoutingPoolAction(value: unknown): value is RoutingPoolAction {
@@ -239,6 +247,116 @@ export async function runRoutingPoolAction(
       allowedPools,
       ...formatProjectPoolFields(inspectedProject),
     });
+  }
+
+  if (action === "set_pool_placement") {
+    const turn: OperatorDeviceTurn = {
+      ...deps.operatorDeviceTurn,
+      ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+      ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+      turnAct: true,
+    };
+    const denial = resolveOperatorDeviceDenial(turn);
+    if (denial) {
+      return err(
+        "operator_only",
+        `Refused: pool placement can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+      );
+    }
+    let poolId: string;
+    try {
+      poolId = normalizeAccountPoolId(params.poolId);
+    } catch {
+      return err("invalid_params", "set_pool_placement requires a valid poolId (e.g. 'default', 'g1').");
+    }
+    if (!("placement" in params) || params.placement === undefined) {
+      return err(
+        "invalid_params",
+        `set_pool_placement requires placement: one of ${PLACEMENT_STRATEGIES.join(", ")}, 'inherit', or null.`,
+      );
+    }
+    let nextPlacement: PlacementStrategy | null;
+    if (params.placement === null || params.placement === "" || params.placement === "inherit") {
+      nextPlacement = null;
+    } else {
+      try {
+        nextPlacement = normalizeAccountPoolPlacement(params.placement) ?? null;
+      } catch {
+        const rendered = typeof params.placement === "string" ? params.placement : JSON.stringify(params.placement);
+        return err(
+          "invalid_params",
+          `Invalid placement "${rendered}": use ${PLACEMENT_STRATEGIES.join(", ")}, 'inherit', or null.`,
+        );
+      }
+    }
+
+    const origin = turn.origin ?? (turn.runId?.trim() ? readRunTurnOrigin(turn.runId.trim()) : { passedOn: true });
+    const isDirectOperatorTurn =
+      turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
+    if (isDirectOperatorTurn) {
+      try {
+        const updated = await rpc<{ pool?: AccountPool }>("pools.update", {
+          id: poolId,
+          placement: nextPlacement,
+        });
+        return ok({
+          poolId: updated.pool?.id ?? poolId,
+          placement: updated.pool?.placement ?? null,
+          ...(updated.pool ? { pool: updated.pool } : {}),
+        });
+      } catch (error) {
+        return err("update_failed", error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    // Agent, teammate, or scheduled-job turns raise a `pool-assign` confirm card instead of mutating pools silently.
+    const targetPool = resolvePoolSummary(poolId, readPool);
+    if (!targetPool) {
+      return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
+    }
+    const payerSummary = describePoolPayer(targetPool);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : nextPlacement
+          ? `Set account placement for ${targetPool.name} (${payerSummary}) to ${nextPlacement}.`
+          : `Reset account placement for ${targetPool.name} (${payerSummary}) to inherit the install setting.`;
+    const ask = deps.askAccess ?? askForAccess;
+    const asked: AskForAccessResult = await ask({
+      requesterId: requesterAgentId,
+      change: {
+        kind: "pool-assign",
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        targetKind: "placement",
+        targetId: targetPool.id,
+        coversChildren: true,
+        placement: nextPlacement,
+      },
+      reason,
+      sessionKey: sessionKey || undefined,
+      operatorDeviceTurn: turn,
+    });
+    if (!asked.ok) {
+      return err("confirmation_refused", asked.message, {
+        requiresConfirmation: true,
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        placement: nextPlacement,
+      });
+    }
+    return {
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: asked.requestId,
+      question: asked.question,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      placement: nextPlacement,
+    };
   }
 
   const project = sessionProject;
