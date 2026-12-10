@@ -1667,19 +1667,17 @@ describe("custom OAuth validateItemUse before Vault grant", () => {
       provenance: { sourceType: "user-prompt", provider: CUSTOM_OAUTH_ADAPTER_ID },
     };
 
-    const useForItem = adapter.useForItem;
-    expect(useForItem).toBeDefined();
-    if (!useForItem) {
-      return;
+    if (!adapter.useForItem) {
+      throw new Error("expected custom OAuth adapter to define useForItem");
     }
 
-    await expect(useForItem({ item, capability: "mail" })).rejects.toMatchObject({
+    await expect(adapter.useForItem({ item, capability: "mail" })).rejects.toMatchObject({
       name: "ConnectionFailure",
       code: "missing_capability",
       adapter: CUSTOM_OAUTH_ADAPTER_ID,
       message: WRONG_CAPABILITY_MESSAGE,
     });
-    await expect(useForItem({ item, capability: "api", access: "admin" })).rejects.toMatchObject({
+    await expect(adapter.useForItem({ item, capability: "api", access: "admin" })).rejects.toMatchObject({
       name: "ConnectionFailure",
       code: "invalid_request",
       adapter: CUSTOM_OAUTH_ADAPTER_ID,
