@@ -41,6 +41,7 @@ import {
   poolsContainingProfiles,
 } from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
+import { cleanRoutingAfterProviderRemoved } from "../../agents/routing/removed-account-entries.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -517,6 +518,18 @@ export const onboardHandlers: GatewayRequestHandlers = {
                 stateDir: resolvePlayerOneStateDir(),
               });
               if (removedFrom.length > 0) {
+                droppedAny = true;
+              }
+            }
+            // Remove bare `<provider>/*` routing rows and per-model switches once the provider's
+            // last account is gone (T-1207-provider-delete-leaves-model-rows, T-1209), including
+            // Player One providers whose providers.db marker row stays.
+            if (hasNoStoredProfile && linkedRouterAllowed) {
+              const cleaned = await cleanRoutingAfterProviderRemoved(
+                [last, ...(targetId && targetId !== last ? [targetId] : [])],
+                { verifiedEmpty: true },
+              );
+              if (cleaned) {
                 droppedAny = true;
               }
             }

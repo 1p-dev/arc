@@ -85,6 +85,7 @@ import {
   poolsContainingProfiles,
 } from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
+import { cleanRoutingAfterProviderRemoved } from "../../agents/routing/removed-account-entries.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -881,6 +882,14 @@ export async function removeProviderAfterGates(
     } catch {
       // Best-effort models.json cleanup; never fail an already-completed provider delete.
     }
+  }
+  // Remove bare `<provider>/*` routing rows and per-model switches for this deleted provider
+  // (T-1207-provider-delete-leaves-model-rows, T-1209). Fails closed if the auth store is unreadable
+  // or a concurrent connect added a profile during the awaits above.
+  try {
+    await cleanRoutingAfterProviderRemoved([id], { verifiedEmpty: true });
+  } catch {
+    // Best-effort routing cleanup; never fail an already-completed provider delete.
   }
   let removedVaultItems: string[] = [];
   let vaultCleanupPending = false;

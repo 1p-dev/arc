@@ -26,7 +26,7 @@ export function choiceWords(position: number): string {
 export const USED_FOR_WORDS = {
   on: "Used automatically.",
   off: "Only when you pick it.",
-  held: "Waiting for your OK: only when you pick it until then.",
+  held: "Waiting for your OK: not used automatically until you allow it.",
   needsOk: "Needs your OK: it can bill, so switch it on to use it automatically.",
   notUsedInArc: "Not used: this account is switched off in Arc.",
 } as const;
