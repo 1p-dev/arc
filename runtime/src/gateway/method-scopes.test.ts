@@ -363,6 +363,16 @@ describe("operator scope authorization", () => {
     expect(resolveRequiredOperatorScopeForMethod("agent.harness.models")).toBe(WRITE_SCOPE);
   });
 
+  // T-1210: per-agent outsideRelayTargets is operator-only on the Agents page; neither
+  // write connections nor software callers/apps may read or widen the outside relay fence.
+  it("keeps reading and writing per-agent outsideRelayTargets to operator.admin", () => {
+    for (const method of ["agent.outsideRelayTargets.get", "agent.outsideRelayTargets.set"]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(ADMIN_SCOPE);
+      expect(authorizeOperatorScopesForMethod(method, [READ_SCOPE, WRITE_SCOPE]).allowed, method).toBe(false);
+      expect(authorizeOperatorScopesForMethod(method, [ADMIN_SCOPE]).allowed, method).toBe(true);
+    }
+  });
+
   it("requires approvals scope for approval methods", () => {
     expect(authorizeOperatorScopesForMethod("exec.approval.list", ["operator.write"])).toEqual({
       allowed: false,

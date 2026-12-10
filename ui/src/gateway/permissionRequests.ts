@@ -64,6 +64,17 @@ export type PermissionRequestChange =
       kind: "share";
       action: string;
       [field: string]: unknown;
+    }
+  | {
+      /**
+       * Per-agent `outsideRelayTargets` (runtime canon/permission-requests-outside-relay.ts):
+       * canonical `agent:<id>:subagent:<id>` sessions that outside turns on the target agent
+       * may message across the outside team-chat fence, or `null` to clear the override.
+       */
+      kind: "outside-relay-targets";
+      targets: string[] | null;
+      expectedPrevious: string[] | null;
+      inheritedDefaults?: string[];
     };
 
 /**

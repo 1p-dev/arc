@@ -131,6 +131,8 @@ type Change =
   | { kind: "account-billing"; provider: string; mode?: string; clearModelOverrides?: true }
   /** A shared instruction file's whole new text; the question names the file and who reads it. */
   | { kind: "instructions-edit"; content: string }
+  /** Per-agent outsideRelayTargets: canonical :subagent: keys outside turns may message, or null to clear. */
+  | { kind: "outside-relay-targets"; targets: string[] | null; inheritedDefaults?: string[] }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -220,6 +222,16 @@ function readChange(value: unknown): Change {
         : { kind: "unknown" };
     case "instructions-edit":
       return typeof raw.content === "string" ? { kind: "instructions-edit", content: raw.content } : { kind: "unknown" };
+    case "outside-relay-targets": {
+      const targets = raw.targets === null ? null : Array.isArray(raw.targets) ? names(raw.targets) : undefined;
+      if (targets === undefined) return { kind: "unknown" };
+      const inheritedDefaults = Array.isArray(raw.inheritedDefaults) ? names(raw.inheritedDefaults) : undefined;
+      return {
+        kind: "outside-relay-targets",
+        targets,
+        ...(inheritedDefaults && inheritedDefaults.length > 0 ? { inheritedDefaults } : {}),
+      };
+    }
     default:
       return { kind: "unknown" };
   }
@@ -425,6 +437,37 @@ function ChangeDetail({ change }: { change: Change }) {
             ? "Kept out of automatic use for this. Approving lets the agent use it for one call, within 30 minutes. Nothing else changes."
             : "Kept out of automatic use. Approving lets the agent use it once, within 30 minutes. Nothing else changes."}
           {change.page ? ` To have it used without asking, add it to the list on ${change.page}.` : null}
+        </p>
+      </>
+    );
+  }
+  if (change.kind === "outside-relay-targets") {
+    const shownTargets = change.targets ?? change.inheritedDefaults ?? [];
+    const note =
+      change.targets === null
+        ? change.inheritedDefaults && change.inheritedDefaults.length > 0
+          ? "Clears this agent's own list; outside turns (webhooks, cron jobs, email, and contacts) will fall back to the site default targets above. Nothing is written if the list changes before you answer."
+          : "Clears this agent's outside relay targets; outside turns (webhooks, cron jobs, email, and contacts) will no longer reach any configured relay target. Nothing is written if the list changes before you answer."
+        : change.targets.length === 0
+          ? "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be blocked from messaging any configured relay target (overriding any site default). Nothing is written if the list changes before you answer."
+          : "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be able to message these sessions. Nothing is written if the list changes before you answer.";
+    return (
+      <>
+        {shownTargets.length > 0 ? (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {shownTargets.map((target) => (
+              <span
+                key={target}
+                data-permission-request-relay-target={target}
+                className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground/75"
+              >
+                {target}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <p data-permission-request-relay-note className="mt-1 text-[11px] text-muted-foreground">
+          {note}
         </p>
       </>
     );

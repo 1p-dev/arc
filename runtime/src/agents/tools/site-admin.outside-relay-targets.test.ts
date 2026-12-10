@@ -1,23 +1,58 @@
-import { describe, expect, it } from "vitest";
-import { applyAgentOp, applyConfigOp } from "./site-admin.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearConfigCache } from "../../config/io.js";
+import { createPermissionRequestHost } from "../../permission-requests/host.js";
+import {
+  configurePermissionRequests,
+  resetPermissionRequestsForTests,
+  resolvePermissionRequest,
+} from "../../permission-requests/registry.js";
+import { captureEnv } from "../../test-utils/env.js";
+import { applyAgentOp, applyConfigOp, createSiteAdminTool } from "./site-admin.js";
 
 /**
- * Security invariant for T-1209 (#1160): `outsideRelayTargets` is allowed in the
- * boot-sweep canon (`agent-entry-canon.ts`, so provisioning never strips an
- * operator-configured block), but must NOT be writable through `site_admin`
- * (`update_agent` or `update_config`), so an agent with site_admin access cannot
- * widen its own or another agent's outside-turn relay allowlist.
+ * Security invariant for T-1209 (#1160 / #1190) and T-1210:
+ * - `outsideRelayTargets` stays OUT of `ALLOWED_AGENT_KEYS` in `site-admin.ts` so
+ *   `applyAgentOp` and `batch` can never write it directly (mutation check: adding
+ *   `"outsideRelayTargets"` to `ALLOWED_AGENT_KEYS` turns the first block red).
+ * - `site_admin update_agent` accepts `outsideRelayTargets` for one agent ONLY by
+ *   raising a non-blocking operator confirm card (`permission-requests`), naming
+ *   the target agent, the target sessions, and what outside turns could then reach;
+ *   nothing is persisted until the operator clicks Approve.
+ * - Outside turns (webhook, cron, contact, missing origin) and calls without an
+ *   active operator chat are refused before any card is raised.
+ * - `agents.defaults.outsideRelayTargets` via `update_config` remains refused.
  */
+
+const envKeys = [
+  "HOME",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_CONFIG_DIR",
+  "PLAYER_ONE_AGENT_FILES",
+];
+
+const OPERATOR_SESSION = "agent:main:dashboard:11111111-1111-4111-8111-111111111111";
+const TARGET_LEAD = "agent:local-lead:subagent:a2a-platform-lead";
+const SECOND_TARGET = "agent:ops:subagent:a2a-helper";
+
 function configWith(...agents: Record<string, unknown>[]): Record<string, any> {
   return { agents: { default: "main", list: [{ id: "main", default: true }, ...agents] } };
 }
 
-describe("site_admin refuses writing outsideRelayTargets", () => {
+function json(result: unknown): Record<string, any> {
+  return JSON.parse((result as { content: Array<{ text: string }> }).content[0]?.text ?? "{}");
+}
+
+describe("site_admin direct writers stay closed for outsideRelayTargets (mutation check)", () => {
   it("puts outsideRelayTargets (and dotted paths) in rejected and leaves the agent entry unchanged", () => {
     const config = configWith({ id: "support" });
     const result = applyAgentOp(config, "support", {
-      outsideRelayTargets: ["agent:main:subagent:a2a-lead"],
-      "outsideRelayTargets.0": "agent:main:subagent:a2a-lead",
+      outsideRelayTargets: [TARGET_LEAD],
+      "outsideRelayTargets.0": TARGET_LEAD,
     });
 
     expect(result.ok).toBe(true);
@@ -32,7 +67,7 @@ describe("site_admin refuses writing outsideRelayTargets", () => {
     const config = configWith({ id: "support" });
     const result = applyAgentOp(config, "support", {
       thinkingDefault: "low",
-      outsideRelayTargets: ["agent:ops:subagent:a2a-helper"],
+      outsideRelayTargets: [SECOND_TARGET],
     });
 
     expect(result.ok).toBe(true);
@@ -49,10 +84,330 @@ describe("site_admin refuses writing outsideRelayTargets", () => {
   it("refuses writing agents.defaults.outsideRelayTargets through update_config", () => {
     const config = configWith({ id: "support" });
     const result = applyConfigOp(config, "agents", {
-      defaults: { outsideRelayTargets: ["agent:main:subagent:a2a-lead"] },
+      defaults: { outsideRelayTargets: [TARGET_LEAD] },
     });
 
     expect(result.ok).toBe(false);
     expect(config.agents.defaults).toBeUndefined();
+  });
+});
+
+describe("site_admin update_agent outsideRelayTargets requires operator confirm card", () => {
+  let envSnapshot: ReturnType<typeof captureEnv>;
+  let root: string;
+  let configPath: string;
+  let passiveEntries: Array<Record<string, unknown>>;
+  let deliveredTurns: Array<Record<string, unknown>>;
+
+  function writeDiskConfig(cfg: Record<string, unknown>): void {
+    fs.writeFileSync(configPath, `${JSON.stringify(cfg, null, 2)}\n`);
+    clearConfigCache();
+  }
+
+  function persisted(): Record<string, any> {
+    return JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, any>;
+  }
+
+  function makeTool(params?: { sessionKey?: string; agentId?: string; origin?: Record<string, unknown> }) {
+    const sessionKey = params && "sessionKey" in params ? params.sessionKey : OPERATOR_SESSION;
+    const agentId = params?.agentId ?? "main";
+    return createSiteAdminTool(sessionKey, "run-1", undefined, {
+      agentId,
+      operatorDeviceTurn: {
+        sessionKey,
+        agentId,
+        origin: (params?.origin ?? { origin: "operator", owner: true }) as any,
+      },
+    });
+  }
+
+  beforeEach(() => {
+    envSnapshot = captureEnv(envKeys);
+    for (const key of envKeys) {
+      delete process.env[key];
+    }
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-relay-"));
+    process.env.HOME = path.join(root, "home");
+    process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+    fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+    configPath = path.join(process.env.PLAYER_ONE_STATE_DIR, "1p.json");
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+        ],
+      },
+    });
+    passiveEntries = [];
+    deliveredTurns = [];
+    resetPermissionRequestsForTests();
+    configurePermissionRequests(
+      createPermissionRequestHost({
+        appendSystemEntry: vi.fn(async (entry) => {
+          passiveEntries.push(entry as unknown as Record<string, unknown>);
+          return { ok: true };
+        }),
+        deliverSystemSessionInput: vi.fn(async (turn) => {
+          deliveredTurns.push(turn as unknown as Record<string, unknown>);
+          return { ok: true };
+        }),
+        log: { info: () => {}, warn: () => {}, error: () => {} },
+      }),
+    );
+  });
+
+  afterEach(() => {
+    resetPermissionRequestsForTests();
+    clearConfigCache();
+    envSnapshot.restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("raises a non-blocking confirm card without writing, and persists only after operator Approve", async () => {
+    const res = json(
+      await makeTool().execute("call-1", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: [TARGET_LEAD] },
+        reason: "Let Grafana webhook alerts reach the Local Platform lead",
+      }),
+    );
+
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe("pending");
+    expect(typeof res.requestId).toBe("string");
+    // The card names the target agent, the target session, and what outside turns could then reach.
+    expect(res.question).toContain("local-lead");
+    expect(res.question).toContain(TARGET_LEAD);
+    expect(res.question).toContain("outside turns (webhooks, cron, email, contacts)");
+    // Nothing written to disk before the operator approves.
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+    // Passive card appended immediately (non-blocking).
+    await vi.waitFor(() => expect(passiveEntries.length).toBe(1));
+    expect(passiveEntries[0].type).toBe("permission-request");
+
+    // Operator approves on the card -> config is written.
+    const approved = await resolvePermissionRequest({
+      id: res.requestId,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(true);
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toEqual([TARGET_LEAD]);
+    expect(deliveredTurns.length).toBe(1);
+  });
+
+  it("writes nothing when the operator denies the confirm card", async () => {
+    const res = json(
+      await makeTool().execute("call-1", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: [TARGET_LEAD] },
+      }),
+    );
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe("pending");
+
+    const denied = await resolvePermissionRequest({
+      id: res.requestId,
+      decision: "deny",
+      resolvedBy: "operator",
+    });
+    expect(denied.ok).toBe(true);
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+  });
+
+  it("refuses outside turns (webhook, contact, missing origin) and unscoped calls without raising any card", async () => {
+    for (const origin of [{ origin: "hook" }, { origin: "contact" }, { passedOn: true }]) {
+      const res = json(
+        await makeTool({ origin }).execute("call-outside", {
+          action: "update_agent",
+          agentId: "local-lead",
+          updates: { outsideRelayTargets: [TARGET_LEAD] },
+        }),
+      );
+      expect(res.error, JSON.stringify(origin)).toBe("operator_only");
+    }
+
+    const noSession = json(
+      await makeTool({ sessionKey: undefined }).execute("call-no-session", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: [TARGET_LEAD] },
+      }),
+    );
+    expect(noSession.error).toBe("operator_only");
+    expect(passiveEntries).toHaveLength(0);
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+  });
+
+  it("refuses batch ops, mixed-key updates, dotted paths, and non-subagent/wildcard targets", async () => {
+    const batched = json(
+      await makeTool().execute("call-batch", {
+        action: "batch",
+        ops: [
+          {
+            action: "update_agent",
+            agentId: "local-lead",
+            updates: { outsideRelayTargets: [TARGET_LEAD] },
+          },
+        ],
+      }),
+    );
+    expect(batched.error).toBe("operator_only");
+
+    const mixed = json(
+      await makeTool().execute("call-mixed", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { thinkingDefault: "low", outsideRelayTargets: [TARGET_LEAD] },
+      }),
+    );
+    expect(mixed.error).toBe("invalid_param");
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").thinkingDefault).toBeUndefined();
+
+    const dotted = json(
+      await makeTool().execute("call-dotted", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { "outsideRelayTargets.0": TARGET_LEAD },
+      }),
+    );
+    expect(dotted.error).toBe("invalid_param");
+
+    for (const bad of [
+      ["agent:main:main"],
+      ["agent:main:dashboard:1234"],
+      ["agent:local-lead:subagent:*"],
+      ["*"],
+      ["agent:local-lead:subagent:bad key"],
+    ]) {
+      const invalid = json(
+        await makeTool().execute("call-bad", {
+          action: "update_agent",
+          agentId: "local-lead",
+          updates: { outsideRelayTargets: bad },
+        }),
+      );
+      expect(invalid.error, JSON.stringify(bad)).toBe("invalid_param");
+    }
+
+    expect(passiveEntries).toHaveLength(0);
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+  });
+
+  it("refuses Approve if outsideRelayTargets changed on disk since the card was raised", async () => {
+    const res = json(
+      await makeTool().execute("call-stale", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: [TARGET_LEAD] },
+      }),
+    );
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe("pending");
+
+    // Concurrent operator change on disk before Approve is clicked.
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [SECOND_TARGET] },
+        ],
+      },
+    });
+
+    const approved = await resolvePermissionRequest({
+      id: res.requestId,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(false);
+    if (!approved.ok) {
+      expect(approved.stale).toBe("uses");
+    }
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toEqual([
+      SECOND_TARGET,
+    ]);
+  });
+
+  it("names inherited site defaults on the confirm card when clearing a per-agent override with null", async () => {
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [SECOND_TARGET] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [TARGET_LEAD] },
+        ],
+      },
+    });
+
+    const res = json(
+      await makeTool().execute("call-clear", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: null },
+      }),
+    );
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe("pending");
+    expect(res.question).toContain(SECOND_TARGET);
+    expect(res.question).toContain("site default");
+
+    const approved = await resolvePermissionRequest({
+      id: res.requestId,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(true);
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+  });
+
+  it("refuses Approve on a null-clear card if agents.defaults.outsideRelayTargets changed on disk since the card was raised", async () => {
+    const THIRD_TARGET = "agent:ops:subagent:a2a-other-lead";
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [SECOND_TARGET] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [TARGET_LEAD] },
+        ],
+      },
+    });
+
+    const res = json(
+      await makeTool().execute("call-clear-stale-defaults", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: null },
+      }),
+    );
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe("pending");
+    expect(res.question).toContain(SECOND_TARGET);
+
+    // Site defaults change before Approve while local-lead's own list stays unchanged.
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [THIRD_TARGET] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [TARGET_LEAD] },
+        ],
+      },
+    });
+
+    const approved = await resolvePermissionRequest({
+      id: res.requestId,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(false);
+    if (!approved.ok) {
+      expect(approved.stale).toBe("uses");
+    }
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toEqual([TARGET_LEAD]);
   });
 });

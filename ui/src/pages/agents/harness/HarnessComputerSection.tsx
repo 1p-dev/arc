@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { SectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { OutsideRelayTargetsSection } from "@/components/permissions/OutsideRelayTargetsSection";
 import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -34,7 +35,15 @@ const draftOf = (harness: AgentHarness): ComputerDraft => ({ machine: harness.ma
  * directly (an agent asks through `harness_agent_update`, which can raise a card for a wider scope; see the
  * `ui-agents` skill). A change is held as a draft with Apply and Discard.
  */
-export function HarnessComputerSection({ agentId, harness }: { agentId: string; harness: AgentHarness }) {
+export function HarnessComputerSection({
+  agentId,
+  agentName,
+  harness,
+}: {
+  agentId: string;
+  agentName?: string;
+  harness: AgentHarness;
+}) {
   const gw = useContext(GatewayContext);
   const { choices } = useHarnessChoices(agentId, harness);
   const [draft, setDraft] = useState<ComputerDraft>(() => draftOf(harness));
@@ -195,6 +204,10 @@ export function HarnessComputerSection({ agentId, harness }: { agentId: string; 
           note={restarts ? HARNESS_RESTART_NOTE : undefined}
         />
       ) : null}
+
+      <div className="pt-4">
+        <OutsideRelayTargetsSection agentId={agentId} agentName={agentName?.trim() || agentId} />
+      </div>
     </section>
   );
 }
