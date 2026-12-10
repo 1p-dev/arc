@@ -13,6 +13,10 @@ import {
   changedChannelExecApprovalsPaths,
   describePermissionChange,
 } from "../../canon/exec-permission-modes.js";
+import {
+  changedOperatorOnlyOutsideRelayPaths,
+  OUTSIDE_RELAY_AGENT_WRITE_REFUSAL,
+} from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { isCuratedProvider } from "../../catalog/curated-models.js";
@@ -293,7 +297,14 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
   const arc = changedOperatorOnlyArcPaths(params.currentSource, params.next);
   const controlUi = changedOperatorOnlyControlUiPaths(params.currentSource, params.next);
   const push = changedOperatorOnlyPushPaths(params.currentSource, params.next);
-  if (signed.length === 0 && arc.length === 0 && controlUi.length === 0 && push.length === 0) {
+  const outsideRelay = changedOperatorOnlyOutsideRelayPaths(params.currentSource, params.next);
+  if (
+    signed.length === 0 &&
+    arc.length === 0 &&
+    controlUi.length === 0 &&
+    push.length === 0 &&
+    outsideRelay.length === 0
+  ) {
     return true;
   }
   const refusal =
@@ -303,13 +314,15 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
         ? ARC_AGENT_WRITE_REFUSAL
         : controlUi.length > 0
           ? CONTROL_UI_AGENT_WRITE_REFUSAL
-          : PUSH_AGENT_WRITE_REFUSAL;
+          : push.length > 0
+            ? PUSH_AGENT_WRITE_REFUSAL
+            : OUTSIDE_RELAY_AGENT_WRITE_REFUSAL;
   params.respond(
     false,
     undefined,
     errorShape(
       ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push].join(", ")}).`,
+      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push, ...outsideRelay].join(", ")}).`,
     ),
   );
   return false;

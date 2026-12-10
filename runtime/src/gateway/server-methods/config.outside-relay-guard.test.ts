@@ -1,0 +1,258 @@
+/**
+ * Per-agent and default `outsideRelayTargets` are operator-only
+ * (`canon/outside-relay-targets.ts`, T-1210). An agent's config write
+ * (`config.patch`, `config.apply`, `config.set`) that sets, changes, or removes
+ * `agents.list[].outsideRelayTargets` or `agents.defaults.outsideRelayTargets`
+ * is refused and writes nothing; the operator's own connection is not.
+ */
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withEnvAsync } from "../../test-utils/env.js";
+
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
+  resolveAgentWorkspaceDir: () => "/tmp/workspace",
+  resolveDefaultAgentId: () => "main",
+}));
+vi.mock("../../agents/reserved-agent-policy.js", () => ({ changesReservedEngramAgent: () => false }));
+vi.mock("../../channels/plugins/index.js", () => ({ listChannelPlugins: () => [] }));
+vi.mock("../../plugins/loader.js", () => ({ loadPlayerOnePlugins: () => ({ plugins: [] }) }));
+vi.mock("../../infra/restart.js", () => ({ scheduleGatewaySigusr1Restart: vi.fn(() => ({ scheduled: false })) }));
+
+import { changedOperatorOnlyOutsideRelayPaths } from "../../canon/outside-relay-targets.js";
+import {
+  clearConfigCache,
+  clearRuntimeConfigSnapshot,
+  readConfigFileSnapshot,
+  resolveConfigSnapshotHash,
+} from "../../config/config.js";
+import { clearConfigSnapshotCache } from "../../config/io.js";
+import { configHandlers } from "./config.js";
+import type { GatewayClient } from "./types.js";
+
+type Captured = { ok: boolean; payload?: unknown; error?: { message?: string } };
+
+const clientInfo = (id: string, mode: string, displayName?: string) => ({
+  id,
+  displayName,
+  version: "test",
+  platform: "linux",
+  mode,
+});
+
+const AGENT_TOOL = {
+  connect: { client: clientInfo("gateway-client", "backend", "agent") },
+} as unknown as GatewayClient;
+
+const OPERATOR_PAGE = {
+  connect: { client: clientInfo("player-one-control-ui", "ui", "Player One") },
+} as unknown as GatewayClient;
+
+const LEAD_A = "agent:local-lead:subagent:a2a-platform-lead";
+const LEAD_B = "agent:ops:subagent:a2a-ops-lead";
+
+const INITIAL = {
+  agents: {
+    list: [{ id: "main", default: true }, { id: "local-lead" }],
+  },
+};
+
+let root: string;
+let configPath: string;
+
+async function withConfig(initial: Record<string, unknown>, run: () => Promise<void>): Promise<void> {
+  await fs.writeFile(configPath, `${JSON.stringify(initial)}\n`, "utf-8");
+  await withEnvAsync(
+    {
+      PLAYER_ONE_AGENT_FILES: "0",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_STATE_DIR: root,
+      PLAYER_ONE_TEST_FAST: "1",
+    },
+    async () => {
+      clearRuntimeConfigSnapshot();
+      clearConfigCache();
+      clearConfigSnapshotCache();
+      try {
+        await run();
+      } finally {
+        clearRuntimeConfigSnapshot();
+        clearConfigCache();
+        clearConfigSnapshotCache();
+      }
+    },
+  );
+}
+
+async function saved(): Promise<Record<string, any>> {
+  return JSON.parse(await fs.readFile(configPath, "utf-8")) as Record<string, any>;
+}
+
+async function call(method: string, params: unknown, client: GatewayClient | null): Promise<Captured> {
+  let captured: Captured | undefined;
+  await (configHandlers as Record<string, (options: any) => unknown>)[method]({
+    req: { type: "req", id: crypto.randomUUID(), method },
+    params,
+    client,
+    isWebchatConnect: () => false,
+    respond: (ok: boolean, payload?: unknown, error?: unknown) => {
+      captured = { ok, payload, error: error as Captured["error"] };
+    },
+    context: { broadcast: vi.fn(), logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } } as never,
+  });
+  if (!captured) {
+    throw new Error(`${method} did not respond`);
+  }
+  return captured;
+}
+
+async function patch(raw: Record<string, unknown>, client: GatewayClient | null): Promise<Captured> {
+  const hash = resolveConfigSnapshotHash(await readConfigFileSnapshot());
+  return await call(
+    "config.patch",
+    { raw: JSON.stringify(raw), baseHash: hash, acknowledged_skills_loaded: true },
+    client,
+  );
+}
+
+async function apply(whole: Record<string, unknown>, client: GatewayClient | null): Promise<Captured> {
+  const hash = resolveConfigSnapshotHash(await readConfigFileSnapshot());
+  return await call(
+    "config.apply",
+    { raw: JSON.stringify(whole), baseHash: hash, acknowledged_skills_loaded: true },
+    client,
+  );
+}
+
+async function setConfig(whole: Record<string, unknown>, client: GatewayClient | null): Promise<Captured> {
+  const hash = resolveConfigSnapshotHash(await readConfigFileSnapshot());
+  return await call(
+    "config.set",
+    { raw: JSON.stringify(whole), baseHash: hash, acknowledged_skills_loaded: true },
+    client,
+  );
+}
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), "outside-relay-config-guard-"));
+  configPath = path.join(root, "1p.json");
+});
+
+afterEach(async () => {
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+describe("changedOperatorOnlyOutsideRelayPaths", () => {
+  it("detects defaults and per-agent changes (including empty array vs unset) and ignores unrelated edits or reorders", () => {
+    expect(changedOperatorOnlyOutsideRelayPaths(INITIAL, structuredClone(INITIAL))).toEqual([]);
+    expect(
+      changedOperatorOnlyOutsideRelayPaths(INITIAL, {
+        agents: {
+          list: [
+            { id: "local-lead", thinkingDefault: "low" },
+            { id: "main", default: true },
+          ],
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      changedOperatorOnlyOutsideRelayPaths(INITIAL, {
+        agents: {
+          defaults: { outsideRelayTargets: [LEAD_B] },
+          list: INITIAL.agents.list,
+        },
+      }),
+    ).toEqual(["agents.defaults.outsideRelayTargets"]);
+    expect(
+      changedOperatorOnlyOutsideRelayPaths(INITIAL, {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", outsideRelayTargets: [] },
+          ],
+        },
+      }),
+    ).toEqual(["agents.list[local-lead].outsideRelayTargets"]);
+  });
+});
+
+describe("config.patch / config.apply / config.set refuse agent writes to outsideRelayTargets", () => {
+  it("refuses agent config.patch setting per-agent outsideRelayTargets and points at site_admin update_agent", async () => {
+    await withConfig(INITIAL, async () => {
+      const res = await patch(
+        {
+          agents: {
+            list: [
+              { id: "main", default: true },
+              { id: "local-lead", outsideRelayTargets: [LEAD_A] },
+            ],
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(res.ok).toBe(false);
+      expect(res.error?.message).toContain("site_admin update_agent");
+      expect(res.error?.message).toContain("agents.list[local-lead].outsideRelayTargets");
+      expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+    });
+  });
+
+  it("refuses agent config.patch setting agents.defaults.outsideRelayTargets", async () => {
+    await withConfig(INITIAL, async () => {
+      const res = await patch(
+        {
+          agents: {
+            defaults: { outsideRelayTargets: [LEAD_B] },
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(res.ok).toBe(false);
+      expect(res.error?.message).toContain("agents.defaults.outsideRelayTargets");
+      expect((await saved()).agents.defaults).toBeUndefined();
+    });
+  });
+
+  it("refuses agent config.apply and config.set setting per-agent outsideRelayTargets", async () => {
+    await withConfig(INITIAL, async () => {
+      const whole = {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", outsideRelayTargets: [LEAD_A] },
+          ],
+        },
+      };
+      const applied = await apply(whole, AGENT_TOOL);
+      expect(applied.ok).toBe(false);
+      expect(applied.error?.message).toContain("agents.list[local-lead].outsideRelayTargets");
+
+      const setRes = await setConfig(whole, AGENT_TOOL);
+      expect(setRes.ok).toBe(false);
+      expect(setRes.error?.message).toContain("agents.list[local-lead].outsideRelayTargets");
+
+      expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
+    });
+  });
+
+  it("still allows the operator UI connection to patch outsideRelayTargets", async () => {
+    await withConfig(INITIAL, async () => {
+      const res = await patch(
+        {
+          agents: {
+            list: [
+              { id: "main", default: true },
+              { id: "local-lead", outsideRelayTargets: [LEAD_A] },
+            ],
+          },
+        },
+        OPERATOR_PAGE,
+      );
+      expect(res.ok).toBe(true);
+      expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toEqual([LEAD_A]);
+    });
+  });
+});

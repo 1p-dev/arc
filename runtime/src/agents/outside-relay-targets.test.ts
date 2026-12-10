@@ -80,16 +80,17 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
   it("reads, writes, blocks defaults with [], and clears with null through the Agents page RPCs", async () => {
     const handlers = new Map<
       string,
-      (ctx: { params?: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown
+      (ctx: { params?: unknown; client?: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown
     >();
     registerOutsideRelayTargetsRpcs({
       registerGatewayMethod: (name, handler) => handlers.set(name, handler),
     });
 
-    const call = async (method: string, params: Record<string, unknown>) => {
+    const call = async (method: string, params: Record<string, unknown>, client?: unknown) => {
       let result: { ok: boolean; payload?: any } | undefined;
       await handlers.get(method)!({
         params,
+        client,
         respond: (ok, payload) => {
           result = { ok, payload };
         },
@@ -142,6 +143,16 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
     const missing = await call("agent.outsideRelayTargets.get", { agentId: "does-not-exist" });
     expect(missing.ok).toBe(false);
     expect(missing.payload.error).toBe("agent_not_found");
+
+    // Defence in depth: an agent gateway-client connection is refused structurally.
+    const fromAgent = await call(
+      "agent.outsideRelayTargets.set",
+      { agentId: "local-lead", targets: [LEAD_A] },
+      { connect: { client: { id: "gateway-client", mode: "backend", displayName: "agent" } } },
+    );
+    expect(fromAgent.ok).toBe(false);
+    expect(fromAgent.payload.error).toBe("operator_only");
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
   });
 
   it("rehydrates a valid pending outside-relay-targets card across restart and drops a tampered one", async () => {
@@ -212,5 +223,65 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
     if (!staleWrite.ok) {
       expect(staleWrite.error).toBe("stale_request");
     }
+  });
+
+  it("refuses raising an outside-relay-targets card with stale expectedPrevious and drops a restored card whose target list moved on disk", async () => {
+    const installHost = () => {
+      const store = createFilePermissionRequestPendingStore({ filePath: pendingPath });
+      configurePermissionRequests(
+        createPermissionRequestHost({
+          appendSystemEntry: vi.fn(async () => ({ ok: true })),
+          deliverSystemSessionInput: vi.fn(async () => ({ ok: true })),
+          store,
+          log: { info: () => {}, warn: () => {}, error: () => {} },
+        }),
+      );
+    };
+
+    installHost();
+
+    // Raise-time checkChange rejects stale expectedPrevious before any card is created.
+    const staleRaise = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "outside-relay-targets", targets: [LEAD_A], expectedPrevious: [LEAD_B] },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(staleRaise.ok).toBe(false);
+
+    // Raise a valid card, then change the agent's outsideRelayTargets on disk before restart restore.
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "outside-relay-targets", targets: [LEAD_A], expectedPrevious: null },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(raised.ok).toBe(true);
+    if (!raised.ok) {
+      return;
+    }
+
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [LEAD_B] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [LEAD_B] },
+          { id: "engram", workspace: path.join(root, "ws-engram") },
+        ],
+      },
+    });
+
+    resetPermissionRequestsForTests();
+    installHost();
+    const restored = await restorePendingPermissionRequests();
+    expect(restored).toEqual({ restored: 0, expired: 0 });
+    const approveAfterMove = await resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approveAfterMove.ok).toBe(false);
+    expect(readAgentOutsideRelayTargets("local-lead")).toMatchObject({ ok: true, targets: [LEAD_B] });
   });
 });

@@ -10,6 +10,8 @@
  * runtime fence can never disagree.
  */
 
+import { isDeepStrictEqual } from "node:util";
+import { normalizeAgentId } from "../routing/session-key.js";
 import { isWellFormedSessionKey, normalizeSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 
 /** Upper bound on entries in one agent's `outsideRelayTargets` list. */
@@ -111,3 +113,62 @@ export function sameOutsideRelayTargets(
   }
   return left.every((value, index) => value === right[index]);
 }
+
+function ownProperty(container: unknown, key: string): unknown {
+  if (container === null || typeof container !== "object" || Array.isArray(container)) {
+    return undefined;
+  }
+  return Object.hasOwn(container, key) ? (container as Record<string, unknown>)[key] : undefined;
+}
+
+function agentOutsideRelayMap(config: unknown): Map<string, unknown[]> {
+  const map = new Map<string, unknown[]>();
+  const list = ownProperty(ownProperty(config, "agents"), "list");
+  if (!Array.isArray(list)) {
+    return map;
+  }
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i];
+    const value = ownProperty(entry, "outsideRelayTargets");
+    if (value === undefined || value === null) {
+      continue;
+    }
+    const rawId = ownProperty(entry, "id");
+    const key = typeof rawId === "string" && rawId.trim() ? normalizeAgentId(rawId) : `#${i}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.push(value);
+    } else {
+      map.set(key, [value]);
+    }
+  }
+  return map;
+}
+
+/**
+ * The `outsideRelayTargets` paths (site defaults or any `agents.list[]` entry)
+ * that an agent config write would set, change, or remove. Empty when none
+ * changed. Used by `requireAgentLeavesOperatorOnlyConfig` so `config.patch`,
+ * `config.apply`, and `config.set` from an agent connection can never bypass
+ * the operator confirm card.
+ */
+export function changedOperatorOnlyOutsideRelayPaths(before: unknown, after: unknown): string[] {
+  const changed: string[] = [];
+  const beforeDefaults = ownProperty(ownProperty(ownProperty(before, "agents"), "defaults"), "outsideRelayTargets");
+  const afterDefaults = ownProperty(ownProperty(ownProperty(after, "agents"), "defaults"), "outsideRelayTargets");
+  if (!isDeepStrictEqual(beforeDefaults ?? null, afterDefaults ?? null)) {
+    changed.push("agents.defaults.outsideRelayTargets");
+  }
+  const beforeAgents = agentOutsideRelayMap(before);
+  const afterAgents = agentOutsideRelayMap(after);
+  const agentKeys = [...new Set([...beforeAgents.keys(), ...afterAgents.keys()])].toSorted();
+  for (const key of agentKeys) {
+    if (!isDeepStrictEqual(beforeAgents.get(key) ?? null, afterAgents.get(key) ?? null)) {
+      changed.push(`agents.list[${key}].outsideRelayTargets`);
+    }
+  }
+  return changed;
+}
+
+export const OUTSIDE_RELAY_AGENT_WRITE_REFUSAL =
+  "outsideRelayTargets is operator-only; an agent cannot set, change or remove it through config writes. Use site_admin update_agent with outsideRelayTargets to ask the operator on a confirm card (or let the operator edit it on the Agents page)";

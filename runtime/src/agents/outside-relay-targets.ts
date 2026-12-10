@@ -11,6 +11,7 @@
 
 import {
   normalizeOutsideRelayTargetsValue,
+  OUTSIDE_RELAY_AGENT_WRITE_REFUSAL,
   readCanonicalOutsideRelayTargets,
   sameOutsideRelayTargets,
 } from "../canon/outside-relay-targets.js";
@@ -18,6 +19,8 @@ import type { OutsideRelayTargetsRequestChange } from "../canon/permission-reque
 import { findAgentEntryIndex, listAgentEntries } from "../commands/agents.config.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { isAgentConfigWriter } from "../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitAgentsUpdated } from "../infra/domain-events/publishers.js";
 import { PermissionRequestStaleError } from "../permission-requests/registry.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -233,7 +236,11 @@ export async function applyOutsideRelayTargetsRequest(params: {
 type RpcHost = {
   registerGatewayMethod: (
     name: string,
-    handler: (ctx: { params?: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown,
+    handler: (ctx: {
+      params?: unknown;
+      client?: GatewayClient | null;
+      respond: (ok: boolean, payload?: unknown) => void;
+    }) => unknown,
   ) => void;
 };
 
@@ -260,7 +267,14 @@ export function registerOutsideRelayTargetsRpcs(api: RpcHost): void {
     });
   });
 
-  api.registerGatewayMethod("agent.outsideRelayTargets.set", async ({ params, respond }) => {
+  api.registerGatewayMethod("agent.outsideRelayTargets.set", async ({ params, client, respond }) => {
+    if (isAgentConfigWriter(client)) {
+      respond(false, {
+        error: "operator_only",
+        message: OUTSIDE_RELAY_AGENT_WRITE_REFUSAL,
+      });
+      return;
+    }
     const p = (params ?? {}) as { agentId?: unknown; targets?: unknown };
     const agentId = typeof p.agentId === "string" ? p.agentId : "";
     const result = await writeAgentOutsideRelayTargets({

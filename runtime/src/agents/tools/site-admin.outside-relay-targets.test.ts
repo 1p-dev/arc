@@ -364,4 +364,50 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
     expect(approved.ok).toBe(true);
     expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
   });
+
+  it("refuses Approve on a null-clear card if agents.defaults.outsideRelayTargets changed on disk since the card was raised", async () => {
+    const THIRD_TARGET = "agent:ops:subagent:a2a-other-lead";
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [SECOND_TARGET] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [TARGET_LEAD] },
+        ],
+      },
+    });
+
+    const res = json(
+      await makeTool().execute("call-clear-stale-defaults", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { outsideRelayTargets: null },
+      }),
+    );
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe("pending");
+    expect(res.question).toContain(SECOND_TARGET);
+
+    // Site defaults change before Approve while local-lead's own list stays unchanged.
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [THIRD_TARGET] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead"), outsideRelayTargets: [TARGET_LEAD] },
+        ],
+      },
+    });
+
+    const approved = await resolvePermissionRequest({
+      id: res.requestId,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(false);
+    if (!approved.ok) {
+      expect(approved.stale).toBe("uses");
+    }
+    expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toEqual([TARGET_LEAD]);
+  });
 });
