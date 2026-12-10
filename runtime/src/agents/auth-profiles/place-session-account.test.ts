@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import {
+  candidateOf,
+  liveDeps,
   settleSessionAccount,
   placedAccountMovedAtLimit,
   placeSessionAccount,
@@ -11,7 +16,15 @@ import {
   type SessionPlacementDeps,
 } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
+import { isPastStopPoint } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin]);
 
 // The placer's wiring (account placement, part 4): which accounts it may
 // choose among, what it reads for room, and the account a session keeps.
@@ -337,5 +350,168 @@ describe("placing asks for a read of accounts it cannot read", () => {
     };
     placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: allRead });
     expect(asked).toEqual(["anthropic"]);
+  });
+});
+
+describe("router via accounts keep their real Claude placement profile", () => {
+  const ROUTER_KEY = "router-client-test-value"; // secret-scan-ok: test fixture
+  const ARC_USE_ON = { allowed: true, by: "operator", at: "2026-12-10T14:20:00Z" } as const;
+  const VIA_IDS = [
+    "anthropic:via:cliproxy:a5",
+    "anthropic:via:cliproxy:a4",
+    "anthropic:via:cliproxy:a3",
+    "anthropic:via:cliproxy:a1",
+    "anthropic:via:cliproxy:a7",
+  ] as const;
+
+  function viaStore(): AuthProfileStore {
+    const planByPrefix: Record<string, string> = {
+      a5: "Claude Max 20x",
+      a4: "Claude Max 20x",
+      a3: "Claude Max 20x",
+      a1: "Claude Pro",
+      a7: "Claude Max 20x",
+    };
+    const emailByPrefix: Record<string, string> = {
+      a5: "d3@example.com",
+      a4: "d1@example.com",
+      a3: "d2@example.com",
+      a1: "pro-owner@example.com",
+      a7: "d4@example.com",
+    };
+    const profiles: AuthProfileStore["profiles"] = {
+      "cliproxy:default": {
+        type: "api_key",
+        provider: "cliproxy",
+        key: ROUTER_KEY,
+      },
+    };
+    const accounts: Record<string, Record<string, unknown>> = {};
+    const arcUse: Record<string, typeof ARC_USE_ON> = {};
+    for (const id of VIA_IDS) {
+      const prefix = id.split(":").at(-1) ?? "";
+      const plan = planByPrefix[prefix];
+      const email = emailByPrefix[prefix];
+      profiles[id] = {
+        type: "api_key",
+        provider: "anthropic",
+        key: ROUTER_KEY,
+        accountKind: "subscription",
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix,
+          ref: `auth-${prefix}`,
+          label: "CLIProxyAPI",
+        },
+        display: { email, status: "active" },
+      };
+      // Mirrors `syncVirtualAccountPlanFromUsageSnapshot` (`paid-extra.ts`): branded label in plan/planLabel, no rateTier.
+      accounts[id] = {
+        provider: "anthropic",
+        profileSource: "oauth",
+        email,
+        plan,
+        planLabel: plan,
+        fetchedAt: NOW - 60_000,
+        details: { viaRef: `auth-${prefix}` },
+      };
+      arcUse[id] = ARC_USE_ON;
+    }
+    return {
+      version: 1,
+      profiles,
+      order: { anthropic: [...VIA_IDS] },
+      usageStats: {
+        "anthropic:via:cliproxy:a5": { usageCooldownUntil: NOW + 14 * HOUR },
+      },
+      arcUse,
+      accounts,
+    } as unknown as AuthProfileStore;
+  }
+
+  function viaDeps(
+    readings: Record<string, { fiveHour: number; week: number }>,
+    recent = new RecentPlacements(),
+  ): SessionPlacementDeps {
+    const live = liveDeps();
+    return {
+      usageOf: (profileId) => {
+        const reading = readings[profileId];
+        return reading
+          ? {
+              windows: [
+                { label: "5h", usedPercent: reading.fiveHour, accountWide: true },
+                { label: "Week", usedPercent: reading.week, accountWide: true },
+              ],
+              fresh: true,
+            }
+          : undefined;
+      },
+      profileOf: live.profileOf,
+      recent,
+      requestRead: () => {},
+    };
+  }
+
+  it("places onto open Max 20x via accounts (a3/a4) instead of piling onto a7, while keeping real Pro (a1) past its stop", () => {
+    const readings = {
+      "anthropic:via:cliproxy:a5": { fiveHour: 100, week: 100 },
+      "anthropic:via:cliproxy:a4": { fiveHour: 10, week: 83 },
+      "anthropic:via:cliproxy:a3": { fiveHour: 5, week: 79 },
+      "anthropic:via:cliproxy:a1": { fiveHour: 0, week: 83 },
+      "anthropic:via:cliproxy:a7": { fiveHour: 40, week: 37 },
+    };
+    const s = viaStore();
+    const shared = viaDeps(readings);
+
+    expect(
+      isPastStopPoint(
+        candidateOf({ store: s, provider: "anthropic", profileId: "anthropic:via:cliproxy:a1", now: NOW, deps: shared }),
+      ),
+    ).toBe(true);
+    expect(
+      isPastStopPoint(
+        candidateOf({ store: s, provider: "anthropic", profileId: "anthropic:via:cliproxy:a3", now: NOW, deps: shared }),
+      ),
+    ).toBe(false);
+    expect(
+      isPastStopPoint(
+        candidateOf({ store: s, provider: "anthropic", profileId: "anthropic:via:cliproxy:a4", now: NOW, deps: shared }),
+      ),
+    ).toBe(false);
+
+    const first = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
+    const second = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
+    const third = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
+
+    expect(first).toBe("anthropic:via:cliproxy:a3");
+    expect(second).toBe("anthropic:via:cliproxy:a4");
+    expect([first, second, third]).toEqual([
+      "anthropic:via:cliproxy:a3",
+      "anthropic:via:cliproxy:a4",
+      "anthropic:via:cliproxy:a3",
+    ]);
+    expect([first, second, third]).not.toContain("anthropic:via:cliproxy:a1");
+    expect([first, second, third]).not.toContain("anthropic:via:cliproxy:a5");
+
+    // Harness placement (`gateway/harness-pool/place.ts`) calls `placeSessionAccount` with `listed`.
+    const harnessDeps = viaDeps(readings);
+    const harnessFirst = placeSessionAccount({
+      store: s,
+      provider: "anthropic",
+      listed: VIA_IDS,
+      now: NOW,
+      deps: harnessDeps,
+    });
+    const harnessSecond = placeSessionAccount({
+      store: s,
+      provider: "anthropic",
+      listed: VIA_IDS,
+      now: NOW,
+      deps: harnessDeps,
+    });
+    expect([harnessFirst, harnessSecond]).toEqual(["anthropic:via:cliproxy:a3", "anthropic:via:cliproxy:a4"]);
   });
 });
