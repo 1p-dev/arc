@@ -9,7 +9,7 @@ import {
   isBrokeredConnectionBundle,
   parseBrokeredConnectionBundle,
 } from "./brokered/bundle.js";
-import { findConnectionClientById } from "./brokered/client-registry.js";
+import { findConnectionClientById, findConnectionClientForAdapter } from "./brokered/client-registry.js";
 import { disconnectBrokeredConnection, startBrokeredConnection } from "./brokered/flow.js";
 import { BrokeredAccessTokenProjector } from "./brokered/projector.js";
 import { byoTokenEnvAlias, registerByoBroker } from "./byo-oauth/broker.js";
@@ -1004,17 +1004,35 @@ async function mailboxAccessToken(
   input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: AdapterDeps,
 ): Promise<ConnectionMailboxAccessToken> {
+  const purpose: ConnectionMailboxTokenPurpose = input.purpose ?? "mailbox";
+  // When no brokered Microsoft 365 client is registered, no connection on this install can serve
+  // HTTPS API mail sending, so refuse before any Vault call (matching main).
+  if (purpose === "send" && !findConnectionClientForAdapter(MICROSOFT_365_ADAPTER_ID, deps.connectionClients)) {
+    throw new ConnectionFailure(
+      "missing_capability",
+      "Microsoft 365 connections do not support HTTPS API mail sending yet",
+      MICROSOFT_365_ADAPTER_ID,
+    );
+  }
   const id = optionalText(input.connectionId, 200);
   if (!id) {
     throw new Error("Microsoft 365 connection reference is invalid");
   }
-  const purpose: ConnectionMailboxTokenPurpose = input.purpose ?? "mailbox";
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(connectionOperatorContext(), id);
   if (!isConnectedMicrosoft365Item(item)) {
     throw new ConnectionFailure(
       "needs_reconnect",
       "Microsoft 365 connection needs to be reconnected",
+      MICROSOFT_365_ADAPTER_ID,
+    );
+  }
+  // Even when a brokered client is registered on this install, refuse own-app items from their
+  // metadata tags before resolving any secret material.
+  if (purpose === "send" && !item.metadata.tags.includes(BROKERED_CLIENT_TAG)) {
+    throw new ConnectionFailure(
+      "missing_capability",
+      "Microsoft 365 connections do not support HTTPS API mail sending yet",
       MICROSOFT_365_ADAPTER_ID,
     );
   }

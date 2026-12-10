@@ -631,6 +631,7 @@ describe("Microsoft 365 connection adapter", () => {
     function connectedM365Service(input: {
       brokered?: boolean;
       brokeredCapabilities?: Array<"email.send">;
+      registerBrokeredClient?: boolean;
       alreadyGranted?: boolean;
     }) {
       const tags = input.brokered ? ["microsoft-365", BROKERED_CLIENT_TAG] : ["microsoft-365", "oauth", "email"];
@@ -688,25 +689,26 @@ describe("Microsoft 365 connection adapter", () => {
       const fetch = vi.fn<typeof globalThis.fetch>(
         async () => new Response(JSON.stringify({ ok: true }), { status: 202 }),
       );
-      const connectionClients: readonly ConnectionClientRegistration[] | undefined = input.brokered
-        ? [
-            {
-              id: "test-connect",
-              adapters: ["microsoft-365"],
-              capabilities: { "microsoft-365": ["email.send"] },
-              mayOffer: () => ({ offer: true }),
-              start: async () => ({ authorizationUrl: "https://connect.example.test/go/1", expiresAt: 60_000 }),
-              collect: async () => {
-                throw new Error("not used");
+      const connectionClients: readonly ConnectionClientRegistration[] =
+        (input.registerBrokeredClient ?? Boolean(input.brokered))
+          ? [
+              {
+                id: "test-connect",
+                adapters: ["microsoft-365"],
+                capabilities: { "microsoft-365": ["email.send"] },
+                mayOffer: () => ({ offer: true }),
+                start: async () => ({ authorizationUrl: "https://connect.example.test/go/1", expiresAt: 60_000 }),
+                collect: async () => {
+                  throw new Error("not used");
+                },
+                accessToken: async () => ({
+                  accessToken: "graph-access-token", // secret-scan-ok: fixture
+                  expiresAt: 10_000_000,
+                }),
+                revoke: async () => undefined,
               },
-              accessToken: async () => ({
-                accessToken: "graph-access-token", // secret-scan-ok: fixture
-                expiresAt: 10_000_000,
-              }),
-              revoke: async () => undefined,
-            },
-          ]
-        : undefined;
+            ]
+          : [];
       const service = createConnectionService({
         callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
         microsoft365CallbackUrl: CALLBACK,
@@ -929,6 +931,48 @@ describe("Microsoft 365 connection adapter", () => {
       expect(calledHref).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
       expect(calledInit?.method).toBe("POST");
       expect(new Headers(calledInit?.headers).get("authorization")).toBe("Bearer graph-access-token"); // secret-scan-ok: fixture
+    });
+
+    it("refuses own-app mailboxAccessToken(purpose: send) before any Vault call when no brokered client is registered, and before secret resolution when one is", async () => {
+      const noClient = connectedM365Service({ brokered: false, registerBrokeredClient: false });
+      await expect(
+        noClient.service.runtime.mailboxAccessToken({ connectionRef: M365_REF, purpose: "send" }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: "Microsoft 365 connections do not support HTTPS API mail sending yet",
+      });
+      expect(noClient.getManagedItem).not.toHaveBeenCalled();
+      expect(noClient.resolveForIntegration).not.toHaveBeenCalled();
+      expect(noClient.grantItem).not.toHaveBeenCalled();
+      expect(noClient.fetch).not.toHaveBeenCalled();
+
+      const withClientOwnApp = connectedM365Service({ brokered: false, registerBrokeredClient: true });
+      await expect(
+        withClientOwnApp.service.runtime.mailboxAccessToken({ connectionRef: M365_REF, purpose: "send" }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: "Microsoft 365 connections do not support HTTPS API mail sending yet",
+      });
+      expect(withClientOwnApp.getManagedItem).toHaveBeenCalledTimes(1);
+      expect(withClientOwnApp.resolveForIntegration).not.toHaveBeenCalled();
+      expect(withClientOwnApp.grantItem).not.toHaveBeenCalled();
+      expect(withClientOwnApp.fetch).not.toHaveBeenCalled();
+
+      const brokered = connectedM365Service({
+        brokered: true,
+        brokeredCapabilities: ["email.send"],
+        registerBrokeredClient: true,
+      });
+      await expect(
+        brokered.service.runtime.mailboxAccessToken({ connectionRef: M365_REF, purpose: "send" }),
+      ).resolves.toMatchObject({
+        accessToken: "graph-access-token", // secret-scan-ok: fixture
+        scopes: ["Mail.Send", "User.Read"],
+      });
     });
   });
 });
