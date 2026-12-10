@@ -2,8 +2,10 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { watchDirectory, type ParcelWatcherEvent, type ParcelWatcherModule } from "./native-dir-watcher.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -309,4 +311,234 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
     expect(matchedCount).toBe(50_000);
     expect(realpathCalls).toBe(0);
   }, 30_000);
+});
+
+describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-1210)", () => {
+  it("keeps delete teardown bounded and sub-linear across 1k vs 10k sub-subscriptions", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+
+    async function measureSubSubscriptionDeleteBurst(subDirCount: number, deleteCount: number) {
+      const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "t1210-scale-")));
+      const root = path.join(outer, "root");
+      const keepDir = path.join(root, "keep");
+      fs.mkdirSync(keepDir, { recursive: true });
+      for (let i = 0; i < subDirCount; i++) {
+        fs.mkdirSync(path.join(keepDir, `s${i}`));
+      }
+
+      const subCallbacks = new Map<string, (err: Error | null, events: ParcelWatcherEvent[]) => unknown>();
+      let activeSubs = 0;
+      let totalUnsubscribes = 0;
+
+      const fakeParcel: ParcelWatcherModule = {
+        subscribe: async (dir, fn) => {
+          activeSubs += 1;
+          subCallbacks.set(dir, fn);
+          return {
+            unsubscribe: async () => {
+              activeSubs -= 1;
+              totalUnsubscribes += 1;
+              subCallbacks.delete(dir);
+            },
+          };
+        },
+      };
+
+      let deliveredDeletes = 0;
+      const handle = watchDirectory({
+        root,
+        backend: "parcel-watcher",
+        parcelLoader: async () => fakeParcel,
+        onBatch: (batch) => {
+          for (const ev of batch) {
+            if (ev.type === "delete") {
+              deliveredDeletes += 1;
+            }
+          }
+        },
+      });
+
+      try {
+        await handle.ready;
+        const rootCb = subCallbacks.get(root);
+        expect(rootCb).toBeDefined();
+
+        // Trigger expandCreatedDirectory(keep) so all `subDirCount` immediate subdirs get sub-subscriptions.
+        rootCb?.(null, [{ type: "create", path: keepDir }]);
+        await vi.waitFor(() => expect(activeSubs).toBe(subDirCount + 1), { timeout: 30_000 });
+
+        // Measure event-loop delay across `deleteCount` single-event native callbacks
+        // (matching mai's JSArray[1] gdb stack) plus tearing down the entire `keep` subtree.
+        const eld = monitorEventLoopDelay({ resolution: 10 });
+        eld.enable();
+        const t0 = performance.now();
+
+        for (let i = 0; i < deleteCount; i++) {
+          rootCb?.(null, [{ type: "delete", path: path.join(root, "victim", `f-${i}.txt`) }]);
+        }
+        await vi.waitFor(() => expect(deliveredDeletes).toBeGreaterThanOrEqual(deleteCount), { timeout: 30_000 });
+        const unrelatedWallMs = performance.now() - t0;
+
+        // Now delete `keep` itself, tearing down all `subDirCount` sub-subscriptions.
+        const tTeardown = performance.now();
+        rootCb?.(null, [{ type: "delete", path: keepDir }]);
+        await vi.waitFor(() => expect(activeSubs).toBe(1), { timeout: 30_000 });
+        const teardownWallMs = performance.now() - tTeardown;
+
+        eld.disable();
+        return {
+          subDirCount,
+          deleteCount,
+          unrelatedWallMs: Number(unrelatedWallMs.toFixed(1)),
+          teardownWallMs: Number(teardownWallMs.toFixed(1)),
+          eldMaxMs: Number((eld.max / 1e6).toFixed(1)),
+          totalUnsubscribes,
+          activeSubs,
+        };
+      } finally {
+        await handle.close();
+        fs.rmSync(outer, { recursive: true, force: true });
+      }
+    }
+
+    const r1k = await measureSubSubscriptionDeleteBurst(1_000, 2_000);
+    const r10k = await measureSubSubscriptionDeleteBurst(10_000, 2_000);
+    console.log(JSON.stringify({ subScaling1kVs10k: { r1k, r10k } }, null, 2));
+
+    expect(r1k.totalUnsubscribes).toBe(1_000);
+    expect(r10k.totalUnsubscribes).toBe(10_000);
+    // Max single event-loop block must stay well below 200 ms even at 10k sub-subscriptions.
+    expect(r1k.eldMaxMs).toBeLessThan(200);
+    expect(r10k.eldMaxMs).toBeLessThan(200);
+    // Unrelated delete cost must not scale linearly with total sub-subscription count (10x subs != 10x cost).
+    expect(r10k.unrelatedWallMs).toBeLessThan(Math.max(r1k.unrelatedWallMs * 4, 300));
+  }, 60_000);
+
+  it("handles real @parcel/watcher rm -rf over 1,000 runtime-created sub-subscriptions without blocking or duplicating deletes", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const dirCount = 1_000;
+    const filesPerDir = 3;
+    const expectedUniqueDeletes = 1 + dirCount * (2 + filesPerDir); // pipe + a{i} + ks + 3 files
+
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "t1210-real-")));
+    const root = path.join(outer, "root");
+    fs.mkdirSync(root, { recursive: true });
+
+    const realParcelMod = (await import("@parcel/watcher")) as {
+      default?: ParcelWatcherModule;
+    } & ParcelWatcherModule;
+    const realParcel: ParcelWatcherModule = realParcelMod.default ?? realParcelMod;
+
+    let totalSubs = 0;
+    let activeSubs = 0;
+    let totalUnsubs = 0;
+    const wrappedParcel: ParcelWatcherModule = {
+      ...realParcel,
+      subscribe: async (dir, fn, opts) => {
+        totalSubs += 1;
+        activeSubs += 1;
+        const sub = await realParcel.subscribe(dir, fn, opts);
+        return {
+          unsubscribe: async () => {
+            totalUnsubs += 1;
+            activeSubs -= 1;
+            return sub.unsubscribe();
+          },
+        };
+      },
+    };
+
+    let deliveredDeletes = 0;
+    const uniqueDeletes = new Set<string>();
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => wrappedParcel,
+      onBatch: (batch) => {
+        for (const ev of batch) {
+          if (ev.type === "delete") {
+            deliveredDeletes += 1;
+            uniqueDeletes.add(ev.path);
+          }
+        }
+      },
+    });
+
+    try {
+      await handle.ready;
+      const pipeDir = path.join(root, "pipe");
+      fs.mkdirSync(pipeDir, { recursive: true });
+      // Allow root's watch on `pipe` to attach before creating nested `a{i}/ks` subtrees.
+      await new Promise((r) => setTimeout(r, 700));
+
+      for (let i = 0; i < dirCount; i++) {
+        const ks = path.join(pipeDir, `a${i}`, "ks");
+        fs.mkdirSync(ks, { recursive: true });
+        for (let f = 0; f < filesPerDir; f++) {
+          fs.writeFileSync(path.join(ks, `f${f}.txt`), "x");
+        }
+      }
+
+      // Wait for runtime sub-subscriptions to finish attaching.
+      let prevSubs = -1;
+      for (let t = 0; t < 40; t++) {
+        await new Promise((r) => setTimeout(r, 200));
+        if (totalSubs === prevSubs && totalSubs > 500 && t >= 4) {
+          break;
+        }
+        prevSubs = totalSubs;
+      }
+      const subsBeforeDelete = activeSubs;
+      expect(subsBeforeDelete).toBeGreaterThan(500);
+
+      deliveredDeletes = 0;
+      uniqueDeletes.clear();
+
+      const eld = monitorEventLoopDelay({ resolution: 10 });
+      eld.enable();
+      const t0 = performance.now();
+      await execFileAsync("rm", ["-rf", "--", pipeDir]);
+
+      await vi.waitFor(
+        () => {
+          expect(uniqueDeletes.size).toBe(expectedUniqueDeletes);
+          expect(activeSubs).toBe(1);
+        },
+        { timeout: 20_000 },
+      );
+      const wallMs = performance.now() - t0;
+      eld.disable();
+
+      const eldMaxMs = Number((eld.max / 1e6).toFixed(1));
+      console.log(
+        JSON.stringify(
+          {
+            realParcelBurst: {
+              dirCount,
+              subsBeforeDelete,
+              totalUnsubs,
+              activeAfterDelete: activeSubs,
+              deliveredDeletes,
+              uniqueDeletes: uniqueDeletes.size,
+              wallMs: Number(wallMs.toFixed(1)),
+              eldMaxMs,
+            },
+          },
+          null,
+          2,
+        ),
+      );
+
+      expect(eldMaxMs).toBeLessThan(200);
+      expect(deliveredDeletes).toBe(expectedUniqueDeletes);
+      expect(totalUnsubs).toBe(subsBeforeDelete - 1);
+    } finally {
+      await handle.close();
+      fs.rmSync(outer, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

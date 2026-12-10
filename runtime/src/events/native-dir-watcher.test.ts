@@ -789,4 +789,177 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     await vi.waitFor(() => expect(createdMd.size).toBe(100), { timeout: 5_000 });
     expect(createdMd.has(keep)).toBe(false);
   });
+
+  it("native callback only enqueues and never drains synchronously across back-to-back single-event bursts (#1193)", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-async-enqueue-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    fs.mkdirSync(root, { recursive: true });
+
+    let capturedCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (_dir, fn) => {
+        capturedCb = fn;
+        return { unsubscribe: async () => {} };
+      },
+    };
+
+    const sliceSizes: number[] = [];
+    const handle = watchDirectory({
+      root,
+      batchSliceSize: 100,
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => sliceSizes.push(batch.length),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    // Fire 350 back-to-back single-event native callbacks synchronously (mai's JSArray[1] pattern).
+    for (let i = 0; i < 350; i++) {
+      capturedCb?.(null, [{ type: "delete", path: path.join(root, "ws", `f-${i}.txt`) }]);
+    }
+    // Must not have drained synchronously inside any native callback.
+    expect(sliceSizes).toHaveLength(0);
+
+    await vi.waitFor(() => {
+      const total = sliceSizes.reduce((acc, n) => acc + n, 0);
+      expect(total).toBe(350);
+    });
+    expect(sliceSizes).toEqual([100, 100, 100, 50]);
+  });
+
+  it("avoids overlapping sub-subscriptions for natively watched subdirs and tears down only matching prefixes (#1193)", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-prefix-overlap-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const pipe = path.join(root, "pipe");
+    const pipeWatched = path.join(pipe, "already-watched");
+    const pipeUnwatched = path.join(pipe, "needs-sub");
+    const pipe2 = path.join(root, "pipe2");
+    const pipe2Sub = path.join(pipe2, "keep-sub");
+    fs.mkdirSync(pipeWatched, { recursive: true });
+    fs.mkdirSync(pipeUnwatched, { recursive: true });
+    fs.mkdirSync(pipe2Sub, { recursive: true });
+
+    const subscribedDirs: string[] = [];
+    const unsubscribedDirs: string[] = [];
+    const callbacks = new Map<string, (err: Error | null, events: ParcelWatcherEvent[]) => unknown>();
+
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir, fn) => {
+        subscribedDirs.push(dir);
+        callbacks.set(dir, fn);
+        return {
+          unsubscribe: async () => {
+            unsubscribedDirs.push(dir);
+            callbacks.delete(dir);
+          },
+        };
+      },
+    };
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => events.push(...batch),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    const rootCb = callbacks.get(root);
+    expect(rootCb).toBeDefined();
+
+    // Deliver native creates for `pipe`, `pipe/already-watched` (so root already watches it), and `pipe2`.
+    rootCb?.(null, [
+      { type: "create", path: pipe },
+      { type: "create", path: pipeWatched },
+      { type: "create", path: pipe2 },
+    ]);
+
+    await vi.waitFor(() => {
+      expect(subscribedDirs).toContain(pipeUnwatched);
+      expect(subscribedDirs).toContain(pipe2Sub);
+    });
+    // `pipe/already-watched` was already watched natively by root -> must NOT get an overlapping sub-subscription.
+    expect(subscribedDirs).not.toContain(pipeWatched);
+
+    // Deleting a file under `pipe/needs-sub` must NOT tear down `pipe/needs-sub`.
+    rootCb?.(null, [{ type: "delete", path: path.join(pipeUnwatched, "leaf.txt") }]);
+    await vi.waitFor(() => expect(events.some((e) => e.path === path.join(pipeUnwatched, "leaf.txt"))).toBe(true));
+    expect(unsubscribedDirs).toEqual([]);
+
+    // Deleting `pipe` must tear down `pipe/needs-sub`, but NEVER sibling prefix `pipe2/keep-sub`.
+    rootCb?.(null, [{ type: "delete", path: pipe }]);
+    await vi.waitFor(() => expect(unsubscribedDirs).toContain(pipeUnwatched));
+    expect(unsubscribedDirs).not.toContain(pipe2Sub);
+    expect(callbacks.has(pipe2Sub)).toBe(true);
+  });
+
+  it("cancels and unsubscribes an in-flight sub-subscription if its ancestor is deleted mid-subscribe (#1193)", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-inflight-race-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const pipe = path.join(root, "pipe");
+    const subDir = path.join(pipe, "sub");
+    fs.mkdirSync(subDir, { recursive: true });
+
+    let rootCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
+    let resolveSub!: () => void;
+    let subCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
+    let subStarted = false;
+    let subUnsubscribed = false;
+
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir, fn) => {
+        if (dir === root) {
+          rootCb = fn;
+          return { unsubscribe: async () => {} };
+        }
+        subStarted = true;
+        subCb = fn;
+        await new Promise<void>((r) => {
+          resolveSub = r;
+        });
+        return {
+          unsubscribe: async () => {
+            subUnsubscribed = true;
+          },
+        };
+      },
+    };
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => events.push(...batch),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    rootCb?.(null, [{ type: "create", path: pipe }]);
+    await vi.waitFor(() => expect(subStarted).toBe(true));
+
+    // Delete `pipe` BEFORE the in-flight `subscribe(pipe/sub)` resolves.
+    rootCb?.(null, [{ type: "delete", path: pipe }]);
+    await vi.waitFor(() => expect(events.some((e) => e.path === pipe && e.type === "delete")).toBe(true));
+
+    // Now resolve the in-flight subscribe: it must unsubscribe immediately and ignore late callbacks.
+    resolveSub();
+    await vi.waitFor(() => expect(subUnsubscribed).toBe(true));
+
+    const beforeLate = events.length;
+    subCb?.(null, [{ type: "delete", path: path.join(subDir, "late.txt") }]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events.length).toBe(beforeLate);
+  });
 });

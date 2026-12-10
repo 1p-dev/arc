@@ -1462,7 +1462,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           if (gone) {
             if (dir !== resolvedRoot && knownDirs.has(dir)) {
               teardownSubSubscriptionsUnder(dir);
-              untrackTreeInto(dir, recovered);
+              untrackTreeInto(dir, recovered, { recordEmitted: true });
             }
             continue;
           }
@@ -1474,7 +1474,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             const code = (err as NodeJS.ErrnoException)?.code;
             if ((code === "ENOENT" || code === "ENOTDIR") && dir !== resolvedRoot && knownDirs.has(dir)) {
               teardownSubSubscriptionsUnder(dir);
-              untrackTreeInto(dir, recovered);
+              untrackTreeInto(dir, recovered, { recordEmitted: true });
             }
             continue;
           }
@@ -1511,7 +1511,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             for (const child of Array.from(trackedKids)) {
               if (!liveNames.has(nodePath.basename(child))) {
                 teardownSubSubscriptionsUnder(child);
-                untrackTreeInto(child, recovered);
+                untrackTreeInto(child, recovered, { recordEmitted: true });
               }
               ops += 1;
               if (ops % SEED_PARSE_YIELD_EVERY === 0) {
