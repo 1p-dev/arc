@@ -118,39 +118,42 @@ describe("migrated session model-pin lazy redirect", () => {
       "cliproxy/legacy-bare": "anthropic/legacy-bare",
     });
 
+    const liveProfiles = new Set(["anthropic:via:cliproxy:a1", "google-antigravity:via:cliproxy:a8"]);
+    const hasProfile = (id: string) => liveProfiles.has(id);
+
     const combined = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh@cliproxy:a8[high]" });
-    expect(redirectMigratedSessionModelPin({ entry: combined })).toBe(true);
+    expect(redirectMigratedSessionModelPin({ entry: combined, hasProfile })).toBe(true);
     expect(combined.modelOverride).toBe(
       "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
     );
 
     // Explicit migrated `@cliproxy:a1` narrows a multi-upstream pooled pin to `a1`'s upstream provider.
     const pinnedToA1 = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5@cliproxy:a1[xhigh]" });
-    expect(redirectMigratedSessionModelPin({ entry: pinnedToA1 })).toBe(true);
+    expect(redirectMigratedSessionModelPin({ entry: pinnedToA1, hasProfile })).toBe(true);
     expect(pinnedToA1.providerOverride).toBe("anthropic");
     expect(pinnedToA1.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a1[xhigh]");
 
     // Unpinned router session pin carries `@<viaProfileId>` so same-upstream direct keys are excluded.
     const unpinnedRouter = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5[high]" });
-    expect(redirectMigratedSessionModelPin({ entry: unpinnedRouter })).toBe(true);
+    expect(redirectMigratedSessionModelPin({ entry: unpinnedRouter, hasProfile })).toBe(true);
     expect(unpinnedRouter.providerOverride).toBe("google-antigravity");
     expect(unpinnedRouter.modelOverride).toBe("claude-opus-5-5@google-antigravity:via:cliproxy:a8[high]");
 
     // Explicit parent-connection `@cliproxy:default` resolves to that connection's `:via:` profile (never bare).
     const parentPinned = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh@cliproxy:default[high]" });
-    expect(redirectMigratedSessionModelPin({ entry: parentPinned })).toBe(true);
+    expect(redirectMigratedSessionModelPin({ entry: parentPinned, hasProfile })).toBe(true);
     expect(parentPinned.modelOverride).toBe(
       "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
     );
 
     // Explicit parent-connection pin for a different connection (`@cliproxy:other`) with no mapping stays untouched.
     const otherParentPinned = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh@cliproxy:other[high]" });
-    expect(redirectMigratedSessionModelPin({ entry: otherParentPinned })).toBe(false);
+    expect(redirectMigratedSessionModelPin({ entry: otherParentPinned, hasProfile })).toBe(false);
     expect(otherParentPinned.modelOverride).toBe("cliproxy/gemini-4-neon-xhigh@cliproxy:other[high]");
 
     // Legacy bare row with an explicit parent-connection pin stays untouched rather than widening payers.
     const bareParentPinned = makeEntry({ modelOverride: "cliproxy/legacy-bare@cliproxy:default[high]" });
-    expect(redirectMigratedSessionModelPin({ entry: bareParentPinned })).toBe(false);
+    expect(redirectMigratedSessionModelPin({ entry: bareParentPinned, hasProfile })).toBe(false);
     expect(bareParentPinned.modelOverride).toBe("cliproxy/legacy-bare@cliproxy:default[high]");
   });
 
@@ -160,6 +163,7 @@ describe("migrated session model-pin lazy redirect", () => {
       "cliproxy/claude-opus-5-5@cliproxy:default": "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
       "cliproxy/claude-opus-5-5@cliproxy:work": "anthropic/claude-opus-5-5@anthropic:via:cliproxy-work:w1",
     });
+    const hasProfile = (id: string) => id === "anthropic:via:cliproxy:a1" || id === "anthropic:via:cliproxy-work:w1";
 
     // Legacy split pin where `sessions.patch` stored the router connection in `authProfileOverride`.
     const workEntry = makeEntry({
@@ -168,7 +172,7 @@ describe("migrated session model-pin lazy redirect", () => {
       authProfileOverride: "cliproxy:work",
       authProfileOverrideSource: "user",
     });
-    expect(redirectMigratedSessionModelPin({ entry: workEntry })).toBe(true);
+    expect(redirectMigratedSessionModelPin({ entry: workEntry, hasProfile })).toBe(true);
     expect(workEntry.providerOverride).toBe("anthropic");
     expect(workEntry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy-work:w1");
     expect(workEntry.authProfileOverride).toBeUndefined();
@@ -181,9 +185,41 @@ describe("migrated session model-pin lazy redirect", () => {
       authProfileOverride: "cliproxy:other",
       authProfileOverrideSource: "user",
     });
-    expect(redirectMigratedSessionModelPin({ entry: unmappedEntry })).toBe(false);
+    expect(redirectMigratedSessionModelPin({ entry: unmappedEntry, hasProfile })).toBe(false);
     expect(unmappedEntry.providerOverride).toBe("cliproxy");
     expect(unmappedEntry.modelOverride).toBe("claude-opus-5-5");
     expect(unmappedEntry.authProfileOverride).toBe("cliproxy:other");
+  });
+
+  it("skips stale redirects whose target @profile no longer exists and keeps the pin on its own connection", () => {
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+    });
+    writeMigratedModelRefs({
+      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      "cliproxy/claude-haiku-5-5@cliproxy:default": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      "cliproxy/a1/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+
+    const missing = () => false;
+    const splitEntry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" });
+    expect(redirectMigratedSessionModelPin({ entry: splitEntry, hasProfile: missing })).toBe(false);
+    expect(splitEntry.providerOverride).toBe("cliproxy");
+    expect(splitEntry.modelOverride).toBe("claude-haiku-5-5");
+
+    const parentEntry = makeEntry({ modelOverride: "cliproxy/claude-haiku-5-5@cliproxy:default" });
+    expect(redirectMigratedSessionModelPin({ entry: parentEntry, hasProfile: missing })).toBe(false);
+    expect(parentEntry.modelOverride).toBe("cliproxy/claude-haiku-5-5@cliproxy:default");
+
+    const legacyViaEntry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5@cliproxy:a1" });
+    expect(redirectMigratedSessionModelPin({ entry: legacyViaEntry, hasProfile: missing })).toBe(false);
+    expect(legacyViaEntry.providerOverride).toBe("cliproxy");
+    expect(legacyViaEntry.modelOverride).toBe("claude-haiku-5-5@cliproxy:a1");
+
+    // Once the target profile actually exists, the redirect applies normally.
+    const live = (id: string) => id === "anthropic:via:cliproxy:a1";
+    expect(redirectMigratedSessionModelPin({ entry: splitEntry, hasProfile: live })).toBe(true);
+    expect(splitEntry.providerOverride).toBe("anthropic");
+    expect(splitEntry.modelOverride).toBe("claude-haiku-5-5@anthropic:via:cliproxy:a1");
   });
 });

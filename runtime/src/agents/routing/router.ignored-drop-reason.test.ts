@@ -60,6 +60,8 @@ describe("operator_ignored survives from the store to the presenter", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "router-ignored-reason-"));
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue([
@@ -124,6 +126,8 @@ describe("the drop reason follows the intent ladder", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "router-drop-ladder-"));
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue([

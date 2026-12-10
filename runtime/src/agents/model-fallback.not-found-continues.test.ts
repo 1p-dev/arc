@@ -67,7 +67,7 @@ const CODEX_NOT_FOUND = "Not Found";
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let resolveRoute: RouterModule["resolveRoute"];
 let readUnavailableModelKeys: StoreModule["readUnavailableModelKeys"];
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
 beforeEach(async () => {
@@ -82,7 +82,7 @@ beforeEach(async () => {
   runWithModelFallback = modelFallbackModule.runWithModelFallback;
   resolveRoute = routerModule.resolveRoute;
   readUnavailableModelKeys = storeModule.readUnavailableModelKeys;
-  makeCfg = fixtureModule.makeModelFallbackCfg;
+  makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
   resetFixture = fixtureModule.resetModelFallbackFixture;
   vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue({
     version: 1,

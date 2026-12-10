@@ -1245,20 +1245,21 @@ function isConnectedConfigProvider(providerId: string): boolean {
  * rewriter), or the equivalent pick primed from the catalogue. Subsequent
  * providers' flagships form the implicit fallback chain. Catalogue presence
  * alone does not make a provider eligible: the provider must have a config
- * connection, an enabled providers-store row, or registered auth-profile
- * metadata. When none of the connected providers has a flagship model (in
+ * connection, an enabled providers-store row, or a credential in the auth
+ * store. When none of the connected providers has a flagship model (in
  * practice: nothing is connected) the chain is EMPTY and the route has no
  * model at all. No model id is written in code to fall back on.
  */
 /**
  * Every provider this instance can actually dispatch to, in discovery order:
- * credentialed config rows, then enabled providers-store rows, then registered
- * auth profiles, then the accounts in the credential store itself. The signals
- * are independent by design and none of them implies the others --
- * `providers.connect` writes only the store row, and subscription OAuth
- * registers only the auth profile (and the registration can be lost from the
- * config while the account stays in the store), so filtering on
- * `cfg.models.providers` alone collapses a real connection (2026-07-22).
+ * credentialed config rows, then enabled providers-store rows, then the
+ * accounts in the credential store itself. The signals are independent by
+ * design and none of them implies the others -- `providers.connect` writes
+ * only the store row, and subscription OAuth writes the credential store
+ * directly (while 1p.json `auth.profiles` is non-secret metadata that can
+ * outlive a deleted credential and therefore never counts as connected on its
+ * own), so filtering on `cfg.models.providers` alone collapses a real
+ * connection (2026-07-22).
  *
  * They are independent as SIGNALS, not as permissions: an explicit
  * `enabled: false` on the store row is the operator's provider-wide intent and
@@ -1310,11 +1311,10 @@ export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
       .filter(([id]) => isConnectedConfigProvider(id) && notDisabled(id))
       .map(([id]) => id),
     ...storeProviders.filter((provider) => provider.enabled).map((provider) => provider.id),
-    ...Object.values(cfg.auth?.profiles ?? {})
-      .map((profile) => normalizeProviderIdForAuth(profile.provider))
-      .filter(notDisabled),
     // The credential store's own accounts: the connection, whether or not the
-    // config still registers them (auth-profiles/stored-providers.ts).
+    // config still registers them (auth-profiles/stored-providers.ts). Stale
+    // `cfg.auth.profiles` metadata in 1p.json holds no credential and must not
+    // mark a provider connected when auth-profiles.json has no account for it.
     ...providersWithStoredAccounts().filter(notDisabled),
   ].filter((id, index, ids) => id && ids.indexOf(id) === index);
   return { ids, disabled };

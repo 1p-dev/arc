@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -290,13 +291,18 @@ describe("applyModelFallbacksFromSelection", () => {
   const resolvedPrimary = realCatalogue.recommended("anthropic").ref;
 
   beforeEach(() => {
-    setRoutingDbPathForTests(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "model-picker-routing-")), "routing.db"));
+    const routingDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-picker-routing-"));
+    setRoutingDbPathForTests(path.join(routingDir, "routing.db"));
     flushRouterCaches();
     writeRoutingTable({ default: { models: [resolvedPrimary] } });
+    setProvidersDbPathForTests(path.join(routingDir, "providers.db"));
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    flushRouterCaches();
   });
 
   afterEach(() => {
     setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
     flushRouterCaches();
   });
 

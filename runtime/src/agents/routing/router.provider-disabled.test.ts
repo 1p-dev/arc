@@ -1,12 +1,21 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
+
+const storedAccounts = vi.hoisted(() => ({
+  profiles: {} as Record<string, { type: string; provider: string }>,
+}));
+vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/store.js")>()),
+  ensureAuthProfileStore: () => ({ version: 1, profiles: storedAccounts.profiles }),
+}));
+
+const { _routerInternals, flushRouterCaches, resolveRoute } = await import("./router.js");
+const { setRoutingDbPathForTests, writeRoutingTable } = await import("./store.js");
 
 /**
  * An operator's `enabled: false` on a provider is INTENT, and its intended
@@ -68,6 +77,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     setRoutingDbPathForTests(null);
     setProvidersDbPathForTests(null);
     _routerInternals.primedCatalogForTests = null;
+    storedAccounts.profiles = {};
     flushRouterCaches();
     setLoggerOverride(null);
     resetLogger();
@@ -101,15 +111,12 @@ describe("an operator-disabled provider is disabled by every connection signal",
     upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [ZAI, ANTHROPIC] } });
 
-    // No config row for zai at all -- the auth profile is the only other signal.
-    const cfg = {
-      auth: {
-        profiles: {
-          "anthropic:default": { provider: "anthropic", mode: "api_key" },
-          "zai:default": { provider: "zai" },
-        },
-      },
-    } as unknown as PlayerOneConfig;
+    // No config row for zai at all -- the stored auth profile is the only other signal.
+    storedAccounts.profiles = {
+      "anthropic:default": { type: "api_key", provider: "anthropic" },
+      "zai:default": { type: "api_key", provider: "zai" },
+    };
+    const cfg = {} as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 
@@ -125,14 +132,11 @@ describe("an operator-disabled provider is disabled by every connection signal",
     upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
 
-    const cfg = {
-      auth: {
-        profiles: {
-          "anthropic:default": { provider: "anthropic", mode: "api_key" },
-          "kimi-code:default": { provider: "kimi-code" },
-        },
-      },
-    } as unknown as PlayerOneConfig;
+    storedAccounts.profiles = {
+      "anthropic:default": { type: "api_key", provider: "anthropic" },
+      "kimi-code:default": { type: "api_key", provider: "kimi-code" },
+    };
+    const cfg = {} as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 

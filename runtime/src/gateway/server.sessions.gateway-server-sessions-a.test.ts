@@ -57,20 +57,28 @@ const ROUTED_PROVIDER = "player-one-fixture-api";
 const ROUTED_MODEL = "api-flagship";
 
 async function connectRoutedProviderForGateway(): Promise<void> {
-  const { resolveConfigPath } = await import("../config/config.js");
-  const configPath = resolveConfigPath();
-  const before = await fs.readFile(configPath, "utf-8").catch(() => undefined);
-  const current = before ? (JSON.parse(before) as Record<string, unknown>) : {};
-  await fs.mkdir(path.dirname(configPath), { recursive: true });
-  await fs.writeFile(
-    configPath,
-    JSON.stringify({
-      ...current,
-      auth: { profiles: { [`${ROUTED_PROVIDER}:default`]: { provider: ROUTED_PROVIDER, mode: "api_key" } } },
-    }),
-  );
-  onTestFinished(async () => {
-    await (before === undefined ? fs.rm(configPath, { force: true }) : fs.writeFile(configPath, before));
+  const { deleteProvider, getProvider, upsertProvider } = await import("../agents/providers/store.js");
+  const { flushRouterCaches } = await import("../agents/routing/router.js");
+  const before = getProvider(ROUTED_PROVIDER);
+  upsertProvider({ id: ROUTED_PROVIDER, type: ROUTED_PROVIDER, enabled: true, discovery: false }, "operator");
+  flushRouterCaches();
+  onTestFinished(() => {
+    if (before) {
+      upsertProvider(
+        {
+          id: before.id,
+          type: before.type,
+          enabled: before.enabled,
+          discovery: before.discovery,
+          ...(before.baseUrl ? { baseUrl: before.baseUrl } : {}),
+          ...(before.api ? { api: before.api } : {}),
+        },
+        "operator",
+      );
+    } else {
+      deleteProvider(ROUTED_PROVIDER);
+    }
+    flushRouterCaches();
   });
 }
 
