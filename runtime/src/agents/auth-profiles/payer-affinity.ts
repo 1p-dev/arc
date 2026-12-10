@@ -175,11 +175,13 @@ export function resolvePayerAffinityProfilesForSet(params: {
  *   confined to `[pinned]` and never rotate to another account.
  * - When the session has an active pool fence (`isPoolListFenced(poolId)` —
  *   every named pool, and Default Pool once created):
- *     - If `pinned` belongs to that pool, return `undefined` so the pool fence
- *       itself governs candidates (`routableFor: "chat"` + `named: [pinned]`).
- *       Healthy routable siblings in the same pool (direct or `:via:`) can take
- *       over at a limit while accounts outside the pool, `only-when-picked`, or
- *       switched-off remain excluded.
+ *     - If `pinned` belongs to that pool, return the pool's own accounts, the
+ *       pin first, less router copies the router switched off
+ *       (`disabled_upstream`). The order then applies the rest of the fence
+ *       (`routableFor: "chat"` + `named: [pinned]`): healthy routable siblings
+ *       in the same pool (direct or `:via:`) can take over at a limit, while
+ *       accounts outside the pool, `only-when-picked`, or switched-off remain
+ *       excluded.
  *     - If the pool is missing/unreadable or `pinned` is outside the pool,
  *       return `[pinned]` so the intersection with the pool fails closed.
  * - On pool-less installs (`!isPoolListFenced(poolId)`), preserve the existing
@@ -213,15 +215,24 @@ export function resolvePinnedTurnAllowedProfiles(params: {
     });
   }
   const targetPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+  let accountOrder: readonly string[] | undefined;
   try {
-    const pool = readAccountPool(targetPoolId);
-    if (pool?.accountOrder.includes(pinned)) {
-      return undefined;
-    }
+    accountOrder = readAccountPool(targetPoolId)?.accountOrder;
   } catch {
     // Unreadable pool fails closed below.
   }
-  return [pinned];
+  if (!accountOrder?.includes(pinned)) {
+    return [pinned];
+  }
+  // The pool's own accounts, the pin first, less router copies the router itself switched off: base's pin dropped those
+  // through `siblingMayJoin`, and the pool's order keeps them (#1211 review P2-1; the unpinned order's same gap is its
+  // own item). The order applies the rest of the fence: routable for chat, the switches, cooldowns.
+  const store = params.store;
+  const offInRouter = (id: string) => {
+    const candidate = store?.profiles?.[id];
+    return isVirtualAccountCredential(candidate) && candidate.display?.status === "disabled_upstream";
+  };
+  return [pinned, ...accountOrder.filter((id) => id !== pinned && !offInRouter(id))];
 }
 
 /**

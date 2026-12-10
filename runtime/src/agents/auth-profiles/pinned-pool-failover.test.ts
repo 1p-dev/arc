@@ -238,6 +238,31 @@ function makeLocalStore(overrides?: Partial<AuthProfileStore>): AuthProfileStore
   };
 }
 
+/** A Claude account served through the CLIProxyAPI router, as adapter sync stores it. */
+function routerCopy(
+  prefix: string,
+  displayName: string,
+  status?: "disabled_upstream",
+): AuthProfileStore["profiles"][string] {
+  return {
+    type: "api_key",
+    provider: "anthropic",
+    key: "router-client-key", // secret-scan-ok: inert fixture
+    accountKind: "subscription",
+    metadata: { displayName },
+    servedModels: [MODEL],
+    servedKinds: ["chat"],
+    ...(status ? { display: { status } } : {}),
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix,
+      ref: `claude-${prefix}.json`,
+      label: "CLIProxyAPI",
+    },
+  };
+}
+
 describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
   let tmpDir: string;
   let routingDbPath: string;
@@ -292,7 +317,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     const store = makeLocalStore();
     await writeAuthStore(store);
 
-    // 1. Allowed-profile resolver lets pool g1 govern candidates instead of narrowing to cliproxy only.
+    // 1. Allowed-profile resolver gives pool g1's own accounts, the pin first, instead of narrowing to cliproxy only.
     const allowed = resolvePinnedTurnAllowedProfiles({
       store,
       profileId: A2_VIA,
@@ -300,7 +325,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       modelId: MODEL,
       poolId: "g1",
     });
-    expect(allowed).toBeUndefined();
+    expect(allowed).toEqual([A2_VIA, DIRECT_D1]);
 
     // 2. Run a pinned turn: a2 gets CLIProxyAPI 429 ("reset after 1h28m"), rotates to anthropic:default in g1.
     const attemptedProfiles: string[] = [];
@@ -453,7 +478,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       poolId: "g1",
       now,
     });
-    expect(allowed).toBeUndefined();
+    expect(allowed).toEqual([A2_VIA, DIRECT_D1, ONLY_PICKED_G1, OFF_G1]);
 
     const attemptedProfiles: string[] = [];
     const lifecycleErrors: Array<Record<string, unknown>> = [];
@@ -479,6 +504,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
           agentDir: tmpDir,
           poolId: "g1",
           namedProfileId: A2_VIA,
+          primaryAllowedProfileIds: allowed,
           fallbacksOverride: [],
           runId: "run-g1-all-cooling",
           run: (provider, model, runOptions) =>
@@ -496,6 +522,9 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
               authProfileIdSource: "user",
               poolId: "g1",
               allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+              ...(runOptions?.allowedProfileIds !== undefined
+                ? { allowedProfileIds: runOptions.allowedProfileIds }
+                : {}),
               timeoutMs: 10_000,
               runId: "run-g1-all-cooling",
             }),
@@ -557,7 +586,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       poolId: "solo-direct",
       now,
     });
-    expect(allowed).toBeUndefined();
+    expect(allowed).toEqual([DIRECT_D1, ONLY_PICKED_G1, OFF_G1]);
 
     const attemptedProfiles: string[] = [];
     runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
@@ -576,6 +605,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
         agentDir: tmpDir,
         poolId: "solo-direct",
         namedProfileId: DIRECT_D1,
+        primaryAllowedProfileIds: allowed,
         fallbacksOverride: [],
         runId: "run-direct-solo-wait",
         run: (provider, model, runOptions) =>
@@ -593,6 +623,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
             authProfileIdSource: "user",
             poolId: "solo-direct",
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
             timeoutMs: 10_000,
             runId: "run-direct-solo-wait",
           }),
@@ -697,4 +728,107 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       "D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC); moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
     );
   });
+
+  // Local, 10 Dec 2026: g1 = [a2 (D2), D1, a8 (D3, a second router copy, added 18:54)]; a writer pinned to a2 was on a8
+  // at 19:12 and kept working.
+  it("Local case, a :via: sibling: g1 = [a2, a8 via the same router, D1]; a2's 429 moves the pin to a8 in the same pool", async () => {
+    const A8_VIA = "anthropic:via:cliproxy:a8";
+    poolsStore.writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [A2_VIA, A8_VIA, DIRECT_D1],
+      strategy: { kind: "inherit" },
+    });
+    const base = makeLocalStore();
+    const store = makeLocalStore({
+      profiles: { ...base.profiles, [A8_VIA]: routerCopy("a8", "D3 G1") },
+      accountPlace: { ...base.accountPlace, [A8_VIA]: "routable" },
+      arcUse: { ...base.arcUse, [A8_VIA]: { allowed: true, by: "operator", at: "2026-12-10T18:54:00Z" } },
+    });
+    await writeAuthStore(store);
+    const allowed = resolvePinnedTurnAllowedProfiles({
+      store,
+      profileId: A2_VIA,
+      provider: "anthropic",
+      modelId: MODEL,
+      poolId: "g1",
+    });
+    expect(allowed).toEqual([A2_VIA, A8_VIA, DIRECT_D1]);
+    const attempted = await runPinnedTurn({ allowed, runId: "run-local-g1-a8", failOn: [A2_VIA] });
+    expect(attempted).toEqual([A2_VIA, A8_VIA]);
+  });
+
+  it("a router copy the router switched off (disabled_upstream) in the pool is never a pinned turn's failover (review P2-1)", async () => {
+    const A4_VIA = "anthropic:via:cliproxy:a4";
+    poolsStore.writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [A2_VIA, A4_VIA, DIRECT_D1],
+      strategy: { kind: "inherit" },
+    });
+    const base = makeLocalStore();
+    const store = makeLocalStore({
+      profiles: { ...base.profiles, [A4_VIA]: routerCopy("a4", "D4 G1", "disabled_upstream") },
+      accountPlace: { ...base.accountPlace, [A4_VIA]: "routable" },
+      arcUse: { ...base.arcUse, [A4_VIA]: { allowed: true, by: "operator", at: "2026-12-10T10:00:00Z" } },
+    });
+    await writeAuthStore(store);
+    const allowed = resolvePinnedTurnAllowedProfiles({
+      store,
+      profileId: A2_VIA,
+      provider: "anthropic",
+      modelId: MODEL,
+      poolId: "g1",
+    });
+    expect(allowed).toEqual([A2_VIA, DIRECT_D1]);
+    const attempted = await runPinnedTurn({ allowed, runId: "run-g1-skip-off-in-router", failOn: [A2_VIA] });
+    expect(attempted).toEqual([A2_VIA, DIRECT_D1]);
+  });
+
+  /** A turn pinned to a2 in g1, through the real fallback walk and runner; the accounts in `failOn` answer the real 429. */
+  async function runPinnedTurn(params: {
+    allowed: string[] | undefined;
+    runId: string;
+    failOn: readonly string[];
+  }): Promise<string[]> {
+    const attempted: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const pid = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      attempted.push(pid);
+      return makeAttemptResult(params.failOn.includes(pid) ? makeErrorAssistant(CLIPROXY_429_BODY) : makeOkAssistant());
+    });
+    await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: MODEL,
+      pickedModel: true,
+      agentDir: tmpDir,
+      poolId: "g1",
+      namedProfileId: A2_VIA,
+      ...(params.allowed ? { primaryAllowedProfileIds: params.allowed } : {}),
+      fallbacksOverride: [],
+      runId: params.runId,
+      run: (provider, model, runOptions) =>
+        runEmbeddedPiAgent({
+          sessionId: "sess-local-writer",
+          sessionKey: "agent:local-dev:subagent:a2a-g1-writer",
+          sessionFile,
+          workspaceDir,
+          agentDir: tmpDir,
+          config: cfg,
+          prompt: "keep writing",
+          provider,
+          model,
+          authProfileId: A2_VIA,
+          authProfileIdSource: "user",
+          poolId: "g1",
+          ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+          timeoutMs: 10_000,
+          runId: params.runId,
+        }),
+    });
+    return attempted;
+  }
 });

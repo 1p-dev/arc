@@ -11,6 +11,7 @@ import {
   type DurableWakeInput,
   type DurableWakeSend,
 } from "../agents/durable-wake-ledger.js";
+import { haltSessionBranch } from "../agents/session-branch-halt.js";
 import { decideSessionEndNotice, type SessionEndRow } from "../agents/session-end-notice.js";
 import { readCooldownWaitResetAtFromError, SessionInputTurnFailedError } from "../agents/session-input/outage-retry.js";
 import { resolveSubagentSessionStatus } from "../agents/subagent-registry.js";
@@ -19,10 +20,12 @@ import { WAIT_ENDED_SYSTEM_ENTRY_TYPE } from "../agents/wait-wakes.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { lifecycleEndOf, taskEventOf } from "../journal/lifecycle-events.js";
 import { JOURNAL_RUNTIME_NOTES } from "../journal/runtime-notes.js";
+import type { TaggedLogger } from "../logging/tagged-log.js";
 import {
   cancelSessionCooldownWake,
   COOLDOWN_WAKE_GRACE_MS,
   registerSessionCooldownWakeHandler,
+  removeSessionCooldownWakeForHalt,
   resetSessionCooldownWakesForTests,
   scheduleSessionCooldownWake,
   SESSION_COOLDOWN_WAKE_KIND,
@@ -32,6 +35,7 @@ import {
 import {
   deriveGatewaySessionLifecycleSnapshot,
   derivePersistedSessionLifecyclePatch,
+  sessionWaitsForReset,
 } from "./session-lifecycle-state.js";
 
 const T0 = Date.parse("2026-12-10T16:51:00Z");
@@ -73,10 +77,14 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
       },
     };
 
-    const snapshot = deriveGatewaySessionLifecycleSnapshot({ event });
+    const snapshot = deriveGatewaySessionLifecycleSnapshot({ event, waitsForReset: true });
     expect(snapshot.status).toBe("waiting");
 
-    const patch = derivePersistedSessionLifecyclePatch({ event });
+    const patch = derivePersistedSessionLifecyclePatch({
+      sessionKey: WORKER_KEY,
+      entry: { reportsTo: LEAD_KEY },
+      event,
+    });
     expect(patch.status).toBe("waiting");
     expect(patch.waiting).toEqual({
       until: RESET_AT,
@@ -146,6 +154,7 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
 
     // A subsequent run start clears `waiting` cleanly.
     const startPatch = derivePersistedSessionLifecyclePatch({
+      sessionKey: WORKER_KEY,
       entry: waitingEntry,
       event: { ts: RESET_AT + 5_000, data: { phase: "start", startedAt: RESET_AT + 5_000 } },
     });
@@ -155,7 +164,8 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
 
   it("halted run error still reads as killed even if cooldownResetAt is present", () => {
     const patch = derivePersistedSessionLifecyclePatch({
-      entry: { haltedAt: T0 - 1_000, startedAt: T0 - 5_000 },
+      sessionKey: WORKER_KEY,
+      entry: { haltedAt: T0 - 1_000, startedAt: T0 - 5_000, reportsTo: LEAD_KEY },
       event: {
         ts: T0,
         data: { phase: "error", startedAt: T0 - 5_000, endedAt: T0, cooldownResetAt: RESET_AT },
@@ -268,5 +278,103 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     const key2 = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: nextReset, since: RESET_AT }, deps);
     expect(cancelSessionCooldownWake(WORKER_KEY)).toBe(true);
     expect(getDurableWake(key2!)).toBeUndefined();
+  });
+
+  // #1211 review P1-1: a manager's stop over a waiting worker. Its run ended before the stop, so only the wake it holds
+  // makes it pending work; the gateway's quiet removes that wake, the halt marks it, and the reset wakes nothing.
+  it("a manager's branch stop halts a waiting worker below it, and its cooldown wake never delivers", async () => {
+    const delivered: string[] = [];
+    let workerRow: SessionEntry = {
+      sessionId: "sess-runner-host",
+      updatedAt: T0,
+      status: "waiting",
+      waiting: { until: RESET_AT, since: T0, reason: "all-accounts-resting" },
+      reportsTo: LEAD_KEY,
+    };
+    const deps: SessionCooldownWakeDeps = {
+      now: () => Date.now(),
+      graceMs: COOLDOWN_WAKE_GRACE_MS,
+      readSession: () => ({ canonicalKey: WORKER_KEY, entry: workerRow }),
+      isSessionTrashed: () => false,
+      send: async (params) => {
+        delivered.push(params.sessionKey);
+        return "delivered";
+      },
+      resolveOrigin: async () => ({ originRecorded: true }),
+    };
+    registerSessionCooldownWakeHandler(deps);
+    const key = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: RESET_AT, since: T0 }, deps);
+
+    const result = await haltSessionBranch({
+      sessionKey: LEAD_KEY,
+      includeSelf: true,
+      stopperKey: "agent:main:main",
+      stoppedAtMs: T0 + 60_000,
+      stopped: new Set([LEAD_KEY]),
+      deps: {
+        markHalted: async (sessionKey, halt) => {
+          if (sessionKey === WORKER_KEY) {
+            workerRow = { ...workerRow, haltedAt: halt.haltedAt, haltedBy: halt.haltedBy };
+          }
+        },
+        // The gateway's quiet for a session with no cron wake and no queued input: what it removes is the cooldown wake.
+        quiet: async (sessionKey) => ({ wakes: removeSessionCooldownWakeForHalt(sessionKey), queuedInputs: 0 }),
+        recordStop: async () => undefined,
+        markBackgroundCommands: () => ({
+          marked: 0,
+          end: async () => ({ ended: [], notEnded: [] }),
+          dropOwedExits() {},
+        }),
+        leaveLockQueues: async () => [],
+        nameOf: () => undefined,
+        listBelow: () => [[{ key: WORKER_KEY, kind: "subagent", depth: 1, parentKey: LEAD_KEY, state: "waiting" }]],
+        belowCheck: () => () => true,
+        log: { info: vi.fn(), warn: vi.fn() } as unknown as TaggedLogger,
+      },
+    });
+
+    expect(result.halted).toContain(WORKER_KEY);
+    expect(result.left).not.toContain(WORKER_KEY);
+    expect(workerRow.haltedAt).toBe(T0 + 60_000);
+    expect(getDurableWake(key!)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(RESET_AT - T0 + COOLDOWN_WAKE_GRACE_MS + 1_000);
+    expect(delivered).toEqual([]);
+  });
+
+  it("cancelling a wake a restart has not re-armed yet removes its ledger record too", () => {
+    const deps: SessionCooldownWakeDeps = {
+      now: () => Date.now(),
+      readSession: () => ({ canonicalKey: WORKER_KEY, entry: undefined }),
+      isSessionTrashed: () => false,
+    };
+    const key = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: RESET_AT, since: T0 }, deps);
+    // A restart: the timer is gone, the ledger record stays until the boot's reload.
+    resetSessionCooldownWakesForTests();
+    expect(getDurableWake(key!)).toBeDefined();
+    expect(removeSessionCooldownWakeForHalt(WORKER_KEY)).toEqual([`cooldown-reset:${WORKER_KEY}`]);
+    expect(getDurableWake(key!)).toBeUndefined();
+    expect(removeSessionCooldownWakeForHalt(WORKER_KEY)).toEqual([]);
+  });
+
+  // #1211 review P2-2, the lead's ruling: only a session with a lead waits for the reset. The rest keep today's failure.
+  it.each([
+    ["the operator's main chat", "agent:main:main", {}],
+    ["a cron session", "agent:main:cron:nightly-digest", { reportsTo: LEAD_KEY }],
+    ["a contact's chat", "agent:main:telegram:direct:12345", {}],
+  ] as const)("%s ends a cooling run as failed, with no wait and no wake", (_name, sessionKey, lineage) => {
+    const event = {
+      ts: T0,
+      data: { phase: "error", startedAt: T0 - 30_000, endedAt: T0, cooldownResetAt: RESET_AT },
+    };
+    expect(sessionWaitsForReset(sessionKey, lineage)).toBe(false);
+    const patch = derivePersistedSessionLifecyclePatch({ sessionKey, entry: { ...lineage }, event });
+    expect(patch.status).toBe("failed");
+    expect(patch.waiting).toBeUndefined();
+  });
+
+  it("a teammate, a subagent and a moved session wait for the reset", () => {
+    expect(sessionWaitsForReset("agent:local-dev:dashboard:writer", { reportsTo: LEAD_KEY })).toBe(true);
+    expect(sessionWaitsForReset(WORKER_KEY, {})).toBe(true);
+    expect(sessionWaitsForReset("agent:local-dev:dashboard:helper", { parentSessionKey: LEAD_KEY })).toBe(true);
   });
 });

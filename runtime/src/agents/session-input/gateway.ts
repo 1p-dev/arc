@@ -18,7 +18,11 @@ import {
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
-import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
+import {
+  liftSessionHalt,
+  resolveTurnSenderSession,
+  sessionKeyWaitsForReset,
+} from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
@@ -970,7 +974,8 @@ export function createGatewaySessionInputDeliveryService(params: {
             throw new SessionInputTurnFailedError(
               result.error || "queued session input turn failed",
               result.failoverReason,
-              result.cooldownResetAt,
+              // Held to the reset only for a session that waits for it (one with a lead, #1211 review P2-2).
+              sessionKeyWaitsForReset(item.sessionKey) ? result.cooldownResetAt : undefined,
             );
           }
           return;

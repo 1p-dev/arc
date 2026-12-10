@@ -1,6 +1,8 @@
 import {
   deliverDurableWake,
   forgetDurableWake,
+  forgetDurableWakes,
+  listDurableWakes,
   registerDurableWake,
   registerDurableWakeHandler,
   type DurableWakeAction,
@@ -10,6 +12,7 @@ import {
   type DurableWakeSend,
 } from "../agents/durable-wake-ledger.js";
 import { WAIT_ENDED_SYSTEM_ENTRY_TYPE } from "../agents/wait-wakes.js";
+import { updateSessionStoreEntry } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { logWarn } from "../logger.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
@@ -299,18 +302,50 @@ export function scheduleSessionCooldownWake(
   return idempotencyKey;
 }
 
-/** Cancel any active cooldown-reset timer for `sessionKey` and remove it from `wake-ledger.json`. */
+/**
+ * Cancel the session's cooldown-reset wake: its in-process timer, and every record of it in `wake-ledger.json`, armed
+ * or not (one a boot has not reloaded yet has no timer). True when there was one to cancel.
+ */
 export function cancelSessionCooldownWake(sessionKey: string): boolean {
   const trimmed = sessionKey.trim();
   if (!trimmed) {
     return false;
   }
   const tracked = clearTrackedTimer(trimmed);
-  if (!tracked) {
-    return false;
+  tracked?.resolveReload?.(undefined);
+  const recorded = listDurableWakes()
+    .filter((record) => record.kind === SESSION_COOLDOWN_WAKE_KIND && record.sessionKey === trimmed)
+    .map((record) => record.idempotencyKey);
+  const keys = [...new Set([...(tracked ? [tracked.idempotencyKey] : []), ...recorded])];
+  forgetDurableWakes(keys);
+  return keys.length > 0;
+}
+
+/**
+ * What a halt's quiet removes for a session waiting for an account reset: its cooldown wake, as a wake id, so the halt
+ * counts it as pending work and halts the session, and the reset never resumes it (#1211 review P1-1). None when it
+ * had none.
+ */
+export function removeSessionCooldownWakeForHalt(sessionKey: string): string[] {
+  return cancelSessionCooldownWake(sessionKey) ? [`cooldown-reset:${sessionKey.trim()}`] : [];
+}
+
+/**
+ * The operator's Stop on a session that waits for an account reset, with no run to stop: its wake is cancelled and
+ * its row no longer waits, so the reset never resumes it (#1211 review P1-1). True when it was waiting.
+ */
+export async function endSessionCooldownWait(sessionKey: string): Promise<boolean> {
+  const cancelled = cancelSessionCooldownWake(sessionKey);
+  const loaded = loadSessionEntry(sessionKey);
+  if (!loaded.entry?.waiting && loaded.entry?.status !== "waiting") {
+    return cancelled;
   }
-  forgetDurableWake(tracked.idempotencyKey);
-  tracked.resolveReload?.(undefined);
+  await updateSessionStoreEntry({
+    storePath: loaded.storePath,
+    sessionKey: loaded.canonicalKey,
+    update: async (entry) =>
+      entry.waiting || entry.status === "waiting" ? { waiting: undefined, status: "killed" } : null,
+  });
   return true;
 }
 

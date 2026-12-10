@@ -1265,6 +1265,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
+      // A session waiting for an account reset has no run to stop: Stop ends the wait, so the reset never resumes it
+      // (#1211 review P1-1). Not awaited: the reply does not wait on the store.
+      void import("../session-cooldown-wake.runtime.js")
+        .then(({ endSessionCooldownWait }) => endSessionCooldownWait(abortQueueKey))
+        .catch(() => undefined);
       const stoppedRunId = stopChatRunNoClientStarted({
         context,
         ops,

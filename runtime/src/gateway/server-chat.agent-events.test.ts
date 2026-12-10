@@ -1685,6 +1685,21 @@ describe("agent event handler", () => {
     expect(sessionsChanged[0][1].sessionKey).toBe("agent:main:main");
   });
 
+  // #1211 review P2-2: only a session with a lead waits; a chat with none still reports its terminal failure.
+  it("still fires onTeamChatTerminalFailure for a cooling run in a session with no lead (T-1210)", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { handler } = createHarness({ onTeamChatTerminalFailure });
+    const runContext = registerTeamChatRun("run-wait-no-lead");
+    handler({
+      runId: "run-wait-no-lead",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "error", error: "All accounts cooling down", cooldownResetAt: Date.now() + 60 * 60_000 },
+    });
+    expect(onTeamChatTerminalFailure).toHaveBeenCalledWith({ runId: "run-wait-no-lead", outcome: "error", runContext });
+  });
+
   it("does not fire onTeamChatTerminalFailure when lifecycle error carries cooldownResetAt (T-1210)", () => {
     const onTeamChatTerminalFailure = vi.fn();
     const { handler } = createHarness({ onTeamChatTerminalFailure });

@@ -306,7 +306,7 @@ import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { wireVoiceConfigChangedEvents } from "./server/voice-config-events.js";
-import { registerSessionCooldownWakeHandler } from "./session-cooldown-wake.js";
+import { registerSessionCooldownWakeHandler, removeSessionCooldownWakeForHalt } from "./session-cooldown-wake.js";
 import { noticeRecoveryGaveUp } from "./session-end-notices.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
@@ -2239,6 +2239,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }
       // Each removed wake is kept, so a session that takes this one's position over has it again.
       const { wakes, removed } = await removeSessionWakes(cron, await haltCronList.jobs, sessionKey);
+      // A session waiting for an account reset has a wake in the durable ledger, not in cron: removed too and counted,
+      // so a manager's stop halts it and the reset never resumes it (#1211 review P1-1). Not kept for a take-over: the
+      // session that takes the position over meets the limit itself, or not.
+      wakes.push(...removeSessionCooldownWakeForHalt(sessionKey));
       // The messages it drops are kept the same way, for the position's next holder.
       const dropped: QueuedRowTaken[] = [];
       const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, {
