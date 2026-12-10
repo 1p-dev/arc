@@ -578,7 +578,7 @@ export function installCoreAgentTools(): void {
     }),
   );
 
-  // --- Sandbox owner nudge (owner-only; one delivered turn in an existing peer channel chat) ---
+  // --- Sandbox owner nudge (owner-flagged turns; one delivered turn in an existing peer channel chat) ---
   api.registerTool((ctx: any) =>
     createSandboxNudgeTool(ctx.agentId, ctx.config, {
       sessionKey: ctx.sessionKey,

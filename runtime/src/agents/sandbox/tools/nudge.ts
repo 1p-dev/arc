@@ -1,15 +1,22 @@
-import { isA2aHostedSessionKeyShape } from "../../../a2a/conversation/hosted-turn.js";
 /**
- * sandbox_nudge -- owner-only prompt to make a sandboxed agent take one turn
- * in an existing channel chat with a peer and deliver its reply on that channel.
+ * sandbox_nudge -- prompts a sandboxed agent to take one turn in an existing
+ * channel chat with a peer and deliver its reply on that channel.
  *
- * The owner flag gates the caller only (`outside-turn-gate` + in-tool check +
- * `assertOwnerOrThrow`). The nudged sandboxed turn itself stays outside, carries
- * no `origin: "operator"`, gets no `ownerTurnAuthorized`, and keeps its fixed
- * `SANDBOX_BUILTINS` jail unchanged. The instruction is recorded with
- * `localAuthor: { kind: "owner" }` so the transcript and model see it came from
- * the owner rather than the peer.
+ * Any non-sandboxed local agent on an owner-flagged turn (`origin: "operator"`,
+ * checked at dispatch by `outside-turn-gate` and fail-closed here) may call it
+ * -- including leads or workers following up on a visitor's recorded question.
+ * The owner flag gates the caller only: the nudged sandboxed turn itself stays
+ * outside, carries no `origin: "operator"`, gets no `ownerTurnAuthorized`, and
+ * keeps its fixed `SANDBOX_BUILTINS` jail unchanged. The instruction is
+ * recorded with `localAuthor: { kind: "owner" }` so the transcript and model
+ * see it came from the owner's side rather than the peer.
+ *
+ * When `suggestionId` is provided, the referenced `sandbox_suggestions` row is
+ * verified against `agentId` and `sessionKey`, fenced as untrusted visitor
+ * content beside the owner's instruction, and marked `"reviewed"` once the
+ * turn is enqueued.
  */
+import { isA2aHostedSessionKeyShape } from "../../../a2a/conversation/hosted-turn.js";
 import { loadConfig, type PlayerOneConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath, type SessionEntry } from "../../../config/sessions.js";
 import {
@@ -23,10 +30,15 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../../../routing/session-key.js";
+import { wrapExternalContent } from "../../../security/external-content.js";
 import { externalDirectChatOf } from "../../../sessions/external-direct-chat.js";
 import { deriveSessionChatType } from "../../../sessions/session-key-utils.js";
 import { isDeliverableMessageChannel, type GatewayMessageChannel } from "../../../utils/message-channel.js";
-import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
+import {
+  isAgentJailed,
+  readAgentJailStatus,
+  resolveAgentLocalResourcePrincipal,
+} from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
 import type { OperatorDeviceTurn } from "../../tools/policy/operator-devices.js";
 import {
@@ -34,10 +46,11 @@ import {
   OUTSIDE_TURN_ERROR_CODE,
   OUTSIDE_TURN_REFUSAL_MESSAGE,
 } from "../../tools/policy/outside-turn-gate.js";
-import { assertOwnerOrThrow } from "../ownership.js";
+import { currentTurnUseScope } from "../../turn-use-scope.js";
+import { getSandboxSuggestion, setSandboxSuggestionStatus, type SandboxSuggestion } from "../suggestions/store.js";
 
 export const SANDBOX_NUDGE_DESCRIPTION =
-  "Owner only: prompts a sandboxed agent to take one turn in an existing channel chat with a peer and deliver its reply on that channel, marked as an instruction from its owner. Its tools stay fixed by its jail.";
+  "Prompts a sandboxed agent to take one turn in an existing peer channel chat and deliver its reply there, marked as from its owner. Optionally links a recorded suggestion and marks it reviewed. Owner-flagged turns only; its jail stays fixed.";
 
 function ok(payload: Record<string, unknown>) {
   return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }], details: payload };
@@ -87,9 +100,30 @@ function resolvePeerDeliveryRoute(params: { cfg: PlayerOneConfig; sessionKey: st
   };
 }
 
+function composeNudgeText(params: {
+  agentId: string;
+  instruction: string;
+  suggestion: SandboxSuggestion | null;
+}): string {
+  if (!params.suggestion) {
+    return params.instruction;
+  }
+  const recordedAt = new Date(params.suggestion.createdAtMs).toISOString();
+  const header = `Recorded ${params.suggestion.kind} (${params.suggestion.id} | ${recordedAt} | topic ${params.suggestion.topic}):`;
+  const fencedQuestion = wrapExternalContent(params.suggestion.text, {
+    source: "public_visitor",
+    sender: `sandboxed agent ${params.agentId}`,
+    includeWarning: false,
+  });
+  return [header, fencedQuestion, "", "Owner instruction:", params.instruction].join("\n");
+}
+
 export type SandboxNudgeToolDeps = {
   deliverNudge?: typeof deliverSandboxOwnerNudgeSessionInput;
   loadConfig?: () => PlayerOneConfig;
+  getSuggestion?: typeof getSandboxSuggestion;
+  setSuggestionStatus?: typeof setSandboxSuggestionStatus;
+  nowMs?: () => number;
 };
 
 export function createSandboxNudgeTool(
@@ -100,6 +134,9 @@ export function createSandboxNudgeTool(
 ) {
   const deliverNudge = deps.deliverNudge ?? deliverSandboxOwnerNudgeSessionInput;
   const readConfig = deps.loadConfig ?? loadConfig;
+  const readSuggestion = deps.getSuggestion ?? getSandboxSuggestion;
+  const updateSuggestionStatus = deps.setSuggestionStatus ?? setSandboxSuggestionStatus;
+  const nowMs = deps.nowMs ?? (() => Date.now());
 
   return {
     name: "sandbox_nudge",
@@ -117,7 +154,12 @@ export function createSandboxNudgeTool(
         instruction: {
           type: "string",
           description:
-            "Owner instruction for the sandboxed agent's single turn (marked as from its owner, not the peer).",
+            "Owner instruction or answer for the sandboxed agent's single turn (marked as from its owner, not the peer).",
+        },
+        suggestionId: {
+          type: "string",
+          description:
+            "Optional id of a suggestion recorded by that agent in this chat; its recorded question is shown fenced beside the instruction and the suggestion is marked reviewed.",
         },
       },
     },
@@ -125,6 +167,13 @@ export function createSandboxNudgeTool(
       const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
       const rawSessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
       const instruction = typeof params.instruction === "string" ? params.instruction.trim() : "";
+      let suggestionId: string | undefined;
+      if (params.suggestionId !== undefined) {
+        if (typeof params.suggestionId !== "string" || !params.suggestionId.trim()) {
+          return err("invalid_suggestion_id", "suggestionId must be a non-empty string when provided");
+        }
+        suggestionId = params.suggestionId.trim();
+      }
 
       if (!agentId) {
         return err("missing_agent_id", "agentId is required");
@@ -139,22 +188,23 @@ export function createSandboxNudgeTool(
         return err("protected_system_agent", "Engram cannot be nudged.");
       }
 
-      // Owner-flag check on the caller (defense-in-depth behind outside-turn-gate).
-      const hasTurnContext = opts.operatorDeviceTurn !== undefined || opts.runId !== undefined;
       if (
-        hasTurnContext &&
+        !callerAgentId?.trim() ||
+        isAgentJailed(callerAgentId) ||
+        resolveAgentLocalResourcePrincipal(callerAgentId) !== "local"
+      ) {
+        return err("caller_not_allowed", "Only a non-sandboxed local agent may nudge a sandboxed agent.");
+      }
+
+      // Owner-flag check on the caller (fail-closed defense-in-depth behind outside-turn-gate).
+      if (
         isOutsideTurnForGate({
           turnOrigin: opts.operatorDeviceTurn?.origin,
           runId: opts.operatorDeviceTurn?.runId ?? opts.runId,
+          useContext: currentTurnUseScope(),
         })
       ) {
         return err(OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE);
-      }
-
-      try {
-        assertOwnerOrThrow(callerAgentId, agentId);
-      } catch (e) {
-        return err("not_owner", e instanceof Error ? e.message : String(e));
       }
 
       if (readAgentJailStatus(agentId) !== "jailed") {
@@ -195,12 +245,35 @@ export function createSandboxNudgeTool(
         return err("no_delivery_route", `Peer session '${canonicalSessionKey}' has no deliverable channel route.`);
       }
 
+      let linkedSuggestion: SandboxSuggestion | null = null;
+      if (suggestionId) {
+        linkedSuggestion = readSuggestion({ agentId, id: suggestionId });
+        if (!linkedSuggestion) {
+          return err(
+            "suggestion_not_found",
+            `No recorded suggestion '${suggestionId}' found for sandboxed agent '${agentId}'.`,
+          );
+        }
+        if (linkedSuggestion.sessionKey && linkedSuggestion.sessionKey.trim().toLowerCase() !== canonicalSessionKey) {
+          return err(
+            "suggestion_session_mismatch",
+            `Suggestion '${suggestionId}' belongs to a different chat and cannot be attached to '${canonicalSessionKey}'.`,
+          );
+        }
+      }
+
+      const text = composeNudgeText({
+        agentId,
+        instruction,
+        suggestion: linkedSuggestion,
+      });
+
       const receipt = await deliverNudge({
         sessionKey: canonicalSessionKey,
         idempotencyKey: `sandbox-nudge:${toolCallId}`,
         input: {
           kind: "user",
-          text: instruction,
+          text,
           inputProvenance: SANDBOX_OWNER_NUDGE_PROVENANCE,
         },
         delivery: {
@@ -212,6 +285,17 @@ export function createSandboxNudgeTool(
         },
       });
 
+      let suggestionStatusChanged: boolean | undefined;
+      if (linkedSuggestion) {
+        const changed = await updateSuggestionStatus({
+          agentId,
+          ids: [linkedSuggestion.id],
+          status: "reviewed",
+          nowMs: nowMs(),
+        });
+        suggestionStatusChanged = changed > 0;
+      }
+
       return ok({
         ok: true,
         status: receipt.status,
@@ -221,6 +305,13 @@ export function createSandboxNudgeTool(
         channel: route.channel,
         to: route.to,
         ...(route.accountId ? { accountId: route.accountId } : {}),
+        ...(linkedSuggestion
+          ? {
+              suggestionId: linkedSuggestion.id,
+              suggestionStatus: "reviewed",
+              suggestionStatusChanged,
+            }
+          : {}),
       });
     },
   };

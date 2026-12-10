@@ -155,7 +155,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   sandbox_agent_edit:
     "Owner only: edits a sandboxed agent's content: replace its ROLE.md or AGENTS.md, add or remove knowledge files, stop workspace sharing. Sharing needs the operator's card approval; its tools stay fixed by its jail.",
   sandbox_nudge:
-    "Owner only: prompts a sandboxed agent to take one turn in an existing channel chat with a peer and deliver its reply on that channel, marked as an instruction from its owner. Its tools stay fixed by its jail.",
+    "Prompts a sandboxed agent to take one turn in an existing peer channel chat and deliver its reply there, marked as from its owner. Optionally links a recorded suggestion and marks it reviewed. Owner-flagged turns only; its jail stays fixed.",
   sandbox_workspace_share:
     "Owner only: asks the operator, on a card in this chat, to let a sandboxed agent read a named workspace; once approved it reads the files host-side. Revoke with sandbox_workspace_unshare.",
   sandbox_workspace_unshare:
