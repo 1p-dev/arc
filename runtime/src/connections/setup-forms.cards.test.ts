@@ -87,10 +87,20 @@ describe("connection setup forms as cards", () => {
         .filter((component) => component.component === "VaultField")
         .map((component) => (component.value as { path?: string } | undefined)?.path);
       const secretIds = step.form.fields
-        .filter((field) => field.type === "secret")
+        .filter((field) => field.type === "secret" && !field.showWhen)
         .map((field) => `/__vault/${field.id}`);
       expect(vaultPaths).toEqual(secretIds);
       expect(Object.keys(card.data.answers)).not.toContain("__vault");
+      for (const field of step.form.fields) {
+        if (field.showWhen) {
+          expect(card.data.answers).not.toHaveProperty(field.id);
+          expect(
+            card.components.some(
+              (component) => (component.value as { path?: string } | undefined)?.path === `/answers/${field.id}`,
+            ),
+          ).toBe(false);
+        }
+      }
     },
   );
 
