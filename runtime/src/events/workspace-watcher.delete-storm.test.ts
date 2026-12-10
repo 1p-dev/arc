@@ -399,6 +399,7 @@ describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-12
         for (let i = 0; i < deleteCount; i++) {
           rootCb?.(null, [{ type: "delete", path: path.join(root, "victim", `f-${i}.txt`) }]);
         }
+        const syncEnqueueMs = performance.now() - t0;
         await deletesDone;
         const unrelatedWallMs = performance.now() - t0;
 
@@ -409,12 +410,15 @@ describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-12
         const teardownWallMs = performance.now() - tTeardown;
 
         eld.disable();
+        const maxBlockMs = Number(Math.max(syncEnqueueMs, eld.max / 1e6).toFixed(1));
         return {
           subDirCount,
           deleteCount,
+          syncEnqueueMs: Number(syncEnqueueMs.toFixed(1)),
           unrelatedWallMs: Number(unrelatedWallMs.toFixed(1)),
           teardownWallMs: Number(teardownWallMs.toFixed(1)),
           eldMaxMs: Number((eld.max / 1e6).toFixed(1)),
+          maxBlockMs,
           totalUnsubscribes,
           activeSubs,
         };
@@ -430,9 +434,9 @@ describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-12
 
     expect(r1k.totalUnsubscribes).toBe(1_000);
     expect(r10k.totalUnsubscribes).toBe(10_000);
-    // Max single event-loop block must stay well below 200 ms even at 10k sub-subscriptions.
-    expect(r1k.eldMaxMs).toBeLessThan(200);
-    expect(r10k.eldMaxMs).toBeLessThan(200);
+    // Max single event-loop block (including synchronous native callback work) must stay well below 200 ms even at 10k sub-subscriptions.
+    expect(r1k.maxBlockMs).toBeLessThan(200);
+    expect(r10k.maxBlockMs).toBeLessThan(200);
     // Unrelated delete cost must not scale linearly with total sub-subscription count (10x subs != 10x cost).
     expect(r10k.unrelatedWallMs).toBeLessThan(Math.max(r1k.unrelatedWallMs * 4, 300));
   }, 60_000);
