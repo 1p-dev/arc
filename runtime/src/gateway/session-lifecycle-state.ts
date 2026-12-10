@@ -91,11 +91,7 @@ function readCooldownResetAt(event: LifecycleEventLike, referenceAt?: number): n
   return value;
 }
 
-function resolveTerminalStatus(
-  event: LifecycleEventLike,
-  cutByHalt: boolean,
-  endedAt?: number,
-): SessionRunStatus {
+function resolveTerminalStatus(event: LifecycleEventLike, cutByHalt: boolean, endedAt?: number): SessionRunStatus {
   const phase = resolveLifecyclePhase(event);
   if (phase === "error") {
     // Cutting a run can make it raise, and its error can land after the halt

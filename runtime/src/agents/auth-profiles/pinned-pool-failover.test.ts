@@ -7,10 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
-import { runWithModelFallback } from "../model-fallback.js";
 import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../model-fallback-failure.js";
+import { runWithModelFallback } from "../model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
-import { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import * as poolFenceSeen from "../routing/pool-fence-seen.js";
 import * as poolsStore from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
@@ -105,7 +108,14 @@ function makeErrorAssistant(message: string): AssistantMessage {
     api: "anthropic-messages",
     provider: "anthropic",
     model: MODEL,
-    usage: { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    usage: {
+      input: 10,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 10,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
     stopReason: "error",
     errorMessage: message,
     timestamp: Date.now(),
@@ -119,7 +129,14 @@ function makeOkAssistant(): AssistantMessage {
     api: "anthropic-messages",
     provider: "anthropic",
     model: MODEL,
-    usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    usage: {
+      input: 10,
+      output: 5,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 15,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
     stopReason: "stop",
     timestamp: Date.now(),
   };

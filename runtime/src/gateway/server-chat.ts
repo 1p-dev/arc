@@ -1425,7 +1425,8 @@ export function createAgentEventHandler({
           const fromLabel = str(d.fromLabel);
           const toLabel = str(d.toLabel);
           const poolId = str(d.poolId);
-          const resetUntil = typeof d.resetUntil === "number" && Number.isFinite(d.resetUntil) ? d.resetUntil : undefined;
+          const resetUntil =
+            typeof d.resetUntil === "number" && Number.isFinite(d.resetUntil) ? d.resetUntil : undefined;
           appendRunBoundSystemEntry(
             {
               sessionKey,

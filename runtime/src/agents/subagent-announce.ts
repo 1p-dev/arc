@@ -1538,9 +1538,7 @@ export async function runSubagentAnnounceFlow(params: {
 
     // Build status label
     const waitingUntilIso =
-      outcome.status === "waiting" &&
-      typeof outcome.waitingUntil === "number" &&
-      Number.isFinite(outcome.waitingUntil)
+      outcome.status === "waiting" && typeof outcome.waitingUntil === "number" && Number.isFinite(outcome.waitingUntil)
         ? new Date(outcome.waitingUntil).toISOString()
         : undefined;
     const statusLabel =

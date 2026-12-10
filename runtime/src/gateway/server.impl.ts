@@ -214,7 +214,6 @@ import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
-import { registerSessionCooldownWakeHandler } from "./session-cooldown-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
@@ -288,6 +287,7 @@ import {
   incrementPresenceVersion,
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
+import { resolveHookClientIpConfig } from "./server/hooks.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -297,7 +297,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
@@ -307,6 +306,7 @@ import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { wireVoiceConfigChangedEvents } from "./server/voice-config-events.js";
+import { registerSessionCooldownWakeHandler } from "./session-cooldown-wake.js";
 import { noticeRecoveryGaveUp } from "./session-end-notices.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";

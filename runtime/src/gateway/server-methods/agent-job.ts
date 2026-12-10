@@ -97,7 +97,10 @@ function createSnapshotFromLifecycleEvent(params: {
   const failoverReason =
     phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
   const cooldownResetAt =
-    phase === "error" && typeof data?.cooldownResetAt === "number" && Number.isFinite(data.cooldownResetAt) && data.cooldownResetAt > 0
+    phase === "error" &&
+    typeof data?.cooldownResetAt === "number" &&
+    Number.isFinite(data.cooldownResetAt) &&
+    data.cooldownResetAt > 0
       ? data.cooldownResetAt
       : undefined;
   return {

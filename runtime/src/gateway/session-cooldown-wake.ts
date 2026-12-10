@@ -102,8 +102,8 @@ function defaultDeps(): SessionCooldownWakeDeps {
     },
     resolveOrigin: async ({ sessionKey }) => {
       const { runtimeNoticeOriginForSession } = await import("../agents/turn-origin.js");
-      const origin = runtimeNoticeOriginForSession({ sessionKey });
-      return { ...(origin ? { origin } : {}), originRecorded: true as const };
+      const resolved = runtimeNoticeOriginForSession({ sessionKey });
+      return { ...(resolved.origin ? { origin: resolved.origin } : {}), originRecorded: true as const };
     },
   };
 }
@@ -277,8 +277,9 @@ export function scheduleSessionCooldownWake(
           const wake = await buildCooldownWakeInput(live.canonicalKey, payload, deps);
           await deliverDurableWake({
             idempotencyKey,
-            sessionKey: live.canonicalKey,
+            kind: SESSION_COOLDOWN_WAKE_KIND,
             wake,
+            unrecordedSessionKey: live.canonicalKey,
             ...(deps.send ? { send: deps.send } : {}),
           });
           await deps.notifyResumed?.({
@@ -287,7 +288,9 @@ export function scheduleSessionCooldownWake(
             row: live.entry,
           });
         })().catch((error) => {
-          logWarn(`session cooldown wake failed for ${trimmed}: ${error instanceof Error ? error.message : String(error)}`);
+          logWarn(
+            `session cooldown wake failed for ${trimmed}: ${error instanceof Error ? error.message : String(error)}`,
+          );
         });
       },
     },
@@ -312,9 +315,7 @@ export function cancelSessionCooldownWake(sessionKey: string): boolean {
 }
 
 /** Build the `session-cooldown-reset` durable wake handler (injectable deps for tests). */
-export function createSessionCooldownWakeHandler(
-  deps: SessionCooldownWakeDeps = defaultDeps(),
-): DurableWakeHandler {
+export function createSessionCooldownWakeHandler(deps: SessionCooldownWakeDeps = defaultDeps()): DurableWakeHandler {
   return {
     kind: SESSION_COOLDOWN_WAKE_KIND,
     describe: (record) => {
@@ -336,8 +337,8 @@ export function createSessionCooldownWakeHandler(
       const graceMs = deps.graceMs ?? COOLDOWN_WAKE_GRACE_MS;
       if (deps.now() >= payload.until + graceMs) {
         const wake = await buildCooldownWakeInput(live.canonicalKey, payload, deps);
-        void deps.notifyResumed
-          ?.({
+        void deps
+          .notifyResumed?.({
             sessionKey: live.canonicalKey,
             until: payload.until,
             row: live.entry,
@@ -364,8 +365,8 @@ export function createSessionCooldownWakeHandler(
                   return;
                 }
                 const wake = await buildCooldownWakeInput(stillLive.canonicalKey, payload, deps);
-                void deps.notifyResumed
-                  ?.({
+                void deps
+                  .notifyResumed?.({
                     sessionKey: stillLive.canonicalKey,
                     until: payload.until,
                     row: stillLive.entry,

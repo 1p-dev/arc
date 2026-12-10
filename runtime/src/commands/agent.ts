@@ -83,7 +83,6 @@ import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budge
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
-import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../agents/model-fallback-failure.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
 import {
   resolveAgentElevatedDefault,
@@ -101,6 +100,7 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
+import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -2457,7 +2457,11 @@ async function agentCommandInternalAdmitted(
     const pinRan = normalizedStored
       ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
       : false;
-    const activePinnedProfileId = hasExplicitRunOverride ? explicitPinProfileId : pinRan ? storedPinProfileId : undefined;
+    const activePinnedProfileId = hasExplicitRunOverride
+      ? explicitPinProfileId
+      : pinRan
+        ? storedPinProfileId
+        : undefined;
     const primaryAllowedProfileIds = (() => {
       if (hasExplicitRunOverride) {
         if (explicitPinProfileId) {
@@ -3077,7 +3081,9 @@ async function agentCommandInternalAdmitted(
         : terminalError.flush();
       if (!passthroughGenerationInvalidated && !emittedDeferredError && !lifecycleEnded) {
         const nowEnded = Date.now();
-        const cooldownResetAt = isModelFallbackFailureError(err) ? resolveCooldownWaitResetAt(err, nowEnded) : undefined;
+        const cooldownResetAt = isModelFallbackFailureError(err)
+          ? resolveCooldownWaitResetAt(err, nowEnded)
+          : undefined;
         emitAgentEvent({
           runId,
           stream: "lifecycle",

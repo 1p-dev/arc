@@ -155,7 +155,7 @@ export function resolveCooldownWaitResetAt(
   error: ModelFallbackFailureError,
   now: number = Date.now(),
 ): number | undefined {
-  if (error.presentation.reason !== "rate_limit" || error.presentation.buyUrl) {
+  if (error.presentation.reason !== "rate_limit" || (error.presentation.links?.length ?? 0) > 0) {
     return undefined;
   }
   const attempts = error.attempts;
@@ -172,8 +172,7 @@ export function resolveCooldownWaitResetAt(
     // Pre-dispatch pool/payer skips for other providers in a fallback chain
     // (e.g. OpenAI has no account in pool g1) do not disqualify a cooldown wait
     // on the eligible provider(s) that were actually tried/cooled.
-    const isUndispatchedPoolSkip =
-      attempt.dispatched !== true && (reason === "auth" || reason === "no_usable_account");
+    const isUndispatchedPoolSkip = attempt.dispatched !== true && (reason === "auth" || reason === "no_usable_account");
     if (!isUndispatchedPoolSkip) {
       return undefined;
     }

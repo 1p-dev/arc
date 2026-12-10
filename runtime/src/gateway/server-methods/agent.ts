@@ -440,7 +440,9 @@ function dispatchAgentRunFromGateway(params: {
       }
       if (!terminalLifecycleSeen) {
         const nowEnded = Date.now();
-        const cooldownResetAt = isModelFallbackFailureError(err) ? resolveCooldownWaitResetAt(err, nowEnded) : undefined;
+        const cooldownResetAt = isModelFallbackFailureError(err)
+          ? resolveCooldownWaitResetAt(err, nowEnded)
+          : undefined;
         emitAgentEvent({
           runId: params.runId,
           ...(failureSessionKey ? { sessionKey: failureSessionKey } : {}),

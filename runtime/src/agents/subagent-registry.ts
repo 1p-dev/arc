@@ -1636,7 +1636,7 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
       wait.status === "error" &&
       typeof (wait as { cooldownResetAt?: unknown }).cooldownResetAt === "number" &&
       Number.isFinite((wait as { cooldownResetAt?: number }).cooldownResetAt) &&
-      ((wait as { cooldownResetAt: number }).cooldownResetAt > endedAt)
+      (wait as { cooldownResetAt: number }).cooldownResetAt > endedAt
         ? (wait as { cooldownResetAt: number }).cooldownResetAt
         : undefined;
     const outcome: SubagentRunOutcome =
