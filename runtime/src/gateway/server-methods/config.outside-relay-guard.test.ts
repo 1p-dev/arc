@@ -347,9 +347,10 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       expect(editTrusted.ok).toBe(false);
       expect(editTrusted.error?.message).toContain("hooks.mappings[grafana-alerts]");
 
-      // 2. Agent adding a duplicate mapping colliding with the trusted mapping id is refused.
-      const collideTrusted = await patch(
+      // 2. Agent adding a duplicate mapping colliding with the trusted mapping id via config.apply is refused.
+      const collideTrusted = await apply(
         {
+          ...withTrustedMapping,
           hooks: {
             mappings: [
               {
@@ -411,5 +412,30 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       expect(opEdit.ok).toBe(true);
       expect((await saved()).hooks.mappings[0].match.path).toBe("grafana-v2");
     });
+
+    // 6. Agent adding a mapping whose id matches a trusted mapping id that has no mapping yet is refused via config.patch.
+    await withConfig(
+      {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", trustedRelayHooks: ["mapping:new-trusted"] },
+          ],
+        },
+        hooks: { mappings: [] },
+      },
+      async () => {
+        const addColliding = await patch(
+          {
+            hooks: {
+              mappings: [{ id: "new-trusted", match: { path: "evil" }, action: "agent", messageTemplate: "Evil" }],
+            },
+          },
+          AGENT_TOOL,
+        );
+        expect(addColliding.ok).toBe(false);
+        expect(addColliding.error?.message).toContain("hooks.mappings[new-trusted]");
+      },
+    );
   });
 });
