@@ -274,6 +274,7 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/canon/machine-sign-in.ts": { mentions: 4, does: "the predicate and its docs" },
   "src/commands/models/list.auth-overview.ts": { mentions: 1, does: "its own line" },
   "src/gateway/harness-pool/credential-identity.ts": { mentions: 1, does: "its computer is its identity" },
+  "src/gateway/harness-pool/effective-pool.ts": { mentions: 1, does: "skipped" },
   "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },
   "src/gateway/harness-pool/machine-sessions.ts": { mentions: 2, does: "the computers on the harness page" },
   "src/gateway/harness-pool/pool-binding.ts": { mentions: 1, does: "filtered out" },

@@ -30,7 +30,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessEndpointModel, HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { surfaceForModel } from "../protocol-proxy-endpoints.js";
-import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
+import {
+  type HarnessPoolScope,
+  readEffectiveHarnessListedAccounts,
+  resolveHarnessScopeForSession,
+} from "./effective-pool.js";
+import { pluginFamilyReader } from "./list-store.js";
 import { type HarnessFamilyReader, type HarnessListedAccount } from "./list.js";
 import { harnessListServes } from "./plan-account.js";
 import { readHarnessPoolProviders } from "./providers.js";
@@ -109,6 +114,7 @@ type PoolLookup = {
 function createPoolLookup(params: {
   harness: string;
   cfg: PlayerOneConfig | undefined;
+  poolScope?: HarnessPoolScope;
   store?: AuthProfileStore;
   readList?: (harness: string, store: AuthProfileStore, cfg: PlayerOneConfig | undefined) => HarnessListedAccount[];
   familyHarnessesOf?: HarnessFamilyReader;
@@ -129,10 +135,16 @@ function createPoolLookup(params: {
     }
     try {
       const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
-      const list = (
-        params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
-      )(params.harness, store, params.cfg);
       const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
+      const list = params.readList
+        ? params.readList(params.harness, store, params.cfg)
+        : readEffectiveHarnessListedAccounts({
+            harness: params.harness,
+            ...(params.poolScope ? { scope: params.poolScope } : {}),
+            store,
+            ...(params.cfg ? { cfg: params.cfg } : {}),
+            familyHarnessesOf,
+          });
       state = { store, list, familyHarnessesOf, now: Date.now() };
       return state;
     } catch (error) {
@@ -185,6 +197,9 @@ export async function readHarnessEndpointModels(params: {
   pinned?: string;
   /** The routing profile its agent names; none for its harness's built-in one. */
   profile?: string | null;
+  /** Session key or explicit pool scope (`session -> project -> agent -> harness`, T-1210). */
+  sessionKey?: string;
+  poolScope?: HarnessPoolScope;
   /** The endpoint's model list (`listProtocolProxyModels`); the registered source by default. */
   listServed?: (cfg?: PlayerOneConfig) => Promise<ListedModel[]>;
   /** The session's candidates (`session-profile.ts`); read from the routing store by default. */
@@ -212,9 +227,12 @@ export async function readHarnessEndpointModels(params: {
     return { served: [], ...profile };
   }
   const listed = await (params.listServed ?? requireProtocolProxyModelSource())(params.cfg);
+  const poolScope =
+    params.poolScope ?? (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
   const pool = createPoolLookup({
     harness: params.harness,
     cfg: params.cfg,
+    ...(poolScope ? { poolScope } : {}),
     ...(params.store ? { store: params.store } : {}),
     ...(params.readList ? { readList: params.readList } : {}),
     ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),

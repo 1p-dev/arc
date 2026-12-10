@@ -13,8 +13,10 @@
  */
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
+import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { harnessOfSeat } from "../../seat-keys/harness-session-seat.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
 import type { SeatKeyRow } from "../../seat-keys/types.js";
@@ -32,9 +34,14 @@ export type HarnessCaller = {
    * (`acp.agent`: `claude`, `codex`, ...), else the one its seat names.
    */
   harness?: string;
+  /** The harness agent id that owns the session (from the seat row, else parsed from `sessionKey`). */
+  agentId?: string;
   /** Where the session sits in the arc. */
   position?: { arcTeam?: string; role?: string; label?: string };
   projectId?: string;
+  /** Explicit or inherited account pool stamped on the session row (`SessionEntry.poolId`). */
+  sessionPoolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
   /** The session's row says it is waiting for an account to come back (`acp.waiting`, `acp/harness-wait.ts`). */
   waitingUntil?: number;
   /**
@@ -52,11 +59,13 @@ export type HarnessCaller = {
 export type HarnessCallerDeps = {
   seatOf: (keyId: string) => SeatKeyRow | undefined;
   entryOf: (sessionKey: string) => SessionEntry | undefined;
+  projectOf?: (sessionKey: string) => string | undefined;
 };
 
 const defaultDeps: HarnessCallerDeps = {
   seatOf: readSeatKeyRow,
   entryOf: (sessionKey) => loadSessionEntry(sessionKey).entry,
+  projectOf: readSessionProjectId,
 };
 
 export function resolveHarnessCaller(
@@ -83,6 +92,18 @@ export function resolveHarnessCaller(
       log.warn(`evt=harness-caller-session-unread key=${keyId} error=${String(error)}`);
     }
     const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
+    const agentId = seat.agentId?.trim() || resolveAgentIdFromSessionKey(seat.sessionKey);
+    const projectId =
+      seat.projectId?.trim() ||
+      (() => {
+        try {
+          return deps.projectOf?.(seat.sessionKey)?.trim() || undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+    const sessionPoolId = entry?.poolId?.trim() || undefined;
+    const sessionPoolAssignedBy = sessionPoolId ? entry?.poolAssignedBy : undefined;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const pins = Object.entries(harnessAccountsOf(entry));
     const accounts = Object.fromEntries(pins.map(([provider, pin]) => [provider, pin.profileId]));
@@ -98,8 +119,11 @@ export function resolveHarnessCaller(
       keyId,
       sessionKey: seat.sessionKey,
       ...(harness ? { harness } : {}),
+      ...(agentId ? { agentId } : {}),
       ...(Object.keys(position).length > 0 ? { position } : {}),
-      ...(seat.projectId ? { projectId: seat.projectId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(sessionPoolId ? { sessionPoolId } : {}),
+      ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
       ...(waiting ? { waitingUntil: waiting.until } : {}),
       ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
       ...(Object.keys(accountConversations).length > 0 ? { accountConversations } : {}),

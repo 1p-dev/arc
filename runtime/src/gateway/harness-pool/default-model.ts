@@ -19,7 +19,8 @@ import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-mod
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { isCuratedManualOnly, recommendedModelForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { readHarnessPoolList } from "./list-store.js";
+import { type HarnessPoolScope, readEffectiveHarnessListedAccounts } from "./effective-pool.js";
+import { pluginFamilyReader } from "./list-store.js";
 import type { HarnessListedAccount } from "./list.js";
 import { harnessSessionProvider } from "./served-models.js";
 import { readPoolStanding } from "./standing.js";
@@ -30,6 +31,9 @@ export async function harnessArcDefaultModel(params: {
   cfg?: PlayerOneConfig;
   /** The models named for the agent, in its order; empty: any its list can serve. */
   among?: readonly string[];
+  /** Optional agent or pool scope so default model selection follows the resolved pool (T-1210). */
+  agentId?: string;
+  poolScope?: HarnessPoolScope;
   store?: AuthProfileStore;
   now?: number;
   readProviders?: (harness: string, cfg: PlayerOneConfig | undefined) => string[];
@@ -41,9 +45,16 @@ export async function harnessArcDefaultModel(params: {
   }
   const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
   const now = params.now ?? Date.now();
-  const list = (
-    params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
-  )(params.harness, store, params.cfg);
+  const scope = params.poolScope ?? (params.agentId ? { agentId: params.agentId } : undefined);
+  const list = params.readList
+    ? params.readList(params.harness, store, params.cfg)
+    : readEffectiveHarnessListedAccounts({
+        harness: params.harness,
+        ...(scope ? { scope } : {}),
+        store,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+        familyHarnessesOf: pluginFamilyReader(params.cfg),
+      });
   // The providers of the list's accounts that can serve the harness now, in the list's order.
   const providers: string[] = [];
   for (const account of list) {

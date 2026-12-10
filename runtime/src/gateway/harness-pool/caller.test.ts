@@ -45,9 +45,28 @@ describe("resolving a request's harness from its key", () => {
       keyId: "ak_seat1",
       sessionKey: "agent:main:acp:claude-7",
       harness: "claude",
+      agentId: "main",
       position: { arcTeam: "leaflet-1", role: "worker", label: "ui-api" },
       projectId: "project-a",
     });
+  });
+
+  it("carries agentId, sessionPoolId and falls back to projectOf when seat.projectId is absent", () => {
+    const caller = resolveHarnessCaller("ak_seat1", {
+      ...deps([seat({ agentId: "arc-coder", projectId: undefined })], {
+        "agent:arc-coder:acp:claude-9": {
+          acp: { agent: "claude" } as never,
+          poolId: "g1",
+          poolAssignedBy: "inherited",
+        },
+      }),
+      seatOf: () => seat({ agentId: "arc-coder", sessionKey: "agent:arc-coder:acp:claude-9", projectId: undefined }),
+      projectOf: () => "local-one",
+    });
+    expect(caller?.agentId).toBe("arc-coder");
+    expect(caller?.projectId).toBe("local-one");
+    expect(caller?.sessionPoolId).toBe("g1");
+    expect(caller?.sessionPoolAssignedBy).toBe("inherited");
   });
 
   it("resolves two keys to their own harnesses, so each is routed by its own rule", () => {
