@@ -557,7 +557,7 @@ export async function cleanRoutingAfterProviderRemoved(
       const removedProfiles = options?.removedProfileIds?.filter((id) => !liveProfileIds?.has(id));
       const hasLiveProvider =
         options?.hasRemainingProfiles ??
-        (liveProvidersFromStore ? (provider: string) => liveProvidersFromStore!.has(provider) : undefined);
+        (liveProvidersFromStore ? (provider: string) => liveProvidersFromStore.has(provider) : undefined);
       redirectsPruned = pruneMigrationRedirects({
         providerIds: gone,
         ...(removedProfiles?.length ? { profileIds: removedProfiles } : {}),
