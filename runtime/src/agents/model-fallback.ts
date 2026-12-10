@@ -77,6 +77,7 @@ import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
+  resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
@@ -2495,15 +2496,18 @@ export async function runWithModelFallback<T>(params: {
     lastError,
   });
   if (params.runId) {
+    const nowEnded = Date.now();
+    const cooldownResetAt = resolveCooldownWaitResetAt(terminalFailure, nowEnded);
     emitAgentEvent({
       runId: params.runId,
       stream: "lifecycle",
       data: {
         phase: "error",
-        endedAt: Date.now(),
+        endedAt: nowEnded,
         error: formatTerminalModelFailureForUser(terminalFailure),
         rawError,
         modelFailure: serializeTerminalModelFailure(terminalFailure),
+        ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
       },
     });
   }

@@ -140,6 +140,68 @@ export function isModelFallbackFailureError(error: unknown): error is ModelFallb
   return error instanceof ModelFallbackFailureError;
 }
 
+const MAX_COOLDOWN_WAIT_MS = 32 * 24 * 60 * 60 * 1000;
+
+/**
+ * When every eligible candidate in a fallback walk failed or skipped purely due
+ * to account/model rate-limit cooldown with a known future reset time, return
+ * the earliest reset epoch ms so the session can enter `waiting` instead of
+ * `failed` and resume at the reset (T-1210).
+ *
+ * Returns undefined for auth/billing/plan-used-up/model/unknown faults or when
+ * no future reset timestamp is known.
+ */
+export function resolveCooldownWaitResetAt(
+  error: ModelFallbackFailureError,
+  now: number = Date.now(),
+): number | undefined {
+  if (error.presentation.reason !== "rate_limit" || error.presentation.buyUrl) {
+    return undefined;
+  }
+  const attempts = error.attempts;
+  if (attempts.length === 0) {
+    return undefined;
+  }
+  const rateLimitAttempts: FallbackAttempt[] = [];
+  for (const attempt of attempts) {
+    const reason = attemptReason(attempt);
+    if (reason === "rate_limit") {
+      rateLimitAttempts.push(attempt);
+      continue;
+    }
+    // Pre-dispatch pool/payer skips for other providers in a fallback chain
+    // (e.g. OpenAI has no account in pool g1) do not disqualify a cooldown wait
+    // on the eligible provider(s) that were actually tried/cooled.
+    const isUndispatchedPoolSkip =
+      attempt.dispatched !== true && (reason === "auth" || reason === "no_usable_account");
+    if (!isUndispatchedPoolSkip) {
+      return undefined;
+    }
+  }
+  if (rateLimitAttempts.length === 0) {
+    return undefined;
+  }
+  let resetAt: number | undefined;
+  if (typeof error.retryAfterMs === "number" && Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0) {
+    resetAt = Math.round(now + error.retryAfterMs);
+  } else {
+    let earliest: number | undefined;
+    for (const attempt of rateLimitAttempts) {
+      if (typeof attempt.until !== "number" || !Number.isFinite(attempt.until) || attempt.until <= now) {
+        return undefined;
+      }
+      earliest = earliest === undefined ? attempt.until : Math.min(earliest, attempt.until);
+    }
+    if (earliest !== undefined) {
+      resetAt = Math.round(earliest);
+    }
+  }
+  if (resetAt === undefined || resetAt <= now || resetAt - now > MAX_COOLDOWN_WAIT_MS) {
+    return undefined;
+  }
+  return resetAt;
+}
+
 /**
  * The reason an attempt is presented as. `classifyFailoverReason` resolves
  * Anthropic's bare, detail-less "Rate limited" (the high-demand throttle on the

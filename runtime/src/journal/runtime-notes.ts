@@ -8,6 +8,7 @@
 export const JOURNAL_RUNTIME_NOTES = {
   started: "Started a task.",
   failed: "Stuck: the run failed.",
+  waitingForReset: "Waiting for an account cooldown to reset.",
   handedOff: "Handed off: paused for another task.",
   stopped: "Stopped.",
   timedOut: "Stuck: the run timed out.",
@@ -22,6 +23,7 @@ export const JOURNAL_RUNTIME_NOTES = {
 export const JOURNAL_RUNTIME_ROWS: ReadonlyArray<readonly [note: string, status: string]> = [
   [JOURNAL_RUNTIME_NOTES.started, "active"],
   [JOURNAL_RUNTIME_NOTES.failed, "failed"],
+  [JOURNAL_RUNTIME_NOTES.waitingForReset, "waiting"],
   [JOURNAL_RUNTIME_NOTES.handedOff, "waiting"],
   [JOURNAL_RUNTIME_NOTES.stopped, "stopped"],
   [JOURNAL_RUNTIME_NOTES.stopped, "waiting"],

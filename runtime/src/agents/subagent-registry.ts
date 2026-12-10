@@ -169,6 +169,9 @@ export function resolveSubagentSessionStatus(
     return "killed";
   }
   const status = entry.outcome?.status;
+  if (status === "waiting") {
+    return "waiting";
+  }
   if (status === "error") {
     return "failed";
   }
@@ -1067,7 +1070,26 @@ function ensureListener() {
       }
       const endedAt = typeof evt.data?.endedAt === "number" ? evt.data.endedAt : Date.now();
       const error = typeof evt.data?.error === "string" ? evt.data.error : undefined;
+      const cooldownResetAt =
+        typeof evt.data?.cooldownResetAt === "number" &&
+        Number.isFinite(evt.data.cooldownResetAt) &&
+        evt.data.cooldownResetAt > endedAt
+          ? evt.data.cooldownResetAt
+          : undefined;
       if (phase === "error") {
+        if (cooldownResetAt !== undefined) {
+          clearPendingLifecycleError(evt.runId);
+          await completeSubagentRun({
+            runId: evt.runId,
+            endedAt,
+            outcome: { status: "waiting", waitingUntil: cooldownResetAt },
+            reason: SUBAGENT_ENDED_REASON_COMPLETE,
+            sendFarewell: true,
+            accountId: entry.requesterOrigin?.accountId,
+            triggerCleanup: false,
+          });
+          return;
+        }
         schedulePendingLifecycleError({
           runId: evt.runId,
           endedAt,
@@ -1591,7 +1613,10 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
     }
     // agent.wait reads a stopped run's end as "timeout" (agent-job.ts): a kill,
     // or an operator's Stop the run's own end already recorded (arc run 5).
-    if (wait.status !== "ok" && (isKilledRunsOwnEnd(entry) || entry.outcome?.status === "stopped")) {
+    if (
+      wait.status !== "ok" &&
+      (isKilledRunsOwnEnd(entry) || entry.outcome?.status === "stopped" || entry.outcome?.status === "waiting")
+    ) {
       return;
     }
     let mutated = false;
@@ -1607,9 +1632,18 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
     // kill's (`isHaltedRunsLateEnd`), and writing it first would erase the kill's.
     const endedAt = typeof wait.endedAt === "number" ? wait.endedAt : (entry.endedAt ?? Date.now());
     const waitError = typeof wait.error === "string" ? wait.error : undefined;
+    const waitCooldownResetAt =
+      wait.status === "error" &&
+      typeof (wait as { cooldownResetAt?: unknown }).cooldownResetAt === "number" &&
+      Number.isFinite((wait as { cooldownResetAt?: number }).cooldownResetAt) &&
+      ((wait as { cooldownResetAt: number }).cooldownResetAt > endedAt)
+        ? (wait as { cooldownResetAt: number }).cooldownResetAt
+        : undefined;
     const outcome: SubagentRunOutcome =
       wait.status === "error"
-        ? { status: "error", error: waitError }
+        ? waitCooldownResetAt !== undefined
+          ? { status: "waiting", waitingUntil: waitCooldownResetAt }
+          : { status: "error", error: waitError }
         : wait.status === "timeout"
           ? { status: "timeout" }
           : { status: "ok" };
@@ -1620,10 +1654,13 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
       runId,
       endedAt,
       outcome,
-      reason: wait.status === "error" ? SUBAGENT_ENDED_REASON_ERROR : SUBAGENT_ENDED_REASON_COMPLETE,
+      reason:
+        wait.status === "error" && waitCooldownResetAt === undefined
+          ? SUBAGENT_ENDED_REASON_ERROR
+          : SUBAGENT_ENDED_REASON_COMPLETE,
       sendFarewell: true,
       accountId: entry.requesterOrigin?.accountId,
-      triggerCleanup: true,
+      triggerCleanup: waitCooldownResetAt === undefined,
     });
   } catch {
     // ignore

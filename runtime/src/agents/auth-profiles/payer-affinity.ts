@@ -14,6 +14,7 @@ import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { accountUsableInArc } from "./account-use-refusal.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
@@ -164,6 +165,63 @@ export function resolvePayerAffinityProfilesForSet(params: {
     }
   }
   return expanded;
+}
+
+/**
+ * Resolve the allowed profile fence for a session/turn hand pin (`@profileId`,
+ * `authProfileOverrideSource: "user"`), honouring D-1201, D-1207 and review-956 P1-3:
+ *
+ * - Providers marked `noAccountRotation` (e.g. Google Antigravity, D-1126) stay
+ *   confined to `[pinned]` and never rotate to another account.
+ * - When the session has an active pool fence (`isPoolListFenced(poolId)` —
+ *   every named pool, and Default Pool once created):
+ *     - If `pinned` belongs to that pool, return `undefined` so the pool fence
+ *       itself governs candidates (`routableFor: "chat"` + `named: [pinned]`).
+ *       Healthy routable siblings in the same pool (direct or `:via:`) can take
+ *       over at a limit while accounts outside the pool, `only-when-picked`, or
+ *       switched-off remain excluded.
+ *     - If the pool is missing/unreadable or `pinned` is outside the pool,
+ *       return `[pinned]` so the intersection with the pool fails closed.
+ * - On pool-less installs (`!isPoolListFenced(poolId)`), preserve the existing
+ *   payer-affinity behaviour (`resolvePayerAffinityProfiles`).
+ */
+export function resolvePinnedTurnAllowedProfiles(params: {
+  store: AuthProfileStore | null | undefined;
+  profileId: string;
+  provider: string;
+  modelId?: string;
+  poolId?: string;
+  now?: number;
+}): string[] | undefined {
+  const pinned = params.profileId.trim();
+  if (!pinned) {
+    return undefined;
+  }
+  const cred = params.store?.profiles?.[pinned];
+  const targetProvider = normalizeProviderIdForAuth(params.provider || cred?.provider || "");
+  if (curatedProviderAccount(targetProvider)?.noAccountRotation === true) {
+    return [pinned];
+  }
+  if (!isPoolListFenced(params.poolId)) {
+    return resolvePayerAffinityProfiles({
+      store: params.store,
+      profileId: pinned,
+      provider: params.provider,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      includeSameConnectionSiblings: true,
+      ...(params.now !== undefined ? { now: params.now } : {}),
+    });
+  }
+  const targetPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+  try {
+    const pool = readAccountPool(targetPoolId);
+    if (pool?.accountOrder.includes(pinned)) {
+      return undefined;
+    }
+  } catch {
+    // Unreadable pool fails closed below.
+  }
+  return [pinned];
 }
 
 /**

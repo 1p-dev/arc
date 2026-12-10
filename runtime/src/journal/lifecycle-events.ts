@@ -44,7 +44,14 @@ import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
 
 export type LifecycleEventLike = {
   runId?: string;
-  data?: { phase?: unknown; aborted?: unknown; stopReason?: unknown; abortReason?: unknown; [key: string]: unknown };
+  data?: {
+    phase?: unknown;
+    aborted?: unknown;
+    stopReason?: unknown;
+    abortReason?: unknown;
+    cooldownResetAt?: unknown;
+    [key: string]: unknown;
+  };
 };
 
 type TaskEvent = {
@@ -61,6 +68,11 @@ const STUCK_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>([
   "unknown",
 ]);
 
+function readCooldownResetAt(event: LifecycleEventLike): number | undefined {
+  const value = event.data?.cooldownResetAt;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 /** What a run's start, end or error means for the task, or null when it is not one to record. */
 export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   const phase = event.data?.phase;
@@ -68,6 +80,9 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
     return { note: NOTES.started, urgency: "routine", status: "active" };
   }
   if (phase === "error") {
+    if (readCooldownResetAt(event) !== undefined) {
+      return { note: NOTES.waitingForReset, urgency: "routine", status: "waiting" };
+    }
     return { note: NOTES.failed, urgency: "notable", status: "failed" };
   }
   if (phase !== "end") {
@@ -95,7 +110,8 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
 export type LifecycleEnd =
   | { outcome: "ended" }
   | { outcome: "stopped"; stoppedBy?: string; cut?: TurnCutWhy }
-  | { outcome: "died"; died: "run-failed" | "timed-out" | "output-spent-on-thinking" };
+  | { outcome: "died"; died: "run-failed" | "timed-out" | "output-spent-on-thinking" }
+  | { outcome: "waiting"; waitingUntil: number };
 
 /**
  * The same reading of a run's end, for its manager: a clean finish ended its
@@ -123,6 +139,10 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
         return null;
       }
       return isOperatorStopAbortReason(reason) ? { outcome: "stopped", stoppedBy: "operator" } : { outcome: "stopped" };
+    }
+    case "waiting": {
+      const waitingUntil = readCooldownResetAt(event);
+      return waitingUntil !== undefined ? { outcome: "waiting", waitingUntil } : null;
     }
     case "failed":
       // A run whose last call thought through its whole output allowance,

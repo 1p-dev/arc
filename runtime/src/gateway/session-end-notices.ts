@@ -281,9 +281,9 @@ export async function noticeGatewaySessionEnd(
   const cutAt = facts.cut ? Date.now() : undefined;
   try {
     const decision = await noticeSessionEnd(facts, deps);
-    // A resume is no end: the session carries on, and marking it here would
-    // read as its next real death already told or settled.
-    const ended = facts.outcome !== "resumed";
+    // A resume or cooldown wait is no end: the session carries on (now or at the
+    // reset), and marking it here would read as its next real death already settled.
+    const ended = facts.outcome !== "resumed" && facts.outcome !== "waiting";
     // Settled whether it told or skipped: the heartbeat finds what neither did
     // (`gateway/harness-heartbeat.ts`), and a write that threw lands in the catch.
     if (ended) {

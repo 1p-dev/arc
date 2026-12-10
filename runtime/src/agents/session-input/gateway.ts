@@ -965,10 +965,12 @@ export function createGatewaySessionInputDeliveryService(params: {
             continue;
           }
           if (result.status === "error") {
-            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206).
+            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206),
+            // and a known cooldown reset puts the session into `waiting` until reset (T-1210).
             throw new SessionInputTurnFailedError(
               result.error || "queued session input turn failed",
               result.failoverReason,
+              result.cooldownResetAt,
             );
           }
           return;

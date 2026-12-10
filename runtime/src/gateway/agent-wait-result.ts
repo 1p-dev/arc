@@ -34,6 +34,12 @@ export function toSubagentWaitResult(payload: unknown): SubagentWaitResult {
     ...(status === "error" && typeof answer.failoverReason === "string" && answer.failoverReason
       ? { failoverReason: answer.failoverReason }
       : {}),
+    ...(status === "error" &&
+    typeof answer.cooldownResetAt === "number" &&
+    Number.isFinite(answer.cooldownResetAt) &&
+    answer.cooldownResetAt > 0
+      ? { cooldownResetAt: answer.cooldownResetAt }
+      : {}),
     ...(queued ? { queued } : {}),
   };
 }

@@ -16,6 +16,7 @@ import {
   isModelOutageFailure,
   type OutageRetryPolicy,
   outageRetryAt,
+  readCooldownWaitResetAtFromError,
 } from "./outage-retry.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
@@ -842,6 +843,29 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     const nextAttempts = item.attempts + 1;
     const failedAt = now();
+    // Known-reset account cooldown wait (T-1210): hold an unpersisted input
+    // until the reset rather than burning the 10-minute outage retry cap or
+    // dead-lettering it. A persisted input already exited above via hasPersisted.
+    const cooldownResetAt = readCooldownWaitResetAtFromError(error, failedAt);
+    if (cooldownResetAt !== undefined && nextAttempts < outagePolicy.maxAttempts) {
+      const retryAt = cooldownResetAt + 1_000;
+      const failure = errorText(error);
+      const recordedAttempts = deps.store.recordFailure({
+        deliveryId: item.deliveryId,
+        owner,
+        now: failedAt,
+        retryAt,
+        error: failure,
+        terminal: false,
+      });
+      if (recordedAttempts !== null) {
+        deps.logger.info?.(
+          `evt=session-input-cooldown-wait deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+            `attempts=${recordedAttempts} retryAt=${new Date(retryAt).toISOString()}`,
+        );
+      }
+      return;
+    }
     // No model could serve the turn, for a reason that passes: wait it out for minutes, not seconds (T-1206).
     const outage = isModelOutageFailure(error);
     const outageAt = outage

@@ -6,7 +6,7 @@ import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
-import { isModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
+import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../../agents/model-fallback-failure.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
@@ -392,6 +392,12 @@ function dispatchAgentRunFromGateway(params: {
         summary: String(err),
         // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
         ...(isModelFallbackFailureError(err) ? { failoverReason: err.presentation.reason } : {}),
+        ...(isModelFallbackFailureError(err)
+          ? (() => {
+              const resetAt = resolveCooldownWaitResetAt(err);
+              return resetAt !== undefined ? { cooldownResetAt: resetAt } : {};
+            })()
+          : {}),
       };
       setGatewayDedupeEntry({
         dedupe: params.context.dedupe,
@@ -433,6 +439,8 @@ function dispatchAgentRunFromGateway(params: {
         }
       }
       if (!terminalLifecycleSeen) {
+        const nowEnded = Date.now();
+        const cooldownResetAt = isModelFallbackFailureError(err) ? resolveCooldownWaitResetAt(err, nowEnded) : undefined;
         emitAgentEvent({
           runId: params.runId,
           ...(failureSessionKey ? { sessionKey: failureSessionKey } : {}),
@@ -440,7 +448,8 @@ function dispatchAgentRunFromGateway(params: {
           data: {
             phase: "error",
             error: failureMessage,
-            endedAt: Date.now(),
+            endedAt: nowEnded,
+            ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },
         });
       }
@@ -2232,6 +2241,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         endedAt: cachedGatewaySnapshot.endedAt,
         error: cachedGatewaySnapshot.error,
         ...(cachedGatewaySnapshot.failoverReason ? { failoverReason: cachedGatewaySnapshot.failoverReason } : {}),
+        ...(cachedGatewaySnapshot.cooldownResetAt !== undefined
+          ? { cooldownResetAt: cachedGatewaySnapshot.cooldownResetAt }
+          : {}),
       });
       return;
     }
@@ -2302,6 +2314,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       endedAt: snapshot.endedAt,
       error: snapshot.error,
       ...(snapshot.failoverReason ? { failoverReason: snapshot.failoverReason } : {}),
+      ...(snapshot.cooldownResetAt !== undefined ? { cooldownResetAt: snapshot.cooldownResetAt } : {}),
     });
   },
 };

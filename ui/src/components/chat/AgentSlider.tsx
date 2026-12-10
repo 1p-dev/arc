@@ -81,6 +81,8 @@ export function memberStatusLabel(status: string | undefined): string | undefine
   switch (status) {
     case "running":
       return "Working";
+    case "waiting":
+      return "Waiting";
     case "done":
       return "Finished";
     case "failed":
