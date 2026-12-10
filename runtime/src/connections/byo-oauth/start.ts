@@ -102,6 +102,10 @@ export async function startConnection(
 ): Promise<Record<string, unknown>> {
   const { descriptor, deps } = context;
   const sessionKey = callerSession(input.caller);
+  const options = normalizeSetupOptions(descriptor, input.options);
+  const redirectUri = context.callbackUrl();
+  const now = context.now();
+  const expiresAt = now + INTENT_TTL_MS;
   const ref = parseVaultRef(input.credentialRef);
   const service = await context.vault();
   const authorised = await requireVaultUse(service, input.caller, ref.id);
@@ -129,10 +133,6 @@ export async function startConnection(
       },
     });
   }
-  const options = normalizeSetupOptions(descriptor, input.options);
-  const redirectUri = context.callbackUrl();
-  const now = context.now();
-  const expiresAt = now + INTENT_TTL_MS;
   const source = assertClientSource(descriptor, item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,

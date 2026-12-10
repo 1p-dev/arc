@@ -1279,4 +1279,40 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(repeat.headers.location).not.toContain("handle");
     expect(repeat.headers.location).not.toContain(SECRET_HANDLE);
   });
+
+  it("reconnects existing brokered Dropbox and OneDrive items via credentialRef after hoisting start validation", async () => {
+    const client = makeFakeClient();
+    registerClientInPluginRegistry(client);
+
+    const { service, handler } = makeService();
+    const caller = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
+
+    for (const adapter of ["dropbox", "onedrive"] as const) {
+      const initial = await service.runtime.start({ adapter, options: { capabilities: ["storage"] }, caller });
+      await completeViaConfirmPage(handler, String(initial.connectionId));
+    }
+
+    const accounts = await service.runtime.list();
+    for (const adapter of ["dropbox", "onedrive"] as const) {
+      const account = accounts.find((entry) => entry.adapter === adapter)!;
+      const reconnected = await service.runtime.start({
+        adapter,
+        credentialRef: { source: "vault", provider: "player-one", id: account.connectionRef.id },
+        options: { capabilities: ["storage"] },
+        caller,
+      });
+      expect(reconnected).toMatchObject({
+        clientKind: "brokered",
+        clientId: "managed-oauth",
+        capabilities: ["storage"],
+      });
+      expect(String(reconnected.authorizationUrl)).toContain("https://connect.example.test/go/");
+      await completeViaConfirmPage(handler, String(reconnected.connectionId));
+    }
+    // Reconnect replaces in place rather than creating duplicate rows.
+    const afterAccounts = await service.runtime.list();
+    expect(afterAccounts.filter((entry) => entry.adapter === "dropbox")).toHaveLength(1);
+    expect(afterAccounts.filter((entry) => entry.adapter === "onedrive")).toHaveLength(1);
+    assertNoSecretsLeaked(logs);
+  });
 });

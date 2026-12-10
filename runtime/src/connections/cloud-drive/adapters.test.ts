@@ -178,6 +178,43 @@ describe.each(CASES)("$descriptor.id user-owned app connection", (test) => {
     ).rejects.toThrow(/secure browser capture/u);
   });
 
+  it("rejects bad options or a missing callback URL on own-app start before any Vault call", async () => {
+    const h = harness(test);
+    await expect(
+      h.adapter.start({
+        credentialRef: { source: "vault", provider: "player-one", id: h.itemId },
+        options: { clientId: "   " },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow(/clientId must be/u);
+    if (id === "onedrive") {
+      await expect(
+        h.adapter.start({
+          credentialRef: { source: "vault", provider: "player-one", id: h.itemId },
+          options: { tenant: "not valid!" },
+          caller: CALLER,
+        }),
+      ).rejects.toThrow(/tenant must be/u);
+    }
+    const noCallback = createCloudDriveConnectionAdapter(test.descriptor, {
+      service: h.vault.service as never,
+      store: h.store as never,
+      deliver: h.deliver,
+      env: {},
+    });
+    await expect(
+      noCallback.start({
+        credentialRef: { source: "vault", provider: "player-one", id: h.itemId },
+        options: { clientId: "client-1", ...test.options },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow(/https|callback|public/iu);
+    expect(h.vault.service.checkItemAccess).not.toHaveBeenCalled();
+    expect(h.vault.service.getManagedItem).not.toHaveBeenCalled();
+    expect(h.vault.service.grantItem).not.toHaveBeenCalled();
+    expect(h.vault.service.resolveForIntegration).not.toHaveBeenCalled();
+  });
+
   it("replaces the captured item with an oauth-bundle, grants the runtime and tells the chat", async () => {
     const h = harness(test);
     const result = await connect(test, h);
