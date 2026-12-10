@@ -143,7 +143,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
           />
         )}
 
-        <HarnessAgentPoolRow harness={harness} />
+        <HarnessAgentPoolRow agentId={agentId} harness={harness} />
 
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Default model</span>
