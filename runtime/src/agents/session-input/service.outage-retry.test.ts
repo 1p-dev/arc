@@ -268,4 +268,34 @@ describe("session input outage retry (T-1206)", () => {
     expect(pulls).toHaveLength(1);
     expect(pulls[0][0]).toContain("pulled=true");
   });
+
+  it("holds an unpersisted input until cooldownResetAt instead of dead-lettering at the 10-minute outage cap (T-1210)", async () => {
+    const resetAt = T0 + 88 * 60_000; // 1h28m
+    let attempts = 0;
+    const harness = createHarness(
+      vi.fn(async () => {
+        attempts += 1;
+        if (harness.clock < resetAt) {
+          throw new SessionInputTurnFailedError("All credentials cooling down", "rate_limit", resetAt);
+        }
+      }),
+    );
+    const { deliveryId } = harness.service.deliver(teammateMessage("tc-cooldown-wait"));
+    await harness.drain();
+
+    const row = harness.store.get(deliveryId);
+    expect(row).toBeDefined();
+    expect(row!.attempts).toBe(1);
+    expect(row!.availableAt).toBe(resetAt + 1_000);
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(harness.deps.notifySender).not.toHaveBeenCalled();
+
+    // Advance to the reset retry time: succeeds on attempt 2.
+    harness.clock = row!.availableAt;
+    await harness.drain();
+    expect(attempts).toBe(2);
+    expect(harness.service.deliveryStatus({ sessionKey: SESSION, idempotencyKey: "tc-cooldown-wait" }).status).toBe(
+      "processed",
+    );
+  });
 });

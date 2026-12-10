@@ -204,4 +204,34 @@ describe("one model-fallback entry per run (#70)", () => {
 
     expect(gatewayFallbackWrites()).toBe(1);
   });
+
+  it("writes a visible account-failover system entry on account_failover lifecycle event (T-1210)", () => {
+    const { handler } = createHandler();
+    handler({
+      runId: "run-pin-yield",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: SESSION_KEY,
+      data: {
+        phase: "account_failover",
+        fromProfileId: "anthropic:via:cliproxy:a2",
+        toProfileId: "anthropic:default",
+        fromLabel: "D2 G1 · via CLIProxyAPI",
+        toLabel: "D1 G1",
+        poolId: "g1",
+        text: "D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC); moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
+      },
+    });
+    const writes = [...gatewayWrites.append.mock.calls, ...gatewayWrites.appendInLane.mock.calls].filter(
+      ([params]) => params?.type === "account-failover",
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.[0]).toMatchObject({
+      sessionKey: SESSION_KEY,
+      type: "account-failover",
+      severity: "info",
+      text: "D2 G1 · via CLIProxyAPI hit its limit (resets 18:20 UTC); moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
+    });
+  });
 });

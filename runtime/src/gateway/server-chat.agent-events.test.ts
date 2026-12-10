@@ -1684,4 +1684,23 @@ describe("agent event handler", () => {
     expect(sessionsChanged).toHaveLength(1);
     expect(sessionsChanged[0][1].sessionKey).toBe("agent:main:main");
   });
+
+  it("does not fire onTeamChatTerminalFailure when lifecycle error carries cooldownResetAt (T-1210)", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { handler, registerAgentRunContext } = createHarness({ onTeamChatTerminalFailure });
+    registerAgentRunContext("run-wait-1", { sessionKey: "agent:local-ops:subagent:a2a-runner-host" });
+    handler({
+      runId: "run-wait-1",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "agent:local-ops:subagent:a2a-runner-host",
+      data: {
+        phase: "error",
+        error: "All accounts cooling down",
+        cooldownResetAt: Date.now() + 60 * 60_000,
+      },
+    });
+    expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+  });
 });
