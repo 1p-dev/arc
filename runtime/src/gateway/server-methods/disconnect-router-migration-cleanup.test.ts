@@ -137,7 +137,7 @@ function makeVirtualAccount(params: {
 
 async function callOnboardRemove(params: Record<string, unknown>) {
   let result: { ok: boolean; payload?: unknown; error?: unknown } = { ok: false };
-  await onboardHandlers["onboard.auth.remove"]!({
+  await onboardHandlers["onboard.auth.remove"]({
     params,
     respond: (ok, payload, error) => {
       result = { ok, payload, error };
@@ -155,7 +155,7 @@ async function callOnboardRemove(params: Record<string, unknown>) {
 
 async function callProvidersDelete(params: Record<string, unknown>) {
   let result: { ok: boolean; payload?: unknown; error?: unknown } = { ok: false };
-  await providersHandlers["providers.delete"]!({
+  await providersHandlers["providers.delete"]({
     params,
     respond: (ok, payload, error) => {
       result = { ok, payload, error };
@@ -185,7 +185,7 @@ function seedMigratedRouterState(extra?: {
       enabled: true,
       discovery: true,
     },
-    "test",
+    "operator",
   );
   if (extra?.secondRouter) {
     upsertProvider(
@@ -197,7 +197,7 @@ function seedMigratedRouterState(extra?: {
         enabled: true,
         discovery: true,
       },
-      "test",
+      "operator",
     );
   }
 
@@ -319,6 +319,15 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
   it("onboard.auth.remove clears cliproxy migration redirects and emptied upstream default rows so a re-added router answers without stale redirects", async () => {
     seedMigratedRouterState();
 
+    // Before disconnect, the seeded migration redirect rewrites cliproxy/claude-haiku-5-5 to a1.
+    expect(
+      resolveMigratedSessionModelPin({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" }),
+    ).toMatchObject({
+      providerOverride: "anthropic",
+      modelOverride: "claude-haiku-5-5",
+      authProfileOverride: "anthropic:via:cliproxy:a1",
+    });
+
     // First call returns config_entries_remove_confirm naming the 1p.json entries to remove.
     const first = await callOnboardRemove({ profileId: "cliproxy:default", removeDerivedCount: 2 });
     expect(first.ok).toBe(false);
@@ -349,12 +358,14 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
         enabled: true,
         discovery: true,
       },
-      "test",
+      "operator",
     );
     writeAuthProfiles({
       "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "readded-client-key" }, // secret-scan-ok
     });
-    expect(resolveMigratedSessionModelPin({ provider: "cliproxy", model: "claude-haiku-5-5" })).toBeUndefined();
+    expect(
+      resolveMigratedSessionModelPin({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" }),
+    ).toBeUndefined();
   });
 
   it("providers.delete clears cliproxy migration redirects and emptied upstream default rows", async () => {
@@ -375,7 +386,9 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
     expect(readMigratedModelRefs().size).toBe(0);
     expect(readRoutingTable().default).toEqual({ models: [] });
     expect(readModelSwitches("chat").blocked).toEqual([]);
-    expect(resolveMigratedSessionModelPin({ provider: "cliproxy", model: "claude-haiku-5-5" })).toBeUndefined();
+    expect(
+      resolveMigratedSessionModelPin({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" }),
+    ).toBeUndefined();
   });
 
   it("fails closed for an upstream provider that still has a direct account while cleaning the emptied upstream", async () => {
@@ -450,14 +463,16 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
         enabled: true,
         discovery: true,
       },
-      "test",
+      "operator",
     );
     writeAuthProfiles({
       "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "first-connect-key" }, // secret-scan-ok
     });
     writeRoutingTable({ default: { models: ["cliproxy/claude-haiku-5-5"] } });
 
-    expect(resolveMigratedSessionModelPin({ provider: "cliproxy", model: "claude-haiku-5-5" })).toBeUndefined();
+    expect(
+      resolveMigratedSessionModelPin({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" }),
+    ).toBeUndefined();
     expect(readRoutingTable().default).toEqual({ models: ["cliproxy/claude-haiku-5-5"] });
   });
 });
