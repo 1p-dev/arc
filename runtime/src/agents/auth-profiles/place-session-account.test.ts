@@ -1,18 +1,24 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
+import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
+import {
   candidateOf,
   liveDeps,
-  settleSessionAccount,
   placedAccountMovedAtLimit,
   placeSessionAccount,
   readingOf,
   sessionAccountSource,
+  settleSessionAccount,
   type SessionPlacementDeps,
 } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
@@ -364,6 +370,17 @@ describe("router via accounts keep their real Claude placement profile", () => {
     "anthropic:via:cliproxy:a7",
   ] as const;
 
+  beforeEach(() => {
+    clearVirtualAccountAdaptersForTests();
+    clearCliProxyConnectionHealth();
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+  });
+
+  afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
+    clearCliProxyConnectionHealth();
+  });
+
   function viaStore(): AuthProfileStore {
     const planByPrefix: Record<string, string> = {
       a5: "Claude Max 20x",
@@ -407,7 +424,7 @@ describe("router via accounts keep their real Claude placement profile", () => {
         },
         display: { email, status: "active" },
       };
-      // Mirrors `syncVirtualAccountPlanFromUsageSnapshot` (`paid-extra.ts`): branded label in plan/planLabel, no rateTier.
+      // Mirrors `syncVirtualAccountPlanFromUsageSnapshot`: branded label in plan/planLabel, no rateTier.
       accounts[id] = {
         provider: "anthropic",
         profileSource: "oauth",
@@ -455,7 +472,7 @@ describe("router via accounts keep their real Claude placement profile", () => {
     };
   }
 
-  it("places onto open Max 20x via accounts (a3/a4) instead of piling onto a7, while keeping real Pro (a1) past its stop", () => {
+  it("places onto open Max 20x via accounts (a3/a4), not only a7, while keeping Pro (a1) past its stop", () => {
     const readings = {
       "anthropic:via:cliproxy:a5": { fiveHour: 100, week: 100 },
       "anthropic:via:cliproxy:a4": { fiveHour: 10, week: 83 },
@@ -465,22 +482,12 @@ describe("router via accounts keep their real Claude placement profile", () => {
     };
     const s = viaStore();
     const shared = viaDeps(readings);
+    const pastStop = (profileId: string) =>
+      isPastStopPoint(candidateOf({ store: s, provider: "anthropic", profileId, now: NOW, deps: shared }));
 
-    expect(
-      isPastStopPoint(
-        candidateOf({ store: s, provider: "anthropic", profileId: "anthropic:via:cliproxy:a1", now: NOW, deps: shared }),
-      ),
-    ).toBe(true);
-    expect(
-      isPastStopPoint(
-        candidateOf({ store: s, provider: "anthropic", profileId: "anthropic:via:cliproxy:a3", now: NOW, deps: shared }),
-      ),
-    ).toBe(false);
-    expect(
-      isPastStopPoint(
-        candidateOf({ store: s, provider: "anthropic", profileId: "anthropic:via:cliproxy:a4", now: NOW, deps: shared }),
-      ),
-    ).toBe(false);
+    expect(pastStop("anthropic:via:cliproxy:a1")).toBe(true);
+    expect(pastStop("anthropic:via:cliproxy:a3")).toBe(false);
+    expect(pastStop("anthropic:via:cliproxy:a4")).toBe(false);
 
     const first = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
     const second = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
