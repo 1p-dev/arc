@@ -61,6 +61,7 @@ import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from ".
 import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { inheritAccountPools, removeProfilesFromAccountPools } from "../routing/pools-store.js";
+import { cleanRoutingAfterProviderRemoved } from "../routing/removed-account-entries.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
 import {
@@ -206,6 +207,11 @@ export type PlayerOnePlanDeps = {
    * accounts, so the check never writes a trial account fresh beside, or in place of, an unmoved one.
    */
   moveLegacyTrialAccounts: () => Promise<unknown>;
+  /** Cleans bare routing chain entries for a plan provider once `removePlanAccounts` leaves it with no accounts. */
+  cleanRemovedPlanProviderRouting: (
+    providerIds: readonly string[],
+    hasRemainingProfiles: (normalizedProviderId: string) => boolean,
+  ) => Promise<unknown>;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -224,6 +230,12 @@ const defaultDeps: PlayerOnePlanDeps = {
   switchedOffProviders: readSwitchedOffProviderIds,
   // Imported when needed: the move imports this module.
   moveLegacyTrialAccounts: async () => (await import("./player-one-trial-move.js")).runPlayerOneTrialMove(),
+  cleanRemovedPlanProviderRouting: (providerIds, hasRemainingProfiles) =>
+    cleanRoutingAfterProviderRemoved(providerIds, {
+      // Preserve trial switches so "Use this plan" restores them (two-player-one-extensions 04-hosted-router.md).
+      preserveModelSwitches: true,
+      hasRemainingProfiles,
+    }),
 };
 
 /** The plan code's effects, with a test's overrides. */

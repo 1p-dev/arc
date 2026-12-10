@@ -32,7 +32,9 @@ import {
   closeRoutingStore,
   openRoutingStoreHandle,
   readHarnessPoolValue,
+  readModelSwitches,
   readRoutingTable,
+  setModelSwitch,
   setRoutingDbPathForTests,
   writeHarnessPoolValue,
   writeRoutingTable,
@@ -60,8 +62,8 @@ import { readAccountPlace } from "./routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
-// A router sync never edits routing rules (Use in Arc, T-1206, plan 05): the operator's removal does, and the boot pass.
-const routingCleanup = vi.hoisted(() => ({ calls: [] as string[][] }));
+// A router sync never edits routing rules (Use in Arc, T-1206, plan 05; T-1209 item 4): the operator's removal does.
+const routingCleanup = vi.hoisted(() => ({ calls: [] as string[][], providerCalls: [] as string[][] }));
 vi.mock("../routing/removed-account-entries.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../routing/removed-account-entries.js")>();
   return {
@@ -72,6 +74,13 @@ vi.mock("../routing/removed-account-entries.js", async (importOriginal) => {
     ) => {
       routingCleanup.calls.push([...ids]);
       return actual.cleanRoutingAfterAccountsRemoved(ids, deps);
+    },
+    cleanRoutingAfterProviderRemoved: async (
+      ids: readonly string[],
+      options?: Parameters<typeof actual.cleanRoutingAfterProviderRemoved>[1],
+    ) => {
+      routingCleanup.providerCalls.push([...ids]);
+      return actual.cleanRoutingAfterProviderRemoved(ids, options);
     },
   };
 });
@@ -1250,5 +1259,190 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       ],
       out: [],
     });
+  });
+
+  it("briefly emptying a provider during router sync leaves its bare routing rows and model switches untouched (T-1209)", async () => {
+    routingCleanup.providerCalls = [];
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      snapshots: [claudeSnapshot({ ref: "ref-only-claude", prefix: "a1" })],
+      now: NOW,
+    });
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    writeRoutingTable({
+      default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] },
+      rules: [
+        {
+          id: "agent-main",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: ["anthropic/claude-sonnet-5-5"] },
+        },
+      ],
+    });
+    setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+
+    // Sync returns empty list, leaving zero anthropic profiles in auth-profiles.json.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [] }),
+      conn,
+      now: () => NOW + 1000,
+    });
+
+    expect(routingCleanup.providerCalls).toEqual([]);
+    expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] });
+    expect(readRoutingTable().rules?.[0]?.use).toEqual({ models: ["anthropic/claude-sonnet-5-5"] });
+    expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
+  });
+
+  it("places usable newly synced accounts ahead of durably unusable ones without reordering existing Default Pool entries (T-1209)", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "openai:direct": { type: "api_key", provider: "openai", keyRef: KEY_REF },
+      },
+      accountPlace: { "cliproxy:default": "routable" },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["openai:direct"],
+      strategy: { kind: "inherit" },
+    });
+    writeRoutingTable({
+      default: { models: ["cliproxy/claude-sonnet-5-5"] },
+    });
+
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+
+    // Router enumerates signed-out d2, not-serving d3, and disabled d4 BEFORE active d1.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({
+        listAccounts: async () => [
+          claudeSnapshot({
+            ref: "ref-d2-signed-out",
+            prefix: "a1",
+            display: { email: "d2@example.com", status: "sign_in_failed" },
+          }),
+          claudeSnapshot({
+            ref: "ref-d3-not-serving",
+            prefix: "a2",
+            display: { email: "d3@example.com", status: "not_serving" },
+          }),
+          claudeSnapshot({
+            ref: "ref-d4-disabled",
+            prefix: "a3",
+            display: { email: "d4@example.com", status: "disabled_upstream" },
+          }),
+          claudeSnapshot({
+            ref: "ref-d1-active",
+            prefix: "a4",
+            display: { email: "d1@example.com", status: "active" },
+          }),
+        ],
+      }),
+      conn,
+      now: () => NOW,
+    });
+
+    // Existing operator order ("openai:direct") stays first; usable a4 (d1) lands ahead of a1/a2/a3.
+    expect(readDefaultAccountPool()?.accountOrder).toEqual([
+      "openai:direct",
+      "anthropic:via:cliproxy:a4",
+      "anthropic:via:cliproxy:a1",
+      "anthropic:via:cliproxy:a2",
+      "anthropic:via:cliproxy:a3",
+    ]);
+
+    // Default order rewrite puts usable a4 (d1) FIRST, never signed-out a1 (d2).
+    const defaultModels = (readRoutingTable().default as { models?: string[] } | undefined)?.models ?? [];
+    expect(defaultModels[0]).toBe("anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a4");
+  });
+
+  it("keeps a temporarily cooling account in its saved order and Default Pool position (P2-2)", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+      accountPlace: { "cliproxy:default": "routable" },
+      usageStats: {
+        "anthropic:via:cliproxy:a1": { cooldownUntil: NOW + 3_600_000 },
+      },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+    writeRoutingTable({
+      default: { models: ["cliproxy/claude-sonnet-5-5"] },
+    });
+
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+
+    // a1 is temporarily cooling (both usageStats.cooldownUntil and router nextRetryAt),
+    // while a2 is active. Cooldown belongs to runtime failover, not permanent saved order.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({
+        listAccounts: async () => [
+          claudeSnapshot({
+            ref: "ref-a1-cooling",
+            prefix: "a1",
+            nextRetryAt: NOW + 3_600_000,
+            display: { email: "a1@example.com", status: "active" },
+          }),
+          claudeSnapshot({
+            ref: "ref-a2-active",
+            prefix: "a2",
+            display: { email: "a2@example.com", status: "active" },
+          }),
+        ],
+      }),
+      conn,
+      now: () => NOW,
+    });
+
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"]);
+    const defaultModels = (readRoutingTable().default as { models?: string[] } | undefined)?.models ?? [];
+    expect(defaultModels[0]).toBe("anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1");
   });
 });

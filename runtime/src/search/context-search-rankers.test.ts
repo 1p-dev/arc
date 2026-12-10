@@ -30,7 +30,9 @@ import {
   renderNothingFound,
   renderRankedResult,
   renderRankingFailure,
+  rescueNamedBelowThreshold,
   scoresFromJudgement,
+  SEARCH_ALREADY_RUNNING_LINE,
   selectBelowThreshold,
   selectShown,
   type RankedCandidate,
@@ -101,8 +103,7 @@ describe("the judgement request", () => {
     expect(state).toEqual({ brief: "Set up Telegram for voice notes." });
     expect(questions.c01).toEqual({
       type: "noul",
-      instructions:
-        "An AI agent is doing the task described in `brief`. A skill is a set of instructions the agent loads into its context before doing one kind of work. Loading it costs context, so it is only worth loading when the task is that kind of work. Search found this skill: telegram-connect: Connect a Telegram bot so the agent can send and receive messages Would the agent be worse off without this skill for this task?",
+      instructions: `An AI agent is doing the task described in \`brief\`. ${SEARCH_ALREADY_RUNNING_LINE} A skill is a set of instructions the agent loads into its context before doing one kind of work. Loading it costs context, so it is only worth loading when the task is that kind of work. Search found this skill: telegram-connect: Connect a Telegram bot so the agent can send and receive messages Would the agent be worse off without this skill for this task?`,
       criteria: {
         true: "The task is the kind of work this skill covers, and the agent would follow these instructions while doing it. And the brief asks to do something that needs it, or asks which one to use. Yes also when the brief asks for this item, or asks which one to use.",
         false:
@@ -117,7 +118,37 @@ describe("the judgement request", () => {
       },
     });
     expect(questions.c02.instructions).toContain("Search found this file: channel.ts:292-677");
+    expect(questions.c02.instructions).not.toContain(SEARCH_ALREADY_RUNNING_LINE);
     expect(validateJudgementRequest(state, questions)).toEqual([]);
+  });
+
+  it("tells the judge when a candidate came from a source the caller explicitly named (T-1209)", () => {
+    const namedFile: Candidate = {
+      ...candidate(
+        "file",
+        "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md:1-40",
+        "text",
+        "fold:g1-orders-coop",
+      ),
+      named: true,
+    };
+    const keyed = assignCandidateKeys([namedFile, FILE]);
+    const { questions } = buildJudgeRequest("Find Acme.Orders.Coop's tests.", keyed);
+    expect(questions.c01.instructions).toContain("Search found this file in a source the caller explicitly named:");
+    expect(questions.c02.instructions).toContain("Search found this file: channel.ts:292-677");
+    const prompt = buildRankingPrompt("Find Acme.Orders.Coop's tests.", keyed);
+    expect(prompt).toContain("[named source] text");
+    expect(prompt).not.toContain("[named source] channel.ts");
+  });
+
+  it("includes the search-already-running guard for action kinds in the chat ranker prompt too", () => {
+    const withTool = buildRankingPrompt(
+      "Find tests.",
+      assignCandidateKeys([candidate("tool", "files_search", "Search files.")]),
+    );
+    expect(withTool).toContain(SEARCH_ALREADY_RUNNING_LINE);
+    const fileOnly = buildRankingPrompt("Find tests.", assignCandidateKeys([FILE]));
+    expect(fileOnly).not.toContain(SEARCH_ALREADY_RUNNING_LINE);
   });
 
   it("has a definition for every kind", () => {
@@ -277,7 +308,7 @@ describe("the chat-model prompt", () => {
         `skill: ${KIND_GUIDE.skill.line}`,
         `chat: ${KIND_GUIDE.chat.line}`,
         `file: ${KIND_GUIDE.file.line}`,
-        "skill: yes only when the brief asks to do something that needs it, or asks which one to use. When the brief asks about a subject (what we know, what was decided, what happened), it is not needed, even if it could help look the subject up. Yes also when the brief asks for this item, or asks which one to use.",
+        `skill: yes only when the brief asks to do something that needs it, or asks which one to use. When the brief asks about a subject (what we know, what was decided, what happened), it is not needed, even if it could help look the subject up. Yes also when the brief asks for this item, or asks which one to use. ${SEARCH_ALREADY_RUNNING_LINE}`,
         "chat, file: not when it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier.",
         "Prefer memory notes over chats and files that cover the same thing; score history (chats, jobs, commits) only as high as its specific value to this task.",
         "",
@@ -310,7 +341,10 @@ describe("the chat ranker's answer", () => {
   });
 
   it("reads through a code fence, prose, a trailing comma and single quotes", () => {
-    expectScores('Here you go:\n```json\n{"c01": 0.9, "c02": 0.05,}\n```\nDone.', { c01: 0.9, c02: 0.05 });
+    expectScores('Here you go:\n```json\n{"c01": 0.9, "c02": 0.05,}\n```\nDone.', {
+      c01: 0.9,
+      c02: 0.05,
+    });
     expectScores("{'c01': 0.3}", { c01: 0.3 });
   });
 
@@ -507,7 +541,10 @@ describe("an exact-phrase match (#855)", () => {
   });
 
   it("left out of a sparse answer, is shown after the scored exact matches, still unscored", () => {
-    const unscored: RankedCandidate = { ...entry("file", "left-out", 0, true), below: CHAT_RANKER_FLOOR };
+    const unscored: RankedCandidate = {
+      ...entry("file", "left-out", 0, true),
+      below: CHAT_RANKER_FLOOR,
+    };
     const { shown } = selectShown(
       [entry("skill", "above", 0.9), entry("tool", "band", 0.6), entry("file", "planted", 0.37, true), unscored],
       RANKER_THRESHOLDS.chat,
@@ -519,7 +556,13 @@ describe("an exact-phrase match (#855)", () => {
   it("left out of a sparse answer, reads as under the chat ranker's listing floor", () => {
     expect(
       formatRankedRow(
-        { probability: 0, below: CHAT_RANKER_FLOOR, kind: "file, exact phrase", id: "/ws/a.md", label: "A" },
+        {
+          probability: 0,
+          below: CHAT_RANKER_FLOOR,
+          kind: "file, exact phrase",
+          id: "/ws/a.md",
+          label: "A",
+        },
         18,
       ),
     ).toBe("<0.3  file, exact phrase  /ws/a.md                      A");
@@ -558,7 +601,10 @@ describe("an exact-phrase match (#855)", () => {
       named,
       entry("chat", "band", 0.6),
     ].toSorted((a, b) => b.probability - a.probability);
-    const { shown } = selectShown(list, RANKER_THRESHOLDS.judgement, 10, { perKind: 100, perFolder: 100 });
+    const { shown } = selectShown(list, RANKER_THRESHOLDS.judgement, 10, {
+      perKind: 100,
+      perFolder: 100,
+    });
     expect(shown).toHaveLength(10);
     expect(shown[0]?.key).toBe("writing-style");
     // Then the rows above the upper threshold and the exact phrases, by score.
@@ -607,7 +653,14 @@ describe("when nothing clears the lower threshold (#855)", () => {
       renderRankedResult({
         candidateCount: 80,
         model: "jev-1.13.0",
-        rows: [{ probability: 0.37, kind: "file", id: "/ws/testing/phrase.md", label: "quartz meadow ferries" }],
+        rows: [
+          {
+            probability: 0.37,
+            kind: "file",
+            id: "/ws/testing/phrase.md",
+            label: "quartz meadow ferries",
+          },
+        ],
         belowThreshold: 0.5,
         notes: [],
         explain: true,
@@ -625,6 +678,93 @@ describe("when nothing clears the lower threshold (#855)", () => {
         "Unranked full list: the same call with raw: true.",
       ].join("\n"),
     );
+  });
+});
+
+describe("rescueNamedBelowThreshold (T-1209)", () => {
+  const row = (
+    kind: Candidate["kind"],
+    id: string,
+    probability: number,
+    source: string,
+    named?: true,
+  ): RankedCandidate => ({
+    key: id,
+    candidate: { ...candidate(kind, id, id, source), ...(named ? { named } : {}) },
+    probability,
+  });
+
+  it("rescues a named source's best rows >= floor ahead of unnamed rows when unrelated rows clear lower", () => {
+    const list = [
+      row("tool", "sandbox_search_get_file", 0.8, "tools"),
+      row("chat", "chat:local@1", 0.65, "fts5"),
+      row("file", "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md", 0.41, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop tests/OrdersCoopApiFactory.cs", 0.38, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop tests/AuthTests.cs", 0.31, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop README.md", 0.25, "fold:g1-orders-coop", true),
+      row("file", "fold:g1-orders-coop unrelated.cs", 0.12, "fold:g1-orders-coop", true),
+    ];
+    const regular = selectShown(list, RANKER_THRESHOLDS.judgement);
+    expect(regular.shown.map((s) => s.key)).toEqual(["sandbox_search_get_file", "chat:local@1"]);
+
+    const rescued = rescueNamedBelowThreshold(regular, new Set(["fold:g1-orders-coop"]), RANKER_THRESHOLDS.judgement);
+    expect(rescued.rescuedCount).toBe(3);
+    expect(rescued.shown.map((s) => s.key)).toEqual([
+      "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md",
+      "fold:g1-orders-coop tests/OrdersCoopApiFactory.cs",
+      "fold:g1-orders-coop tests/AuthTests.cs",
+      "sandbox_search_get_file",
+      "chat:local@1",
+    ]);
+    expect(rescued.notShown.map((s) => s.key)).toEqual(["fold:g1-orders-coop README.md", "fold:g1-orders-coop unrelated.cs"]);
+  });
+
+  it("does not rescue rows below the floor, nor when the named source already has a shown row", () => {
+    const belowFloorOnly = selectShown(
+      [
+        row("tool", "sandbox_search_get_file", 0.8, "tools"),
+        row("file", "fold:g1-orders-coop a.cs", 0.19, "fold:g1-orders-coop", true),
+      ],
+      RANKER_THRESHOLDS.judgement,
+    );
+    const noneRescued = rescueNamedBelowThreshold(
+      belowFloorOnly,
+      new Set(["fold:g1-orders-coop"]),
+      RANKER_THRESHOLDS.judgement,
+    );
+    expect(noneRescued.rescuedCount).toBe(0);
+    expect(noneRescued.shown.map((s) => s.key)).toEqual(["sandbox_search_get_file"]);
+
+    const alreadyShown = selectShown(
+      [
+        row("file", "fold:g1-orders-coop good.cs", 0.72, "fold:g1-orders-coop", true),
+        row("file", "fold:g1-orders-coop weak.cs", 0.4, "fold:g1-orders-coop", true),
+      ],
+      RANKER_THRESHOLDS.judgement,
+    );
+    const untouched = rescueNamedBelowThreshold(
+      alreadyShown,
+      new Set(["fold:g1-orders-coop"]),
+      RANKER_THRESHOLDS.judgement,
+    );
+    expect(untouched.rescuedCount).toBe(0);
+    expect(untouched.shown.map((s) => s.key)).toEqual(["fold:g1-orders-coop good.cs"]);
+  });
+
+  it("respects maxShown by displacing unnamed rows rather than exceeding the cap", () => {
+    const regular = selectShown(
+      [
+        row("tool", "t1", 0.9, "tools"),
+        row("chat", "c1", 0.8, "fts5"),
+        row("file", "fold:g1-orders-coop a.cs", 0.42, "fold:g1-orders-coop", true),
+        row("file", "fold:g1-orders-coop b.cs", 0.35, "fold:g1-orders-coop", true),
+      ],
+      RANKER_THRESHOLDS.judgement,
+      2,
+    );
+    const rescued = rescueNamedBelowThreshold(regular, new Set(["fold:g1-orders-coop"]), RANKER_THRESHOLDS.judgement, 2);
+    expect(rescued.shown.map((s) => s.key)).toEqual(["fold:g1-orders-coop a.cs", "fold:g1-orders-coop b.cs"]);
+    expect(rescued.notShown.map((s) => s.key)).toEqual(["t1", "c1"]);
   });
 });
 
@@ -679,7 +819,10 @@ describe("the variety cap", () => {
     ];
     // Ten rows at most: without the cap the seven chats fill them and the note is eleventh.
     expect(
-      selectShown(list, RANKER_THRESHOLDS.judgement, 10, { perKind: 100, perFolder: 100 }).shown.map((s) => s.key),
+      selectShown(list, RANKER_THRESHOLDS.judgement, 10, {
+        perKind: 100,
+        perFolder: 100,
+      }).shown.map((s) => s.key),
     ).not.toContain("/data/memory/mai/engram/concepts/projects/local-one.md:1-80");
     const { shown, notShown } = selectShown(list, RANKER_THRESHOLDS.judgement);
     expect(shown.map((s) => s.key)).toContain("/data/memory/mai/engram/concepts/projects/local-one.md:1-80");
@@ -695,14 +838,24 @@ describe("what the agent reads", () => {
         candidateCount: 45,
         model: "jev-1.13.0",
         rows: [
-          { probability: 0.94, kind: "skill", id: "telegram-connect", label: "Connect a Telegram bot" },
+          {
+            probability: 0.94,
+            kind: "skill",
+            id: "telegram-connect",
+            label: "Connect a Telegram bot",
+          },
           {
             probability: 0.77,
             kind: "file",
             id: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
             label: "Telegram channel start-up",
           },
-          { probability: 0.71, kind: "tool, needs tools_load", id: "telegram_send", label: "Send a message" },
+          {
+            probability: 0.71,
+            kind: "tool, needs tools_load",
+            id: "telegram_send",
+            label: "Send a message",
+          },
         ],
         notes: ["Not searched: [fold:broken] error: failed (500)"],
         explain: true,
@@ -732,7 +885,14 @@ describe("what the agent reads", () => {
       renderRankedResult({
         candidateCount: 80,
         model: "jev-1.13.0",
-        rows: [{ probability: 0.37, kind: "file", id: "/ws/testing/phrase.md", label: "quartz meadow ferries" }],
+        rows: [
+          {
+            probability: 0.37,
+            kind: "file",
+            id: "/ws/testing/phrase.md",
+            label: "quartz meadow ferries",
+          },
+        ],
         belowThreshold: 0.5,
         notes: ["Not searched: [fold:broken] error: failed (500)"],
         explain: false,
@@ -747,9 +907,15 @@ describe("what the agent reads", () => {
         "Not searched: [fold:broken] error: failed (500)",
       ].join("\n"),
     );
-    expect(renderRankedResult({ candidateCount: 12, model: "gpt-mini", rows: [], notes: [], explain: false })).toBe(
-      ["Ranked by gpt-mini: 0 of 12 shown.", "None of them scored high enough to show."].join("\n"),
-    );
+    expect(
+      renderRankedResult({
+        candidateCount: 12,
+        model: "gpt-mini",
+        rows: [],
+        notes: [],
+        explain: false,
+      }),
+    ).toBe(["Ranked by gpt-mini: 0 of 12 shown.", "None of them scored high enough to show."].join("\n"));
     // A `limit` under 1 emptied the list, not the ranker (2026-09-29).
     expect(
       renderRankedResult({
@@ -767,7 +933,12 @@ describe("what the agent reads", () => {
   it("prints no label that only repeats the identifier", () => {
     expect(
       formatRankedRow(
-        { probability: 0.8, kind: "note", id: "[98a44f0] runtime-v4: split", label: "[98a44f0] runtime-v4: split" },
+        {
+          probability: 0.8,
+          kind: "note",
+          id: "[98a44f0] runtime-v4: split",
+          label: "[98a44f0] runtime-v4: split",
+        },
         4,
       ),
     ).toBe("0.80  note  [98a44f0] runtime-v4: split");
@@ -775,7 +946,15 @@ describe("what the agent reads", () => {
   });
 
   it("says so when nothing scored high enough", () => {
-    expect(renderRankedResult({ candidateCount: 12, model: "gpt-mini", rows: [], notes: [], explain: true })).toBe(
+    expect(
+      renderRankedResult({
+        candidateCount: 12,
+        model: "gpt-mini",
+        rows: [],
+        notes: [],
+        explain: true,
+      }),
+    ).toBe(
       [
         "Ranked by gpt-mini: 0 of 12 shown.",
         "None of them scored high enough to show.",
@@ -842,8 +1021,20 @@ describe("the drop log", () => {
       outputTokens: 40,
       candidates: [
         { kind: "skill", id: "telegram-connect", source: "skills", probability: 0.94, shown: true },
-        { kind: "file", id: "/d/channel.ts:292-677", source: "fold:player-one-docs", probability: 0.2, shown: false },
-        { kind: "chat", id: "chat:main/aa/u@e", source: "fts5", shown: false, dropped: "unanswered" },
+        {
+          kind: "file",
+          id: "/d/channel.ts:292-677",
+          source: "fold:player-one-docs",
+          probability: 0.2,
+          shown: false,
+        },
+        {
+          kind: "chat",
+          id: "chat:main/aa/u@e",
+          source: "fts5",
+          shown: false,
+          dropped: "unanswered",
+        },
         { kind: "tool", id: "extra_tool", source: "tools", shown: false, dropped: "budget" },
         { kind: "file", id: "ws:ws-1 a.md", source: "fts5", shown: false, dropped: "unjudgeable" },
       ],
@@ -958,7 +1149,13 @@ describe("the drop log names the step that chose the ranker", () => {
   it("with the matched rule's id when a rule chose it", () => {
     const log = buildRankedSearchLog({
       outcome: "ranked",
-      ranker: { kind: "chat", provider: "openai", model: "gpt-quick", step: "rule", ruleId: "ranker" },
+      ranker: {
+        kind: "chat",
+        provider: "openai",
+        model: "gpt-quick",
+        step: "rule",
+        ruleId: "ranker",
+      },
     });
     expect(log).toMatchObject({
       ranker: "chat",
@@ -978,15 +1175,35 @@ describe("the drop log names the step that chose the ranker", () => {
   it("with each chain entry that failed, its level and why, and the level of the one that answered (#841)", () => {
     const log = buildRankedSearchLog({
       outcome: "ranked",
-      ranker: { kind: "chat", provider: "ollama", model: "deepseek-v4.1-flash", level: "low", step: "fast" },
-      attempts: [{ provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" }],
+      ranker: {
+        kind: "chat",
+        provider: "ollama",
+        model: "deepseek-v4.1-flash",
+        level: "low",
+        step: "fast",
+      },
+      attempts: [
+        {
+          provider: "ollama",
+          model: "minimax-m3",
+          level: "off",
+          reason: "the ranker answered with nothing",
+        },
+      ],
     });
     expect(log).toMatchObject({
       ranker: "chat",
       step: "fast",
       model: "deepseek-v4.1-flash",
       level: "low",
-      attempts: [{ provider: "ollama", model: "minimax-m3", level: "off", reason: "the ranker answered with nothing" }],
+      attempts: [
+        {
+          provider: "ollama",
+          model: "minimax-m3",
+          level: "off",
+          reason: "the ranker answered with nothing",
+        },
+      ],
     });
     expect(buildRankedSearchLog({ outcome: "ranked", attempts: [] })).not.toHaveProperty("attempts");
   });

@@ -8,21 +8,29 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import {
   accountsNamedInRouting,
   chainEntryProfile,
   cleanRoutingAfterAccountsRemoved,
+  cleanRoutingAfterProviderRemoved,
   cleanRoutingOfAccountsNotInStore,
   cleanRoutingOfRemovedAccounts,
+  cleanRoutingOfRemovedProvider,
   routingNamingAccounts,
+  withoutEntriesForProviders,
   withoutEntriesNaming,
 } from "./removed-account-entries.js";
 import {
   flagModelUnavailable,
+  readKindOrder,
+  readModelSwitches,
   readRoutingTable,
   readUnavailableModels,
   setModelIgnored,
+  setModelSwitch,
   setRoutingDbPathForTests,
+  writeKindOrder,
   writeRoutingTable,
 } from "./store.js";
 
@@ -175,5 +183,198 @@ describe("the boot pass and the removal hook", () => {
     });
     expect(cleaned?.accounts).toEqual([REMOVED]);
     expect(accountsNamedInRouting(readRoutingTable())).toEqual(new Set([OFF]));
+  });
+});
+
+describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-leaves-model-rows)", () => {
+  it("strips only the removed provider's bare rows, catalogue-miss flags, switches and kind order", async () => {
+    expect(
+      withoutEntriesForProviders(
+        ["player-one-provider/claude-sonnet-5-5[high]", "anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"],
+        new Set(["player-one-provider"]),
+      ),
+    ).toEqual(["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"]);
+
+    writeRoutingTable({
+      default: {
+        models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5[high]", "openai-codex/gpt-6-sol"],
+      },
+      rules: [
+        {
+          id: "coding",
+          when: [{ provider: "task", value: "coding" }],
+          use: { models: ["player-one-provider/claude-opus-5-5[high]", "anthropic/claude-sonnet-5-5"] },
+        },
+      ],
+      lists: {
+        fallback: { models: ["player-one-provider/claude-sonnet-5-5", "openai-codex/gpt-6-luna"] },
+      },
+    });
+    flagModelUnavailable({
+      modelKey: "player-one-provider/claude-sonnet-5-5",
+      reason: "not_in_catalog",
+      catalogSignature: "sig1",
+    });
+    flagModelUnavailable({
+      modelKey: "openai-codex/gpt-6-sol",
+      reason: "not_in_catalog",
+      catalogSignature: "sig1",
+    });
+    setModelIgnored("player-one-provider/claude-opus-5-5", true);
+    setModelSwitch("chat", "player-one-provider/claude-sonnet-5-5", "never");
+    setModelSwitch("image-generation", "player-one-provider/gpt-image-2", "off");
+    setModelSwitch("chat", "player-one-trial/player-one-ai", "always");
+    setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+    await writeKindOrder("image-generation", ["player-one-provider/gpt-image-2", "openai/gpt-image-2"]);
+
+    const cleaned = await cleanRoutingOfRemovedProvider(["player-one-provider"]);
+    expect(cleaned).toMatchObject({
+      providers: ["player-one-provider"],
+      rules: ["coding"],
+      defaultChain: true,
+      chains: 3,
+      flagsCleared: ["player-one-provider/claude-sonnet-5-5"],
+      switchesDeleted: 2,
+      kindOrderDeleted: 1,
+    });
+
+    const table = readRoutingTable();
+    expect(table.default).toEqual({
+      models: ["anthropic/claude-opus-5-5[high]", "openai-codex/gpt-6-sol"],
+    });
+    expect(table.rules?.[0]?.use).toEqual({ models: ["anthropic/claude-sonnet-5-5"] });
+    expect(table.lists?.fallback?.models).toEqual(["openai-codex/gpt-6-luna"]);
+    expect(readUnavailableModels()).toEqual(
+      expect.arrayContaining([
+        { modelKey: "openai-codex/gpt-6-sol", reason: "not_in_catalog" },
+        { modelKey: "player-one-provider/claude-opus-5-5", reason: "operator_ignored" },
+      ]),
+    );
+    expect(readUnavailableModels().some((r) => r.modelKey === "player-one-provider/claude-sonnet-5-5")).toBe(false);
+    expect(readModelSwitches("chat")).toEqual({
+      allowed: ["player-one-trial/player-one-ai"],
+      blocked: ["anthropic/claude-opus-5-5"],
+      off: [],
+    });
+    expect(readModelSwitches("image-generation")).toEqual({ allowed: [], blocked: [], off: [] });
+    expect(readKindOrder("image-generation")).toEqual(["openai/gpt-image-2"]);
+  });
+
+  it("fails closed when hasRemainingProfiles reports the provider still has an account", async () => {
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+
+    const cleaned = await cleanRoutingAfterProviderRemoved(["anthropic"], {
+      hasRemainingProfiles: (id) => id === "anthropic",
+    });
+    expect(cleaned).toBeUndefined();
+    expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5"] });
+    expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
+  });
+
+  it("fails closed against the live auth store when a profile for the provider is still present (M2)", async () => {
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "removed-provider-live-auth-"));
+    try {
+      process.env.PLAYER_ONE_AGENT_DIR = authDir;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      fs.writeFileSync(
+        path.join(authDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: { "anthropic:readded": { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"] } });
+      setModelSwitch("chat", "anthropic/claude-opus-5-5", "never");
+
+      const cleaned = await cleanRoutingAfterProviderRemoved(["anthropic"], { verifiedEmpty: true });
+      expect(cleaned).toBeUndefined();
+      expect(readRoutingTable().default).toEqual({
+        models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6-sol"],
+      });
+      expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      fs.rmSync(authDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps routing rows and switches when raw 1p.json still holds models.providers.<id> (P3-2 / M11)", async () => {
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "removed-provider-config-guard-"));
+    try {
+      process.env.PLAYER_ONE_AGENT_DIR = tmp;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      const configPath = path.join(tmp, "1p.json");
+      fs.writeFileSync(path.join(tmp, "auth-profiles.json"), JSON.stringify({ version: 1, profiles: {} }), "utf8");
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          models: {
+            providers: {
+              anthropic: { baseUrl: "https://proxy.example.test/v1", api: "anthropic-messages", models: [] },
+            },
+          },
+        }),
+        "utf8",
+      );
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      writeRoutingTable({ default: { models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"] } });
+      setModelSwitch("chat", "anthropic/claude-sonnet-5-5", "never");
+
+      const cleaned = await cleanRoutingAfterProviderRemoved(["anthropic"], { verifiedEmpty: true });
+      expect(cleaned).toBeUndefined();
+      expect(readRoutingTable().default).toEqual({
+        models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"],
+      });
+      expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-sonnet-5-5"]);
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows", async () => {
+    writeRoutingTable({
+      default: { models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"] },
+    });
+    expect(await cleanRoutingOfAccountsNotInStore(new Set(["anthropic:default"]))).toBeUndefined();
+    expect(readRoutingTable().default).toEqual({
+      models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"],
+    });
   });
 });

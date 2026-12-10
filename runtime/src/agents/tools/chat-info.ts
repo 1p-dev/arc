@@ -12,7 +12,7 @@
  */
 
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
-import { getSessionTranscriptStats } from "../../gateway/chat-history-index.js";
+import { getSessionTranscriptStats, type SessionTranscriptStats } from "../../gateway/chat-history-index.js";
 import {
   loadSessionMetaPoint,
   parseAgentIdFromKey,
@@ -75,7 +75,7 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
         }
         const sessionId = meta?.sessionId || null;
 
-        let transcriptStats: ReturnType<typeof getSessionTranscriptStats> | null = null;
+        let transcriptStats: SessionTranscriptStats | null = null;
         if (sessionId) {
           const transcriptMeta: SessionMeta = meta ?? {
             sessionId,
@@ -84,7 +84,7 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
           try {
             const transcriptPath = await resolveSessionFile(transcriptMeta, sessionKey);
             if (transcriptPath) {
-              transcriptStats = getSessionTranscriptStats({
+              transcriptStats = await getSessionTranscriptStats({
                 sessionId,
                 transcriptPath,
                 sessionKey,

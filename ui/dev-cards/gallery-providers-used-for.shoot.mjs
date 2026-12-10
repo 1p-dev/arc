@@ -95,7 +95,7 @@ for (const theme of ["light", "dark"]) {
     await log("3-step-offered", "[data-gallery-page]");
 
     // Frame 2: the last step.
-    await page.getByRole("button", { name: "Choose what it is used for" }).click();
+    await page.getByRole("button", { name: "Allow" }).click();
     await page.getByRole("dialog").getByText(/ is connected$/).waitFor();
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, `${tag}-4-last-step.png`) });

@@ -101,6 +101,7 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
   const model = refKey(input.model);
   const routed = refKey(route?.primary);
   const dropped = route?.dropped ?? [];
+  const pool = route?.poolId ?? (route?.poolSource ? "default" : undefined);
   return {
     evt: MODEL_ROUTE_DECISION_EVT,
     ...(input.session ? { session: input.session } : {}),
@@ -114,6 +115,8 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
     ...(route ? { route: route.source } : {}),
     ...(route?.matchedRuleId ? { rule: route.matchedRuleId } : {}),
     ...(route?.autoPick ? { autoPick: route.autoPick.ruleId ?? "default" } : {}),
+    ...(pool ? { pool } : {}),
+    ...(route?.poolSource ? { poolSource: route.poolSource } : {}),
     ...(route?.voiceSpecific ? { voice: "on" } : {}),
     ...(routed && routed !== model ? { routed } : {}),
     ...(input.account ? { account: redactIdentifier(input.account) } : {}),

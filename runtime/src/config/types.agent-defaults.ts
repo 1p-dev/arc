@@ -336,6 +336,11 @@ export type AgentDefaultsConfig = {
     /** Default allowlist of agent IDs that may be spawned. `["*"]` allows all. Per-agent override wins. */
     allowAgents?: string[];
   };
+  /**
+   * Default canonical `:subagent:` session keys that outside turns may relay to via team chat.
+   * Per-agent `outsideRelayTargets` wins when set; non-subagent entries are ignored.
+   */
+  outsideRelayTargets?: string[];
   /** Optional sandbox settings for non-main sessions. */
   sandbox?: AgentSandboxConfig;
 };

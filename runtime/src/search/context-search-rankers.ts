@@ -172,6 +172,15 @@ export const ACTION_YES = "the brief asks to do something that needs it, or asks
 export const ACTION_NO =
   "the brief asks about a subject (what we know, what was decided, what happened): then it is not needed, even if it could help look the subject up";
 
+/**
+ * This search is already finding things for the agent: a skill or tool for
+ * searching, indexing or reading search hits is not needed unless the task
+ * itself is about searching or indexing (mirrors HYDRATE_READER in
+ * search/hydrate/judge.ts).
+ */
+export const SEARCH_ALREADY_RUNNING_LINE =
+  "This search is already finding things for the agent, so a skill or tool for searching, indexing or loading helps only when the task itself is about searching or indexing.";
+
 /** An action kind is also needed when the brief asks for it by name or asks
  *  which one to use (#868: a writing-style skill the brief asked for scored
  *  0.29, read against "the task is the kind of work this skill covers"). */
@@ -359,11 +368,15 @@ export function buildJudgeRequest(
   const questions: JudgementQuestions = {};
   for (const { key, candidate } of keyed) {
     const guide = KIND_GUIDE[candidate.kind];
+    const searchGuard = guide.action ? `${SEARCH_ALREADY_RUNNING_LINE} ` : "";
+    const found = candidate.named
+      ? `Search found this ${guide.noun} in a source the caller explicitly named: ${candidate.text}`
+      : `Search found this ${guide.noun}: ${candidate.text}`;
     questions[key] = {
       type: "noul",
       instructions:
-        `An AI agent is doing the task described in \`brief\`. ${guide.whatItIs} ` +
-        `Search found this ${guide.noun}: ${candidate.text} ` +
+        `An AI agent is doing the task described in \`brief\`. ${searchGuard}${guide.whatItIs} ` +
+        `${found} ` +
         `Would the agent be worse off without this ${guide.noun} for this task?`,
       criteria: kindCriteria(candidate.kind),
     };
@@ -407,7 +420,7 @@ export function rankingKindLines(keyed: readonly KeyedCandidate[]): string[] {
     ...present.map((kind) => `${kind}: ${KIND_GUIDE[kind].line}`),
     ...(actionKinds.length > 0
       ? [
-          `${actionKinds.join(", ")}: yes only when ${ACTION_YES}. When ${ACTION_NO.replace(": then it is", ", it is")}. ${ACTION_LOOKUP}`,
+          `${actionKinds.join(", ")}: yes only when ${ACTION_YES}. When ${ACTION_NO.replace(": then it is", ", it is")}. ${ACTION_LOOKUP} ${SEARCH_ALREADY_RUNNING_LINE}`,
         ]
       : []),
     ...(knowledgeKinds.length > 0 ? [`${knowledgeKinds.join(", ")}: not when ${PASSING_MENTION}.`] : []),
@@ -432,7 +445,8 @@ export function rankingAnswerRules(): string[] {
 /** One plain message: the kind table, the brief, the candidates, the rules. */
 export function buildRankingPrompt(brief: string, keyed: readonly KeyedCandidate[]): string {
   const lines = keyed.map(
-    ({ key, candidate }) => `${key} ${candidate.kind.padEnd(RANKING_KIND_COLUMN)}  ${candidate.text}`,
+    ({ key, candidate }) =>
+      `${key} ${candidate.kind.padEnd(RANKING_KIND_COLUMN)}  ${candidate.named ? "[named source] " : ""}${candidate.text}`,
   );
   return [
     "You rank search results for an AI agent. The agent only sees the results you keep, and loading a wrong one wastes its context, so be strict.",
@@ -707,6 +721,81 @@ export function selectBelowThreshold(
   );
 }
 
+/**
+ * When a call named one or more sources in `sources` and unrelated rows from
+ * unnamed providers cleared `thresholds.lower` (suppressing the whole-result
+ * `selectBelowThreshold` fallback), rescue the best rows at or above
+ * `thresholds.floor` for each named source that currently has zero shown rows
+ * (up to `thresholds.floorRows` per missing named source, respecting `maxShown`
+ * and `VARIETY_CAPS`). Rescued rows sit after any exact-name or above-threshold
+ * named rows and ahead of unnamed rows, so unnamed tool, skill or chat rows
+ * never wipe out a named source's hits.
+ */
+export function rescueNamedBelowThreshold(
+  regular: { shown: RankedCandidate[]; notShown: RankedCandidate[] },
+  namedTags: ReadonlySet<string>,
+  thresholds: RankerThresholds,
+  maxShown: number = MAX_SHOWN,
+  caps: { perKind: number; perFolder: number } = VARIETY_CAPS,
+): { shown: RankedCandidate[]; notShown: RankedCandidate[]; rescuedCount: number } {
+  if (namedTags.size === 0 || maxShown <= 0 || regular.shown.length === 0 || thresholds.floorRows <= 0) {
+    return { ...regular, rescuedCount: 0 };
+  }
+  const shownTags = new Set(regular.shown.flatMap(({ candidate }) => candidate.sources));
+  const missingTags = [...namedTags].filter((tag) => !shownTags.has(tag));
+  if (missingTags.length === 0) {
+    return { ...regular, rescuedCount: 0 };
+  }
+  const perTagQueues = missingTags
+    .map((tag) => {
+      const eligible = regular.notShown.filter(
+        (entry) =>
+          !entry.capped &&
+          entry.below === undefined &&
+          entry.probability >= thresholds.floor &&
+          entry.candidate.sources.includes(tag),
+      );
+      return selectShown(eligible, { upper: thresholds.upper, lower: thresholds.floor }, thresholds.floorRows, caps)
+        .shown;
+    })
+    .filter((queue) => queue.length > 0);
+  if (perTagQueues.length === 0) {
+    return { ...regular, rescuedCount: 0 };
+  }
+  const picked: RankedCandidate[] = [];
+  const seen = new Set<RankedCandidate>();
+  const longest = Math.max(...perTagQueues.map((queue) => queue.length));
+  for (let index = 0; index < longest; index++) {
+    for (const queue of perTagQueues) {
+      const entry = queue[index];
+      if (entry && !seen.has(entry)) {
+        seen.add(entry);
+        picked.push(entry);
+      }
+    }
+  }
+  const priorityShown = regular.shown.filter(
+    (entry) => entry.candidate.exact === "name" || entry.candidate.named === true,
+  );
+  const otherShown = regular.shown.filter(
+    (entry) => entry.candidate.exact !== "name" && entry.candidate.named !== true,
+  );
+  const room = Math.max(0, maxShown - priorityShown.length);
+  const rescued = picked.slice(0, room);
+  if (rescued.length === 0) {
+    return { ...regular, rescuedCount: 0 };
+  }
+  const otherRoom = Math.max(0, room - rescued.length);
+  const keptOther = otherShown.slice(0, otherRoom);
+  const displaced = otherShown.slice(otherRoom);
+  const rescuedSet = new Set(rescued);
+  return {
+    shown: [...priorityShown, ...rescued, ...keptOther],
+    notShown: [...displaced, ...regular.notShown.filter((entry) => !rescuedSet.has(entry))],
+    rescuedCount: rescued.length,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // What the calling agent reads
 // ---------------------------------------------------------------------------
@@ -773,6 +862,8 @@ export function renderRankedResult(params: {
   notes: readonly string[];
   /** Set when the rows are the best below this threshold (#855). */
   belowThreshold?: number;
+  /** Set when named-source rows below this threshold were rescued alongside above-threshold unnamed rows. */
+  namedBelowThreshold?: number;
   /** Set when the caller's `limit` was under 1, which shows no row. */
   limitZero?: boolean;
   /** Whether this session is told how to read the list. */
@@ -789,6 +880,10 @@ export function renderRankedResult(params: {
     if (params.belowThreshold !== undefined) {
       lines.push(
         `None of them cleared the ranker's threshold of ${params.belowThreshold}; these are the best below it.`,
+      );
+    } else if (params.namedBelowThreshold !== undefined) {
+      lines.push(
+        `No row from the named source cleared the ranker's threshold of ${params.namedBelowThreshold}; its best below it are shown first.`,
       );
     }
     lines.push("");

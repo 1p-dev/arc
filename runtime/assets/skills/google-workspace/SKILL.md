@@ -27,7 +27,7 @@ First principle: a completed connection does not sign a bare shell process into 
 
 ## Guided setup from this chat
 
-There is no separate Arc settings page for this flow. The agent guides the tenant administrator, the administrator uses Google's own Cloud and consent screens, and the trusted runtime handles OAuth and returns the result to this exact chat.
+There is no separate Arc settings page for this flow. The agent guides the person doing the Google steps, they use Google's own Cloud and consent screens, and the trusted runtime handles OAuth and returns the result to this exact chat.
 
 New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides, Tasks and YouTube (read-only), plus the optional Workspace admin service described below. The Workspaces **Add Google Drive** action reuses the same Drive read/write connection for folder sync; it does not start a second OAuth flow or store another Google account. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
 
@@ -53,13 +53,32 @@ Explain that read/write lets Arc carry out actions the user requests, such as cr
 
 **Workspace admin (optional, admin accounts only)** is an optional service for administering the organisation's Google Workspace through the Admin SDK: users, groups and their members, organisational units, devices, domains, admin roles, custom user fields, calendar resources and Chrome printers (the Directory API), audit logs and usage reports (Reports), and moving a leaving user's Drive and Calendar data to someone else (Data Transfer). Most connections do not need it. Never suggest it unless the user explicitly asks to manage the organisation's users, groups or devices, and never add it to a connection on your own initiative. Before they select it, say two things plainly: it lets Arc change things for the whole organisation, such as creating or deleting users, resetting passwords and changing group membership; and Google answers it only when the connected account has a Google Workspace admin role, so an ordinary account gets a refusal from Google even after consent. Group settings (who can join, post to and view a group), licences, Cloud Identity, Alert Center and Vault are outside it, because the installed `gws` cannot call those APIs; `gws-admin` describes the separate sign-in an operator can approve for them.
 
-If the user is not an administrator, explain that an administrator must complete the Google Cloud steps. Once the administrator is available, generate this instance's requirements and give the user a concise handoff checklist; the downloaded client JSON must still return through this chat's secure form, never ordinary chat.
+On the Internal route, if the user is not an administrator, explain that an administrator must complete the Google Cloud steps. Once the administrator is available, generate this instance's requirements and give the user a concise handoff checklist; the downloaded client JSON must still return through this chat's secure form, never ordinary chat.
 
 If they want several Arc instances, explain that this flow configures only the current instance and must be repeated from each instance so each one supplies its own exact callback and stores its own credentials. Recommend one shared organisation-owned Google Cloud project and Internal consent configuration, with a separate Web OAuth client named for each Arc instance. Do not collect or guess another instance's callback from this chat.
 
+### Two routes: Personal mode or Internal
+
+Settle the route at the start and keep to it. If Google or Arc refuses a step, give the exact error and stop, rather than switching route or adding Google Cloud steps this skill does not give.
+
+- **Personal mode** is the route for anyone connecting their own Google account, personal Gmail included. Only the Google account that creates the app can authorise it, so the person whose account it is does the Google page signed in as that account; nobody can make it for them. Google needs no verification for it, shows no unverified-app screen, and the access does not expire after a week. In a Google Workspace organisation, an admin may still have to allow Gmail and Drive access for it.
+- **Internal** is for an organisation's administrator setting up one app that several staff connect through, with the walkthrough under *Guide one Google page at a time*.
+
+Before the first Personal mode link, tell them what it takes: their Google account; five steps in Google Cloud, four on one page and then one click per service; then adding the file Google gives them to this chat's secure form. Name the access Arc asks Google for, from the scopes `requirements` returned (Gmail read and write is `gmail.modify`: read, organise and send).
+
+1. Open [Personal mode setup](https://console.cloud.google.com/auth/overview/personal) signed in as the account being connected. Keep the new project it offers, or choose an earlier Personal mode project.
+2. Under **Application type**, choose **Web application**. Under **Authorized redirect URIs**, click **Add URI** and paste the callback `requirements` returned.
+3. Accept the terms of service and click **Continue**.
+4. In **OAuth client created**, click **Download JSON**. Google shows the secret only in this dialogue.
+5. Enable each API `requirements` returned, from the table below, with the Personal mode project in Google's project selector.
+
+**With Sidekick in their browser** (its line shows Act on the page), offer once to do these steps for them there; on a no, or with no such line, give them the steps. They act at two points: signing in to Google, and from ticking Google's terms through **Continue** to **Download JSON**, so the client is made only while they are at the computer. You open the page, choose **Web application**, add the callback, then hand over. The **OAuth client created** dialogue shows the client secret in plain text, so never look at it in any way: no snapshot, no `find`, no screenshot, and no other action on the page while it is open. They click **Download JSON** there themselves. Once they say the file is downloaded and the dialogue closed, enable the APIs for them. On these heavy pages a screenshot sees more reliably than a snapshot `read`.
+
+The secure form and Google sign-in then follow as for Internal. Google's `client_user_mismatch` means someone other than the app's creator is signing in.
+
 ### Ownership and useful Google names
 
-Explain the boundary before sending the administrator into Google Cloud. The setup unit is one Arc tenant instance: one Google Workspace or Cloud administrator creates the Internal app for that instance. Individual employees do not each create an app, although each Google account that is connected must complete Google's own sign-in and consent. The callback returned by `connections requirements` is derived from this instance's public URL and must appear exactly in the Web client's authorised redirect URIs.
+On the Internal route, explain the boundary before sending the administrator into Google Cloud. The setup unit is one Arc tenant instance: one Google Workspace or Cloud administrator creates the Internal app for that instance. Individual employees do not each create an app, although each Google account that is connected must complete Google's own sign-in and consent. The callback returned by `connections requirements` is derived from this instance's public URL and must appear exactly in the Web client's authorised redirect URIs.
 
 Offer names that make the owner and instance obvious, using the organisation name plus a stable instance, environment or hostname label:
 
@@ -91,12 +110,12 @@ The general [Google Workspace API enablement guide](https://developers.google.co
 
 Never say only "go to Google Cloud" or assume the user knows where a setting lives. Treat setup as an interactive walkthrough. At each stage, give the direct link, name the page heading and control they should see, give only the next few actions, then ask them to reply when done before moving on. Remind them to check the project selector in Google's top bar after opening every link because Google may reopen the last project they used.
 
-Use these stages and links:
+On the Internal route, use these stages and links:
 
 1. [Manage resources](https://console.cloud.google.com/cloud-resource-manager): under the page heading **Manage resources**, select the customer's organisation at the top. Select an existing project or click **Create Project**. For a new project, enter the suggested display name, make sure **Location** is the customer's organisation or intended folder, then click **Create**. Do not use **No organisation** for an Internal app. If the name is too long, shorten the organisation or instance label rather than adding personal information.
 2. For each API returned by `connections requirements`, give its direct enable link from the table above. Ask the administrator to open one link, confirm the intended project in Google's top project selector, confirm the page names the expected API, then click **Enable**. When it shows **Manage** or reports that the API is enabled, move to the next selected service. If the direct link opens the generic [API Library](https://console.cloud.google.com/apis/library), search for the exact API name returned by Arc. Do not enable APIs that were not returned.
 3. [Google Auth Platform - Branding](https://console.cloud.google.com/auth/branding): if the page says **Google Auth platform not configured yet**, click **Get Started**. Under **App Information**, enter the suggested app name and choose the organisation's support email. Complete the contact email when Google asks for it.
-4. [Google Auth Platform - Audience](https://console.cloud.google.com/auth/audience): under **User type**, choose **Internal**. If **Internal** is unavailable, stop and explain that the project is not attached to the Workspace organisation or the signed-in account lacks the required access; do not choose External as a workaround.
+4. [Google Auth Platform - Audience](https://console.cloud.google.com/auth/audience): under **User type**, choose **Internal**. If **Internal** is unavailable, stop and explain that the project is not attached to the Workspace organisation or the signed-in account lacks the required access. Arc's routes are Internal and Personal mode; External is neither.
 5. [Google Auth Platform - Data Access](https://console.cloud.google.com/auth/scopes): an Internal app needs no scopes listed here, because Google lists scopes only for apps used outside the organisation, so the administrator can skip this page. If they choose to list scopes anyway, click **Add or Remove Scopes**, select only the exact scopes returned by `connections requirements`, then save, and keep that list complete when they later add services or Gmail settings.
 6. [Google Auth Platform - Clients](https://console.cloud.google.com/auth/clients): click **Create Client**, choose **Web application**, enter the suggested client name, then find **Authorized redirect URIs** and click **Add URI**. Paste the exact callback URL returned by Arc into this section, not **Authorized JavaScript origins**. Click **Create**, then use **Download JSON** in the result or open the new client from the list and download its JSON there.
 
@@ -106,7 +125,7 @@ Use these stages and links:
 If a label is missing or the user gets lost, ask for a cropped screenshot of the current Google page. Tell them to hide account details they do not want to share and never include the downloaded client JSON, client secret, OAuth code or token. Read the screenshot, identify the visible heading and controls, then give one precise next click; do not repeat the whole walkthrough.
 
 1. Use only the services the user explicitly selected. Never send all services as a convenience default. Use the access level the user explicitly selected above. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, and `options:{services,access,gmailSettings}` from the form.
-2. Give the administrator the returned callback URL, API list and scope list, then follow the page-by-page walkthrough above. They must sign in and approve Google's own steps; Arc cannot silently create resources in somebody else's Google organisation.
+2. Give the person doing the Google steps the returned callback URL, API list and scope list, then follow their route above. They must sign in and approve Google's own steps; Arc cannot silently create resources in somebody else's Google organisation.
 3. Collect the downloaded JSON with a `form` card, never in chat. Show the catalogue manifest's setup step whose stage is `credentials` unchanged. The required secret field persists the JSON directly to Vault and the answer carries its native Vault reference (`__vault/<field id>`); the agent never receives the secret value.
 
 Treat the returned native Vault ref as the canonical setup item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO.

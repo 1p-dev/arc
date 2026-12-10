@@ -108,15 +108,15 @@ export function ProjectAccountPoolsCard({
     }
   };
 
+  const effectiveDefaultPoolId =
+    defaultPoolId === INHERIT_DEFAULT_POOL_VALUE ? DEFAULT_POOL_ID : defaultPoolId;
   const selectedDefaultName =
     defaultPoolId === INHERIT_DEFAULT_POOL_VALUE
       ? "Default Pool"
       : (poolNames.get(defaultPoolId) ?? defaultPoolId);
   const allowedPoolLabels = allowedPools.map((id) => poolNames.get(id) ?? id);
   const defaultOutsideAllowed =
-    defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE &&
-    allowedPools.length > 0 &&
-    !allowedPools.includes(defaultPoolId);
+    allowedPools.length > 0 && !allowedPools.includes(effectiveDefaultPoolId);
 
   return (
     <Card className="p-5" data-project-account-pools-card>
@@ -223,7 +223,9 @@ export function ProjectAccountPoolsCard({
             </p>
             {defaultOutsideAllowed ? (
               <p className="text-xs text-muted-foreground" data-project-default-outside-allowed>
-                Tip: {selectedDefaultName} is chosen as the default pool but is not ticked under Allowed pools.
+                {defaultPoolId === INHERIT_DEFAULT_POOL_VALUE
+                  ? "Tip: Default pool still inherits Default Pool, which is not ticked under Allowed pools."
+                  : `Tip: ${selectedDefaultName} is chosen as the default pool but is not ticked under Allowed pools.`}
               </p>
             ) : null}
           </div>

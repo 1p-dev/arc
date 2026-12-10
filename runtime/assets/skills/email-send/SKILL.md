@@ -42,7 +42,7 @@ Email-specific, on top of the tool's generic fields:
 - **`subject`** is optional -- leave it off and the first line of the body is used.
 - **Attach a file** with `filePath`, or several with `filePaths` (up to 10): they go as one email with every file attached, and `message` becomes the body. Files in your workspace are attachable, and in a project chat the project's workspace too. Give the absolute path, or a path relative to the chat's workspace (the project's, in a project chat), such as `drafts/report.pdf`. Not `buffer`: a send refuses it, so save the file first and pass its path.
 - **A big attachment may not arrive.** Most providers refuse an email over 20 to 25 MB in all, and attachments grow by about a third on the way. Over about 10 MB in all, tell the operator before sending and offer a link instead: a shared drive they have connected (Google Drive, OneDrive, Dropbox), or a transfer service such as WeTransfer.
-- It goes out over SMTP from the operator's connected account, so it lands in their Sent and replies return to them.
+- It goes out from the operator's connected account (over SMTP, or through the Gmail API for a Gmail inbox signed in with Google), so it lands in their Sent and replies return to them.
 
 ### Offer to save a new recipient as a contact
 

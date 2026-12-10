@@ -275,7 +275,8 @@ export type AdapterConnectionHealth =
   | { healthy: true }
   | {
       healthy: false;
-      reason: "connection_unreachable" | "management_held";
+      /** Only the router being down or refusing the client key: a refused management key never blocks model traffic. */
+      reason: "connection_unreachable";
       until: number;
       detail?: string;
       /**
@@ -346,6 +347,11 @@ export interface VirtualAccountAdapter {
     err: ProviderWireError,
   ): ClassifiedProviderError;
   connectionHealth(connectionProfileId: string, now?: number): AdapterConnectionHealth;
+  /**
+   * Until when the router's management key is held after a refusal, for display only (T-1209). Management reads stay
+   * unsent while it lasts; chat and Test through the client key are never blocked by it.
+   */
+  managementHold?(connectionProfileId: string, now?: number): { until: number } | undefined;
   /**
    * Explicitly clear a router-side cooldown for one virtual account on direct operator action.
    * NEVER called in background sync, routing, or automatic loops.

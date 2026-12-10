@@ -4,8 +4,10 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { browserLanguage } from "@/components/BrowserLanguageHint";
 import { BootstrapGate } from "@/components/setup/BootstrapGate";
 import { GatewayContext } from "@/gateway/store";
+import { browserTimeZone } from "@/lib/timezones";
 
 const mocks = vi.hoisted(() => ({
   chatProps: [] as Array<Record<string, unknown>>,
@@ -54,7 +56,20 @@ describe("BootstrapGate composer actions", () => {
     );
 
     await screen.findByTestId("bootstrap-chat");
-    await waitFor(() => expect(request).toHaveBeenCalledWith("onboarding.kickoff", {}));
+    const expectedKickoffParams = {
+      ...(browserLanguage() ? { languageHint: browserLanguage() } : {}),
+      ...(browserTimeZone() ? { timezoneHint: browserTimeZone() } : {}),
+    };
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "onboarding.kickoff",
+        expect.objectContaining({
+          languageHint: expect.any(String),
+          timezoneHint: expect.any(String),
+        }),
+      ),
+    );
+    expect(request).toHaveBeenCalledWith("onboarding.kickoff", expectedKickoffParams);
     await waitFor(() => expect(mocks.chatProps.at(-1)).toMatchObject({
       hideAttachments: true,
       hideChatHeaderControls: true,

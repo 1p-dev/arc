@@ -13,9 +13,11 @@ import {
 } from "../../journal/fields.js";
 import type { JournalEntryView } from "../../journal/read-page.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
+import { originToRecord, type TurnOrigin } from "../../sessions/message-origin.js";
 import { ARC_ROLES } from "../../sessions/session-role.js";
 import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { readOldParameterNames } from "./old-parameter-names.js";
 import { toolErrorResult } from "./registry/tool-result.js";
@@ -248,7 +250,10 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
   };
 }
 
-export function createJournalTool(ctx: { sessionKey?: string; runId?: string }, deps?: () => JournalServiceDeps) {
+export function createJournalTool(
+  ctx: { sessionKey?: string; runId?: string; turnOrigin?: TurnOrigin },
+  deps?: () => JournalServiceDeps,
+) {
   return {
     name: JOURNAL_TOOL_NAME,
     label: "Journal",
@@ -271,7 +276,13 @@ export function createJournalTool(ctx: { sessionKey?: string; runId?: string }, 
       try {
         // The run id, when the tool has one, scopes a call id to the run it was made in.
         const callKey = toolCallId ? `tool:${ctx.runId ? `${ctx.runId}:` : ""}${toolCallId}` : null;
-        return await act(sessionKey, callKey, params, deps?.());
+        const writingTurn =
+          ctx.turnOrigin !== undefined
+            ? ctx.turnOrigin
+            : ctx.runId !== undefined
+              ? readRunTurnOrigin(ctx.runId)
+              : undefined;
+        return await act(sessionKey, callKey, params, deps?.(), writingTurn);
       } catch (error) {
         if (error instanceof JournalUnavailableError) {
           // Logged once where the open failed (journal/database.ts); the agent
@@ -293,9 +304,24 @@ async function act(
   callKey: string | null,
   params: Record<string, unknown>,
   deps: JournalServiceDeps | undefined,
+  writingTurn: TurnOrigin | undefined,
 ) {
   if (params.action === "write") {
-    const written = await appendJournalEntry({ sessionKey, raw: params, idemKey: callKey }, deps);
+    const writingOrigin = writingTurn !== undefined ? originToRecord(writingTurn) : undefined;
+    const written = await appendJournalEntry(
+      {
+        sessionKey,
+        raw: params,
+        idemKey: callKey,
+        ...(writingTurn !== undefined
+          ? {
+              ...(writingOrigin !== undefined ? { writingOrigin } : {}),
+              writingOriginRecorded: true,
+            }
+          : {}),
+      },
+      deps,
+    );
     if (!written.ok) {
       throw new ToolInputError(written.message);
     }

@@ -7,31 +7,92 @@
  * runtime's own.
  */
 import { createReadStream } from "node:fs";
-import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
-import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import {
+  deliverSystemSessionInput,
+  getSystemSessionInputDeliveryStatus,
+} from "../agents/session-input/system-delivery.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
+  SessionInputDeliveryStatusParams,
+  SessionInputDeliveryStatusResult,
   SessionInputReceiptStatus,
 } from "../agents/session-input/types.js";
+import { readOperatorCardFacts, type OperatorCardFacts } from "../infra/operator-card-facts.js";
+import { readOperatorLanguageHint } from "../infra/operator-language.js";
+import { readOperatorTimeZoneHint } from "../infra/operator-time-zone.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
+import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
 
-export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
-export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";
+export { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY };
 
 /**
- * The main agent's first words to a new operator, right after the kickoff
- * card (operator ruling, 2026-10-16): it has no name yet, and naming it is the
- * first thing onboarding asks. The model sends it, not the runtime, because
- * the first-run playbook (`ops/deploy/templates/BOOTSTRAP.md`, pinned to this
- * text by `platform-tests/unit/onboarding-kickoff.test.ts`) quietly loads its
- * tools before it, and renders it in the browser's language when that is not
- * English.
+ * Stable idempotency key for the single initial kickoff of an onboarding
+ * session. Independent of transcript leaf / mtime so concurrent loads or
+ * pre-append system entries (e.g. `sidekick-mode-changed`) never mint a second
+ * initial delivery.
  */
-export const ONBOARDING_OPENING_LINE = "Hey, I've got no name right now. What would you like to call me?";
+export function initialOnboardingKickoffKey(sessionId: string): string {
+  return `onboarding-kickoff:${sessionId}:initial`;
+}
 
-export const ONBOARDING_KICKOFF_TEXT = `The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md. If you have not said anything in this chat yet, your first message is its opening line: "${ONBOARDING_OPENING_LINE}"`;
+export const ONBOARDING_KICKOFF_TEXT = `The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md. If you have not said anything in this chat yet, your first message is its opening line: "${ONBOARDING_OPENING_LINE}" Send only that opening line with no tool calls or warm-up steps.`;
+
+export type OnboardingKickoffHints = {
+  languageHint?: string;
+  timezoneHint?: string;
+  cardLanguage?: string;
+  cardTimezone?: string;
+};
+
+function normalizeHint(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/**
+ * Build the kickoff system-entry text, carrying browser language and time-zone
+ * hints so the first greeting can translate into the operator's language
+ * without running a pre-greeting tool call.
+ */
+export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): string {
+  const languageHint = normalizeHint(hints.languageHint);
+  const timezoneHint = normalizeHint(hints.timezoneHint);
+  const cardLanguage = normalizeHint(hints.cardLanguage);
+  const cardTimezone = normalizeHint(hints.cardTimezone);
+
+  const lines = [ONBOARDING_KICKOFF_TEXT];
+  const browserParts: string[] = [];
+  if (languageHint) {
+    browserParts.push(`languageHint=${languageHint}`);
+  }
+  if (timezoneHint) {
+    browserParts.push(`timezoneHint=${timezoneHint}`);
+  }
+  if (browserParts.length > 0) {
+    lines.push(`Browser hints (unconfirmed — confirm with the operator during setup): ${browserParts.join(", ")}.`);
+  }
+
+  const cardParts: string[] = [];
+  if (cardLanguage) {
+    cardParts.push(`language=${cardLanguage}`);
+  }
+  if (cardTimezone) {
+    cardParts.push(`timezone=${cardTimezone}`);
+  }
+  if (cardParts.length > 0) {
+    lines.push(`Operator card already has: ${cardParts.join(", ")}.`);
+  }
+
+  const effectiveLanguage = cardLanguage ?? languageHint;
+  if (effectiveLanguage && effectiveLanguage.toLowerCase() !== "en") {
+    lines.push(
+      `Because the operator's language is "${effectiveLanguage}" (not English), send that opening line translated naturally into "${effectiveLanguage}" instead of English.`,
+    );
+  }
+  return lines.join("\n");
+}
 
 const TERMINAL_ONBOARDING_TYPES = new Set([
   "api-error",
@@ -58,6 +119,8 @@ export type OnboardingTranscriptEntry = {
   hasVisibleAssistantText: boolean;
 };
 
+export type OnboardingKickoffSkipReason = "pending" | "responded" | "failed";
+
 export type OnboardingKickoffDecision =
   | {
       action: "deliver";
@@ -65,7 +128,7 @@ export type OnboardingKickoffDecision =
       idempotencyKey: string;
       reason: "initial" | "retry";
     }
-  | { action: "skip"; reason: "pending" | "responded" };
+  | { action: "skip"; reason: OnboardingKickoffSkipReason };
 
 function readSystemType(message: Record<string, unknown>): string | null {
   const direct = message.playerOneSystem;
@@ -123,39 +186,45 @@ function currentTranscriptPath(entries: readonly OnboardingTranscriptEntry[]): O
 export function resolveOnboardingKickoffDecision(params: {
   entries: readonly OnboardingTranscriptEntry[];
   sessionId: string;
-  transcriptRevision: string;
+  transcriptRevision?: string;
+  retry?: boolean;
 }): OnboardingKickoffDecision {
   const path = currentTranscriptPath(params.entries);
+  // Once the assistant has produced any visible reply on the active transcript
+  // path, onboarding is underway and a later turn failure must never re-fire a
+  // kickoff -- neither on page reload nor on explicit retry.
+  if (path.some((entry) => entry.hasVisibleAssistantText)) {
+    return { action: "skip", reason: "responded" };
+  }
+
   const kickoffIndexes = path.flatMap((entry, index) => (entry.systemType === ONBOARDING_KICKOFF_TYPE ? [index] : []));
   const latestKickoffIndex = kickoffIndexes.at(-1);
 
   if (latestKickoffIndex === undefined) {
-    const currentLeaf = path.at(-1)?.id ?? params.transcriptRevision;
     return {
       action: "deliver",
       attempt: 1,
-      idempotencyKey: `onboarding-kickoff:${params.sessionId}:start:${currentLeaf}`,
+      idempotencyKey: initialOnboardingKickoffKey(params.sessionId),
       reason: "initial",
     };
   }
 
-  let latestAssistantIndex = -1;
   let latestFailureIndex = -1;
   for (let index = latestKickoffIndex + 1; index < path.length; index += 1) {
     const entry = path[index];
-    if (entry.hasVisibleAssistantText) {
-      latestAssistantIndex = index;
-    }
     if (entry.systemType && TERMINAL_ONBOARDING_TYPES.has(entry.systemType)) {
       latestFailureIndex = index;
     }
   }
 
-  if (latestAssistantIndex > latestFailureIndex) {
-    return { action: "skip", reason: "responded" };
-  }
   if (latestFailureIndex < 0) {
     return { action: "skip", reason: "pending" };
+  }
+
+  // Page loads must never auto-retry a failed kickoff: only an explicit
+  // operator "Try again" action (`retry: true`) may queue another attempt.
+  if (params.retry !== true) {
+    return { action: "skip", reason: "failed" };
   }
 
   const failure = path[latestFailureIndex];
@@ -170,9 +239,9 @@ export function resolveOnboardingKickoffDecision(params: {
 export async function inspectOnboardingTranscript(params: {
   filePath: string;
   sessionId: string;
+  retry?: boolean;
 }): Promise<OnboardingKickoffDecision> {
   const entries: OnboardingTranscriptEntry[] = [];
-  const stat = await fs.stat(params.filePath);
   const input = createReadStream(params.filePath, { encoding: "utf8" });
   const lines = readline.createInterface({ input, crlfDelay: Infinity });
 
@@ -202,7 +271,7 @@ export async function inspectOnboardingTranscript(params: {
   return resolveOnboardingKickoffDecision({
     entries,
     sessionId: params.sessionId,
-    transcriptRevision: `${stat.size}-${Math.trunc(stat.mtimeMs)}`,
+    retry: params.retry,
   });
 }
 
@@ -217,10 +286,27 @@ type EnsureSession = (sessionKey: string) => Promise<{
 const defaultEnsureSession: EnsureSession = async (sessionKey) => ensureAppendableSession(sessionKey);
 
 type DeliverSessionInput = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+type CheckSessionInputDeliveryStatus = (
+  params: SessionInputDeliveryStatusParams,
+) => Promise<SessionInputDeliveryStatusResult>;
 
 type EnsureOnboardingKickoffDependencies = {
+  /** Explicit operator "Try again" click; mount-time calls must leave this false. */
+  retry?: boolean;
+  /** Optional validated browser language hint (ISO 639-1) passed from the UI kickoff request. */
+  languageHint?: string;
+  /** Optional validated browser IANA time-zone hint passed from the UI kickoff request. */
+  timezoneHint?: string;
   ensureSession?: EnsureSession;
   inspectTranscript?: typeof inspectOnboardingTranscript;
+  readLanguageHint?: () => string | undefined;
+  readTimeZoneHint?: () => string | undefined;
+  readCardFacts?: () => OperatorCardFacts | undefined;
+  /**
+   * Queue check against `session_input_queue` so a concurrent reload before the
+   * transcript append sees the pending delivery and skips without re-delivering.
+   */
+  deliveryStatus?: CheckSessionInputDeliveryStatus;
   /**
    * The session-input host. The default is the runtime's durable typed
    * system-entry delivery, the same service the plugin runtime bound as its
@@ -231,33 +317,71 @@ type EnsureOnboardingKickoffDependencies = {
 
 export async function ensureOnboardingKickoff(
   dependencies: EnsureOnboardingKickoffDependencies = {},
-): Promise<{ ensured: true; status: SessionInputReceiptStatus } | { ensured: false; reason: "pending" | "responded" }> {
+): Promise<
+  { ensured: true; status: SessionInputReceiptStatus } | { ensured: false; reason: OnboardingKickoffSkipReason }
+> {
+  const retry = dependencies.retry === true;
   const ensureSession = dependencies.ensureSession ?? defaultEnsureSession;
   const inspectTranscript = dependencies.inspectTranscript ?? inspectOnboardingTranscript;
+  const deliveryStatus = dependencies.deliveryStatus ?? getSystemSessionInputDeliveryStatus;
   const deliver = dependencies.deliver ?? deliverSystemSessionInput;
   const session = await ensureSession(ONBOARDING_SESSION_KEY);
   const decision = await inspectTranscript({
     filePath: session.filePath,
     sessionId: session.sessionId,
+    retry,
   });
   if (decision.action === "skip") {
     return { ensured: false, reason: decision.reason };
   }
 
+  let idempotencyKey = decision.idempotencyKey;
+  let attempt = decision.attempt;
+  const queued = await deliveryStatus({
+    sessionKey: ONBOARDING_SESSION_KEY,
+    idempotencyKey,
+  });
+  if (queued.status === "queued" || queued.status === "processing" || queued.status === "processed") {
+    return { ensured: false, reason: "pending" };
+  }
+  if (queued.status === "dropped") {
+    if (!retry) {
+      return { ensured: false, reason: "failed" };
+    }
+    idempotencyKey = `onboarding-kickoff:${session.sessionId}:retry:dropped:${queued.deliveryId}`;
+    attempt += 1;
+  }
+
+  const languageHint =
+    normalizeHint(dependencies.languageHint) ??
+    normalizeHint((dependencies.readLanguageHint ?? readOperatorLanguageHint)());
+  const timezoneHint =
+    normalizeHint(dependencies.timezoneHint) ??
+    normalizeHint((dependencies.readTimeZoneHint ?? readOperatorTimeZoneHint)());
+  const card = (dependencies.readCardFacts ?? readOperatorCardFacts)();
+  const text = buildOnboardingKickoffText({
+    languageHint,
+    timezoneHint,
+    cardLanguage: card?.language,
+    cardTimezone: card?.timezone,
+  });
+
   const receipt = await deliver({
     sessionKey: ONBOARDING_SESSION_KEY,
-    idempotencyKey: decision.idempotencyKey,
+    idempotencyKey,
     input: {
       kind: "system",
       type: ONBOARDING_KICKOFF_TYPE,
-      text: ONBOARDING_KICKOFF_TEXT,
+      text,
       severity: "info",
       rollupKey: "onboarding:kickoff",
       modelContextLimit: 1,
       data: {
         source: "onboarding",
         event: "kickoff",
-        attempt: decision.attempt,
+        attempt,
+        ...(languageHint ? { languageHint } : {}),
+        ...(timezoneHint ? { timezoneHint } : {}),
       },
     },
     steerMode: "defer",

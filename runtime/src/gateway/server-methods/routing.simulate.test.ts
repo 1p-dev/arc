@@ -39,6 +39,10 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
+const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
+  await import("../../player-one-db/database.js");
+const { createProject, updateProject } = await import("../../projects/store.js");
+const { writeAccountPool } = await import("../../agents/routing/pools-store.js");
 const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
 const { flushRouterCaches, resolveRoute } = await import("../../agents/routing/router.js");
 const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } =
@@ -52,6 +56,8 @@ type SimulatedRoute = {
   primary: { provider: string; model: string };
   fallbacks: string[];
   source: string;
+  poolId?: string;
+  poolSource?: string;
   dropped?: Array<{ ref: string; reason: string; wasPrimary?: boolean }>;
 };
 
@@ -209,5 +215,46 @@ describe("routing.test simulator", () => {
 
     expect(blank.source).not.toBe("rule");
     expect(chainOf(blank)).toEqual([KNOWN_B]);
+  });
+
+  it("applies a project's default pool via explicit projectId or single-project agent derivation", async () => {
+    setPlayerOneDbPathForTests(path.join(root, "1p.db"));
+    try {
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
+      });
+      const localOne = createProject({ name: "Example Org" });
+      const otherProject = createProject({ name: "Other Project" });
+      updateProject(localOne.id, { defaultPoolId: "g1", allowedPools: ["g1"] });
+      const insertLink = getPlayerOneDb().prepare(
+        `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
+         VALUES (?, 'agent', ?, ?, 'use')`,
+      );
+      const now = new Date().toISOString();
+      insertLink.run(localOne.id, "local-lead", now);
+      insertLink.run(localOne.id, "multi-agent", now);
+      insertLink.run(otherProject.id, "multi-agent", now);
+
+      // Single-project agent derives its project automatically when projectId is omitted.
+      const derived = await simulate({ agentId: "local-lead" });
+      expect(derived.poolId).toBe("g1");
+      expect(derived.poolSource).toBe("project");
+
+      // Multi-project agent does not guess without projectId, and resolves to G1 when projectId is passed.
+      const ambiguous = await simulate({ agentId: "multi-agent" });
+      expect(ambiguous.poolId).not.toBe("g1");
+      expect(ambiguous.poolSource).toBe("default");
+
+      const explicit = await simulate({ agentId: "multi-agent", projectId: localOne.id });
+      expect(explicit.poolId).toBe("g1");
+      expect(explicit.poolSource).toBe("project");
+    } finally {
+      closePlayerOneDb();
+      setPlayerOneDbPathForTests(null);
+    }
   });
 });

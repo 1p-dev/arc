@@ -26,7 +26,9 @@ import { defaultWaitRefDeps, resolveWaitRef, type WaitRefDeps, type WaitRefStatu
 import { inWriteTransaction } from "../journal/write-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { gatewaySessionEndDeps } from "./session-end-notices.js";
 
 /**
@@ -53,6 +55,12 @@ function log() {
   return taggedLog;
 }
 
+export type OpenWaitNoticeOrigin = {
+  origin?: MessageOrigin;
+  scheduledJobs?: string[];
+  scheduledJobMakers?: ScheduledJobMakers;
+};
+
 export type OpenWaitCheckDeps = {
   now: () => number;
   readOpenWaits: (sessionKey: string, nowMs: number) => OpenWait[];
@@ -64,6 +72,12 @@ export type OpenWaitCheckDeps = {
   pendingWork: (sessionKey: string, row: SessionEndRow) => Promise<readonly PendingReason[]>;
   readRow: (sessionKey: string) => SessionEndRow | undefined;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
+  /** Computes the notice origin for `sessionKey` narrowed by `sourceSessionKeys`, latest turn stamps, and optional ended `runId`. */
+  resolveOrigin?: (params: {
+    sessionKey: string;
+    sourceSessionKeys?: readonly string[];
+    runId?: string;
+  }) => Promise<OpenWaitNoticeOrigin>;
 };
 
 function readSafely<T>(read: () => T, fallback: T): T {
@@ -134,6 +148,14 @@ export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {
       const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
       await deliverSystemSessionInput(params);
     },
+    resolveOrigin: async ({ sessionKey, sourceSessionKeys, runId }) => {
+      const { runtimeNoticeOriginForSession } = await import("../agents/turn-origin.js");
+      return runtimeNoticeOriginForSession({
+        sessionKey,
+        sourceSessionKeys,
+        ...(runId ? { runId } : {}),
+      });
+    },
   };
 }
 
@@ -165,7 +187,7 @@ function dataOf(sessionKey: string, waits: readonly CheckedWait[], to: "self" | 
  * turn given before it counts as read. Never throws.
  */
 export async function checkOpenWaitsAtRunEnd(
-  params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number },
+  params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number; runId?: string },
   deps: OpenWaitCheckDeps = gatewayOpenWaitDeps(),
 ): Promise<OpenWaitDecision> {
   const none: OpenWaitDecision = { tell: [], escalate: [] };
@@ -194,17 +216,42 @@ export async function checkOpenWaitsAtRunEnd(
       // A manager that is gone or halted is told nothing: it reads nothing until it is sent on.
       hasManager: Boolean(leadKey && leadRow && typeof leadRow.haltedAt !== "number"),
     });
+    const resolveStamp = async (
+      targetSessionKey: string,
+      sourceSessionKeys: readonly string[],
+    ): Promise<(OpenWaitNoticeOrigin & { originRecorded: true }) | undefined> => {
+      if (!deps.resolveOrigin) {
+        return undefined;
+      }
+      try {
+        const resolved = await deps.resolveOrigin({
+          sessionKey: targetSessionKey,
+          sourceSessionKeys,
+          ...(params.runId ? { runId: params.runId } : {}),
+        });
+        return { ...resolved, originRecorded: true };
+      } catch {
+        return { originRecorded: true };
+      }
+    };
     if (decision.tell.length > 0) {
+      const selfStamp = await resolveStamp(sessionKey, [sessionKey]);
       await deps.deliver({
         sessionKey,
         idempotencyKey: keyOf("open-wait", sessionKey, decision.tell),
         input: {
           kind: "system",
           type: OPEN_WAIT_TYPE,
+          ...(selfStamp?.origin ? { origin: selfStamp.origin } : {}),
+          ...(selfStamp?.scheduledJobs ? { scheduledJobs: selfStamp.scheduledJobs } : {}),
+          ...(selfStamp?.scheduledJobMakers ? { scheduledJobMakers: selfStamp.scheduledJobMakers } : {}),
           text: buildOpenWaitText(decision.tell),
           rollupKey: `open-wait:${sessionKey}`,
           modelContextLimit: 1,
-          data: dataOf(sessionKey, decision.tell, "self"),
+          data: {
+            ...dataOf(sessionKey, decision.tell, "self"),
+            ...(selfStamp?.originRecorded ? { originRecorded: true } : {}),
+          },
         },
       });
       // Stamped with the time before the turn was given, so the run it starts reads as begun after it.
@@ -220,12 +267,16 @@ export async function checkOpenWaitsAtRunEnd(
     }
     if (decision.escalate.length > 0 && leadKey) {
       const toldAt = Math.min(...decision.escalate.map((wait) => marks.get(wait.entryId)?.toldAt ?? nowMs));
+      const leadStamp = await resolveStamp(leadKey, [sessionKey]);
       await deps.deliver({
         sessionKey: leadKey,
         idempotencyKey: keyOf("open-wait-up", sessionKey, decision.escalate),
         input: {
           kind: "system",
           type: OPEN_WAIT_TYPE,
+          ...(leadStamp?.origin ? { origin: leadStamp.origin } : {}),
+          ...(leadStamp?.scheduledJobs ? { scheduledJobs: leadStamp.scheduledJobs } : {}),
+          ...(leadStamp?.scheduledJobMakers ? { scheduledJobMakers: leadStamp.scheduledJobMakers } : {}),
           text: buildOpenWaitEscalationText({
             sessionKey,
             ...(row.label ? { label: row.label } : {}),
@@ -235,7 +286,10 @@ export async function checkOpenWaitsAtRunEnd(
           // One line per session below in the manager's context: a newer one about it supersedes the older.
           rollupKey: `open-wait-up:${sessionKey}`,
           modelContextLimit: 1,
-          data: dataOf(sessionKey, decision.escalate, "manager"),
+          data: {
+            ...dataOf(sessionKey, decision.escalate, "manager"),
+            ...(leadStamp?.originRecorded ? { originRecorded: true } : {}),
+          },
         },
       });
       await deps.markEscalated(

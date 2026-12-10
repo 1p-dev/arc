@@ -1,6 +1,6 @@
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
 import { insideSessionPassesOn } from "../agents/tools/policy/inside-session.js";
-import { readSourceSessionOrigin } from "../agents/turn-origin.js";
+import { isUnrecordedOperatorDashboardSession, readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
@@ -77,6 +77,13 @@ export function scheduledRunOrigin(job: CronJob, cfg?: PlayerOneConfig): Message
   const effectiveCfg = resolveRuntimeConfig(cfg);
   const answer = cronJobOrigin(job, {
     sourceOrigin: readSourceSessionOrigin,
+    isOperatorDashboardSession: (sessionKey) => {
+      try {
+        return isUnrecordedOperatorDashboardSession(sessionKey);
+      } catch {
+        return false;
+      }
+    },
     ...(effectiveCfg ? { isChannelOwner: (createdBy) => isCronCreatorChannelOwner(effectiveCfg, createdBy) } : {}),
   });
   return answer.decided ? answer.origin : undefined;

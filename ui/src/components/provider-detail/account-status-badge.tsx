@@ -299,7 +299,7 @@ export function AccountStatusBadge({
           "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] font-medium text-[hsl(var(--status-warn))]",
           sizeClass,
         )}
-        title="Waiting for your OK: only when you pick it until then."
+        title="Waiting for your OK: chat won't use this connection until you allow it."
         data-step-offered-chip={profileId}
       >
         <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

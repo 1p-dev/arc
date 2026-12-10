@@ -34,4 +34,8 @@ export type FallbackAttempt = {
   /** Routers that refused Arc's own key for this candidate's accounts, by label: the failure card names them, and
    * does not call the walk rate-limited when a fixed key is what it needs (T-1206). */
   keyRejectedBy?: string[];
+  /** When a rate-limit cooldown applies only to this model (e.g. on a router connection) rather than the whole account. */
+  limitScope?: "model" | "account";
+  /** Operator-facing label of the limited account (omitted on outsider turns). */
+  accountLabel?: string;
 };

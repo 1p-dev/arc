@@ -295,6 +295,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unsupported_provider",
   // `workspace_cloud_connect`: cloud drives connect to a project, and this chat is in none.
   "project_required",
+  // `routing` (`simulate` and `assign_pool`): a project name matched more than one project;
+  // the sentence tells the caller to pass the project id instead.
+  "ambiguous_project",
   // `oc_vault_manage`: the item is referenced, so it is not deletable. A
   // deliberate no with the reference list in the same result.
   "item_in_use",

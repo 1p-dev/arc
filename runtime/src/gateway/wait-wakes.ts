@@ -114,6 +114,8 @@ export type JournalWriteWakeDeps = WakeWaitersDeps & {
     at: number;
     dueAtIso: string;
     headline?: string | null;
+    writingOrigin?: MessageOrigin;
+    writingOriginRecorded?: boolean;
   }) => Promise<void> | void;
 };
 
@@ -189,8 +191,19 @@ export function gatewayJournalWriteWakeDeps(): JournalWriteWakeDeps {
       cancelSupersededJournalTimeWaits(params);
     },
     scheduleTimeWait: async (params) => {
-      const { scheduleJournalTimeWait } = await import("./journal-wait-wake.js");
-      scheduleJournalTimeWait(params);
+      const [{ scheduleJournalTimeWait }, { narrowNoticeOriginForSession, runtimeNoticeOriginForSession }] =
+        await Promise.all([import("./journal-wait-wake.js"), import("../agents/turn-origin.js")]);
+      const stamp = params.writingOriginRecorded
+        ? narrowNoticeOriginForSession({
+            sessionKey: params.sessionKey,
+            ...(params.writingOrigin ? { origin: params.writingOrigin } : {}),
+          })
+        : runtimeNoticeOriginForSession({ sessionKey: params.sessionKey });
+      scheduleJournalTimeWait({
+        ...params,
+        ...(stamp.origin ? { origin: stamp.origin } : {}),
+        originRecorded: true,
+      });
     },
   };
 }
@@ -318,6 +331,7 @@ export async function notifyJournalWriteWaiters(
   entry: NewJournalEntry,
   written: { id: number; at: number },
   deps: JournalWriteWakeDeps = gatewayJournalWriteWakeDeps(),
+  context?: { writingOrigin?: MessageOrigin; writingOriginRecorded?: boolean },
 ): Promise<WakeWaitersResult> {
   if (entry.runtime) {
     return { matched: 0, woken: 0 };
@@ -342,6 +356,8 @@ export async function notifyJournalWriteWaiters(
         at: written.at,
         dueAtIso: entry.waitsOn.ref,
         headline: entry.headline ?? null,
+        ...(context?.writingOrigin !== undefined ? { writingOrigin: context.writingOrigin } : {}),
+        ...(context?.writingOriginRecorded ? { writingOriginRecorded: true } : {}),
       });
     } catch (error) {
       log().warn(

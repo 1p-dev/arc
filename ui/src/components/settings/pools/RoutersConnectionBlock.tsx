@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Ban, ExternalLink, Info, MapPinOff, RefreshCw, Settings2, WifiOff } from "lucide-react";
+import { AlertCircle, AlertTriangle, Ban, ExternalLink, Info, MapPinOff, RefreshCw, Settings2, WifiOff } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
@@ -7,12 +7,14 @@ import {
   getRouterPanelStatus,
   isRouterManagementLink,
   ROUTER_INSTANCE_ID_RE,
+  ROUTER_SYNC_FAILURE_TEXT,
   routerPanelLaunchPath,
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { routerLocationLabel } from "@/lib/accountPoolDisplay";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
+import { managementHeldSentence } from "@/lib/routerManagementHold";
 import { cn } from "@/lib/utils";
 
 export type RouterConnectionCardItem = {
@@ -27,7 +29,13 @@ export type RouterConnectionCardItem = {
   operatorDisabled?: boolean;
   unreachable?: boolean;
   unreachableUntil?: number;
+  /** The router refused the management key: usage and sync wait until then (epoch ms). Chat still goes out. */
+  managementHeldUntil?: number;
   unpinnedPoolOn?: boolean;
+  /** True when the router connection is waiting for the operator's OK (Finish setup / Allow). */
+  stepOffered?: boolean;
+  /** True when the router's own connection is allowed for automatic chat. */
+  chatOn?: boolean;
   syncing?: boolean;
 };
 
@@ -35,10 +43,12 @@ function RouterCard({
   router,
   onSync,
   onOpenSettings,
+  onFinishSetup,
 }: {
   router: RouterConnectionCardItem;
   onSync: () => void;
   onOpenSettings: () => void;
+  onFinishSetup?: () => void;
 }) {
   const gw = useGateway();
   const [panelStatus, setPanelStatus] = useState<RouterPanelStatus | null>(null);
@@ -75,7 +85,24 @@ function RouterCard({
   const keyRejected = panelStatus?.reason === "management_key_invalid";
   const locationLabel = routerLocationLabel(router.baseUrl);
   const syncedText = `${router.syncedCount} ${router.syncedCount === 1 ? "synced account" : "synced accounts"}`;
+  // Why accounts are not listed, in plain words (T-1209). A rejected Vault item has its own chip instead.
+  // A refused key that Arc is holding gets the held-key line below, which also says what waits and until when; the
+  // short reason here would say it twice (T-1209, #1185 + #1188).
+  const refusalShownBelow = panelStatus?.syncFailure === "key_refused" && router.managementHeldUntil !== undefined;
+  const syncFailureText =
+    panelStatus?.syncFailure && !keyRejected && !refusalShownBelow
+      ? ROUTER_SYNC_FAILURE_TEXT[panelStatus.syncFailure]
+      : undefined;
   const heldAccounts = extractHeldRouterAccounts(panelStatus);
+  const routerHealthyAndOn =
+    !router.needsAddress &&
+    !keyRejected &&
+    !router.unreachable &&
+    !router.notUsedInArc &&
+    !router.providerSwitchedOff &&
+    !router.operatorDisabled;
+  const needsAllow = Boolean(router.stepOffered && routerHealthyAndOn);
+  const showChatOn = Boolean(router.syncedCount === 0 && router.chatOn === true && routerHealthyAndOn && !needsAllow);
 
   let statusChip: React.ReactNode = null;
   if (router.needsAddress) {
@@ -141,6 +168,18 @@ function RouterCard({
         Off
       </span>
     );
+  } else if (needsAllow) {
+    statusChip = (
+      <span
+        data-router-status="finish-setup"
+        data-step-offered-chip={router.id}
+        title="Waiting for your OK: chat won't use this connection until you allow it."
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] px-2 text-xs font-medium text-[hsl(var(--status-warn))]"
+      >
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Finish setup
+      </span>
+    );
   }
 
   return (
@@ -161,8 +200,13 @@ function RouterCard({
             </div>
             <p className="truncate text-xs text-muted-foreground">
               {locationLabel} · {syncedText}
+              {syncFailureText ? <span data-router-sync-failure={panelStatus?.syncFailure}> · {syncFailureText}</span> : null}
               {heldAccounts.length > 0 ? ` · ${heldAccounts.length} held by direct sign-in` : ""}
-              {router.unpinnedPoolOn === false ? " · Unpinned pool off" : ""}
+              {showChatOn ? (
+                <span data-router-chat-on={router.id}> · Chat on</span>
+              ) : router.unpinnedPoolOn === false ? (
+                " · Unpinned pool off"
+              ) : null}
             </p>
           </div>
         </div>
@@ -215,6 +259,38 @@ function RouterCard({
         </div>
       </div>
 
+      {needsAllow && onFinishSetup ? (
+        <div
+          data-router-allow-wait={router.id}
+          className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color-mix(in_srgb,hsl(var(--status-warn))_10%,hsl(var(--card)))] px-3 py-2 text-xs"
+        >
+          <span className="text-foreground">
+            {router.syncedCount === 0 || router.chatOn !== true
+              ? "Chat won't use this connection until you click Allow."
+              : "Waiting for your OK: click Allow to finish setup."}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            onClick={onFinishSetup}
+            data-router-allow={router.id}
+            className="h-7 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+          >
+            Allow
+          </Button>
+        </div>
+      ) : null}
+
+      {router.managementHeldUntil !== undefined ? (
+        <p
+          className="mt-2.5 flex items-start gap-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground"
+          data-router-management-held={router.provider}
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+          <span>{managementHeldSentence(router.managementHeldUntil, Date.now())}</span>
+        </p>
+      ) : null}
+
       {heldAccounts.length > 0 ? (
         <ul
           className="mt-2.5 space-y-1.5 border-t border-border/60 pt-2.5"
@@ -247,10 +323,12 @@ export function RoutersConnectionBlock({
   routers,
   onSync,
   onOpenSettings,
+  onFinishSetup,
 }: {
   routers: readonly RouterConnectionCardItem[];
   onSync: (routerId: string) => void;
   onOpenSettings: (routerId: string) => void;
+  onFinishSetup?: (routerId: string) => void;
 }) {
   if (routers.length === 0) return null;
 
@@ -271,6 +349,7 @@ export function RoutersConnectionBlock({
             router={router}
             onSync={() => onSync(router.id)}
             onOpenSettings={() => onOpenSettings(router.id)}
+            onFinishSetup={onFinishSetup ? () => onFinishSetup(router.id) : undefined}
           />
         ))}
       </div>

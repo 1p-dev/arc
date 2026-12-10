@@ -20,7 +20,7 @@ const MAX_TRACKED_CONNECTIONS = 128;
 const MAX_UPSTREAM_ERROR_CHARS = 240;
 
 type ConnectionHold = {
-  reason: "connection_unreachable" | "management_held";
+  reason: "connection_unreachable";
   until: number;
   detail?: string;
   /** The router refused Arc's own key (`AdapterConnectionHealth.clientKeyRejected`). */
@@ -28,6 +28,12 @@ type ConnectionHold = {
 };
 
 const connectionHolds = new Map<string, ConnectionHold>();
+/**
+ * The router refused the connection's management key: until when management reads stay unsent (T-1209). Kept apart
+ * from `connectionHolds` on purpose: chat and Test go out with the client key, which the refusal says nothing about
+ * (router-accounts plan 01, "management reads only"), so this hold is shown, never routed on.
+ */
+const managementHolds = new Map<string, number>();
 
 function connectionKey(connectionProfileId: string): string {
   return connectionProfileId.trim().toLowerCase();
@@ -73,27 +79,59 @@ export function recordCliProxyConnectionUnreachable(
   );
 }
 
-/** Record an active management-key rejection/ban hold on a router connection for `connectionHealth`. */
+/**
+ * Mirror the management key's hold onto its connection after a management call: held while the key is held, and
+ * cleared as soon as the connection's current key is not (a relinked key that reads, or a hold that ran out), so a
+ * stale refusal never outlives the key it was about.
+ */
 export function recordCliProxyManagementHold(
   connectionProfileId: string,
-  until: number,
+  until: number | undefined,
   now: number = Date.now(),
 ): void {
-  if (typeof until !== "number" || !Number.isFinite(until) || until <= now) {
+  const key = connectionKey(connectionProfileId);
+  if (!key) {
     return;
   }
-  storeConnectionHold(connectionProfileId, { reason: "management_held", until }, now);
+  if (typeof until !== "number" || !Number.isFinite(until) || until <= now) {
+    managementHolds.delete(key);
+    return;
+  }
+  if (managementHolds.size >= MAX_TRACKED_CONNECTIONS && !managementHolds.has(key)) {
+    for (const [existingKey, existingUntil] of managementHolds) {
+      if (existingUntil <= now) {
+        managementHolds.delete(existingKey);
+      }
+    }
+  }
+  managementHolds.set(key, until);
 }
 
-/** Report connection-level health for a CLIProxyAPI connection profile, pruning expired holds on read. */
+/** Until when the router's management key is held for this connection (epoch ms), for display only. */
+export function getCliProxyManagementHold(
+  connectionProfileId: string,
+  now: number = Date.now(),
+): { until: number } | undefined {
+  const key = connectionKey(connectionProfileId);
+  const until = key ? managementHolds.get(key) : undefined;
+  if (until === undefined) {
+    return undefined;
+  }
+  if (until <= now) {
+    managementHolds.delete(key);
+    return undefined;
+  }
+  return { until };
+}
+
+/**
+ * Report connection-level health for a CLIProxyAPI connection profile, pruning expired holds on read. Only the
+ * router being unreachable or refusing the client key counts: a management hold never blocks model traffic.
+ */
 export function getCliProxyConnectionHealth(
   connectionProfileId: string,
   now: number = Date.now(),
-  managementHeldUntil?: number,
 ): AdapterConnectionHealth {
-  if (typeof managementHeldUntil === "number" && Number.isFinite(managementHeldUntil) && managementHeldUntil > now) {
-    return { healthy: false, reason: "management_held", until: managementHeldUntil };
-  }
   const key = connectionKey(connectionProfileId);
   if (!key) {
     return { healthy: true };
@@ -115,13 +153,15 @@ export function getCliProxyConnectionHealth(
   };
 }
 
-/** Clear one connection's health hold (on disconnect) or all holds (in tests). */
+/** Clear one connection's holds, health and management (on disconnect), or all of them (in tests). */
 export function clearCliProxyConnectionHealth(connectionProfileId?: string): void {
   if (!connectionProfileId) {
     connectionHolds.clear();
+    managementHolds.clear();
     return;
   }
   connectionHolds.delete(connectionKey(connectionProfileId));
+  managementHolds.delete(connectionKey(connectionProfileId));
 }
 
 /** Read one header value case-insensitively from either a `Headers` instance or a plain record. */
@@ -243,17 +283,23 @@ function parseRetryAfterFromJsonObject(obj: unknown, now: number, depth = 0): nu
     }
   }
   for (const key of [
-    "retry_after",
-    "retryAfter",
+    "resets_in_seconds",
+    "resetsInSeconds",
     "reset_seconds",
     "resetSeconds",
+    "resets_at",
+    "resetsAt",
+    "reset_time",
+    "resetTime",
+    "reset_at",
+    "resetAt",
+    "retry_after",
+    "retryAfter",
     "cooldown_seconds",
     "cooldownSeconds",
     "retryDelay",
     "quotaResetDelay",
     "quotaResetTimeStamp",
-    "reset_at",
-    "resetAt",
     "retry_at",
     "retryAt",
   ]) {
@@ -267,6 +313,69 @@ function parseRetryAfterFromJsonObject(obj: unknown, now: number, depth = 0): nu
       const found = parseRetryAfterFromJsonObject(rec[nestedKey], now, depth + 1);
       if (found !== undefined) {
         return found;
+      }
+    }
+  }
+  if (typeof rec.last_upstream_error === "string" && rec.last_upstream_error.trim()) {
+    const nested = tryParseEmbeddedJson(rec.last_upstream_error);
+    if (nested !== undefined) {
+      const found = parseRetryAfterFromJsonObject(nested, now, depth + 1);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    const fromUpstreamText = parseRetryAfterFromText(rec.last_upstream_error, now);
+    if (fromUpstreamText !== undefined) {
+      return fromUpstreamText;
+    }
+  }
+  return undefined;
+}
+
+function parseRetryAfterFromText(message: string, now: number): number | undefined {
+  const jsonFieldSec =
+    /"(?:resets?_in_seconds|reset_seconds|cooldown_seconds|retry_after)"\s*:\s*(\d+(?:\.\d+)?)/iu.exec(message);
+  if (jsonFieldSec?.[1]) {
+    const parsed = parseTimestampOrDurationValue(Number(jsonFieldSec[1]), now, "sec");
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+  const jsonFieldAt = /"(?:resets?_at|reset_time)"\s*:\s*(?:"([^"]+)"|(\d+(?:\.\d+)?))/iu.exec(message);
+  if (jsonFieldAt) {
+    const rawVal = jsonFieldAt[1] ?? (jsonFieldAt[2] ? Number(jsonFieldAt[2]) : undefined);
+    const parsed = parseTimestampOrDurationValue(rawVal, now, "sec");
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+  const durationMatch =
+    /(?:retry\s+after|try\s+again\s+in|resets?\s+(?:in|after)|cooldown(?:\s+(?:for|of|in))?)\s+((?:\s*\d+(?:\.\d+)?\s*[dhms])+)/iu.exec(
+      message,
+    );
+  if (durationMatch?.[1]) {
+    const fromDuration = parseDurationTextToSeconds(durationMatch[1]);
+    if (fromDuration !== undefined) {
+      return fromDuration;
+    }
+  }
+  const plainSecMatch = /retry[_-]?after[:=\s]+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?/iu.exec(message);
+  if (plainSecMatch?.[1]) {
+    const fromPlain = clampPositiveSeconds(Number(plainSecMatch[1]));
+    if (fromPlain !== undefined) {
+      return fromPlain;
+    }
+  }
+  const isoMatch =
+    /(?:quota\s+resets?\s+at|resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
+      message,
+    );
+  if (isoMatch?.[1]) {
+    const parsedDate = Date.parse(isoMatch[1]);
+    if (Number.isFinite(parsedDate) && parsedDate > now) {
+      const fromIso = clampPositiveSeconds((parsedDate - now) / 1000);
+      if (fromIso !== undefined) {
+        return fromIso;
       }
     }
   }
@@ -307,34 +416,9 @@ export function parseRetryAfterSeconds(
         return fromJson;
       }
     }
-    const durationMatch =
-      /(?:retry\s+after|try\s+again\s+in|resets?\s+(?:in|after)|cooldown(?:\s+(?:for|of|in))?)\s+((?:\s*\d+(?:\.\d+)?\s*[dhms])+)/iu.exec(
-        message,
-      );
-    if (durationMatch?.[1]) {
-      const fromDuration = parseDurationTextToSeconds(durationMatch[1]);
-      if (fromDuration !== undefined) {
-        return fromDuration;
-      }
-    }
-    const plainSecMatch = /retry[_-]?after[:=\s]+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?/iu.exec(message);
-    if (plainSecMatch?.[1]) {
-      const fromPlain = clampPositiveSeconds(Number(plainSecMatch[1]));
-      if (fromPlain !== undefined) {
-        return fromPlain;
-      }
-    }
-    const isoMatch = /(?:resets?\s+(?:at|on)|until)\s+(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))/iu.exec(
-      message,
-    );
-    if (isoMatch?.[1]) {
-      const parsedDate = Date.parse(isoMatch[1]);
-      if (Number.isFinite(parsedDate) && parsedDate > now) {
-        const fromIso = clampPositiveSeconds((parsedDate - now) / 1000);
-        if (fromIso !== undefined) {
-          return fromIso;
-        }
-      }
+    const fromText = parseRetryAfterFromText(message, now);
+    if (fromText !== undefined) {
+      return fromText;
     }
   }
   return undefined;
@@ -342,8 +426,9 @@ export function parseRetryAfterSeconds(
 
 const COOLDOWN_503_CODES = new Set(["auth_unavailable", "auth_not_found", "model_cooldown"]);
 const COOLDOWN_503_RE = /\b(auth_unavailable|auth_not_found|model_cooldown)\b/iu;
+const USAGE_LIMIT_REACHED_RE = /\b(?:usage_limit_reached|usage\s+limit\s+has\s+been\s+reached)\b/iu;
 const RATE_LIMIT_TEXT_RE =
-  /\b(individual\s+quota\s+reached|quota\s+(?:reached|exceeded|exhausted)|(?:model_)?quota_exhausted|resource_exhausted|rate[_ -]?limit(?:ed|_exceeded)?|too\s+many\s+requests)\b/iu;
+  /\b(individual\s+quota\s+reached|usage_limit_reached|usage\s+limit\s+has\s+been\s+reached|quota\s+(?:reached|exceeded|exhausted)|(?:model_)?quota_exhausted|resource_exhausted|rate[_ -]?limit(?:ed|_exceeded)?|too\s+many\s+requests)\b/iu;
 const COOLING_DOWN_MODEL_RE = /\ball\s+credentials\s+for\s+model\b[^\n]{0,160}\bcooling\s+down\b/iu;
 const UPSTREAM_AUTH_RE =
   /\b(oauth|token\s+expired|invalid_grant|re-?authenticate|sign[\s-]?in|session\s+expired|upstream\s+401|upstream\s+403)\b/iu;
@@ -362,7 +447,10 @@ function extractEmbeddedHttpStatus(message: string | undefined): number | undefi
   if (!trimmed) {
     return undefined;
   }
-  const leading = /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(trimmed);
+  const leading =
+    /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(trimmed) ??
+    /^\((\d{3})\)\s*:?/u.exec(trimmed) ??
+    /^[a-z][\w\s.-]*?\berror\s*\((\d{3})\)\s*:?/iu.exec(trimmed);
   if (leading?.[1]) {
     const code = Number(leading[1]);
     if (code >= 400 && code <= 599) {
@@ -396,6 +484,9 @@ function matchRateLimitOrQuotaReason(code: string | undefined, message: string |
     return cooldownCode;
   }
   const combined = `${code ?? ""} ${message ?? ""}`.trim();
+  if (combined && USAGE_LIMIT_REACHED_RE.test(combined)) {
+    return "usage_limit_reached";
+  }
   if (combined && RATE_LIMIT_TEXT_RE.test(combined)) {
     return "rate_limit";
   }

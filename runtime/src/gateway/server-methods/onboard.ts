@@ -1,7 +1,15 @@
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
 import { virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
-import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
+import {
+  handleOnboardAuthRemove,
+  readProviderConfigEntries,
+  removeProviderConfigEntries,
+} from "../../agents/auth-profiles/auth-remove.js";
+import {
+  configEntriesRemoveConfirmError,
+  matchesConfirmedConfigEntries,
+} from "../../agents/auth-profiles/config-profile-references.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
 import { oauthConnectFailure } from "../../agents/auth-profiles/oauth-connect-common.js";
 import {
@@ -33,6 +41,7 @@ import {
   poolsContainingProfiles,
 } from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
+import { cleanRoutingAfterProviderRemoved } from "../../agents/routing/removed-account-entries.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -342,6 +351,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
             acknowledgeReferences?: unknown;
             confirmPlayerOnePlanRemove?: unknown;
             confirmPoolIds?: unknown;
+            confirmConfigEntries?: unknown;
           }
         | undefined;
       const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
@@ -369,10 +379,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
       }
       // Server guard (D-1207 / T-1208 P2-2 & P3-1): read live pools right before removal (after every async ask) for
       // both the account itself and any router-derived copies that disconnecting a router connection removes with it.
+      let derivedProfiles: string[] = [];
+      let preAuthProfiles: Record<string, unknown> | undefined;
       if (requestedProfileId) {
-        let derivedProfiles: string[] = [];
         try {
           const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+          preAuthProfiles = authStore.profiles;
           derivedProfiles = virtualAccountProfilesOf(authStore, requestedProfileId);
         } catch {
           derivedProfiles = [];
@@ -381,6 +393,35 @@ export const onboardHandlers: GatewayRequestHandlers = {
         if (livePools.length > 0 && !matchesConfirmedPools(livePools, input?.confirmPoolIds)) {
           respond(false, undefined, poolDisconnectConfirmError(livePools));
           return;
+        }
+      }
+      let confirmedConfigEntries: string[] | undefined;
+      if (last) {
+        const normalizedLast = normalizeProviderIdForAuth(last);
+        const normalizedProviderLast = normalizeProviderId(last);
+        const currentProvider =
+          getProvider(last) ?? (normalizedProviderLast !== last ? getProvider(normalizedProviderLast) : undefined);
+        const targetId = currentProvider?.id;
+        const linkedRouterAllowed =
+          !currentProvider || !isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client);
+        const isPlanMarker =
+          isPlayerOnePlanProvider(normalizedLast) ||
+          (targetId !== undefined && isPlayerOnePlanProvider(normalizeProviderIdForAuth(targetId)));
+        if (linkedRouterAllowed && !isPlanMarker) {
+          const configScan = await readProviderConfigEntries({
+            providerIds: [last, normalizedProviderLast, ...(targetId ? [targetId] : [])],
+            profileIds: [requestedProfileId, ...derivedProfiles],
+            includeProviderWide: true,
+            ...(preAuthProfiles ? { storedProfiles: preAuthProfiles as never } : {}),
+          });
+          if (
+            configScan.entries.length > 0 &&
+            !matchesConfirmedConfigEntries(configScan.entries, input?.confirmConfigEntries)
+          ) {
+            respond(false, undefined, configEntriesRemoveConfirmError(last, configScan.entries));
+            return;
+          }
+          confirmedConfigEntries = configScan.entries;
         }
       }
       const result = await handleOnboardAuthRemove({
@@ -394,21 +435,23 @@ export const onboardHandlers: GatewayRequestHandlers = {
           // The removal holds: no later check adds the plan back by itself (the card offers it again).
           recordRemovedPlayerOnePlan(planProfileId);
         }
-        // Removing a provider's last account disconnects its providers.db row too so no leftover `<provider>:config`
-        // row comes back on the next status read or pool reconcile (D-1207 done-gate gap B). For curated providers
-        // this also clears any `enabled=0` switch-off and custom `base_url`, which is harmless unless a `1p.json`
-        // `models.providers` entry or host credentials still keep the provider keyless-routable. Re-check synchronously
-        // right before deleting: a connect that landed during the awaits keeps its row (P3-2), a linked router's row
-        // is dropped only for an authoritative operator so account removal matches main (P3-1), Player One plan rows
-        // keep their removal marker (`player-one-plans.ts`), and a row cleanup error never fails an already-completed
-        // account removal or skips the broadcast (P3-3).
+        let removedConfigEntries: string[] = [];
+        let skippedConfigEntries: string[] = [];
+        let configCleanupFailed = result.configCleanupFailed === true;
+        // Removing a provider's last account disconnects its providers.db row, 1p.json entries, and models.json block
+        // so no leftover `<provider>:config` row or config declaration comes back on the next status read, pool
+        // reconcile, or models.json rebuild (D-1207 / T-1208 / T-1209). Re-check synchronously right before deleting:
+        // a connect that landed during the awaits keeps its row (P3-2), a linked router's row is dropped only for an
+        // authoritative operator so account removal matches main (P3-1), Player One plan rows keep their removal marker
+        // (`player-one-plans.ts`), and a row cleanup error never fails an already-completed account removal or skips
+        // the broadcast (P3-3).
         if (last) {
           try {
             const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
             const normalizedLast = normalizeProviderIdForAuth(last);
             const normalizedProviderLast = normalizeProviderId(last);
             const currentProvider =
-              getProvider(last) ?? (normalizedLast !== last ? getProvider(normalizedLast) : undefined);
+              getProvider(last) ?? (normalizedProviderLast !== last ? getProvider(normalizedProviderLast) : undefined);
             const targetId = currentProvider?.id;
             const hasNoStoredProfile =
               !getAuthStoreLoadError() &&
@@ -427,9 +470,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
                 (isCuratedProvider(targetId) ||
                   isCuratedProvider(normalizeProviderIdForAuth(targetId)) ||
                   isCuratedProvider(normalizeProviderId(targetId))));
+            const providerIds = [last, normalizedProviderLast, ...(targetId ? [targetId] : [])];
             const canDropProviderRow =
               currentProvider !== undefined && !isPlanMarker && linkedRouterAllowed && hasNoStoredProfile;
-            const canDropModelsJsonBlock = !isPlanMarker && !isCurated && linkedRouterAllowed && hasNoStoredProfile;
             let droppedAny = false;
             if (canDropProviderRow) {
               const rowId = currentProvider.id;
@@ -445,12 +488,48 @@ export const onboardHandlers: GatewayRequestHandlers = {
               }
               droppedAny = true;
             }
+            let removedModelsProvider = false;
+            if (!isPlanMarker && linkedRouterAllowed && hasNoStoredProfile) {
+              const cleaned = await removeProviderConfigEntries({
+                providerIds,
+                profileIds: [requestedProfileId, ...derivedProfiles],
+                removeProviderWide: true,
+                storedProfiles: authStore.profiles,
+                ...(confirmedConfigEntries !== undefined ? { allowedEntries: confirmedConfigEntries } : {}),
+                stateDir: resolvePlayerOneStateDir(),
+                log: context.logGateway,
+              });
+              removedConfigEntries = cleaned.removedEntries;
+              skippedConfigEntries = cleaned.skippedEntries;
+              removedModelsProvider = cleaned.removedModelsProvider;
+              if (cleaned.failed) {
+                configCleanupFailed = true;
+              }
+              if (removedConfigEntries.length > 0) {
+                droppedAny = true;
+              }
+            }
+            // Remove from models.json AFTER 1p.json has been cleaned and refreshed so a rebuild cannot resurrect it.
+            const canDropModelsJsonBlock =
+              !isPlanMarker && (!isCurated || removedModelsProvider) && linkedRouterAllowed && hasNoStoredProfile;
             if (canDropModelsJsonBlock) {
               const { removedFrom } = await removeProviderFromModelsJson({
-                providerIds: [last, normalizedLast, normalizedProviderLast, ...(targetId ? [targetId] : [])],
+                providerIds,
                 stateDir: resolvePlayerOneStateDir(),
               });
               if (removedFrom.length > 0) {
+                droppedAny = true;
+              }
+            }
+            // Remove bare `<provider>/*` routing rows and per-model switches once the provider's
+            // last account is gone (T-1207-provider-delete-leaves-model-rows, T-1209), including
+            // Player One providers whose providers.db marker row stays.
+            if (hasNoStoredProfile && linkedRouterAllowed) {
+              const cleaned = await cleanRoutingAfterProviderRemoved(
+                [last, ...(targetId && targetId !== last ? [targetId] : [])],
+                { verifiedEmpty: true },
+              );
+              if (cleaned) {
                 droppedAny = true;
               }
             }
@@ -472,6 +551,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
           ...(result.routerClientKeyLeftovers?.length
             ? { routerClientKeyLeftovers: result.routerClientKeyLeftovers }
             : {}),
+          ...(removedConfigEntries.length > 0 ? { removedConfigEntries } : {}),
+          ...(skippedConfigEntries.length > 0 ? { skippedConfigEntries } : {}),
+          ...(configCleanupFailed ? { configCleanupFailed: true } : {}),
         });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
