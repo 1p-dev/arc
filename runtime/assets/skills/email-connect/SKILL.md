@@ -189,9 +189,9 @@ If the connection later needs redoing (the account reports *sign-in refused: the
 
 #### Gmail with the Google connection (agent-facing)
 
-A Gmail inbox can sign in through the Google Workspace connection instead of an app password. It sends through the Gmail API on every install, hosted ones included, and sending needs only Gmail with read and write access. Reading the inbox as well needs the connection's inbox option, which gives Arc full access to that mailbox, deleting included, so say so and let them choose. The option is refused on a connection made read only. For reading alone, an app password stays a fine answer.
+A Gmail inbox can sign in with Google instead of an app password, through the connection Arc names Google Workspace; to them it is their Gmail, and it works with a free Gmail account, with no admin and no cost. It sends through the Gmail API on every install, hosted ones included, and sending needs only Gmail with read and write access. Reading the inbox as well needs the connection's inbox option, which gives Arc full access to that mailbox, deleting included, so say so and let them choose. The option is refused on a connection made read only. For reading alone, an app password stays a fine answer.
 
-1. Connect Google Workspace with Gmail read and write (`google-workspace`), adding `options: { gmailMailbox: true }` only when Arc should read the inbox too. A connection made without it has to be reconnected with it on before it can read.
+1. Connect their Google account with Gmail read and write (`google-workspace`), adding `options: { gmailMailbox: true }` only when Arc should read the inbox too. A connection made without it has to be reconnected with it on before it can read.
 2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots and no `outbound.smtp`. Leave `inbound` out for an inbox that only sends:
 
 ```
