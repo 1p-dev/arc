@@ -70,7 +70,7 @@ const GOOGLE_DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields
 export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
   id: GOOGLE_WORKSPACE_ADAPTER_ID,
   label: "Google Workspace",
-  description: "Connect one Google account for selected Workspace APIs.",
+  description: "Connect one Google account, Gmail or Workspace, for the Google apps you choose.",
   auth: { kind: "oauth2", bringYourOwnClient: true },
   setup: {
     steps: [
@@ -78,33 +78,33 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         id: "options",
         stage: "options",
         form: {
-          title: "Connect Google Workspace",
+          title: "Connect your Google account",
           description: "Sign in once, and your agents can use the Google apps you choose.",
           fields: [
             {
               type: "choice",
               id: "administrator",
-              label: "Google Cloud setup",
-              description: "Who can create the Google Cloud project and Web OAuth client?",
+              label: "Who does the Google page",
+              description: "For your own Gmail or Google account, that's you.",
               required: true,
               chatOnly: true,
               options: [
                 { value: "self", label: "I can do this" },
-                { value: "another", label: "Another administrator" },
+                { value: "another", label: "Someone else, such as your admin" },
                 { value: "unsure", label: "I am not sure" },
               ],
             },
             {
               type: "choice",
               id: "instanceScope",
-              label: "Player One instances",
-              description: "Is this Google setup for this Player One instance only or several instances?",
+              label: "Arc installs",
+              description: "Just this Arc, or several?",
               required: true,
               chatOnly: true,
               default: "current",
               options: [
-                { value: "current", label: "This instance only" },
-                { value: "multiple", label: "Several instances" },
+                { value: "current", label: "Just this one" },
+                { value: "multiple", label: "Several" },
               ],
             },
             {
@@ -141,6 +141,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: GMAIL_SETTINGS.label,
               description: GMAIL_SETTINGS.description,
               required: false,
+              default: false,
               advanced: true,
               showWhen: { field: "services", includes: GMAIL_SETTINGS.service },
               confirmLabel: "Turn on",
@@ -153,6 +154,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               description: GMAIL_MAILBOX.description,
               afterConnect: { ...GMAIL_MAILBOX.afterConnect },
               required: false,
+              default: false,
               showWhen: { field: "services", includes: GMAIL_MAILBOX.service },
               confirmLabel: "Turn on",
               denyLabel: "Leave off",
@@ -166,16 +168,15 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         id: "credentials",
         stage: "credentials",
         form: {
-          title: "Make your Google key",
+          title: "Add the file from Google",
           description:
-            "Make a key for Player One in Google Cloud with the steps below, then add the file Google gives you. It goes straight to the encrypted vault.",
+            "After the steps below, add the file you downloaded from Google. It goes straight to Arc's encrypted vault, and the assistant never sees it.",
           fields: [
             {
               type: "secret",
               id: "credentialRef",
-              label: "Google Web OAuth client JSON",
-              description:
-                "Choose the downloaded Web OAuth client JSON file, or paste all of it. It goes directly to this tenant's encrypted Vault and is not shown to the agent.",
+              label: "The file from Google",
+              description: "Choose the file, or paste all of it.",
               required: true,
               // The downloaded file: the long vault field takes it with Choose file, exactly as it is.
               variant: "longText",

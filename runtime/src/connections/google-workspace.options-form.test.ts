@@ -37,8 +37,17 @@ describe("Google Workspace options form", () => {
       label: "Gmail settings: filters and vacation reply",
       description: GMAIL_SETTINGS.description,
       required: false,
+      default: false,
       advanced: true,
       showWhen: { field: "services", includes: "gmail" },
+      confirmLabel: "Turn on",
+      denyLabel: "Leave off",
+    });
+    expect(fields.at(-1)).toMatchObject({
+      type: "confirm",
+      id: "gmailMailbox",
+      required: false,
+      default: false,
       confirmLabel: "Turn on",
       denyLabel: "Leave off",
     });
@@ -110,7 +119,8 @@ describe("Google Workspace options form", () => {
   });
 
   it("draws Gmail settings on the card as its own confirm, with its labels, after the access level", () => {
-    const fields = formCard(optionsForm()).components.filter((component) => component.id.startsWith("field-"));
+    const card = formCard(optionsForm());
+    const fields = card.components.filter((component) => component.id.startsWith("field-"));
     expect(fields.map((component) => component.component)).toEqual([
       "ChoicePicker",
       "ChoicePicker",
@@ -122,5 +132,73 @@ describe("Google Workspace options form", () => {
     expect(fields.at(-1)).toMatchObject({ confirmLabel: "Turn on", denyLabel: "Leave off" });
     expect(fields.at(-2)?.value).toEqual({ path: "/answers/gmailSettings" });
     expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailMailbox" });
+    expect(card.data.answers.gmailSettings).toBe(false);
+    expect(card.data.answers.gmailMailbox).toBe(false);
+
+    // Confirm fields with no explicit default keep null (so required confirms still hold submit,
+    // and lone confirms still auto-submit).
+    const undated = formCard({
+      title: "Sure?",
+      fields: [{ type: "confirm", id: "ok", label: "Proceed?", required: true }],
+    });
+    expect(undated.data.answers.ok).toBeNull();
+    expect(undated.components[0]).toMatchObject({ component: "FormFlow", autoSubmit: true });
+
+    const defaulted = formCard({
+      title: "Optional",
+      fields: [{ type: "confirm", id: "opt", label: "Enable?", default: false }],
+    });
+    expect(defaulted.data.answers.opt).toBe(false);
+    expect(defaulted.components[0]).not.toHaveProperty("autoSubmit");
+  });
+
+  it("uses personal-Gmail-friendly labels on the manifest, options form, inbox option and upload card", () => {
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.label).toBe("Google Workspace");
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.description).toBe(
+      "Connect one Google account, Gmail or Workspace, for the Google apps you choose.",
+    );
+
+    const options = optionsForm();
+    expect(options.title).toBe("Connect your Google account");
+    expect(options.fields.find((field) => field.id === "administrator")).toMatchObject({
+      label: "Who does the Google page",
+      description: "For your own Gmail or Google account, that's you.",
+      options: [
+        { value: "self", label: "I can do this" },
+        { value: "another", label: "Someone else, such as your admin" },
+        { value: "unsure", label: "I am not sure" },
+      ],
+    });
+    expect(options.fields.find((field) => field.id === "instanceScope")).toMatchObject({
+      label: "Arc installs",
+      description: "Just this Arc, or several?",
+      options: [
+        { value: "current", label: "Just this one" },
+        { value: "multiple", label: "Several" },
+      ],
+    });
+
+    expect(GMAIL_MAILBOX.label).toBe("Let agents read this inbox");
+    expect(GMAIL_MAILBOX.description).toBe(
+      "Agents read the mail that arrives here, signed in with Google, with no app password. Google allows this only with full access to the mailbox, deleting included. Sending works without it. Off unless you turn it on; needs Gmail with read and write access.",
+    );
+    expect(GMAIL_MAILBOX.afterConnect.description).toBe(
+      "Google lets Arc read the mailbox now. The inbox itself is not set up yet: the assistant does that next, with no app password.",
+    );
+    expect(GMAIL_MAILBOX.afterConnect.assistantPrompt).toBe(
+      "Set up the email inbox for {account} with the Google connection I just connected, signing in with that connection and no app password. Let only mail from my own address reach an agent, and send nothing.",
+    );
+
+    const uploadForm = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.setup.steps.find(
+      (entry) => entry.stage === "credentials",
+    )?.form;
+    expect(uploadForm?.title).toBe("Add the file from Google");
+    expect(uploadForm?.description).toBe(
+      "After the steps below, add the file you downloaded from Google. It goes straight to Arc's encrypted vault, and the assistant never sees it.",
+    );
+    expect(uploadForm?.fields.find((field) => field.id === "credentialRef")).toMatchObject({
+      label: "The file from Google",
+      description: "Choose the file, or paste all of it.",
+    });
   });
 });

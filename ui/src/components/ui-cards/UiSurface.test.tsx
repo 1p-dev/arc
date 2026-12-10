@@ -308,4 +308,107 @@ describe("UiSurface over the stored cards' fixtures", () => {
   it("uses the merged registry by default", () => {
     expect(VIEWS.filter((view) => view.view).map((view) => view.name).sort()).toEqual(Object.keys(VIEW_COMPONENTS).sort());
   });
+
+  it("submits false for untouched ConfirmFields seeded false, while a required null ConfirmField still holds Submit", async () => {
+    const onAction = vi.fn();
+    const seededSpec: CardSpec = {
+      components: [
+        {
+          id: "root",
+          component: "FormFlow",
+          action: { event: { name: "submit" } },
+          children: ["step"],
+          submitLabel: "Continue",
+          allowSkip: false,
+        },
+        { id: "step", component: "Column", children: ["field-0", "field-1"] },
+        {
+          id: "field-0",
+          component: "ConfirmField",
+          label: "Gmail settings: filters and vacation reply",
+          confirmLabel: "Turn on",
+          denyLabel: "Leave off",
+          value: { path: "/answers/gmailSettings" },
+        },
+        {
+          id: "field-1",
+          component: "ConfirmField",
+          label: "Use this account as an email inbox",
+          confirmLabel: "Turn on",
+          denyLabel: "Leave off",
+          value: { path: "/answers/gmailMailbox" },
+        },
+      ],
+    };
+    const { unmount } = render(
+      <UiSurface
+        card={card(seededSpec, { answers: { gmailSettings: false, gmailMailbox: false } }, { finalActions: ["submit"] })}
+        onAction={onAction}
+        readOnly={false}
+      />,
+    );
+    const leaveOff = screen.getAllByRole("radio", { name: "Leave off" });
+    expect(leaveOff).toHaveLength(2);
+    for (const chip of leaveOff) {
+      expect(chip).toHaveAttribute("aria-checked", "true");
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "submit",
+        values: { "answers/gmailSettings": false, "answers/gmailMailbox": false },
+      }),
+    );
+    unmount();
+
+    const onRequiredAction = vi.fn();
+    const requiredSpec: CardSpec = {
+      components: [
+        {
+          id: "root",
+          component: "FormFlow",
+          action: { event: { name: "submit" } },
+          children: ["field-0"],
+          submitLabel: "Submit",
+          allowSkip: false,
+        },
+        {
+          id: "field-0",
+          component: "ConfirmField",
+          label: "Proceed?",
+          required: true,
+          confirmLabel: "Yes",
+          denyLabel: "No",
+          value: { path: "/answers/proceed" },
+        },
+      ],
+    };
+    render(
+      <UiSurface
+        card={card(requiredSpec, { answers: { proceed: null } }, { finalActions: ["submit"] })}
+        onAction={onRequiredAction}
+        readOnly={false}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    expect(onRequiredAction).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    expect(onRequiredAction).toHaveBeenCalledTimes(1);
+    expect(onRequiredAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "submit",
+        values: { "answers/proceed": false },
+      }),
+    );
+  });
 });

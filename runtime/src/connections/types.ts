@@ -26,7 +26,7 @@ export type ConnectionFormField = {
   label: string;
   description?: string;
   required?: boolean;
-  default?: string;
+  default?: string | boolean;
   options?: ConnectionFormOption[];
   allowCustom?: boolean;
   min?: number;

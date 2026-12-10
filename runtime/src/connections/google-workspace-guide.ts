@@ -90,7 +90,7 @@ export function googleWorkspaceSetupGuide(requirements: GoogleWorkspaceRequireme
     },
     {
       title: "Create the key",
-      body: "Under Application type, choose Web application. Under Authorized redirect URIs, not Authorized JavaScript origins, click Add URI and paste the address below. Accept the terms of service and click Continue. In OAuth client created, click Download JSON. Google shows the secret only in this dialogue.",
+      body: "Under Application type, choose Web application. Under Authorized redirect URIs, not Authorized JavaScript origins, click Add URI and paste the address below. Tick Use this client for an AI-powered agent, since Arc is one; it grants nothing extra. Accept the terms of service and click Continue. In OAuth client created, click Download JSON. Google shows the secret only in this dialogue.",
       copy: { label: "Redirect address", value: requirements.callbackUrl },
       tip: googleTakesRedirect(requirements.callbackUrl)
         ? "Already made a Personal mode key for this account before? Open it in Google Cloud, add the address under Authorized redirect URIs and click Save. Then click Add secret and download the JSON beside the new secret: Google never shows an older secret again, and the JSON must include this address."

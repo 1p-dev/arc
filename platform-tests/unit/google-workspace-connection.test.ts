@@ -497,7 +497,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       input: {
         kind: "system",
         type: "connection-status",
-        text: "Google Workspace connected as workspace-admin@example.test", // pii-ok: reserved test domain
+        text: "Google connected as workspace-admin@example.test", // pii-ok: reserved test domain
         severity: "info",
         rollupKey: "connection:google-workspace",
         data: {
@@ -919,6 +919,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
         input: expect.objectContaining({
           kind: "system",
           type: "connection-status",
+          text: "Google sign-in was not completed. Ask here to try again.",
           severity: "error",
           data: expect.objectContaining({
             provider: "Google Workspace",
@@ -931,5 +932,195 @@ describe("runtime-owned Google Workspace connection journey", () => {
     await expect(
       failedAdapter.status({ connectionId: state, caller: caller() }),
     ).resolves.toMatchObject({ status: "failed", errorCode: "missing_refresh_token" });
+  });
+
+  describe("Google callback chat status lines", () => {
+    it("posts 'Google connected' when Google returns no verified email hint", async () => {
+      const { item, service } = await createCapturedClient();
+      const state = "google-connected-no-hint-1234567890";
+      const started = (await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
+        options: { services: ["gmail"], access: "readwrite" },
+        caller: caller(),
+      })) as { scopes: string[] };
+      const fetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url === "https://oauth2.googleapis.com/token") {
+          return new Response(
+            JSON.stringify({
+              access_token: "google-no-hint-access-token", // secret-scan-ok
+              refresh_token: "google-no-hint-refresh-token", // secret-scan-ok
+              expires_in: 3600,
+              token_type: "Bearer",
+              scope: started.scopes.join(" "),
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ email_verified: false }), { status: 200 });
+      });
+      const deliver = vi.fn(async () => ({ deliveryId: "delivery-connected-no-hint", status: "queued" as const }));
+      await adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 1_000 }).oauthCallback({
+        state,
+        code: "code-no-hint", // secret-scan-ok
+      });
+
+      expect(deliver).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            type: "connection-status",
+            text: "Google connected",
+            severity: "info",
+          }),
+        }),
+      );
+    });
+
+    it("names the unticked service on missing_scopes and keeps errorCode in card data", async () => {
+      const { item, service } = await createCapturedClient();
+      const state = "google-missing-gmail-scope-1234567890";
+      await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
+        options: { services: ["gmail"], access: "readwrite" },
+        caller: caller(),
+      });
+      const fetch = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              access_token: "google-missing-scope-token", // secret-scan-ok
+              refresh_token: "google-missing-scope-refresh", // secret-scan-ok
+              expires_in: 3600,
+              token_type: "Bearer",
+              scope:
+                "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile",
+            }),
+            { status: 200 },
+          ),
+      );
+      const deliver = vi.fn(async () => ({ deliveryId: "delivery-missing-gmail", status: "queued" as const }));
+      await adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 1_000 }).oauthCallback({
+        state,
+        code: "code-missing-gmail", // secret-scan-ok
+      });
+
+      expect(deliver).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            type: "connection-status",
+            text: "Google sign-in was not completed: the Gmail permission was left unticked on Google's screen. Ask here for a new link, and tick it this time.",
+            severity: "error",
+            data: expect.objectContaining({
+              status: "failed",
+              errorCode: "missing_scopes",
+            }),
+          }),
+        }),
+      );
+    });
+
+    it("names multiple unticked services and falls back to 'a permission' when no service scope is missing", async () => {
+      const { item, service } = await createCapturedClient();
+      const multiState = "google-missing-multi-scope-1234567890";
+      await adapter({ service, stateToken: () => multiState, now: () => baseNow }).start({
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
+        options: { services: ["gmail", "calendar"], access: "readwrite" },
+        caller: caller(),
+      });
+      const deliverMulti = vi.fn(async () => ({ deliveryId: "delivery-missing-multi", status: "queued" as const }));
+      await adapter({
+        service,
+        fetch: vi.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                access_token: "google-multi-scope-token", // secret-scan-ok
+                refresh_token: "google-multi-scope-refresh", // secret-scan-ok
+                expires_in: 3600,
+                token_type: "Bearer",
+                scope:
+                  "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile",
+              }),
+              { status: 200 },
+            ),
+        ) as typeof globalThis.fetch,
+        deliver: deliverMulti,
+        now: () => baseNow + 1_000,
+      }).oauthCallback({ state: multiState, code: "code-missing-multi" }); // secret-scan-ok
+
+      expect(deliverMulti).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            text: "Google sign-in was not completed: the Calendar and Gmail permission was left unticked on Google's screen. Ask here for a new link, and tick it this time.",
+            data: expect.objectContaining({ errorCode: "missing_scopes" }),
+          }),
+        }),
+      );
+
+      // Only identity scope missing -> fallback "a permission".
+      const fallbackState = "google-missing-identity-scope-1234567890";
+      await adapter({ service, stateToken: () => fallbackState, now: () => baseNow + 2_000 }).start({
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
+        options: { services: ["gmail"], access: "readwrite" },
+        caller: caller(),
+      });
+      const deliverFallback = vi.fn(async () => ({ deliveryId: "delivery-missing-fallback", status: "queued" as const }));
+      await adapter({
+        service,
+        fetch: vi.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                access_token: "google-fallback-scope-token", // secret-scan-ok
+                refresh_token: "google-fallback-scope-refresh", // secret-scan-ok
+                expires_in: 3600,
+                token_type: "Bearer",
+                scope: "openid https://www.googleapis.com/auth/gmail.modify",
+              }),
+              { status: 200 },
+            ),
+        ) as typeof globalThis.fetch,
+        deliver: deliverFallback,
+        now: () => baseNow + 3_000,
+      }).oauthCallback({ state: fallbackState, code: "code-missing-identity" }); // secret-scan-ok
+
+      expect(deliverFallback).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            text: "Google sign-in was not completed: a permission was left unticked on Google's screen. Ask here for a new link, and tick it this time.",
+            data: expect.objectContaining({ errorCode: "missing_scopes" }),
+          }),
+        }),
+      );
+    });
+
+    it("posts the cancelled line on access_denied and keeps errorCode in card data", async () => {
+      const { item, service } = await createCapturedClient();
+      const state = "google-access-denied-state-1234567890";
+      await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
+        options: { services: ["gmail"], access: "readwrite" },
+        caller: caller(),
+      });
+      const deliver = vi.fn(async () => ({ deliveryId: "delivery-denied", status: "queued" as const }));
+      await adapter({ service, deliver, now: () => baseNow + 1_000 }).oauthCallback({
+        state,
+        error: "access_denied",
+      });
+
+      expect(deliver).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            type: "connection-status",
+            text: "Google sign-in was cancelled. Ask here for a new link when you're ready.",
+            severity: "error",
+            data: expect.objectContaining({
+              status: "failed",
+              errorCode: "access_denied",
+            }),
+          }),
+        }),
+      );
+    });
   });
 });

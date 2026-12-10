@@ -33,6 +33,9 @@ describe("Google Workspace setup guide", () => {
     const key = guideFor(["drive"]).find((step) => step.copy);
     expect(key?.copy).toEqual({ label: "Redirect address", value: CALLBACK });
     expect(key?.body).toContain("not Authorized JavaScript origins");
+    expect(key?.body).toContain(
+      "paste the address below. Tick Use this client for an AI-powered agent, since Arc is one; it grants nothing extra. Accept the terms of service and click Continue.",
+    );
     expect(key?.body).toContain("Download JSON");
   });
 

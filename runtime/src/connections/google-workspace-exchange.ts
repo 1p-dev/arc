@@ -7,6 +7,16 @@ const GOOGLE_USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userin
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 const MAX_ACCESS_TOKEN_LIFETIME_SECONDS = 24 * 60 * 60;
 
+export class GoogleMissingScopesError extends Error {
+  readonly missingScopes: readonly string[];
+
+  constructor(missingScopes: readonly string[]) {
+    super("missing_scopes");
+    this.name = "GoogleMissingScopesError";
+    this.missingScopes = [...missingScopes];
+  }
+}
+
 type OAuthTokenResponse = {
   access_token?: unknown;
   refresh_token?: unknown;
@@ -96,8 +106,9 @@ export async function exchangeGoogleAuthorisationCode(input: {
           ),
         ].toSorted()
       : [...input.requestedScopes];
-  if (input.requestedScopes.some((scope) => !returnedScopes.includes(scope))) {
-    throw new Error("missing_scopes");
+  const missingScopes = input.requestedScopes.filter((scope) => !returnedScopes.includes(scope));
+  if (missingScopes.length > 0) {
+    throw new GoogleMissingScopesError(missingScopes);
   }
   return { accessToken, refreshToken, scopes: returnedScopes };
 }
