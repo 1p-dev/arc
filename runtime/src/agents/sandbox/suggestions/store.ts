@@ -183,6 +183,14 @@ function isDroppedCharacter(code: number): boolean {
   );
 }
 
+/** One suggestion of one agent by id, or null when missing (or owned by another agent). */
+export function getSandboxSuggestion(params: { agentId: string; id: string }): SandboxSuggestion | null {
+  const row = suggestionsDatabase()
+    .prepare(`SELECT * FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ? AND id = ?`)
+    .get(params.agentId, params.id) as Row | undefined;
+  return row ? toSuggestion(row) : null;
+}
+
 /** One agent's suggestions, newest first, optionally of one status, at most `limit`. */
 export function listSandboxSuggestions(params: { agentId: string; status?: SuggestionStatus; limit: number }): {
   suggestions: SandboxSuggestion[];

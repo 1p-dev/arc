@@ -120,7 +120,7 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
       expect(isWithinJailCeiling("jailed", "sandbox_check_order")).toBe(true);
       expect(isWithinJailCeiling("jailed", "sandbox_other_agents_tool")).toBe(false);
       expect(isWithinJailCeiling("jailed", "check_order")).toBe(false);
-      for (const owner of ["sandbox_agent_edit", "sandbox_workspace_share", "sandbox_workspace_unshare", "sandbox_workspace_list"]) {
+      for (const owner of ["sandbox_agent_edit", "sandbox_nudge", "sandbox_workspace_share", "sandbox_workspace_unshare", "sandbox_workspace_list"]) {
         expect(RESERVED_SANDBOX_TOOL_NAMES.has(owner), owner).toBe(true);
         expect(isWithinJailCeiling("jailed", owner), owner).toBe(false);
       }

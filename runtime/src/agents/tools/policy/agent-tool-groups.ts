@@ -592,6 +592,13 @@ export const TOOLS_ANY_ACTIVE = [
   // or SANDBOX_BUILTINS; refused in-tool to a sandboxed, passthrough or remote-peer turn and open to
   // every other turn, with no owner gate.
   "machines",
+  // Prompt a sandboxed agent to take one delivered turn in an existing peer
+  // channel chat (T-1210), e.g. to send a follow-up answer found on the
+  // owner's side. Loadable by every active role (main, coordinator, worker)
+  // on owner-flagged turns only (`outside-turn-gate` + in-tool check). NOT in
+  // SUPPORT_TOOLS, SANDBOX_BUILTINS, or OUTSIDE_TURN_ALLOWLIST, and kept in
+  // RESERVED_SANDBOX_TOOL_NAMES.
+  "sandbox_nudge",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

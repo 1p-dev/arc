@@ -1,5 +1,5 @@
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
-import { TOOLS_SANDBOX_ADMIN } from "../tools/policy/agent-tool-groups.js";
+import { TOOLS_ANY_ACTIVE, TOOLS_SANDBOX_ADMIN } from "../tools/policy/agent-tool-groups.js";
 
 /**
  * The jail floor, as the invoke gate needs to see it.
@@ -46,13 +46,16 @@ const JAIL_TOOL_GROUP = "support";
 
 /**
  * Built-in tools that carry the dynamic prefix: the floor's own `sandbox_`
- * tools and the owner's sandbox admin tools (`sandbox_agent_edit`,
- * `sandbox_workspace_*`). The prefix alone used to be the ceiling for dynamic
- * tools, which put these owner tools inside every jail; a name here is never a
- * jailed agent's dynamic tool, and `tool_create` refuses to author one.
+ * tools, the owner's sandbox admin tools (`sandbox_agent_edit`,
+ * `sandbox_workspace_*`), and active-agent `sandbox_` tools (`sandbox_nudge`).
+ * The prefix alone used to be the ceiling for dynamic tools, which put these
+ * tools inside every jail; a name here is never a jailed agent's dynamic tool,
+ * and `tool_create` refuses to author one.
  */
 export const RESERVED_SANDBOX_TOOL_NAMES: ReadonlySet<string> = new Set(
-  [...JAIL_FLOOR, ...TOOLS_SANDBOX_ADMIN].filter((name) => name.startsWith(JAIL_DYNAMIC_TOOL_PREFIX)),
+  [...JAIL_FLOOR, ...TOOLS_SANDBOX_ADMIN, ...TOOLS_ANY_ACTIVE].filter((name) =>
+    name.startsWith(JAIL_DYNAMIC_TOOL_PREFIX),
+  ),
 );
 
 /**
