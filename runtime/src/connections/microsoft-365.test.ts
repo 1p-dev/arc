@@ -923,7 +923,7 @@ describe("Microsoft 365 connection adapter", () => {
       });
       expect(response.status).toBe(202);
       expect(withSend.fetch).toHaveBeenCalledTimes(1);
-      const [calledUrl, calledInit] = withSend.fetch.mock.calls[0]!;
+      const [calledUrl, calledInit] = withSend.fetch.mock.calls[0];
       const calledHref =
         calledUrl instanceof URL ? calledUrl.href : typeof calledUrl === "string" ? calledUrl : calledUrl.url;
       expect(calledHref).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
