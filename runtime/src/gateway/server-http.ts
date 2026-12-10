@@ -1030,6 +1030,7 @@ export function createHooksRequestHandler(
               payload: payload as Record<string, unknown>,
               sessionKey: sessionKey.value,
             }),
+            ...(mapped.mappingId ? { hookSourceId: mapped.mappingId } : {}),
           });
           rememberHookRunId(replayKey, runId, now);
           recordEndpointFireByName(subPath, { ok: true });

@@ -131,6 +131,11 @@ export type AgentConfig = {
    * (overrides `agents.defaults.outsideRelayTargets`; non-subagent entries are ignored).
    */
   outsideRelayTargets?: string[];
+  /**
+   * Operator-named webhook endpoint IDs (`whk_...`) or hook mapping IDs whose relays to an
+   * approved `outsideRelayTargets` session wake the target with its own operator rights (T-1210).
+   */
+  trustedRelayHooks?: string[];
   /** Optional per-agent sandbox overrides. */
   sandbox?: AgentSandboxConfig;
   /** Optional per-agent stream params (e.g. cacheRetention, temperature). */

@@ -665,6 +665,12 @@ export const AgentEntrySchema = z
       .describe(
         "Canonical `:subagent:` session keys this agent may relay outside turns to via team chat. Overrides `agents.defaults.outsideRelayTargets`; non-subagent entries are ignored.",
       ),
+    trustedRelayHooks: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Operator-named webhook endpoint IDs (`whk_...`) or hook mapping IDs whose relays to an approved `outsideRelayTargets` session wake that target with its own operator rights.",
+      ),
     sandbox: AgentSandboxSchema,
     params: z.record(z.string(), z.unknown()).optional(),
     tools: AgentToolsSchema,

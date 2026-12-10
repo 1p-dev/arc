@@ -3518,6 +3518,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     type: "string",
                   },
                 },
+                trustedRelayHooks: {
+                  description:
+                    "Operator-named webhook endpoint IDs (`whk_...`) or hook mapping IDs whose relays to an approved `outsideRelayTargets` session wake that target with its own operator rights.",
+                  type: "array",
+                  items: {
+                    type: "string",
+                  },
+                },
                 sandbox: {
                   type: "object",
                   properties: {

@@ -308,5 +308,69 @@ describe("resolveCronSession", () => {
       // Should still preserve other fields from entry
       expect(result.sessionEntry.modelOverride).toBe("some-model");
     });
+
+    it("stamps messageOrigin='hook' and producer hookSourceId on hook:* ingress rows only, preserves more-outside origin, clears stale hookSourceId, and never stamps non-hook chats (D2)", () => {
+      const first = resolveCronSession({
+        cfg: {},
+        sessionKey: "agent:local-lead:hook:ingress",
+        nowMs: NOW_MS,
+        agentId: "local-lead",
+        forceNew: true,
+        messageOrigin: "hook",
+        hookSourceId: "webhook:whk_4ee1697683f520874409db9f",
+      });
+      expect(first.sessionEntry.messageOrigin).toBe("hook");
+      expect(first.sessionEntry.hookSourceId).toBe("webhook:whk_4ee1697683f520874409db9f");
+
+      // Subsequent unnamed hook run on the same ingress row must clear the prior trusted hookSourceId.
+      vi.mocked(getSessionEntry).mockReturnValueOnce(first.sessionEntry);
+      const unnamed = resolveCronSession({
+        cfg: {},
+        sessionKey: "agent:local-lead:hook:ingress",
+        nowMs: NOW_MS + 1000,
+        agentId: "local-lead",
+        forceNew: true,
+        messageOrigin: "hook",
+      });
+      expect(unnamed.sessionEntry.messageOrigin).toBe("hook");
+      expect(unnamed.sessionEntry.hookSourceId).toBeUndefined();
+
+      // A row already stamped with a more-outside origin ("contact") is never widened to "hook".
+      vi.mocked(getSessionEntry).mockReturnValueOnce({
+        sessionId: "existing-contact-row",
+        updatedAt: NOW_MS,
+        messageOrigin: "contact",
+      });
+      const moreOutside = resolveCronSession({
+        cfg: {},
+        sessionKey: "agent:local-lead:hook:ingress",
+        nowMs: NOW_MS + 2000,
+        agentId: "local-lead",
+        forceNew: true,
+        messageOrigin: "hook",
+        hookSourceId: "webhook:whk_4ee1697683f520874409db9f",
+      });
+      expect(moreOutside.sessionEntry.messageOrigin).toBe("contact");
+
+      // D2: a hook routed into a non-hook key (e.g. a mapping with sessionKey="main" -> agent:main:main)
+      // must NEVER permanently stamp messageOrigin="hook" or hookSourceId onto the operator's chat row.
+      vi.mocked(getSessionEntry).mockReturnValueOnce({
+        sessionId: "main-operator-session",
+        updatedAt: NOW_MS,
+        ownerAuthority: true,
+      });
+      const routedToMain = resolveCronSession({
+        cfg: {},
+        sessionKey: "agent:main:main",
+        nowMs: NOW_MS + 3000,
+        agentId: "main",
+        forceNew: false,
+        messageOrigin: "hook",
+        hookSourceId: "mapping:grafana-alerts",
+      });
+      expect(routedToMain.sessionEntry.messageOrigin).toBeUndefined();
+      expect(routedToMain.sessionEntry.hookSourceId).toBeUndefined();
+      expect(routedToMain.sessionEntry.ownerAuthority).toBe(true);
+    });
   });
 });

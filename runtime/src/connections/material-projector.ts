@@ -1,3 +1,4 @@
+import { brokeredBundleProvider } from "./brokered/bundle.js";
 import { byoBindingAllowed } from "./byo-oauth/binding-check.js";
 import { byoBroker } from "./byo-oauth/broker.js";
 import { byoBundleProvider } from "./byo-oauth/bundle.js";
@@ -44,6 +45,24 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
     // runtime only; no broker consumer may ever receive the client secret and
     // refresh token as material.
     throw new Error("Microsoft 365 mailbox OAuth material is not projected through the Vault broker");
+  }
+
+  const brokeredProvider = brokeredBundleProvider(input.material);
+  if (brokeredProvider) {
+    if (brokeredProvider === GOOGLE_WORKSPACE_BROKER_CONSUMER) {
+      if (input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER) {
+        throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
+      }
+      return await projectGoogleWorkspaceBrokerMaterial(input);
+    }
+    const registration = brokeredProvider === input.binding.consumer ? byoBroker(brokeredProvider) : undefined;
+    if (!registration) {
+      throw new Error(`${brokeredProvider} OAuth material requires the ${brokeredProvider} consumer`);
+    }
+    if (!byoBindingAllowed(input, brokeredProvider, registration.apiTargets)) {
+      throw new Error(`${brokeredProvider} vault binding is invalid`);
+    }
+    return await registration.project({ itemId: input.binding.itemId, material: input.material });
   }
 
   if (input.binding.consumer === GOOGLE_WORKSPACE_BROKER_CONSUMER) {

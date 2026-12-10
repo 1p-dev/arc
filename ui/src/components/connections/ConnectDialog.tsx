@@ -11,6 +11,7 @@ import {
   canDrawSteps,
   firstProblem,
   initialValues,
+  managedCapabilityLabel,
   optionsFrom,
   safeLink,
   textList,
@@ -45,6 +46,7 @@ const ERROR_CODE_WORDS: Record<string, string> = {
 };
 
 type Phase =
+  | { kind: "managed" }
   | { kind: "form"; index: number }
   | { kind: "review"; config: CustomOAuthNormalizedConfig }
   | { kind: "sign-in"; connectionId: string; authorizationUrl: string }
@@ -66,7 +68,7 @@ export function ConnectDialog({
   manifest: ConnectionManifest;
   /** The agent the secret is saved for: this installation's default agent, from the catalogue. */
   ownerAgentId: string;
-  reconnect?: { itemId: string };
+  reconnect?: { itemId: string; capabilities?: string[] };
   onClose: () => void;
   onConnected: () => void;
   /** Hands the connection to the assistant: with a prompt of its own for what is left after connecting. */
@@ -74,13 +76,18 @@ export function ConnectDialog({
 }) {
   const gw = useGateway();
   const isCustomOAuth = manifest.id === CUSTOM_OAUTH_ADAPTER_ID;
+  const managedOffered = !reconnect && manifest.brokered?.offered === true;
+  const managedBlockedReason =
+    !reconnect && manifest.brokered && manifest.brokered.offered === false ? manifest.brokered.reason : null;
+  const managedCapabilities = manifest.brokered?.offered === true ? manifest.brokered.capabilities : [];
   const brand = useMemo(() => brandOf(manifest), [manifest]);
   const steps = useMemo(
     () => manifest.setup.steps.filter((step) => !reconnect || step.stage !== "credentials"),
     [manifest, reconnect],
   );
   const drawable = canDrawSteps(steps);
-  const [phase, setPhase] = useState<Phase>({ kind: "form", index: 0 });
+  const [usingOwnApp, setUsingOwnApp] = useState(!managedOffered);
+  const [phase, setPhase] = useState<Phase>(() => (managedOffered ? { kind: "managed" } : { kind: "form", index: 0 }));
   const [values, setValues] = useState<FieldValues>(() => initialValues(steps));
   const [requirements, setRequirements] = useState<Requirements | null>(null);
   const [vaultClientMode, setVaultClientMode] = useState<"capture" | "existing">("capture");
@@ -112,8 +119,12 @@ export function ConnectDialog({
     };
   }, [gw, isCustomOAuth, reconnect]);
 
-  const begin = async (credentialItemId: string, options: Record<string, unknown>) => {
-    const res = await gw.request("connections.start", { adapter: manifest.id, credentialItemId, options });
+  const begin = async (credentialItemId: string | undefined, options: Record<string, unknown>) => {
+    const res = await gw.request("connections.start", {
+      adapter: manifest.id,
+      ...(credentialItemId ? { credentialItemId } : {}),
+      options,
+    });
     if (!res.ok) throw new Error(res.error?.message ?? "The connection could not start.");
     const started = res.payload as { connectionId?: unknown; authorizationUrl?: unknown };
     const authorizationUrl = safeLink(started.authorizationUrl);
@@ -123,12 +134,26 @@ export function ConnectDialog({
     setPhase({ kind: "sign-in", connectionId: started.connectionId, authorizationUrl });
   };
 
+  const startManaged = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await begin(undefined, { capabilities: managedCapabilities });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That did not work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // A reconnect first asks nothing: most providers keep all they need in the stored
   // connection. Those that want answers again refuse, and their questions then show.
   useEffect(() => {
     if (!reconnect || triedReconnect.current) return;
     triedReconnect.current = true;
-    void begin(reconnect.itemId, {})
+    const reconnectOptions =
+      reconnect.capabilities && reconnect.capabilities.length > 0 ? { capabilities: reconnect.capabilities } : {};
+    void begin(reconnect.itemId, reconnectOptions)
       .catch((failure: unknown) => {
         // With no questions to fall back on, the refusal is all there is to say.
         if (steps.length === 0) setError(failure instanceof Error ? failure.message : "That did not work.");
@@ -163,9 +188,9 @@ export function ConnectDialog({
           ? `The app did not grant every permission it needs${asked.length ? `: ${asked.join(", ")}` : ""}. Turn them on in the provider's console and save them, then connect again.`
           : (status.errorCode && ERROR_CODE_WORDS[status.errorCode]) || STATUS_WORDS[status.status],
       );
-      setPhase({ kind: "form", index: 0 });
+      setPhase(managedOffered ? { kind: "managed" } : { kind: "form", index: 0 });
     }
-  }, [gw, manifest.id, onConnected, phase, requirements]);
+  }, [gw, managedOffered, manifest.id, onConnected, phase, requirements]);
 
   useVisiblePolling(() => {
     void checkSignIn();
@@ -300,17 +325,21 @@ export function ConnectDialog({
   const title =
     phase.kind === "done"
       ? `${brand.label} is connected`
-      : phase.kind === "review"
-        ? `Confirm ${phase.config.name}`
-        : phase.kind === "form" && step
-          ? step.form.title
-          : `Sign in with ${brand.name}`;
+      : phase.kind === "managed"
+        ? `Connect ${brand.label}`
+        : phase.kind === "review"
+          ? `Confirm ${phase.config.name}`
+          : phase.kind === "form" && step
+            ? step.form.title
+            : `Sign in with ${brand.name}`;
   const description =
-    phase.kind === "review"
-      ? "Confirm the exact endpoints, scopes, and HTTP access before locking them into Vault."
-      : phase.kind === "form" && step?.form.description
-        ? step.form.description
-        : undefined;
+    phase.kind === "managed"
+      ? `Sign in with your ${brand.name} account: no app setup needed.`
+      : phase.kind === "review"
+        ? "Confirm the exact endpoints, scopes, and HTTP access before locking them into Vault."
+        : phase.kind === "form" && step?.form.description
+          ? step.form.description
+          : undefined;
   // Without a colour of its own the accents fall back to the theme's ring, which reads in both themes.
   const style = { "--brand": brand.accent ?? "hsl(var(--ring))" } as CSSProperties;
   const stage =
@@ -321,6 +350,7 @@ export function ConnectDialog({
         : phase.kind === "sign-in"
           ? steps.length
           : steps.length + 1;
+  const showOwnAppProgress = drawable && usingOwnApp && phase.kind !== "done" && phase.kind !== "managed";
   const selectedVaultClient = vaultClients.find((item) => item.id === selectedVaultClientId);
 
   return (
@@ -329,6 +359,11 @@ export function ConnectDialog({
         className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         style={style}
         aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          if (phase.kind === "managed") {
+            event.preventDefault();
+          }
+        }}
       >
         <div className="h-1 w-full shrink-0 bg-[var(--brand)]" aria-hidden="true" />
         <DialogHeader className="shrink-0 space-y-3 px-5 pb-4 pt-5 text-left sm:px-6">
@@ -339,11 +374,87 @@ export function ConnectDialog({
               {description && <DialogDescription className="mt-1">{description}</DialogDescription>}
             </div>
           </div>
-          {drawable && phase.kind !== "done" && <Progress steps={steps} stage={stage} brand={brand} />}
+          {showOwnAppProgress && <Progress steps={steps} stage={stage} brand={brand} />}
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto border-t px-5 py-5 sm:px-6">
-          {!drawable ? (
+          {managedBlockedReason && phase.kind === "form" && phase.index === 0 && (
+            <Notice tone="info" accent compact className="mb-4">
+              <NoticeText>{managedBlockedReason}</NoticeText>
+            </Notice>
+          )}
+          {phase.kind === "managed" ? (
+            <div className="space-y-4">
+              {managedCapabilities.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground">What this connects</p>
+                  <ul className="flex flex-wrap gap-2" aria-label="What this connects">
+                    {managedCapabilities.map((cap) => (
+                      <li key={cap} className="inline-flex items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium">
+                        {managedCapabilityLabel(manifest.id, cap)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {manifest.id === "google-workspace" ? (
+                <p className="text-xs text-muted-foreground">
+                  {"Reading your inbox isn't included. To let your agent read mail too,"}
+                  {" "}
+                  <button
+                    type="button"
+                    className="inline rounded-sm font-medium text-[var(--brand)] underline-offset-2 hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    use your own app
+                  </button>
+                  {" "}
+                  {"(Personal mode)."}
+                </p>
+              ) : manifest.id === "microsoft-365" ? (
+                <p className="text-xs text-muted-foreground">
+                  {"Reading your inbox isn't included. To let your agent read mail too,"}
+                  {" "}
+                  <button
+                    type="button"
+                    className="inline rounded-sm font-medium text-[var(--brand)] underline-offset-2 hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    use your own app
+                  </button>
+                  {"."}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {"Want to connect directly?"}
+                  {" "}
+                  <button
+                    type="button"
+                    className="inline rounded-sm font-medium text-[var(--brand)] underline-offset-2 hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setUsingOwnApp(true);
+                      setPhase({ kind: "form", index: 0 });
+                    }}
+                  >
+                    Use your own app
+                  </button>
+                  {"."}
+                </p>
+              )}
+            </div>
+          ) : !drawable ? (
             <p className="text-sm text-muted-foreground">
               This one needs answers this page cannot ask yet. The assistant can take you through it.
             </p>
@@ -423,6 +534,20 @@ export function ConnectDialog({
             </Button>
           )}
           <div className="flex gap-2 sm:justify-end">
+            {managedOffered && phase.kind === "form" && phase.index === 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setUsingOwnApp(false);
+                  setPhase({ kind: "managed" });
+                }}
+              >
+                Back
+              </Button>
+            )}
             {((phase.kind === "form" && phase.index > 0) || phase.kind === "review") && !reconnect && (
               <Button
                 size="sm"
@@ -441,6 +566,11 @@ export function ConnectDialog({
             )}
             {phase.kind === "done" ? (
               <BrandButton branded={Boolean(brand.accent)} onClick={onClose}>Done</BrandButton>
+            ) : phase.kind === "managed" ? (
+              <BrandButton branded={Boolean(brand.accent)} disabled={busy} onClick={() => void startManaged()}>
+                {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                Continue with {brand.name}
+              </BrandButton>
             ) : (
               drawable &&
               !preparing &&

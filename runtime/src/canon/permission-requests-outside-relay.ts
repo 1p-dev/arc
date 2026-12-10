@@ -12,7 +12,11 @@
  * turns could then reach.
  */
 
-import { normalizeOutsideRelayTargetsList, normalizeOutsideRelayTargetsValue } from "./outside-relay-targets.js";
+import {
+  normalizeOutsideRelayTargetsList,
+  normalizeOutsideRelayTargetsValue,
+  normalizeTrustedRelayHooksValue,
+} from "./outside-relay-targets.js";
 
 export type OutsideRelayTargetsRequestChange = {
   kind: "outside-relay-targets";
@@ -114,6 +118,123 @@ export function describeOutsideRelayTargetsRequestOutcome(
         return `The operator approved your request: ${who}'s outsideRelayTargets is now empty, blocking configured outside relay targets. Continue the task.`;
       }
       return `The operator approved your request: ${who}'s outside turns can now message ${list(change.targets)}. Continue the task.`;
+    case "denied":
+      return `The operator said no to letting ${who} ${asked}. Nothing changed. Continue the task without it.`;
+    case "expired":
+      return (
+        `Nobody answered the request to let ${who} ${asked} in time, so nothing changed. ` +
+        "Continue the task without it, and ask again only if you still need it."
+      );
+  }
+}
+
+export type TrustedRelayHooksRequestChange = {
+  kind: "trusted-relay-hooks";
+  /**
+   * The exact normalized namespaced hook IDs (`webhook:whk_...` or
+   * `mapping:<id>`) to write to `agents.list[<target>].trustedRelayHooks`, or
+   * `null` to clear the setting.
+   */
+  hooks: string[] | null;
+  /**
+   * The agent's canonical `trustedRelayHooks` as read when the card was raised,
+   * so a concurrent change invalidates the card rather than overwriting silently.
+   */
+  expectedPrevious: string[] | null;
+  /**
+   * Optional human-readable description per hook ID (endpoint name/path or
+   * mapping match path and agent) shown beside the ID on the confirm card.
+   */
+  hookLabels?: Record<string, string>;
+};
+
+/** Validate and normalize a `trusted-relay-hooks` change as raised or restored from disk. */
+export function normalizeTrustedRelayHooksRequestChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: TrustedRelayHooksRequestChange } | { ok: false; reason: string } {
+  const normalizedHooks = normalizeTrustedRelayHooksValue(raw.hooks);
+  if (!normalizedHooks.ok) {
+    return normalizedHooks;
+  }
+  const normalizedPrev = normalizeTrustedRelayHooksValue(raw.expectedPrevious);
+  if (!normalizedPrev.ok) {
+    return { ok: false, reason: `expectedPrevious: ${normalizedPrev.reason}` };
+  }
+  let hookLabels: Record<string, string> | undefined;
+  if (raw.hookLabels !== undefined && normalizedHooks.hooks && normalizedHooks.hooks.length > 0) {
+    if (!raw.hookLabels || typeof raw.hookLabels !== "object" || Array.isArray(raw.hookLabels)) {
+      return { ok: false, reason: "hookLabels must be an object mapping hook IDs to short labels" };
+    }
+    const allowedKeys = new Set(normalizedHooks.hooks);
+    const cleaned: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw.hookLabels as Record<string, unknown>)) {
+      if (!allowedKeys.has(key)) {
+        return { ok: false, reason: `hookLabels contains unknown hook ID ${JSON.stringify(key)}` };
+      }
+      if (typeof value !== "string" || !value.trim() || value.trim().length > 160 || /[\r\n]/u.test(value)) {
+        return { ok: false, reason: `hookLabels[${key}] must be a short single-line description` };
+      }
+      cleaned[key] = value.trim();
+    }
+    if (Object.keys(cleaned).length > 0) {
+      hookLabels = cleaned;
+    }
+  }
+  return {
+    ok: true,
+    change: {
+      kind: "trusted-relay-hooks",
+      hooks: normalizedHooks.hooks,
+      expectedPrevious: normalizedPrev.hooks,
+      ...(hookLabels ? { hookLabels } : {}),
+    },
+  };
+}
+
+function formatHookForCard(hookId: string, hookLabels?: Readonly<Record<string, string>>): string {
+  const label = hookLabels?.[hookId]?.trim();
+  return label ? `${hookId} (${label})` : hookId;
+}
+
+/**
+ * What approving lets the target agent do, as the end of
+ * "Mai asks to let Local Lead <this>" (or "Local Lead asks to <this>").
+ * States plainly that the woken target acts with its own rights.
+ */
+export function describeTrustedRelayHooksChangeAsked(change: TrustedRelayHooksRequestChange): string {
+  if (change.hooks === null) {
+    return "clear its trusted relay hooks so webhook relays no longer wake relay targets with their own rights";
+  }
+  if (change.hooks.length === 0) {
+    return "set trusted relay hooks to empty so webhook relays wake relay targets only as outside turns";
+  }
+  const named = change.hooks.map((id) => formatHookForCard(id, change.hookLabels));
+  return (
+    `trust webhook relays from ${list(named)} so an approved relay target wakes and acts with its own rights ` +
+    "(such as exec, timer, and teammate_send)"
+  );
+}
+
+/** What the asking agent is told once a `trusted-relay-hooks` card is settled. */
+export function describeTrustedRelayHooksRequestOutcome(
+  parties: { target: string; self: boolean },
+  change: TrustedRelayHooksRequestChange,
+  status: "approved" | "denied" | "expired",
+): string {
+  const who = parties.self ? "you" : parties.target;
+  const asked = describeTrustedRelayHooksChangeAsked(change);
+  switch (status) {
+    case "approved":
+      if (change.hooks === null) {
+        return `The operator approved your request: ${who}'s trustedRelayHooks setting was cleared. Continue the task.`;
+      }
+      if (change.hooks.length === 0) {
+        return `The operator approved your request: ${who}'s trustedRelayHooks is now empty; webhook relays will wake relay targets as outside turns. Continue the task.`;
+      }
+      return (
+        `The operator approved your request: webhook relays from ${list(change.hooks)} on ${who} ` +
+        "now wake approved operator relay targets with their own rights. Continue the task."
+      );
     case "denied":
       return `The operator said no to letting ${who} ${asked}. Nothing changed. Continue the task without it.`;
     case "expired":

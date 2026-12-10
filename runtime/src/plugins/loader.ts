@@ -425,6 +425,7 @@ function createPluginRecord(params: {
   declaredProviderIds?: string[];
   declaredProviderAttachments?: string[];
   declaredProviderReplaces?: string[];
+  declaredConnectionClients?: string[];
 }): PluginRecord {
   return {
     id: params.id,
@@ -446,6 +447,7 @@ function createPluginRecord(params: {
     ...(params.declaredProviderIds ? { declaredProviderIds: params.declaredProviderIds } : {}),
     ...(params.declaredProviderAttachments ? { declaredProviderAttachments: params.declaredProviderAttachments } : {}),
     ...(params.declaredProviderReplaces ? { declaredProviderReplaces: params.declaredProviderReplaces } : {}),
+    ...(params.declaredConnectionClients ? { declaredConnectionClients: params.declaredConnectionClients } : {}),
     channelIds: [],
     providerIds: [],
     attachedProviderIds: [],
@@ -1179,6 +1181,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       declaredProviderIds: manifestRecord.providers,
       declaredProviderAttachments: manifestRecord.providerAttachments,
       declaredProviderReplaces: manifestRecord.providerReplaces,
+      declaredConnectionClients: manifestRecord.connectionClients,
     });
     if (candidate.operatorExtension) {
       record.operatorExtension = true;
@@ -1647,6 +1650,7 @@ function buildRegistryView(
     channelSetups: full.channelSetups.filter((entry) => keep(entry.pluginId)),
     providers: full.providers.filter((entry) => keep(entry.pluginId)),
     providerAttachments: (full.providerAttachments ?? []).filter((entry) => keep(entry.pluginId)),
+    connectionClients: (full.connectionClients ?? []).filter((entry) => keep(entry.pluginId)),
     speechProviders: full.speechProviders.filter((entry) => keep(entry.pluginId)),
     mediaUnderstandingProviders: full.mediaUnderstandingProviders.filter((entry) => keep(entry.pluginId)),
     imageGenerationProviders: full.imageGenerationProviders.filter((entry) => keep(entry.pluginId)),

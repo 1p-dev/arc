@@ -54,10 +54,15 @@ export type ConnectionStep = {
   };
 };
 
+export type ConnectionBrokeredOffer =
+  | { offered: true; clientId: string; capabilities: string[] }
+  | { offered: false; reason: string };
+
 export type ConnectionManifest = {
   id: string;
   label: string;
   description: string;
+  brokered?: ConnectionBrokeredOffer;
   setup: { steps: ConnectionStep[] };
   presentation?: {
     group: "accounts" | "storage";
@@ -82,6 +87,9 @@ export type ConnectedAccount = {
   access?: "readonly" | "readwrite";
   scopes?: string[];
   revocationConfigured?: boolean;
+  clientKind?: "own-app" | "brokered";
+  clientAvailable?: boolean;
+  grantedCapabilities?: string[];
   connectionRef: { id: string };
   accountEmail?: string;
   enabled: boolean;
@@ -227,6 +235,31 @@ export function givesLine(gives: readonly string[]): string {
   if (words.length === 0) return "";
   const text = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Consumer-friendly labels for one-click sign-in capabilities, without technical jargon. */
+export function managedCapabilityLabel(adapter: string, capability: string): string {
+  if (capability === "email.send") {
+    if (adapter === "google-workspace") return "Send Gmail";
+    if (adapter === "microsoft-365") return "Send Outlook mail";
+    return "Send email";
+  }
+  if (capability === "calendar") return "Calendar";
+  if (capability === "drive.picked") return "Drive files you pick";
+  if (capability === "storage") {
+    if (adapter === "onedrive") return "OneDrive files";
+    if (adapter === "dropbox") return "Dropbox files";
+    return "File storage";
+  }
+  return capability;
+}
+
+/** Provider name for the local-removal notice when no sign-in client is loaded. */
+export function providerAccountName(adapter: string, fallback: string): string {
+  if (adapter === "google-workspace") return "Google";
+  if (adapter === "microsoft-365" || adapter === "onedrive") return "Microsoft";
+  if (adapter === "dropbox") return "Dropbox";
+  return fallback;
 }
 
 /** Only an https address goes in a link: these come from a server and from extensions. */

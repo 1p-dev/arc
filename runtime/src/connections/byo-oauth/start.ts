@@ -1,6 +1,8 @@
 import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
+import { BROKERED_CLIENT_TAG, isBrokeredAdapterId } from "../brokered/bundle.js";
+import { startBrokeredConnection } from "../brokered/flow.js";
 import {
   connectionOperatorContext,
   newOAuthState,
@@ -17,6 +19,7 @@ import {
   assertClientSource,
   callerSession,
   callerVaultContext,
+  isConnectedItem,
   setupConsumer,
   setupContext,
   type ClientSource,
@@ -108,6 +111,28 @@ export async function startConnection(
   const authorised = await requireVaultUse(service, input.caller, ref.id);
   const management = connectionOperatorContext(authorised.projectId);
   const item = await service.getManagedItem(management, authorised.id);
+  if (
+    isBrokeredAdapterId(descriptor.id) &&
+    item.metadata.tags.includes(BROKERED_CLIENT_TAG) &&
+    isConnectedItem(descriptor, item)
+  ) {
+    return await startBrokeredConnection({
+      adapter: descriptor.id,
+      options: input.options,
+      caller: input.caller,
+      existingItem: item,
+      deps: {
+        store: deps.store,
+        clients: deps.connectionClients,
+        callbackUrlOverride: deps.callbackUrls?.[descriptor.id],
+        env: deps.env,
+        now: deps.now,
+        stateToken: deps.stateToken,
+        requestTimeoutMs: deps.requestTimeoutMs,
+        logger: deps.logger,
+      },
+    });
+  }
   const source = assertClientSource(descriptor, item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,

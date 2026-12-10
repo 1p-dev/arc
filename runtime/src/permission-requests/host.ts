@@ -263,6 +263,10 @@ async function checkChange(
     const { checkOutsideRelayTargetsRequest } = await import("../agents/outside-relay-targets.js");
     return checkOutsideRelayTargetsRequest(target.id, change);
   }
+  if (change.kind === "trusted-relay-hooks") {
+    const { checkTrustedRelayHooksRequest } = await import("../agents/outside-relay-targets.js");
+    return checkTrustedRelayHooksRequest(target.id, change);
+  }
   return null;
 }
 
@@ -444,6 +448,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // Per-agent outside relay targets approved by the operator on the card (T-1210).
           const { applyOutsideRelayTargetsRequest } = await import("../agents/outside-relay-targets.js");
           await applyOutsideRelayTargetsRequest({ agentId: record.targetId, change });
+          return;
+        }
+        case "trusted-relay-hooks": {
+          // Per-agent trusted relay hooks approved by the operator on the card (T-1210).
+          const { applyTrustedRelayHooksRequest } = await import("../agents/outside-relay-targets.js");
+          await applyTrustedRelayHooksRequest({ agentId: record.targetId, change });
           return;
         }
         default: {

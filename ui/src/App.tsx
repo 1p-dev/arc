@@ -63,6 +63,7 @@ const ActiveAgents = lazyWithRetry(() => import("./pages/ActiveAgents"));
 const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
 const AllAgentsInstructions = lazyWithRetry(() => import("./pages/agents/AllAgentsInstructions"));
+const BrokeredFinish = lazyWithRetry(() => import("./pages/BrokeredFinish"));
 const ConnectDevice = lazyWithRetry(() => import("./pages/ConnectDevice"));
 const ConnectPhone = lazyWithRetry(() => import("./pages/ConnectPhone"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
@@ -345,6 +346,10 @@ export const appRoutes = (
     {/* "Sign in a phone": a QR code the Sidekick phone app scans to sign in
         as this person. Inside the auth gate like the consent step. */}
     <Route path="/connect-phone" element={<ConnectPhone />} />
+    {/* Confirm step for a pending brokered OAuth connection: inside the auth
+        gate so the person signs in to this install first if needed, then sees
+        which account is being connected and confirms via POST. */}
+    <Route path="/connections/finish" element={<BrokeredFinish />} />
     {/* Where "Sign in with Player One" comes back to. Signed out, the gate
         above shows the login form at this URL and the form finishes the
         sign-in from the query; signed in, there is nothing to do here. */}

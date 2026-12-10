@@ -25,9 +25,16 @@ import {
 } from "../../canon/exec-permission-modes.js";
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import {
+  changedOperatorOnlyOutsideRelayPaths,
   normalizeOutsideRelayTargetsValue,
+  normalizeTrustedRelayHooksValue,
+  OUTSIDE_RELAY_AGENT_WRITE_REFUSAL,
   readCanonicalOutsideRelayTargets,
+  readCanonicalTrustedRelayHooks,
   sameOutsideRelayTargets,
+  sameTrustedRelayHooks,
+  TRUSTED_MAPPING_HOOK_PREFIX,
+  TRUSTED_WEBHOOK_HOOK_PREFIX,
 } from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
@@ -228,6 +235,12 @@ const SiteAdminInput = {
           items: { type: "string" },
           description:
             "Canonical agent:<id>:subagent:<id> session keys that this agent's outside turns (webhooks, cron, email, contacts) may message, or null to clear the per-agent override. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
+        },
+        trustedRelayHooks: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            "Webhook endpoint IDs (whk_...) or hooks.mappings IDs whose relays from this agent to an approved operator relay target wake the target with its own rights (such as exec, timer, and teammate_send), or null to clear. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
         },
       },
     },
@@ -766,6 +779,83 @@ function outsideRelayTargetsUpdateKeys(updates: Record<string, any>): string[] {
   return Object.keys(updates).filter((key) => key === "outsideRelayTargets" || key.startsWith("outsideRelayTargets."));
 }
 
+function trustedRelayHooksUpdateKeys(updates: Record<string, any>): string[] {
+  return Object.keys(updates).filter((key) => key === "trustedRelayHooks" || key.startsWith("trustedRelayHooks."));
+}
+
+/**
+ * Look up short human-readable labels for each requested trusted hook ID so the
+ * operator confirm card names the endpoint or mapping path/agent, not only the
+ * opaque ID (T-1210 D1). Best-effort: omits any label whose source isn't found.
+ */
+async function resolveTrustedRelayHookLabels(
+  config: Record<string, any>,
+  hooks: readonly string[] | null,
+): Promise<Record<string, string> | undefined> {
+  if (!hooks || hooks.length === 0) {
+    return undefined;
+  }
+  const labels: Record<string, string> = {};
+  const needsRegistry = hooks.some((id) => id.startsWith(TRUSTED_WEBHOOK_HOOK_PREFIX));
+  let getEndpointById: ((id: string) => { name?: string; target?: Record<string, unknown> } | null) | undefined;
+  if (needsRegistry) {
+    try {
+      const mod = await import("../../infra/webhook-endpoints.js");
+      getEndpointById = mod.getEndpointById;
+    } catch {
+      getEndpointById = undefined;
+    }
+  }
+  const mappings: Array<Record<string, any>> = Array.isArray(config?.hooks?.mappings) ? config.hooks.mappings : [];
+  for (const hookId of hooks) {
+    if (hookId.startsWith(TRUSTED_WEBHOOK_HOOK_PREFIX) && getEndpointById) {
+      const endpointId = hookId.slice(TRUSTED_WEBHOOK_HOOK_PREFIX.length);
+      try {
+        const ep = getEndpointById(endpointId);
+        if (ep?.name) {
+          const agent =
+            typeof ep.target?.agentId === "string" && ep.target.agentId.trim()
+              ? `, agent ${ep.target.agentId.trim()}`
+              : "";
+          const raw = `webhook /webhooks/${ep.name}${agent}`
+            .replace(/[\r\n]+/gu, " ")
+            .trim()
+            .slice(0, 160);
+          if (raw) {
+            labels[hookId] = raw;
+          }
+        }
+      } catch {
+        // Ignore unavailable registry DB in unit tests; card still displays the exact ID.
+      }
+      continue;
+    }
+    if (hookId.startsWith(TRUSTED_MAPPING_HOOK_PREFIX)) {
+      const mappingId = hookId.slice(TRUSTED_MAPPING_HOOK_PREFIX.length);
+      const entry = mappings.find((item) => typeof item?.id === "string" && item.id.trim() === mappingId);
+      if (entry) {
+        const matchPath =
+          typeof entry.match?.path === "string" && entry.match.path.trim()
+            ? `/hooks/${entry.match.path.trim().replace(/^\/+/u, "")}`
+            : undefined;
+        const agent =
+          typeof entry.agentId === "string" && entry.agentId.trim() ? `agent ${entry.agentId.trim()}` : undefined;
+        const details = [matchPath, agent].filter(Boolean).join(", ");
+        const raw = (details ? `mapping ${details}` : `mapping ${mappingId}`)
+          .replace(/[\r\n]+/gu, " ")
+          .trim()
+          .slice(0, 160);
+        if (raw) {
+          labels[hookId] = raw;
+        }
+      } else if (mappingId === "gmail") {
+        labels[hookId] = "built-in Gmail preset (/hooks/gmail)";
+      }
+    }
+  }
+  return Object.keys(labels).length > 0 ? labels : undefined;
+}
+
 function toolPolicyAuthorityError(keys: string[]): {
   ok: false;
   error: "tool_policy_authority";
@@ -1120,8 +1210,9 @@ export function applyConfigOp(
   // Nor an MCP server bound to a signed-request destination.
   const mcpBefore = section === "mcp" ? structuredClone(config.mcp) : undefined;
   // Nor which code runs in the operator's browser (`gateway/control-ui-agent-write-guard.ts`), nor where phone
-  // notifications go (`push/config-write-guard.ts`).
+  // notifications go (`push/config-write-guard.ts`), nor trusted hook mappings (`canon/outside-relay-targets.ts`).
   const gatewayBefore = section === "gateway" ? structuredClone(config.gateway) : undefined;
+  const hooksBefore = section === "hooks" ? structuredClone(config.hooks) : undefined;
 
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -1256,6 +1347,25 @@ export function applyConfigOp(
         ok: false,
         error: "operator_only",
         message: `Refusing update_config: ${refusal} (${[...controlUi, ...push].join(", ")}).`,
+      };
+    }
+  }
+
+  if (section === "hooks") {
+    const trustedHookPaths = changedOperatorOnlyOutsideRelayPaths(
+      { agents: config.agents, hooks: hooksBefore },
+      { agents: config.agents, hooks: config.hooks },
+    );
+    if (trustedHookPaths.length > 0) {
+      if (hooksBefore === undefined) {
+        delete config.hooks;
+      } else {
+        config.hooks = hooksBefore;
+      }
+      return {
+        ok: false,
+        error: "operator_only",
+        message: `Refusing update_config: ${OUTSIDE_RELAY_AGENT_WRITE_REFUSAL} (${trustedHookPaths.join(", ")}).`,
       };
     }
   }
@@ -1533,6 +1643,88 @@ export function createSiteAdminTool(
             });
           }
 
+          const trustedHookKeys = updates && typeof updates === "object" ? trustedRelayHooksUpdateKeys(updates) : [];
+          if (trustedHookKeys.length > 0) {
+            if (!agentId) {
+              return err("missing_param", "agentId is required for update_agent");
+            }
+            const agent = findAgent(config, agentId);
+            if (!agent) {
+              return err("agent_not_found", `No agent with id '${agentId}'`);
+            }
+            if (agentId === ENGRAM_AGENT_ID) {
+              return err(
+                "protected_system_agent",
+                "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
+              );
+            }
+            if (trustedHookKeys.some((key) => key !== "trustedRelayHooks")) {
+              return err(
+                "invalid_param",
+                "Pass the whole trustedRelayHooks array (or null to clear) rather than dotted paths.",
+              );
+            }
+            if (Object.keys(updates!).length > 1) {
+              return err(
+                "invalid_param",
+                "trustedRelayHooks requires operator approval on a confirm card and must be its own update_agent call; update other fields separately.",
+              );
+            }
+            const normalizedHooks = normalizeTrustedRelayHooksValue(updates!.trustedRelayHooks);
+            if (!normalizedHooks.ok) {
+              return err("invalid_param", normalizedHooks.reason);
+            }
+            const currentHooks = readCanonicalTrustedRelayHooks(agent.trustedRelayHooks);
+            if (sameTrustedRelayHooks(currentHooks, normalizedHooks.hooks)) {
+              return ok({
+                agentId,
+                changed: [],
+                rejected: [],
+                message: "No changes needed -- trustedRelayHooks already matches.",
+              });
+            }
+            const trimmedSession = sessionKey?.trim() || undefined;
+            const requesterId =
+              caller?.agentId?.trim() || (trimmedSession ? parseAgentSessionKey(trimmedSession)?.agentId : undefined);
+            if (!trimmedSession || !requesterId) {
+              return err(
+                "operator_only",
+                "trustedRelayHooks can only be requested from an active operator chat so the operator can confirm on a card. Nothing was changed.",
+              );
+            }
+            const hookLabels = await resolveTrustedRelayHookLabels(config, normalizedHooks.hooks);
+            const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+            const asked = await askForAccess({
+              requesterId,
+              targetId: agentId,
+              change: {
+                kind: "trusted-relay-hooks",
+                hooks: normalizedHooks.hooks,
+                expectedPrevious: currentHooks,
+                ...(hookLabels ? { hookLabels } : {}),
+              },
+              reason,
+              sessionKey: trimmedSession,
+              operatorDeviceTurn: caller?.operatorDeviceTurn ?? {
+                sessionKey: trimmedSession,
+                agentId: requesterId,
+                runId,
+              },
+            });
+            if (!asked.ok) {
+              return err("operator_only", asked.message, asked.denial ? { denial: asked.denial } : undefined);
+            }
+            return ok({
+              status: "pending",
+              agentId,
+              trustedRelayHooks: normalizedHooks.hooks,
+              requestId: asked.requestId,
+              question: asked.question,
+              ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+              message: asked.message,
+            });
+          }
+
           const unresolved = await unresolvedAddedSkills(config, agentId!, updates);
           if (unresolved.length > 0) {
             return err("unresolved_skills", unresolvedSkillsMessage(unresolved), { unresolved });
@@ -1749,6 +1941,13 @@ export function createSiteAdminTool(
               return err(
                 "operator_only",
                 `ops[${i}]: outsideRelayTargets requires operator approval on a confirm card; call site_admin update_agent directly with outsideRelayTargets alone, not inside a batch.`,
+              );
+            }
+            const trustedHookKeys = trustedRelayHooksUpdateKeys(op.updates ?? {});
+            if (trustedHookKeys.length > 0) {
+              return err(
+                "operator_only",
+                `ops[${i}]: trustedRelayHooks requires operator approval on a confirm card; call site_admin update_agent directly with trustedRelayHooks alone, not inside a batch.`,
               );
             }
             const unresolved = await unresolvedAddedSkills(config, op.agentId, op.updates);

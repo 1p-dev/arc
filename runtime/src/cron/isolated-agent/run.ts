@@ -254,6 +254,8 @@ export async function runCronIsolatedAgentTurn(params: {
   deliveryContract?: IsolatedDeliveryContract;
   /** Where the run's message came from: a webhook's run says so; a scheduled job's is its creator's, else `cron`. */
   messageOrigin?: Extract<MessageOrigin, "hook" | "cron">;
+  /** Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for a hook run (T-1210). */
+  hookSourceId?: string;
   /** Optional non-user provenance override (defaults to `internal_system` for cron or hook runs). */
   inputProvenance?: InputProvenance;
 }): Promise<RunCronAgentTurnResult> {
@@ -332,6 +334,10 @@ export async function runCronIsolatedAgentTurn(params: {
 
   // Resolve model - prefer hooks.gmail.model for Gmail hooks.
   const isGmailHook = hookExternalContentSource === "gmail";
+  const normalizedHookSourceId =
+    params.messageOrigin === "hook" && typeof params.hookSourceId === "string" && params.hookSourceId.trim()
+      ? params.hookSourceId.trim()
+      : undefined;
   const now = Date.now();
   const cronSession = resolveCronSession({
     cfg: params.cfg,
@@ -340,6 +346,9 @@ export async function runCronIsolatedAgentTurn(params: {
     nowMs: now,
     // Isolated cron runs must not carry prior turn context across executions.
     forceNew: params.job.sessionTarget === "isolated",
+    ...(params.messageOrigin === "hook"
+      ? { messageOrigin: "hook" as const, hookSourceId: normalizedHookSourceId }
+      : {}),
   });
   const runSessionId = cronSession.sessionEntry.sessionId;
   const runSessionKey = baseSessionKey.startsWith("cron:") ? `${agentSessionKey}:run:${runSessionId}` : agentSessionKey;
@@ -824,6 +833,7 @@ export async function runCronIsolatedAgentTurn(params: {
               {
                 origin: effectiveMessageOrigin,
                 passedOn: false,
+                ...(normalizedHookSourceId ? { hookSourceId: normalizedHookSourceId } : {}),
                 ...(params.messageOrigin === "hook" ? {} : scheduledJobsOfRun(params.job)),
               },
               agentSessionKey,
@@ -883,6 +893,7 @@ export async function runCronIsolatedAgentTurn(params: {
             // show, the rule the migrations stamp by), and as a scheduled job's
             // own (outside) when that is unknown.
             messageOrigin: effectiveMessageOrigin,
+            ...(normalizedHookSourceId ? { hookSourceId: normalizedHookSourceId } : {}),
             // Always stamp internal_system provenance so Pi's leading-slash prompt
             // template / skill expansion layer stays off for isolated cron and hook runs.
             inputProvenance: isolatedInputProvenance,

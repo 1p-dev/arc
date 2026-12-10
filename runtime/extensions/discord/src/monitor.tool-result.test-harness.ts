@@ -46,6 +46,11 @@ vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => 
   return {
     ...actual,
     ...createPairingStoreMocks(),
+    recordInboundSession: async (params: { updateLastRoute?: unknown }) => {
+      if (params?.updateLastRoute) {
+        await updateLastRouteMock(params.updateLastRoute);
+      }
+    },
   };
 });
 

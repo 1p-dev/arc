@@ -9,7 +9,8 @@ export type ConnectionFailureCode =
   | "needs_reconnect"
   | "missing_capability"
   | "not_allowed"
-  | "invalid_request";
+  | "invalid_request"
+  | "client_unavailable";
 
 export class ConnectionFailure extends Error {
   readonly code: ConnectionFailureCode;

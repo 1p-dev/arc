@@ -1,4 +1,4 @@
-import type { Server as HttpServer } from "node:http";
+import type { IncomingMessage, Server as HttpServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { type CanvasHostHandler, createCanvasHostHandler } from "../canvas-host/server.js";
@@ -18,10 +18,11 @@ import {
 import type { RuntimeEnv } from "../runtime.js";
 import { closeAppConnectionsWhenEnded } from "./app-connections.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
-import type { ResolvedGatewayAuth } from "./auth.js";
+import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import type { HooksConfigResolved } from "./hooks.js";
+import { getBearerToken } from "./http-utils.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
 import { resolvePlatformDeviceSignIn } from "./platform-device-sign-in.js";
 import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
@@ -111,6 +112,9 @@ export async function createGatewayRuntimeState(params: {
   gatewayTls?: GatewayTlsRuntime;
   hooksConfig: () => HooksConfigResolved | null;
   handleConnectionRequest?: ConnectionRequestHandler;
+  createConnectionRequestHandler?: (
+    authorizeOperatorSession: (req: IncomingMessage) => Promise<boolean>,
+  ) => ConnectionRequestHandler;
   getHookClientIpConfig: () => HookClientIpConfig;
   pluginRegistry: PluginRegistry;
   deps: CliDeps;
@@ -281,6 +285,30 @@ export async function createGatewayRuntimeState(params: {
       );
     };
 
+    const authorizeConnectionOperatorSession = async (req: IncomingMessage): Promise<boolean> => {
+      const token = getBearerToken(req); // secret-scan-ok: runtime request bearer token
+      if (!token) {
+        return false;
+      }
+      if (playerOneAuthService.validateToken(token)) {
+        return true;
+      }
+      const ipConfig = params.getHookClientIpConfig();
+      const authResult = await authorizeHttpGatewayConnect({
+        auth: { ...params.resolvedAuth, allowTailscale: false },
+        connectAuth: { token, password: token },
+        req,
+        trustedProxies: ipConfig.trustedProxies,
+        allowRealIpFallback: ipConfig.allowRealIpFallback,
+        rateLimiter: params.rateLimiter,
+        allowPlatformCaller: false,
+        allowGatewayAuth: true,
+      });
+      return authResult.ok && authResult.method !== "api-key" && authResult.method !== "platform-caller";
+    };
+    const handleConnectionRequest =
+      params.createConnectionRequestHandler?.(authorizeConnectionOperatorSession) ?? params.handleConnectionRequest;
+
     const bindHosts = await resolveGatewayListenHosts(params.bindHost);
     if (!isLoopbackHost(params.bindHost)) {
       params.log.warn(
@@ -305,7 +333,7 @@ export async function createGatewayRuntimeState(params: {
         protocolProxyConfig: params.protocolProxyConfig,
         strictTransportSecurityHeader: params.strictTransportSecurityHeader,
         handlePlayerOneRequest: handlePlayerOnePublicRequest,
-        handleConnectionRequest: params.handleConnectionRequest,
+        handleConnectionRequest,
         handleHooksRequest,
         handlePluginRequest,
         shouldEnforcePluginGatewayAuth,

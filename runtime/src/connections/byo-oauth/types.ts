@@ -1,3 +1,4 @@
+import type { ConnectionClientRegistration } from "../../plugins/types.js";
 import type { VaultService } from "../../vault/service.js";
 import type { TokenFreeLinkRule } from "../answer-links.js";
 import type { ConnectionOAuthIntentStore } from "../store.js";
@@ -111,6 +112,7 @@ export type ByoOAuthAdapterDependencies = {
   requestTimeoutMs?: number;
   /** Test override for each adapter's public callback URL, keyed by adapter id. */
   callbackUrls?: Readonly<Record<string, string>>;
+  connectionClients?: readonly ConnectionClientRegistration[];
 };
 
 export type ByoAccessToken = {

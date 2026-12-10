@@ -1,7 +1,15 @@
 import { isFlowRuntimePrincipalId } from "../flowdown/runtime/principal-id.js";
+import type { ConnectionClientRegistration } from "../plugins/types.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
-import type { VaultAuthorizationContext, VaultPrincipalType } from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultPrincipalType, VaultStoredItem } from "../vault/types.js";
+import { evaluateBrokeredOffer } from "./brokered/client-registry.js";
+import {
+  handleBrokeredOAuthCallback,
+  inspectBrokeredFinish,
+  submitBrokeredFinish,
+  sweepExpiredPendingBrokeredConnections,
+} from "./brokered/flow.js";
 import type { ByoOAuthAdapterDependencies } from "./byo-oauth/types.js";
 import {
   CLOUD_DRIVE_DESCRIPTORS,
@@ -26,10 +34,19 @@ import { connectionVisibleToProject } from "./project-visibility.js";
 import { withProviderPack } from "./provider-packs.js";
 import { providerRequest } from "./provider-request.js";
 import { createConnectionRequestGate } from "./request-gate.js";
+import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
+  BrokeredFinishInspectInput,
+  BrokeredFinishInspectResult,
+  BrokeredFinishSubmitInput,
+  BrokeredFinishSubmitResult,
+  BrokeredOAuthCallbackInput,
+  BrokeredOAuthCallbackResult,
+  ConnectionAccess,
   ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
+  ConnectionItemView,
   ConnectionRef,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
@@ -44,6 +61,7 @@ export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDepe
   ByoOAuthAdapterDependencies &
   CustomOAuthConnectionAdapterDependencies & {
     additionalAdapters?: readonly ConnectionAdapter[];
+    connectionClients?: readonly ConnectionClientRegistration[];
   };
 
 function adapterName(value: string): string {
@@ -129,10 +147,23 @@ function unaskedGrantPrincipal(
   return undefined;
 }
 
+function normalizeUseError(error: unknown, adapterId: string): ConnectionFailure {
+  return error instanceof ConnectionFailure
+    ? error
+    : new ConnectionFailure(
+        "missing_capability",
+        error instanceof Error ? error.message : "That is not something this connection gives.",
+        adapterId,
+      );
+}
+
 async function discoverConnectionItem(params: {
   vault: VaultService;
   adapter: ConnectionAdapter;
   ref: ConnectionRef;
+  capability: string;
+  access?: ConnectionAccess;
+  transport?: "structured" | "proxy";
   caller: ConnectionCallerContext;
   context: VaultAuthorizationContext;
 }) {
@@ -155,30 +186,45 @@ async function discoverConnectionItem(params: {
   if (!(accessError instanceof VaultAccessDeniedError) || !projectId || !principal) {
     throw accessError;
   }
+  const management: VaultAuthorizationContext = {
+    principalType: "operator",
+    principalId: "connections",
+    projectId,
+    consumer: "connections",
+    purpose: "maintain the owner's access to a connected account",
+    operator: true,
+  };
+  let item: VaultStoredItem;
   try {
-    const management: VaultAuthorizationContext = {
-      principalType: "operator",
-      principalId: "connections",
-      projectId,
-      consumer: "connections",
-      purpose: "maintain the owner's access to a connected account",
-      operator: true,
-    };
-    const item = await params.vault.getManagedItem(management, params.ref.id);
-    if (
-      item.projectId !== projectId ||
-      !params.adapter.acceptsConnectionItem({
-        id: item.id,
-        projectId: item.projectId,
-        status: item.status,
-        kind: item.metadata.kind,
-        tags: item.metadata.tags,
-        currentVersion: item.currentVersion,
-        provenance: item.metadata.provenance,
-      })
-    ) {
-      throw accessError;
+    item = await params.vault.getManagedItem(management, params.ref.id);
+  } catch {
+    throw accessError;
+  }
+  const view: ConnectionItemView = {
+    id: item.id,
+    projectId: item.projectId,
+    status: item.status,
+    kind: item.metadata.kind,
+    tags: item.metadata.tags,
+    currentVersion: item.currentVersion,
+    provenance: item.metadata.provenance,
+  };
+  if (item.projectId !== projectId || !params.adapter.acceptsConnectionItem(view)) {
+    throw accessError;
+  }
+  if (params.adapter.validateItemUse) {
+    try {
+      params.adapter.validateItemUse({
+        item: view,
+        capability: params.capability,
+        access: params.access,
+        transport: params.transport,
+      });
+    } catch (error) {
+      throw normalizeUseError(error, params.ref.adapter);
     }
+  }
+  try {
     // Writing the same grant twice returns the first, so there is nothing to look up before it.
     await params.vault.grantItem(management, {
       itemId: item.id,
@@ -200,6 +246,8 @@ async function discoverConnectionItem(params: {
 }
 
 export function createConnectionService(dependencies: ConnectionServiceDependencies) {
+  const store = dependencies.store ?? new ConnectionOAuthIntentStore();
+  const sharedDependencies: ConnectionServiceDependencies = { ...dependencies, store };
   const adapters = new Map<string, ConnectionAdapter>();
   const register = (adapter: ConnectionAdapter): void => {
     const id = adapterName(adapter.id);
@@ -208,13 +256,13 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     }
     adapters.set(id, adapter);
   };
-  const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
+  const googleWorkspace = createGoogleWorkspaceConnectionAdapter(sharedDependencies);
   register(googleWorkspace);
-  register(createMicrosoft365ConnectionAdapter(dependencies));
-  register(createCustomOAuthConnectionAdapter(dependencies));
+  register(createMicrosoft365ConnectionAdapter(sharedDependencies));
+  register(createCustomOAuthConnectionAdapter(sharedDependencies));
   const cloudDrives = new Map<string, CloudDriveConnectionAdapter>();
   for (const descriptor of CLOUD_DRIVE_DESCRIPTORS) {
-    const adapter = createCloudDriveConnectionAdapter(descriptor, dependencies);
+    const adapter = createCloudDriveConnectionAdapter(descriptor, sharedDependencies);
     register(adapter);
     cloudDrives.set(adapter.provider, adapter);
   }
@@ -225,10 +273,10 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     }
     return adapter;
   };
-  if (resolvePlayerOneTestServiceReceiverUrl(dependencies.env ?? process.env)) {
-    register(createPlayerOneTestServiceConnectionAdapter(dependencies));
+  if (resolvePlayerOneTestServiceReceiverUrl(sharedDependencies.env ?? process.env)) {
+    register(createPlayerOneTestServiceConnectionAdapter(sharedDependencies));
   }
-  for (const adapter of dependencies.additionalAdapters ?? []) {
+  for (const adapter of sharedDependencies.additionalAdapters ?? []) {
     register(adapter);
   }
 
@@ -266,13 +314,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           transport: params.transport,
         });
       } catch (error) {
-        throw error instanceof ConnectionFailure
-          ? error
-          : new ConnectionFailure(
-              "missing_capability",
-              error instanceof Error ? error.message : "That is not something this connection gives.",
-              ref.adapter,
-            );
+        throw normalizeUseError(error, ref.adapter);
       }
     }
     const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
@@ -281,6 +323,9 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       vault,
       adapter,
       ref,
+      capability: params.capability,
+      access: params.access,
+      transport: params.transport,
       caller: params.caller,
       context: discovery,
     });
@@ -291,6 +336,18 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         ref.adapter,
       );
     }
+    if (adapter.validateItemUse) {
+      try {
+        adapter.validateItemUse({
+          item: access.item,
+          capability: params.capability,
+          access: params.access,
+          transport: params.transport,
+        });
+      } catch (error) {
+        throw normalizeUseError(error, ref.adapter);
+      }
+    }
     if (adapter.useForItem) {
       try {
         spec = await adapter.useForItem({
@@ -300,13 +357,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           transport: params.transport,
         });
       } catch (error) {
-        throw error instanceof ConnectionFailure
-          ? error
-          : new ConnectionFailure(
-              "missing_capability",
-              error instanceof Error ? error.message : "That is not something this connection gives.",
-              ref.adapter,
-            );
+        throw normalizeUseError(error, ref.adapter);
       }
     }
     if (!spec) {
@@ -325,11 +376,34 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const runtime: ConnectionRuntime = {
     catalogue: async (params = {}) => {
       const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
-      return selected
-        .toSorted((left, right) => left.id.localeCompare(right.id))
-        .map((adapter) => withProviderPack(structuredClone(adapter.manifest)));
+      const sorted = selected.toSorted((left, right) => left.id.localeCompare(right.id));
+      return await Promise.all(
+        sorted.map(async (adapter) => {
+          const manifest = withProviderPack(structuredClone(adapter.manifest));
+          const offer = await evaluateBrokeredOffer({
+            adapter: adapter.id,
+            projectId: params.projectId,
+            clients: sharedDependencies.connectionClients,
+            logger: sharedDependencies.logger,
+          });
+          if (offer.available) {
+            manifest.brokered = offer.offer
+              ? {
+                  offered: true,
+                  clientId: offer.clientId,
+                  capabilities: [...offer.capabilities],
+                }
+              : {
+                  offered: false,
+                  reason: offer.reason,
+                };
+          }
+          return manifest;
+        }),
+      );
     },
     list: async (params = {}) => {
+      await sweepExpiredPendingBrokeredConnections(brokeredCallbackDeps()).catch(() => undefined);
       const vault = dependencies.service ?? (await getVaultService());
       const items = await vault.listItems(connectionOperatorContext());
       const accounts: ConnectionAccount[] = [];
@@ -361,8 +435,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
           ...(accountEmail ? { accountEmail } : {}),
           ...(item.projectId ? { projectId: item.projectId } : {}),
           enabled: item.status === "active",
-          gives: [...(manifest.presentation?.gives ?? [])],
-          capabilities: callableCapabilities(adapter),
+          gives: described.gives ?? [...(manifest.presentation?.gives ?? [])],
+          capabilities: described.capabilities ?? callableCapabilities(adapter),
           ...(item.updatedAt ? { connectedAt: item.updatedAt } : {}),
         });
       }
@@ -403,6 +477,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       await get(params.adapter).disconnect({
         credentialRef: params.credentialRef,
         caller: params.caller,
+        ...(params.localOnly ? { localOnly: true } : {}),
       }),
     request: async (params) => {
       const { adapter, spec, item, vault } = await authorizeUse(params);
@@ -479,6 +554,16 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     },
   };
 
+  const brokeredCallbackDeps = () => ({
+    store,
+    vault: async () => sharedDependencies.service ?? (await getVaultService()),
+    deliver: sharedDependencies.deliver,
+    clients: sharedDependencies.connectionClients,
+    now: sharedDependencies.now,
+    requestTimeoutMs: sharedDependencies.requestTimeoutMs,
+    logger: sharedDependencies.logger,
+  });
+
   return {
     runtime,
     hasAdapter(id: string): boolean {
@@ -490,6 +575,18 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     },
     async oauthCallback(adapter: string, input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult> {
       return await get(adapter).oauthCallback(input);
+    },
+    async brokeredCallback(input: BrokeredOAuthCallbackInput): Promise<BrokeredOAuthCallbackResult> {
+      return await handleBrokeredOAuthCallback(input, brokeredCallbackDeps());
+    },
+    async brokeredFinishInspect(input: BrokeredFinishInspectInput): Promise<BrokeredFinishInspectResult> {
+      return await inspectBrokeredFinish(input, brokeredCallbackDeps());
+    },
+    async brokeredFinishSubmit(input: BrokeredFinishSubmitInput): Promise<BrokeredFinishSubmitResult> {
+      return await submitBrokeredFinish(input, brokeredCallbackDeps());
+    },
+    async sweepExpiredPendingBrokered(): Promise<number> {
+      return await sweepExpiredPendingBrokeredConnections(brokeredCallbackDeps());
     },
   };
 }

@@ -1161,8 +1161,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (connectionService) {
     setGatewayConnectionsRuntime(connectionService.runtime);
   }
-  const handleConnectionRequest = connectionService
-    ? createConnectionOAuthHttpHandler({ service: connectionService, logger: logConnections })
+  const createConnectionRequestHandler = connectionService
+    ? (authorizeOperatorSession: (req: import("node:http").IncomingMessage) => Promise<boolean>) =>
+        createConnectionOAuthHttpHandler({
+          service: connectionService,
+          authorizeOperatorSession,
+          logger: logConnections,
+        })
     : undefined;
   // Providers store: seed provider CONNECTION into providers.db + stamp the
   // marker BEFORE plugins boot, so a plugin that reads providers on register
@@ -1445,7 +1450,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     resolvedAuth,
     rateLimiter: authRateLimiter,
     gatewayTls,
-    handleConnectionRequest,
+    createConnectionRequestHandler,
     hooksConfig: () => hooksConfig,
     getHookClientIpConfig: () => hookClientIpConfig,
     pluginRegistry,
@@ -1639,6 +1644,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       nodeSendToSession,
       ...(typeof cfgAtStart.media?.ttlHours === "number"
         ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
+        : {}),
+      ...(connectionService
+        ? { sweepExpiredPendingConnections: () => connectionService.sweepExpiredPendingBrokered() }
         : {}),
     }));
   }

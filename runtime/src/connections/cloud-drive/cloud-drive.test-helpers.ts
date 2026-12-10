@@ -9,6 +9,12 @@ export function intentStore() {
     prune: vi.fn(),
     create: vi.fn((intent: ConnectionOAuthIntent) => intents.set(intent.id, intent)),
     get: vi.fn((_adapter: string, id: string) => intents.get(id)),
+    getById: vi.fn((id: string) => intents.get(id)),
+    updateCredentialItemId: vi.fn((intent: ConnectionOAuthIntent, credentialItemId: string, now: number) => {
+      const updated = { ...intent, credentialItemId, updatedAt: now };
+      intents.set(intent.id, updated);
+      return updated;
+    }),
     claim: vi.fn((_adapter: string, id: string, now: number, leaseMs: number) => {
       const intent = intents.get(id);
       if (!intent || (intent.status !== "pending" && intent.status !== "processing")) {

@@ -272,6 +272,12 @@ export type TurnOrigin = {
    * by `turnProvenanceStamp`.
    */
   ownerPhoneTurn?: true;
+  /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for
+   * a `hook` ingress turn (T-1210). Checked alongside the stored ingress row
+   * against per-agent `trustedRelayHooks`. Never copied by `turnProvenanceStamp`.
+   */
+  hookSourceId?: string;
 };
 
 /**

@@ -286,6 +286,8 @@ const FAILURE_REMEDY: Record<ConnectionFailureCode, string> = {
     "This agent has not been given this account. Keep the same Vault reference, and ask for it with oc_vault access_request, or tell the person. Do not ask them for a key instead.",
   invalid_request:
     "The call was wrong and the connection is fine: correct what the message names and call again. Do not tell the person to reconnect or to change anything.",
+  client_unavailable:
+    "The sign-in client for this connection is not available on this install. The person can remove it locally on the Connections page.",
 };
 
 export function createConnectionsTool(
@@ -381,12 +383,13 @@ export function createConnectionsTool(
           return jsonResult({
             status: "ok",
             connections,
-            notConnected: (await runtime.catalogue())
+            notConnected: (await runtime.catalogue(projectId ? { projectId } : {}))
               .filter((manifest) => !connected.has(manifest.id))
               .map((manifest) => ({
                 adapter: manifest.id,
                 label: manifest.label,
                 gives: manifest.presentation?.gives ?? [],
+                ...(manifest.brokered ? { brokered: manifest.brokered } : {}),
                 connectCard: connectCard(manifest),
               })),
             emailAccounts: getEmailAccounts(),
@@ -395,11 +398,17 @@ export function createConnectionsTool(
           });
         }
         if (action === "catalogue") {
+          const projectId = getProjectId(sessionKey);
           return jsonResult({
             status: "ok",
             adapters: withSetupCards(
               withFreeSecretNames(
-                withoutMarks(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
+                withoutMarks(
+                  await runtime.catalogue({
+                    ...(requestedAdapter ? { adapter } : {}),
+                    ...(projectId ? { projectId } : {}),
+                  }),
+                ),
                 await accountsOrNone(runtime),
               ),
             ),
@@ -496,13 +505,32 @@ export function createConnectionsTool(
         }
 
         if (action === "start") {
-          if (!credentialRef && adapter !== CUSTOM_OAUTH_ADAPTER_ID) {
+          const invalidSuppliedRef = params.credentialRef !== undefined && !credentialRef;
+          if (invalidSuppliedRef) {
             return failure(
               "credential_ref_required",
               "A native Vault reference is required to start a connection.",
               "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
               "config",
             );
+          }
+          if (!credentialRef && adapter !== CUSTOM_OAUTH_ADAPTER_ID) {
+            const manifest =
+              typeof runtime.catalogue === "function"
+                ? (
+                    await runtime
+                      .catalogue({ adapter, ...(context.projectId ? { projectId: context.projectId } : {}) })
+                      .catch(() => [])
+                  )[0]
+                : undefined;
+            if (!manifest?.brokered?.offered) {
+              return failure(
+                "credential_ref_required",
+                "A native Vault reference is required to start a connection.",
+                "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
+                "config",
+              );
+            }
           }
           return jsonResult({
             status: "ok",
@@ -559,9 +587,17 @@ export function createConnectionsTool(
         );
       } catch (error) {
         if (error instanceof ConnectionFailure) {
+          const projectId = getProjectId(sessionKey);
           const manifest =
             error.code === "not_connected" || error.code === "needs_reconnect"
-              ? (await runtime.catalogue({ adapter: error.adapter ?? adapter }).catch(() => []))[0]
+              ? (
+                  await runtime
+                    .catalogue({
+                      adapter: error.adapter ?? adapter,
+                      ...(projectId ? { projectId } : {}),
+                    })
+                    .catch(() => [])
+                )[0]
               : undefined;
           return failure(
             error.code,

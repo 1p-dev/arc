@@ -36,6 +36,25 @@ import { setBroadcastHealthUpdate } from "./server/health-state.js";
 import { notifyInstanceOverviewChanged, setInstanceOverviewEmitter } from "./server/instance-overview-events.js";
 import { pruneUsageEvents } from "./usage-db/store.js";
 
+export const PENDING_CONNECTIONS_SWEEP_INTERVAL_MS = 2 * 60_000;
+
+export function pendingConnectionsSweepJob(
+  sweep: () => Promise<number>,
+  onError?: (err: unknown) => void,
+): MaintenanceJob {
+  return {
+    name: "pending-connections-sweep",
+    label: "Pending connection cleanup",
+    description: "Revokes and deletes unfinished sign-in connections whose 10-minute confirmation window has expired.",
+    intervalMs: PENDING_CONNECTIONS_SWEEP_INTERVAL_MS,
+    initialDelayMs: 0,
+    run: async () => {
+      await sweep();
+    },
+    ...(onError ? { onError } : {}),
+  };
+}
+
 export function startGatewayMaintenanceTimers(params: {
   broadcast: (
     event: string,
@@ -62,6 +81,8 @@ export function startGatewayMaintenanceTimers(params: {
   agentRunSeq: Map<string, number>;
   nodeSendToSession: (sessionKey: string, event: string, payload: unknown) => void;
   mediaCleanupTtlMs?: number;
+  /** Sweeps expired pending brokered connections (10-minute confirmation window) at startup and every 2 minutes. */
+  sweepExpiredPendingConnections?: () => Promise<number>;
 }): {
   tickInterval: ReturnType<typeof setInterval>;
   /**
@@ -395,6 +416,14 @@ export function startGatewayMaintenanceTimers(params: {
   // added outside Arc's panel. Does nothing when no router is connected; first run
   // is a full interval after boot since boot discovery runs at startup.
   jobs.push(routerBackgroundSyncJob());
+
+  if (params.sweepExpiredPendingConnections) {
+    jobs.push(
+      pendingConnectionsSweepJob(params.sweepExpiredPendingConnections, (err) =>
+        params.logHealth.error(`pending connection cleanup failed: ${formatError(err)}`),
+      ),
+    );
+  }
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;
   // The media directory is the gateway's in this process, with or without a

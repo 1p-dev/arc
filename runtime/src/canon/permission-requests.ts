@@ -145,8 +145,12 @@ import {
 import {
   describeOutsideRelayTargetsChangeAsked,
   describeOutsideRelayTargetsRequestOutcome,
+  describeTrustedRelayHooksChangeAsked,
+  describeTrustedRelayHooksRequestOutcome,
   normalizeOutsideRelayTargetsRequestChange,
+  normalizeTrustedRelayHooksRequestChange,
   type OutsideRelayTargetsRequestChange,
+  type TrustedRelayHooksRequestChange,
 } from "./permission-requests-outside-relay.js";
 import {
   describePoolAssignChangeAsked,
@@ -188,6 +192,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "instructions-edit",
   "pool-assign",
   "outside-relay-targets",
+  "trusted-relay-hooks",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -391,7 +396,8 @@ export type PermissionRequestChange =
   | HarnessReachRequestChange
   | InstructionsEditRequestChange
   | PoolAssignRequestChange
-  | OutsideRelayTargetsRequestChange;
+  | OutsideRelayTargetsRequestChange
+  | TrustedRelayHooksRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -422,7 +428,7 @@ export const MODEL_PIN_GRANT_MINUTES = 30;
  * any jail, so `harness-reach` is for an agent that is not sandboxed.
  */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
-  if (kind === "outside-relay-targets") {
+  if (kind === "outside-relay-targets" || kind === "trusted-relay-hooks") {
     return true;
   }
   return targetSandboxed
@@ -854,6 +860,8 @@ export function normalizePermissionRequestChange(
       return normalizePoolAssignRequestChange(raw);
     case "outside-relay-targets":
       return normalizeOutsideRelayTargetsRequestChange(raw);
+    case "trusted-relay-hooks":
+      return normalizeTrustedRelayHooksRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -945,6 +953,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describePoolAssignChangeAsked(change);
     case "outside-relay-targets":
       return describeOutsideRelayTargetsChangeAsked(change);
+    case "trusted-relay-hooks":
+      return describeTrustedRelayHooksChangeAsked(change);
   }
 }
 
@@ -1078,6 +1088,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "outside-relay-targets") {
     return describeOutsideRelayTargetsRequestOutcome(parties, change, status);
+  }
+  if (change.kind === "trusted-relay-hooks") {
+    return describeTrustedRelayHooksRequestOutcome(parties, change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {
