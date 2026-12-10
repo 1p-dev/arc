@@ -434,12 +434,274 @@ def resolves_to_test_parallel(root, directory, command):
     return bool(resolved) and resolved[0] == "test-parallel"
 
 
+VITEST_DEFAULT_CONFIGS = (
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "vitest.config.cts",
+    "vitest.config.js",
+    "vitest.config.mjs",
+    "vitest.config.cjs",
+    "vite.config.ts",
+    "vite.config.mts",
+    "vite.config.cts",
+    "vite.config.js",
+    "vite.config.mjs",
+    "vite.config.cjs",
+)
+
+
+def expand_braces(pattern):
+    """Expand non-nested `{a,b}` brace groups in a glob, or None if negated/malformed."""
+    if not pattern or pattern.startswith("!"):
+        return None
+    if pattern.startswith("./"):
+        pattern = pattern[2:]
+    out = [""]
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "{":
+            j = pattern.find("}", i + 1)
+            if j < 0 or "{" in pattern[i + 1 : j]:
+                return None
+            alts = pattern[i + 1 : j].split(",")
+            out = [prefix + alt for prefix in out for alt in alts]
+            if len(out) > 64:
+                return None
+            i = j + 1
+        elif c == "}":
+            return None
+        else:
+            out = [prefix + c for prefix in out]
+            i += 1
+    return out
+
+
+def _strip_js_comments(text):
+    """Replace JS/TS comments with spaces while keeping string literals intact."""
+    out = []
+    i = 0
+    n = len(text)
+    quote = None
+    while i < n:
+        c = text[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in "\"'`":
+            quote = c
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            out.append(" ")
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            if j < 0:
+                break
+            out.append(" ")
+            i = j + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _skip_js_string(text, i):
+    """Advance past a JS/TS string literal starting at text[i], returning index after closing quote."""
+    quote = text[i]
+    i += 1
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if c == quote:
+            return i + 1
+        i += 1
+    return n
+
+
+def _parse_literal_string_array(text, i):
+    """Parse `[ "a", 'b', ... ]` starting at `[` -> (items, next_index) or (None, i)."""
+    n = len(text)
+    if i >= n or text[i] != "[":
+        return None, i
+    i += 1
+    items = []
+    while i < n:
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n:
+            return None, i
+        if text[i] == "]":
+            return items, i + 1
+        if text[i] not in ("'", '"'):
+            return None, i
+        end = _skip_js_string(text, i)
+        if end > n or text[end - 1] != text[i]:
+            return None, i
+        raw = text[i + 1 : end - 1]
+        if "\\" in raw:
+            return None, i
+        items.append(raw)
+        i = end
+        while i < n and text[i].isspace():
+            i += 1
+        if i < n and text[i] == ",":
+            i += 1
+        elif i < n and text[i] == "]":
+            return items, i + 1
+        else:
+            return None, i
+    return None, i
+
+
+def vitest_config_include(root, directory, config_arg=None):
+    """Static `test.include` globs from the lane's vitest config, or None when
+    the config is missing, dynamic, or sets `dir`/`projects`/`workspace`/spread.
+    Fail-closed: any uncertainty returns None so nothing is narrowed out."""
+    pkg_dir = os.path.join(root, directory)
+    if config_arg:
+        cfg_path = os.path.join(pkg_dir, config_arg)
+        if not os.path.isfile(cfg_path):
+            return None
+    else:
+        cfg_path = next(
+            (os.path.join(pkg_dir, name) for name in VITEST_DEFAULT_CONFIGS if os.path.isfile(os.path.join(pkg_dir, name))),
+            None,
+        )
+        if not cfg_path:
+            return None
+    try:
+        with open(cfg_path, encoding="utf-8", errors="replace") as fh:
+            clean = _strip_js_comments(fh.read())
+    except OSError:
+        return None
+
+    # Find every `test: {` outside strings; require a single unambiguous block.
+    n = len(clean)
+    test_starts = []
+    i = 0
+    while i < n:
+        c = clean[i]
+        if c in "\"'`":
+            i = _skip_js_string(clean, i)
+            continue
+        if clean.startswith("test", i):
+            prev_ok = i == 0 or not (clean[i - 1].isalnum() or clean[i - 1] in "_$.")
+            j = i + 4
+            if prev_ok and (j >= n or not (clean[j].isalnum() or clean[j] in "_$")):
+                while j < n and clean[j].isspace():
+                    j += 1
+                if j < n and clean[j] == ":":
+                    j += 1
+                    while j < n and clean[j].isspace():
+                        j += 1
+                    if j < n and clean[j] == "{":
+                        test_starts.append(j + 1)
+                        i = j + 1
+                        continue
+        i += 1
+    if len(test_starts) != 1:
+        return None
+
+    # Walk direct properties (depth == 1) of `test: { ... }`.
+    i = test_starts[0]
+    depth = 1
+    expect_key = True
+    includes = None
+    while i < n and depth > 0:
+        c = clean[i]
+        if c.isspace():
+            i += 1
+            continue
+        if c in "\"'`":
+            if depth == 1 and expect_key:
+                # Quoted property key: parse only if needed, otherwise skip.
+                end = _skip_js_string(clean, i)
+                key = clean[i + 1 : end - 1]
+                j = end
+                while j < n and clean[j].isspace():
+                    j += 1
+                if j < n and clean[j] == ":":
+                    if key in ("dir", "root", "projects", "workspace", "includeSource", "include"):
+                        return None
+                    expect_key = False
+                    i = j + 1
+                    continue
+                i = end
+                continue
+            i = _skip_js_string(clean, i)
+            continue
+        if depth == 1 and expect_key:
+            if c == "}":
+                depth = 0
+                break
+            if clean.startswith("...", i):
+                return None
+            m = re.match(r"[A-Za-z_$][\w$]*", clean[i:])
+            if m:
+                key = m.group(0)
+                j = i + len(key)
+                while j < n and clean[j].isspace():
+                    j += 1
+                if j < n and clean[j] == ":":
+                    if key in ("dir", "root", "projects", "workspace", "includeSource"):
+                        return None
+                    expect_key = False
+                    i = j + 1
+                    if key == "include":
+                        while i < n and clean[i].isspace():
+                            i += 1
+                        items, next_i = _parse_literal_string_array(clean, i)
+                        if not items:
+                            return None
+                        expanded = []
+                        for pat in items:
+                            pats = expand_braces(pat)
+                            if not pats:
+                                return None
+                            expanded.extend(pats)
+                        includes = expanded
+                        i = next_i
+                    continue
+                # Shorthand property (e.g. `include,` or `dir,`).
+                if key in ("include", "dir", "root", "projects", "workspace", "includeSource"):
+                    return None
+                expect_key = False
+                i = j
+                continue
+        if c in "{[(":
+            depth += 1
+        elif c in "}])":
+            depth -= 1
+            if depth == 0:
+                break
+        elif c == "," and depth == 1:
+            expect_key = True
+        i += 1
+    return includes if depth == 0 and includes else None
+
+
 def lane_members(root, directory, command):
     """The test files this lane collects, as a predicate on a repo path, read
-    from the lane's own command: test-parallel's own plan (its JSON listing
-    runs with node alone, no install), or a vitest run's positional filters and
-    --dir. None when the command does not say -- then any test may be the
-    lane's, and nothing is narrowed."""
+    from the lane's own command and vitest config: test-parallel's own plan
+    (its JSON listing runs with node alone, no install), or a vitest run's
+    positional filters, --dir, --exclude, and static `test.include`. None when
+    nothing narrows it -- then any test may be the lane's."""
     resolved = resolve_command(root, directory, command)
     if not resolved:
         return None
@@ -465,7 +727,7 @@ def lane_members(root, directory, command):
             files.update(base + f for f in listed)
         return lambda p: p in files
     words = args[1:] if args[:1] == ["run"] else args
-    positionals, test_dir = [], None
+    positionals, excludes, test_dir, config_arg = [], [], None, None
     i = 0
     while i < len(words):
         w = words[i]
@@ -474,19 +736,48 @@ def lane_members(root, directory, command):
                 test_dir = words[i + 1]
             elif w.startswith("--dir="):
                 test_dir = w.split("=", 1)[1]
+            elif w in ("-c", "--config") and i + 1 < len(words):
+                config_arg = words[i + 1]
+            elif w.startswith("--config="):
+                config_arg = w.split("=", 1)[1]
+            elif w.startswith("-c="):
+                config_arg = w.split("=", 1)[1]
+            elif w == "--exclude" and i + 1 < len(words):
+                excludes.append(words[i + 1])
+            elif w.startswith("--exclude="):
+                excludes.append(w.split("=", 1)[1])
             if "=" not in w and w in VITEST_VALUE_FLAGS:
                 i += 1
         else:
             positionals.append(w)
         i += 1
-    if positionals:
-        # vitest's own rule: a filter matches a file whose path contains it.
-        lowered = [x.lower() for x in positionals]
-        return lambda p: p.startswith(base) and any(x in p[len(base):].lower() for x in lowered)
-    if test_dir:
-        prefix = base + test_dir.strip("/") + "/"
-        return lambda p: p.startswith(prefix)
-    return None
+    config_include = None if test_dir else vitest_config_include(root, directory, config_arg)
+    exclude_globs = []
+    for pat in excludes:
+        expanded = expand_braces(pat)
+        if expanded:
+            exclude_globs.extend(expanded)
+    if not (positionals or test_dir or config_include or exclude_globs):
+        return None
+    # vitest's own rule: a positional filter matches a file whose path contains it.
+    lowered = [x.lower() for x in positionals]
+    dir_prefix = test_dir.strip("/") + "/" if test_dir else None
+
+    def matches_lane(p):
+        if not p.startswith(base):
+            return False
+        rel = p[len(base):]
+        if config_include and not matches_any(rel, config_include):
+            return False
+        if dir_prefix and not rel.startswith(dir_prefix):
+            return False
+        if lowered and not any(x in rel.lower() for x in lowered):
+            return False
+        if exclude_globs and matches_any(rel, exclude_globs):
+            return False
+        return True
+
+    return matches_lane
 
 
 TEST_FILE_RE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
