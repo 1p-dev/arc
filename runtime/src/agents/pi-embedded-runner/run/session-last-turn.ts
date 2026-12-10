@@ -40,6 +40,8 @@ const PER_TURN_FIELDS = [
   "clientMessageId",
   // This turn's start id, minted by its run and never repeated (`sessions/turn-start-transcript.ts`).
   "turnStartId",
+  // This hook turn's producer-stamped source id, belonging strictly to this webhook delivery (T-1210).
+  "hookSourceId",
   "uiResponse",
   "replyToMessage",
   "suppressAssistantDisplay",

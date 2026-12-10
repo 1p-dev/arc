@@ -950,7 +950,7 @@ export function createAgentChatRuntime(
         ? embeddedDeliveryOutlook({
             sessionKey: targetSessionKey,
             sessionId: activeTargetRun?.sessionId ?? targetEntry?.sessionId,
-            inputProvenance: outgoingDescriptor.provenance,
+            inputProvenance: exchange.deliveredProvenance ?? outgoingDescriptor.provenance,
           })
         : undefined;
     // Background turns paused for disk (T-1202): tell the sender immediately when their new turn will wait on a disk hold.

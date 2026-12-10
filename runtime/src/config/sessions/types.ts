@@ -365,6 +365,12 @@ export type SessionEntry = {
    */
   messageOrigin?: MessageOrigin;
   /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID on
+   * a `hook:*` ingress session row (T-1210). Overwritten (or cleared) by the
+   * hook ingress producer on each hook run; never read from request input.
+   */
+  hookSourceId?: string;
+  /**
    * The scheduled jobs the turn that started this helper chat descends from,
    * by id (`sessions/turn-scheduled-jobs.ts`); written beside `messageOrigin`
    * and immutable once set. Every later turn of the chat carries them

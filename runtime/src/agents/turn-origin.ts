@@ -75,6 +75,8 @@ export type TurnOriginRun = {
   inputSystemEntries?: readonly unknown[];
   /** The stamp a door with no provenance gives its message (a webhook's). */
   messageOrigin?: MessageOrigin;
+  /** Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for a hook ingress run (T-1210). */
+  hookSourceId?: string;
   trigger?: string;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: string;
@@ -234,12 +236,17 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   // Narrow by recorded scheduledJobMakers: an explicitly outside makerSessionKey on any carried scheduled job
   // keeps the turn outside even if an earlier stamp carried operator (Design Gate item 4).
   const narrowedTurn = narrowTurnByScheduledJobMakers(turn, scheduledJobs.scheduledJobMakers);
+  const hookSourceId =
+    narrowedTurn.origin === "hook" && !unreadable && typeof run.hookSourceId === "string" && run.hookSourceId.trim()
+      ? run.hookSourceId.trim()
+      : undefined;
   return {
     ...narrowedTurn,
     ...scheduledJobs,
     ...(receivedOnly.length > 0 ? { receivedScheduledJobs: receivedOnly } : {}),
     ...unreadableMark,
     ...unverifiedMark,
+    ...(hookSourceId ? { hookSourceId } : {}),
     ...(messageOrigin ? { messageOrigin } : {}),
   };
 }

@@ -15,8 +15,10 @@ import {
 import { captureEnv } from "../test-utils/env.js";
 import {
   readAgentOutsideRelayTargets,
+  readAgentTrustedRelayHooks,
   registerOutsideRelayTargetsRpcs,
   writeAgentOutsideRelayTargets,
+  writeAgentTrustedRelayHooks,
 } from "./outside-relay-targets.js";
 
 const envKeys = [
@@ -286,5 +288,86 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
     });
     expect(approveAfterMove.ok).toBe(false);
     expect(readAgentOutsideRelayTargets("local-lead")).toMatchObject({ ok: true, targets: [LEAD_B] });
+  });
+
+  it("rehydrates a valid pending trusted-relay-hooks card across restart, drops a tampered or stale one, and applies on Approve", async () => {
+    const HOOK_A = "webhook:whk_4ee1697683f520874409db9f";
+    const HOOK_B = "mapping:grafana-alerts";
+    const installHost = () => {
+      const store = createFilePermissionRequestPendingStore({ filePath: pendingPath });
+      configurePermissionRequests(
+        createPermissionRequestHost({
+          appendSystemEntry: vi.fn(async () => ({ ok: true })),
+          deliverSystemSessionInput: vi.fn(async () => ({ ok: true })),
+          store,
+          log: { info: () => {}, warn: () => {}, error: () => {} },
+        }),
+      );
+    };
+
+    installHost();
+    const staleRaise = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "trusted-relay-hooks", hooks: [HOOK_A], expectedPrevious: [HOOK_B] },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(staleRaise.ok).toBe(false);
+
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "trusted-relay-hooks", hooks: [HOOK_A], expectedPrevious: null },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(raised.ok).toBe(true);
+    if (!raised.ok) {
+      return;
+    }
+
+    // Tamper with persisted hooks -> restore drops fail-closed.
+    const stored = JSON.parse(fs.readFileSync(pendingPath, "utf8"));
+    const tampered = structuredClone(stored);
+    tampered.pending[0].change.hooks = [HOOK_B];
+    fs.writeFileSync(pendingPath, JSON.stringify(tampered, null, 2));
+
+    resetPermissionRequestsForTests();
+    installHost();
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
+    expect(readAgentTrustedRelayHooks("local-lead")).toMatchObject({ ok: true, hooks: null });
+
+    // Clean restore applies on Approve.
+    fs.writeFileSync(pendingPath, JSON.stringify(stored, null, 2));
+    resetPermissionRequestsForTests();
+    installHost();
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 1, expired: 0 });
+    const approved = await resolvePermissionRequest({
+      id: raised.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(true);
+    expect(readAgentTrustedRelayHooks("local-lead")).toMatchObject({ ok: true, hooks: [HOOK_A] });
+
+    // Direct writer refuses stale expectedPrevious and engram.
+    const staleWrite = await writeAgentTrustedRelayHooks({
+      agentId: "local-lead",
+      hooks: [HOOK_B],
+      expectedPrevious: null,
+      label: "test-stale-hooks",
+    });
+    expect(staleWrite.ok).toBe(false);
+    if (!staleWrite.ok) {
+      expect(staleWrite.error).toBe("stale_request");
+    }
+    const engramWrite = await writeAgentTrustedRelayHooks({
+      agentId: "engram",
+      hooks: [HOOK_A],
+      label: "test-engram-hooks",
+    });
+    expect(engramWrite.ok).toBe(false);
+    if (!engramWrite.ok) {
+      expect(engramWrite.error).toBe("protected_system_agent");
+    }
   });
 });

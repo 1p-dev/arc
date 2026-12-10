@@ -1,5 +1,5 @@
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import { isCanonicalSubagentKey } from "../../canon/outside-relay-targets.js";
+import { isCanonicalSubagentKey, normalizeTrustedRelayHookId } from "../../canon/outside-relay-targets.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -80,6 +80,41 @@ function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAge
     allowed.add(normalizeSessionKey(entry));
   }
   return allowed;
+}
+
+/** Whether `targetSessionKey` is explicitly listed in the requester's configured `outsideRelayTargets`. */
+export function isConfiguredOutsideRelayTarget(
+  cfg: PlayerOneConfig,
+  requesterAgentId: string,
+  targetSessionKey: string,
+): boolean {
+  const targetKey = normalizeSessionKey(targetSessionKey);
+  if (!isCanonicalSubagentKey(targetKey)) {
+    return false;
+  }
+  return resolveConfiguredOutsideRelayTargets(cfg, requesterAgentId).has(targetKey);
+}
+
+/**
+ * Whether `hookSourceId` (a producer-stamped namespaced ID: `webhook:whk_...`
+ * or `mapping:<explicitId>`) is explicitly named in the requester agent's
+ * per-agent `trustedRelayHooks` setting (T-1210, Mai ruling b + D1). Strictly
+ * per-agent; never falls back to `agents.defaults`.
+ */
+export function isConfiguredTrustedRelayHook(
+  cfg: PlayerOneConfig,
+  requesterAgentId: string,
+  hookSourceId: string | undefined,
+): boolean {
+  const canonicalSource = normalizeTrustedRelayHookId(hookSourceId);
+  if (!canonicalSource) {
+    return false;
+  }
+  const rawHooks = resolveAgentConfig(cfg, requesterAgentId)?.trustedRelayHooks;
+  if (!Array.isArray(rawHooks)) {
+    return false;
+  }
+  return rawHooks.some((entry) => typeof entry === "string" && normalizeTrustedRelayHookId(entry) === canonicalSource);
 }
 
 /**

@@ -43,6 +43,7 @@ type ResolvedAgentConfig = {
   groupChat?: AgentEntry["groupChat"];
   subagents?: AgentEntry["subagents"];
   outsideRelayTargets?: AgentEntry["outsideRelayTargets"];
+  trustedRelayHooks?: AgentEntry["trustedRelayHooks"];
   sandbox?: AgentEntry["sandbox"];
   tools?: AgentEntry["tools"];
 };
@@ -184,6 +185,7 @@ export function resolveAgentConfig(cfg: PlayerOneConfig, agentId: string): Resol
     groupChat: entry.groupChat,
     subagents: typeof entry.subagents === "object" && entry.subagents ? entry.subagents : undefined,
     outsideRelayTargets: Array.isArray(entry.outsideRelayTargets) ? entry.outsideRelayTargets : undefined,
+    trustedRelayHooks: Array.isArray(entry.trustedRelayHooks) ? entry.trustedRelayHooks : undefined,
     sandbox: entry.sandbox,
     tools: entry.tools,
   };

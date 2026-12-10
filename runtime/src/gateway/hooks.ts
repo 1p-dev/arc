@@ -220,6 +220,11 @@ export type HookAgentDispatchPayload = Omit<HookAgentPayload, "sessionKey"> & {
   sessionKey: string;
   allowUnsafeExternalContent?: boolean;
   externalContentSource?: HookExternalContentSource;
+  /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID.
+   * Never read from request payloads (`HookAgentPayload` intentionally omits it).
+   */
+  hookSourceId?: string;
 };
 
 const listHookChannelValues = () => ["last", ...listChannelPlugins().map((plugin) => plugin.id)];

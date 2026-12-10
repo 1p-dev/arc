@@ -283,6 +283,11 @@ export type RunEmbeddedPiAgentParams = {
    */
   messageOrigin?: MessageOrigin;
   /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for
+   * a hook ingress run (T-1210). Never read from request payloads.
+   */
+  hookSourceId?: string;
+  /**
    * The scheduled jobs whose run this is, by id: the job itself, then the jobs
    * the turn that made it descends from (`parentJobs`). Set by the scheduler's
    * run and never by a hook's: the turn carries them, and so does every message
