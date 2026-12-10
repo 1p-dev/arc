@@ -33,6 +33,8 @@ import { clearConfirmTokensForTest } from "../../agents/confirm/tokens.js";
 import { resolveApiKeyForProvider } from "../../agents/model-auth.js";
 import { resetModelCatalogCache } from "../../agents/model-catalog.js";
 import { discoveredModelFromRaw, parseOpenAICompatModelEntry } from "../../agents/models-config.providers.discovery.js";
+import { registerDiscoveredProviders } from "../../agents/pi-model-discovery.js";
+import { clearDiscoveredModelMetadata } from "../../agents/providers/discovered-model-metadata.js";
 import {
   getDiscoveredModels,
   refreshProviderDiscovery,
@@ -320,6 +322,9 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
         },
       },
     });
+    // Mirror ModelRegistry refresh (`pi-model-discovery.ts`): populates `discovered-model-metadata`
+    // (canonicalRef mappings used by `discoveredRowsServingCanonical`).
+    registerDiscoveredProviders({ registerProvider: () => {} });
   }
 
   async function captureVaultKey(title: string, value: string): Promise<{ id: string; ref: VaultRef }> {
@@ -365,6 +370,7 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
     setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
     resetDiscoveryCacheForTests();
+    clearDiscoveredModelMetadata();
     resetModelCatalogCache();
     clearConfirmTokensForTest();
     clearPluginManifestRegistryCache();
@@ -402,6 +408,7 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     setProvidersDbPathForTests(null);
     setRoutingDbPathForTests(null);
     resetDiscoveryCacheForTests();
+    clearDiscoveredModelMetadata();
     resetModelCatalogCache();
     clearConfirmTokensForTest();
     clearPluginManifestRegistryCache();
@@ -605,7 +612,8 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     expect(pinnedGpt.providerOverride).toBe("cliproxy");
     expect(pinnedGpt.modelOverride).toBe("gpt-6.2-astra");
 
-    // 4c. Pre-existing chat already persisted on removed `@anthropic:via:cliproxy:a1` lazily repins to cliproxy.
+    // 4c. Pre-existing chat already persisted on removed `@anthropic:via:cliproxy:a1` lazily repins
+    //     to `cliproxy/claude-haiku-5-5` (keeping the pinned model on the re-added router, D-1201).
     const preExistingDeadVia: SessionEntry = {
       sessionId: "sess-pre-existing-via",
       updatedAt: Date.now(),
@@ -615,7 +623,9 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     const preExistingReconciled = reconcileSessionModelPinDetailed({ entry: preExistingDeadVia, cfg: cfgAfterReadd });
     expect(preExistingReconciled.repinned).toBe(true);
     expect(preExistingDeadVia.providerOverride).toBe("cliproxy");
+    expect(preExistingDeadVia.modelOverride).toBe("claude-haiku-5-5");
     expect(preExistingDeadVia.repinNotice?.oldModel).toBe("anthropic/claude-haiku-5-5");
+    expect(preExistingDeadVia.repinNotice?.newModel).toBe("cliproxy/claude-haiku-5-5");
 
     // 4d. Unpinned chat (Default route): ghost `openai-codex:oauth-stale` in 1p.json is
     //     `provider_not_connected`, so routing falls through cleanly to `cliproxy/*`.

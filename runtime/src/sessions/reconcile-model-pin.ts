@@ -25,10 +25,18 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
 import { modelKey } from "../agents/model-key.js";
-import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
+import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import {
+  discoveredRowsServingCanonical,
+  listDiscoveredModelIdsForProvider,
+} from "../agents/providers/discovered-model-metadata.js";
+import {
+  isVirtualAccountProfileId,
+  parseVirtualAccountProfileId,
+} from "../agents/providers/virtual-account-adapter.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
-import { type ResolvedRoute, resolveRoute } from "../agents/routing/router.js";
+import { type ResolvedRoute, resolveProviderConnectivity, resolveRoute } from "../agents/routing/router.js";
 import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -124,6 +132,81 @@ function readPinRef(
     const provider = rawModel.slice(0, slash).trim();
     const model = rawModel.slice(slash + 1).trim();
     return provider && model ? { provider, model, ...(profileId ? { profileId } : {}) } : undefined;
+  }
+  return undefined;
+}
+
+function findSameModelRepinTarget(params: {
+  cfg: PlayerOneConfig | undefined;
+  pin: { provider: string; model: string; profileId?: string };
+  poolId?: string;
+  caller: AvailabilityQuery["caller"];
+  now: number;
+  evaluate: (query: AvailabilityQuery, deps?: EvaluateAvailabilityDeps) => AvailabilityVerdict;
+  evaluateDeps?: EvaluateAvailabilityDeps;
+}): { provider: string; model: string } | undefined {
+  const canonicalRef = `${params.pin.provider}/${params.pin.model}`;
+  const preferredProvider = params.pin.profileId
+    ? parseVirtualAccountProfileId(params.pin.profileId)?.adapter.trim().toLowerCase()
+    : undefined;
+  const connectivity = resolveProviderConnectivity(params.cfg ?? {});
+  const connected = new Set(connectivity.ids.map((id) => normalizeProviderIdForAuth(id)));
+  if (params.evaluateDeps?.store?.profiles) {
+    for (const cred of Object.values(params.evaluateDeps.store.profiles)) {
+      const id = cred?.provider ? normalizeProviderIdForAuth(cred.provider) : "";
+      if (id && !connectivity.disabled.has(id)) {
+        connected.add(id);
+      }
+    }
+  }
+
+  const candidates: Array<{ provider: string; id: string }> = [];
+  const seen = new Set<string>();
+  const pushCandidate = (provider: string, id: string) => {
+    const key = `${provider.toLowerCase()}/${id.toLowerCase()}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    candidates.push({ provider, id });
+  };
+
+  // Prefer the same router adapter first (e.g. a router re-added client-key-only), then any
+  // other connected discovered provider serving the same canonical model (D-1201: a pin means the model).
+  const canonicalMatches = discoveredRowsServingCanonical(canonicalRef);
+  if (preferredProvider) {
+    for (const row of canonicalMatches) {
+      if (normalizeProviderIdForAuth(row.provider) === preferredProvider) {
+        pushCandidate(row.provider, row.id);
+      }
+    }
+    for (const id of listDiscoveredModelIdsForProvider(preferredProvider)) {
+      if (id.toLowerCase() === params.pin.model.toLowerCase()) {
+        pushCandidate(preferredProvider, id);
+      }
+    }
+  }
+  for (const row of canonicalMatches) {
+    pushCandidate(row.provider, row.id);
+  }
+
+  for (const candidate of candidates) {
+    if (!connected.has(normalizeProviderIdForAuth(candidate.provider))) {
+      continue;
+    }
+    const candidateVerdict = params.evaluate(
+      {
+        kind: "chat",
+        modelRef: { provider: candidate.provider, model: candidate.id },
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        caller: params.caller,
+        now: params.now,
+      },
+      params.evaluateDeps,
+    );
+    if (candidateVerdict.enabled && candidateVerdict.automatic && candidateVerdict.readyProfiles.length > 0) {
+      return { provider: candidate.provider, model: candidate.id };
+    }
   }
   return undefined;
 }
@@ -417,21 +500,45 @@ export function reconcileSessionModelPinDetailed(params: {
     (shouldLazilyRepinReason(verdict.reason) || (verdict.reason === "not_connected" && isMissingPinnedViaProfile)) &&
     !isOperatorIgnored
   ) {
-    const defaultRoute = defaultRouteFor({
-      cfg: params.cfg,
-      entry,
-      sessionKey: params.sessionKey,
-      poolId: params.poolId,
-      deps: params.deps,
-    });
-    if (defaultRoute.source !== "none") {
-      const nextRef = `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`;
-      const targetModel = defaultRoute.primaryProfileId
-        ? `${defaultRoute.primary.model}@${defaultRoute.primaryProfileId}`
-        : defaultRoute.primary.model;
+    const sameModelTarget =
+      verdict.reason === "not_connected" && isMissingPinnedViaProfile
+        ? findSameModelRepinTarget({
+            cfg: params.cfg,
+            pin,
+            poolId: params.poolId,
+            caller,
+            now,
+            evaluate,
+            evaluateDeps: params.deps?.evaluateDeps,
+          })
+        : undefined;
+    const targetSelection = sameModelTarget
+      ? { provider: sameModelTarget.provider, model: sameModelTarget.model, profileId: undefined }
+      : (() => {
+          const defaultRoute = defaultRouteFor({
+            cfg: params.cfg,
+            entry,
+            sessionKey: params.sessionKey,
+            poolId: params.poolId,
+            deps: params.deps,
+          });
+          if (defaultRoute.source === "none") {
+            return undefined;
+          }
+          return {
+            provider: defaultRoute.primary.provider,
+            model: defaultRoute.primary.model,
+            profileId: defaultRoute.primaryProfileId,
+          };
+        })();
+    if (targetSelection) {
+      const nextRef = `${targetSelection.provider}/${targetSelection.model}`;
+      const targetModel = targetSelection.profileId
+        ? `${targetSelection.model}@${targetSelection.profileId}`
+        : targetSelection.model;
       const sameModelAndProfile =
         nextRef.toLowerCase() === pinnedRef.toLowerCase() &&
-        (defaultRoute.primaryProfileId ?? undefined) === (pin.profileId ?? undefined);
+        (targetSelection.profileId ?? undefined) === (pin.profileId ?? undefined);
       if (!sameModelAndProfile) {
         const beforeProvider = entry.providerOverride;
         const beforeModel = entry.modelOverride;
@@ -444,7 +551,7 @@ export function reconcileSessionModelPinDetailed(params: {
         applyModelOverrideToSessionEntry({
           entry,
           selection: {
-            provider: defaultRoute.primary.provider,
+            provider: targetSelection.provider,
             model: targetModel,
           },
         });
@@ -455,7 +562,7 @@ export function reconcileSessionModelPinDetailed(params: {
             sessionKey: params.sessionKey,
             beforeProvider,
             beforeModel,
-            target: { provider: defaultRoute.primary.provider, model: targetModel },
+            target: { provider: targetSelection.provider, model: targetModel },
             repinNotice,
           });
         }
