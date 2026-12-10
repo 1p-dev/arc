@@ -1,7 +1,7 @@
 ---
 name: email-connect
 tags: [email, connect, gmail, imap, smtp, fastmail, icloud, outlook, microsoft-365, proton, inbox, mailbox, app-password, receive, bridge, link]
-description: "Connecting, setting up, fixing or removing the operator's email so the agent can read and send mail: Gmail, Fastmail, iCloud, Outlook or Microsoft 365 (app password or modern sign-in), Proton, any IMAP/SMTP mailbox, or a send-only sending service (SendGrid, Brevo, Mailgun, Postmark, SES). Also a second inbox or one for another agent, who may email the agent (allowed and blocked senders, spam and newsletter filters), sending alerts to the inbox, disconnecting, and sign-in or delivery errors. Writing or sending a message is email-send."
+description: "Connecting, setting up, fixing or removing the operator's email so the agent can read and send mail: Gmail, Fastmail, iCloud, Outlook or Microsoft 365 (app password or modern sign-in), Proton, any IMAP/SMTP mailbox, or a send-only sending service (SendGrid, Brevo, Mailgun, Postmark, SES). Connecting Gmail with Google sign-in starts in google-workspace; this skill then sets up the inbox. Also a second inbox or one for another agent, who may email the agent (allowed and blocked senders, spam and newsletter filters), sending alerts to the inbox, disconnecting, and sign-in or delivery errors. Writing or sending a message is email-send."
 metadata:
   player-one:
     emoji: "✉️"
