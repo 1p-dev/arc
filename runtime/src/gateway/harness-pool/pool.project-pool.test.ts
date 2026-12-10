@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
 import { sessionPlacements } from "../../agents/auth-profiles/placement-recent.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
@@ -84,11 +85,15 @@ function seedProject(id: string, name: string, defaultPoolId: string | null, all
 describe("T-1210: harness sessions honour session, project and agent pools (fail closed)", () => {
   let stateDir: string;
   let prevStateDir: string | undefined;
+  let prevSingleStore: string | undefined;
 
   beforeEach(() => {
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     stateDir = mkdtempSync(join(tmpdir(), "t1210-harness-pool-"));
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    recheckAuthSingleStoreEnabled();
     setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
     closeRoutingStore();
     forgetStickyAccountsForTests();
@@ -135,6 +140,12 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
     } else {
       process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
     }
+    if (prevSingleStore === undefined) {
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    } else {
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+    }
+    recheckAuthSingleStoreEnabled();
     rmSync(stateDir, { recursive: true, force: true });
   });
 
@@ -191,7 +202,7 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
     store.usageStats = {
       "anthropic:default": {
         usageCooldownUntil: reset1,
-        usageCooldownReason: "five_hour_limit",
+        usageCooldownReason: "5h-limit",
       },
     };
     const caller: HarnessCaller = {
@@ -212,7 +223,7 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
     // 2. Both g1 accounts at limit while Default (a5..a1) is healthy and ANTHROPIC_API_KEY is set -> MUST wait, NEVER spill.
     store.usageStats["anthropic:via:cliproxy:a2"] = {
       usageCooldownUntil: reset2,
-      usageCooldownReason: "five_hour_limit",
+      usageCooldownReason: "5h-limit",
     };
     forgetStickyAccountsForTests();
 
@@ -230,7 +241,11 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
 
       const walk = createAccountWalk({
         provider: "anthropic",
-        model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+        model: {
+          provider: "anthropic",
+          api: "anthropic-messages",
+          baseUrl: "https://api.anthropic.com",
+        },
         modelId: "claude-opus-5-5",
         store,
         ...exhaustedPool.walkOptions,
@@ -244,7 +259,7 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
           provider: "anthropic",
           scope: "pool",
           until: reset1,
-          reason: "five_hour_limit",
+          reason: "5h-limit",
         },
       });
     } finally {
@@ -267,13 +282,22 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
       agentId: "claude",
       projectId: "deleted-pool-proj",
     };
-    const pool = openHarnessPool({ apiKeyId: caller.keyId, provider: "anthropic", caller, store: () => store });
+    const pool = openHarnessPool({
+      apiKeyId: caller.keyId,
+      provider: "anthropic",
+      caller,
+      store: () => store,
+    });
     expect(pool.walkOptions.poolId).toBe("missing-pool");
     expect(pool.walkOptions.listed).toEqual([]);
 
     const walk = createAccountWalk({
       provider: "anthropic",
-      model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+      model: {
+        provider: "anthropic",
+        api: "anthropic-messages",
+        baseUrl: "https://api.anthropic.com",
+      },
       modelId: "claude-opus-5-5",
       store,
       ...pool.walkOptions,
@@ -501,7 +525,7 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
       usageStats: {
         "anthropic:default": {
           usageCooldownUntil: Date.now() + 30 * 60_000,
-          usageCooldownReason: "five_hour_limit",
+          usageCooldownReason: "5h-limit",
         },
       },
     };
