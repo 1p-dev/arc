@@ -4,6 +4,9 @@
  * point reads are O(1) with zero SQLite queries and zero full session scans.
  */
 
+import { isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { openRoutingStoreHandle } from "./store.js";
 
 const MAX_REDIRECT_HOPS = 4;
@@ -295,6 +298,222 @@ export function clearMigratedModelRefs(): void {
   }
   handle.db.exec(`DELETE FROM migrated_model_refs`);
   handle.bump();
+}
+
+export type PruneMigrationRedirectsParams = {
+  /** Explicitly removed profile IDs (e.g. `cliproxy:default`, `anthropic:via:cliproxy:a1`). */
+  profileIds?: Iterable<string>;
+  /** Verified-empty provider IDs whose last account was removed (e.g. `cliproxy`). */
+  providerIds?: Iterable<string>;
+  /**
+   * Profile IDs still present in the auth store. Redirects whose target profile is still live are kept
+   * (unless the target profile itself is in `profileIds`).
+   */
+  liveProfileIds?: ReadonlySet<string>;
+  /**
+   * Fallback live-provider check when `liveProfileIds` is not supplied by the caller: protects redirects
+   * whose target profile belongs to a provider that still holds live accounts.
+   */
+  hasLiveProvider?: (normalizedProviderId: string) => boolean;
+};
+
+export type PruneMigrationRedirectsResult = {
+  profilesDeleted: number;
+  modelRefsDeleted: number;
+};
+
+function profileIdProvider(profileId: string): string | undefined {
+  const colon = profileId.indexOf(":");
+  if (colon <= 0) {
+    return undefined;
+  }
+  return normalizeProviderId(profileId.slice(0, colon)) || undefined;
+}
+
+function parseModelRefParts(raw: string): { provider?: string; profile?: string } {
+  const { model, profile } = splitTrailingAuthProfile(raw);
+  const slash = model.indexOf("/");
+  const provider = slash > 0 && slash < model.length - 1 ? normalizeProviderId(model.slice(0, slash)) : undefined;
+  return {
+    provider: provider || undefined,
+    profile: profile?.trim() || undefined,
+  };
+}
+
+/**
+ * Disconnect-time cleanup for `migrated_profiles` and `migrated_model_refs`: atomically deletes redirect
+ * rows pointing at removed accounts, scoped to removed connections, or originating from / targeting
+ * verified-empty providers whose target is no longer live. Never called at boot.
+ */
+export function pruneMigrationRedirects(params: PruneMigrationRedirectsParams): PruneMigrationRedirectsResult {
+  const removedProfiles = new Set([...(params.profileIds ?? [])].map((id) => id.trim()).filter(Boolean));
+  const removedProviders = new Set(
+    [...(params.providerIds ?? [])]
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .map((id) => normalizeProviderId(id))
+      .filter(Boolean),
+  );
+  if (removedProfiles.size === 0 && removedProviders.size === 0) {
+    return { profilesDeleted: 0, modelRefsDeleted: 0 };
+  }
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return { profilesDeleted: 0, modelRefsDeleted: 0 };
+  }
+  // Fast path: skip the write lock when both redirect tables are empty.
+  const current = getRedirectCache();
+  if (current.profiles.size === 0 && current.modelRefs.size === 0) {
+    return { profilesDeleted: 0, modelRefsDeleted: 0 };
+  }
+
+  const hasExplicitLiveProfiles = params.liveProfileIds !== undefined;
+  const liveProfiles = params.liveProfileIds;
+  const hasLiveProvider = params.hasLiveProvider;
+  const liveProvidersFromProfiles = new Set<string>();
+  if (liveProfiles) {
+    for (const profileId of liveProfiles) {
+      if (removedProfiles.has(profileId)) {
+        continue;
+      }
+      const provider = profileIdProvider(profileId);
+      if (provider) {
+        liveProvidersFromProfiles.add(provider);
+      }
+    }
+  }
+  const isProviderLive = (normalizedProvider: string): boolean => {
+    if (removedProviders.has(normalizedProvider)) {
+      return false;
+    }
+    return liveProvidersFromProfiles.has(normalizedProvider) || hasLiveProvider?.(normalizedProvider) === true;
+  };
+  const isProfileTargetLive = (targetProfileId: string): boolean => {
+    if (removedProfiles.has(targetProfileId)) {
+      return false;
+    }
+    if (hasExplicitLiveProfiles) {
+      return liveProfiles!.has(targetProfileId);
+    }
+    const targetProvider = profileIdProvider(targetProfileId);
+    return targetProvider !== undefined && isProviderLive(targetProvider);
+  };
+  const isModelRefTargetLive = (parts: { provider?: string; profile?: string }): boolean => {
+    if (parts.profile !== undefined) {
+      return isProfileTargetLive(parts.profile);
+    }
+    return parts.provider !== undefined && isProviderLive(parts.provider);
+  };
+
+  let profilesDeleted = 0;
+  let modelRefsDeleted = 0;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const profileRows = handle.stmt(`SELECT old_profile_id, new_profile_id FROM migrated_profiles`).all() as Array<{
+      old_profile_id: string;
+      new_profile_id: string;
+    }>;
+    const profileMap = new Map<string, string>();
+    for (const row of profileRows) {
+      const oldId = row.old_profile_id.trim();
+      const newId = row.new_profile_id.trim();
+      if (oldId && newId && oldId !== newId) {
+        profileMap.set(oldId, newId);
+      }
+    }
+    const profileKeysToDelete: string[] = [];
+    for (const row of profileRows) {
+      const oldId = row.old_profile_id.trim();
+      const newId = row.new_profile_id.trim();
+      const terminalId = resolveBounded(oldId, (id) => profileMap.get(id)) ?? newId;
+      const oldProvider = profileIdProvider(oldId);
+      const newProvider = profileIdProvider(newId);
+      const terminalProvider = profileIdProvider(terminalId);
+      // Preserve trial-move redirects (`player-one-provider:<id> -> player-one-trial:<id>`) the same way
+      // trial switches are kept (04-hosted-router.md:53), so "Use this plan" restores the same trial id
+      // and older sessions still redirect cleanly.
+      if (
+        (newProvider !== undefined && isPlayerOneTrialProvider(newProvider)) ||
+        (terminalProvider !== undefined && isPlayerOneTrialProvider(terminalProvider))
+      ) {
+        continue;
+      }
+      const targetRemoved = removedProfiles.has(newId) || removedProfiles.has(terminalId);
+      const targetLive = isProfileTargetLive(newId) || isProfileTargetLive(terminalId);
+      const oldRemoved = removedProfiles.has(oldId);
+      const providerRemoved =
+        (oldProvider !== undefined && removedProviders.has(oldProvider)) ||
+        (newProvider !== undefined && removedProviders.has(newProvider)) ||
+        (terminalProvider !== undefined && removedProviders.has(terminalProvider));
+      if (targetRemoved || (!targetLive && (oldRemoved || providerRemoved))) {
+        profileKeysToDelete.push(row.old_profile_id);
+      }
+    }
+    if (profileKeysToDelete.length > 0) {
+      const delProfile = handle.db.prepare(`DELETE FROM migrated_profiles WHERE old_profile_id = ?`);
+      for (const oldProfileId of profileKeysToDelete) {
+        profilesDeleted += Number(delProfile.run(oldProfileId).changes ?? 0);
+      }
+    }
+
+    const modelRows = handle.stmt(`SELECT old_model_ref, new_model_ref FROM migrated_model_refs`).all() as Array<{
+      old_model_ref: string;
+      new_model_ref: string;
+    }>;
+    const modelMap = new Map<string, string>();
+    const modelMapLower = new Map<string, string>();
+    for (const row of modelRows) {
+      const oldRef = row.old_model_ref.trim();
+      const newRef = row.new_model_ref.trim();
+      if (oldRef && newRef && oldRef !== newRef) {
+        modelMap.set(oldRef, newRef);
+        modelMapLower.set(normalizeModelRefLookupKey(oldRef), newRef);
+      }
+    }
+    const modelKeysToDelete: string[] = [];
+    for (const row of modelRows) {
+      const oldRef = row.old_model_ref.trim();
+      const newRef = row.new_model_ref.trim();
+      const terminalRef =
+        resolveBounded(oldRef, (ref) => modelMap.get(ref) ?? modelMapLower.get(normalizeModelRefLookupKey(ref))) ??
+        newRef;
+      const oldParts = parseModelRefParts(oldRef);
+      const newParts = parseModelRefParts(newRef);
+      const terminalParts = parseModelRefParts(terminalRef);
+
+      const targetProfileRemoved =
+        (newParts.profile !== undefined && removedProfiles.has(newParts.profile)) ||
+        (terminalParts.profile !== undefined && removedProfiles.has(terminalParts.profile));
+      const sourceProfileRemoved = oldParts.profile !== undefined && removedProfiles.has(oldParts.profile);
+      const targetLive = isModelRefTargetLive(newParts) || isModelRefTargetLive(terminalParts);
+      const sourceProviderRemoved = oldParts.provider !== undefined && removedProviders.has(oldParts.provider);
+      const targetProviderRemoved =
+        (newParts.provider !== undefined && removedProviders.has(newParts.provider)) ||
+        (terminalParts.provider !== undefined && removedProviders.has(terminalParts.provider));
+
+      if (
+        targetProfileRemoved ||
+        sourceProfileRemoved ||
+        (!targetLive && (sourceProviderRemoved || targetProviderRemoved))
+      ) {
+        modelKeysToDelete.push(row.old_model_ref);
+      }
+    }
+    if (modelKeysToDelete.length > 0) {
+      const delModel = handle.db.prepare(`DELETE FROM migrated_model_refs WHERE old_model_ref = ?`);
+      for (const oldModelRef of modelKeysToDelete) {
+        modelRefsDeleted += Number(delModel.run(oldModelRef).changes ?? 0);
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (profilesDeleted > 0 || modelRefsDeleted > 0) {
+    handle.bump();
+  }
+  return { profilesDeleted, modelRefsDeleted };
 }
 
 // ── Idempotent virtual-account migration marker ─────────────────────────────

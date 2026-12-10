@@ -41,7 +41,10 @@ import {
   poolsContainingProfiles,
 } from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
-import { cleanRoutingAfterProviderRemoved } from "../../agents/routing/removed-account-entries.js";
+import {
+  cleanRoutingAfterProviderRemoved,
+  upstreamProvidersOfVirtualProfiles,
+} from "../../agents/routing/removed-account-entries.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -521,16 +524,31 @@ export const onboardHandlers: GatewayRequestHandlers = {
                 droppedAny = true;
               }
             }
-            // Remove bare `<provider>/*` routing rows and per-model switches once the provider's
-            // last account is gone (T-1207-provider-delete-leaves-model-rows, T-1209), including
-            // Player One providers whose providers.db marker row stays.
+            // Remove bare `<provider>/*` routing rows, per-model switches, and stale migration redirects
+            // once the provider's last account is gone (T-1207-provider-delete-leaves-model-rows, T-1209),
+            // including Player One providers whose providers.db marker row stays.
             if (hasNoStoredProfile && linkedRouterAllowed) {
-              const cleaned = await cleanRoutingAfterProviderRemoved(
-                [last, ...(targetId && targetId !== last ? [targetId] : [])],
-                { verifiedEmpty: true },
-              );
+              const removedProviderIds = [last, ...(targetId && targetId !== last ? [targetId] : [])];
+              const cleaned = await cleanRoutingAfterProviderRemoved(removedProviderIds, {
+                verifiedEmpty: true,
+                removedProfileIds: [requestedProfileId, ...derivedProfiles],
+              });
               if (cleaned) {
                 droppedAny = true;
+              }
+              // Removing a router connection also removes its derived `:via:` accounts under upstream
+              // providers (e.g. `anthropic`, `openai-codex`). Clean bare `<upstream>/*` routing rows
+              // for any upstream left with zero accounts — without `verifiedEmpty` so a direct account
+              // or another router's `:via:` account fails closed and stays untouched.
+              const removedProviderSet = new Set(removedProviderIds.map((id) => normalizeProviderId(id)));
+              const derivedUpstreams = upstreamProvidersOfVirtualProfiles(derivedProfiles).filter(
+                (id) => !removedProviderSet.has(id),
+              );
+              if (derivedUpstreams.length > 0) {
+                const cleanedUpstreams = await cleanRoutingAfterProviderRemoved(derivedUpstreams);
+                if (cleanedUpstreams) {
+                  droppedAny = true;
+                }
               }
             }
             if (droppedAny) {
@@ -543,6 +561,23 @@ export const onboardHandlers: GatewayRequestHandlers = {
                 rowError instanceof Error ? rowError.message : String(rowError)
               }`,
             );
+          }
+        } else if (derivedProfiles.length > 0) {
+          const derivedUpstreams = upstreamProvidersOfVirtualProfiles(derivedProfiles);
+          if (derivedUpstreams.length > 0) {
+            try {
+              const cleanedUpstreams = await cleanRoutingAfterProviderRemoved(derivedUpstreams);
+              if (cleanedUpstreams) {
+                flushModelProviderCaches();
+                emitCatalogChanged("providers.delete");
+              }
+            } catch (upstreamError) {
+              context.logGateway.warn(
+                `onboard.auth.remove: derived upstream routing cleanup failed for ${requestedProfileId}: ${
+                  upstreamError instanceof Error ? upstreamError.message : String(upstreamError)
+                }`,
+              );
+            }
           }
         }
         broadcastProviderAuthChanged(context);

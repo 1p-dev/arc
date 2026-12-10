@@ -10,6 +10,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import {
+  lookupMigratedModelRef,
+  lookupMigratedProfile,
+  writeMigratedModelRefs,
+  writeMigratedProfiles,
+} from "./migration-redirects.js";
+import {
   accountsNamedInRouting,
   chainEntryProfile,
   cleanRoutingAfterAccountsRemoved,
@@ -18,6 +24,7 @@ import {
   cleanRoutingOfRemovedAccounts,
   cleanRoutingOfRemovedProvider,
   routingNamingAccounts,
+  upstreamProvidersOfVirtualProfiles,
   withoutEntriesForProviders,
   withoutEntriesNaming,
 } from "./removed-account-entries.js";
@@ -368,13 +375,162 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     }
   });
 
-  it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows", async () => {
+  it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows or migration redirects", async () => {
     writeRoutingTable({
       default: { models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"] },
     });
+    writeMigratedProfiles({ "cliproxy:a1": "anthropic:via:cliproxy:a1" });
+    writeMigratedModelRefs({
+      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+
     expect(await cleanRoutingOfAccountsNotInStore(new Set(["anthropic:default"]))).toBeUndefined();
     expect(readRoutingTable().default).toEqual({
       models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"],
     });
+    // No boot heal: stale migration redirects stay untouched until an operator disconnect or read-time guard handles them.
+    expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    );
+  });
+
+  it("extracts unique normalized upstream providers only from virtual :via: profile ids", () => {
+    expect(
+      upstreamProvidersOfVirtualProfiles([
+        "cliproxy:default",
+        "anthropic:via:cliproxy:a1",
+        "Anthropic:via:cliproxy:a2",
+        "openai-codex:via:cliproxy:a8",
+        "anthropic:direct",
+      ]),
+    ).toEqual(["anthropic", "openai-codex"]);
+  });
+
+  it("prunes migration redirects on cleanRoutingAfterAccountsRemoved even when no routing rule named @profile", async () => {
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+      "work-router:b1": "anthropic:via:cliproxy:b1",
+    });
+    writeMigratedModelRefs({
+      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      "work-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    });
+
+    const cleaned = await cleanRoutingAfterAccountsRemoved(["cliproxy:default", "anthropic:via:cliproxy:a1"], {
+      readTable: readRoutingTable,
+      rewriteChains: async () => 0,
+      clearFlags: () => [],
+      profileIdsInStore: () => new Set(["work-router:default", "anthropic:via:cliproxy:b1"]),
+    });
+
+    expect(cleaned).toBeUndefined();
+    expect(lookupMigratedProfile("cliproxy:a1")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBeUndefined();
+    expect(lookupMigratedProfile("work-router:b1")).toBe("anthropic:via:cliproxy:b1");
+    expect(lookupMigratedModelRef("work-router/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    );
+  });
+
+  it("prunes v1 bare-target migration redirects for emptied upstreams while keeping targets still served by live providers (P2-1)", async () => {
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    writeMigratedModelRefs({
+      "cliproxy/gpt-6-sol": "openai-codex/gpt-6-sol",
+      "cliproxy/claude-sonnet-5-5": "anthropic/claude-sonnet-5-5",
+      "work-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    });
+
+    const cleaned = await cleanRoutingAfterProviderRemoved(["cliproxy"], {
+      hasRemainingProfiles: (id) => id === "anthropic" || id === "work-router",
+      hasConfigProvider: () => false,
+    });
+
+    expect(cleaned).toBeDefined();
+    expect(lookupMigratedModelRef("cliproxy/gpt-6-sol")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/claude-sonnet-5-5")).toBe("anthropic/claude-sonnet-5-5");
+    expect(lookupMigratedModelRef("work-router/claude-haiku-5-5")).toBe(
+      "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
+    );
+  });
+
+  it("preserves player-one-trial migrated_profiles redirects on trial provider removal (P3-1)", async () => {
+    writeMigratedProfiles({
+      "player-one-provider:plan-trial": "player-one-trial:plan-trial",
+    });
+
+    await cleanRoutingAfterProviderRemoved(["player-one-trial"], {
+      preserveModelSwitches: true,
+      hasRemainingProfiles: () => false,
+      hasConfigProvider: () => false,
+    });
+
+    expect(lookupMigratedProfile("player-one-provider:plan-trial")).toBe("player-one-trial:plan-trial");
+  });
+
+  it("keeps redirects for a profile that reappeared in auth-profiles.json before provider cleanup ran (P3-2 / M4)", async () => {
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "removed-provider-resync-race-"));
+    try {
+      process.env.PLAYER_ONE_AGENT_DIR = tmp;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      const configPath = path.join(tmp, "1p.json");
+      fs.writeFileSync(configPath, JSON.stringify({}), "utf8");
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+      fs.writeFileSync(
+        path.join(tmp, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "anthropic:via:cliproxy:a1": { type: "api_key", provider: "anthropic", key: "re-synced-key" }, // secret-scan-ok
+          },
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      writeMigratedProfiles({
+        "old-router:a1": "anthropic:via:cliproxy:a1",
+        "old-router:a8": "openai-codex:via:cliproxy:a8",
+      });
+      writeMigratedModelRefs({
+        "old-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+        "old-router/gpt-6-sol": "openai-codex/gpt-6-sol@openai-codex:via:cliproxy:a8",
+      });
+
+      await cleanRoutingAfterProviderRemoved(["old-router"], {
+        verifiedEmpty: true,
+        removedProfileIds: ["old-router:default", "anthropic:via:cliproxy:a1", "openai-codex:via:cliproxy:a8"],
+      });
+
+      // a1 is live again in the store, so its redirects survive; a8 is gone, so its redirects are pruned.
+      expect(lookupMigratedProfile("old-router:a1")).toBe("anthropic:via:cliproxy:a1");
+      expect(lookupMigratedModelRef("old-router/claude-haiku-5-5")).toBe(
+        "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      );
+      expect(lookupMigratedProfile("old-router:a8")).toBeUndefined();
+      expect(lookupMigratedModelRef("old-router/gpt-6-sol")).toBeUndefined();
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

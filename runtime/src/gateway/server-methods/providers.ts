@@ -85,7 +85,10 @@ import {
   poolsContainingProfiles,
 } from "../../agents/routing/pool-membership.js";
 import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
-import { cleanRoutingAfterProviderRemoved } from "../../agents/routing/removed-account-entries.js";
+import {
+  cleanRoutingAfterProviderRemoved,
+  upstreamProvidersOfVirtualProfiles,
+} from "../../agents/routing/removed-account-entries.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -883,11 +886,23 @@ export async function removeProviderAfterGates(
       // Best-effort models.json cleanup; never fail an already-completed provider delete.
     }
   }
-  // Remove bare `<provider>/*` routing rows and per-model switches for this deleted provider
-  // (T-1207-provider-delete-leaves-model-rows, T-1209). Fails closed if the auth store is unreadable
-  // or a concurrent connect added a profile during the awaits above.
+  // Remove bare `<provider>/*` routing rows, per-model switches, and stale migration redirects for
+  // this deleted provider (T-1207-provider-delete-leaves-model-rows, T-1209). Fails closed if the
+  // auth store is unreadable or a concurrent connect added a profile during the awaits above.
   try {
-    await cleanRoutingAfterProviderRemoved([id], { verifiedEmpty: true });
+    await cleanRoutingAfterProviderRemoved([id], {
+      verifiedEmpty: true,
+      removedProfileIds: removedProfiles,
+    });
+    // If this provider was a router connection whose derived `:via:` accounts were just removed,
+    // clean bare `<upstream>/*` routing rows for any upstream provider left with zero accounts
+    // (without `verifiedEmpty` so direct accounts or another router's `:via:` accounts fail closed).
+    const derivedUpstreams = upstreamProvidersOfVirtualProfiles(authRemoval.derivedProfiles).filter(
+      (providerId) => providerId !== normalizedId,
+    );
+    if (derivedUpstreams.length > 0) {
+      await cleanRoutingAfterProviderRemoved(derivedUpstreams);
+    }
   } catch {
     // Best-effort routing cleanup; never fail an already-completed provider delete.
   }

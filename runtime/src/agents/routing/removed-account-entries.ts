@@ -24,6 +24,8 @@ import { ensureAuthProfileStore, getAuthStoreLoadError, loadAuthProfileStore } f
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderId } from "../provider-id.js";
+import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
+import { pruneMigrationRedirects, type PruneMigrationRedirectsResult } from "./migration-redirects.js";
 import {
   clearCatalogueMissFlags,
   deleteProviderModelRows,
@@ -53,6 +55,25 @@ export function chainEntryProvider(entry: string): string | undefined {
     return undefined;
   }
   return normalizeProviderId(model.slice(0, slash));
+}
+
+/**
+ * Unique normalized upstream provider ids of any virtual (`<upstream>:via:<adapter>:<prefix>`) profiles
+ * in `profileIds`. Direct and router-connection profile ids are ignored.
+ */
+export function upstreamProvidersOfVirtualProfiles(profileIds: readonly string[]): string[] {
+  const providers = new Set<string>();
+  for (const profileId of profileIds) {
+    const parsed = parseVirtualAccountProfileId(profileId);
+    if (!parsed) {
+      continue;
+    }
+    const normalized = normalizeProviderId(parsed.provider);
+    if (normalized) {
+      providers.add(normalized);
+    }
+  }
+  return [...providers];
 }
 
 /** The `provider/model` key of a chain entry, as the unavailable flags hold it, or undefined when it names none. */
@@ -264,10 +285,25 @@ export async function cleanRoutingAfterAccountsRemoved(
     const held = deps.profileIdsInStore
       ? deps.profileIdsInStore()
       : new Set(Object.keys(ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles ?? {}));
-    const cleaned = await cleanRoutingOfRemovedAccounts(
-      removedProfileIds.filter((id) => !held.has(id)),
-      deps,
-    );
+    const actuallyRemoved = removedProfileIds.filter((id) => !held.has(id));
+    if (actuallyRemoved.length === 0) {
+      return undefined;
+    }
+    const cleaned = await cleanRoutingOfRemovedAccounts(actuallyRemoved, deps);
+    // Disconnect-time only (never boot): drop migration redirects targeting or scoped to removed accounts.
+    try {
+      const pruned = pruneMigrationRedirects({
+        profileIds: actuallyRemoved,
+        liveProfileIds: held,
+      });
+      if (pruned.profilesDeleted > 0 || pruned.modelRefsDeleted > 0) {
+        log.info(
+          `evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-redirects accounts=${actuallyRemoved.length} profilesDeleted=${pruned.profilesDeleted} modelRefsDeleted=${pruned.modelRefsDeleted}`,
+        );
+      }
+    } catch (err) {
+      log.warn(`evt=${REMOVED_ACCOUNT_ENTRIES_EVENT}-redirects-failed error=${formatErrorMessage(err)}`);
+    }
     if (cleaned && routingCleanedListener) {
       try {
         await routingCleanedListener(cleaned);
@@ -455,6 +491,8 @@ export async function cleanRoutingAfterProviderRemoved(
     preserveModelSwitches?: boolean;
     /** Caller already removed the last account across all agent dirs (e.g. `onboard.auth.remove` / `providers.delete`). */
     verifiedEmpty?: boolean;
+    /** Profile ids explicitly removed by this operator disconnect (pruned from migration redirects alongside `gone`). */
+    removedProfileIds?: readonly string[];
     hasRemainingProfiles?: (normalizedProviderId: string) => boolean;
     hasConfigProvider?: (normalizedProviderId: string) => boolean;
     deps?: RemovedProviderCleanupDeps;
@@ -473,6 +511,8 @@ export async function cleanRoutingAfterProviderRemoved(
   }
   try {
     let gone: string[];
+    let liveProfileIds: ReadonlySet<string> | undefined;
+    let liveProvidersFromStore: ReadonlySet<string> | undefined;
     if (options?.hasRemainingProfiles) {
       gone = candidates.filter((provider) => !options.hasRemainingProfiles!(provider));
     } else {
@@ -486,11 +526,14 @@ export async function cleanRoutingAfterProviderRemoved(
       if (getAuthStoreLoadError()) {
         return undefined;
       }
+      const profiles = authStore.profiles ?? {};
+      liveProfileIds = new Set(Object.keys(profiles));
       const liveProviders = new Set(
-        Object.values(authStore.profiles ?? {})
+        Object.values(profiles)
           .map((cred) => (typeof cred?.provider === "string" ? normalizeProviderId(cred.provider) : ""))
           .filter(Boolean),
       );
+      liveProvidersFromStore = liveProviders;
       gone = candidates.filter((provider) => !liveProviders.has(provider));
     }
     if (options?.hasConfigProvider) {
@@ -502,10 +545,47 @@ export async function cleanRoutingAfterProviderRemoved(
     if (gone.length === 0) {
       return undefined;
     }
-    return await cleanRoutingOfRemovedProvider(gone, {
+    const cleaned = await cleanRoutingOfRemovedProvider(gone, {
       preserveModelSwitches: options?.preserveModelSwitches,
       deps: options?.deps,
     });
+    // Disconnect-time only (never boot): prune stale `migrated_profiles` and `migrated_model_refs`
+    // for verified-empty removed providers (covers v1 bare-target `cliproxy/model -> upstream/model`
+    // rows and leftover refs whose target profile was already gone before this disconnect).
+    let redirectsPruned: PruneMigrationRedirectsResult = { profilesDeleted: 0, modelRefsDeleted: 0 };
+    try {
+      const removedProfiles = options?.removedProfileIds?.filter((id) => !liveProfileIds?.has(id));
+      const hasLiveProvider =
+        options?.hasRemainingProfiles ??
+        (liveProvidersFromStore ? (provider: string) => liveProvidersFromStore.has(provider) : undefined);
+      redirectsPruned = pruneMigrationRedirects({
+        providerIds: gone,
+        ...(removedProfiles?.length ? { profileIds: removedProfiles } : {}),
+        ...(liveProfileIds !== undefined ? { liveProfileIds } : {}),
+        ...(hasLiveProvider ? { hasLiveProvider } : {}),
+      });
+      if (redirectsPruned.profilesDeleted > 0 || redirectsPruned.modelRefsDeleted > 0) {
+        log.info(
+          `evt=${REMOVED_PROVIDER_ENTRIES_EVENT}-redirects providers=${gone.join(",")} profilesDeleted=${redirectsPruned.profilesDeleted} modelRefsDeleted=${redirectsPruned.modelRefsDeleted}`,
+        );
+      }
+    } catch (err) {
+      log.warn(`evt=${REMOVED_PROVIDER_ENTRIES_EVENT}-redirects-failed error=${formatErrorMessage(err)}`);
+    }
+    if (!cleaned && redirectsPruned.profilesDeleted === 0 && redirectsPruned.modelRefsDeleted === 0) {
+      return undefined;
+    }
+    return (
+      cleaned ?? {
+        providers: gone,
+        rules: [],
+        defaultChain: false,
+        chains: 0,
+        flagsCleared: [],
+        switchesDeleted: 0,
+        kindOrderDeleted: 0,
+      }
+    );
   } catch (err) {
     log.warn(`evt=${REMOVED_PROVIDER_ENTRIES_EVENT}-failed error=${formatErrorMessage(err)}`);
     return undefined;
