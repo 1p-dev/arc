@@ -57,6 +57,7 @@ import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
+import { formatPinYieldNotice } from "../auth-profiles/pin-yield-notice.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
@@ -1443,12 +1444,43 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
 
             // Surface a one-line notice when a USER pin is passed over because it is
             // cooled (or rotated off mid-run) and a healthy sibling is used instead.
+            const announcedPinYields = new Set<string>();
             const notifyPinYield = (pinnedProfileId: string, servedProfileId: string | undefined) => {
               log.warn(
                 `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
                   servedProfileId ?? "fallback"
                 }" until it recovers`,
               );
+              if (!servedProfileId || servedProfileId === pinnedProfileId) {
+                return;
+              }
+              const dedupeKey = `${pinnedProfileId}->${servedProfileId}`;
+              if (announcedPinYields.has(dedupeKey)) {
+                return;
+              }
+              announcedPinYields.add(dedupeKey);
+              const notice = formatPinYieldNotice({
+                store: authStore,
+                pinnedProfileId,
+                servedProfileId,
+                modelId,
+                inPool: isPoolListFenced(activePoolId),
+              });
+              emitAgentEvent({
+                runId: params.runId,
+                ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+                stream: "lifecycle",
+                data: {
+                  phase: "account_failover",
+                  fromProfileId: pinnedProfileId,
+                  toProfileId: servedProfileId,
+                  fromLabel: notice.fromLabel,
+                  toLabel: notice.toLabel,
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  ...(notice.resetUntil !== undefined ? { resetUntil: notice.resetUntil } : {}),
+                  text: notice.text,
+                },
+              });
             };
 
             // The single account picker for this run: choose via the seam, resolve the

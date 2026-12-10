@@ -7,7 +7,8 @@ import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.j
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { lifecycleEndOf, writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
-import { leadKeyOf } from "../sessions/session-lineage.js";
+import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
+import { isTeamExcludedSessionKey, leadKeyOf } from "../sessions/session-lineage.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
 import {
@@ -30,6 +31,7 @@ type LifecycleEventLike = Pick<AgentEventPayload, "ts"> & {
     aborted?: unknown;
     stopReason?: unknown;
     abortReason?: unknown;
+    cooldownResetAt?: unknown;
   };
 };
 
@@ -52,6 +54,7 @@ type PersistedLifecycleSessionShape = Pick<
   | "haltedBy"
   | "haltedWakes"
   | "haltedInputs"
+  | "waiting"
 >;
 
 export type GatewaySessionLifecycleSnapshot = Partial<LifecycleSessionShape>;
@@ -78,13 +81,62 @@ function haltCutRun(haltedAt: number | undefined, startedAt: number | undefined,
   );
 }
 
-function resolveTerminalStatus(event: LifecycleEventLike, cutByHalt: boolean): SessionRunStatus {
+function readCooldownResetAt(event: LifecycleEventLike, referenceAt?: number): number | undefined {
+  const value = event.data?.cooldownResetAt;
+  if (!isFiniteTimestamp(value)) {
+    return undefined;
+  }
+  if (referenceAt !== undefined && value <= referenceAt) {
+    return undefined;
+  }
+  return value;
+}
+
+/**
+ * Whether a session whose run ended with every account cooling waits for the reset (status `waiting`, a durable wake)
+ * instead of failing: only one with a lead to tell, a teammate, a subagent or a moved session (`leadKeyOf`), and never
+ * a scheduled, flow or api session, which has its own retry (lead's ruling on #1211 review P2-2, 10 Dec 2026).
+ */
+export function sessionWaitsForReset(
+  sessionKey: string,
+  entry: Partial<Pick<SessionEntry, "reportsTo" | "spawnedBy" | "parentSessionKey">> | null | undefined,
+): boolean {
+  if (isTeamExcludedSessionKey(sessionKey)) {
+    return false;
+  }
+  return isSubagentSessionKey(sessionKey) || leadKeyOf(entry ?? null) !== null;
+}
+
+/** `sessionWaitsForReset` for a session known by its key alone, its row read only when the key cannot answer. */
+export function sessionKeyWaitsForReset(sessionKey: string): boolean {
+  if (isTeamExcludedSessionKey(sessionKey)) {
+    return false;
+  }
+  if (isSubagentSessionKey(sessionKey)) {
+    return true;
+  }
+  try {
+    return sessionWaitsForReset(sessionKey, loadSessionEntry(sessionKey).entry);
+  } catch {
+    return false;
+  }
+}
+
+function resolveTerminalStatus(
+  event: LifecycleEventLike,
+  cutByHalt: boolean,
+  endedAt: number | undefined,
+  waitsForReset: boolean,
+): SessionRunStatus {
   const phase = resolveLifecyclePhase(event);
   if (phase === "error") {
     // Cutting a run can make it raise, and its error can land after the halt
     // has been recorded. A recorded halt wins over a later error from the run
     // it cut: the row reads as the stop it is, as the abort's own end reads.
-    return cutByHalt ? "killed" : "failed";
+    if (cutByHalt) {
+      return "killed";
+    }
+    return waitsForReset && readCooldownResetAt(event, endedAt) !== undefined ? "waiting" : "failed";
   }
 
   // A stop is a stop whatever the model was doing: stopped in the middle of a
@@ -144,6 +196,8 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
   event: LifecycleEventLike;
   /** The halt standing on the session's row (`haltedAt`), if any: an error from the run it cut reads as a stop. */
   haltedAt?: number;
+  /** The session may wait for a cooldown reset (`sessionWaitsForReset`); without it a cooling end reads as failed. */
+  waitsForReset?: boolean;
 }): GatewaySessionLifecycleSnapshot {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -167,7 +221,12 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
   const startedAt = resolveLifecycleStartedAt(existing?.startedAt, params.event);
   const endedAt = resolveLifecycleEndedAt(params.event);
   const updatedAt = endedAt ?? existing?.updatedAt;
-  const status = resolveTerminalStatus(params.event, haltCutRun(params.haltedAt, startedAt, endedAt));
+  const status = resolveTerminalStatus(
+    params.event,
+    haltCutRun(params.haltedAt, startedAt, endedAt),
+    endedAt,
+    params.waitsForReset === true,
+  );
   return {
     updatedAt,
     status,
@@ -192,16 +251,35 @@ export function derivePersistedSessionLifecyclePatch(params: {
   turnFrom?: string;
   /** That session is itself halted: its message lifts nothing. */
   senderHalted?: boolean;
+  /** The session's canonical key: whether it may wait for a cooldown reset is read from it and its row. */
+  sessionKey?: string;
 }): Partial<PersistedLifecycleSessionShape> {
+  // Only a session with a lead waits for the reset (lead's ruling on review P2-2, 10 Dec): the operator's own chat, a
+  // cron or hook session and a contact's chat keep today's failure, so none gets an unasked turn at the reset.
+  const waitsForReset = params.sessionKey !== undefined && sessionWaitsForReset(params.sessionKey, params.entry);
   const snapshot = deriveGatewaySessionLifecycleSnapshot({
     session: params.entry ?? undefined,
     event: params.event,
     ...(typeof params.entry?.haltedAt === "number" ? { haltedAt: params.entry.haltedAt } : {}),
+    waitsForReset,
   });
+  const phase = resolveLifecyclePhase(params.event);
+  const endedAt = resolveLifecycleEndedAt(params.event);
+  const cooldownResetAt =
+    phase === "error" && snapshot.status === "waiting" ? readCooldownResetAt(params.event, endedAt) : undefined;
   return {
     ...snapshot,
     updatedAt: typeof snapshot.updatedAt === "number" ? snapshot.updatedAt : undefined,
-    ...(resolveLifecyclePhase(params.event) === "start" &&
+    ...(cooldownResetAt !== undefined
+      ? {
+          waiting: {
+            until: cooldownResetAt,
+            since: endedAt ?? params.event.ts,
+            reason: "all-accounts-resting" as const,
+          },
+        }
+      : { waiting: undefined }),
+    ...(phase === "start" &&
     liftsHalt({
       entry: params.entry,
       ...(params.turnFrom ? { from: { sessionKey: params.turnFrom } } : {}),
@@ -450,17 +528,41 @@ export async function persistGatewaySessionLifecycleEvent(params: {
     typeof sessionEntry.entry.haltedAt === "number" &&
     isSessionHalted(params.turnFrom);
 
+  let persistedPatch: Partial<PersistedLifecycleSessionShape> | undefined;
   await updateSessionStoreEntry({
     storePath: sessionEntry.storePath,
     sessionKey: sessionEntry.canonicalKey,
-    update: async (entry) =>
-      derivePersistedSessionLifecyclePatch({
+    update: async (entry) => {
+      persistedPatch = derivePersistedSessionLifecyclePatch({
         entry,
+        sessionKey: sessionEntry.canonicalKey,
         event: params.event,
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         senderHalted,
-      }),
+      });
+      return persistedPatch;
+    },
   });
+  // Arm or clear the durable cooldown-reset wake when a session enters or leaves `waiting` (T-1210).
+  if (persistedPatch?.waiting) {
+    try {
+      const { scheduleSessionCooldownWake } = await import("./session-cooldown-wake.runtime.js");
+      scheduleSessionCooldownWake({
+        sessionKey: sessionEntry.canonicalKey,
+        until: persistedPatch.waiting.until,
+        since: persistedPatch.waiting.since,
+      });
+    } catch {
+      // Best-effort durable wake scheduling; never fail lifecycle persistence.
+    }
+  } else if (sessionEntry.entry.waiting) {
+    try {
+      const { cancelSessionCooldownWake } = await import("./session-cooldown-wake.runtime.js");
+      cancelSessionCooldownWake(sessionEntry.canonicalKey);
+    } catch {
+      // Best-effort wake cleanup.
+    }
+  }
   // The messages held while it was halted, when this run's start lifted the halt, or ones a restart left on the row
   // after an earlier lift (A-1125-49). Read again only when the row held some.
   if (resolveLifecyclePhase(params.event) === "start" && resumedInputsOf(sessionEntry.entry.haltedInputs).length > 0) {
@@ -483,17 +585,27 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   // (`gateway/session-end-notices.ts`; it never throws either). A coding
   // harness's run is told too, and only its dying is news there: the end of a
   // turn is the harness's own word, so its end is left to that.
-  const ended =
-    teammate || isHarnessSession(sessionEntry.canonicalKey, sessionEntry.entry) ? lifecycleEndOf(params.event) : null;
-  if (ended) {
+  const endOf = lifecycleEndOf(params.event);
+  // A cooling end the row did not record as a wait (a session with no lead) is the failure it was before T-1210.
+  const lifecycleEnd: typeof endOf =
+    endOf?.outcome === "waiting" && !persistedPatch?.waiting && persistedPatch?.status !== "killed"
+      ? { outcome: "died", died: "run-failed" }
+      : endOf;
+  const ended = teammate || isHarnessSession(sessionEntry.canonicalKey, sessionEntry.entry) ? lifecycleEnd : null;
+  if (ended && !(ended.outcome === "waiting" && persistedPatch?.status === "killed")) {
     const startedAt = resolveLifecycleStartedAt(sessionEntry.entry.startedAt, params.event);
+    const updatedRow = {
+      ...sessionEntry.entry,
+      ...(startedAt === undefined ? {} : { startedAt }),
+      ...(persistedPatch?.waiting !== undefined ? { waiting: persistedPatch.waiting } : {}),
+    };
     await noticeGatewaySessionEnd({
       sessionKey: sessionEntry.canonicalKey,
       ...ended,
       at: resolveLifecycleEndedAt(params.event) ?? Date.now(),
       ...(params.event.runId ? { runId: params.event.runId } : {}),
       ...(params.startedBy ? { startedBy: params.startedBy } : {}),
-      row: startedAt === undefined ? sessionEntry.entry : { ...sessionEntry.entry, startedAt },
+      row: updatedRow,
     });
     // And its open waits that nothing will wake turned back to it, or told to its manager when it was asked before
     // (`gateway/open-wait-check.ts`): only a clean end, and only a session whose runs the journal records. A stop is

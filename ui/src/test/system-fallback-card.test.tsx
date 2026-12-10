@@ -575,4 +575,25 @@ describe("the terminal all-models-failed card explains itself too", () => {
 
     expect(screen.queryByRole("button", { name: /Why am I seeing this/ })).not.toBeInTheDocument();
   });
+
+  it("renders an account-failover plain-fact line directly as a strip", () => {
+    const line =
+      "Anthropic (a2) hit its limit (resets 18:19 UTC); moved this turn to Anthropic (D1) in the same pool. Your pin stays on Anthropic (a2).";
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "account-failover",
+          severity: "info",
+          data: {
+            fromProfileId: "anthropic:via:cliproxy:a2",
+            toProfileId: "anthropic:default",
+            inPool: true,
+          },
+        }}
+        text={line}
+      />,
+    );
+
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
 });

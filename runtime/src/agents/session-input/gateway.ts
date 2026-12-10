@@ -18,7 +18,11 @@ import {
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
-import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
+import {
+  liftSessionHalt,
+  resolveTurnSenderSession,
+  sessionKeyWaitsForReset,
+} from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
@@ -965,10 +969,13 @@ export function createGatewaySessionInputDeliveryService(params: {
             continue;
           }
           if (result.status === "error") {
-            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206).
+            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206),
+            // and a known cooldown reset puts the session into `waiting` until reset (T-1210).
             throw new SessionInputTurnFailedError(
               result.error || "queued session input turn failed",
               result.failoverReason,
+              // Held to the reset only for a session that waits for it (one with a lead, #1211 review P2-2).
+              sessionKeyWaitsForReset(item.sessionKey) ? result.cooldownResetAt : undefined,
             );
           }
           return;

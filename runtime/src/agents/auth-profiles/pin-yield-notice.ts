@@ -1,0 +1,52 @@
+/**
+ * Plain-fact chat notice when a user-pinned account hits a limit or cooldown
+ * and a healthy sibling account takes over for this turn (T-1210, D-1201).
+ *
+ * Pure formatter: reads account labels and active cooldown expiry from the
+ * in-memory store, writes nothing, and never mutates the session's stored pin.
+ */
+
+import { readStoredAccounts } from "./accounts.js";
+import type { AuthProfileStore } from "./types.js";
+import { getSoonestCooldownExpiry, usageAccountLabel } from "./usage.js";
+
+function utcClockWithDate(at: number, now: number): string {
+  const iso = new Date(at).toISOString();
+  const clock = `${iso.slice(11, 16)} UTC`;
+  return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `${iso.slice(0, 10)} ${clock}`;
+}
+
+export type PinYieldNotice = {
+  text: string;
+  fromLabel: string;
+  toLabel: string;
+  resetUntil?: number;
+};
+
+export function formatPinYieldNotice(params: {
+  store: AuthProfileStore;
+  pinnedProfileId: string;
+  servedProfileId: string;
+  modelId?: string;
+  inPool?: boolean;
+  now?: number;
+}): PinYieldNotice {
+  const now = params.now ?? Date.now();
+  const accounts = readStoredAccounts(params.store);
+  const fromLabel = usageAccountLabel(params.store, params.pinnedProfileId, accounts);
+  const toLabel = usageAccountLabel(params.store, params.servedProfileId, accounts);
+  const soonest = getSoonestCooldownExpiry(params.store, [params.pinnedProfileId], params.modelId, now);
+  const resetUntil = soonest !== null && Number.isFinite(soonest) && soonest > now ? soonest : undefined;
+  const poolPhrase = params.inPool ? " in the same pool" : "";
+  const why =
+    resetUntil !== undefined
+      ? `${fromLabel} hit its limit (resets ${utcClockWithDate(resetUntil, now)})`
+      : `${fromLabel} is cooling down`;
+  const text = `${why}; moved this turn to ${toLabel}${poolPhrase}. Your pin stays on ${fromLabel}.`;
+  return {
+    text,
+    fromLabel,
+    toLabel,
+    ...(resetUntil !== undefined ? { resetUntil } : {}),
+  };
+}

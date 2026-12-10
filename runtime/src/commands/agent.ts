@@ -72,6 +72,7 @@ import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import {
   parsePinnedModelOverride,
   resolvePayerAffinityProfiles,
+  resolvePinnedTurnAllowedProfiles,
   resolveStoredSessionPinProfileId,
 } from "../agents/auth-profiles/payer-affinity.js";
 import { settleSessionAccountForTurn } from "../agents/auth-profiles/place-moving-session.js";
@@ -99,6 +100,7 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
+import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -551,6 +553,7 @@ function runAgentAttempt(params: {
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
   allowedProfileIds?: readonly string[];
+  pinnedProfileId?: string;
   poolId?: string;
 }) {
   const effectivePrompt = params.body;
@@ -714,8 +717,8 @@ function runAgentAttempt(params: {
   const rawAuthProfile = resolveProviderScopedAuthProfile({
     provider: params.providerOverride,
     primaryProvider: params.authProfileProvider,
-    authProfileId: params.sessionEntry?.authProfileOverride,
-    authProfileIdSource: params.sessionEntry?.authProfileOverrideSource,
+    authProfileId: params.pinnedProfileId ?? params.sessionEntry?.authProfileOverride,
+    authProfileIdSource: params.pinnedProfileId ? "user" : params.sessionEntry?.authProfileOverrideSource,
   });
   const authProfile =
     params.allowedProfileIds &&
@@ -2454,26 +2457,31 @@ async function agentCommandInternalAdmitted(
     const pinRan = normalizedStored
       ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
       : false;
+    const activePinnedProfileId = hasExplicitRunOverride
+      ? explicitPinProfileId
+      : pinRan
+        ? storedPinProfileId
+        : undefined;
     const primaryAllowedProfileIds = (() => {
       if (hasExplicitRunOverride) {
         if (explicitPinProfileId) {
-          return resolvePayerAffinityProfiles({
+          return resolvePinnedTurnAllowedProfiles({
             store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
             profileId: explicitPinProfileId,
             provider,
             modelId: model,
-            includeSameConnectionSiblings: true,
+            ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
           });
         }
         return undefined;
       }
       if (pinRan && storedPinProfileId) {
-        return resolvePayerAffinityProfiles({
+        return resolvePinnedTurnAllowedProfiles({
           store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
           profileId: storedPinProfileId,
           provider,
           modelId: model,
-          includeSameConnectionSiblings: true,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         });
       }
       if (!pinRan && route.primaryProfileId) {
@@ -2493,7 +2501,8 @@ async function agentCommandInternalAdmitted(
       !isOnboardingKickoffTurn &&
       sessionStore &&
       sessionKey &&
-      !primaryAllowedProfileIds
+      !primaryAllowedProfileIds &&
+      !activePinnedProfileId
     ) {
       const runActive = Boolean(sessionEntry.sessionId && isEmbeddedPiRunActive(sessionEntry.sessionId));
       const placed = settleSessionAccountForTurn({
@@ -2851,7 +2860,9 @@ async function agentCommandInternalAdmitted(
         includeFallbackTransition: true,
         ...(sessionEntryForRun?.authProfileOverride && sessionEntryForRun.authProfileOverrideSource === "user"
           ? { namedProfileId: sessionEntryForRun.authProfileOverride }
-          : {}),
+          : activePinnedProfileId
+            ? { namedProfileId: activePinnedProfileId }
+            : {}),
         fallbacksOverride: effectiveFallbacksOverride,
         // The explainer's trace is the whole turn: what compile already
         // skipped (ignored by you, switched off by you, flagged) leads the
@@ -2934,6 +2945,7 @@ async function agentCommandInternalAdmitted(
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            ...(activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
             ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
             onAgentEvent: (evt) => {
               // Track lifecycle end for fallback emission below.
@@ -3068,14 +3080,19 @@ async function agentCommandInternalAdmitted(
         ? (terminalError.cancel(), false)
         : terminalError.flush();
       if (!passthroughGenerationInvalidated && !emittedDeferredError && !lifecycleEnded) {
+        const nowEnded = Date.now();
+        const cooldownResetAt = isModelFallbackFailureError(err)
+          ? resolveCooldownWaitResetAt(err, nowEnded)
+          : undefined;
         emitAgentEvent({
           runId,
           stream: "lifecycle",
           data: {
             phase: "error",
             startedAt,
-            endedAt: Date.now(),
+            endedAt: nowEnded,
             error: String(err),
+            ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },
         });
       }

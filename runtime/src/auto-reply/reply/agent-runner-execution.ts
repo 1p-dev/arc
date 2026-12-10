@@ -13,6 +13,7 @@ import {
 import {
   formatTerminalModelFailureForUser,
   isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
 } from "../../agents/model-fallback-failure.js";
 import {
@@ -241,12 +242,14 @@ async function runAgentTurnWithFallbackUnchecked(
     const emittedDeferredError = terminalError.flush();
     if (!emittedDeferredError && !lifecycleEnded) {
       const modelFailure = isModelFallbackFailureError(error) ? error : undefined;
+      const nowEnded = Date.now();
+      const cooldownResetAt = modelFailure ? resolveCooldownWaitResetAt(modelFailure, nowEnded) : undefined;
       emitAgentEvent({
         runId,
         stream: "lifecycle",
         data: {
           phase: "error",
-          endedAt: Date.now(),
+          endedAt: nowEnded,
           error: modelFailure
             ? formatTerminalModelFailureForUser(modelFailure)
             : error instanceof Error
@@ -256,6 +259,7 @@ async function runAgentTurnWithFallbackUnchecked(
             ? {
                 rawError: modelFailure.message,
                 modelFailure: serializeTerminalModelFailure(modelFailure),
+                ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
               }
             : {}),
         },

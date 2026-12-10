@@ -312,6 +312,9 @@ describe("sessionTreeKind and sessionTreeState", () => {
     // A turn paused in turn-budget for disk overrides stale "done" (T-1202 / T-4d8b1e6a3c92).
     [{ status: "done", runActive: false, pauseReason: "disk" }, "paused"],
     [{ status: "done", runActive: true, pauseReason: "disk" }, "running"],
+    // A session waiting for an account cooldown reset stays "waiting" until its run starts (T-1210).
+    [{ status: "waiting", runActive: false }, "waiting"],
+    [{ status: "waiting", runActive: true }, "running"],
   ] as const)("the state of %o is %s", (input, state) => {
     expect(sessionTreeState(input)).toBe(state);
   });

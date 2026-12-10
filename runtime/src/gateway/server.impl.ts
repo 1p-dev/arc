@@ -287,6 +287,7 @@ import {
   incrementPresenceVersion,
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
+import { resolveHookClientIpConfig } from "./server/hooks.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -296,7 +297,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
@@ -306,6 +306,7 @@ import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { wireVoiceConfigChangedEvents } from "./server/voice-config-events.js";
+import { registerSessionCooldownWakeHandler, removeSessionCooldownWakeForHalt } from "./session-cooldown-wake.js";
 import { noticeRecoveryGaveUp } from "./session-end-notices.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
@@ -2238,6 +2239,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }
       // Each removed wake is kept, so a session that takes this one's position over has it again.
       const { wakes, removed } = await removeSessionWakes(cron, await haltCronList.jobs, sessionKey);
+      // A session waiting for an account reset has a wake in the durable ledger, not in cron: removed too and counted,
+      // so a manager's stop halts it and the reset never resumes it (#1211 review P1-1). Not kept for a take-over: the
+      // session that takes the position over meets the limit itself, or not.
+      wakes.push(...removeSessionCooldownWakeForHalt(sessionKey));
       // The messages it drops are kept the same way, for the position's next holder.
       const dropped: QueuedRowTaken[] = [];
       const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, {
@@ -2777,6 +2782,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // makes every record unactionable, silently.
       registerExecWakeHandler();
       registerJournalWaitWakeHandler();
+      registerSessionCooldownWakeHandler();
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.

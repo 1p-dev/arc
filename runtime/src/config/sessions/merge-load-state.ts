@@ -78,6 +78,8 @@ const LIVE_ROW_OWNS = [
   ...LIVE_ROW_PLACE_FIELDS,
   // Stamped when the session messages its lead, in its own turn.
   "lastReportedAt",
+  // Set by lifecycle persistence when every eligible account is cooling down and cleared on next run start (T-1210).
+  "waiting",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

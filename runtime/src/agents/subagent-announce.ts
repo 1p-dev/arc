@@ -477,6 +477,13 @@ function describeSubagentOutcome(outcome?: SubagentRunOutcome): string {
   if (outcome.status === "timeout" || outcome.status === "stopped") {
     return outcome.status;
   }
+  if (outcome.status === "waiting") {
+    const until =
+      typeof outcome.waitingUntil === "number" && Number.isFinite(outcome.waitingUntil)
+        ? ` until ${new Date(outcome.waitingUntil).toISOString()}`
+        : "";
+    return `waiting for account cooldown reset${until}`;
+  }
   if (outcome.status === "error") {
     return outcome.error?.trim() ? `error: ${outcome.error.trim()}` : "error";
   }
@@ -1188,9 +1195,11 @@ export function buildSubagentSystemPrompt(params: {
 }
 
 export type SubagentRunOutcome = {
-  /** `stopped`: the operator stopped it (arc run 5); a manager's stop ends it as killed. */
-  status: "ok" | "error" | "timeout" | "stopped" | "unknown";
+  /** `stopped`: the operator stopped it (arc run 5); a manager's stop ends it as killed. `waiting`: paused at account cooldown reset (T-1210). */
+  status: "ok" | "error" | "timeout" | "stopped" | "waiting" | "unknown";
   error?: string;
+  /** Epoch ms when the first cooling account resets (for `status: "waiting"`). */
+  waitingUntil?: number;
 };
 
 export type SubagentAnnounceType = "subagent task" | "cron job";
@@ -1528,16 +1537,26 @@ export async function runSubagentAnnounceFlow(params: {
     }
 
     // Build status label
+    const waitingUntilIso =
+      outcome.status === "waiting" && typeof outcome.waitingUntil === "number" && Number.isFinite(outcome.waitingUntil)
+        ? new Date(outcome.waitingUntil).toISOString()
+        : undefined;
     const statusLabel =
       outcome.status === "ok"
         ? "completed successfully"
-        : outcome.status === "timeout"
-          ? "timed out"
-          : outcome.status === "stopped"
-            ? "stopped by the operator"
-            : outcome.status === "error"
-              ? `failed: ${outcome.error || "unknown error"}`
-              : "finished with unknown status";
+        : outcome.status === "waiting"
+          ? `waiting for account cooldown reset${waitingUntilIso ? ` until ${waitingUntilIso}` : ""} (will resume automatically)`
+          : outcome.status === "timeout"
+            ? "timed out"
+            : outcome.status === "stopped"
+              ? "stopped by the operator"
+              : outcome.status === "error"
+                ? `failed: ${outcome.error || "unknown error"}`
+                : "finished with unknown status";
+    if (outcome.status === "waiting") {
+      // Never delete a waiting subagent session: the durable wake resumes it at reset (T-1210).
+      shouldDeleteChildSession = false;
+    }
 
     const taskLabel = params.label || params.task || "task";
     const announceSessionId = childSessionId || "unknown";

@@ -2550,6 +2550,11 @@ export function SystemNoticeCard(
   if (system.type === "model-fallback") {
     return <ModelFallbackNoticeCard system={system} text={text} />;
   }
+  // A user-pinned account hit a limit and a sibling in the same pool took over
+  // (runtime/src/agents/pi-embedded-runner/run.ts, runtime/src/gateway/server-chat.ts).
+  if (system.type === "account-failover") {
+    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+  }
   // The one line a coding harness's `/model` message gets in the chat
   // (runtime/src/gateway/server-methods/chat-send-harness-model.ts).
   if (system.type === "harness-model") {

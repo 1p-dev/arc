@@ -15,7 +15,7 @@ export type GatewaySessionsDefaults = {
   contextTokens: number | null;
 };
 
-export type SessionRunStatus = "running" | "done" | "failed" | "killed" | "timeout";
+export type SessionRunStatus = "running" | "done" | "waiting" | "failed" | "killed" | "timeout";
 
 export type GatewaySessionRow = {
   key: string;

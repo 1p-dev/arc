@@ -49,6 +49,7 @@ export type SessionTreeState =
   | "running"
   | "queued"
   | "paused"
+  | "waiting"
   | "idle"
   | "done"
   | "failed"
@@ -58,12 +59,13 @@ export type SessionTreeState =
 
 /**
  * A session with a turn going or about to: running, queued in a lane to start
- * (d986138fba), or paused under a turn-budget hold (T-1202). Whatever decides
- * whether a session is still at work, a stop's sweep or a take-over, reads all
- * three: a queued or paused turn starts as soon as its lane or hold clears.
+ * (d986138fba), paused under a turn-budget hold (T-1202), or waiting for an
+ * account cooldown reset (T-1210). Whatever decides whether a session is still
+ * at work, a stop's sweep or a take-over, reads all four: a queued, paused, or
+ * waiting turn starts as soon as its lane, hold, or reset clears.
  */
 export function isLiveTreeState(state: SessionTreeState): boolean {
-  return state === "running" || state === "queued" || state === "paused";
+  return state === "running" || state === "queued" || state === "paused" || state === "waiting";
 }
 
 export type SessionTreeNode = {
@@ -121,6 +123,7 @@ export function sessionTreeKind(input: { key: string; hasAcp: boolean }): Sessio
 /** The states a run record or a session entry can hold (SessionEntry["status"]). */
 const STORED_STATES: readonly NonNullable<SessionEntry["status"]>[] = [
   "running",
+  "waiting",
   "done",
   "failed",
   "killed",

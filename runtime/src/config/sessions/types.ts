@@ -86,6 +86,19 @@ export type SessionAcpWaiting = {
   reason: "all-accounts-resting";
 };
 
+/**
+ * Why an embedded/teammate/subagent session waits, and until when: every account
+ * its turn may use is cooling down with a known reset, so it pauses as `waiting`
+ * (never `failed`) and resumes automatically at `until` (`gateway/session-cooldown-wake.ts`).
+ */
+export type SessionAccountWaiting = {
+  /** When the first account is usable again, in ms since the epoch. */
+  until: number;
+  /** When the wait began. */
+  since: number;
+  reason: "all-accounts-resting";
+};
+
 /** A harness session's context fill (`SessionEntry.harnessContextFill`). */
 export type HarnessContextFill = {
   /** Tokens in its context, as its last `usage_update` said; absent when it never said. */
@@ -416,7 +429,9 @@ export type SessionEntry = {
   /** Accumulated runtime across subagent follow-up runs, persisted after completion. */
   runtimeMs?: number;
   /** Final persisted subagent run status, used after in-memory run archival. */
-  status?: "running" | "done" | "failed" | "killed" | "timeout";
+  status?: "running" | "done" | "waiting" | "failed" | "killed" | "timeout";
+  /** Set while an embedded/teammate/subagent session waits for an account cooldown reset (T-1210). */
+  waiting?: SessionAccountWaiting;
   /**
    * One of a coding harness's own subagents, kept as a helper session of the harness chat that ran it
    * (`gateway/harness-subagent-session.ts`): its harness and that chat. Read-only: only its parent runs it.

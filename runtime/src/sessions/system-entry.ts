@@ -85,6 +85,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
+  "account-failover", // user-pinned account hit a limit; a sibling in the same pool took over for this turn
   "model-refused", // requested model switch was rejected by the context-fit guard
   // The one line a coding harness's `/model` message gets in its chat: the pin
   // it set, the pin it read, or why not (`gateway/server-methods/chat-send-harness-model.ts`).
@@ -743,6 +744,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   transport: "omit",
   "run-incomplete": "omit",
   "model-fallback": "omit",
+  "account-failover": "omit",
   "model-refused": "omit",
   "harness-model": "omit",
   abort: "omit",

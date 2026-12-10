@@ -52,9 +52,15 @@ import {
   readSessionHalt,
   resolveRunStarter,
   resolveTurnSenderSession,
+  sessionKeyWaitsForReset,
 } from "./session-lifecycle-state.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
+
+function hasCooldownResetAt(evt: AgentEventPayload): boolean {
+  const value = evt.data?.cooldownResetAt;
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
 
 /** The key of the chat that spawned `sessionKey`, or undefined for a chat nobody spawned. */
 function resolveSpawnerKey(sessionKey: string): string | undefined {
@@ -762,6 +768,7 @@ export function createAgentEventHandler({
       session: previous ?? (halt ? { startedAt: halt.startedAt } : undefined),
       event: evt,
       ...(halt ? { haltedAt: halt.haltedAt } : {}),
+      waitsForReset: phase === "error" && hasCooldownResetAt(evt) && sessionKeyWaitsForReset(sessionKey),
     });
     const snapshotSource = { ...previous, ...lifecyclePatch };
     if (phase === "start") {
@@ -1319,8 +1326,14 @@ export function createAgentEventHandler({
         outcome: runWasAborted ? "stopped" : lifecyclePhase === "error" ? "failed" : "done",
       });
     }
+    // Only a session that waits for the reset (one with a lead) skips the terminal failure (#1211 review P2-2).
+    const isCooldownWaitError =
+      lifecyclePhase === "error" &&
+      hasCooldownResetAt(evt) &&
+      Boolean(sessionKey) &&
+      sessionKeyWaitsForReset(sessionKey!);
     const terminalFailureOutcome = (() => {
-      if (autoContinuationPending) {
+      if (autoContinuationPending || isCooldownWaitError) {
         return undefined;
       }
       if (lifecyclePhase === "error") {
@@ -1401,6 +1414,48 @@ export function createAgentEventHandler({
           },
           runContext?.beforeTranscriptWrite,
         );
+      } catch {
+        // best-effort timeline record
+      }
+    }
+
+    // Account failover: a user-pinned account hit a limit and a sibling in the
+    // same pool took over for this turn. Record a visible plain-fact line in
+    // the chat while keeping the stored pin intact (T-1210, D-1201).
+    if (sessionKey && lifecyclePhase === "account_failover") {
+      try {
+        const d = evt.data ?? {};
+        const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+        const text = str(d.text);
+        const fromProfileId = str(d.fromProfileId);
+        const toProfileId = str(d.toProfileId);
+        if (text && fromProfileId && toProfileId) {
+          const fromLabel = str(d.fromLabel);
+          const toLabel = str(d.toLabel);
+          const poolId = str(d.poolId);
+          const resetUntil =
+            typeof d.resetUntil === "number" && Number.isFinite(d.resetUntil) ? d.resetUntil : undefined;
+          appendRunBoundSystemEntry(
+            {
+              sessionKey,
+              type: "account-failover",
+              severity: "info",
+              text,
+              rollupKey: `${fromProfileId}:account-failover`,
+              data: {
+                fromProfileId,
+                toProfileId,
+                ...(fromLabel ? { fromLabel } : {}),
+                ...(toLabel ? { toLabel } : {}),
+                ...(poolId ? { poolId } : {}),
+                ...(resetUntil !== undefined ? { resetUntil } : {}),
+                runId: clientRunId,
+              },
+              idempotencyKey: `${clientRunId}:account-failover:${fromProfileId}:${toProfileId}`,
+            },
+            runContext?.beforeTranscriptWrite,
+          );
+        }
       } catch {
         // best-effort timeline record
       }

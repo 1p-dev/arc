@@ -50,14 +50,32 @@ export const DEFAULT_OUTAGE_RETRY_POLICY: OutageRetryPolicy = {
 /** A queued turn that ran and failed, with why every model failed when that is how it ended. */
 export class SessionInputTurnFailedError extends Error {
   readonly failoverReason?: string;
+  /** Epoch ms when the first cooling account resets, when cooldown-only exhaustion put the session in `waiting`. */
+  readonly cooldownResetAt?: number;
 
-  constructor(message: string, failoverReason?: string) {
+  constructor(message: string, failoverReason?: string, cooldownResetAt?: number) {
     super(message);
     this.name = "SessionInputTurnFailedError";
     if (failoverReason) {
       this.failoverReason = failoverReason;
     }
+    if (typeof cooldownResetAt === "number" && Number.isFinite(cooldownResetAt) && cooldownResetAt > 0) {
+      this.cooldownResetAt = cooldownResetAt;
+    }
   }
+}
+
+/** True when the turn ended in a known-reset account cooldown wait (T-1210). */
+export function readCooldownWaitResetAtFromError(error: unknown, now: number): number | undefined {
+  if (
+    error instanceof SessionInputTurnFailedError &&
+    typeof error.cooldownResetAt === "number" &&
+    Number.isFinite(error.cooldownResetAt) &&
+    error.cooldownResetAt > now
+  ) {
+    return error.cooldownResetAt;
+  }
+  return undefined;
 }
 
 /** True when the turn failed because no model could serve it, for a reason that passes with time. */
