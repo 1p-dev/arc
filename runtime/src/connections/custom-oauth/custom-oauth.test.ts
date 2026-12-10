@@ -1664,7 +1664,7 @@ describe("custom OAuth validateItemUse before Vault grant", () => {
       kind: "oauth-bundle" as const,
       tags: [CUSTOM_OAUTH_ADAPTER_ID, "oauth"],
       currentVersion: 1,
-      provenance: { provider: CUSTOM_OAUTH_ADAPTER_ID },
+      provenance: { sourceType: "user-prompt", provider: CUSTOM_OAUTH_ADAPTER_ID },
     };
 
     const useForItem = adapter.useForItem;
