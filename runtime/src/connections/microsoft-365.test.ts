@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { VaultAccessDeniedError } from "../vault/service.js";
+import type { ConnectionClientRegistration } from "../plugins/types.js";
+import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
 import { BROKERED_CLIENT_TAG, serializeBrokeredConnectionBundle } from "./brokered/bundle.js";
 import { ConnectionFailure } from "./failures.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
@@ -15,7 +16,8 @@ import {
 } from "./microsoft-365.js";
 import { connectionOwnerAgentId } from "./owner-agent.js";
 import { createConnectionService } from "./service.js";
-import type { ConnectionOAuthIntent } from "./types.js";
+import type { ConnectionOAuthIntentStore } from "./store.js";
+import type { ConnectionDelivery, ConnectionOAuthIntent } from "./types.js";
 
 const CALLBACK = "https://tenant.example.test/oauth/microsoft-365/callback";
 const TENANT = "11111111-2222-3333-4444-555555555555";
@@ -290,9 +292,9 @@ describe("Microsoft 365 connection adapter", () => {
 
     const noCallback = createMicrosoft365ConnectionAdapter({
       env: {},
-      deliver: vi.fn() as any,
-      store: intentStore() as any,
-      service: store.service as any,
+      deliver: vi.fn() as unknown as ConnectionDelivery,
+      store: intentStore() as unknown as ConnectionOAuthIntentStore,
+      service: store.service as unknown as VaultService,
     });
     await expect(
       noCallback.start({
@@ -684,18 +686,18 @@ describe("Microsoft 365 connection adapter", () => {
       const resolveForIntegration = vi.fn(async () => Buffer.from(material));
       const requestUse = vi.fn(async () => ({ status: "already-granted" as const, binding: { id: "binding-m365" } }));
       const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 202 }));
-      const connectionClients = input.brokered
+      const connectionClients: readonly ConnectionClientRegistration[] | undefined = input.brokered
         ? [
             {
               id: "test-connect",
-              pluginId: "test-connect",
-              adapters: ["microsoft-365" as const],
-              offer: async () => ({ offered: true as const, capabilities: ["email.send" as const] }),
+              adapters: ["microsoft-365"],
+              capabilities: { "microsoft-365": ["email.send"] },
+              mayOffer: () => ({ offer: true }),
               start: async () => ({ authorizationUrl: "https://connect.example.test/go/1", expiresAt: 60_000 }),
               collect: async () => {
                 throw new Error("not used");
               },
-              token: async () => ({
+              accessToken: async () => ({
                 accessToken: "graph-access-token", // secret-scan-ok: fixture
                 expiresAt: 10_000_000,
               }),
@@ -709,7 +711,7 @@ describe("Microsoft 365 connection adapter", () => {
         deliver: vi.fn(),
         fetch: fetch as unknown as typeof globalThis.fetch,
         now: () => 5_000,
-        store: intentStore() as any,
+        store: intentStore() as unknown as ConnectionOAuthIntentStore,
         connectionClients,
         service: {
           checkItemAccess,
@@ -717,7 +719,7 @@ describe("Microsoft 365 connection adapter", () => {
           grantItem,
           resolveForIntegration,
           requestUse,
-        } as any,
+        } as unknown as VaultService,
       });
       return { service, grantItem, checkItemAccess, getManagedItem, resolveForIntegration, requestUse, fetch };
     }
