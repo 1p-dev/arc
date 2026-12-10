@@ -459,10 +459,7 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
       trustedRelayHooks: [GRAFANA_HOOK_ID],
     });
     // Real wake merge: hook event first then api event resolves to "hook" because both rank 1.
-    const mergedOrigin = resolvePendingWakeOutsideOrigin([
-      { text: "Hook wake", ts: 1, origin: "hook" },
-      { text: "API wake payload", ts: 2, origin: "api" },
-    ]);
+    const mergedOrigin = resolvePendingWakeOutsideOrigin([{ origin: "hook" }, { origin: "api" }]);
     expect(mergedOrigin).toBe("hook");
 
     for (const nonHookSession of [LOCAL_MAIN_SESSION, LOCAL_SENTRY_SESSION, NON_OPERATOR_HOOK_TARGET]) {
@@ -639,7 +636,8 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
       })
     ).details as Record<string, unknown>;
     expect(started.status, JSON.stringify(started)).toBe("accepted");
-    const childKey = String(started.sessionKey ?? "");
+    expect(typeof started.sessionKey).toBe("string");
+    const childKey = typeof started.sessionKey === "string" ? started.sessionKey : "";
     expect(childKey).toContain("agent:ops:subagent:");
     const delivered = lastDeliveredTo(childKey);
     expect(delivered.provenance?.origin).toBe("hook");
