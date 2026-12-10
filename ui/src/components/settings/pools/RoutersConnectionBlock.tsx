@@ -7,6 +7,7 @@ import {
   getRouterPanelStatus,
   isRouterManagementLink,
   ROUTER_INSTANCE_ID_RE,
+  ROUTER_SYNC_FAILURE_TEXT,
   routerPanelLaunchPath,
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
@@ -75,6 +76,9 @@ function RouterCard({
   const keyRejected = panelStatus?.reason === "management_key_invalid";
   const locationLabel = routerLocationLabel(router.baseUrl);
   const syncedText = `${router.syncedCount} ${router.syncedCount === 1 ? "synced account" : "synced accounts"}`;
+  // Why accounts are not listed, in plain words (T-1209). A rejected Vault item has its own chip instead.
+  const syncFailureText =
+    panelStatus?.syncFailure && !keyRejected ? ROUTER_SYNC_FAILURE_TEXT[panelStatus.syncFailure] : undefined;
   const heldAccounts = extractHeldRouterAccounts(panelStatus);
 
   let statusChip: React.ReactNode = null;
@@ -161,6 +165,7 @@ function RouterCard({
             </div>
             <p className="truncate text-xs text-muted-foreground">
               {locationLabel} · {syncedText}
+              {syncFailureText ? <span data-router-sync-failure={panelStatus?.syncFailure}> · {syncFailureText}</span> : null}
               {heldAccounts.length > 0 ? ` · ${heldAccounts.length} held by direct sign-in` : ""}
               {router.unpinnedPoolOn === false ? " · Unpinned pool off" : ""}
             </p>

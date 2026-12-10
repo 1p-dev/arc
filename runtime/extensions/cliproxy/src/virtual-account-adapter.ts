@@ -404,7 +404,8 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
       }
       if (!read.ok) {
-        throw new Error(read.error);
+        // The reason rides on the error so the sync can record it for the router card (T-1209).
+        throw Object.assign(new Error(read.error), read.failure ? { failure: read.failure } : {});
       }
       return normalizeCliProxyCredentialsToSnapshots({
         credentials: read.credentials,
