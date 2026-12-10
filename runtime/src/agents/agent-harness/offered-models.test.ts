@@ -59,7 +59,12 @@ describe("what Arc offers a harness agent", () => {
       deps({ arcModels }),
     );
 
-    expect(arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, profile: "gpt-coding" });
+    expect(arcModels).toHaveBeenCalledWith({
+      harness: "claude",
+      cfg,
+      profile: "gpt-coding",
+      sessionKey: "agent:robin:acp:settings",
+    });
     expect(offered.models).toEqual([small().ref, top().ref]);
     expect(offered.automatic).toBe(small().ref);
   });
