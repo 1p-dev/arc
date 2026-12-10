@@ -75,10 +75,16 @@ vi.mock("../../infra/outbound/deliver.js", () => ({
   deliverOutboundPayloads: mocks.deliverOutboundPayloads,
 }));
 
-vi.mock("../../infra/outbound/outbound-session.js", () => ({
-  resolveOutboundSessionRoute: mocks.resolveOutboundSessionRoute,
-  ensureOutboundSessionEntry: mocks.ensureOutboundSessionEntry,
-}));
+vi.mock("../../infra/outbound/outbound-session.js", async () => {
+  const actual = await vi.importActual<typeof import("../../infra/outbound/outbound-session.js")>(
+    "../../infra/outbound/outbound-session.js",
+  );
+  return {
+    ...actual,
+    resolveOutboundSessionRoute: mocks.resolveOutboundSessionRoute,
+    ensureOutboundSessionEntry: mocks.ensureOutboundSessionEntry,
+  };
+});
 
 vi.mock("../../config/sessions.js", async () => {
   const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");

@@ -1035,3 +1035,68 @@ export async function ensureOutboundSessionEntry(params: {
     });
   }
 }
+
+const TELEGRAM_NUMERIC_CHAT_ID_RE = /^-?\d+$/;
+
+/**
+ * True when an outbound Telegram send targeted a non-numeric handle (such as
+ * `@username` or `t.me/<user>`) so the canonical numeric peer session key is
+ * only known once Telegram returns `chatId`.
+ */
+export function isTelegramUnresolvedHandleTarget(channel: ChannelId, target: string): boolean {
+  if (channel !== "telegram") {
+    return false;
+  }
+  const chatId = parseTelegramTarget(target).chatId.trim();
+  return Boolean(chatId) && !TELEGRAM_NUMERIC_CHAT_ID_RE.test(chatId);
+}
+
+/**
+ * Re-resolve a Telegram outbound mirror route from the numeric `chatId` the
+ * Telegram API returned when the send was addressed to a `@username`/link
+ * handle, ensuring the canonical numeric peer session entry exists.
+ */
+export async function resolveTelegramDeliveredMirrorRoute(params: {
+  cfg: PlayerOneConfig;
+  agentId: string;
+  accountId?: string | null;
+  originalTarget: string;
+  deliveredChatId?: unknown;
+  replyToId?: string | null;
+  threadId?: string | number | null;
+}): Promise<OutboundSessionRoute | null> {
+  const rawChatId =
+    typeof params.deliveredChatId === "number" && Number.isFinite(params.deliveredChatId)
+      ? String(Math.trunc(params.deliveredChatId))
+      : typeof params.deliveredChatId === "string"
+        ? params.deliveredChatId.trim()
+        : "";
+  if (!rawChatId || !TELEGRAM_NUMERIC_CHAT_ID_RE.test(rawChatId)) {
+    return null;
+  }
+  if (!isTelegramUnresolvedHandleTarget("telegram", params.originalTarget)) {
+    return null;
+  }
+  const parsedOriginal = parseTelegramTarget(params.originalTarget);
+  const route = await resolveOutboundSessionRoute({
+    cfg: params.cfg,
+    channel: "telegram",
+    agentId: params.agentId,
+    accountId: params.accountId,
+    target: rawChatId,
+    replyToId: params.replyToId,
+    threadId: params.threadId ?? parsedOriginal.messageThreadId,
+  });
+  if (!route) {
+    return null;
+  }
+  const routeAgentId = route.agentId ?? params.agentId;
+  await ensureOutboundSessionEntry({
+    cfg: params.cfg,
+    agentId: routeAgentId,
+    channel: "telegram",
+    accountId: params.accountId,
+    route,
+  });
+  return route;
+}

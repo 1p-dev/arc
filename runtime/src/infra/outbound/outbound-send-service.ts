@@ -2,7 +2,11 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { dispatchChannelMessageAction } from "../../channels/plugins/message-action-dispatch.js";
 import type { ChannelId, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { appendAssistantMessageToSessionTranscript } from "../../config/sessions.js";
+import {
+  appendAssistantMessageToSessionTranscript,
+  resolveMirroredTranscriptText,
+  resolveStorePath,
+} from "../../config/sessions.js";
 import type { GatewayClientMode, GatewayClientName } from "../../utils/message-channel.js";
 import { throwIfAborted } from "./abort.js";
 import type { OutboundSendDeps } from "./deliver.js";
@@ -51,7 +55,7 @@ type PluginHandledResult = {
 async function tryHandleWithPluginAction(params: {
   ctx: OutboundSendContext;
   action: "send" | "poll";
-  onHandled?: () => Promise<void> | void;
+  onHandled?: (payload: unknown) => Promise<void> | void;
 }): Promise<PluginHandledResult | null> {
   if (params.ctx.dryRun) {
     return null;
@@ -70,10 +74,11 @@ async function tryHandleWithPluginAction(params: {
   if (!handled) {
     return null;
   }
-  await params.onHandled?.();
+  const payload = extractToolPayload(handled);
+  await params.onHandled?.(payload);
   return {
     handledBy: "plugin",
-    payload: extractToolPayload(handled),
+    payload,
     toolResult: handled,
   };
 }
@@ -102,20 +107,41 @@ export async function executeSendAction(params: {
   const pluginHandled = await tryHandleWithPluginAction({
     ctx: params.ctx,
     action: "send",
-    onHandled: async () => {
+    onHandled: async (payload) => {
       if (!params.ctx.mirror) {
         return;
       }
       const mirrorText = params.ctx.mirror.text ?? params.message;
       const mirrorMediaUrls =
         params.ctx.mirror.mediaUrls ?? params.mediaUrls ?? (params.mediaUrl ? [params.mediaUrl] : undefined);
-      await appendAssistantMessageToSessionTranscript({
-        agentId: params.ctx.mirror.agentId,
-        sessionKey: params.ctx.mirror.sessionKey,
+      const resolvedMirrorText = resolveMirroredTranscriptText({
+        text: mirrorText,
+        mediaUrls: mirrorMediaUrls,
+      });
+      if (!resolvedMirrorText) {
+        return;
+      }
+      const deliveredChatId =
+        payload && typeof payload === "object" && "chatId" in payload
+          ? (payload as { chatId?: unknown }).chatId
+          : undefined;
+      const resolvedMirror =
+        (await params.ctx.mirror.resolveAfterDelivery?.({ chatId: deliveredChatId })) ?? params.ctx.mirror;
+      const mirrorAgentId = resolvedMirror.agentId ?? params.ctx.mirror.agentId;
+      const storePath = resolveStorePath(params.ctx.cfg.session?.store, {
+        agentId: mirrorAgentId,
+      });
+      const mirrored = await appendAssistantMessageToSessionTranscript({
+        agentId: mirrorAgentId,
+        sessionKey: resolvedMirror.sessionKey,
         text: mirrorText,
         mediaUrls: mirrorMediaUrls,
         idempotencyKey: params.ctx.mirror.idempotencyKey,
+        storePath,
       });
+      if (!mirrored.ok) {
+        throw new Error(`Outbound delivered but transcript mirror failed: ${mirrored.reason}`);
+      }
     },
   });
   if (pluginHandled) {

@@ -83,6 +83,75 @@ describe("message action threading helpers", () => {
     expect(ensureOutboundSessionEntry).toHaveBeenCalledTimes(1);
   });
 
+  it("prepares outbound mirror route even when caller agentId is omitted", async () => {
+    const actionParams: Record<string, unknown> = {
+      channel: "telegram",
+      target: "555000124",
+      accountId: "local-sage",
+      message: "hi",
+    };
+    resolveOutboundSessionRoute.mockResolvedValue({
+      agentId: "local-dev-assistant",
+      sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:555000124",
+      baseSessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:555000124",
+      peer: { id: "555000124", kind: "direct" },
+      chatType: "direct",
+      from: "telegram:555000124",
+      to: "telegram:555000124",
+    });
+
+    const result = await prepareOutboundMirrorRoute({
+      cfg: telegramConfig,
+      channel: "telegram",
+      to: "555000124",
+      accountId: "local-sage",
+      actionParams,
+      resolveOutboundSessionRoute,
+      ensureOutboundSessionEntry,
+    });
+
+    expect(result.outboundRoute?.sessionKey).toBe("agent:local-dev-assistant:telegram:local-sage:direct:555000124");
+    expect(actionParams.__sessionKey).toBe("agent:local-dev-assistant:telegram:local-sage:direct:555000124");
+    expect(actionParams.__agentId).toBe("local-dev-assistant");
+    expect(ensureOutboundSessionEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "local-dev-assistant",
+      }),
+    );
+  });
+
+  it("defers pre-send session creation for Telegram @username targets until chatId returns", async () => {
+    const actionParams: Record<string, unknown> = {
+      channel: "telegram",
+      target: "@nina",
+      accountId: "local-sage",
+      message: "hi",
+    };
+    resolveOutboundSessionRoute.mockResolvedValue({
+      agentId: "local-dev-assistant",
+      sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:@nina",
+      baseSessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:@nina",
+      peer: { id: "@nina", kind: "direct" },
+      chatType: "direct",
+      from: "telegram:@nina",
+      to: "telegram:@nina",
+    });
+
+    const result = await prepareOutboundMirrorRoute({
+      cfg: telegramConfig,
+      channel: "telegram",
+      to: "@nina",
+      accountId: "local-sage",
+      actionParams,
+      agentId: "main",
+      resolveOutboundSessionRoute,
+      ensureOutboundSessionEntry,
+    });
+
+    expect(result.outboundRoute?.sessionKey).toBe("agent:local-dev-assistant:telegram:local-sage:direct:@nina");
+    expect(ensureOutboundSessionEntry).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       name: "injects threadId for matching target",

@@ -7,7 +7,17 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   sendPoll: vi.fn(),
   getAgentScopedMediaLocalRoots: vi.fn(() => ["/tmp/agent-roots"]),
-  appendAssistantMessageToSessionTranscript: vi.fn(async () => ({ ok: true, sessionFile: "x" })),
+  appendAssistantMessageToSessionTranscript: vi.fn(
+    async (): Promise<{ ok: true; sessionFile: string } | { ok: false; reason: string }> => ({
+      ok: true,
+      sessionFile: "x",
+    }),
+  ),
+  resolveStorePath: vi.fn((store?: string, opts?: { agentId?: string }) =>
+    store
+      ? store.replaceAll("{agentId}", opts?.agentId ?? "main")
+      : `/tmp/default/${opts?.agentId ?? "main"}/sessions.json`,
+  ),
 }));
 
 vi.mock("../../channels/plugins/message-action-dispatch.js", () => ({
@@ -30,6 +40,14 @@ vi.mock("../../media/local-roots.js", async (importOriginal) => {
 
 vi.mock("../../config/sessions.js", () => ({
   appendAssistantMessageToSessionTranscript: mocks.appendAssistantMessageToSessionTranscript,
+  resolveMirroredTranscriptText: ({ text, mediaUrls }: { text?: string; mediaUrls?: string[] }) => {
+    const trimmed = text?.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+    return mediaUrls && mediaUrls.length > 0 ? mediaUrls.join(", ") : null;
+  },
+  resolveStorePath: mocks.resolveStorePath,
 }));
 
 type OutboundSendServiceModule = typeof import("./outbound-send-service.js");
@@ -57,6 +75,7 @@ describe("executeSendAction", () => {
       text: string;
       idempotencyKey: string;
       mediaUrls: string[];
+      storePath: string;
     }>,
   ) {
     expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(expect.objectContaining(expected));
@@ -97,7 +116,8 @@ describe("executeSendAction", () => {
     mocks.sendPoll.mockClear();
     mocks.getDefaultMediaLocalRoots.mockClear();
     mocks.getAgentScopedMediaLocalRoots.mockClear();
-    mocks.appendAssistantMessageToSessionTranscript.mockClear();
+    mocks.appendAssistantMessageToSessionTranscript.mockReset().mockResolvedValue({ ok: true, sessionFile: "x" });
+    mocks.resolveStorePath.mockClear();
   });
 
   it("forwards ctx.agentId to sendMessage on core outbound path", async () => {
@@ -252,7 +272,79 @@ describe("executeSendAction", () => {
       sessionKey: "agent:main:discord:channel:123",
       text: "hello",
       mediaUrls: ["https://example.com/a.png", "https://example.com/b.png"],
+      storePath: "/tmp/default/agent-9/sessions.json",
     });
+  });
+
+  it("passes configured storePath and throws when plugin-handled transcript mirror fails", async () => {
+    mocks.dispatchChannelMessageAction.mockResolvedValue({
+      details: { ok: true, messageId: "msg-fail", chatId: "555000124" },
+      content: [],
+    });
+    mocks.appendAssistantMessageToSessionTranscript.mockResolvedValueOnce({
+      ok: false,
+      reason: "unknown sessionKey: agent:local-dev-assistant:telegram:local-sage:direct:555000124",
+    });
+
+    await expect(
+      executeSendAction({
+        ctx: {
+          cfg: { session: { store: "/custom/{agentId}/sessions.json" } },
+          channel: "telegram",
+          params: { to: "555000124", message: "hello" },
+          dryRun: false,
+          mirror: {
+            agentId: "local-dev-assistant",
+            sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:555000124",
+          },
+        },
+        to: "555000124",
+        message: "hello",
+      }),
+    ).rejects.toThrow(/Outbound delivered but transcript mirror failed: unknown sessionKey/);
+
+    expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "local-dev-assistant",
+        storePath: "/custom/local-dev-assistant/sessions.json",
+      }),
+    );
+  });
+
+  it("re-keys plugin-handled mirror via resolveAfterDelivery using the returned chatId", async () => {
+    mocks.dispatchChannelMessageAction.mockResolvedValue({
+      details: { ok: true, messageId: "78", chatId: "555000124" },
+      content: [],
+    });
+    const resolveAfterDelivery = vi.fn(async (delivered: { chatId?: unknown } | undefined) => ({
+      sessionKey: `agent:local-dev-assistant:telegram:local-sage:direct:${String(delivered?.chatId)}`,
+      agentId: "local-dev-assistant",
+    }));
+
+    await executeSendAction({
+      ctx: {
+        cfg: { session: { store: "/custom/{agentId}/sessions.json" } },
+        channel: "telegram",
+        params: { to: "@nina", message: "hello" },
+        dryRun: false,
+        mirror: {
+          agentId: "local-dev-assistant",
+          sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:@nina",
+          resolveAfterDelivery,
+        },
+      },
+      to: "@nina",
+      message: "hello",
+    });
+
+    expect(resolveAfterDelivery).toHaveBeenCalledWith({ chatId: "555000124" });
+    expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "local-dev-assistant",
+        sessionKey: "agent:local-dev-assistant:telegram:local-sage:direct:555000124",
+        storePath: "/custom/local-dev-assistant/sessions.json",
+      }),
+    );
   });
 
   it("skips plugin dispatch during dry-run sends and forwards gateway + silent to sendMessage", async () => {

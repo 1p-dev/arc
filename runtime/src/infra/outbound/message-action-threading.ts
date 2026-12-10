@@ -1,8 +1,11 @@
+import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { readStringParam } from "../../agents/tools/common.js";
 import type { ChannelId, ChannelThreadingAdapter, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { OutboundSessionRoute, ResolveOutboundSessionRouteParams } from "./outbound-session.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
+
+const TELEGRAM_NUMERIC_PEER_ID_RE = /^-?\d+$/;
 
 type ResolveAutoThreadId = NonNullable<ChannelThreadingAdapter["resolveAutoThreadId"]>;
 
@@ -63,21 +66,25 @@ export async function prepareOutboundMirrorRoute(params: {
     toolContext: params.toolContext,
     resolveAutoThreadId: params.resolveAutoThreadId,
   });
-  const outboundRoute =
-    params.agentId && !params.dryRun
-      ? await params.resolveOutboundSessionRoute({
-          cfg: params.cfg,
-          channel: params.channel,
-          agentId: params.agentId,
-          accountId: params.accountId,
-          target: params.to,
-          resolvedTarget: params.resolvedTarget,
-          replyToId,
-          threadId: resolvedThreadId,
-        })
-      : null;
-  if (outboundRoute && params.agentId && !params.dryRun) {
-    const routeAgentId = outboundRoute.agentId ?? params.agentId;
+  const fallbackAgentId = params.agentId?.trim() || resolveDefaultAgentId(params.cfg);
+  const outboundRoute = !params.dryRun
+    ? await params.resolveOutboundSessionRoute({
+        cfg: params.cfg,
+        channel: params.channel,
+        agentId: fallbackAgentId,
+        accountId: params.accountId,
+        target: params.to,
+        resolvedTarget: params.resolvedTarget,
+        replyToId,
+        threadId: resolvedThreadId,
+      })
+    : null;
+  const deferTelegramHandleEntry =
+    params.channel === "telegram" &&
+    outboundRoute?.peer.kind === "direct" &&
+    !TELEGRAM_NUMERIC_PEER_ID_RE.test(outboundRoute.peer.id.trim());
+  if (outboundRoute && !params.dryRun && !deferTelegramHandleEntry) {
+    const routeAgentId = outboundRoute.agentId ?? fallbackAgentId;
     await params.ensureOutboundSessionEntry({
       cfg: params.cfg,
       agentId: routeAgentId,
@@ -89,8 +96,9 @@ export async function prepareOutboundMirrorRoute(params: {
   if (outboundRoute && !params.dryRun) {
     params.actionParams.__sessionKey = outboundRoute.sessionKey;
   }
-  if (params.agentId) {
-    params.actionParams.__agentId = outboundRoute?.agentId ?? params.agentId;
+  const effectiveAgentId = outboundRoute?.agentId ?? params.agentId;
+  if (effectiveAgentId) {
+    params.actionParams.__agentId = effectiveAgentId;
   }
   return {
     resolvedThreadId,
