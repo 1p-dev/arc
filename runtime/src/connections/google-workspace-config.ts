@@ -198,6 +198,19 @@ export function hasGmailSendScope(scopes: readonly string[]): boolean {
 }
 
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;
+
+/** Short service names used in user-facing callback status lines (e.g. "Gmail", "Calendar"). */
+export const GOOGLE_WORKSPACE_SERVICE_PERMISSION_LABELS: Readonly<Record<GoogleWorkspaceService, string>> = {
+  admin: "Workspace admin",
+  calendar: "Calendar",
+  docs: "Docs",
+  drive: "Drive",
+  gmail: "Gmail",
+  sheets: "Sheets",
+  slides: "Slides",
+  tasks: "Tasks",
+  youtube: "YouTube",
+};
 export type GoogleWorkspaceAccess = "readonly" | "readwrite";
 export type GoogleWorkspaceOptions = {
   services: GoogleWorkspaceService[];
@@ -399,6 +412,33 @@ export function googleWorkspaceScopes(options: GoogleWorkspaceOptions): string[]
       return 1;
     }
     return left.localeCompare(right);
+  });
+}
+
+/** Which requested services have at least one scope missing from Google's token response. */
+export function missingGoogleWorkspaceServices(
+  options: GoogleWorkspaceOptions,
+  missingScopes: readonly string[],
+): GoogleWorkspaceService[] {
+  if (missingScopes.length === 0) {
+    return [];
+  }
+  const missing = new Set(missingScopes);
+  return options.services.filter((service) => {
+    const levels = SERVICE_CATALOGUE[service];
+    const requested: string[] = [
+      ...(options.access === "readwrite" && "readwrite" in levels ? levels.readwrite : levels.readonly),
+    ];
+    if (service === ADMIN_SERVICE) {
+      requested.push(...Object.values(ADMIN_EXTRAS).flatMap((extra) => extra[options.access]));
+    }
+    if (service === GMAIL_SETTINGS.service && options.gmailSettings) {
+      requested.push(GMAIL_SETTINGS.scope);
+    }
+    if (service === GMAIL_MAILBOX.service && options.gmailMailbox) {
+      requested.push(GMAIL_MAILBOX.scope);
+    }
+    return requested.some((scope) => missing.has(scope));
   });
 }
 
