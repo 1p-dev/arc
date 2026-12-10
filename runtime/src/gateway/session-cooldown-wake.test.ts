@@ -284,6 +284,11 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
   // #1211 review P1-1: a manager's stop over a waiting worker. Its run ended before the stop, so only the wake it holds
   // makes it pending work; the gateway's quiet removes that wake, the halt marks it, and the reset wakes nothing.
   it("a manager's branch stop halts a waiting worker below it, and its cooldown wake never delivers", async () => {
+    // The halt yields a `setImmediate` per session; under the suite's every-timer fakes it never settles (#1211 gate,
+    // 10 Dec). Only the wake's own clock is faked here, before the wake is armed, so the halt runs as it does live.
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(T0);
     const delivered: string[] = [];
     let workerRow: SessionEntry = {
       sessionId: "sess-runner-host",
@@ -305,9 +310,9 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     };
     registerSessionCooldownWakeHandler(deps);
     const key = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: RESET_AT, since: T0 }, deps);
+    expect(getDurableWake(key!)).toBeDefined();
 
-    // The halt yields a `setImmediate` per session, which this suite's fake timers hold until they are stepped.
-    const halting = haltSessionBranch({
+    const result = await haltSessionBranch({
       sessionKey: LEAD_KEY,
       includeSelf: true,
       stopperKey: "agent:main:main",
@@ -337,14 +342,6 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
       },
     });
 
-    let settled = false;
-    void halting.then(() => {
-      settled = true;
-    });
-    for (let step = 0; step < 20 && !settled; step += 1) {
-      await vi.advanceTimersByTimeAsync(0);
-    }
-    const result = await halting;
     expect(result.halted).toContain(WORKER_KEY);
     expect(result.left).not.toContain(WORKER_KEY);
     expect(workerRow.haltedAt).toBe(T0 + 60_000);
