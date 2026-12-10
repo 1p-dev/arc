@@ -21,6 +21,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { lifecycleEndOf, taskEventOf } from "../journal/lifecycle-events.js";
 import { JOURNAL_RUNTIME_NOTES } from "../journal/runtime-notes.js";
 import type { TaggedLogger } from "../logging/tagged-log.js";
+import type { SessionTreeNode } from "../sessions/session-subtree.js";
 import {
   cancelSessionCooldownWake,
   COOLDOWN_WAKE_GRACE_MS,
@@ -327,7 +328,9 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
         }),
         leaveLockQueues: async () => [],
         nameOf: () => undefined,
-        listBelow: () => [[{ key: WORKER_KEY, kind: "subagent", depth: 1, parentKey: LEAD_KEY, state: "waiting" }]],
+        listBelow: () => [
+          [{ key: WORKER_KEY, kind: "subagent", depth: 1, parentKey: LEAD_KEY, state: "waiting" } as SessionTreeNode],
+        ],
         belowCheck: () => () => true,
         log: { info: vi.fn(), warn: vi.fn() } as unknown as TaggedLogger,
       },
