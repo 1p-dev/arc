@@ -8,7 +8,6 @@ import {
   isAcpSessionKey,
   isValidAgentId,
   normalizeAgentId,
-  parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";

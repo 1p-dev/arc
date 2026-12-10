@@ -165,7 +165,9 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
       sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
     });
     expect(raised.ok).toBe(true);
-    if (!raised.ok) return;
+    if (!raised.ok) {
+      return;
+    }
 
     // Tamper with the persisted target on disk -> restore must drop it fail-closed.
     const stored = JSON.parse(fs.readFileSync(pendingPath, "utf8"));

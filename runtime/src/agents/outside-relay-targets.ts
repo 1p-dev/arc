@@ -126,8 +126,10 @@ export async function writeAgentOutsideRelayTargets(params: {
   await mutateConfigFile(
     (fresh) => {
       defaults = resolveDefaults(fresh);
-      const list = Array.isArray(fresh.agents?.list) ? fresh.agents.list : null;
-      const entry = list?.find((item) => item?.id && normalizeAgentId(item.id) === agentId);
+      const list = Array.isArray(fresh.agents?.list)
+        ? (fresh.agents.list as Array<{ id?: string; outsideRelayTargets?: string[] }>)
+        : null;
+      const entry = list?.find((item) => Boolean(item?.id) && normalizeAgentId(item.id!) === agentId);
       if (!entry) {
         notFound = true;
         return SKIP_WRITE;
