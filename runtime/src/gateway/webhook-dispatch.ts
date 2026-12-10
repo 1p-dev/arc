@@ -265,6 +265,8 @@ export async function dispatchRegistryEndpoint(
       // Inbound webhook bodies are untrusted external content.
       allowUnsafeExternalContent: false,
       externalContentSource: "webhook",
+      // Producer-stamped endpoint id (whk_...) from the server's registry row; never from the request body.
+      hookSourceId: endpoint.id,
     });
     if (replayKey) {
       deps.replay?.remember(replayKey, runId);

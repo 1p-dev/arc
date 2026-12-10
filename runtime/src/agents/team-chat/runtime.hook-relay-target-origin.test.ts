@@ -4,9 +4,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { resolveCronSession } from "../../cron/isolated-agent/session.js";
+import { resolvePendingWakeOutsideOrigin } from "../../infra/sentry-runner.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { type InputProvenance, inputProvenanceAllowsCommands } from "../../sessions/input-provenance.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { checkOutsideTurnToolCall, OUTSIDE_TURN_ERROR_CODE } from "../tools/policy/outside-turn-gate.js";
@@ -19,6 +22,7 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("../../config/sessions/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/sessions/store.js")>()),
+  getSessionEntry: (_storePath: string, sessionKey: string) => hoisted.rows.get(sessionKey),
   resolveSessionEntryByKey: (_storePath: string, sessionKey: string) => {
     const entry = hoisted.rows.get(sessionKey);
     return entry ? { key: sessionKey, entry } : undefined;
@@ -39,7 +43,10 @@ const { closeTeamChatThreadStore, listPendingTeamChatPosts, openTeamChatThread, 
   await import("./thread-store.js");
 
 const LOCAL_AGENT = "local-lead";
+const GRAFANA_HOOK_ID = "whk_4ee1697683f520874409db9f";
 const HOOK_SESSION = `agent:${LOCAL_AGENT}:hook:ingress`;
+const LOCAL_MAIN_SESSION = `agent:${LOCAL_AGENT}:main`;
+const LOCAL_SENTRY_SESSION = `agent:${LOCAL_AGENT}:main:sentry`;
 const CONTACT_DM = `agent:${LOCAL_AGENT}:telegram:bot:direct:77`;
 const APPROVED_LEAD_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-787c1394-8a61-4db1-acab-6ccba1365eb8`;
 const UNAPPROVED_SUBAGENT = "agent:ops:subagent:a2a-other-worker";
@@ -48,6 +55,9 @@ const NON_OPERATOR_CONTACT_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-contact-s
 const NON_OPERATOR_HOOK_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-hook-started`;
 const UNRECORDED_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-unrecorded-origin`;
 const OUTSIDE_JOB_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-outside-job-worker`;
+const ACP_META_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-acp-backed`;
+const HOSTED_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-hosted-child`;
+const SHARED_GROUP_TARGET = `agent:${LOCAL_AGENT}:subagent:a2a-shared-group-child`;
 const THREAD_OPENER_SUBAGENT = "agent:ops:subagent:a2a-thread-opener";
 
 const deliverMock = vi.fn(async (_params: DeliverSessionInputParams) => ({
@@ -65,15 +75,23 @@ const loadSessionEntry = (key: string) => ({
 
 const callGateway = vi.fn(async () => ({ ok: true }));
 
-function makeConfig(outsideRelayTargets: string[]): PlayerOneConfig {
+function makeConfig(params: {
+  outsideRelayTargets: string[];
+  trustedRelayHooks?: string[];
+  defaultsTrustedRelayHooks?: string[];
+}): PlayerOneConfig {
   return {
     agents: {
+      ...(params.defaultsTrustedRelayHooks
+        ? { defaults: { trustedRelayHooks: params.defaultsTrustedRelayHooks } }
+        : {}),
       list: [
         { id: "main" },
         { id: "ops" },
         {
           id: LOCAL_AGENT,
-          outsideRelayTargets,
+          outsideRelayTargets: params.outsideRelayTargets,
+          ...(params.trustedRelayHooks !== undefined ? { trustedRelayHooks: params.trustedRelayHooks } : {}),
         },
       ],
     },
@@ -82,6 +100,43 @@ function makeConfig(outsideRelayTargets: string[]): PlayerOneConfig {
       agentToAgent: { enabled: true },
     },
   } as PlayerOneConfig;
+}
+
+/** Write a real hook ingress row via the real producer (`resolveCronSession`) and hold its turn origin via `readTurnOrigin`. */
+function startHookIngressTurn(params: {
+  cfg: PlayerOneConfig;
+  runId: string;
+  sessionKey?: string;
+  hookSourceId?: string;
+  nowMs?: number;
+}): TurnOrigin {
+  const sessionKey = params.sessionKey ?? HOOK_SESSION;
+  const resolved = resolveCronSession({
+    cfg: params.cfg,
+    sessionKey,
+    nowMs: params.nowMs ?? 1_765_393_380_000,
+    agentId: LOCAL_AGENT,
+    forceNew: true,
+    messageOrigin: "hook",
+    hookSourceId: params.hookSourceId,
+  });
+  hoisted.rows.set(sessionKey, resolved.sessionEntry);
+  const turnOrigin = withSessionPassOnMark(
+    readTurnOrigin({
+      sessionKey,
+      messageOrigin: "hook",
+      hookSourceId: params.hookSourceId,
+      inputProvenance: {
+        kind: "internal_system",
+        sourceChannel: "hook",
+        sourceTool: "gateway.hooks.agent",
+        origin: "hook",
+      },
+    }),
+    sessionKey,
+  );
+  holdRunTurnOrigin(params.runId, turnOrigin, sessionKey);
+  return turnOrigin;
 }
 
 function toolsFor(sessionKey: string, runId: string, cfg: PlayerOneConfig) {
@@ -125,7 +180,8 @@ beforeEach(() => {
   hoisted.rows.clear();
   hoisted.jobOrigins.clear();
   hoisted.rows.set(OPERATOR_MAIN, { sessionId: "s-main", updatedAt: 1, ownerAuthority: true });
-  hoisted.rows.set(HOOK_SESSION, { sessionId: "s-hook", updatedAt: 1 });
+  hoisted.rows.set(LOCAL_MAIN_SESSION, { sessionId: "s-local-main", updatedAt: 1, ownerAuthority: true });
+  hoisted.rows.set(LOCAL_SENTRY_SESSION, { sessionId: "s-local-sentry", updatedAt: 1 });
   hoisted.rows.set(CONTACT_DM, { sessionId: "s-contact-dm", updatedAt: 1 });
   hoisted.rows.set(APPROVED_LEAD_TARGET, {
     sessionId: "s-approved-lead",
@@ -163,6 +219,33 @@ beforeEach(() => {
     messageOrigin: "operator",
   });
   hoisted.jobOrigins.set(OUTSIDE_JOB_TARGET, "contact");
+  hoisted.rows.set(ACP_META_TARGET, {
+    sessionId: "s-acp-meta",
+    updatedAt: 1,
+    spawnedBy: OPERATOR_MAIN,
+    messageOrigin: "operator",
+    acp: {
+      backend: "acpx",
+      agent: "claude",
+      runtimeSessionName: "acp-rt",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: 1,
+    },
+  });
+  hoisted.rows.set(HOSTED_TARGET, {
+    sessionId: "s-hosted",
+    updatedAt: 1,
+    spawnedBy: `agent:${LOCAL_AGENT}:a2a:conv-hosted-1`,
+    messageOrigin: "operator",
+  });
+  hoisted.rows.set(SHARED_GROUP_TARGET, {
+    sessionId: "s-shared-group",
+    updatedAt: 1,
+    spawnedBy: `agent:${LOCAL_AGENT}:telegram:bot:group:999`,
+    chatType: "group",
+    messageOrigin: "operator",
+  });
   hoisted.rows.set(THREAD_OPENER_SUBAGENT, {
     sessionId: "s-thread-opener",
     updatedAt: 1,
@@ -197,11 +280,19 @@ afterEach(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-describe("T-1210 approved webhook relay preserves target operator rights and fences alert text", () => {
-  it("keeps operator rights on the approved target turn, fences injected webhook text, and keeps the hook turn outside", async () => {
-    const cfg = makeConfig([APPROVED_LEAD_TARGET]);
+describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
+  it("keeps operator rights on the approved target when the hook id is named in trustedRelayHooks, fences alert text, and keeps the hook turn outside", async () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
     const hookRunId = "run-grafana-hook-9f8c5a03";
-    holdRunTurnOrigin(hookRunId, { origin: "hook", passedOn: false }, HOOK_SESSION);
+    const hookTurn = startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
+    expect(hookTurn).toMatchObject({ origin: "hook", hookSourceId: GRAFANA_HOOK_ID });
+    expect(hoisted.rows.get(HOOK_SESSION)).toMatchObject({
+      messageOrigin: "hook",
+      hookSourceId: GRAFANA_HOOK_ID,
+    });
 
     // The hook turn itself stays outside: exec and timer remain refused.
     expect(checkOutsideTurnToolCall({ toolName: "exec", runId: hookRunId })).toMatchObject({
@@ -293,10 +384,269 @@ describe("T-1210 approved webhook relay preserves target operator rights and fen
     expect(toOps.status, JSON.stringify(toOps)).toBe("accepted");
   });
 
+  it("keeps unnamed mappings, built-in gmail preset, direct /hooks/agent, and unset trustedRelayHooks outside", async () => {
+    const cases: Array<{ label: string; cfg: PlayerOneConfig; hookSourceId?: string }> = [
+      {
+        label: "trustedRelayHooks unset",
+        cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET] }),
+        hookSourceId: GRAFANA_HOOK_ID,
+      },
+      {
+        label: "trustedRelayHooks empty",
+        cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [] }),
+        hookSourceId: GRAFANA_HOOK_ID,
+      },
+      {
+        label: "unnamed mapping id",
+        cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [GRAFANA_HOOK_ID] }),
+        hookSourceId: "mapping-1",
+      },
+      {
+        label: "gmail preset",
+        cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [GRAFANA_HOOK_ID] }),
+        hookSourceId: "gmail",
+      },
+      {
+        label: "direct /hooks/agent (no hookSourceId)",
+        cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [GRAFANA_HOOK_ID] }),
+        hookSourceId: undefined,
+      },
+      {
+        label: "agents.defaults.trustedRelayHooks is never inherited",
+        cfg: makeConfig({
+          outsideRelayTargets: [APPROVED_LEAD_TARGET],
+          defaultsTrustedRelayHooks: [GRAFANA_HOOK_ID],
+        }),
+        hookSourceId: GRAFANA_HOOK_ID,
+      },
+    ];
+
+    for (const [idx, c] of cases.entries()) {
+      const runId = `run-untrusted-${idx}`;
+      startHookIngressTurn({ cfg: c.cfg, runId, hookSourceId: c.hookSourceId });
+      const hookTools = toolsFor(HOOK_SESSION, runId, c.cfg);
+      const sent = (
+        await hookTools.teammateSend.execute(`send-untrusted-${idx}`, {
+          sessionKey: APPROVED_LEAD_TARGET,
+          message: `payload-${idx}`,
+        })
+      ).details as Record<string, unknown>;
+      expect(sent.status, c.label).toBe("accepted");
+
+      const delivered = lastDeliveredTo(APPROVED_LEAD_TARGET);
+      expect(delivered.provenance?.origin, c.label).toBe("hook");
+      expect(delivered.text, c.label).toBe(`payload-${idx}`);
+
+      const wokenTurn = readTurnOrigin({ sessionKey: APPROVED_LEAD_TARGET, inputProvenance: delivered.provenance });
+      expect(wokenTurn, c.label).toMatchObject({ origin: "hook", passedOn: true });
+      const targetRunId = `run-target-untrusted-${idx}`;
+      holdRunTurnOrigin(targetRunId, wokenTurn, APPROVED_LEAD_TARGET);
+      expect(checkOutsideTurnToolCall({ toolName: "exec", runId: targetRunId }), c.label).toMatchObject({
+        allowed: false,
+        code: OUTSIDE_TURN_ERROR_CODE,
+      });
+    }
+  });
+
+  it("F2: blocks merged hook+api wake turns in main and main:sentry (via real resolvePendingWakeOutsideOrigin) from operator rights", async () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    // Real wake merge: hook event first then api event resolves to "hook" because both rank 1.
+    const mergedOrigin = resolvePendingWakeOutsideOrigin([
+      { text: "Hook wake", ts: 1, origin: "hook" },
+      { text: "API wake payload", ts: 2, origin: "api" },
+    ]);
+    expect(mergedOrigin).toBe("hook");
+
+    for (const nonHookSession of [LOCAL_MAIN_SESSION, LOCAL_SENTRY_SESSION, NON_OPERATOR_HOOK_TARGET]) {
+      const runId = `run-f2-${nonHookSession}`;
+      // Even if a forged turn origin somehow carried hookSourceId, stored session is not a hook:* ingress row.
+      holdRunTurnOrigin(
+        runId,
+        { origin: mergedOrigin, passedOn: false, hookSourceId: GRAFANA_HOOK_ID },
+        nonHookSession,
+      );
+      const senderTools = toolsFor(nonHookSession, runId, cfg);
+      const sent = (
+        await senderTools.teammateSend.execute(`send-f2-${nonHookSession}`, {
+          sessionKey: APPROVED_LEAD_TARGET,
+          message: "api text piggybacking on hook wake",
+        })
+      ).details as Record<string, unknown>;
+      expect(sent.status, nonHookSession).toBe("accepted");
+
+      const delivered = lastDeliveredTo(APPROVED_LEAD_TARGET);
+      expect(delivered.provenance?.origin, nonHookSession).toBe("hook");
+      expect(delivered.text, nonHookSession).toBe("api text piggybacking on hook wake");
+    }
+  });
+
+  it("F3: prevents back-leak when the woken operator lead replies back to the hook ingress session (real resolveCronSession row)", async () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    const hookRunId = "run-f3-hook";
+    startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
+
+    // Hook relays alert to approved operator lead.
+    const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
+    const relayed = (
+      await hookTools.teammateSend.execute("f3-relay", {
+        sessionKey: APPROVED_LEAD_TARGET,
+        message: "Grafana alert with raw webhook text",
+      })
+    ).details as Record<string, unknown>;
+    expect(relayed.status).toBe("accepted");
+    const deliveredToLead = lastDeliveredTo(APPROVED_LEAD_TARGET);
+    expect(deliveredToLead.provenance?.origin).toBe("operator");
+
+    // Woken operator lead runs with operator rights and replies back to the hook ingress session.
+    const leadTurn = withSessionPassOnMark(
+      readTurnOrigin({ sessionKey: APPROVED_LEAD_TARGET, inputProvenance: deliveredToLead.provenance }),
+      APPROVED_LEAD_TARGET,
+    );
+    const leadRunId = "run-f3-lead";
+    holdRunTurnOrigin(leadRunId, leadTurn, APPROVED_LEAD_TARGET);
+    const leadTools = toolsFor(APPROVED_LEAD_TARGET, leadRunId, cfg);
+    const replyBack = (
+      await leadTools.teammateSend.execute("f3-reply-back", {
+        sessionKey: HOOK_SESSION,
+        message: "Acknowledged alert, restarting service.",
+      })
+    ).details as Record<string, unknown>;
+    expect(replyBack.status, JSON.stringify(replyBack)).toBe("accepted");
+    const deliveredToHook = lastDeliveredTo(HOOK_SESSION);
+    expect(deliveredToHook.provenance?.origin).toBe("operator");
+
+    // Next turn in the hook ingress session MUST stay outside ("hook") because resolveCronSession stamped messageOrigin="hook" on the row!
+    const hookNextTurn = withSessionPassOnMark(
+      readTurnOrigin({ sessionKey: HOOK_SESSION, inputProvenance: deliveredToHook.provenance }),
+      HOOK_SESSION,
+    );
+    expect(hookNextTurn).toMatchObject({ origin: "hook", passedOn: true });
+    expect(hookNextTurn.hookSourceId).toBeUndefined();
+
+    const hookNextRunId = "run-f3-hook-next";
+    holdRunTurnOrigin(hookNextRunId, hookNextTurn, HOOK_SESSION);
+    expect(checkOutsideTurnToolCall({ toolName: "exec", runId: hookNextRunId })).toMatchObject({
+      allowed: false,
+      code: OUTSIDE_TURN_ERROR_CODE,
+    });
+
+    // And if that woken hook reply turn messages the lead again, it has no hookSourceId so the lead stays outside too.
+    const hookNextTools = toolsFor(HOOK_SESSION, hookNextRunId, cfg);
+    const secondHop = (
+      await hookNextTools.teammateSend.execute("f3-second-hop", {
+        sessionKey: APPROVED_LEAD_TARGET,
+        message: "Follow-up from hook reply turn",
+      })
+    ).details as Record<string, unknown>;
+    expect(secondHop.status).toBe("accepted");
+    expect(lastDeliveredTo(APPROVED_LEAD_TARGET).provenance?.origin).toBe("hook");
+
+    // Subsequent unnamed hook run on the same hook:ingress row clears stored hookSourceId.
+    const unnamedRunId = "run-f3-unnamed-next";
+    startHookIngressTurn({ cfg, runId: unnamedRunId, hookSourceId: undefined, nowMs: 1_765_393_400_000 });
+    expect(hoisted.rows.get(HOOK_SESSION)?.hookSourceId).toBeUndefined();
+    const unnamedTools = toolsFor(HOOK_SESSION, unnamedRunId, cfg);
+    await unnamedTools.teammateSend.execute("f3-unnamed-relay", {
+      sessionKey: APPROVED_LEAD_TARGET,
+      message: "Unnamed hook on same ingress session",
+    });
+    expect(lastDeliveredTo(APPROVED_LEAD_TARGET).provenance?.origin).toBe("hook");
+  });
+
+  it("F4: keeps the woken turn outside when any sender flag is set (unreadable, doorDefault, sessionRefused, unverifiedReason, scheduledJobs) or row hookSourceId mismatches", async () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    // Populate a valid stored hook ingress row so ONLY the tested sender flag differs.
+    startHookIngressTurn({ cfg, runId: "seed-row", hookSourceId: GRAFANA_HOOK_ID });
+
+    const dirtySenders: Array<{ label: string; origin: TurnOrigin }> = [
+      {
+        label: "unreadable",
+        origin: { origin: "hook", passedOn: false, hookSourceId: GRAFANA_HOOK_ID, unreadable: true },
+      },
+      {
+        label: "doorDefault",
+        origin: { origin: "hook", passedOn: false, hookSourceId: GRAFANA_HOOK_ID, doorDefault: true },
+      },
+      {
+        label: "sessionRefused",
+        origin: { origin: "hook", passedOn: false, hookSourceId: GRAFANA_HOOK_ID, sessionRefused: true },
+      },
+      {
+        label: "unverifiedReason",
+        origin: {
+          origin: "hook",
+          passedOn: false,
+          hookSourceId: GRAFANA_HOOK_ID,
+          unverifiedReason: "no-turn-start",
+        },
+      },
+      {
+        label: "scheduledJobs",
+        origin: { origin: "hook", passedOn: false, hookSourceId: GRAFANA_HOOK_ID, scheduledJobs: ["job-1"] },
+      },
+      {
+        label: "row hookSourceId mismatch (concurrent hook race)",
+        origin: { origin: "hook", passedOn: false, hookSourceId: "other-trusted-hook" },
+      },
+    ];
+
+    for (const [idx, item] of dirtySenders.entries()) {
+      const runId = `run-f4-flag-${idx}`;
+      holdRunTurnOrigin(runId, item.origin, HOOK_SESSION);
+      const hookTools = toolsFor(HOOK_SESSION, runId, cfg);
+      const sent = (
+        await hookTools.teammateSend.execute(`f4-flag-${idx}`, {
+          sessionKey: APPROVED_LEAD_TARGET,
+          message: `dirty-${idx}`,
+        })
+      ).details as Record<string, unknown>;
+      expect(sent.status, item.label).toBe("accepted");
+      const delivered = lastDeliveredTo(APPROVED_LEAD_TARGET);
+      expect(delivered.provenance?.origin, item.label).toBe("hook");
+      expect(delivered.text, item.label).toBe(`dirty-${idx}`);
+    }
+  });
+
+  it("F4: teammate(action=start) from a trusted hook stamps the new child as outside ('hook')", async () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    const hookRunId = "run-f4-start";
+    startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
+    const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
+
+    const started = (
+      await hookTools.teammate.execute("f4-start-child", {
+        action: "start",
+        agentId: "ops",
+        message: "Child started from hook",
+      })
+    ).details as Record<string, unknown>;
+    expect(started.status, JSON.stringify(started)).toBe("accepted");
+    const childKey = String(started.sessionKey ?? "");
+    expect(childKey).toContain("agent:ops:subagent:");
+    const delivered = lastDeliveredTo(childKey);
+    expect(delivered.provenance?.origin).toBe("hook");
+    expect(delivered.text).toBe("Child started from hook");
+  });
+
   it("refuses a hook relay to any non-approved target", async () => {
-    const cfg = makeConfig([APPROVED_LEAD_TARGET]);
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
     const hookRunId = "run-hook-unapproved";
-    holdRunTurnOrigin(hookRunId, { origin: "hook", passedOn: false }, HOOK_SESSION);
+    startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
     const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
 
     for (const target of [UNAPPROVED_SUBAGENT, OPERATOR_MAIN]) {
@@ -307,11 +657,22 @@ describe("T-1210 approved webhook relay preserves target operator rights and fen
     expect(deliverMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the woken turn outside when a configured target session is not positively operator-origin", async () => {
-    const targets = [NON_OPERATOR_CONTACT_TARGET, NON_OPERATOR_HOOK_TARGET, UNRECORDED_TARGET, OUTSIDE_JOB_TARGET];
-    const cfg = makeConfig(targets);
-    const hookRunId = "run-hook-non-op-targets";
-    holdRunTurnOrigin(hookRunId, { origin: "hook", passedOn: false }, HOOK_SESSION);
+  it("F4: keeps the woken turn outside for non-operator, ACP-backed, hosted, and shared-chat configured targets", async () => {
+    const targets = [
+      NON_OPERATOR_CONTACT_TARGET,
+      NON_OPERATOR_HOOK_TARGET,
+      UNRECORDED_TARGET,
+      OUTSIDE_JOB_TARGET,
+      ACP_META_TARGET,
+      HOSTED_TARGET,
+      SHARED_GROUP_TARGET,
+    ];
+    const cfg = makeConfig({
+      outsideRelayTargets: targets,
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    const hookRunId = "run-hook-guarded-targets";
+    startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
     const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
 
     for (const target of targets) {
@@ -334,7 +695,10 @@ describe("T-1210 approved webhook relay preserves target operator rights and fen
   });
 
   it("keeps the woken turn outside when a hook replies on an opened thread not listed in outsideRelayTargets", async () => {
-    const cfg = makeConfig([APPROVED_LEAD_TARGET]);
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
     openTeamChatThread({
       kind: "explicit",
       requesterAgentId: "ops",
@@ -345,7 +709,7 @@ describe("T-1210 approved webhook relay preserves target operator rights and fen
     });
 
     const hookRunId = "run-hook-thread-reply";
-    holdRunTurnOrigin(hookRunId, { origin: "hook", passedOn: false }, HOOK_SESSION);
+    startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
     const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
     const sent = (
       await hookTools.teammateSend.execute("reply-opener", {
@@ -358,19 +722,13 @@ describe("T-1210 approved webhook relay preserves target operator rights and fen
     const delivered = lastDeliveredTo(THREAD_OPENER_SUBAGENT);
     expect(delivered.provenance?.origin).toBe("hook");
     expect(delivered.text).toBe("reply from hook");
-
-    const wokenTurn = readTurnOrigin({ sessionKey: THREAD_OPENER_SUBAGENT, inputProvenance: delivered.provenance });
-    expect(wokenTurn).toMatchObject({ origin: "hook", passedOn: true });
-    const targetRunId = "run-woken-thread-opener";
-    holdRunTurnOrigin(targetRunId, wokenTurn, THREAD_OPENER_SUBAGENT);
-    expect(checkOutsideTurnToolCall({ toolName: "exec", runId: targetRunId })).toMatchObject({
-      allowed: false,
-      code: OUTSIDE_TURN_ERROR_CODE,
-    });
   });
 
   it("leaves contact (direct) relays to an approved outsideRelayTargets session completely unchanged", async () => {
-    const cfg = makeConfig([APPROVED_LEAD_TARGET]);
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
     const contactRunId = "run-contact-dm";
     holdRunTurnOrigin(contactRunId, { origin: "direct", passedOn: false }, CONTACT_DM);
     const contactTools = toolsFor(CONTACT_DM, contactRunId, cfg);
@@ -402,12 +760,14 @@ describe("T-1210 approved webhook relay preserves target operator rights and fen
   });
 
   it("fences and preserves operator origin on teammate(action=post) to an approved target with idempotent retry", async () => {
-    const cfg = makeConfig([APPROVED_LEAD_TARGET]);
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
     const hookRunId = "run-hook-post";
-    holdRunTurnOrigin(hookRunId, { origin: "hook", passedOn: false }, HOOK_SESSION);
+    startHookIngressTurn({ cfg, runId: hookRunId, hookSourceId: GRAFANA_HOOK_ID });
     const hookTools = toolsFor(HOOK_SESSION, hookRunId, cfg);
 
-    // Open an existing thread first so action=post is allowed (post requires non-first-contact).
     openTeamChatThread({
       kind: "explicit",
       requesterAgentId: LOCAL_AGENT,

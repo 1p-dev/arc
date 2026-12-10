@@ -10,6 +10,8 @@ import {
   resetSessionConversationAccounting,
   type SessionEntry,
 } from "../../config/sessions.js";
+import { moreOutsideOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
+import { originOfSessionRow } from "../../sessions/session-origin.js";
 
 export function resolveCronSession(params: {
   cfg: PlayerOneConfig;
@@ -17,6 +19,10 @@ export function resolveCronSession(params: {
   nowMs: number;
   agentId: string;
   forceNew?: boolean;
+  /** Outside origin stamped at the producer onto hook ingress rows so later replies cannot widen them (T-1210). */
+  messageOrigin?: MessageOrigin;
+  /** Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for hook ingress rows (T-1210). */
+  hookSourceId?: string;
 }) {
   const sessionCfg = params.cfg.session;
   const storePath = resolveStorePath(sessionCfg?.store, {
@@ -68,6 +74,18 @@ export function resolveCronSession(params: {
     previousSessionId: isNewSession ? entry?.sessionId : undefined,
   });
 
+  const existingOrigin = originOfSessionRow(params.sessionKey, entry);
+  const stampedOrigin =
+    params.messageOrigin === "hook"
+      ? existingOrigin
+        ? (moreOutsideOrigin(existingOrigin, "hook") ?? "hook")
+        : "hook"
+      : undefined;
+  const normalizedHookSourceId =
+    params.messageOrigin === "hook" && typeof params.hookSourceId === "string" && params.hookSourceId.trim()
+      ? params.hookSourceId.trim()
+      : undefined;
+
   const resolvedEntry: SessionEntry = {
     // Preserve existing per-session overrides even when rolling to a new sessionId.
     ...entry,
@@ -76,6 +94,13 @@ export function resolveCronSession(params: {
     playerOneSessionVersion: isNewSession ? CURRENT_PLAYER_ONE_SESSION_VERSION : entry?.playerOneSessionVersion,
     updatedAt: params.nowMs,
     systemSent,
+    ...(stampedOrigin ? { messageOrigin: stampedOrigin } : {}),
+    // Always overwrite (or clear) hookSourceId on hook runs so an unnamed hook never inherits a prior trusted id.
+    ...(params.messageOrigin === "hook"
+      ? { hookSourceId: normalizedHookSourceId }
+      : isNewSession
+        ? { hookSourceId: undefined }
+        : {}),
     // When starting a fresh session (forceNew / isolated), clear delivery routing
     // state inherited from prior sessions. Without this, lastThreadId leaks into
     // the new session and causes announce-mode cron deliveries to post as thread

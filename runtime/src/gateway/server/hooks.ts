@@ -155,6 +155,7 @@ export function createGatewayHooksRequestHandler(params: {
           deliveryContract: "shared",
           // A webhook's message, stamped where it enters.
           messageOrigin: "hook",
+          ...(value.hookSourceId ? { hookSourceId: value.hookSourceId } : {}),
           inputProvenance: {
             kind: "internal_system",
             sourceChannel: "hook",

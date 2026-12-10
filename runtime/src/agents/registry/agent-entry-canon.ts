@@ -140,6 +140,7 @@ export const ALLOWED_AGENT_KEYS = new Set([
   "groupChat",
   "subagents",
   "outsideRelayTargets",
+  "trustedRelayHooks",
   "sandbox",
   "params",
   "tools",

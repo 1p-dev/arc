@@ -71,7 +71,7 @@ export type HookAction =
     };
 
 export type HookMappingResult =
-  | { ok: true; action: HookAction }
+  | { ok: true; action: HookAction; mappingId?: string }
   | { ok: true; action: null; skipped: true }
   | { ok: false; error: string };
 
@@ -180,7 +180,7 @@ export async function applyHookMappings(
     if (!merged.ok) {
       return merged;
     }
-    return merged;
+    return { ...merged, mappingId: mapping.id };
   }
   return null;
 }

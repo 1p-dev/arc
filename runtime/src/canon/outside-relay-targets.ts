@@ -17,6 +17,93 @@ import { isWellFormedSessionKey, normalizeSessionKey, parseAgentSessionKey } fro
 /** Upper bound on entries in one agent's `outsideRelayTargets` list. */
 export const OUTSIDE_RELAY_TARGETS_MAX = 50;
 
+/** Upper bound on entries in one agent's `trustedRelayHooks` list. */
+export const TRUSTED_RELAY_HOOKS_MAX = 50;
+
+const TRUSTED_RELAY_HOOK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+
+/**
+ * True only for a single concrete webhook endpoint ID (e.g. `whk_4ee1697683f520874409db9f`)
+ * or hook mapping ID (e.g. `thrivecart`, `grafana-alerts`) with no wildcards or whitespace.
+ */
+export function isValidTrustedRelayHookId(raw: string | undefined | null): boolean {
+  if (typeof raw !== "string") {
+    return false;
+  }
+  const trimmed = raw.trim();
+  return Boolean(trimmed) && TRUSTED_RELAY_HOOK_ID_RE.test(trimmed);
+}
+
+export type NormalizedTrustedRelayHooksResult = { ok: true; hooks: string[] } | { ok: false; reason: string };
+
+/** Validate and normalize a list of concrete webhook/hook IDs (deduplicated, sorted). */
+export function normalizeTrustedRelayHooksList(raw: unknown): NormalizedTrustedRelayHooksResult {
+  if (!Array.isArray(raw)) {
+    return {
+      ok: false,
+      reason: "trustedRelayHooks must be an array of webhook endpoint or hook mapping IDs (or null to clear)",
+    };
+  }
+  if (raw.length > TRUSTED_RELAY_HOOKS_MAX) {
+    return {
+      ok: false,
+      reason: `trustedRelayHooks may list at most ${TRUSTED_RELAY_HOOKS_MAX} hook IDs`,
+    };
+  }
+  const normalized = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== "string") {
+      return {
+        ok: false,
+        reason: "every trustedRelayHooks entry must be a webhook endpoint or hook mapping ID string",
+      };
+    }
+    if (!isValidTrustedRelayHookId(entry)) {
+      return {
+        ok: false,
+        reason: `invalid trusted relay hook ID ${JSON.stringify(entry)}: use an exact webhook endpoint ID (whk_...) or hook mapping ID with no wildcards or whitespace`,
+      };
+    }
+    normalized.add(entry.trim());
+  }
+  return { ok: true, hooks: Array.from(normalized).toSorted() };
+}
+
+/** Validate a per-agent `trustedRelayHooks` write value: a normalized list, or `null` to clear. */
+export function normalizeTrustedRelayHooksValue(
+  raw: unknown,
+): { ok: true; hooks: string[] | null } | { ok: false; reason: string } {
+  if (raw === null) {
+    return { ok: true, hooks: null };
+  }
+  return normalizeTrustedRelayHooksList(raw);
+}
+
+/** Normalize an already-stored `trustedRelayHooks` array into its effective canonical set, or `null` when absent. */
+export function readCanonicalTrustedRelayHooks(raw: readonly unknown[] | undefined): string[] | null {
+  if (raw === undefined) {
+    return null;
+  }
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const normalized = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry === "string" && isValidTrustedRelayHookId(entry)) {
+      normalized.add(entry.trim());
+    }
+  }
+  return Array.from(normalized).toSorted();
+}
+
+/** True when two per-agent `trustedRelayHooks` values (`string[] | null`) represent the same setting. */
+export function sameTrustedRelayHooks(
+  a: readonly string[] | null | undefined,
+  b: readonly string[] | null | undefined,
+): boolean {
+  return sameOutsideRelayTargets(a, b);
+}
+
 /**
  * True only for a canonical, well-formed `agent:<id>:subagent:<id>` key with no
  * wildcards or whitespace. Non-subagent keys (operator `main`, `dashboard:*`,
@@ -121,7 +208,7 @@ function ownProperty(container: unknown, key: string): unknown {
   return Object.hasOwn(container, key) ? (container as Record<string, unknown>)[key] : undefined;
 }
 
-function agentOutsideRelayMap(config: unknown): Map<string, unknown[]> {
+function agentPropertyMap(config: unknown, field: string): Map<string, unknown[]> {
   const map = new Map<string, unknown[]>();
   const list = ownProperty(ownProperty(config, "agents"), "list");
   if (!Array.isArray(list)) {
@@ -129,7 +216,7 @@ function agentOutsideRelayMap(config: unknown): Map<string, unknown[]> {
   }
   for (let i = 0; i < list.length; i++) {
     const entry = list[i];
-    const value = ownProperty(entry, "outsideRelayTargets");
+    const value = ownProperty(entry, field);
     if (value === undefined || value === null) {
       continue;
     }
@@ -146,29 +233,31 @@ function agentOutsideRelayMap(config: unknown): Map<string, unknown[]> {
 }
 
 /**
- * The `outsideRelayTargets` paths (site defaults or any `agents.list[]` entry)
- * that an agent config write would set, change, or remove. Empty when none
- * changed. Used by `requireAgentLeavesOperatorOnlyConfig` so `config.patch`,
- * `config.apply`, and `config.set` from an agent connection can never bypass
- * the operator confirm card.
+ * The `outsideRelayTargets` and `trustedRelayHooks` paths (site defaults or any
+ * `agents.list[]` entry) that an agent config write would set, change, or remove.
+ * Empty when none changed. Used by `requireAgentLeavesOperatorOnlyConfig` so
+ * `config.patch`, `config.apply`, and `config.set` from an agent connection can
+ * never bypass the operator confirm card.
  */
 export function changedOperatorOnlyOutsideRelayPaths(before: unknown, after: unknown): string[] {
   const changed: string[] = [];
-  const beforeDefaults = ownProperty(ownProperty(ownProperty(before, "agents"), "defaults"), "outsideRelayTargets");
-  const afterDefaults = ownProperty(ownProperty(ownProperty(after, "agents"), "defaults"), "outsideRelayTargets");
-  if (!isDeepStrictEqual(beforeDefaults ?? null, afterDefaults ?? null)) {
-    changed.push("agents.defaults.outsideRelayTargets");
-  }
-  const beforeAgents = agentOutsideRelayMap(before);
-  const afterAgents = agentOutsideRelayMap(after);
-  const agentKeys = [...new Set([...beforeAgents.keys(), ...afterAgents.keys()])].toSorted();
-  for (const key of agentKeys) {
-    if (!isDeepStrictEqual(beforeAgents.get(key) ?? null, afterAgents.get(key) ?? null)) {
-      changed.push(`agents.list[${key}].outsideRelayTargets`);
+  for (const field of ["outsideRelayTargets", "trustedRelayHooks"] as const) {
+    const beforeDefaults = ownProperty(ownProperty(ownProperty(before, "agents"), "defaults"), field);
+    const afterDefaults = ownProperty(ownProperty(ownProperty(after, "agents"), "defaults"), field);
+    if (!isDeepStrictEqual(beforeDefaults ?? null, afterDefaults ?? null)) {
+      changed.push(`agents.defaults.${field}`);
+    }
+    const beforeAgents = agentPropertyMap(before, field);
+    const afterAgents = agentPropertyMap(after, field);
+    const agentKeys = [...new Set([...beforeAgents.keys(), ...afterAgents.keys()])].toSorted();
+    for (const key of agentKeys) {
+      if (!isDeepStrictEqual(beforeAgents.get(key) ?? null, afterAgents.get(key) ?? null)) {
+        changed.push(`agents.list[${key}].${field}`);
+      }
     }
   }
   return changed;
 }
 
 export const OUTSIDE_RELAY_AGENT_WRITE_REFUSAL =
-  "outsideRelayTargets is operator-only; an agent cannot set, change or remove it through config writes. Use site_admin update_agent with outsideRelayTargets to ask the operator on a confirm card (or let the operator edit it on the Agents page)";
+  "outsideRelayTargets and trustedRelayHooks are operator-only; an agent cannot set, change or remove them through config writes. Use site_admin update_agent to ask the operator on a confirm card (or let the operator edit them on the Agents page)";

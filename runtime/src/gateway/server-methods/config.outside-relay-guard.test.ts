@@ -176,6 +176,16 @@ describe("changedOperatorOnlyOutsideRelayPaths", () => {
         },
       }),
     ).toEqual(["agents.list[local-lead].outsideRelayTargets"]);
+    expect(
+      changedOperatorOnlyOutsideRelayPaths(INITIAL, {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", trustedRelayHooks: ["whk_4ee1697683f520874409db9f"] },
+          ],
+        },
+      }),
+    ).toEqual(["agents.list[local-lead].trustedRelayHooks"]);
   });
 });
 
@@ -253,6 +263,39 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       );
       expect(res.ok).toBe(true);
       expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toEqual([LEAD_A]);
+    });
+  });
+
+  it("refuses agent config.patch, config.apply, and config.set setting per-agent trustedRelayHooks", async () => {
+    const HOOK_ID = "whk_4ee1697683f520874409db9f";
+    await withConfig(INITIAL, async () => {
+      const whole = {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", trustedRelayHooks: [HOOK_ID] },
+          ],
+        },
+      };
+      const patched = await patch(whole, AGENT_TOOL);
+      expect(patched.ok).toBe(false);
+      expect(patched.error?.message).toContain("site_admin update_agent");
+      expect(patched.error?.message).toContain("agents.list[local-lead].trustedRelayHooks");
+
+      const applied = await apply(whole, AGENT_TOOL);
+      expect(applied.ok).toBe(false);
+      expect(applied.error?.message).toContain("agents.list[local-lead].trustedRelayHooks");
+
+      const setRes = await setConfig(whole, AGENT_TOOL);
+      expect(setRes.ok).toBe(false);
+      expect(setRes.error?.message).toContain("agents.list[local-lead].trustedRelayHooks");
+
+      expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").trustedRelayHooks).toBeUndefined();
+
+      // Operator UI connection can still patch trustedRelayHooks directly.
+      const opRes = await patch(whole, OPERATOR_PAGE);
+      expect(opRes.ok).toBe(true);
+      expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").trustedRelayHooks).toEqual([HOOK_ID]);
     });
   });
 });

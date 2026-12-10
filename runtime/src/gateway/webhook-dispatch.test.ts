@@ -275,4 +275,40 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
     expect(r.status).toBe(404);
     expect(d.dispatchAgent).not.toHaveBeenCalled();
   });
+
+  it("stamps producer hookSourceId from endpoint.id and ignores forged hookSourceId/mappingId in the request body", async () => {
+    const d = deps();
+    const ep = endpoint({
+      id: "whk_4ee1697683f520874409db9f",
+      name: "grafana-alerts",
+      kind: "agent_turn",
+      target: { agentId: "local-lead", deliver: false },
+    });
+    const forgedBody = JSON.stringify({
+      hookSourceId: "whk_forged_attacker_id",
+      mappingId: "whk_forged_attacker_id",
+      alert: "HighErrorRate",
+    });
+    const res = await dispatchRegistryEndpoint(
+      {
+        endpoint: ep,
+        requestName: ep.name,
+        rawBody: Buffer.from(forgedBody),
+        headers: { "content-type": "application/json" },
+        token: undefined,
+        clientIp: null,
+        url,
+      },
+      d,
+    );
+    expect(res.status).toBe(200);
+    expect(d.dispatchAgent).toHaveBeenCalledTimes(1);
+    expect(d.dispatchAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hookSourceId: "whk_4ee1697683f520874409db9f",
+        externalContentSource: "webhook",
+        allowUnsafeExternalContent: false,
+      }),
+    );
+  });
 });

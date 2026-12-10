@@ -75,6 +75,16 @@ export type PermissionRequestChange =
       targets: string[] | null;
       expectedPrevious: string[] | null;
       inheritedDefaults?: string[];
+    }
+  | {
+      /**
+       * Per-agent `trustedRelayHooks` (runtime canon/permission-requests-outside-relay.ts):
+       * webhook endpoint IDs (`whk_...`) or `hooks.mappings` IDs whose relays wake an
+       * approved operator relay target with its own rights, or `null` to clear.
+       */
+      kind: "trusted-relay-hooks";
+      hooks: string[] | null;
+      expectedPrevious: string[] | null;
     };
 
 /**

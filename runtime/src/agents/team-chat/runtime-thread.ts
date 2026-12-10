@@ -30,7 +30,12 @@ import {
 } from "../../sessions/message-origin.js";
 import type { writePairedWith } from "../../sessions/paired-session-store.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
-import { isA2aSessionKeyShape, isVoiceSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
+import {
+  isA2aSessionKeyShape,
+  isVoiceSessionKey,
+  normalizeSessionKey,
+  parseAgentSessionKey,
+} from "../../sessions/session-key-utils.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -68,6 +73,7 @@ import { readSenderPlace } from "./sender-place.js";
 import type { StartProjectDeps } from "./start-project.js";
 import {
   isConfiguredOutsideRelayTarget,
+  isConfiguredTrustedRelayHook,
   resolveAgentChatTarget,
   type AgentChatRuntimeOptions,
   type AgentChatToolContext,
@@ -332,12 +338,51 @@ function targetSessionIsPositivelyOperator(params: {
 }
 
 /**
- * Approved webhook relay (T-1210, option a): strictly when a clean `hook` turn sends to an
- * operator-configured `outsideRelayTargets` session whose own immutable origin is positively
- * `"operator"`, the target turn keeps its own `"operator"` rights and the relayed text is
- * fenced as quoted untrusted webhook content (`wrapExternalContent`). Contact relays (`direct`,
- * `contact`, `group`, `phone`, `remote`, `api`), non-approved targets, new child starts, and
- * non-operator target sessions remain completely unchanged.
+ * Whether the sending session itself is a hook ingress session for `expectedHookSourceId`, read from stored state
+ * (T-1210 F2 + Mai ruling b):
+ * - session key is an agent `hook:*` ingress session (never `main`, `*:sentry`, `:subagent:`, `:acp:`, or a channel DM);
+ * - stored session row exists and records `originOfSessionRow(key, entry) === "hook"` (stamped at the producer by
+ *   `resolveCronSession` on hook dispatch);
+ * - stored session row's producer-stamped `hookSourceId` matches the sending turn's own `expectedHookSourceId`.
+ *
+ * Prevents a non-hook turn carrying a merged `"hook"` origin (e.g. `resolvePendingWakeOutsideOrigin` merging a
+ * `/hooks/wake` event with an `api` wake in `main` or `main:sentry`), a hook-spawned child session, or a different
+ * hook firing concurrently into the same ingress session from triggering approved hook relay rights. Fails closed.
+ */
+function requesterSessionIsHookIngress(params: {
+  requesterSessionKey: string;
+  expectedHookSourceId: string;
+  loadSessionEntry: typeof loadSessionEntry;
+}): boolean {
+  const key = normalizeSessionKey(params.requesterSessionKey);
+  if (isSubagentSessionKey(key) || isAcpSessionKey(key)) {
+    return false;
+  }
+  const parsed = parseAgentSessionKey(key);
+  if (!parsed || !parsed.rest.startsWith("hook:")) {
+    return false;
+  }
+  let entry: SessionEntry | undefined;
+  try {
+    entry = params.loadSessionEntry(key).entry;
+  } catch {
+    return false;
+  }
+  if (!entry) {
+    return false;
+  }
+  const storedHookSourceId = typeof entry.hookSourceId === "string" ? entry.hookSourceId.trim() : "";
+  return originOfSessionRow(key, entry) === "hook" && storedHookSourceId === params.expectedHookSourceId;
+}
+
+/**
+ * Approved webhook relay (T-1210, Mai ruling b): strictly when a clean `hook` turn in a stored
+ * `hook:*` ingress session whose producer-stamped `hookSourceId` is operator-named in per-agent
+ * `trustedRelayHooks` sends to an operator-configured `outsideRelayTargets` session whose own
+ * immutable origin is positively `"operator"`, the target turn keeps its own `"operator"` rights
+ * and the relayed text is fenced as quoted untrusted webhook content (`wrapExternalContent`).
+ * Unnamed hooks, the built-in `gmail` preset, direct `/hooks/agent` calls, contact relays, merged
+ * sentry wake turns, non-approved targets, new child starts, and non-operator targets remain outside.
  */
 function shouldKeepOperatorRightsForApprovedHookRelay(params: {
   senderOrigin: TurnOrigin | undefined;
@@ -358,6 +403,22 @@ function shouldKeepOperatorRightsForApprovedHookRelay(params: {
     sender.unverifiedReason !== undefined ||
     (sender.scheduledJobs && sender.scheduledJobs.length > 0)
   ) {
+    return false;
+  }
+  const senderHookSourceId = typeof sender.hookSourceId === "string" ? sender.hookSourceId.trim() : "";
+  if (!senderHookSourceId) {
+    return false;
+  }
+  if (
+    !requesterSessionIsHookIngress({
+      requesterSessionKey: params.context.requesterSessionKey,
+      expectedHookSourceId: senderHookSourceId,
+      loadSessionEntry: params.context.loadSessionEntry,
+    })
+  ) {
+    return false;
+  }
+  if (!isConfiguredTrustedRelayHook(params.context.cfg, params.context.requesterAgentId, senderHookSourceId)) {
     return false;
   }
   if (!isConfiguredOutsideRelayTarget(params.context.cfg, params.context.requesterAgentId, params.targetSessionKey)) {

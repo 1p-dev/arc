@@ -133,6 +133,8 @@ type Change =
   | { kind: "instructions-edit"; content: string }
   /** Per-agent outsideRelayTargets: canonical :subagent: keys outside turns may message, or null to clear. */
   | { kind: "outside-relay-targets"; targets: string[] | null; inheritedDefaults?: string[] }
+  /** Per-agent trustedRelayHooks: webhook/mapping IDs whose relays wake an approved target with its own rights. */
+  | { kind: "trusted-relay-hooks"; hooks: string[] | null }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -230,6 +232,14 @@ function readChange(value: unknown): Change {
         kind: "outside-relay-targets",
         targets,
         ...(inheritedDefaults && inheritedDefaults.length > 0 ? { inheritedDefaults } : {}),
+      };
+    }
+    case "trusted-relay-hooks": {
+      const hooks = raw.hooks === null ? null : Array.isArray(raw.hooks) ? names(raw.hooks) : undefined;
+      if (hooks === undefined) return { kind: "unknown" };
+      return {
+        kind: "trusted-relay-hooks",
+        hooks,
       };
     }
     default:
@@ -467,6 +477,35 @@ function ChangeDetail({ change }: { change: Change }) {
           </div>
         ) : null}
         <p data-permission-request-relay-note className="mt-1 text-[11px] text-muted-foreground">
+          {note}
+        </p>
+      </>
+    );
+  }
+  if (change.kind === "trusted-relay-hooks") {
+    const shownHooks = change.hooks ?? [];
+    const note =
+      change.hooks === null
+        ? "Clears this agent's trusted relay hooks; webhook relays will wake relay targets as outside turns only. Nothing is written if the list changes before you answer."
+        : change.hooks.length === 0
+          ? "Sets trusted relay hooks to empty; webhook relays will wake relay targets as outside turns only. Nothing is written if the list changes before you answer."
+          : "Relays from these hooks wake an approved operator relay target with its own rights (such as exec, timer, and teammate_send). Relayed alert text stays fenced as external content, which is a soft framing boundary — only approve hooks you control. Nothing is written if the list changes before you answer.";
+    return (
+      <>
+        {shownHooks.length > 0 ? (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {shownHooks.map((hook) => (
+              <span
+                key={hook}
+                data-permission-request-trusted-hook={hook}
+                className="inline-flex items-center break-all rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground/75"
+              >
+                {hook}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <p data-permission-request-trusted-hooks-note className="mt-1 text-[11px] text-muted-foreground">
           {note}
         </p>
       </>

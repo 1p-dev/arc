@@ -26,8 +26,11 @@ import {
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import {
   normalizeOutsideRelayTargetsValue,
+  normalizeTrustedRelayHooksValue,
   readCanonicalOutsideRelayTargets,
+  readCanonicalTrustedRelayHooks,
   sameOutsideRelayTargets,
+  sameTrustedRelayHooks,
 } from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
@@ -228,6 +231,12 @@ const SiteAdminInput = {
           items: { type: "string" },
           description:
             "Canonical agent:<id>:subagent:<id> session keys that this agent's outside turns (webhooks, cron, email, contacts) may message, or null to clear the per-agent override. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
+        },
+        trustedRelayHooks: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            "Webhook endpoint IDs (whk_...) or hooks.mappings IDs whose relays from this agent to an approved operator relay target wake the target with its own rights (such as exec, timer, and teammate_send), or null to clear. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
         },
       },
     },
@@ -764,6 +773,10 @@ function agentToolPolicyUpdateKeys(updates: Record<string, any>): string[] {
 
 function outsideRelayTargetsUpdateKeys(updates: Record<string, any>): string[] {
   return Object.keys(updates).filter((key) => key === "outsideRelayTargets" || key.startsWith("outsideRelayTargets."));
+}
+
+function trustedRelayHooksUpdateKeys(updates: Record<string, any>): string[] {
+  return Object.keys(updates).filter((key) => key === "trustedRelayHooks" || key.startsWith("trustedRelayHooks."));
 }
 
 function toolPolicyAuthorityError(keys: string[]): {
@@ -1533,6 +1546,86 @@ export function createSiteAdminTool(
             });
           }
 
+          const trustedHookKeys = updates && typeof updates === "object" ? trustedRelayHooksUpdateKeys(updates) : [];
+          if (trustedHookKeys.length > 0) {
+            if (!agentId) {
+              return err("missing_param", "agentId is required for update_agent");
+            }
+            const agent = findAgent(config, agentId);
+            if (!agent) {
+              return err("agent_not_found", `No agent with id '${agentId}'`);
+            }
+            if (agentId === ENGRAM_AGENT_ID) {
+              return err(
+                "protected_system_agent",
+                "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
+              );
+            }
+            if (trustedHookKeys.some((key) => key !== "trustedRelayHooks")) {
+              return err(
+                "invalid_param",
+                "Pass the whole trustedRelayHooks array (or null to clear) rather than dotted paths.",
+              );
+            }
+            if (Object.keys(updates!).length > 1) {
+              return err(
+                "invalid_param",
+                "trustedRelayHooks requires operator approval on a confirm card and must be its own update_agent call; update other fields separately.",
+              );
+            }
+            const normalizedHooks = normalizeTrustedRelayHooksValue(updates!.trustedRelayHooks);
+            if (!normalizedHooks.ok) {
+              return err("invalid_param", normalizedHooks.reason);
+            }
+            const currentHooks = readCanonicalTrustedRelayHooks(agent.trustedRelayHooks);
+            if (sameTrustedRelayHooks(currentHooks, normalizedHooks.hooks)) {
+              return ok({
+                agentId,
+                changed: [],
+                rejected: [],
+                message: "No changes needed -- trustedRelayHooks already matches.",
+              });
+            }
+            const trimmedSession = sessionKey?.trim() || undefined;
+            const requesterId =
+              caller?.agentId?.trim() || (trimmedSession ? parseAgentSessionKey(trimmedSession)?.agentId : undefined);
+            if (!trimmedSession || !requesterId) {
+              return err(
+                "operator_only",
+                "trustedRelayHooks can only be requested from an active operator chat so the operator can confirm on a card. Nothing was changed.",
+              );
+            }
+            const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+            const asked = await askForAccess({
+              requesterId,
+              targetId: agentId,
+              change: {
+                kind: "trusted-relay-hooks",
+                hooks: normalizedHooks.hooks,
+                expectedPrevious: currentHooks,
+              },
+              reason,
+              sessionKey: trimmedSession,
+              operatorDeviceTurn: caller?.operatorDeviceTurn ?? {
+                sessionKey: trimmedSession,
+                agentId: requesterId,
+                runId,
+              },
+            });
+            if (!asked.ok) {
+              return err("operator_only", asked.message, asked.denial ? { denial: asked.denial } : undefined);
+            }
+            return ok({
+              status: "pending",
+              agentId,
+              trustedRelayHooks: normalizedHooks.hooks,
+              requestId: asked.requestId,
+              question: asked.question,
+              ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+              message: asked.message,
+            });
+          }
+
           const unresolved = await unresolvedAddedSkills(config, agentId!, updates);
           if (unresolved.length > 0) {
             return err("unresolved_skills", unresolvedSkillsMessage(unresolved), { unresolved });
@@ -1749,6 +1842,13 @@ export function createSiteAdminTool(
               return err(
                 "operator_only",
                 `ops[${i}]: outsideRelayTargets requires operator approval on a confirm card; call site_admin update_agent directly with outsideRelayTargets alone, not inside a batch.`,
+              );
+            }
+            const trustedHookKeys = trustedRelayHooksUpdateKeys(op.updates ?? {});
+            if (trustedHookKeys.length > 0) {
+              return err(
+                "operator_only",
+                `ops[${i}]: trustedRelayHooks requires operator approval on a confirm card; call site_admin update_agent directly with trustedRelayHooks alone, not inside a batch.`,
               );
             }
             const unresolved = await unresolvedAddedSkills(config, op.agentId, op.updates);
