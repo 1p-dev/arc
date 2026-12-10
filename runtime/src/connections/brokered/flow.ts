@@ -41,11 +41,7 @@ import {
   parseBrokeredConnectionBundle,
   serializeBrokeredConnectionBundle,
 } from "./bundle.js";
-import {
-  BROKERED_ADAPTER_LABELS,
-  evaluateBrokeredOffer,
-  findConnectionClientById,
-} from "./client-registry.js";
+import { BROKERED_ADAPTER_LABELS, evaluateBrokeredOffer, findConnectionClientById } from "./client-registry.js";
 import { safeBrokeredErrorCode } from "./errors.js";
 import { generatePkcePair, isValidBrokeredHandle, isValidBrokeredIntentId } from "./pkce.js";
 import type { BrokeredAccessTokenProjector } from "./projector.js";
@@ -97,7 +93,10 @@ const CAPABILITY_TO_GOOGLE_SERVICE: Readonly<Partial<Record<ConnectionClientCapa
   "drive.picked": "drive",
 };
 
-export function brokeredCapabilityLabel(adapter: ConnectionClientAdapterId, capability: ConnectionClientCapability): string {
+export function brokeredCapabilityLabel(
+  adapter: ConnectionClientAdapterId,
+  capability: ConnectionClientCapability,
+): string {
   if (capability === "email.send") {
     if (adapter === "google-workspace") {
       return "Send Gmail";
@@ -187,10 +186,10 @@ export function brokeredResultLocation(status: string, adapter?: string): string
   return `${BROKERED_RESULT_PATH}?${params.toString()}`;
 }
 
-export function renderBrokeredResultPage(input: {
-  status?: string | null;
-  adapter?: string | null;
-}): { statusCode: number; html: string } {
+export function renderBrokeredResultPage(input: { status?: string | null; adapter?: string | null }): {
+  statusCode: number;
+  html: string;
+} {
   const adapter = input.adapter && isBrokeredAdapterId(input.adapter) ? input.adapter : undefined;
   const label = adapter ? BROKERED_ADAPTER_LABELS[adapter] : "Connection";
   switch (input.status) {

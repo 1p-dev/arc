@@ -42,7 +42,11 @@ function vaultRef(id: string): VaultRef {
 }
 
 function refuse(respond: RespondFn, message: string, details?: unknown): void {
-  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message, details !== undefined ? { details } : undefined));
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, message, details !== undefined ? { details } : undefined),
+  );
 }
 
 /** Runs one call against the runtime, answering an unavailable service or a failed call in plain words. */

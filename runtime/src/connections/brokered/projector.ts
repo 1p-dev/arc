@@ -1,11 +1,7 @@
 import { createHash } from "node:crypto";
 import { withTimeout } from "../../infra/timeout.js";
 import type { ConnectionClientAdapterId, ConnectionClientRegistration } from "../../plugins/types.js";
-import {
-  normalizeOpaqueBlob,
-  parseBrokeredConnectionBundle,
-  serializeBrokeredConnectionBundle,
-} from "./bundle.js";
+import { normalizeOpaqueBlob, parseBrokeredConnectionBundle, serializeBrokeredConnectionBundle } from "./bundle.js";
 import { BROKERED_ADAPTER_LABELS, findConnectionClientById } from "./client-registry.js";
 import { safeBrokeredErrorCode, toBrokeredRefreshError } from "./errors.js";
 

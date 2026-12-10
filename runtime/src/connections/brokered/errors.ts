@@ -56,7 +56,12 @@ export function toBrokeredRefreshError(error: unknown, adapter: string, label: s
   if (code === "instance_disabled") {
     return new Error(`One-click sign-in for ${label} is turned off for this installation.`);
   }
-  if (code === "provider_unavailable" || code === "unavailable" || code === "rate_limited" || code === "unauthenticated") {
+  if (
+    code === "provider_unavailable" ||
+    code === "unavailable" ||
+    code === "rate_limited" ||
+    code === "unauthenticated"
+  ) {
     return new Error(`${label} sign-in is temporarily unavailable. Please try again.`);
   }
   return new Error(`Could not refresh ${label} sign-in. Please try again.`);
