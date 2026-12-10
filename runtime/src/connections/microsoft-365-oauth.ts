@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 import { withTimeout } from "../infra/timeout.js";
+import type { ConnectionClientRegistration } from "../plugins/types.js";
+import { isBrokeredConnectionBundle } from "./brokered/bundle.js";
+import { BrokeredAccessTokenProjector, type BrokeredBlobWriteBack } from "./brokered/projector.js";
 import { accountEmailFromIdToken } from "./byo-oauth/token-request.js";
 import { fetchBoundedText } from "./oauth-utils.js";
 
@@ -407,6 +410,9 @@ export type Microsoft365AccessTokenProjectorOptions = {
   refreshSkewMs?: number;
   requestTimeoutMs?: number;
   onRefreshTokenRotated?: Microsoft365RefreshTokenRotation;
+  connectionClients?: readonly ConnectionClientRegistration[];
+  brokeredWriteBack?: BrokeredBlobWriteBack;
+  brokeredProjector?: BrokeredAccessTokenProjector;
   logger?: { warn(message: string): void };
 };
 
@@ -420,6 +426,7 @@ export class Microsoft365AccessTokenProjector {
   readonly #refreshSkewMs: number;
   readonly #requestTimeoutMs: number;
   readonly #onRefreshTokenRotated?: Microsoft365RefreshTokenRotation;
+  readonly #brokered: BrokeredAccessTokenProjector;
   readonly #logger?: { warn(message: string): void };
   readonly #cache = new Map<string, CachedAccessToken>();
   readonly #pending = new Map<string, Promise<CachedAccessToken>>();
@@ -431,6 +438,20 @@ export class Microsoft365AccessTokenProjector {
     this.#requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.#onRefreshTokenRotated = options.onRefreshTokenRotated;
     this.#logger = options.logger;
+    this.#brokered =
+      options.brokeredProjector ??
+      new BrokeredAccessTokenProjector({
+        clients: options.connectionClients,
+        now: this.#now,
+        refreshSkewMs: this.#refreshSkewMs,
+        requestTimeoutMs: this.#requestTimeoutMs,
+        logger: options.logger,
+        writeBack: options.brokeredWriteBack ?? options.onRefreshTokenRotated ?? (async () => {}),
+      });
+  }
+
+  get brokeredProjector(): BrokeredAccessTokenProjector {
+    return this.#brokered;
   }
 
   /**
@@ -444,6 +465,19 @@ export class Microsoft365AccessTokenProjector {
     itemId: string;
     forceRefresh?: boolean;
   }): Promise<Microsoft365ProjectedAccessToken> {
+    if (isBrokeredConnectionBundle(input.material)) {
+      const projected = await this.#brokered.project({
+        itemId: input.itemId,
+        expectedProvider: MICROSOFT_365_ADAPTER_ID,
+        load: async () => Buffer.from(input.material),
+        ...(input.forceRefresh ? { forceRefresh: true } : {}),
+      });
+      return {
+        token: Buffer.from(projected.accessToken, "utf8"), // secret-scan-ok: short-lived projected token
+        expiresAt: projected.expiresAt,
+        ...(projected.accountEmail ? { accountEmail: projected.accountEmail } : {}),
+      };
+    }
     const fingerprint = fingerprintMaterial(input.material);
     const cached = this.#cache.get(input.itemId);
     if (cached && cached.materialFingerprint !== fingerprint) {
@@ -474,6 +508,7 @@ export class Microsoft365AccessTokenProjector {
       this.#discard(cached);
     }
     this.#cache.clear();
+    this.#brokered.clear();
   }
 
   #copy(cached: CachedAccessToken): Microsoft365ProjectedAccessToken {

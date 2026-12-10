@@ -25,6 +25,9 @@ import type { PluginRuntime } from "./runtime/types.js";
 import { defaultSlotIdForKey } from "./slots.js";
 import { isPluginHookName, isPromptInjectionHookName, stripPromptMutationFieldsFromLegacyHookResult } from "./types.js";
 import type {
+  ConnectionClientAdapterId,
+  ConnectionClientCapability,
+  ConnectionClientRegistration,
   ImageGenerationProviderPlugin,
   PlayerOnePluginApi,
   PlayerOnePluginChannelRegistration,
@@ -133,6 +136,18 @@ export type PluginProviderAttachmentRegistration = {
   operatorExtension?: true;
 };
 
+export type PluginConnectionClientRegistration = {
+  pluginId: string;
+  pluginName?: string;
+  client: ConnectionClientRegistration;
+  source: string;
+  rootDir?: string;
+  /** Manifest origin of the registering plugin. Set from the plugin record, never from the call. */
+  origin?: PluginOrigin;
+  /** Registered by a trusted operator extension. Set from the plugin record, never from the call. */
+  operatorExtension: true;
+};
+
 type PluginOwnedProviderRegistration<T extends { id: string }> = {
   pluginId: string;
   pluginName?: string;
@@ -218,10 +233,14 @@ export type PluginRecord = {
   declaredProviderAttachments?: string[];
   /** Provider replacement target ids declared by the manifest. */
   declaredProviderReplaces?: string[];
+  /** Connection client ids declared by the manifest. */
+  declaredConnectionClients?: string[];
   channelIds: string[];
   providerIds: string[];
   /** Canonical provider ids this plugin attached connection modes onto. */
   attachedProviderIds?: string[];
+  /** Managed connection client ids registered by this plugin. */
+  connectionClientIds?: string[];
   speechProviderIds: string[];
   mediaUnderstandingProviderIds: string[];
   imageGenerationProviderIds: string[];
@@ -247,6 +266,7 @@ export type PluginRegistry = {
   channelSetups: PluginChannelSetupRegistration[];
   providers: PluginProviderRegistration[];
   providerAttachments?: PluginProviderAttachmentRegistration[];
+  connectionClients?: PluginConnectionClientRegistration[];
   speechProviders: PluginSpeechProviderRegistration[];
   mediaUnderstandingProviders: PluginMediaUnderstandingProviderRegistration[];
   imageGenerationProviders: PluginImageGenerationProviderRegistration[];
@@ -821,6 +841,164 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
+  const VALID_CONNECTION_CLIENT_ADAPTERS: ReadonlySet<string> = new Set<ConnectionClientAdapterId>([
+    "google-workspace",
+    "microsoft-365",
+    "onedrive",
+    "dropbox",
+  ]);
+  const VALID_CONNECTION_CLIENT_CAPABILITIES: ReadonlySet<string> = new Set<ConnectionClientCapability>([
+    "email.send",
+    "calendar",
+    "drive.picked",
+    "storage",
+  ]);
+  const CONNECTION_CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+
+  const registerConnectionClient = (record: PluginRecord, client: ConnectionClientRegistration) => {
+    const rawId = typeof client?.id === "string" ? client.id.trim().toLowerCase() : "";
+    if (!record.operatorExtension) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `connection client requires a trusted operator extension: ${rawId || "<unnamed>"}`,
+      });
+      return;
+    }
+    if (!rawId || !CONNECTION_CLIENT_ID_PATTERN.test(rawId)) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `connection client id is invalid: ${rawId || "<unnamed>"}`,
+      });
+      return;
+    }
+    const declaredIds = new Set(
+      (record.declaredConnectionClients ?? []).map((entry) => entry.trim().toLowerCase()).filter(Boolean),
+    );
+    if (!declaredIds.has(rawId)) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `operator connection client "${rawId}" is not declared in manifest connectionClients`,
+      });
+      return;
+    }
+    if (
+      typeof client.mayOffer !== "function" ||
+      typeof client.start !== "function" ||
+      typeof client.collect !== "function" ||
+      typeof client.accessToken !== "function" ||
+      typeof client.revoke !== "function"
+    ) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `connection client "${rawId}" is missing required methods`,
+      });
+      return;
+    }
+    if (!Array.isArray(client.adapters) || client.adapters.length === 0) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `connection client "${rawId}" must declare at least one supported adapter`,
+      });
+      return;
+    }
+    const adapters: ConnectionClientAdapterId[] = [];
+    const seenAdapters = new Set<string>();
+    for (const rawAdapter of client.adapters) {
+      const normalized = typeof rawAdapter === "string" ? rawAdapter.trim().toLowerCase() : "";
+      if (!VALID_CONNECTION_CLIENT_ADAPTERS.has(normalized)) {
+        pushDiagnostic({
+          level: "error",
+          pluginId: record.id,
+          source: record.source,
+          message: `connection client "${rawId}" declared unsupported adapter "${String(rawAdapter)}"`,
+        });
+        return;
+      }
+      if (!seenAdapters.has(normalized)) {
+        seenAdapters.add(normalized);
+        adapters.push(normalized as ConnectionClientAdapterId);
+      }
+    }
+    if (!client.capabilities || typeof client.capabilities !== "object" || Array.isArray(client.capabilities)) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `connection client "${rawId}" must declare capabilities per adapter`,
+      });
+      return;
+    }
+    const capabilities: Partial<Record<ConnectionClientAdapterId, readonly ConnectionClientCapability[]>> = {};
+    for (const adapter of adapters) {
+      const rawCaps = client.capabilities[adapter];
+      if (!Array.isArray(rawCaps) || rawCaps.length === 0) {
+        pushDiagnostic({
+          level: "error",
+          pluginId: record.id,
+          source: record.source,
+          message: `connection client "${rawId}" must declare capabilities for adapter "${adapter}"`,
+        });
+        return;
+      }
+      const normalizedCaps: ConnectionClientCapability[] = [];
+      const seenCaps = new Set<string>();
+      for (const rawCap of rawCaps) {
+        const cap = typeof rawCap === "string" ? rawCap.trim() : "";
+        if (!VALID_CONNECTION_CLIENT_CAPABILITIES.has(cap)) {
+          pushDiagnostic({
+            level: "error",
+            pluginId: record.id,
+            source: record.source,
+            message: `connection client "${rawId}" declared unsupported capability "${String(rawCap)}" for adapter "${adapter}"`,
+          });
+          return;
+        }
+        if (!seenCaps.has(cap)) {
+          seenCaps.add(cap);
+          normalizedCaps.push(cap as ConnectionClientCapability);
+        }
+      }
+      capabilities[adapter] = normalizedCaps;
+    }
+    const clients = (registry.connectionClients ??= []);
+    const duplicate = clients.find((entry) => entry.client.id === rawId);
+    if (duplicate) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `connection client already registered: ${rawId} (${duplicate.pluginId})`,
+      });
+      return;
+    }
+    record.connectionClientIds ??= [];
+    record.connectionClientIds.push(rawId);
+    clients.push({
+      pluginId: record.id,
+      pluginName: record.name,
+      client: {
+        ...client,
+        id: rawId,
+        adapters,
+        capabilities,
+      },
+      source: record.source,
+      rootDir: record.rootDir,
+      origin: record.origin,
+      operatorExtension: true,
+    });
+  };
+
   const registerUniqueProviderLike = <T extends { id: string }, R extends PluginOwnedProviderRegistration<T>>(params: {
     record: PluginRecord;
     provider: T;
@@ -1229,6 +1407,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         registrationMode === "full" ? (provider, opts) => registerProvider(record, provider, opts) : () => {},
       registerProviderAttachment:
         registrationMode === "full" ? (attachment) => registerProviderAttachment(record, attachment) : () => {},
+      registerConnectionClient:
+        registrationMode === "full" ? (client) => registerConnectionClient(record, client) : () => {},
       registerSpeechProvider:
         registrationMode === "full" ? (provider) => registerSpeechProvider(record, provider) : () => {},
       registerMediaUnderstandingProvider:
@@ -1324,6 +1504,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     registerChannel,
     registerProvider,
     registerProviderAttachment,
+    registerConnectionClient,
     registerSpeechProvider,
     registerMediaUnderstandingProvider,
     registerImageGenerationProvider,

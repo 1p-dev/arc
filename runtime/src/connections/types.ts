@@ -4,6 +4,7 @@ import type {
   SessionInputOrigin,
 } from "../agents/session-input/types.js";
 import type { OAuthProvider } from "../orchestration/types.js";
+import type { ConnectionClientAdapterId, ConnectionClientCapability } from "../plugins/types.js";
 import type { VaultRef } from "../vault/types.js";
 import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
 import type { TokenFreeLinkRule } from "./answer-links.js";
@@ -129,6 +130,18 @@ export type ConnectionSetupGuideStep = {
   tip?: string;
 };
 
+/** Availability of an operator-registered managed OAuth client for this adapter. */
+export type ConnectionBrokeredManifestInfo =
+  | {
+      offered: true;
+      clientId: string;
+      capabilities: ConnectionClientCapability[];
+    }
+  | {
+      offered: false;
+      reason: string;
+    };
+
 /** Public, non-secret adapter contract used by tools, forms and flow compilation. */
 export type ConnectionManifest = {
   id: string;
@@ -138,6 +151,8 @@ export type ConnectionManifest = {
     kind: ConnectionAuthKind;
     bringYourOwnClient?: boolean;
   };
+  /** Present when an operator extension registers a managed OAuth client covering this adapter. */
+  brokered?: ConnectionBrokeredManifestInfo;
   setup: {
     steps: ConnectionSetupStep[];
   };
@@ -259,6 +274,108 @@ export type ConnectionOAuthCallbackResult = {
   html: string;
 };
 
+export type BrokeredOAuthCallbackInput = {
+  intent?: string;
+  handle?: string;
+  error?: string;
+};
+
+export type BrokeredOAuthCallbackResult = {
+  /** Relative clean result or finish path (never carries handles or tokens). */
+  location: string;
+  /** Optional browser-binding `Set-Cookie` header (`__Host-cfin`) when pending confirmation. */
+  setCookie?: string;
+};
+
+export type BrokeredFinishInspectInput = {
+  intent?: string;
+  cfinCookie?: string;
+  isOperatorSession: boolean;
+};
+
+export type BrokeredFinishInspectResult =
+  | {
+      kind: "confirm";
+      intentId: string;
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      accountEmail?: string;
+      capabilities: ConnectionClientCapability[];
+      csrfToken: string;
+    }
+  | {
+      kind: "sign_in_required";
+      intentId: string;
+      adapter: ConnectionClientAdapterId;
+      label: string;
+    }
+  | {
+      kind: "browser_mismatch";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "expired";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie?: true;
+    }
+  | {
+      kind: "already_complete";
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      clearCookie?: true;
+    }
+  | {
+      kind: "not_found";
+      clearCookie?: true;
+    };
+
+export type BrokeredFinishSubmitInput = {
+  intent?: string;
+  action?: string;
+  cfinCookie?: string;
+  csrfToken?: string;
+  isOperatorSession: boolean;
+};
+
+export type BrokeredFinishSubmitResult =
+  | {
+      kind: "connected";
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      accountEmail?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "cancelled";
+      adapter: ConnectionClientAdapterId;
+      label: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "unauthorized";
+    }
+  | {
+      kind: "invalid_csrf";
+    }
+  | {
+      kind: "browser_mismatch";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "expired";
+      adapter?: ConnectionClientAdapterId;
+      label?: string;
+      clearCookie: true;
+    }
+  | {
+      kind: "not_found";
+    };
+
 /** A cloud drive Workspaces syncs with: Google Drive rides Google Workspace, the others the user's own app. */
 export type CloudDriveProvider = OAuthProvider;
 
@@ -327,6 +444,12 @@ export type ConnectionAccount = {
   scopes?: string[];
   /** True when the connection has an RFC 7009 revocation endpoint configured. */
   revocationConfigured?: boolean;
+  /** Which OAuth client kind backs this connection. */
+  clientKind?: "own-app" | "brokered";
+  /** False when a brokered connection's registered client is no longer loaded on this install. */
+  clientAvailable?: boolean;
+  /** Neutral capabilities granted at consent (present for brokered connections). */
+  grantedCapabilities?: ConnectionClientCapability[];
   connectionRef: ConnectionRef;
   accountEmail?: string;
   projectId?: string;
@@ -341,7 +464,7 @@ export type ConnectionAccount = {
 };
 
 export type ConnectionRuntime = {
-  catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
+  catalogue(params?: { adapter?: string; projectId?: string }): Promise<ConnectionManifest[]>;
   /** What is connected, across every adapter, as seen from `projectId` (every project without one). */
   list(params?: { projectId?: string }): Promise<ConnectionAccount[]>;
   requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
@@ -361,6 +484,8 @@ export type ConnectionRuntime = {
     adapter: string;
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
+    /** Explicit local removal when a brokered connection's client is not registered. Ignored while a client is registered. */
+    localOnly?: boolean;
   }): Promise<Record<string, unknown>>;
   /** Calls the provider's API for an agent Vault has given the account, on the capability's own host. */
   request(params: ConnectionRequestInput): Promise<ConnectionRequestResult>;
@@ -427,7 +552,11 @@ export type ConnectionAdapter = {
     credentialRef?: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
-  disconnect(input: { credentialRef: VaultRef; caller: ConnectionCallerContext }): Promise<Record<string, unknown>>;
+  disconnect(input: {
+    credentialRef: VaultRef;
+    caller: ConnectionCallerContext;
+    localOnly?: boolean;
+  }): Promise<Record<string, unknown>>;
   acceptsConnectionItem(item: ConnectionItemView): boolean;
   /** Throws a `needs_reconnect` failure when this connection's sign-in no longer works. */
   checkUsable?(input: { item: ConnectionItemView }): Promise<void>;
@@ -438,6 +567,17 @@ export type ConnectionAdapter = {
   /** When true, `providerRequest` also rejects `//`, `.`, control chars, and encoded `%2e`/`%2f`/`%5c` in paths. */
   strictRequestPath?: boolean;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
+  /**
+   * Optional metadata-only check run before `discoverConnectionItem` writes an unasked
+   * owner/flow grant and before `useForItem` resolves Vault material. Throw a `ConnectionFailure`
+   * (or an `Error`, normalized to `missing_capability`) when this item cannot serve the request.
+   */
+  validateItemUse?(input: {
+    item: ConnectionItemView;
+    capability: string;
+    access?: ConnectionAccess;
+    transport?: "structured" | "proxy";
+  }): void;
   /** Per-item use spec for adapters whose pinned host, path prefixes, and methods live inside each Vault bundle. */
   useForItem?(input: {
     item: ConnectionItemView;
@@ -449,7 +589,21 @@ export type ConnectionAdapter = {
   describeAccount?(input: {
     item: ConnectionItemView;
   }): Promise<
-    Partial<Pick<ConnectionAccount, "displayName" | "apiTarget" | "access" | "scopes" | "revocationConfigured">>
+    Partial<
+      Pick<
+        ConnectionAccount,
+        | "displayName"
+        | "apiTarget"
+        | "access"
+        | "scopes"
+        | "revocationConfigured"
+        | "clientKind"
+        | "clientAvailable"
+        | "grantedCapabilities"
+        | "gives"
+        | "capabilities"
+      >
+    >
   >;
   authorizeUse?(input: {
     item: ConnectionItemView;
@@ -458,7 +612,7 @@ export type ConnectionAdapter = {
     caller: ConnectionCallerContext;
   }): Promise<void>;
   oauthCallback(input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult>;
-  /** Present on adapters whose connection is a mailbox the email channel signs in to. */
+  /** Present on adapters whose connection is a mailbox or outbound mail sender. */
   mailboxAccessToken?(input: {
     connectionId: string;
     forceRefresh?: boolean;

@@ -50,6 +50,10 @@ function service(connectionRuntime: ConnectionRuntime): ConnectionService {
     runtime: connectionRuntime,
     hasAdapter: vi.fn(() => true),
     oauthCallback: vi.fn(async () => ({ statusCode: 200, html: "ok" })),
+    brokeredCallback: vi.fn(async () => ({ location: "/oauth/brokered/result?status=connected" })),
+    brokeredFinishInspect: vi.fn(async () => ({ kind: "not_found" as const })),
+    brokeredFinishSubmit: vi.fn(async () => ({ kind: "not_found" as const })),
+    sweepExpiredPendingBrokered: vi.fn(async () => 0),
   };
 }
 
