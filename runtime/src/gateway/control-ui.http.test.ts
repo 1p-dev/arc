@@ -623,4 +623,20 @@ describe("handleControlUiHttpRequest", () => {
       },
     });
   });
+
+  it("serves /connections/finish as a 200 UI page, not a 404", async () => {
+    await withControlUiRoot({
+      indexHtml: "<html><body>app-shell</body></html>\n",
+      fn: async (tmp) => {
+        const { res, end, handled } = runControlUiRequest({
+          url: "/connections/finish?intent=abc",
+          method: "GET",
+          rootPath: tmp,
+        });
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(200);
+        expect(String(end.mock.calls[0]?.[0] ?? "")).toContain("app-shell");
+      },
+    });
+  });
 });
