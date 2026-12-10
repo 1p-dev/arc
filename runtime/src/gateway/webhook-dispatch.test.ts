@@ -305,7 +305,7 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
     expect(d.dispatchAgent).toHaveBeenCalledTimes(1);
     expect(d.dispatchAgent).toHaveBeenCalledWith(
       expect.objectContaining({
-        hookSourceId: "whk_4ee1697683f520874409db9f",
+        hookSourceId: "webhook:whk_4ee1697683f520874409db9f",
         externalContentSource: "webhook",
         allowUnsafeExternalContent: false,
       }),

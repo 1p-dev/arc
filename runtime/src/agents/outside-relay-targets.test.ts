@@ -291,8 +291,8 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
   });
 
   it("rehydrates a valid pending trusted-relay-hooks card across restart, drops a tampered or stale one, and applies on Approve", async () => {
-    const HOOK_A = "whk_4ee1697683f520874409db9f";
-    const HOOK_B = "grafana-alerts";
+    const HOOK_A = "webhook:whk_4ee1697683f520874409db9f";
+    const HOOK_B = "mapping:grafana-alerts";
     const installHost = () => {
       const store = createFilePermissionRequestPendingStore({ filePath: pendingPath });
       configurePermissionRequests(

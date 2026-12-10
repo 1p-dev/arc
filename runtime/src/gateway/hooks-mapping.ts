@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { formatTrustedMappingHookId } from "../canon/outside-relay-targets.js";
 import { isWithin } from "../canon/paths.js";
 import { CONFIG_PATH, type HookMappingConfig, type HooksConfig } from "../config/config.js";
 import { importFileModule, resolveFunctionModuleExport } from "../hooks/module-loader.js";
@@ -7,6 +8,8 @@ import type { HookMessageChannel } from "./hooks.js";
 
 export type HookMappingResolved = {
   id: string;
+  /** True only when the mapping declared an explicit `id` (never positional `mapping-N`). */
+  hasExplicitId: boolean;
   matchPath?: string;
   matchSource?: string;
   action: "wake" | "agent" | "notify";
@@ -180,13 +183,16 @@ export async function applyHookMappings(
     if (!merged.ok || merged.action === null) {
       return merged;
     }
-    return { ...merged, mappingId: mapping.id };
+    const mappingId = mapping.hasExplicitId ? formatTrustedMappingHookId(mapping.id) : undefined;
+    return { ...merged, ...(mappingId ? { mappingId } : {}) };
   }
   return null;
 }
 
 function normalizeHookMapping(mapping: HookMappingConfig, index: number, transformsDir: string): HookMappingResolved {
-  const id = mapping.id?.trim() || `mapping-${index + 1}`;
+  const explicitId = mapping.id?.trim() || "";
+  const id = explicitId || `mapping-${index + 1}`;
+  const hasExplicitId = explicitId.length > 0;
   const matchPath = normalizeMatchPath(mapping.match?.path);
   const matchSource = mapping.match?.source?.trim();
   const action = mapping.action ?? "agent";
@@ -200,6 +206,7 @@ function normalizeHookMapping(mapping: HookMappingConfig, index: number, transfo
 
   return {
     id,
+    hasExplicitId,
     matchPath,
     matchSource,
     action,

@@ -98,24 +98,28 @@ describe("the outside-relay-targets permission request card", () => {
   });
 });
 
-const HOOK_ID = "whk_4ee1697683f520874409db9f";
+const HOOK_ID = "webhook:whk_4ee1697683f520874409db9f";
+const HOOK_LABEL = "webhook /webhooks/grafana-alerts, agent local-lead";
 const TRUSTED_HOOK_QUESTION =
-  `Mai asks to let Local Lead trust webhook relays from ${HOOK_ID} ` +
+  `Mai asks to let Local Lead trust webhook relays from ${HOOK_ID} (${HOOK_LABEL}) ` +
   "so an approved relay target wakes and acts with its own rights (such as exec, timer, and teammate_send)";
 
 describe("the trusted-relay-hooks permission request card", () => {
-  it("shows the hook id chips, plain own-rights warning, permissions link, and approves via permission.request.resolve", async () => {
+  it("shows the hook id chips with human label, plain own-rights warning, permissions link, and approves via permission.request.resolve", async () => {
     const { container } = renderCard(
       {
         kind: "trusted-relay-hooks",
         hooks: [HOOK_ID],
         expectedPrevious: null,
+        hookLabels: { [HOOK_ID]: HOOK_LABEL },
       },
       TRUSTED_HOOK_QUESTION,
     );
 
     expect(screen.getByText(TRUSTED_HOOK_QUESTION)).toBeTruthy();
-    expect(container.querySelector(`[data-permission-request-trusted-hook="${HOOK_ID}"]`)?.textContent).toBe(HOOK_ID);
+    const chip = container.querySelector(`[data-permission-request-trusted-hook="${HOOK_ID}"]`)?.textContent ?? "";
+    expect(chip).toContain(HOOK_ID);
+    expect(chip).toContain(HOOK_LABEL);
     const note = container.querySelector("[data-permission-request-trusted-hooks-note]")?.textContent ?? "";
     expect(note).toContain("with its own rights");
     expect(note).toContain("soft framing boundary");

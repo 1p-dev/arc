@@ -134,7 +134,7 @@ type Change =
   /** Per-agent outsideRelayTargets: canonical :subagent: keys outside turns may message, or null to clear. */
   | { kind: "outside-relay-targets"; targets: string[] | null; inheritedDefaults?: string[] }
   /** Per-agent trustedRelayHooks: webhook/mapping IDs whose relays wake an approved target with its own rights. */
-  | { kind: "trusted-relay-hooks"; hooks: string[] | null }
+  | { kind: "trusted-relay-hooks"; hooks: string[] | null; hookLabels?: Record<string, string> }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -237,9 +237,26 @@ function readChange(value: unknown): Change {
     case "trusted-relay-hooks": {
       const hooks = raw.hooks === null ? null : Array.isArray(raw.hooks) ? names(raw.hooks) : undefined;
       if (hooks === undefined) return { kind: "unknown" };
+      const rawLabels =
+        raw.hookLabels && typeof raw.hookLabels === "object" && !Array.isArray(raw.hookLabels)
+          ? (raw.hookLabels as Record<string, unknown>)
+          : undefined;
+      let hookLabels: Record<string, string> | undefined;
+      if (rawLabels) {
+        const cleaned: Record<string, string> = {};
+        for (const [key, value] of Object.entries(rawLabels)) {
+          if (typeof value === "string" && value.trim()) {
+            cleaned[key] = value.trim();
+          }
+        }
+        if (Object.keys(cleaned).length > 0) {
+          hookLabels = cleaned;
+        }
+      }
       return {
         kind: "trusted-relay-hooks",
         hooks,
+        ...(hookLabels ? { hookLabels } : {}),
       };
     }
     default:
@@ -494,15 +511,19 @@ function ChangeDetail({ change }: { change: Change }) {
       <>
         {shownHooks.length > 0 ? (
           <div className="mt-1.5 flex flex-wrap gap-1">
-            {shownHooks.map((hook) => (
-              <span
-                key={hook}
-                data-permission-request-trusted-hook={hook}
-                className="inline-flex items-center break-all rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground/75"
-              >
-                {hook}
-              </span>
-            ))}
+            {shownHooks.map((hook) => {
+              const label = change.hookLabels?.[hook];
+              return (
+                <span
+                  key={hook}
+                  data-permission-request-trusted-hook={hook}
+                  className="inline-flex flex-wrap items-center gap-1 break-all rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+                >
+                  <span className="font-mono">{hook}</span>
+                  {label ? <span className="text-muted-foreground">({label})</span> : null}
+                </span>
+              );
+            })}
           </div>
         ) : null}
         <p data-permission-request-trusted-hooks-note className="mt-1 text-[11px] text-muted-foreground">

@@ -25,12 +25,16 @@ import {
 } from "../../canon/exec-permission-modes.js";
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import {
+  changedOperatorOnlyOutsideRelayPaths,
   normalizeOutsideRelayTargetsValue,
   normalizeTrustedRelayHooksValue,
+  OUTSIDE_RELAY_AGENT_WRITE_REFUSAL,
   readCanonicalOutsideRelayTargets,
   readCanonicalTrustedRelayHooks,
   sameOutsideRelayTargets,
   sameTrustedRelayHooks,
+  TRUSTED_MAPPING_HOOK_PREFIX,
+  TRUSTED_WEBHOOK_HOOK_PREFIX,
 } from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
@@ -779,6 +783,79 @@ function trustedRelayHooksUpdateKeys(updates: Record<string, any>): string[] {
   return Object.keys(updates).filter((key) => key === "trustedRelayHooks" || key.startsWith("trustedRelayHooks."));
 }
 
+/**
+ * Look up short human-readable labels for each requested trusted hook ID so the
+ * operator confirm card names the endpoint or mapping path/agent, not only the
+ * opaque ID (T-1210 D1). Best-effort: omits any label whose source isn't found.
+ */
+async function resolveTrustedRelayHookLabels(
+  config: Record<string, any>,
+  hooks: readonly string[] | null,
+): Promise<Record<string, string> | undefined> {
+  if (!hooks || hooks.length === 0) {
+    return undefined;
+  }
+  const labels: Record<string, string> = {};
+  const needsRegistry = hooks.some((id) => id.startsWith(TRUSTED_WEBHOOK_HOOK_PREFIX));
+  let getEndpointById: ((id: string) => { name?: string; target?: Record<string, unknown> } | null) | undefined;
+  if (needsRegistry) {
+    try {
+      const mod = await import("../../infra/webhook-endpoints.js");
+      getEndpointById = mod.getEndpointById;
+    } catch {
+      getEndpointById = undefined;
+    }
+  }
+  const mappings: Array<Record<string, any>> = Array.isArray(config?.hooks?.mappings) ? config.hooks.mappings : [];
+  for (const hookId of hooks) {
+    if (hookId.startsWith(TRUSTED_WEBHOOK_HOOK_PREFIX) && getEndpointById) {
+      const endpointId = hookId.slice(TRUSTED_WEBHOOK_HOOK_PREFIX.length);
+      try {
+        const ep = getEndpointById(endpointId);
+        if (ep?.name) {
+          const agent =
+            typeof ep.target?.agentId === "string" && ep.target.agentId.trim()
+              ? `, agent ${ep.target.agentId.trim()}`
+              : "";
+          const raw = `webhook /webhooks/${ep.name}${agent}`
+            .replace(/[\r\n]+/gu, " ")
+            .trim()
+            .slice(0, 160);
+          if (raw) {
+            labels[hookId] = raw;
+          }
+        }
+      } catch {
+        // Ignore unavailable registry DB in unit tests; card still displays the exact ID.
+      }
+      continue;
+    }
+    if (hookId.startsWith(TRUSTED_MAPPING_HOOK_PREFIX)) {
+      const mappingId = hookId.slice(TRUSTED_MAPPING_HOOK_PREFIX.length);
+      const entry = mappings.find((item) => typeof item?.id === "string" && item.id.trim() === mappingId);
+      if (entry) {
+        const matchPath =
+          typeof entry.match?.path === "string" && entry.match.path.trim()
+            ? `/hooks/${entry.match.path.trim().replace(/^\/+/u, "")}`
+            : undefined;
+        const agent =
+          typeof entry.agentId === "string" && entry.agentId.trim() ? `agent ${entry.agentId.trim()}` : undefined;
+        const details = [matchPath, agent].filter(Boolean).join(", ");
+        const raw = (details ? `mapping ${details}` : `mapping ${mappingId}`)
+          .replace(/[\r\n]+/gu, " ")
+          .trim()
+          .slice(0, 160);
+        if (raw) {
+          labels[hookId] = raw;
+        }
+      } else if (mappingId === "gmail") {
+        labels[hookId] = "built-in Gmail preset (/hooks/gmail)";
+      }
+    }
+  }
+  return Object.keys(labels).length > 0 ? labels : undefined;
+}
+
 function toolPolicyAuthorityError(keys: string[]): {
   ok: false;
   error: "tool_policy_authority";
@@ -1133,8 +1210,9 @@ export function applyConfigOp(
   // Nor an MCP server bound to a signed-request destination.
   const mcpBefore = section === "mcp" ? structuredClone(config.mcp) : undefined;
   // Nor which code runs in the operator's browser (`gateway/control-ui-agent-write-guard.ts`), nor where phone
-  // notifications go (`push/config-write-guard.ts`).
+  // notifications go (`push/config-write-guard.ts`), nor trusted hook mappings (`canon/outside-relay-targets.ts`).
   const gatewayBefore = section === "gateway" ? structuredClone(config.gateway) : undefined;
+  const hooksBefore = section === "hooks" ? structuredClone(config.hooks) : undefined;
 
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -1269,6 +1347,25 @@ export function applyConfigOp(
         ok: false,
         error: "operator_only",
         message: `Refusing update_config: ${refusal} (${[...controlUi, ...push].join(", ")}).`,
+      };
+    }
+  }
+
+  if (section === "hooks") {
+    const trustedHookPaths = changedOperatorOnlyOutsideRelayPaths(
+      { agents: config.agents, hooks: hooksBefore },
+      { agents: config.agents, hooks: config.hooks },
+    );
+    if (trustedHookPaths.length > 0) {
+      if (hooksBefore === undefined) {
+        delete config.hooks;
+      } else {
+        config.hooks = hooksBefore;
+      }
+      return {
+        ok: false,
+        error: "operator_only",
+        message: `Refusing update_config: ${OUTSIDE_RELAY_AGENT_WRITE_REFUSAL} (${trustedHookPaths.join(", ")}).`,
       };
     }
   }
@@ -1595,6 +1692,7 @@ export function createSiteAdminTool(
                 "trustedRelayHooks can only be requested from an active operator chat so the operator can confirm on a card. Nothing was changed.",
               );
             }
+            const hookLabels = await resolveTrustedRelayHookLabels(config, normalizedHooks.hooks);
             const reason = typeof params.reason === "string" ? params.reason.trim() : "";
             const asked = await askForAccess({
               requesterId,
@@ -1603,6 +1701,7 @@ export function createSiteAdminTool(
                 kind: "trusted-relay-hooks",
                 hooks: normalizedHooks.hooks,
                 expectedPrevious: currentHooks,
+                ...(hookLabels ? { hookLabels } : {}),
               },
               reason,
               sessionKey: trimmedSession,

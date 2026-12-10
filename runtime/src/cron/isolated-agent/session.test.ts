@@ -309,7 +309,7 @@ describe("resolveCronSession", () => {
       expect(result.sessionEntry.modelOverride).toBe("some-model");
     });
 
-    it("stamps messageOrigin='hook' and producer hookSourceId on hook ingress rows, preserves more-outside origin, and clears stale hookSourceId", () => {
+    it("stamps messageOrigin='hook' and producer hookSourceId on hook:* ingress rows only, preserves more-outside origin, clears stale hookSourceId, and never stamps non-hook chats (D2)", () => {
       const first = resolveCronSession({
         cfg: {},
         sessionKey: "agent:local-lead:hook:ingress",
@@ -317,10 +317,10 @@ describe("resolveCronSession", () => {
         agentId: "local-lead",
         forceNew: true,
         messageOrigin: "hook",
-        hookSourceId: "whk_4ee1697683f520874409db9f",
+        hookSourceId: "webhook:whk_4ee1697683f520874409db9f",
       });
       expect(first.sessionEntry.messageOrigin).toBe("hook");
-      expect(first.sessionEntry.hookSourceId).toBe("whk_4ee1697683f520874409db9f");
+      expect(first.sessionEntry.hookSourceId).toBe("webhook:whk_4ee1697683f520874409db9f");
 
       // Subsequent unnamed hook run on the same ingress row must clear the prior trusted hookSourceId.
       vi.mocked(getSessionEntry).mockReturnValueOnce(first.sessionEntry);
@@ -348,9 +348,29 @@ describe("resolveCronSession", () => {
         agentId: "local-lead",
         forceNew: true,
         messageOrigin: "hook",
-        hookSourceId: "whk_4ee1697683f520874409db9f",
+        hookSourceId: "webhook:whk_4ee1697683f520874409db9f",
       });
       expect(moreOutside.sessionEntry.messageOrigin).toBe("contact");
+
+      // D2: a hook routed into a non-hook key (e.g. a mapping with sessionKey="main" -> agent:main:main)
+      // must NEVER permanently stamp messageOrigin="hook" or hookSourceId onto the operator's chat row.
+      vi.mocked(getSessionEntry).mockReturnValueOnce({
+        sessionId: "main-operator-session",
+        updatedAt: NOW_MS,
+        ownerAuthority: true,
+      });
+      const routedToMain = resolveCronSession({
+        cfg: {},
+        sessionKey: "agent:main:main",
+        nowMs: NOW_MS + 3000,
+        agentId: "main",
+        forceNew: false,
+        messageOrigin: "hook",
+        hookSourceId: "mapping:grafana-alerts",
+      });
+      expect(routedToMain.sessionEntry.messageOrigin).toBeUndefined();
+      expect(routedToMain.sessionEntry.hookSourceId).toBeUndefined();
+      expect(routedToMain.sessionEntry.ownerAuthority).toBe(true);
     });
   });
 });

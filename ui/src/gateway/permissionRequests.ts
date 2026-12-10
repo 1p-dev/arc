@@ -85,6 +85,7 @@ export type PermissionRequestChange =
       kind: "trusted-relay-hooks";
       hooks: string[] | null;
       expectedPrevious: string[] | null;
+      hookLabels?: Record<string, string>;
     };
 
 /**

@@ -43,7 +43,7 @@ const { closeTeamChatThreadStore, listPendingTeamChatPosts, openTeamChatThread, 
   await import("./thread-store.js");
 
 const LOCAL_AGENT = "local-lead";
-const GRAFANA_HOOK_ID = "whk_4ee1697683f520874409db9f";
+const GRAFANA_HOOK_ID = "webhook:whk_4ee1697683f520874409db9f";
 const HOOK_SESSION = `agent:${LOCAL_AGENT}:hook:ingress`;
 const LOCAL_MAIN_SESSION = `agent:${LOCAL_AGENT}:main`;
 const LOCAL_SENTRY_SESSION = `agent:${LOCAL_AGENT}:main:sentry`;
@@ -397,14 +397,19 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
         hookSourceId: GRAFANA_HOOK_ID,
       },
       {
-        label: "unnamed mapping id",
+        label: "unnamed mapping positional id",
         cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [GRAFANA_HOOK_ID] }),
-        hookSourceId: "mapping-1",
+        hookSourceId: "mapping:mapping-1",
       },
       {
         label: "gmail preset",
         cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [GRAFANA_HOOK_ID] }),
-        hookSourceId: "gmail",
+        hookSourceId: "mapping:gmail",
+      },
+      {
+        label: "cross-namespace collision (mapping vs webhook)",
+        cfg: makeConfig({ outsideRelayTargets: [APPROVED_LEAD_TARGET], trustedRelayHooks: [GRAFANA_HOOK_ID] }),
+        hookSourceId: "mapping:whk_4ee1697683f520874409db9f",
       },
       {
         label: "direct /hooks/agent (no hookSourceId)",
@@ -595,7 +600,7 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
       },
       {
         label: "row hookSourceId mismatch (concurrent hook race)",
-        origin: { origin: "hook", passedOn: false, hookSourceId: "other-trusted-hook" },
+        origin: { origin: "hook", passedOn: false, hookSourceId: "mapping:other-trusted-hook" },
       },
     ];
 
@@ -822,5 +827,32 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
     expect(posts[0].descriptor.provenance?.origin).toBe("operator");
     expect(posts[0].descriptor.message).toContain("<<<EXTERNAL_UNTRUSTED_CONTENT id=");
     expect(posts[0].descriptor.message).toContain(alertText);
+  });
+
+  it("D2: routing a hook into a non-hook session key (e.g. main) does not permanently stamp messageOrigin='hook' onto the operator chat row", () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    const resolved = resolveCronSession({
+      cfg,
+      sessionKey: OPERATOR_MAIN,
+      nowMs: 1_765_393_500_000,
+      agentId: "main",
+      forceNew: false,
+      messageOrigin: "hook",
+      hookSourceId: "mapping:grafana-alerts",
+    });
+    hoisted.rows.set(OPERATOR_MAIN, resolved.sessionEntry);
+    expect(resolved.sessionEntry.messageOrigin).toBeUndefined();
+    expect(resolved.sessionEntry.hookSourceId).toBeUndefined();
+
+    // A subsequent operator turn in agent:main:main still resolves as operator (never downgraded to hook).
+    const nextOperatorTurn = readTurnOrigin({
+      sessionKey: OPERATOR_MAIN,
+      senderIsOwner: true,
+      ownerAuthoritySource: "control-ui",
+    });
+    expect(nextOperatorTurn).toMatchObject({ origin: "operator", passedOn: false });
   });
 });

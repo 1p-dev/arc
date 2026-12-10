@@ -10,7 +10,9 @@ import {
   resetSessionConversationAccounting,
   type SessionEntry,
 } from "../../config/sessions.js";
+import { isAcpSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
 import { moreOutsideOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
+import { normalizeSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
 
 export function resolveCronSession(params: {
@@ -74,15 +76,26 @@ export function resolveCronSession(params: {
     previousSessionId: isNewSession ? entry?.sessionId : undefined,
   });
 
+  const normalizedKey = normalizeSessionKey(params.sessionKey);
+  const parsedKey = parseAgentSessionKey(normalizedKey);
+  // Only stamp hook row origin/source on dedicated `agent:<id>:hook:*` ingress rows (T-1210 D2):
+  // routing a hook into a non-hook chat (e.g. `main`) must run that one turn outside without
+  // permanently rewriting the operator chat's immutable session row origin to "hook".
+  const isHookIngressRow = Boolean(
+    parsedKey &&
+    !isSubagentSessionKey(normalizedKey) &&
+    !isAcpSessionKey(normalizedKey) &&
+    parsedKey.rest.startsWith("hook:"),
+  );
+  const stampHookRow = params.messageOrigin === "hook" && isHookIngressRow;
   const existingOrigin = originOfSessionRow(params.sessionKey, entry);
-  const stampedOrigin =
-    params.messageOrigin === "hook"
-      ? existingOrigin
-        ? (moreOutsideOrigin(existingOrigin, "hook") ?? "hook")
-        : "hook"
-      : undefined;
+  const stampedOrigin = stampHookRow
+    ? existingOrigin
+      ? (moreOutsideOrigin(existingOrigin, "hook") ?? "hook")
+      : "hook"
+    : undefined;
   const normalizedHookSourceId =
-    params.messageOrigin === "hook" && typeof params.hookSourceId === "string" && params.hookSourceId.trim()
+    stampHookRow && typeof params.hookSourceId === "string" && params.hookSourceId.trim()
       ? params.hookSourceId.trim()
       : undefined;
 
@@ -95,12 +108,8 @@ export function resolveCronSession(params: {
     updatedAt: params.nowMs,
     systemSent,
     ...(stampedOrigin ? { messageOrigin: stampedOrigin } : {}),
-    // Always overwrite (or clear) hookSourceId on hook runs so an unnamed hook never inherits a prior trusted id.
-    ...(params.messageOrigin === "hook"
-      ? { hookSourceId: normalizedHookSourceId }
-      : isNewSession
-        ? { hookSourceId: undefined }
-        : {}),
+    // Always overwrite (or clear) hookSourceId on hook ingress rows so an unnamed hook never inherits a prior trusted id.
+    ...(stampHookRow ? { hookSourceId: normalizedHookSourceId } : isNewSession ? { hookSourceId: undefined } : {}),
     // When starting a fresh session (forceNew / isolated), clear delivery routing
     // state inherited from prior sessions. Without this, lastThreadId leaks into
     // the new session and causes announce-mode cron deliveries to post as thread

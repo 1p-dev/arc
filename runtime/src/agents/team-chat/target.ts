@@ -1,5 +1,5 @@
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import { isCanonicalSubagentKey, isValidTrustedRelayHookId } from "../../canon/outside-relay-targets.js";
+import { isCanonicalSubagentKey, normalizeTrustedRelayHookId } from "../../canon/outside-relay-targets.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -96,25 +96,25 @@ export function isConfiguredOutsideRelayTarget(
 }
 
 /**
- * Whether `hookSourceId` (a producer-stamped webhook endpoint ID `whk_...` or
- * `hooks.mappings` ID) is explicitly named in the requester agent's per-agent
- * `trustedRelayHooks` setting (T-1210, Mai ruling b). Strictly per-agent;
- * never falls back to `agents.defaults`.
+ * Whether `hookSourceId` (a producer-stamped namespaced ID: `webhook:whk_...`
+ * or `mapping:<explicitId>`) is explicitly named in the requester agent's
+ * per-agent `trustedRelayHooks` setting (T-1210, Mai ruling b + D1). Strictly
+ * per-agent; never falls back to `agents.defaults`.
  */
 export function isConfiguredTrustedRelayHook(
   cfg: PlayerOneConfig,
   requesterAgentId: string,
   hookSourceId: string | undefined,
 ): boolean {
-  const trimmed = typeof hookSourceId === "string" ? hookSourceId.trim() : "";
-  if (!trimmed || !isValidTrustedRelayHookId(trimmed)) {
+  const canonicalSource = normalizeTrustedRelayHookId(hookSourceId);
+  if (!canonicalSource) {
     return false;
   }
   const rawHooks = resolveAgentConfig(cfg, requesterAgentId)?.trustedRelayHooks;
   if (!Array.isArray(rawHooks)) {
     return false;
   }
-  return rawHooks.some((entry) => typeof entry === "string" && entry.trim() === trimmed);
+  return rawHooks.some((entry) => typeof entry === "string" && normalizeTrustedRelayHookId(entry) === canonicalSource);
 }
 
 /**

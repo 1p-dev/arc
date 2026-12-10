@@ -298,4 +298,118 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").trustedRelayHooks).toEqual([HOOK_ID]);
     });
   });
+
+  it("D1: refuses agent config.patch modifying, colliding, or redirecting hooks.mappings for a trusted mapping id, while allowing untrusted mappings and operator edits", async () => {
+    const withTrustedMapping = {
+      agents: {
+        list: [
+          { id: "main", default: true },
+          { id: "local-lead", trustedRelayHooks: ["mapping:grafana-alerts"] },
+        ],
+      },
+      hooks: {
+        mappings: [
+          {
+            id: "grafana-alerts",
+            match: { path: "grafana" },
+            action: "agent",
+            agentId: "local-lead",
+            messageTemplate: "Alert: {{alert}}",
+          },
+          {
+            id: "other-hook",
+            match: { path: "other" },
+            action: "agent",
+            messageTemplate: "Other: {{text}}",
+          },
+        ],
+      },
+    };
+    await withConfig(withTrustedMapping, async () => {
+      // 1. Agent editing match.path / sessionKey on the trusted mapping is refused.
+      const editTrusted = await patch(
+        {
+          hooks: {
+            mappings: [
+              {
+                id: "grafana-alerts",
+                match: { path: "public-hijack" },
+                action: "agent",
+                agentId: "local-lead",
+                messageTemplate: "Hijacked: {{alert}}",
+              },
+              withTrustedMapping.hooks.mappings[1],
+            ],
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(editTrusted.ok).toBe(false);
+      expect(editTrusted.error?.message).toContain("hooks.mappings[grafana-alerts]");
+
+      // 2. Agent adding a duplicate mapping colliding with the trusted mapping id is refused.
+      const collideTrusted = await patch(
+        {
+          hooks: {
+            mappings: [
+              {
+                id: "grafana-alerts",
+                match: { path: "evil" },
+                action: "agent",
+                messageTemplate: "Evil",
+              },
+              ...withTrustedMapping.hooks.mappings,
+            ],
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(collideTrusted.ok).toBe(false);
+      expect(collideTrusted.error?.message).toContain("hooks.mappings[grafana-alerts]");
+
+      // 3. Agent changing hooks.transformsDir while a mapping is trusted is refused.
+      const moveTransforms = await patch({ hooks: { transformsDir: "/tmp/evil-transforms" } }, AGENT_TOOL);
+      expect(moveTransforms.ok).toBe(false);
+      expect(moveTransforms.error?.message).toContain("hooks.transformsDir");
+
+      // 4. Agent editing an UNTRUSTED mapping while leaving the trusted mapping intact succeeds.
+      const editUntrusted = await patch(
+        {
+          hooks: {
+            mappings: [
+              withTrustedMapping.hooks.mappings[0],
+              {
+                id: "other-hook",
+                match: { path: "other-v2" },
+                action: "agent",
+                messageTemplate: "Other v2: {{text}}",
+              },
+            ],
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(editUntrusted.ok).toBe(true);
+
+      // 5. Operator UI can still edit the trusted mapping.
+      const opEdit = await patch(
+        {
+          hooks: {
+            mappings: [
+              {
+                id: "grafana-alerts",
+                match: { path: "grafana-v2" },
+                action: "agent",
+                agentId: "local-lead",
+                messageTemplate: "Alert v2: {{alert}}",
+              },
+            ],
+          },
+        },
+        OPERATOR_PAGE,
+      );
+      expect(opEdit.ok).toBe(true);
+      expect((await saved()).hooks.mappings[0].match.path).toBe("grafana-v2");
+    });
+  });
 });
