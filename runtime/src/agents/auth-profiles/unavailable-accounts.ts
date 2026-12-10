@@ -16,6 +16,7 @@
  * Wording only: nothing here decides routing, and every state is read, never written.
  */
 
+import { formatApproxDuration } from "../../canon/duration.js";
 import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import { type TurnContextInput, currentTurnUseScope, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { readStoredAccounts } from "./accounts.js";
@@ -38,6 +39,7 @@ type RouterHeldAccount = {
 };
 
 type CoolingAccount = { accountLabel: string; until: number };
+type ModelCoolingAccount = { accountLabel: string; until: number; reason?: string };
 
 export type UnavailableAccounts = {
   /** The sentences, or null when no account holds a state worth naming (callers keep their generic copy). */
@@ -48,6 +50,12 @@ export type UnavailableAccounts = {
 
 function utcClock(at: number): string {
   return `${new Date(at).toISOString().slice(11, 16)} UTC`;
+}
+
+function utcClockWithDate(at: number, now: number): string {
+  const iso = new Date(at).toISOString();
+  const clock = `${iso.slice(11, 16)} UTC`;
+  return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `${iso.slice(0, 10)} ${clock}`;
 }
 
 function isActive(until: number | undefined, now: number): until is number {
@@ -116,6 +124,28 @@ function coolingSentence(providerLabel: string, rows: CoolingAccount[]): string 
     : `${subject} are cooling down after failed requests; the first until ${utcClock(soonest)}.`;
 }
 
+function modelCoolingSentence(
+  providerLabel: string,
+  modelId: string | undefined,
+  rows: ModelCoolingAccount[],
+  now: number,
+): string | null {
+  if (rows.length === 0) {
+    return null;
+  }
+  const model = modelId?.trim() || "this model";
+  const soonest = Math.min(...rows.map((row) => row.until));
+  const phrase = accountsPhrase(providerLabel, rows);
+  const resetPhrase = `in ${formatApproxDuration(soonest - now)} (${utcClockWithDate(soonest, now)})`;
+  if (rows.length === 1) {
+    const reason = rows[0].reason?.toLowerCase();
+    const state =
+      reason === "usage_limit_reached" || reason === "model_cooldown" ? "hit its usage limit" : "is cooling down";
+    return `${model} on ${phrase} ${state}; usable again ${resetPhrase}.`;
+  }
+  return `${model} on ${phrase} is cooling down; the first is usable again ${resetPhrase}.`;
+}
+
 /**
  * Name every one of these accounts under the state that keeps it from serving (see the header). An account is named
  * once: a usage limit or a reconnect outranks a router hold, which is shared by every account behind that router, and
@@ -150,6 +180,7 @@ export function describeUnavailableAccounts(params: {
   const accounts = readStoredAccounts(store);
   const keyRejected: RouterHeldAccount[] = [];
   const unreachable: RouterHeldAccount[] = [];
+  const modelCooling: ModelCoolingAccount[] = [];
   const cooling: CoolingAccount[] = [];
   for (const profileId of profileIds) {
     if (named.has(profileId)) {
@@ -163,18 +194,25 @@ export function describeUnavailableAccounts(params: {
       continue;
     }
     const stats = store.usageStats?.[profileId];
-    const modelUntil = params.modelId
-      ? getActiveModelCooldown(store, profileId, params.modelId, now)?.until
-      : undefined;
-    const until = [stats?.cooldownUntil, modelUntil].filter((value) => isActive(value, now));
-    if (until.length > 0) {
-      cooling.push({ accountLabel: usageAccountLabel(store, profileId, accounts), until: Math.max(...until) });
+    const accountCooldownUntil = isActive(stats?.cooldownUntil, now) ? stats.cooldownUntil : undefined;
+    const modelCooldown = params.modelId ? getActiveModelCooldown(store, profileId, params.modelId, now) : undefined;
+    const modelUntil = isActive(modelCooldown?.until, now) ? modelCooldown.until : undefined;
+    if (accountCooldownUntil !== undefined) {
+      const until = modelUntil !== undefined ? Math.max(accountCooldownUntil, modelUntil) : accountCooldownUntil;
+      cooling.push({ accountLabel: usageAccountLabel(store, profileId, accounts), until });
+    } else if (modelUntil !== undefined) {
+      modelCooling.push({
+        accountLabel: usageAccountLabel(store, profileId, accounts),
+        until: modelUntil,
+        reason: modelCooldown?.reason,
+      });
     }
   }
   const keyRejectedGroups = groupByRouter(keyRejected);
   const leading = [...keyRejectedGroups].map(([router, rows]) => keyRejectedSentence(providerLabel, router, rows));
   const trailing = [
     ...[...groupByRouter(unreachable)].map(([router, rows]) => unreachableSentence(providerLabel, router, rows)),
+    modelCoolingSentence(providerLabel, params.modelId, modelCooling, now),
     coolingSentence(providerLabel, cooling),
   ].filter((sentence): sentence is string => Boolean(sentence));
   return {

@@ -495,6 +495,51 @@ function presentTerminalModelFailureBase(params: {
 
   if (reason === "rate_limit") {
     const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+    const modelScoped = attempts.filter((attempt) => attempt.limitScope === "model");
+    if (modelScoped.length > 0 && modelScoped.length === attempts.length) {
+      const uniqueRefs = Array.from(new Set(modelScoped.map((attempt) => `${attempt.provider}/${attempt.model}`)));
+      if (uniqueRefs.length === 1) {
+        const only = modelScoped[0];
+        const modelRef = uniqueRefs[0];
+        const providerLabel = providerDisplayName(only.provider);
+        const acct = only.accountLabel ? ` on ${providerLabel} (${only.accountLabel})` : ` on ${providerLabel}`;
+        return {
+          reason,
+          provider,
+          title: `Usage limit reached for ${modelRef}`,
+          message: appendHint(
+            `${modelRef}${acct} hit its usage limit${resetAt ? ` and resets ${resetAt}` : ""}. ` +
+              `Other models on ${providerLabel} can still serve — pick another model, or wait for it to reset.`,
+            hint,
+          ),
+          action: { label: "Review model routing", path: "/admin/models" },
+          attempts,
+          availableProviders,
+          trace,
+          why,
+          errors,
+          remedy,
+        };
+      }
+      const list = uniqueRefs.join(", ");
+      return {
+        reason,
+        provider,
+        title: "Configured models hit their usage limits",
+        message: appendHint(
+          `${list} hit their usage limits${resetAt ? ` (the first resets ${resetAt})` : ""}. ` +
+            `Other models on the same connection may still serve — pick another model, or wait for a reset.`,
+          hint,
+        ),
+        action: { label: "Review model routing", path: "/admin/models" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
     return {
       reason,
       provider,
@@ -741,12 +786,14 @@ function presentTerminalModelFailureBase(params: {
     const leading = leadingCauseReason(errors);
     const causes = errors.filter((error) => error.cause);
     if (everyAttemptClassified && leading && causes.length > 0) {
+      const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+      const resetSentence = resetAt ? ` Next reset ${resetAt}.` : "";
       return {
         reason: leading,
         provider,
         title: TERMINAL_WALK_HEADLINE,
         message: appendHint(
-          `${causes.map((cause) => cause.text).join("; ")}. Review this agent's model chain under Admin → Routing & Models.`,
+          `${causes.map((cause) => cause.text).join("; ")}.${resetSentence} Review this agent's model chain under Admin → Routing & Models.`,
           hint,
         ),
         action: { label: "Review model routing", path: "/admin/models" },
