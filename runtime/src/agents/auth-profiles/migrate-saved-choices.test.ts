@@ -591,7 +591,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       modelOverride: "claude-opus-5-5",
     };
     await saveSessionStore(sessionsPath, { [sessionKey]: entry });
-    expect(redirectMigratedSessionModelPin({ entry, storePath: sessionsPath, sessionKey })).toBe(true);
+    expect(redirectMigratedSessionModelPin({ entry, storePath: sessionsPath, sessionKey, agentDir })).toBe(true);
     expect(entry.providerOverride).toBe("google-antigravity");
     expect(entry.modelOverride).toBe("claude-opus-5-5@google-antigravity:via:cliproxy:a8");
     await settleOffPathEntryWrites();

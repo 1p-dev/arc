@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { writeRoutingTable } from "../agents/routing/store.js";
@@ -72,6 +73,16 @@ export function makeCfg(home: string, storePath: string, overrides: Partial<Play
   // test model, as an instance with that provider connected would; there is
   // no platform default model to fall back on.
   const table = buildMigratedRoutingTable(cfg);
+  setProvidersDbPathForTests(path.join(home, "providers.db"));
+  const connectedProviders = new Set<string>([
+    CRON_TEST_MODEL.provider,
+    ...Object.values(cfg.auth?.profiles ?? {})
+      .map((profile) => profile?.provider?.trim() ?? "")
+      .filter(Boolean),
+  ]);
+  for (const provider of connectedProviders) {
+    upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+  }
   flushRouterCaches();
   writeRoutingTable(table.default ? table : { ...table, default: { models: [CRON_TEST_MODEL_REF] } });
   return cfg;

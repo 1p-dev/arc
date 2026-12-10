@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { Mock } from "vitest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 import type { PluginCompatibilityNotice } from "../plugins/status.js";
@@ -490,18 +494,21 @@ describe("statusCommand", () => {
     ]);
     // The default model is the router's (no model is written in code): seed a default chain.
     const routed = realCatalogue.recommended("anthropic");
-    // Its provider connected through an auth profile: the router keeps only connected providers' rows.
+    const providersDir = fs.mkdtempSync(path.join(os.tmpdir(), "status-providers-"));
+    setProvidersDbPathForTests(path.join(providersDir, "providers.db"));
+    upsertProvider({ id: routed.provider, type: routed.provider, enabled: true, discovery: false }, "operator");
     mocks.loadConfig.mockReturnValue({
       session: {},
-      auth: { profiles: { [`${routed.provider}:default`]: { provider: routed.provider, mode: "api_key" } } },
     });
     writeRoutingTable({ default: { models: [routed.ref] } });
     flushRouterCaches();
     try {
       await statusCommand({ json: true }, runtime as never);
     } finally {
+      setProvidersDbPathForTests(null);
       closeRoutingStore();
       flushRouterCaches();
+      fs.rmSync(providersDir, { recursive: true, force: true });
     }
     const payload = JSON.parse(String(runtimeLogMock.mock.calls[0]?.[0]));
     expect(payload.linkChannel).toBeUndefined();

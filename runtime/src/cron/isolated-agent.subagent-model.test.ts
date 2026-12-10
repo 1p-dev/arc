@@ -8,6 +8,7 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeHelper } from "../../test/helpers/temp-home.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import { CURATED } from "../catalog/curated-models.js";
@@ -53,7 +54,19 @@ function makeCfg(home: string, storePath: string, overrides: Partial<PlayerOneCo
     // Connect the provider the route names: the router keeps only connected providers' rows.
     auth: { profiles: { [`${MAIN_MODEL.provider}:default`]: { provider: MAIN_MODEL.provider, mode: "api_key" } } },
   } as PlayerOneConfig;
-  return { ...base, ...overrides };
+  const cfg = { ...base, ...overrides };
+  setProvidersDbPathForTests(path.join(home, "providers.db"));
+  const connectedProviders = new Set<string>([
+    MAIN_MODEL.provider,
+    ...Object.values(cfg.auth?.profiles ?? {})
+      .map((profile) => profile?.provider?.trim() ?? "")
+      .filter(Boolean),
+  ]);
+  for (const provider of connectedProviders) {
+    upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+  }
+  flushRouterCaches();
+  return cfg;
 }
 
 function makeDeps(): CliDeps {

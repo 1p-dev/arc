@@ -258,4 +258,116 @@ describe("reconcileSessionModelPin", () => {
     });
     expect(entry.providerOverride).toBe("anthropic");
   });
+
+  it("never redirects a router pin onto a dead :via: profile absent from auth-profiles.json", () => {
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        resolveMigratedModelRef: (ref) =>
+          ref === "cliproxy/claude-haiku-5-5" ? "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1" : undefined,
+        evaluateDeps: {
+          store: {
+            version: 1,
+            profiles: {
+              "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+            },
+          },
+        },
+        evaluate: (query) => {
+          expect(query.modelRef).toEqual({ provider: "cliproxy", model: "claude-haiku-5-5" });
+          return makeVerdict({
+            readyProfiles: ["cliproxy:default"],
+            accounts: [{ profileId: "cliproxy:default", status: "ready", canBill: false }],
+          });
+        },
+      },
+    });
+    expect(result.migrated).toBe(false);
+    expect(result.repinned).toBe(false);
+    expect(entry.providerOverride).toBe("cliproxy");
+    expect(entry.modelOverride).toBe("claude-haiku-5-5");
+  });
+
+  it("lazily repins a session already pinned to a removed :via: profile (not_connected) while keeping bare not_connected pins", () => {
+    const deadViaEntry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+    const deadViaResult = reconcileSessionModelPinDetailed({
+      entry: deadViaEntry,
+      cfg: {},
+      deps: {
+        now: () => 50_000,
+        evaluateDeps: {
+          store: {
+            version: 1,
+            profiles: {
+              "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+            },
+          },
+        },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "No connected account serves anthropic/claude-haiku-5-5.",
+            readyProfiles: [],
+            accounts: [],
+          }),
+        resolveDefaultRoute: () => ({
+          source: "platform",
+          primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(deadViaResult.repinned).toBe(true);
+    expect(deadViaResult.changed).toBe(true);
+    expect(deadViaEntry.providerOverride).toBe("cliproxy");
+    expect(deadViaEntry.modelOverride).toBe("claude-sonnet-5-5");
+    expect(deadViaEntry.repinNotice).toMatchObject({
+      oldModel: "anthropic/claude-haiku-5-5",
+      newModel: "cliproxy/claude-sonnet-5-5",
+      at: 50_000,
+    });
+
+    // Non-:via: bare pin with `not_connected` (e.g. CLI backend or unseeded store) stays untouched.
+    const bareEntry = makeEntry({ providerOverride: "claude-cli", modelOverride: "sonnet" });
+    const bareResult = reconcileSessionModelPinDetailed({
+      entry: bareEntry,
+      cfg: {},
+      deps: {
+        evaluateDeps: {
+          store: {
+            version: 1,
+            profiles: {
+              "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+            },
+          },
+        },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "claude-cli is not connected.",
+            readyProfiles: [],
+            accounts: [],
+          }),
+        resolveDefaultRoute: () => ({
+          source: "platform",
+          primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(bareResult.repinned).toBe(false);
+    expect(bareEntry.providerOverride).toBe("claude-cli");
+    expect(bareEntry.modelOverride).toBe("sonnet");
+  });
 });

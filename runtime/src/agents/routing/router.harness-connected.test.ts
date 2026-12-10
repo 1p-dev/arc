@@ -1,8 +1,12 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
-import { seedRoutingDefaultChain } from "../test-helpers/model-fallback-config-fixture.js";
+import { resetModelFallbackFixture, seedRoutingDefaultChain } from "../test-helpers/model-fallback-config-fixture.js";
 import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
 import { setModelSwitch } from "./store.js";
 
@@ -34,19 +38,22 @@ function primeHarnessCatalog() {
 }
 
 /** A connected provider elsewhere, so the filter is ON rather than failing open. */
-const CFG = {
-  auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
-} as unknown as PlayerOneConfig;
+const CFG = {} as unknown as PlayerOneConfig;
 
 describe("connected-provider filter and the test harness", () => {
   beforeEach(() => {
     setLoggerOverride({ level: "silent" });
     seedRoutingDefaultChain([HARNESS_PRIMARY, HARNESS_FALLBACK]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-harness-connected-"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     primeHarnessCatalog();
   });
 
   afterEach(() => {
     delete process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER;
+    setProvidersDbPathForTests(null);
+    resetModelFallbackFixture();
     _routerInternals.primedCatalogForTests = null;
     setLoggerOverride(null);
     resetLogger();

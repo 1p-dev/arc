@@ -54,28 +54,28 @@ export function makeModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): 
 }
 
 /**
- * `makeModelFallbackCfg` plus an auth profile for every provider its chain
- * names: real connection state, so the router keeps those chain rows (it
- * keeps only connected providers' rows, in every pool). Profiles the
- * overrides name win over the generated ones.
+ * `makeModelFallbackCfg` plus an enabled `providers.db` row for every provider
+ * its chain names: real connection state, so the router keeps those chain rows
+ * (it keeps only connected providers' rows, in every pool).
  */
 export function makeConnectedModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
-  const cfg = makeModelFallbackCfg(overrides);
-  const providers = [
-    ...new Set(legacyChainOf(overrides).flatMap((ref) => (ref.includes("/") ? [ref.slice(0, ref.indexOf("/"))] : []))),
-  ];
-  return {
-    ...cfg,
-    auth: {
-      ...cfg.auth,
-      profiles: {
-        ...Object.fromEntries(
-          providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }]),
-        ),
-        ...cfg.auth?.profiles,
-      },
-    },
-  };
+  const agents = legacyAgentsOf(overrides);
+  const chain = legacyChainOf(overrides);
+  seedConnectedRoutingDefaultChain(chain);
+  for (const profile of Object.values(overrides.auth?.profiles ?? {})) {
+    const id = profile?.provider?.trim();
+    if (id) {
+      upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
+    }
+  }
+  flushRouterCaches();
+
+  const cfg: Partial<PlayerOneConfig> = { ...overrides };
+  if (agents?.defaults) {
+    const { model: _legacy, ...defaults } = agents.defaults;
+    cfg.agents = { ...agents, defaults } as PlayerOneConfig["agents"];
+  }
+  return cfg as PlayerOneConfig;
 }
 
 /** Seed a fresh throwaway routing store whose default chain is `models`. */

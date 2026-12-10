@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,13 +73,33 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
  */
 const routingDbDir = mkdtempSync(join(tmpdir(), "telegram-bot-routing-"));
 process.env.PLAYER_ONE_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 function seedRoutingDefault(models: string[]): () => void {
+  const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+  process.env.PLAYER_ONE_AGENT_DIR = routingDbDir;
+  const providers = [...new Set(models.map((ref) => ref.split("/")[0]).filter((p): p is string => Boolean(p)))];
+  writeFileSync(
+    join(routingDbDir, "auth-profiles.json"),
+    JSON.stringify({
+      version: 1,
+      profiles: Object.fromEntries(
+        providers.map((provider) => [`${provider}:default`, { type: "api_key", provider, key: "test-key" }]), // secret-scan-ok
+      ),
+    }),
+    "utf8",
+  );
   closeRoutingStore();
   flushRouterCaches();
   writeRoutingTable({ lists: {}, rules: [], default: { models } } as never);
   flushRouterCaches();
   return () => {
+    if (prevAgentDir === undefined) {
+      delete process.env.PLAYER_ONE_AGENT_DIR;
+    } else {
+      process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+    }
+    rmSync(join(routingDbDir, "auth-profiles.json"), { force: true });
     writeRoutingTable({ lists: {}, rules: [] } as never);
     closeRoutingStore();
     flushRouterCaches();

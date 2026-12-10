@@ -37,7 +37,7 @@ vi.mock("../model-catalog.runtime.js", async (importOriginal) => {
 
 const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolveRoute } = await import("./router.js");
 const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } = await import("./store.js");
-const { setProvidersDbPathForTests } = await import("../providers/store.js");
+const { setProvidersDbPathForTests, upsertProvider } = await import("../providers/store.js");
 
 const QUARANTINED = "anthropic/claude-test-opus";
 const HEALTHY = "openai/gpt-test-4";
@@ -77,6 +77,8 @@ describe("the three availability facts behind one table", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "router-availability-"));
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue(catalogueRows());

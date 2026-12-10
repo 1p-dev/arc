@@ -272,9 +272,16 @@ async function withAgentWorkspace<T>(fn: (ctx: { agentDir: string; workspaceDir:
   const workspaceDir = path.join(root, "workspace");
   await fs.mkdir(agentDir, { recursive: true });
   await fs.mkdir(workspaceDir, { recursive: true });
+  const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+  process.env.PLAYER_ONE_AGENT_DIR = agentDir;
   try {
     return await fn({ agentDir, workspaceDir });
   } finally {
+    if (prevAgentDir === undefined) {
+      delete process.env.PLAYER_ONE_AGENT_DIR;
+    } else {
+      process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+    }
     await fs.rm(root, { recursive: true, force: true });
   }
 }

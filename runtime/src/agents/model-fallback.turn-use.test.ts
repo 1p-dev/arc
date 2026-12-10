@@ -20,7 +20,7 @@ type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture
 
 let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
 const PRIMARY = { provider: "openai", model: "gpt-4.1-mini" };
@@ -83,7 +83,7 @@ describe("runWithModelFallback for a turn its accounts are switched off for", ()
     const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
-    makeCfg = fixtureModule.makeModelFallbackCfg;
+    makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
     resetFixture = fixtureModule.resetModelFallbackFixture;
   });
 

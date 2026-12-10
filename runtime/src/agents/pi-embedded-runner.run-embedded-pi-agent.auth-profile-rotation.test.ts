@@ -1420,30 +1420,36 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
         const authPath = path.join(agentDir, "auth-profiles.json");
         await fs.writeFile(authPath, JSON.stringify({ version: 1, profiles: {}, usageStats: {} }));
-        // No stored account, so only a declared profile connects openai: the
-        // operator set openai up, and its key is what is missing.
-        const base = makeConfig({ fallbacks: ["openai/mock-2"] });
-        const config: PlayerOneConfig = {
-          ...base,
-          auth: { profiles: { "openai:p1": { provider: "openai", mode: "api_key" } } },
-        };
+        // No stored account, so seed an enabled openai row in providers.db for this test:
+        // the operator set openai up, and its credential is what is missing.
+        const providersStore = await import("./providers/store.js");
+        const routerModule = await import("./routing/router.js");
+        providersStore.setProvidersDbPathForTests(path.join(agentDir, "providers.db"));
+        providersStore.upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
+        routerModule.flushRouterCaches();
+        const config = makeConfig({ fallbacks: ["openai/mock-2"] });
 
-        await expect(
-          runEmbeddedPiAgentInline({
-            sessionId: "session:test",
-            sessionKey: "agent:test:auth-unavailable",
-            sessionFile: path.join(workspaceDir, "session.jsonl"),
-            workspaceDir,
-            agentDir,
-            config,
-            prompt: "hello",
-            provider: "openai",
-            model: "mock-1",
-            authProfileIdSource: "auto",
-            timeoutMs: 5_000,
-            runId: "run:auth-unavailable",
-          }),
-        ).rejects.toMatchObject({ name: "FailoverError", reason: "auth" });
+        try {
+          await expect(
+            runEmbeddedPiAgentInline({
+              sessionId: "session:test",
+              sessionKey: "agent:test:auth-unavailable",
+              sessionFile: path.join(workspaceDir, "session.jsonl"),
+              workspaceDir,
+              agentDir,
+              config,
+              prompt: "hello",
+              provider: "openai",
+              model: "mock-1",
+              authProfileIdSource: "auto",
+              timeoutMs: 5_000,
+              runId: "run:auth-unavailable",
+            }),
+          ).rejects.toMatchObject({ name: "FailoverError", reason: "auth" });
+        } finally {
+          providersStore.setProvidersDbPathForTests(null);
+          routerModule.flushRouterCaches();
+        }
 
         expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
       });

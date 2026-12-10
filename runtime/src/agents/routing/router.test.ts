@@ -684,15 +684,10 @@ describe("routing store", () => {
     expect(getPrimedContextWindow("provider-a", "removed")).toBeUndefined();
   });
 
-  it("uses a registered OAuth provider when no connection config row exists", () => {
+  it("uses a connected OAuth provider when no connection config row exists", () => {
     freshStore();
-    const cfg = {
-      auth: {
-        profiles: {
-          "openai-codex:operator": { provider: "openai-codex", mode: "oauth" },
-        },
-      },
-    } as PlayerOneConfig;
+    connectProvider("openai-codex");
+    const cfg = {} as PlayerOneConfig;
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-test-opus-b", "openai-codex/gpt-5.6-luna"]),
       capabilities: new Map(),
@@ -1753,7 +1748,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(route.dropped).toBeUndefined();
   });
 
-  it("an auth profile alone connects a provider (no config row, no store row)", () => {
+  it("a credential-less 1p.json auth.profiles entry alone does NOT connect a provider", () => {
     freshStore();
     const connectedId = codingProviders[1];
     const cfg = {
@@ -1761,8 +1756,8 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: { scope: "coding" } });
-    expect(route.source).toBe("capability");
-    expect(route.primary?.provider).toBe(connectedId);
+    expect(route.source).toBe("none");
+    expect(route.primary).toBeUndefined();
   });
 
   it("no connection at all: Default Pool and a named pool both end in 'no provider is connected' (D-1205)", () => {
@@ -1903,9 +1898,16 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(resolveRoute({ cfg: inlineKeyOnly, context: { agentId: "linus" } }).dropped).toEqual([
       { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
     ]);
-    const cfg = {
+    const staleProfileOnly = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
       auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
+    } as unknown as PlayerOneConfig;
+    expect(resolveRoute({ cfg: staleProfileOnly, context: { agentId: "linus" } }).dropped).toEqual([
+      { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
+    ]);
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as PlayerOneConfig;
     writeRoutingTable({
       rules: [

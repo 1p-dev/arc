@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { PRODUCT_NAME } from "../canon/product-name.js";
@@ -179,6 +182,7 @@ import "./test-helpers/fast-core-tools.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../infra/operator-time-zone.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
+import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { flushRouterCaches } from "./routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "./routing/store.js";
 
@@ -752,15 +756,17 @@ describe("session_status: the time it reports", () => {
     // The usage line belongs to the session's model, here the router's default
     // (no model is written in code): route one.
     const routed = realCatalogue.recommended("openai");
+    const providersDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-status-providers-"));
+    setProvidersDbPathForTests(path.join(providersDir, "providers.db"));
+    upsertProvider({ id: routed.provider, type: routed.provider, enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [routed.ref] } });
     flushRouterCaches();
-    // Its provider connected through an auth profile: the router keeps only connected providers' rows.
-    const connected = {
-      auth: { profiles: { [`${routed.provider}:default`]: { provider: routed.provider, mode: "api_key" } } },
-    };
+    const connected = {};
     onTestFinished(() => {
+      setProvidersDbPathForTests(null);
       closeRoutingStore();
       flushRouterCaches();
+      fs.rmSync(providersDir, { recursive: true, force: true });
     });
     // 2025-01-12T11:30Z: already the 13th in Auckland, still the 12th in UTC and Chicago.
     usageProviderIdMock.mockReturnValue("openai");

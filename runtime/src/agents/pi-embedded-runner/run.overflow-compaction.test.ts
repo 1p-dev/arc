@@ -545,7 +545,10 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "overflow-routing-"));
     process.env.PLAYER_ONE_TEST_ROUTING_DB = pathMod.join(dir, "routing.db");
     const store = await import("../routing/store.js");
+    const providersStore = await import("../providers/store.js");
     const { flushRouterCaches } = await import("../routing/router.js");
+    providersStore.setProvidersDbPathForTests(pathMod.join(dir, "providers.db"));
+    providersStore.upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     store.closeRoutingStore();
     flushRouterCaches();
     store.writeRoutingTable({
@@ -557,13 +560,12 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       await expect(
         runEmbeddedPiAgent({
           ...overflowBaseRunParams,
-          // Anthropic connected (an auth profile): the router keeps only
-          // connected providers' chain rows, so the seeded chain needs one.
-          config: { auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } } },
+          config: {},
         }),
       ).rejects.toBe(normalized);
     } finally {
       delete process.env.PLAYER_ONE_TEST_ROUTING_DB;
+      providersStore.setProvidersDbPathForTests(null);
       store.closeRoutingStore();
       flushRouterCaches();
     }

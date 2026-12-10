@@ -1927,6 +1927,7 @@ describe("/models command", () => {
   // seeded as a routing rule rather than as config.
   it("threads the routed agent through /models replies", async () => {
     const { readRoutingTable, writeRoutingTable } = await import("../../agents/routing/store.js");
+    const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
     const { flushRouterCaches } = await import("../../agents/routing/router.js");
     const { CURATED } = await import("../../catalog/curated-models.js");
     // Source-of-truth model id: any curated provider the mocked catalog above
@@ -1934,6 +1935,9 @@ describe("/models command", () => {
     // the reply.
     const routed = CURATED.xai[0];
     const routedProvider = routed.provider;
+    const providersDir = await fs.mkdtemp(path.join(os.tmpdir(), "commands-models-providers-"));
+    setProvidersDbPathForTests(path.join(providersDir, "providers.db"));
+    upsertProvider({ id: routedProvider, type: routedProvider, enabled: true, discovery: false }, "operator");
     const previousTable = readRoutingTable();
     writeRoutingTable({
       ...previousTable,
@@ -1974,8 +1978,10 @@ describe("/models command", () => {
       });
       expect(unroutedResult.reply?.text).not.toContain(routedProvider);
     } finally {
+      setProvidersDbPathForTests(null);
       writeRoutingTable(previousTable);
       flushRouterCaches();
+      await fs.rm(providersDir, { recursive: true, force: true });
     }
   });
 });

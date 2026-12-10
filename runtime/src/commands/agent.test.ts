@@ -23,7 +23,7 @@ import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
-import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -42,6 +42,7 @@ import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import {
   resetModelFallbackFixture,
+  seedConnectedRoutingDefaultChain,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import * as workspaceModule from "../agents/workspace.js";
@@ -249,15 +250,13 @@ function mockConfig(
       telegram: telegramOverrides ? { ...telegramOverrides } : undefined,
     },
     // The providers these runs route to are connected: the router keeps only connected providers' rows.
-    auth: {
-      profiles: Object.fromEntries(
-        [...new Set([...CONNECTED_IN_MOCK_CONFIG, ...providersNamedBy(agentOverrides)])].map((provider) => [
-          `${provider}:default`,
-          { provider, mode: "api_key" },
-        ]),
-      ),
-    },
   } as PlayerOneConfig;
+  setProvidersDbPathForTests(path.join(home, "providers.db"));
+  for (const provider of new Set([...CONNECTED_IN_MOCK_CONFIG, ...providersNamedBy(agentOverrides)])) {
+    if (!getProvider(provider)) {
+      upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+    }
+  }
   configSpy.mockReturnValue(cfg);
   return cfg;
 }
@@ -431,7 +430,7 @@ beforeEach(() => {
   // agents.defaults.model key is migrated only at gateway boot, and there is no
   // platform default model for an empty store to fall back on. A case that
   // needs another chain seeds its own.
-  seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+  seedConnectedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
   MODEL_CONTEXT_TOKEN_CACHE.clear();
   clearSessionStoreCacheForTest();
   resetAgentEventsForTest();
@@ -451,6 +450,7 @@ beforeEach(() => {
 
 afterEach(() => {
   MODEL_CONTEXT_TOKEN_CACHE.clear();
+  setProvidersDbPathForTests(null);
   resetModelFallbackFixture();
 });
 
@@ -600,7 +600,7 @@ describe("agentCommand", () => {
       // OpenAI is the connected provider here (an account, no models): the
       // chain names a model on it, since a chain on an unconnected provider is
       // dropped and there is no platform default model.
-      seedRoutingDefaultChain(["openai/test-model"]);
+      seedConnectedRoutingDefaultChain(["openai/test-model"]);
       const sourceConfig = {
         ...loadedConfig,
         models: {
@@ -2756,9 +2756,9 @@ describe("agentCommand", () => {
       // out unattended work (agents/model-picks.ts): Fold, which no person
       // watches, gets no model rather than another account's.
       seedRoutingDefaultChain(["nvidia/deepseek-ai/deepseek-v4.1-flash"]);
-      const cfg = mockConfig(home, store);
+      mockConfig(home, store);
       // The account the chain names is connected; its terms, not a missing connection, are what refuse the job.
-      cfg.auth = { profiles: { ...cfg.auth?.profiles, "nvidia:default": { provider: "nvidia", mode: "api_key" } } };
+      upsertProvider({ id: "nvidia", type: "nvidia", enabled: true, discovery: false }, "operator");
       await expect(
         agentCommand(
           {

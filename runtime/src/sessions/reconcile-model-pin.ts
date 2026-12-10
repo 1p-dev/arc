@@ -22,8 +22,10 @@ import {
   resolveStoredSessionPinProfileId,
 } from "../agents/auth-profiles/payer-affinity.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
 import { modelKey } from "../agents/model-key.js";
+import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
 import { type ResolvedRoute, resolveRoute } from "../agents/routing/router.js";
@@ -90,7 +92,10 @@ function shouldLazilyRepinReason(reason: AvailabilityReasonCode): boolean {
   );
 }
 
-function readPinRef(entry: SessionEntry): { provider: string; model: string; profileId?: string } | undefined {
+function readPinRef(
+  entry: SessionEntry,
+  store?: AuthProfileStore | null,
+): { provider: string; model: string; profileId?: string } | undefined {
   const rawModelInput = entry.modelOverride?.trim();
   if (!rawModelInput) {
     return undefined;
@@ -104,7 +109,9 @@ function readPinRef(entry: SessionEntry): { provider: string; model: string; pro
     modelOverride: rawModelInput,
     authProfileOverride: entry.authProfileOverride,
     authProfileOverrideSource: entry.authProfileOverrideSource,
-    ...(entry.authProfileOverride ? { store: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }) } : {}),
+    ...(entry.authProfileOverride
+      ? { store: store !== undefined ? store : ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }) }
+      : {}),
   });
   const rawProvider = entry.providerOverride?.trim();
   if (rawProvider) {
@@ -263,11 +270,22 @@ export function reconcileSessionModelPinDetailed(params: {
     return empty;
   }
   const entry = params.entry;
+  const store =
+    params.deps?.evaluateDeps?.store !== undefined
+      ? params.deps.evaluateDeps.store
+      : (() => {
+          try {
+            return ensureAuthProfileStore(params.deps?.evaluateDeps?.agentDir, { allowKeychainPrompt: false });
+          } catch {
+            return null;
+          }
+        })();
   const migrated = redirectMigratedSessionModelPin({
     entry,
     storePath: params.storePath,
     sessionKey: params.sessionKey,
     ...(params.deps?.resolveMigratedModelRef ? { resolveMigratedModelRef: params.deps.resolveMigratedModelRef } : {}),
+    hasProfile: (profileId) => Boolean(store?.profiles?.[profileId]),
   });
   const superseded = supersedeSessionModelPin({
     entry,
@@ -275,7 +293,7 @@ export function reconcileSessionModelPinDetailed(params: {
     sessionKey: params.sessionKey,
   });
 
-  const pin = readPinRef(entry);
+  const pin = readPinRef(entry, store);
   if (!pin) {
     return {
       changed: migrated || superseded,
@@ -292,16 +310,6 @@ export function reconcileSessionModelPinDetailed(params: {
     if (!pin.profileId) {
       return undefined;
     }
-    const store =
-      params.deps?.evaluateDeps?.store !== undefined
-        ? params.deps.evaluateDeps.store
-        : (() => {
-            try {
-              return ensureAuthProfileStore(params.deps?.evaluateDeps?.agentDir, { allowKeychainPrompt: false });
-            } catch {
-              return null;
-            }
-          })();
     return resolvePayerAffinityProfiles({
       store,
       profileId: pin.profileId,
@@ -397,7 +405,18 @@ export function reconcileSessionModelPinDetailed(params: {
       return false;
     }
   })();
-  if (!verdict.enabled && shouldLazilyRepinReason(verdict.reason) && !isOperatorIgnored) {
+  // A session already pinned to a removed `:via:` virtual account (e.g. migrated before a
+  // router was removed and re-added client-key-only) has `reason: "not_connected"` because its
+  // allowed profile set holds zero live accounts. Lazily repin it to the active default rather
+  // than stranding the chat on a dead account (D-1201: a pin is never a dead end).
+  const isMissingPinnedViaProfile = Boolean(
+    pin.profileId && isVirtualAccountProfileId(pin.profileId) && store && !store.profiles?.[pin.profileId],
+  );
+  if (
+    !verdict.enabled &&
+    (shouldLazilyRepinReason(verdict.reason) || (verdict.reason === "not_connected" && isMissingPinnedViaProfile)) &&
+    !isOperatorIgnored
+  ) {
     const defaultRoute = defaultRouteFor({
       cfg: params.cfg,
       entry,

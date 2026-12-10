@@ -35,7 +35,10 @@ import { runWithModelFallback } from "../model-fallback.js";
 import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
 import { markRouteModelUnavailable, resolveRoute } from "../routing/router.js";
 import { setModelIgnored, setModelSwitch, writeRoutingTable } from "../routing/store.js";
-import { makeModelFallbackCfg, resetModelFallbackFixture } from "../test-helpers/model-fallback-config-fixture.js";
+import {
+  makeConnectedModelFallbackCfg,
+  resetModelFallbackFixture,
+} from "../test-helpers/model-fallback-config-fixture.js";
 import { captureDecisions } from "./decisions.js";
 
 const PRIMARY = "player-one-test-harness/alpha";
@@ -113,8 +116,8 @@ afterEach(() => {
  * turns each one on, as for any model kept out of automatic use. After the cfg, which seeds a fresh routing store, and
  * the file-level reset clears them with it.
  */
-function harnessChainCfg(primary: string, fallbacks: string[]): ReturnType<typeof makeModelFallbackCfg> {
-  const cfg = makeModelFallbackCfg({
+function harnessChainCfg(primary: string, fallbacks: string[]): ReturnType<typeof makeConnectedModelFallbackCfg> {
+  const cfg = makeConnectedModelFallbackCfg({
     agents: { defaults: { model: { primary, fallbacks } } },
     auth: HARNESS_CONNECTED,
   } as never);
@@ -421,7 +424,7 @@ describe("combination: the success record explains the displacement (#497)", () 
   });
 
   async function driveCapturing(params: {
-    cfg: ReturnType<typeof makeModelFallbackCfg>;
+    cfg: ReturnType<typeof makeConnectedModelFallbackCfg>;
     projected: number;
     measurement?: { tokens: number; measuredOn?: { provider: string; model: string } };
     run: (provider: string, model: string) => Promise<string>;

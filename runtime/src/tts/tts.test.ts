@@ -496,8 +496,15 @@ describe("tts", () => {
       ({ resolveModelAsync: resolveModelAsyncForTest } = await import("../agents/pi-embedded-runner/model.js"));
       ({ ensureCustomApiRegistered: ensureCustomApiRegisteredForTest } =
         await import("../agents/custom-api-registry.js"));
+      const fsMod = await import("node:fs");
+      const osMod = await import("node:os");
+      const pathMod = await import("node:path");
       const { writeRoutingTable } = await import("../agents/routing/store.js");
+      const { setProvidersDbPathForTests, upsertProvider } = await import("../agents/providers/store.js");
       const { flushRouterCaches } = await import("../agents/routing/router.js");
+      const providersDir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "tts-providers-"));
+      setProvidersDbPathForTests(pathMod.join(providersDir, "providers.db"));
+      upsertProvider({ id: routed.provider, type: routed.provider, enabled: true, discovery: false }, "operator");
       seedRoute = (models) => {
         writeRoutingTable({ default: { models } });
         flushRouterCaches();

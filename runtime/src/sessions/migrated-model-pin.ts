@@ -10,6 +10,7 @@
  * Ready for Phase 2's `reconcileSessionModelPin`.
  */
 
+import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { lookupMigratedModelRef, lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
@@ -50,16 +51,30 @@ function parseModelRef(raw: string): { provider: string; model: string } | undef
   return provider && model ? { provider, model } : undefined;
 }
 
+function defaultHasAuthProfile(profileId: string, agentDir?: string): boolean {
+  try {
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    return Boolean(store.profiles?.[profileId]);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pure check for whether a session's model pin matches `migrated_model_refs`.
  * Supports both split pins (`providerOverride: "cliproxy"`, `modelOverride: "m"`)
  * and combined pins (`modelOverride: "cliproxy/m"` without `providerOverride`),
  * preserving any trailing `[thinking]` or remapped `@profile` suffix.
+ *
+ * When the target carries a `@profile` constraint, verifies that profile still
+ * exists in the auth store so a stale redirect after removing a router never
+ * steers a chat pin onto a dead `:via:` account (plans/router-accounts/plan.md, D-1201).
  */
 export function resolveMigratedSessionModelPin(
   entry: Pick<SessionEntry, "providerOverride" | "modelOverride" | "authProfileOverride"> | undefined,
   resolveMigratedModelRef: (modelRef: string) => string | undefined = lookupMigratedModelRef,
   resolveMigratedProfile: (profileId: string) => string | undefined = lookupMigratedProfile,
+  hasProfile: (profileId: string) => boolean = defaultHasAuthProfile,
 ): MigratedSessionModelPinMatch | undefined {
   if (!entry) {
     return undefined;
@@ -152,6 +167,12 @@ export function resolveMigratedSessionModelPin(
     nextProfile = targetProfile;
   }
 
+  // Never redirect a session pin onto a removed/absent profile (e.g. a stale `:via:` account
+  // after removing a router and re-adding it client-key-only): keep the pin on its own connection.
+  if (nextProfile && !hasProfile(nextProfile)) {
+    return undefined;
+  }
+
   const clearAuthProfileOverride = Boolean(entryAuthProfile && (!rawProfile || entryAuthProfile !== nextProfile));
   const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
   const withProfile = nextProfile ? `${baseAfterModel}@${nextProfile}` : baseAfterModel;
@@ -181,9 +202,18 @@ export function redirectMigratedSessionModelPin(params: {
   storePath?: string;
   sessionKey?: string;
   resolveMigratedModelRef?: (modelRef: string) => string | undefined;
+  resolveMigratedProfile?: (profileId: string) => string | undefined;
+  hasProfile?: (profileId: string) => boolean;
+  agentDir?: string;
 }): boolean {
   const { entry } = params;
-  const match = resolveMigratedSessionModelPin(entry, params.resolveMigratedModelRef);
+  const hasProfile = params.hasProfile ?? ((profileId: string) => defaultHasAuthProfile(profileId, params.agentDir));
+  const match = resolveMigratedSessionModelPin(
+    entry,
+    params.resolveMigratedModelRef,
+    params.resolveMigratedProfile,
+    hasProfile,
+  );
   if (!entry || !match) {
     return false;
   }

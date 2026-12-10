@@ -21,6 +21,7 @@ import {
   resolveAgentIdByWorkspacePath,
   resolveAgentIdsByWorkspacePath,
 } from "./agent-scope.js";
+import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { flushRouterCaches } from "./routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
 
@@ -37,19 +38,19 @@ function seedRoutingStore(table: ModelRoutingConfig): void {
  * the router keeps those providers' chain rows (it keeps only connected ones).
  */
 function withConnected(cfg: PlayerOneConfig, ...providers: string[]): PlayerOneConfig {
-  return {
-    ...cfg,
-    auth: {
-      profiles: Object.fromEntries(
-        providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" as const }]),
-      ),
-    },
-  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-scope-providers-"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  for (const provider of providers) {
+    upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+  }
+  flushRouterCaches();
+  return cfg;
 }
 
 afterEach(() => {
   vi.unstubAllEnvs();
   setRoutingDbPathForTests(null);
+  setProvidersDbPathForTests(null);
   flushRouterCaches();
 });
 
