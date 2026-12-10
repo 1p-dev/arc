@@ -319,7 +319,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
     expect(readModelSwitches("chat").blocked).toEqual(["player-one-trial/player-one-ai"]);
   });
 
-  it("keeps routing rows and switches when a 1p.json models.providers entry still configures the provider (P3-2)", async () => {
+  it("keeps routing rows until 1p.json models.providers removal is confirmed, then cleans them (P3-2 / #1167)", async () => {
     const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     const configPath = path.join(stateDir, "1p.json");
     fs.writeFileSync(
@@ -344,22 +344,39 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       });
       setModelSwitch("chat", "anthropic/claude-sonnet-5-5", "never");
 
-      const respond = vi.fn();
+      // Without confirming 1p.json removal, onboard.auth.remove stops at config_entries_remove_confirm
+      // and leaves both routing rows and switches untouched.
+      const unconfirmed = vi.fn();
       await onboardHandlers["onboard.auth.remove"]({
         params: { profileId: "anthropic:default" },
-        respond: respond as never,
+        respond: unconfirmed as never,
         context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
         client: makeOperatorClient(),
         req: { type: "req", id: "1", method: "onboard.auth.remove" },
         isWebchatConnect: () => false,
       });
-      expect(respond.mock.calls[0]?.[2]).toBeUndefined();
-      expect(respond.mock.calls[0]?.[0]).toBe(true);
-
+      expect(unconfirmed.mock.calls[0]?.[0]).toBe(false);
+      expect(unconfirmed.mock.calls[0]?.[2]).toMatchObject({ code: "config_entries_remove_confirm" });
       expect(readRoutingTable().default).toEqual({
         models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"],
       });
       expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-sonnet-5-5"]);
+
+      // Once confirmed, PR #1167 removes models.providers.anthropic from 1p.json and routing cleanup
+      // clears the now-disconnected provider's rows and switches.
+      const confirmed = vi.fn();
+      await onboardHandlers["onboard.auth.remove"]({
+        params: { profileId: "anthropic:default", confirmConfigEntries: ["models.providers.anthropic"] },
+        respond: confirmed as never,
+        context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
+        client: makeOperatorClient(),
+        req: { type: "req", id: "2", method: "onboard.auth.remove" },
+        isWebchatConnect: () => false,
+      });
+      expect(confirmed.mock.calls[0]?.[2]).toBeUndefined();
+      expect(confirmed.mock.calls[0]?.[0]).toBe(true);
+      expect(readRoutingTable().default).toEqual({ models: ["openai-codex/gpt-6-sol"] });
+      expect(readModelSwitches("chat").blocked).toEqual([]);
     } finally {
       if (prevConfigPath === undefined) {
         delete process.env.PLAYER_ONE_CONFIG_PATH;
