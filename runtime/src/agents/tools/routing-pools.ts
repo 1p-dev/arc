@@ -263,9 +263,10 @@ export async function runRoutingPoolAction(
       try {
         nextPlacement = normalizeAccountPoolPlacement(params.placement) ?? null;
       } catch {
+        const rendered = typeof params.placement === "string" ? params.placement : JSON.stringify(params.placement);
         return err(
           "invalid_params",
-          `Invalid placement "${String(params.placement)}": use ${PLACEMENT_STRATEGIES.join(", ")}, 'inherit', or null.`,
+          `Invalid placement "${rendered}": use ${PLACEMENT_STRATEGIES.join(", ")}, 'inherit', or null.`,
         );
       }
     }

@@ -73,7 +73,7 @@ export function moveColdSessionAccount(params: {
     return undefined;
   }
   // Under `fill`, keep filling the active account up to its real limit or cooldown rather than moving off at stopNewAt.
-  if (resolvePlacementStrategy(cfg, { ...(params.poolId ? { poolId: params.poolId } : {}) }) === "fill") {
+  if (resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined) === "fill") {
     return undefined;
   }
   const deps = params.deps ?? liveDeps(cfg);

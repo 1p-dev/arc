@@ -319,7 +319,10 @@ const createPool: GatewayRequestHandler = ({ params, respond }) => {
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null)."),
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null).",
+          ),
         );
         return;
       }
@@ -415,7 +418,10 @@ const updatePool: GatewayRequestHandler = ({ params, respond }) => {
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null)."),
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null).",
+          ),
         );
         return;
       }

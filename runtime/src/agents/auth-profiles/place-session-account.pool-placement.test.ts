@@ -8,11 +8,7 @@ import { placeHarnessAccount } from "../../gateway/harness-pool/place.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
 import { moveColdSessionAccount, placeMovingSession, settleSessionAccountForTurn } from "./place-moving-session.js";
-import {
-  placeSessionAccount,
-  resolvePlacementStrategy,
-  type SessionPlacementDeps,
-} from "./place-session-account.js";
+import { placeSessionAccount, resolvePlacementStrategy, type SessionPlacementDeps } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -82,7 +78,7 @@ function makeDeps(
   };
 }
 
-function seedPools(g1Placement: "fill" | "spread" | "reserve" | undefined = "fill"): void {
+function seedPools(g1Placement: "fill" | "spread" | "reserve" | undefined): void {
   writeAccountPool({
     id: DEFAULT_ACCOUNT_POOL_ID,
     name: DEFAULT_ACCOUNT_POOL_NAME,
@@ -224,7 +220,14 @@ describe("per-pool placement override (T-1210)", () => {
 
     const inheritDeps = makeDeps({ [A2]: 40, [D1]: 0 });
     expect(
-      placeSessionAccount({ cfg: fillCfg, store: buildStore(), provider: "anthropic", poolId: "g1", now: NOW, deps: inheritDeps }),
+      placeSessionAccount({
+        cfg: fillCfg,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        now: NOW,
+        deps: inheritDeps,
+      }),
     ).toBe(A2);
     expect(
       placeSessionAccount({

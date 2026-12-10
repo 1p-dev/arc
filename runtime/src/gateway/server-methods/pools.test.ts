@@ -217,7 +217,9 @@ describe("pools.* RPC handlers", () => {
     // pools.list includes placement.
     const listed = await invoke("pools.list");
     expect(listed.ok).toBe(true);
-    const g1Row = (listed.payload?.pools as Array<{ id: string; placement?: string }>).find((p) => p.id === "g1");
+    const g1Row = (listed.payload?.pools as Array<{ id: string; placement?: string }> | undefined)?.find(
+      (p) => p.id === "g1",
+    );
     expect(g1Row?.placement).toBe("fill");
 
     // Updating another field preserves placement.
