@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
+import { forwardRef, memo, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
 import { chosenByChipWords, chosenBySentence } from "@/lib/modelChosenByWords";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
@@ -210,6 +210,35 @@ export const ModelEffortPicker = memo(ModelEffortPickerImpl);
  * of room, every portrait phone, it shows the model alone (B63; the room is
  * TRIGGER_ROOM in pickerStyles).
  */
+/** Minimum visible text width (px) a trailing segment needs before we drop it and its bullet instead of showing "• …". */
+const MIN_TRAILING_PART_PX = 40;
+
+/**
+ * When the composer leaves too little room for a trailing segment (effort, routing reason, billing) to show at least a
+ * few letters before the ellipsis, hide that segment and its bullet visually (`sr-only` keeps the accessible name) so
+ * the trigger never ends in a stray "• …".
+ */
+function clipTrailingModelParts(el: HTMLElement): void {
+  const parts = Array.from(el.querySelectorAll<HTMLElement>("[data-composer-model-part]"));
+  for (const part of parts) part.removeAttribute("data-part-clipped");
+  if (el.clientWidth <= 0 || el.scrollWidth <= el.clientWidth + 1) return;
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    if (el.scrollWidth <= el.clientWidth + 1) break;
+    const part = parts[i];
+    const text = part.querySelector<HTMLElement>("[data-composer-part-text]");
+    if (!text) continue;
+    const rect = text.getBoundingClientRect();
+    // Skip parts already hidden visually by the <200px container query (sr-only is 1px wide).
+    if (rect.width <= 1) continue;
+    const clipRight = el.getBoundingClientRect().right;
+    if (clipRight - rect.left < MIN_TRAILING_PART_PX) {
+      part.dataset.partClipped = "true";
+    } else {
+      break;
+    }
+  }
+}
+
 const PickerTrigger = forwardRef<
   HTMLButtonElement,
   {
@@ -218,6 +247,7 @@ const PickerTrigger = forwardRef<
     handoffEffortLabel: string | null;
   } & ButtonHTMLAttributes<HTMLButtonElement>
 >(function PickerTrigger({ state, handoffModelLabel, handoffEffortLabel, className, ...rest }, ref) {
+  const textRef = useRef<HTMLSpanElement | null>(null);
   const ready = state.ready;
   const visible = ready || handoffModelLabel != null;
   // Operator ruling 2026-09-11: during a fallback the trigger names the model
@@ -242,6 +272,36 @@ const PickerTrigger = forwardRef<
           ? chosenByChipWords(state.chosenBy)
           : null
       : null;
+
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const update = () => clipTrailingModelParts(el);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const trigger = el.closest<HTMLElement>("[data-composer-model-trigger]");
+    const room = trigger?.closest<HTMLElement>("[data-composer-model-controls]") ?? trigger?.parentElement ?? null;
+    if (!room) return;
+    // Observe the outer flex-1 room and non-model siblings (pool chip, gauge), never the model trigger itself,
+    // so clipping a trailing part cannot shrink the observed box and re-trigger measurement.
+    const observer = new ResizeObserver(update);
+    observer.observe(room);
+    for (const child of Array.from(room.children)) {
+      if (!trigger || !child.contains(trigger)) observer.observe(child);
+    }
+    return () => observer.disconnect();
+  }, [
+    modelText,
+    effortText,
+    decisionLabel,
+    temporaryFallback?.fallbackLabel,
+    state.servedBilling,
+    state.fast,
+    state.fallback,
+    state.pendingApply,
+    visible,
+  ]);
+
   return (
     <button
       ref={ref}
@@ -271,7 +331,7 @@ const PickerTrigger = forwardRef<
       )}
       {/* One truncating inline run so model, effort and routing reason clip with an ellipsis inside the trigger
           instead of overflowing onto sibling composer controls at narrow widths. */}
-      <span data-composer-model-text className="min-w-0 truncate">
+      <span ref={textRef} data-composer-model-text className="min-w-0 truncate">
         <span data-composer-model-label>
           {modelText}
         </span>
@@ -280,35 +340,43 @@ const PickerTrigger = forwardRef<
             only: the name still reads "<model>, <effort>" and the handoff
             still finds the word. */}
         {effortText && (
-          <>
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
             <span
               aria-hidden
               className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
             />
             <span className="sr-only">, </span>
-            <span data-composer-effort-label className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
+            <span
+              data-composer-effort-label
+              data-composer-part-text
+              className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
+            >
               {effortText}
             </span>
-          </>
+          </span>
         )}
         {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
             hidden while Auto or a legacy fallback serves. */}
         {decisionLabel && (
-          <>
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
             <span
               aria-hidden
               className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
             />
             <span className="sr-only">, </span>
-            <span data-composer-model-actor className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
+            <span
+              data-composer-model-actor
+              data-composer-part-text
+              className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
+            >
               {decisionLabel}
             </span>
-          </>
+          </span>
         )}
         {/* Per-turn temporary fallback: indicates the temporary fallback model
             without erasing the session's pinned model label above. */}
         {temporaryFallback && !state.fallback && (
-          <>
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
             <span
               aria-hidden
               className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
@@ -316,25 +384,30 @@ const PickerTrigger = forwardRef<
             <span className="sr-only">, </span>
             <span
               data-composer-temporary-fallback
+              data-composer-part-text
               className={cn("inline-flex items-center gap-1 align-middle font-normal", WARN_TEXT)}
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
             </span>
-          </>
+          </span>
         )}
         {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
         {state.servedBilling && !state.needsSelection && (
-          <>
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
             <span
               aria-hidden
               className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
             />
             <span className="sr-only">, </span>
-            <span data-composer-model-billing className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}>
+            <span
+              data-composer-model-billing
+              data-composer-part-text
+              className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}
+            >
               {state.servedBilling}
             </span>
-          </>
+          </span>
         )}
       </span>
       {state.fast && (
