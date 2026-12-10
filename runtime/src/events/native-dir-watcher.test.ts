@@ -796,10 +796,10 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     const root = path.join(outer, "workspaces");
     fs.mkdirSync(root, { recursive: true });
 
-    let capturedCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
+    const captured: { cb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null } = { cb: null };
     const fakeParcel: ParcelWatcherModule = {
       subscribe: async (_dir, fn) => {
-        capturedCb = fn;
+        captured.cb = fn;
         return { unsubscribe: async () => {} };
       },
     };
@@ -816,7 +816,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
 
     // Fire 350 back-to-back single-event native callbacks synchronously (mai's JSArray[1] pattern).
     for (let i = 0; i < 350; i++) {
-      capturedCb?.(null, [{ type: "delete", path: path.join(root, "ws", `f-${i}.txt`) }]);
+      captured.cb?.(null, [{ type: "delete", path: path.join(root, "ws", `f-${i}.txt`) }]);
     }
     // Must not have drained synchronously inside any native callback.
     expect(sliceSizes).toHaveLength(0);
@@ -911,20 +911,22 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     const subDir = path.join(pipe, "sub");
     fs.mkdirSync(subDir, { recursive: true });
 
-    let rootCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
+    const captured: {
+      rootCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null;
+      subCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null;
+    } = { rootCb: null, subCb: null };
     let resolveSub!: () => void;
-    let subCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
     let subStarted = false;
     let subUnsubscribed = false;
 
     const fakeParcel: ParcelWatcherModule = {
       subscribe: async (dir, fn) => {
         if (dir === root) {
-          rootCb = fn;
+          captured.rootCb = fn;
           return { unsubscribe: async () => {} };
         }
         subStarted = true;
-        subCb = fn;
+        captured.subCb = fn;
         await new Promise<void>((r) => {
           resolveSub = r;
         });
@@ -946,11 +948,11 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     openHandles.push(handle);
     await handle.ready;
 
-    rootCb?.(null, [{ type: "create", path: pipe }]);
+    captured.rootCb?.(null, [{ type: "create", path: pipe }]);
     await vi.waitFor(() => expect(subStarted).toBe(true));
 
     // Delete `pipe` BEFORE the in-flight `subscribe(pipe/sub)` resolves.
-    rootCb?.(null, [{ type: "delete", path: pipe }]);
+    captured.rootCb?.(null, [{ type: "delete", path: pipe }]);
     await vi.waitFor(() => expect(events.some((e) => e.path === pipe && e.type === "delete")).toBe(true));
 
     // Now resolve the in-flight subscribe: it must unsubscribe immediately and ignore late callbacks.
@@ -958,7 +960,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     await vi.waitFor(() => expect(subUnsubscribed).toBe(true));
 
     const beforeLate = events.length;
-    subCb?.(null, [{ type: "delete", path: path.join(subDir, "late.txt") }]);
+    captured.subCb?.(null, [{ type: "delete", path: path.join(subDir, "late.txt") }]);
     await new Promise((r) => setTimeout(r, 50));
     expect(events.length).toBe(beforeLate);
   });

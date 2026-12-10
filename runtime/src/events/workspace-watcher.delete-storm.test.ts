@@ -346,15 +346,25 @@ describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-12
         },
       };
 
+      let deliveredCreates = 0;
       let deliveredDeletes = 0;
+      let resolveDeletesDone: (() => void) | null = null;
+      let targetDeletes = Infinity;
       const handle = watchDirectory({
         root,
         backend: "parcel-watcher",
         parcelLoader: async () => fakeParcel,
         onBatch: (batch) => {
           for (const ev of batch) {
-            if (ev.type === "delete") {
+            if (ev.type === "create") {
+              deliveredCreates += 1;
+            } else if (ev.type === "delete") {
               deliveredDeletes += 1;
+              if (deliveredDeletes >= targetDeletes && resolveDeletesDone) {
+                const done = resolveDeletesDone;
+                resolveDeletesDone = null;
+                done();
+              }
             }
           }
         },
@@ -365,26 +375,37 @@ describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-12
         const rootCb = subCallbacks.get(root);
         expect(rootCb).toBeDefined();
 
-        // Trigger expandCreatedDirectory(keep) so all `subDirCount` immediate subdirs get sub-subscriptions.
+        // Trigger expandCreatedDirectory(keep) so all `subDirCount` immediate subdirs get sub-subscriptions
+        // and finish their initial BFS create walk before measuring deletes.
         rootCb?.(null, [{ type: "create", path: keepDir }]);
-        await vi.waitFor(() => expect(activeSubs).toBe(subDirCount + 1), { timeout: 30_000 });
+        await vi.waitFor(
+          () => {
+            expect(activeSubs).toBe(subDirCount + 1);
+            expect(deliveredCreates).toBeGreaterThanOrEqual(subDirCount);
+          },
+          { timeout: 30_000 },
+        );
 
         // Measure event-loop delay across `deleteCount` single-event native callbacks
         // (matching mai's JSArray[1] gdb stack) plus tearing down the entire `keep` subtree.
         const eld = monitorEventLoopDelay({ resolution: 10 });
         eld.enable();
+        const deletesDone = new Promise<void>((resolve) => {
+          targetDeletes = deleteCount;
+          resolveDeletesDone = resolve;
+        });
         const t0 = performance.now();
 
         for (let i = 0; i < deleteCount; i++) {
           rootCb?.(null, [{ type: "delete", path: path.join(root, "victim", `f-${i}.txt`) }]);
         }
-        await vi.waitFor(() => expect(deliveredDeletes).toBeGreaterThanOrEqual(deleteCount), { timeout: 30_000 });
+        await deletesDone;
         const unrelatedWallMs = performance.now() - t0;
 
         // Now delete `keep` itself, tearing down all `subDirCount` sub-subscriptions.
         const tTeardown = performance.now();
         rootCb?.(null, [{ type: "delete", path: keepDir }]);
-        await vi.waitFor(() => expect(activeSubs).toBe(1), { timeout: 30_000 });
+        await vi.waitFor(() => expect(activeSubs).toBe(1), { timeout: 30_000, interval: 10 });
         const teardownWallMs = performance.now() - tTeardown;
 
         eld.disable();
