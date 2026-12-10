@@ -717,4 +717,177 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
       }).readyProfiles,
     ).toEqual(["cliproxy:default"]);
   });
+
+  it("gate 3s: two Claude sign-ins switched off in Arc -> router removed and re-added -> Use automatically enables Chat and new unpinned chat answers via router (T-1210)", async () => {
+    const router = fakeRouter!;
+    const keyRef = { source: "vault" as const, provider: "player-one" as const, id: "item-gate3s-old-cliproxy" };
+    const now = Date.now();
+    const hourMs = 60 * 60 * 1000;
+
+    // 1. Seed the Dev gate install shape: two direct Claude sign-ins (d3, d4) switched off in Arc,
+    //    plus an existing client-key-only CLIProxyAPI connection to remove and re-add.
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: `${router.baseUrl}/v1`,
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "connect",
+    );
+    writeAuthStore({
+      version: 1,
+      profiles: {
+        "anthropic:d3": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "access-d3",
+          refresh: "refresh-d3",
+          expires: now + hourMs,
+        },
+        "anthropic:d4": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "access-d4",
+          refresh: "refresh-d4",
+          expires: now + hourMs,
+        },
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef },
+      },
+      arcUse: {
+        "anthropic:d3": { allowed: false, by: "operator", at: "2026-12-10T12:00:00.000Z" },
+        "anthropic:d4": { allowed: false, by: "operator", at: "2026-12-10T12:00:00.000Z" },
+      },
+      accountPlace: {
+        "cliproxy:default": "routable",
+      },
+      accountYesSince: now - hourMs,
+    });
+    writeAccountPool({
+      id: "default",
+      name: "Default",
+      isDefault: true,
+      accountOrder: ["anthropic:d3", "anthropic:d4", "cliproxy:default"],
+      strategy: { kind: "inherit" },
+    });
+
+    // 2. Remove the router through onboard.auth.remove, confirming the pool update.
+    const [okRemove] = await callOnboard("onboard.auth.remove", {
+      profileId: "cliproxy:default",
+      confirmPoolIds: ["default"],
+    });
+    expect(okRemove).toBe(true);
+    expect(getProvider("cliproxy")).toBeUndefined();
+
+    // Verify the two switched-off Claude sign-ins remain in the store and off in Arc.
+    const storeAfterRemove = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    expect(Object.keys(storeAfterRemove.profiles).toSorted()).toEqual(["anthropic:d3", "anthropic:d4"]);
+    expect(storeAfterRemove.arcUse?.["anthropic:d3"]?.allowed).toBe(false);
+    expect(storeAfterRemove.arcUse?.["anthropic:d4"]?.allowed).toBe(false);
+
+    // 3. Re-add CLIProxyAPI client-key-only with holdBillingUses: true (exact UI Add account call).
+    const captured = await captureVaultKey("cliproxy-gate3s-readd-key", clientKey);
+    const [connectOk, connectPayload] = await callProviders("providers.connect", {
+      provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+      credentialRef: captured.ref,
+      projectId: "project-a",
+      requestedBy: "main",
+      holdBillingUses: true,
+    });
+    expect(connectOk).toBe(true);
+    expect(connectPayload).toMatchObject({ ok: true, profileId: "cliproxy:default", provider: "cliproxy" });
+
+    // 4. Open the last step (`providers.usedFor`): the dialog must NOT count switched-off d3/d4
+    //    as covering Chat, so Chat starts proposed "routable" (held awaiting Use automatically).
+    const [usedForOk, usedForPayload] = await callProviders("providers.usedFor", {
+      profileId: "cliproxy:default",
+    });
+    expect(usedForOk).toBe(true);
+    const usedFor = usedForPayload as {
+      ok: boolean;
+      stepOpen: boolean;
+      rows: Array<{
+        kind: string;
+        place: string;
+        routable: boolean;
+        proposed?: string;
+        held?: boolean;
+        why?: string;
+        coveredBy?: string[];
+      }>;
+    };
+    expect(usedFor.stepOpen).toBe(true);
+    const chatBefore = usedFor.rows.find((row) => row.kind === "chat");
+    expect(chatBefore).toMatchObject({
+      kind: "chat",
+      place: "not_routable",
+      routable: false,
+      proposed: "routable",
+      held: true,
+      why: "held",
+    });
+    expect(chatBefore?.coveredBy).toBeUndefined();
+
+    // 5. Press "Use automatically" using the exact AddProviderLastStep switch rule
+    //    (`stepSwitchStartsOn` -> `placesFromSwitches`) rather than hardcoding chat: "routable".
+    const confirmPlacesPayload = usedFor.rows.map((row) => ({
+      kind: row.kind,
+      place: (row.proposed ?? row.place) === "routable" ? "routable" : "not_routable",
+    }));
+    const [confirmOk, confirmPayload] = await callProviders("providers.confirmPlaces", {
+      profileId: "cliproxy:default",
+      places: confirmPlacesPayload,
+    });
+    expect(confirmOk).toBe(true);
+    const confirmed = confirmPayload as {
+      ok: boolean;
+      closed: boolean;
+      rows: Array<{ kind: string; place: string; routable: boolean }>;
+    };
+    expect(confirmed.closed).toBe(true);
+    expect(confirmed.rows.find((row) => row.kind === "chat")).toMatchObject({
+      kind: "chat",
+      place: "routable",
+      routable: true,
+    });
+
+    // 6. Discover real models from the fake router, prime the catalog, and route a new unpinned chat.
+    await discoverFakeRouter(clientKey);
+    flushRouterCaches();
+    const cfg = loadConfig();
+    await primeRouterCatalog(cfg);
+
+    const route = resolveRoute({ cfg, context: {} });
+    expect(route.primary).toBeDefined();
+    expect(route.primary?.provider).toBe("cliproxy");
+
+    // 7. Switched-off direct sign-ins stay out of availability; the router key serves the new chat.
+    const directAnthropic = evaluateAvailability({
+      kind: "chat",
+      modelRef: { provider: "anthropic", model: "claude-sonnet-5-5" },
+      caller: "automatic",
+    });
+    expect(directAnthropic.enabled).toBe(false);
+
+    const storeAfterConfirm = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    const resolvedAuth = await resolveApiKeyForProvider({
+      provider: "cliproxy",
+      cfg,
+      store: storeAfterConfirm,
+      profileId: "cliproxy:default",
+    });
+    expect(resolvedAuth.apiKey).toBe(clientKey);
+    const resp = await fetch(`${router.baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${resolvedAuth.apiKey}`,
+      },
+      body: JSON.stringify({ model: route.primary!.model, messages: [{ role: "user", content: "hi" }] }),
+    });
+    expect(resp.status).toBe(200);
+    expect(router.chatCalls.map((c) => c.model)).toEqual([route.primary!.model]);
+  });
 });
