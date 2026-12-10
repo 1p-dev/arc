@@ -130,4 +130,60 @@ describe("models.list and models.get display fields", () => {
     expect(trialGet).not.toBeNull();
     expect(trialGet).not.toHaveProperty("maker");
   });
+
+  it("stamps testModel on the cheapest active curated router model, never a retired unmapped row, without mutating costUnknown", async () => {
+    const routerCatalog: ModelCatalogEntry[] = [
+      {
+        id: "claude-3-5-haiku-20241022",
+        name: "claude-3-5-haiku-20241022",
+        provider: "cliproxy",
+        reasoning: false,
+        costUnknown: true,
+      },
+      {
+        id: "claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        provider: "cliproxy",
+        reasoning: true,
+        contextWindow: 1_000_000,
+        costUnknown: true,
+        grades: { global: { family: "claude-opus-5.5", name: "Claude Opus 5.5", overall: 10, speed: 4, evidence: {} } },
+        canonicalRef: "anthropic/claude-opus-5-5",
+        capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+      },
+      {
+        id: "claude-haiku-5-5",
+        name: "Claude Haiku 5.5",
+        provider: "cliproxy",
+        reasoning: true,
+        contextWindow: 1_000_000,
+        costUnknown: true,
+        grades: {
+          global: { family: "claude-haiku-5.5", name: "Claude Haiku 5.5", overall: 4, speed: 6, evidence: {} },
+        },
+        canonicalRef: "anthropic/claude-haiku-5-5",
+        capabilities: { agentic: "native", reasoning: "limited", chat: "native", passthrough: "native" },
+      },
+    ];
+    const respond = vi.fn();
+    await modelsHandlers["models.list"]({
+      params: {},
+      respond: respond as never,
+      context: { loadGatewayModelCatalog: async () => routerCatalog } as never,
+      client: null,
+      req: { type: "req", id: "req-router-test-model", method: "models.list" },
+      isWebchatConnect: () => false,
+    });
+    const [ok, payload] = respond.mock.calls[0] as [
+      boolean,
+      { models: Array<ModelCatalogEntry & { testModel?: boolean }> },
+    ];
+    expect(ok).toBe(true);
+    const haiku = payload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-haiku-5-5");
+    const retired = payload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-3-5-haiku-20241022");
+    expect(haiku?.testModel).toBe(true);
+    expect(haiku?.costUnknown).toBe(true);
+    expect(haiku?.cost).toBeUndefined();
+    expect(retired?.testModel).toBeUndefined();
+  });
 });

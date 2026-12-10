@@ -492,5 +492,117 @@ describe("providers.testAccount", () => {
         }),
       );
     });
+
+    it("picks active curated claude-haiku-5-5 for the router's own cliproxy:default connection, never retired unmapped claude-3-5-haiku-20241022", async () => {
+      // Mirrors model-catalog.ts output for a client-key-only CLIProxyAPI connection: costUnknown: true on every row,
+      // global-only grades on mapped curated models (no grades.provider.cost), and retired unmapped rows with
+      // reasoning: false and an older parsed version.
+      const routerCatalog = [
+        {
+          provider: "cliproxy",
+          id: "claude-3-5-haiku-20241022",
+          name: "claude-3-5-haiku-20241022",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          grades: {
+            global: { family: "claude-opus-5.5", name: "Claude Opus 5.5", overall: 10, speed: 4, evidence: {} },
+          },
+          canonicalRef: "anthropic/claude-opus-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-sonnet-5-5",
+          name: "Claude Sonnet 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          grades: {
+            global: { family: "claude-sonnet-5.5", name: "Claude Sonnet 5.5", overall: 7, speed: 6, evidence: {} },
+          },
+          canonicalRef: "anthropic/claude-sonnet-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-haiku-5-5",
+          name: "Claude Haiku 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          grades: {
+            global: { family: "claude-haiku-5.5", name: "Claude Haiku 5.5", overall: 4, speed: 6, evidence: {} },
+          },
+          canonicalRef: "anthropic/claude-haiku-5-5",
+          capabilities: { agentic: "native", reasoning: "limited", chat: "native", passthrough: "native" },
+        },
+      ];
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "cliproxy/claude-haiku-5-5",
+        profileId: "cliproxy:default",
+        status: "ok",
+        latencyMs: 95,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:default" }, routerCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "claude-haiku-5-5",
+          profileId: "cliproxy:default",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:default",
+        via: "chat",
+        model: "cliproxy/claude-haiku-5-5",
+      });
+    });
+
+    it("falls back to unmapped rows when a router lists no active curated canonical models", async () => {
+      const unmappedRouterCatalog = [
+        {
+          provider: "cliproxy",
+          id: "local-llama-3.3",
+          name: "Local Llama 3.3",
+          reasoning: false,
+          costUnknown: true,
+        },
+      ];
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "cliproxy/local-llama-3.3",
+        profileId: "cliproxy:default",
+        status: "ok",
+        latencyMs: 42,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:default" }, unmappedRouterCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "local-llama-3.3",
+          profileId: "cliproxy:default",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:default",
+        via: "chat",
+        model: "cliproxy/local-llama-3.3",
+      });
+    });
   });
 });
