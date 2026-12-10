@@ -664,10 +664,16 @@ def vitest_config_include(root, directory, config_arg=None):
                     expect_key = False
                     i = j + 1
                     if key == "include":
+                        if includes is not None:
+                            return None
                         while i < n and clean[i].isspace():
                             i += 1
                         items, next_i = _parse_literal_string_array(clean, i)
                         if not items:
+                            return None
+                        while next_i < n and clean[next_i].isspace():
+                            next_i += 1
+                        if next_i >= n or clean[next_i] not in (",", "}"):
                             return None
                         expanded = []
                         for pat in items:
