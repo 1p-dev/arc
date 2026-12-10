@@ -4,6 +4,7 @@
  * point reads are O(1) with zero SQLite queries and zero full session scans.
  */
 
+import { isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { openRoutingStoreHandle } from "./store.js";
@@ -369,6 +370,24 @@ export function pruneMigrationRedirects(params: PruneMigrationRedirectsParams): 
   const hasExplicitLiveProfiles = params.liveProfileIds !== undefined;
   const liveProfiles = params.liveProfileIds;
   const hasLiveProvider = params.hasLiveProvider;
+  const liveProvidersFromProfiles = new Set<string>();
+  if (liveProfiles) {
+    for (const profileId of liveProfiles) {
+      if (removedProfiles.has(profileId)) {
+        continue;
+      }
+      const provider = profileIdProvider(profileId);
+      if (provider) {
+        liveProvidersFromProfiles.add(provider);
+      }
+    }
+  }
+  const isProviderLive = (normalizedProvider: string): boolean => {
+    if (removedProviders.has(normalizedProvider)) {
+      return false;
+    }
+    return liveProvidersFromProfiles.has(normalizedProvider) || hasLiveProvider?.(normalizedProvider) === true;
+  };
   const isProfileTargetLive = (targetProfileId: string): boolean => {
     if (removedProfiles.has(targetProfileId)) {
       return false;
@@ -377,7 +396,13 @@ export function pruneMigrationRedirects(params: PruneMigrationRedirectsParams): 
       return liveProfiles!.has(targetProfileId);
     }
     const targetProvider = profileIdProvider(targetProfileId);
-    return targetProvider !== undefined && hasLiveProvider?.(targetProvider) === true;
+    return targetProvider !== undefined && isProviderLive(targetProvider);
+  };
+  const isModelRefTargetLive = (parts: { provider?: string; profile?: string }): boolean => {
+    if (parts.profile !== undefined) {
+      return isProfileTargetLive(parts.profile);
+    }
+    return parts.provider !== undefined && isProviderLive(parts.provider);
   };
 
   let profilesDeleted = 0;
@@ -401,12 +426,21 @@ export function pruneMigrationRedirects(params: PruneMigrationRedirectsParams): 
       const oldId = row.old_profile_id.trim();
       const newId = row.new_profile_id.trim();
       const terminalId = resolveBounded(oldId, (id) => profileMap.get(id)) ?? newId;
-      const targetRemoved = removedProfiles.has(newId) || removedProfiles.has(terminalId);
-      const targetLive = isProfileTargetLive(newId) || isProfileTargetLive(terminalId);
-      const oldRemoved = removedProfiles.has(oldId);
       const oldProvider = profileIdProvider(oldId);
       const newProvider = profileIdProvider(newId);
       const terminalProvider = profileIdProvider(terminalId);
+      // Preserve trial-move redirects (`player-one-provider:<id> -> player-one-trial:<id>`) the same way
+      // trial switches are kept (04-hosted-router.md:53), so "Use this plan" restores the same trial id
+      // and older sessions still redirect cleanly.
+      if (
+        (newProvider !== undefined && isPlayerOneTrialProvider(newProvider)) ||
+        (terminalProvider !== undefined && isPlayerOneTrialProvider(terminalProvider))
+      ) {
+        continue;
+      }
+      const targetRemoved = removedProfiles.has(newId) || removedProfiles.has(terminalId);
+      const targetLive = isProfileTargetLive(newId) || isProfileTargetLive(terminalId);
+      const oldRemoved = removedProfiles.has(oldId);
       const providerRemoved =
         (oldProvider !== undefined && removedProviders.has(oldProvider)) ||
         (newProvider !== undefined && removedProviders.has(newProvider)) ||
@@ -451,9 +485,7 @@ export function pruneMigrationRedirects(params: PruneMigrationRedirectsParams): 
         (newParts.profile !== undefined && removedProfiles.has(newParts.profile)) ||
         (terminalParts.profile !== undefined && removedProfiles.has(terminalParts.profile));
       const sourceProfileRemoved = oldParts.profile !== undefined && removedProfiles.has(oldParts.profile);
-      const targetProfileLive =
-        (newParts.profile !== undefined && isProfileTargetLive(newParts.profile)) ||
-        (terminalParts.profile !== undefined && isProfileTargetLive(terminalParts.profile));
+      const targetLive = isModelRefTargetLive(newParts) || isModelRefTargetLive(terminalParts);
       const sourceProviderRemoved = oldParts.provider !== undefined && removedProviders.has(oldParts.provider);
       const targetProviderRemoved =
         (newParts.provider !== undefined && removedProviders.has(newParts.provider)) ||
@@ -462,7 +494,7 @@ export function pruneMigrationRedirects(params: PruneMigrationRedirectsParams): 
       if (
         targetProfileRemoved ||
         sourceProfileRemoved ||
-        (!targetProfileLive && (sourceProviderRemoved || targetProviderRemoved))
+        (!targetLive && (sourceProviderRemoved || targetProviderRemoved))
       ) {
         modelKeysToDelete.push(row.old_model_ref);
       }

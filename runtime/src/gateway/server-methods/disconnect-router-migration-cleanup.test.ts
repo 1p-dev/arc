@@ -393,6 +393,9 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
 
   it("fails closed for an upstream provider that still has a direct account while cleaning the emptied upstream", async () => {
     seedMigratedRouterState({ directAnthropic: true });
+    writeMigratedModelRefs({
+      "cliproxy/claude-sonnet-5-5": "anthropic/claude-sonnet-5-5",
+    });
 
     const first = await callProvidersDelete({ id: "cliproxy" });
     const details = (first.error as { details?: { configEntries?: string[] } } | undefined)?.details;
@@ -402,9 +405,12 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
     });
     expect(confirmed.ok).toBe(true);
 
-    // cliproxy redirects are gone; openai-codex (emptied) is removed from default; anthropic (direct account remains) stays.
+    // Dead :via: redirects and emptied openai-codex v1 bare redirect are gone; v1 bare anthropic redirect stays
+    // because anthropic:direct still serves it (D-1201).
     expect(readMigratedProfiles().size).toBe(0);
-    expect(readMigratedModelRefs().size).toBe(0);
+    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/gpt-6-sol")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/claude-sonnet-5-5")).toBe("anthropic/claude-sonnet-5-5");
     expect(readRoutingTable().default).toEqual({ models: ["anthropic/claude-opus-5-5"] });
     expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-opus-5-5"]);
   });

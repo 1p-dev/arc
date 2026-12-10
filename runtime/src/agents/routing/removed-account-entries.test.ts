@@ -434,10 +434,11 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     );
   });
 
-  it("prunes v1 bare-target migration redirects on cleanRoutingAfterProviderRemoved while failing closed for live providers", async () => {
+  it("prunes v1 bare-target migration redirects for emptied upstreams while keeping targets still served by live providers (P2-1)", async () => {
     writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
     writeMigratedModelRefs({
-      "cliproxy/claude-haiku-5-5": "anthropic/claude-haiku-5-5",
+      "cliproxy/gpt-6-sol": "openai-codex/gpt-6-sol",
+      "cliproxy/claude-sonnet-5-5": "anthropic/claude-sonnet-5-5",
       "work-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
     });
 
@@ -447,9 +448,89 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     });
 
     expect(cleaned).toBeDefined();
-    expect(lookupMigratedModelRef("cliproxy/claude-haiku-5-5")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/gpt-6-sol")).toBeUndefined();
+    expect(lookupMigratedModelRef("cliproxy/claude-sonnet-5-5")).toBe("anthropic/claude-sonnet-5-5");
     expect(lookupMigratedModelRef("work-router/claude-haiku-5-5")).toBe(
       "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:b1",
     );
+  });
+
+  it("preserves player-one-trial migrated_profiles redirects on trial provider removal (P3-1)", async () => {
+    writeMigratedProfiles({
+      "player-one-provider:plan-trial": "player-one-trial:plan-trial",
+    });
+
+    await cleanRoutingAfterProviderRemoved(["player-one-trial"], {
+      preserveModelSwitches: true,
+      hasRemainingProfiles: () => false,
+      hasConfigProvider: () => false,
+    });
+
+    expect(lookupMigratedProfile("player-one-provider:plan-trial")).toBe("player-one-trial:plan-trial");
+  });
+
+  it("keeps redirects for a profile that reappeared in auth-profiles.json before provider cleanup ran (P3-2 / M4)", async () => {
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "removed-provider-resync-race-"));
+    try {
+      process.env.PLAYER_ONE_AGENT_DIR = tmp;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      const configPath = path.join(tmp, "1p.json");
+      fs.writeFileSync(configPath, JSON.stringify({}), "utf8");
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+      fs.writeFileSync(
+        path.join(tmp, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "anthropic:via:cliproxy:a1": { type: "api_key", provider: "anthropic", key: "re-synced-key" }, // secret-scan-ok
+          },
+        }),
+        "utf8",
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      writeMigratedProfiles({
+        "old-router:a1": "anthropic:via:cliproxy:a1",
+        "old-router:a8": "openai-codex:via:cliproxy:a8",
+      });
+      writeMigratedModelRefs({
+        "old-router/claude-haiku-5-5": "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+        "old-router/gpt-6-sol": "openai-codex/gpt-6-sol@openai-codex:via:cliproxy:a8",
+      });
+
+      await cleanRoutingAfterProviderRemoved(["old-router"], {
+        verifiedEmpty: true,
+        removedProfileIds: ["old-router:default", "anthropic:via:cliproxy:a1", "openai-codex:via:cliproxy:a8"],
+      });
+
+      // a1 is live again in the store, so its redirects survive; a8 is gone, so its redirects are pruned.
+      expect(lookupMigratedProfile("old-router:a1")).toBe("anthropic:via:cliproxy:a1");
+      expect(lookupMigratedModelRef("old-router/claude-haiku-5-5")).toBe(
+        "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      );
+      expect(lookupMigratedProfile("old-router:a8")).toBeUndefined();
+      expect(lookupMigratedModelRef("old-router/gpt-6-sol")).toBeUndefined();
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

@@ -512,6 +512,7 @@ export async function cleanRoutingAfterProviderRemoved(
   try {
     let gone: string[];
     let liveProfileIds: ReadonlySet<string> | undefined;
+    let liveProvidersFromStore: ReadonlySet<string> | undefined;
     if (options?.hasRemainingProfiles) {
       gone = candidates.filter((provider) => !options.hasRemainingProfiles!(provider));
     } else {
@@ -532,6 +533,7 @@ export async function cleanRoutingAfterProviderRemoved(
           .map((cred) => (typeof cred?.provider === "string" ? normalizeProviderId(cred.provider) : ""))
           .filter(Boolean),
       );
+      liveProvidersFromStore = liveProviders;
       gone = candidates.filter((provider) => !liveProviders.has(provider));
     }
     if (options?.hasConfigProvider) {
@@ -553,11 +555,14 @@ export async function cleanRoutingAfterProviderRemoved(
     let redirectsPruned: PruneMigrationRedirectsResult = { profilesDeleted: 0, modelRefsDeleted: 0 };
     try {
       const removedProfiles = options?.removedProfileIds?.filter((id) => !liveProfileIds?.has(id));
+      const hasLiveProvider =
+        options?.hasRemainingProfiles ??
+        (liveProvidersFromStore ? (provider: string) => liveProvidersFromStore!.has(provider) : undefined);
       redirectsPruned = pruneMigrationRedirects({
         providerIds: gone,
         ...(removedProfiles?.length ? { profileIds: removedProfiles } : {}),
         ...(liveProfileIds !== undefined ? { liveProfileIds } : {}),
-        ...(options?.hasRemainingProfiles ? { hasLiveProvider: options.hasRemainingProfiles } : {}),
+        ...(hasLiveProvider ? { hasLiveProvider } : {}),
       });
       if (redirectsPruned.profilesDeleted > 0 || redirectsPruned.modelRefsDeleted > 0) {
         log.info(

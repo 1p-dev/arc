@@ -173,4 +173,41 @@ describe("pruneMigrationRedirects (disconnect-time cleanup)", () => {
       "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2",
     );
   });
+
+  it("keeps v1 bare redirects when the target provider still has a live account, while pruning emptied targets (P2-1 / M3)", () => {
+    writeMigratedModelRefs({
+      "cliproxy/claude-sonnet-5-5": "anthropic/claude-sonnet-5-5",
+      "cliproxy/claude-opus-5-5": "anthropic/claude-opus-5-5@anthropic:via:cliproxy:b1",
+      "cliproxy/gpt-6-sol": "openai-codex/gpt-6-sol",
+    });
+
+    const result = pruneMigrationRedirects({
+      providerIds: ["cliproxy"],
+      liveProfileIds: new Set(["anthropic:direct", "anthropic:via:cliproxy:b1"]),
+    });
+
+    expect(result).toEqual({ profilesDeleted: 0, modelRefsDeleted: 1 });
+    expect(lookupMigratedModelRef("cliproxy/claude-sonnet-5-5")).toBe("anthropic/claude-sonnet-5-5");
+    expect(lookupMigratedModelRef("cliproxy/claude-opus-5-5")).toBe(
+      "anthropic/claude-opus-5-5@anthropic:via:cliproxy:b1",
+    );
+    expect(lookupMigratedModelRef("cliproxy/gpt-6-sol")).toBeUndefined();
+  });
+
+  it("preserves player-one-trial profile redirects so Use this plan restores older sessions (P3-1)", () => {
+    writeMigratedProfiles({
+      "player-one-provider:plan-trial": "player-one-trial:plan-trial",
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+    });
+
+    const result = pruneMigrationRedirects({
+      profileIds: ["player-one-trial:plan-trial", "anthropic:via:cliproxy:a1"],
+      providerIds: ["player-one-trial", "cliproxy"],
+      liveProfileIds: new Set(),
+    });
+
+    expect(result).toEqual({ profilesDeleted: 1, modelRefsDeleted: 0 });
+    expect(lookupMigratedProfile("player-one-provider:plan-trial")).toBe("player-one-trial:plan-trial");
+    expect(lookupMigratedProfile("cliproxy:a1")).toBeUndefined();
+  });
 });
