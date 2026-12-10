@@ -118,22 +118,31 @@ describe("Google Workspace options form", () => {
     });
   });
 
-  it("draws Gmail settings on the card as its own confirm, with its labels, after the access level", () => {
+  it("leaves the conditional Gmail switches out of the chat card and does not auto-submit", () => {
     const card = formCard(optionsForm());
+    const root = card.components[0];
     const fields = card.components.filter((component) => component.id.startsWith("field-"));
     expect(fields.map((component) => component.component)).toEqual([
       "ChoicePicker",
       "ChoicePicker",
       "ChoicePicker",
       "ChoicePicker",
-      "ConfirmField",
-      "ConfirmField",
     ]);
-    expect(fields.at(-1)).toMatchObject({ confirmLabel: "Turn on", denyLabel: "Leave off" });
-    expect(fields.at(-2)?.value).toEqual({ path: "/answers/gmailSettings" });
-    expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailMailbox" });
-    expect(card.data.answers.gmailSettings).toBe(false);
-    expect(card.data.answers.gmailMailbox).toBe(false);
+    expect(fields.map((component) => (component.value as { path?: string } | undefined)?.path)).toEqual([
+      "/answers/administrator",
+      "/answers/instanceScope",
+      "/answers/services",
+      "/answers/access",
+    ]);
+    expect(root).toMatchObject({
+      id: "root",
+      component: "FormFlow",
+      children: ["field-0", "field-1", "field-2", "field-3"],
+    });
+    expect(root).not.toHaveProperty("autoSubmit");
+    expect(card.data.answers).not.toHaveProperty("gmailSettings");
+    expect(card.data.answers).not.toHaveProperty("gmailMailbox");
+    expect(Object.keys(card.data.answers)).toEqual(["administrator", "instanceScope", "services", "access"]);
 
     // Confirm fields with no explicit default keep null (so required confirms still hold submit,
     // and lone confirms still auto-submit).
