@@ -53,6 +53,7 @@ const ACTION_WORDS: Record<string, string> = {
   harness_key_file_start: "Harness agent started with it",
   backup_export: "Backed up",
   backup_import: "Restored from a backup",
+  backup_code_reveal: "Backup code reveal",
 };
 
 /** A code in words: "no_grant" reads "No grant". */

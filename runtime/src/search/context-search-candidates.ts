@@ -131,6 +131,8 @@ export type CandidateRoots = {
   localiseFoldPath?: (foldPath: string) => string | undefined;
   /** Fold slug -> `<owner>/<repo>@<branch>` for a GitHub or GitLab source. */
   foldRepos?: ReadonlyMap<string, string>;
+  /** Fold slug -> source display name (Memory Space title or Fold source name), for judge text when no repo is set. */
+  foldSourceNames?: ReadonlyMap<string, string>;
 };
 
 // ---------------------------------------------------------------------------
@@ -575,13 +577,17 @@ function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
     return unjudgeable(result, kind, id);
   }
   const sections = (result.rank?.sectionTitles ?? []).map(cleanCandidateText).filter(Boolean);
-  const head = filePath ? `${result.path}${title ? ` ${title}` : ""}` : title || result.path;
+  const repo = foldSlug ? roots.foldRepos?.get(foldSlug) : undefined;
+  const sourceName = repo ?? (foldSlug ? roots.foldSourceNames?.get(foldSlug) : undefined);
+  const sourcePrefix = sourceName ? `[${sourceName}] ` : "";
+  const head = filePath
+    ? `${sourcePrefix}${result.path}${title ? ` ${title}` : ""}`
+    : `${sourcePrefix}${title || result.path}`;
   const text =
     `${head}: ${clip(summary || title, CANDIDATE_TEXT_LIMITS.summary, "summary")}` +
     (sections.length > 0 ? ` Sections: ${sections.join("; ")}` : "");
   const skillName =
     path.posix.basename(filePath) === "SKILL.md" ? path.posix.basename(path.posix.dirname(filePath)) : "";
-  const repo = foldSlug ? roots.foldRepos?.get(foldSlug) : undefined;
   const label = foldOnly
     ? candidateLabel(repo ? `${repo} · ${filePath}${lines}: ${summary || title}` : summary || title, FOLD_ONLY_LABEL)
     : // A note's id is its title; a label repeating it would say it twice.

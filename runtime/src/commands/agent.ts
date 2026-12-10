@@ -37,6 +37,11 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { turnUseContext } from "../sessions/turn-use-context.js";
+import {
+  applyOnboardingKickoffRouting,
+  isOnboardingKickoffSystemEntry,
+  resolveOnboardingKickoffThinkingOnce,
+} from "./agent-onboarding-kickoff.js";
 
 const log = createSubsystemLogger("commands/agent");
 const autoLog = createTaggedLogger(log, "auto-model");
@@ -1950,24 +1955,28 @@ async function agentCommandInternalAdmitted(
           }
         })()
       : undefined;
-    const routingContext = {
-      agentId: sessionAgentId,
-      sessionId: sessionKey ?? sessionId,
-      messageChannel,
-      surface: runContext.routing?.surface ?? derivedRouting.surface,
-      voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
-      taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
-      jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
-      flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
-      scope: runContext.routing?.scope ?? derivedRouting.scope,
-      ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
-      // The same source the chat preview reports (`chatRoutingContext`): it names the tier, it never moves the pool.
-      ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
-        ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
-        : {}),
-      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
-      ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
-    };
+    const isOnboardingKickoffTurn = isOnboardingKickoffSystemEntry(opts.inputSystemEntry);
+    const routingContext = applyOnboardingKickoffRouting(
+      {
+        agentId: sessionAgentId,
+        sessionId: sessionKey ?? sessionId,
+        messageChannel,
+        surface: runContext.routing?.surface ?? derivedRouting.surface,
+        voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
+        taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
+        jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
+        flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
+        scope: runContext.routing?.scope ?? derivedRouting.scope,
+        ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
+        // The same source the chat preview reports (`chatRoutingContext`): it names the tier, it never moves the pool.
+        ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
+          ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
+          : {}),
+        ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+        ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
+      },
+      opts.inputSystemEntry,
+    );
     const route = resolveRoute({ cfg, context: routingContext });
     const effectiveTurnPoolId = route.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
     // A job no person watches (Fold), on an account whose terms rule out
@@ -2016,36 +2025,37 @@ async function agentCommandInternalAdmitted(
       messageChannel,
       ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
     });
-    const { thinking: autoThinking } = autoMayAsk(sessionEntry, route)
-      ? await runInTurnUseScope(autoTurnContext, () =>
-          askAutoBeforeTurn({
-            cfg,
-            agentDir,
-            agentId: sessionAgentId,
-            entry: sessionEntry,
-            sessionKey,
-            canPersist: Boolean(sessionStore && sessionKey),
-            route,
-            routingContext,
-            prompt: body,
-            callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
-            ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-            persist: async (entry) => {
-              if (sessionStore && sessionKey) {
-                await persistSessionEntry({
-                  sessionStore,
-                  sessionKey,
-                  storePath,
-                  entry,
-                  generationGuard: sessionGenerationWriteGuard,
-                });
-              }
-            },
-            log,
-            autoLog,
-          }),
-        )
-      : {};
+    const { thinking: autoThinking } =
+      !isOnboardingKickoffTurn && autoMayAsk(sessionEntry, route)
+        ? await runInTurnUseScope(autoTurnContext, () =>
+            askAutoBeforeTurn({
+              cfg,
+              agentDir,
+              agentId: sessionAgentId,
+              entry: sessionEntry,
+              sessionKey,
+              canPersist: Boolean(sessionStore && sessionKey),
+              route,
+              routingContext,
+              prompt: body,
+              callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
+              ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+              persist: async (entry) => {
+                if (sessionStore && sessionKey) {
+                  await persistSessionEntry({
+                    sessionStore,
+                    sessionKey,
+                    storePath,
+                    entry,
+                    generationGuard: sessionGenerationWriteGuard,
+                  });
+                }
+              },
+              log,
+              autoLog,
+            }),
+          )
+        : {};
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same
@@ -2467,11 +2477,24 @@ async function agentCommandInternalAdmitted(
         });
       }
       if (!pinRan && route.primaryProfileId) {
-        return [route.primaryProfileId];
+        return resolvePayerAffinityProfiles({
+          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          profileId: route.primaryProfileId,
+          provider,
+          modelId: model,
+          includeSameConnectionSiblings: true,
+        });
       }
       return undefined;
     })();
-    if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey && !primaryAllowedProfileIds) {
+    if (
+      sessionEntry &&
+      !voiceRouteOverridesSessionModel &&
+      !isOnboardingKickoffTurn &&
+      sessionStore &&
+      sessionKey &&
+      !primaryAllowedProfileIds
+    ) {
       const runActive = Boolean(sessionEntry.sessionId && isEmbeddedPiRunActive(sessionEntry.sessionId));
       const placed = settleSessionAccountForTurn({
         entry: sessionEntry,
@@ -2556,7 +2579,14 @@ async function agentCommandInternalAdmitted(
         catalog: catalogForThinking,
         route,
         agentId: sessionAgentId,
-        once: thinkOnce,
+        once: resolveOnboardingKickoffThinkingOnce({
+          inputSystemEntry: opts.inputSystemEntry,
+          route,
+          provider: attemptProvider,
+          model: attemptModel,
+          once: thinkOnce,
+          explicit: thinkOverride,
+        }),
         explicit: thinkOverride,
         session: autoThinking ?? persistedThinking,
         // The chat's own level was pinned against the model the turn asked
@@ -2577,7 +2607,7 @@ async function agentCommandInternalAdmitted(
       // out-of-spec level, so e.g. a voice agent pinned to gpt-5.5-pro — whose
       // spec omits "low" — hard-failed every turn.)
       const explicitThink = primaryThinking.source === "once" || primaryThinking.source === "explicit";
-      const interactiveOverride = opts.allowModelOverride !== false;
+      const interactiveOverride = opts.allowModelOverride !== false && !isOnboardingKickoffTurn;
       if (explicitThink && interactiveOverride) {
         throw new Error(
           `Thinking level "${primaryThinking.requested}" is not supported for this model. Available: ${primaryThinking.allowed.join(", ")}.`,

@@ -13,6 +13,7 @@
 import type { RouterNamingResult } from "../../agents/auth-profiles/adapter-naming.js";
 import { syncRouterProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { readRouterSyncFailure, type RouterSyncFailure } from "../../agents/providers/router-sync-failure.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -101,6 +102,11 @@ export interface RouterPanelStatusResponse {
    * automatic-naming consent (T-cd04bbac9d57, option a). Gates the one-time opt-in prompt on the router row.
    */
   needsAutoNamingConsent?: boolean;
+  /**
+   * Why the router's accounts are not listed (T-1209): no management key is linked, or the last account sync could not
+   * read the management API with the linked one. Absent when a key is linked and its last read worked (or none ran yet).
+   */
+  syncFailure?: RouterSyncFailure;
 }
 
 export interface RouterPanelRpcDeps {
@@ -179,6 +185,13 @@ async function computeRouterPanelStatus(
   const accounts = deps.readAccounts(instanceId);
   if (accounts) {
     status.accounts = accounts;
+  }
+  // Said before any early return below, so every card that reads the status can say why accounts are missing.
+  const syncFailure = meta?.managementKeyVaultItemId
+    ? readRouterSyncFailure(instanceId, meta.managementKeyVaultItemId)
+    : "no_key";
+  if (syncFailure) {
+    status.syncFailure = syncFailure;
   }
 
   if (meta?.managementKeyVaultItemId) {

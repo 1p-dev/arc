@@ -214,6 +214,26 @@ describe("ProviderDetailModal unified layout", () => {
     expect(within(dialog).getByRole("switch", { name: /^Chat:/ })).not.toBeChecked();
     expect(within(dialog).getByRole("switch", { name: /^Making images:/ })).not.toBeChecked();
     expect(dialog.textContent).not.toContain("via:cliproxy:a1");
+    expect(within(dialog).queryByText("Management key")).toBeNull();
+  });
+
+  it("says beside Through that the router refused its management key, and that chat carries on (T-1209)", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a6"
+        title="Claude"
+        viaLabel="CLIProxyAPI"
+        accountKind="subscription"
+        routerManagementHeldUntil={Date.now() + 30 * 60 * 1000}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Management key")).toBeInTheDocument();
+    expect(dialog.textContent).toMatch(/refused the management key/);
+    expect(dialog.textContent).toMatch(/Chat through these accounts carries on/);
   });
 });
 

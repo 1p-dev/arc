@@ -24,7 +24,7 @@ const RUN_UNHELD = "run-send-unheld";
 const config = {
   agents: {
     defaults: { sandbox: { sessionToolsVisibility: "all" } },
-    list: [{ id: "main" }, { id: "researcher" }],
+    list: [{ id: "main", outsideRelayTargets: [SUBAGENT_TARGET] }, { id: "researcher" }],
   },
   tools: { sessions: { visibility: "all" } },
   session: { agentToAgent: { maxPingPongTurns: 7 } },

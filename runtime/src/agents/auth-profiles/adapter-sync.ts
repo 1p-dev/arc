@@ -30,6 +30,11 @@ import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usag
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
+import {
+  clearRouterSyncFailure,
+  recordRouterSyncFailure,
+  routerSyncFailureOf,
+} from "../providers/router-sync-failure.js";
 import { getProvider, type ProviderRecord } from "../providers/store.js";
 import {
   getVirtualAccountAdapter,
@@ -806,6 +811,56 @@ export function applyAdapterAccountsToStore(
   return result;
 }
 
+function isNewlySyncedProfileUsable(profileId: string, store: AuthProfileStore, now: number): boolean {
+  const cred = store.profiles?.[profileId];
+  if (!cred) {
+    return false;
+  }
+  if (store.arcUse?.[profileId]?.allowed === false) {
+    return false;
+  }
+  const opDisable = store.operatorDisabled?.[profileId];
+  if (opDisable && (opDisable.until == null || opDisable.until > now)) {
+    return false;
+  }
+  // Transient cooldowns (`usageStats.cooldownUntil` / `disabledUntil`, router `nextRetryAt`)
+  // belong to runtime failover, never permanent Default Pool order (router-accounts/plan.md, D-1201).
+  if (isVirtualAccountCredential(cred)) {
+    const status = cred.display?.status;
+    if (status === "sign_in_failed" || status === "disabled_upstream" || status === "not_serving") {
+      return false;
+    }
+    if (!Array.isArray(cred.servedModels) || cred.servedModels.length === 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Stable-partition newly synced accounts so usable accounts always precede durably unusable ones
+ * (signed out, disabled upstream, not serving, empty servedModels, or off) when appended to
+ * Default Pool (D-1201, router-accounts plan, D-1207 account-pools-membership, T-1209). Transient
+ * cooldowns are left to runtime failover, and existing entries in Default Pool are never reordered.
+ */
+export function orderNewlySyncedForDefaultPool(
+  profileIds: readonly string[],
+  store: AuthProfileStore,
+  options?: { now?: number },
+): string[] {
+  const now = options?.now ?? Date.now();
+  const usable: string[] = [];
+  const unusable: string[] = [];
+  for (const id of profileIds) {
+    if (isNewlySyncedProfileUsable(id, store, now)) {
+      usable.push(id);
+    } else {
+      unusable.push(id);
+    }
+  }
+  return [...usable, ...unusable];
+}
+
 /** Rewrite renamed profile IDs in a `harnessPool:*` setting value, or undefined when unchanged. */
 function harnessPoolWithRenamedProfiles(value: unknown, renamed: ReadonlyMap<string, string>): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value) || renamed.size === 0) {
@@ -1030,6 +1085,8 @@ export async function syncAdapterAccounts(
           now: nowFn,
         });
         if (guard.heldUntil() !== undefined) {
+          // The router refused this key earlier: nothing is sent, and the card says why (T-1209).
+          recordRouterSyncFailure({ provider: providerId, reason: "key_refused", managementKeyItemId, now });
           return undefined;
         }
         conn = {
@@ -1053,9 +1110,20 @@ export async function syncAdapterAccounts(
         });
       } catch (err) {
         const errCode = err instanceof Error ? err.name : "error";
-        log.warn(`evt=adapter_sync_list_failed provider=${providerId} adapter=${adapterId} err=${errCode}`);
+        // The plugin's reason when it gave one (T-1209); a read that throws without one could not reach the router.
+        const failure = routerSyncFailureOf(err) ?? "unreachable";
+        recordRouterSyncFailure({
+          provider: providerId,
+          reason: failure,
+          managementKeyItemId: readRouterPanelMeta(record?.meta)?.managementKeyVaultItemId,
+          now,
+        });
+        log.warn(
+          `evt=adapter_sync_list_failed provider=${providerId} adapter=${adapterId} err=${errCode} reason=${failure}`,
+        );
         return undefined;
       }
+      clearRouterSyncFailure(providerId);
     } else if (params.fallbackView) {
       snapshots = snapshotsFromRouterManagementView(params.fallbackView, {
         knownPrefixesByRef,
@@ -1211,13 +1279,19 @@ export async function syncAdapterAccounts(
         log.warn(`evt=adapter_sync_pool_restore_failed provider=${providerId} err=${String(err)}`);
       }
     }
-    const newToDefault = syncResult.added.filter((id) => !restoredIds.has(id));
+    const newToDefault = orderNewlySyncedForDefaultPool(
+      syncResult.added.filter((id) => !restoredIds.has(id)),
+      storeForSeed,
+      { now },
+    );
     if (newToDefault.length > 0) {
+      const addedSet = new Set(syncResult.added);
+      const existingIds = Object.keys(storeForSeed.profiles ?? {}).filter((id) => !addedSet.has(id));
       try {
         appendProfilesToDefaultPool(newToDefault, {
           providerOrder: readRoutingTable().providerOrder ?? [],
           accountOrderByProvider: storeForSeed.order,
-          allProfileIds: Object.keys(storeForSeed.profiles ?? {}),
+          allProfileIds: [...existingIds, ...newToDefault],
           resolveProvider: (id) => storeForSeed.profiles?.[id]?.provider,
           now,
         });
@@ -1290,6 +1364,7 @@ export async function syncAdapterAccounts(
         defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
         ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
         existingModelRefs,
+        now,
       });
       const newSingleRefs: Record<string, string> = {};
       for (const [oldRef, newRef] of Object.entries(plan.singleRefs)) {

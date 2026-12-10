@@ -554,6 +554,11 @@ export type ProviderInfo = {
   via?: VirtualAccountVia;
   /** Parent router connection is currently in an unreachable backoff hold (20 s router-down indicator). */
   routerDown?: true;
+  /**
+   * The router refused this connection's management key: usage, sync and naming stay unsent until this time (epoch
+   * ms). Display only; chat and Test go out with the client key and are never blocked by it (T-1209).
+   */
+  routerManagementHeldUntil?: number;
   /** Upstream adapter reports this synced virtual account is switched off in its manager. */
   disabledInRouter?: true;
   /**
@@ -1524,6 +1529,10 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         virtualConnectionHealth.reason === "connection_unreachable"
           ? (true as const)
           : undefined;
+      const routerManagementHeldUntil = virtualCred
+        ? getVirtualAccountAdapter(virtualCred.via.adapter)?.managementHold?.(virtualCred.via.connectionProfileId)
+            ?.until
+        : undefined;
       const disabledInRouter = virtualDisplay?.status === "disabled_upstream" ? (true as const) : undefined;
       const failureStats = store.usageStats?.[profileId] as
         | { disabledReason?: unknown; disabledUntil?: unknown }
@@ -1556,6 +1565,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         ...(authProfileDeclinedPlan({ metadata }) ? { accountPlanDeclined: true as const } : {}),
         ...(virtualCred ? { via: virtualCred.via } : {}),
         ...(routerDown ? { routerDown } : {}),
+        ...(routerManagementHeldUntil !== undefined ? { routerManagementHeldUntil } : {}),
         ...(disabledInRouter ? { disabledInRouter } : {}),
         // The router's own `disabled` field, which "Pause in the router too" sets (Use in Arc 03 row 15).
         ...(disabledInRouter ? { routerPaused: true } : {}),
@@ -1702,9 +1712,14 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     if (facts?.routerType) {
       row.routerType = facts.routerType;
       if (row.source === "profile") {
-        const health = getVirtualAccountAdapter(facts.routerType)?.connectionHealth(row.id);
+        const adapter = getVirtualAccountAdapter(facts.routerType);
+        const health = adapter?.connectionHealth(row.id);
         if (health && !health.healthy && health.reason === "connection_unreachable") {
           row.routerDown = true;
+        }
+        const managementHold = adapter?.managementHold?.(row.id);
+        if (managementHold) {
+          row.routerManagementHeldUntil = managementHold.until;
         }
       }
     }

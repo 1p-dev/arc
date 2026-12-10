@@ -188,6 +188,7 @@ export async function handleHydratedSearch(
 
   if (sent.length === 0) {
     deps.log(buildLog({ outcome: "empty", overBudget, unjudgeable }));
+    const emptySearched = searchedNoteOf(fan, [], []);
     return hydratedSearchResult(
       withLead(
         renderHydratedResult({
@@ -199,7 +200,7 @@ export async function handleHydratedSearch(
           skills: [],
           notes: [],
           pointers: [],
-          footer,
+          footer: [emptySearched, ...footer].filter((note): note is string => !!note),
           problems,
         }),
         lead,
@@ -305,7 +306,7 @@ export async function handleHydratedSearch(
   if (shown.some(({ candidate }) => candidate.untrusted)) {
     footer.unshift(UNTRUSTED_CHAT_NOTICE);
   }
-  const searched = searchedNoteOf(fan, shown);
+  const searched = searchedNoteOf(fan, shown, [...gathered.sent, ...overBudget]);
   if (searched) {
     footer.unshift(searched);
   }

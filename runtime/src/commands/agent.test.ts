@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import "../cron/isolated-agent.mocks.js";
@@ -18,11 +19,18 @@ import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
+import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { __testing as decisionLogTesting } from "../agents/routing/decision-log.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../agents/routing/pools-store.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
@@ -5755,6 +5763,116 @@ describe("agentCommand: a user_prompt answer", () => {
         runtime,
       );
       expect(notes().map((note) => note.data?.reason)).toEqual(["prompt_unknown"]);
+    });
+  });
+
+  it("expands route.primaryProfileId to healthy same-router :via: siblings when the primary account hits its weekly limit (T-1209)", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:main";
+      writeSessionStoreSeed(storePath, {
+        [sessionKey]: { sessionId: "session-via-sibling-rotation", updatedAt: Date.now() },
+      });
+      const d3Profile = "anthropic:via:cliproxy:d3";
+      const d1Profile = "anthropic:via:cliproxy:d1";
+      const directProfile = "anthropic:api";
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "router-test-key", // secret-scan-ok: inert fixture
+          },
+          [d3Profile]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "router-test-key", // secret-scan-ok: inert fixture
+            accountKind: "subscription",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "d3",
+              ref: "claude-d3.json",
+              label: "CLIProxyAPI",
+            },
+          },
+          [d1Profile]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "router-test-key", // secret-scan-ok: inert fixture
+            accountKind: "subscription",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "d1",
+              ref: "claude-d1.json",
+              label: "CLIProxyAPI",
+            },
+          },
+          [directProfile]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "direct-test-key", // secret-scan-ok: inert fixture
+          },
+        },
+        accountPlace: {
+          [d3Profile]: "routable",
+          [d1Profile]: "routable",
+          [directProfile]: "routable",
+        },
+        ownerBilling: {
+          [d3Profile]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" }, models: {} },
+          [d1Profile]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" }, models: {} },
+        },
+        arcUse: {
+          [d3Profile]: { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" },
+          [d1Profile]: { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" },
+          [directProfile]: { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" },
+        },
+        usageStats: {
+          [d3Profile]: {
+            errorCount: 1,
+            usageCooldownUntil: Date.now() + 3 * 60 * 60 * 1000,
+            usageCooldownReason: "weekly-limit",
+          },
+        },
+      };
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      const cfg = mockConfig(home, storePath, {
+        model: { primary: "anthropic/claude-sonnet-5-5" },
+        models: { "anthropic/claude-sonnet-5-5": {} },
+      });
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+      registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: [d3Profile, d1Profile, directProfile],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        default: { models: [`anthropic/claude-sonnet-5-5@${d3Profile}`] },
+      });
+      flushRouterCaches();
+      const fallbackSpy = vi.spyOn(modelFallbackModule, "runWithModelFallback");
+      try {
+        await agentCommand({ message: "hello via sibling", sessionKey }, runtime);
+        expect(fallbackSpy).toHaveBeenCalled();
+        const fallbackParams = fallbackSpy.mock.calls.at(-1)?.[0];
+        expect(fallbackParams?.primaryAllowedProfileIds).toEqual([d3Profile, d1Profile]);
+        expect(fallbackParams?.primaryAllowedProfileIds).not.toContain(directProfile);
+        expect(getLastEmbeddedCall()?.allowedProfileIds).toEqual([d3Profile, d1Profile]);
+      } finally {
+        fallbackSpy.mockRestore();
+        clearVirtualAccountAdaptersForTests();
+      }
     });
   });
 });

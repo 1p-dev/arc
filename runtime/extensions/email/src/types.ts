@@ -53,18 +53,26 @@ export type ResolvedEmailAccount = {
   };
 };
 
-/** A short-lived mailbox sign-in token for XOAUTH2. Never persisted. */
+/** A short-lived mailbox sign-in token for XOAUTH2 or HTTPS API send. Never persisted. */
 export type EmailAccessToken = {
   accessToken: string; // secret-scan-ok: short-lived sign-in token
   expiresAt: number;
+  /** Granted OAuth scopes on the underlying connection, when known. */
+  scopes?: string[];
 };
+
+/** Which mailbox operation needs the token: full IMAP/SMTP XOAUTH2 or HTTPS API send. */
+export type EmailAccessTokenPurpose = "mailbox" | "send";
 
 /**
  * Fetches a current access token for an oauth2 account. `renew` is set when
  * the last token the caller used was refused, so a cached token must not be
- * returned again.
+ * returned again. `purpose` defaults to `"mailbox"`.
  */
-export type EmailAccessTokenProvider = (input: { renew: boolean }) => Promise<EmailAccessToken>;
+export type EmailAccessTokenProvider = (input: {
+  renew: boolean;
+  purpose?: EmailAccessTokenPurpose;
+}) => Promise<EmailAccessToken>;
 
 export type NormalisedInboundEmail = {
   messageId: string;

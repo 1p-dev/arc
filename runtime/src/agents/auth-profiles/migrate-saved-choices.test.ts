@@ -1454,4 +1454,107 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       { key: "anthropic/claude-opus-5-5", allowed: ["anthropic:via:other-router:r1"] },
     ]);
   });
+
+  it("buildMigratedModelRefPlan demotes durably unusable virtual accounts while keeping cooling accounts in pool order (T-1209, P2-2)", () => {
+    const baseStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: { ...KEY_REF } },
+        "anthropic:via:cliproxy:a1": {
+          ...virtualCred({
+            provider: "anthropic",
+            prefix: "a1",
+            ref: "ref-a1",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          display: { email: "d2@example.com", status: "sign_in_failed" },
+        },
+        "anthropic:via:cliproxy:a2": {
+          ...virtualCred({
+            provider: "anthropic",
+            prefix: "a2",
+            ref: "ref-a2",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          display: { email: "d3@example.com", status: "disabled_upstream" },
+        },
+        "anthropic:via:cliproxy:a3": {
+          ...virtualCred({
+            provider: "anthropic",
+            prefix: "a3",
+            ref: "ref-a3",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          display: { email: "d4@example.com", status: "not_serving" },
+        },
+        "anthropic:via:cliproxy:a4": {
+          ...virtualCred({
+            provider: "anthropic",
+            prefix: "a4",
+            ref: "ref-a4",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          display: { email: "d1@example.com", status: "active" },
+        },
+      },
+    };
+
+    const unusableFirstPlan = buildMigratedModelRefPlan({
+      store: baseStore,
+      defaultPoolAccountOrder: [
+        "anthropic:via:cliproxy:a1",
+        "anthropic:via:cliproxy:a2",
+        "anthropic:via:cliproxy:a3",
+        "anthropic:via:cliproxy:a4",
+      ],
+      now: NOW,
+    });
+    expect(unusableFirstPlan.singleRefs["cliproxy/claude-sonnet-5-5"]).toBe(
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a4",
+    );
+    expect(unusableFirstPlan.chainRefs["cliproxy/claude-sonnet-5-5"]?.[0]).toBe(
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a4",
+    );
+
+    // Transient cooldown on a1 (first in Default Pool) must NOT demote a1 in saved choices.
+    const coolingStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: { ...KEY_REF } },
+        "anthropic:via:cliproxy:a1": {
+          ...virtualCred({
+            provider: "anthropic",
+            prefix: "a1",
+            ref: "ref-a1",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          display: { email: "a1@example.com", status: "active" },
+        },
+        "anthropic:via:cliproxy:a2": {
+          ...virtualCred({
+            provider: "anthropic",
+            prefix: "a2",
+            ref: "ref-a2",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          display: { email: "a2@example.com", status: "active" },
+        },
+      },
+      usageStats: {
+        "anthropic:via:cliproxy:a1": { cooldownUntil: NOW + 3_600_000 },
+      },
+    };
+    const coolingPlan = buildMigratedModelRefPlan({
+      store: coolingStore,
+      defaultPoolAccountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      now: NOW,
+    });
+    expect(coolingPlan.singleRefs["cliproxy/claude-sonnet-5-5"]).toBe(
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1",
+    );
+    expect(coolingPlan.chainRefs["cliproxy/claude-sonnet-5-5"]).toEqual([
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a1",
+      "anthropic/claude-sonnet-5-5@anthropic:via:cliproxy:a2",
+    ]);
+  });
 });

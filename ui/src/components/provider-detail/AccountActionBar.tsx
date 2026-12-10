@@ -108,6 +108,8 @@ export interface AccountDetailActions {
   needsAddress?: boolean;
   onSetAddress?: () => void;
   stepOffered?: boolean;
+  /** True when chat is held off while waiting for Allow (defaults to true when omitted). */
+  stepOfferedChatOff?: boolean;
   onChooseUsedFor?: () => void;
   /** Pool-scoped removal from the open pool, plus full disconnect (D-1207 / T-1208). */
   poolName?: string;
@@ -497,11 +499,13 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
           {actions.stepOffered && actions.onChooseUsedFor ? (
             <Notice tone="warning" compact data-step-offered={actions.profileId}>
               <NoticeText>
-                Waiting for your OK: only when you pick it until then.
+                {actions.stepOfferedChatOff !== false
+                  ? "Waiting for your OK: chat won't use this connection until you click Allow."
+                  : "Waiting for your OK: only used when you pick it until you click Allow."}
               </NoticeText>
               <NoticeText>
                 <button type="button" onClick={actions.onChooseUsedFor} className={NOTICE_ACTION_BTN}>
-                  Choose what it is used for
+                  Allow
                 </button>
               </NoticeText>
             </Notice>

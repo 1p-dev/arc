@@ -431,7 +431,10 @@ describe("an account whose last step was closed early", () => {
     await renderPage([CLAUDE, CHATGPT, { ...KEY, placeStepOpen: true }]);
     expect(document.querySelector('[data-step-offered-chip="openai:default"]')).toHaveTextContent("Finish setup");
     await openAccount("openai:default");
-    fireEvent.click(screen.getByRole("button", { name: "Choose what it is used for" }));
+    expect(document.querySelector('[data-step-offered="openai:default"]')).toHaveTextContent(
+      "Waiting for your OK: chat won't use this connection until you click Allow.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("OpenAI is connected")).toBeInTheDocument();
     // The held use starts where the default proposes it; nothing is written yet.
