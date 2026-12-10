@@ -42,8 +42,23 @@ const adapterHolding = (material: Buffer, kind = "oauth-bundle") => {
 describe("Gmail as an email inbox", () => {
   it("asks for the full mail scope only when turned on, and never without Gmail", () => {
     const off = normalizeGoogleWorkspaceOptions({ services: ["gmail"], access: "readwrite" });
+    const explicitOff = normalizeGoogleWorkspaceOptions({
+      services: ["gmail"],
+      access: "readwrite",
+      gmailSettings: false,
+      gmailMailbox: false,
+    });
+    expect(explicitOff).toEqual(off);
     expect(off).not.toHaveProperty(GMAIL_MAILBOX.option);
     expect(googleWorkspaceScopes(off)).not.toContain(GMAIL_MAILBOX.scope);
+    expect(
+      normalizeGoogleWorkspaceOptions({
+        services: ["calendar"],
+        access: "readonly",
+        gmailSettings: false,
+        gmailMailbox: false,
+      }),
+    ).toEqual(normalizeGoogleWorkspaceOptions({ services: ["calendar"], access: "readonly" }));
 
     const on = normalizeGoogleWorkspaceOptions({ services: ["gmail"], access: "readwrite", gmailMailbox: true });
     expect(googleWorkspaceScopes(on)).toContain(GMAIL_MAILBOX.scope);

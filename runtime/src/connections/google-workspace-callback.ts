@@ -5,18 +5,25 @@ import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } f
 import {
   GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
+  GOOGLE_WORKSPACE_SERVICE_PERMISSION_LABELS,
   connectedGoogleMetadata,
   connectionOperatorContext,
   ensureGoogleRuntimeGrant,
   googleSetupContext,
   metadataHasGoogleIntent,
+  missingGoogleWorkspaceServices,
   optionalEmail,
   optionalText,
   parseGoogleWorkspaceIntentOptions,
   validateOAuthState,
   type GoogleOAuthWebClient,
+  type GoogleWorkspaceService,
 } from "./google-workspace-config.js";
-import { exchangeGoogleAuthorisationCode, fetchGoogleAccountEmail } from "./google-workspace-exchange.js";
+import {
+  GoogleMissingScopesError,
+  exchangeGoogleAuthorisationCode,
+  fetchGoogleAccountEmail,
+} from "./google-workspace-exchange.js";
 import { serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { oauthCompletionHtml } from "./oauth-utils.js";
 import type { ConnectionOAuthIntentStore } from "./store.js";
@@ -57,19 +64,45 @@ function safeErrorCode(error: unknown): string {
     : "connection_failed";
 }
 
+function formatServiceList(names: readonly string[]): string {
+  if (names.length <= 1) {
+    return names[0] ?? "";
+  }
+  if (names.length === 2) {
+    return `${names[0]} and ${names[1]}`;
+  }
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+function statusMessage(
+  intent: ConnectionOAuthIntent,
+  status: "connected" | "failed",
+  missingServices?: readonly GoogleWorkspaceService[],
+): string {
+  if (status === "connected") {
+    return intent.accountHint ? `Google connected as ${intent.accountHint}` : "Google connected";
+  }
+  if (intent.errorCode === "missing_scopes") {
+    const names = (missingServices ?? []).map((service) => GOOGLE_WORKSPACE_SERVICE_PERMISSION_LABELS[service]);
+    const subject = names.length > 0 ? `the ${formatServiceList(names)} permission` : "a permission";
+    return `Google sign-in was not completed: ${subject} was left unticked on Google's screen. Ask here for a new link, and tick it this time.`;
+  }
+  if (intent.errorCode === "access_denied") {
+    return "Google sign-in was cancelled. Ask here for a new link when you're ready.";
+  }
+  return "Google sign-in was not completed. Ask here to try again.";
+}
+
 async function deliverStatus(
   intent: ConnectionOAuthIntent,
   deliver: ConnectionDelivery,
   status: "connected" | "failed",
   logger?: Logger,
+  missingServices?: readonly GoogleWorkspaceService[],
 ): Promise<void> {
   const connected = status === "connected";
   const options = parseGoogleWorkspaceIntentOptions(intent.options);
-  const text = connected
-    ? intent.accountHint
-      ? `Google Workspace connected as ${intent.accountHint}`
-      : "Google Workspace connected"
-    : "Google Workspace connection was not completed. Restart setup from this chat.";
+  const text = statusMessage(intent, status, missingServices);
   try {
     await deliver({
       sessionKey: intent.sessionKey,
@@ -128,6 +161,7 @@ async function finishIntent(input: {
   status: "complete" | "failed" | "expired";
   accountHint?: string;
   errorCode?: string;
+  missingServices?: readonly GoogleWorkspaceService[];
 }): Promise<ConnectionOAuthIntent> {
   const terminal = input.store.finish(input.intent, {
     status: input.status,
@@ -136,7 +170,13 @@ async function finishIntent(input: {
     errorCode: input.errorCode,
   });
   await revokeSetupGrant(input.service, terminal);
-  await deliverStatus(terminal, input.deliver, input.status === "complete" ? "connected" : "failed", input.logger);
+  await deliverStatus(
+    terminal,
+    input.deliver,
+    input.status === "complete" ? "connected" : "failed",
+    input.logger,
+    input.missingServices,
+  );
   return terminal;
 }
 
@@ -407,6 +447,10 @@ export async function handleGoogleWorkspaceOAuthCallback(
       // Continue to the bounded failure path.
     }
     const errorCode = safeErrorCode(error);
+    const missingServices =
+      error instanceof GoogleMissingScopesError
+        ? missingGoogleWorkspaceServices(parseGoogleWorkspaceIntentOptions(intent.options), error.missingScopes)
+        : undefined;
     deps.logger?.warn(`[connections:google-workspace] OAuth callback failed: ${errorCode}`);
     await finishIntent({
       store: deps.store,
@@ -417,6 +461,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       logger: deps.logger,
       status: "failed",
       errorCode,
+      missingServices,
     });
     return {
       statusCode: 200,
