@@ -50,6 +50,7 @@ import {
   type BrowserRevealClient,
 } from "../backup/reauth.js";
 import { createExport, getExport, markExportReady } from "../backup/registry.js";
+import { resetRevealRefusalAuditLimiterForTests, REVEAL_REFUSAL_AUDIT_WINDOW_MS } from "../backup/reveal-audit.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
@@ -121,6 +122,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
   const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
 
   beforeEach(async () => {
+    resetRevealRefusalAuditLimiterForTests();
     root = mkdtempSync(path.join(tmpdir(), "backup-cli-export-"));
     process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
     mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
@@ -138,7 +140,9 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+    resetRevealRefusalAuditLimiterForTests();
     vaultStore.close();
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(null);
@@ -770,6 +774,304 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       expect(vaultAuditText).toContain("backup_code_reveal");
       expect(vaultAuditText).not.toContain(PASSPHRASE_SENTINEL);
       expect(vaultAuditText).not.toContain(MOVE_CODE_SENTINEL);
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
+    }
+  });
+
+  it("audits every refused backup.export.revealCode kind with exact code, sanitized item id, actor, rate cap, and leaves the allowed path unchanged", async () => {
+    vi.spyOn(vaultGenerate, "generateVaultSecretValue").mockReturnValue(PASSPHRASE_SENTINEL);
+    vi.spyOn(vaultRuntime, "getVaultService").mockResolvedValue(vaultService);
+    vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockReturnValue(vaultService);
+
+    const minted = await vaultService.mintBackupPassphrase(
+      {
+        principalType: "operator",
+        principalId: "admin-1",
+        consumer: "test",
+        purpose: "seed backup unlock code",
+        operator: true,
+      },
+      { title: "Unlock code (test)", exportId: "expaudit1234567890" },
+    );
+    minted.material.fill(0);
+    const unlockItemId = minted.item.id;
+
+    const adminUser = { id: "admin-1", username: "admin", role: "admin", isSeedUser: false } as PlayerOneAuthUser;
+    const memberUser = { id: "member-1", username: "member", role: "member", isSeedUser: false } as PlayerOneAuthUser;
+    const fakeAuth = {
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "browser-admin-dev" ? adminUser : deviceId === "browser-member-dev" ? memberUser : null,
+    } as unknown as PlayerOneAuthService;
+
+    const handlers = new Map<string, Parameters<GatewayApi["registerGatewayMethod"]>[1]>();
+    registerBackupGatewayMethods(
+      {
+        registerGatewayMethod: (name, handler) => {
+          handlers.set(name, handler);
+        },
+      },
+      { platformVersion: "test-sha" },
+    );
+
+    const invokeReveal = async (itemId: unknown, client: BrowserRevealClient | null) => {
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } | undefined;
+      await handlers.get("backup.export.revealCode")!({
+        params: itemId === undefined ? {} : { itemId },
+        client: client as Parameters<Parameters<GatewayApi["registerGatewayMethod"]>[1]>[0]["client"],
+        respond: (ok, payload, error) => {
+          result = { ok, payload, error };
+        },
+      });
+      return result!;
+    };
+
+    const revealRows = () => vaultStore.listAudit(500).filter((row) => row.action === "backup_code_reveal");
+
+    try {
+      // 1) No sign-in service -> 1 denied row with sign_in_required & actor no-sign-in.
+      setProcessPlayerOneAuthServiceForTest(undefined);
+      const noSignIn = await invokeReveal(unlockItemId, {
+        connId: "c-no-signin",
+        connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+      });
+      expect(noSignIn.error).toEqual({ code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE });
+      expect(revealRows()).toHaveLength(1);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "sign_in_required",
+        itemId: unlockItemId,
+        principalType: "integration",
+        principalId: "no-sign-in",
+        consumer: "backup-code-reveal",
+      });
+
+      setProcessPlayerOneAuthServiceForTest(fakeAuth);
+
+      // 2) holdsAdmin missing admin scope -> 1 denied row with INVALID_REQUEST & signed-in actor.
+      const missingAdmin = await invokeReveal(unlockItemId, {
+        connId: "c-no-scope",
+        connect: { scopes: ["operator.read"], device: { id: "browser-admin-dev" } },
+      });
+      expect(missingAdmin.error?.code).toBe("INVALID_REQUEST");
+      expect(revealRows()).toHaveLength(2);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "INVALID_REQUEST",
+        itemId: unlockItemId,
+        principalType: "operator",
+        principalId: "admin-1",
+      });
+
+      // 3) No device (token-only) -> 1 denied row with sign_in_required & token-connection.
+      const noDevice = await invokeReveal(unlockItemId, {
+        connId: "c-no-device",
+        connect: { scopes: ["operator.admin"] },
+      });
+      expect(noDevice.error).toEqual({ code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE });
+      expect(revealRows()).toHaveLength(3);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "sign_in_required",
+        itemId: unlockItemId,
+        principalType: "integration",
+        principalId: "token-connection",
+      });
+
+      // 4) Unpaired device -> 1 denied row with sign_in_required & unsigned-device.
+      const unpaired = await invokeReveal(unlockItemId, {
+        connId: "c-unpaired",
+        connect: { scopes: ["operator.admin"], device: { id: "unpaired-dev" } },
+      });
+      expect(unpaired.error).toEqual({ code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE });
+      expect(revealRows()).toHaveLength(4);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "sign_in_required",
+        itemId: unlockItemId,
+        principalType: "integration",
+        principalId: "unsigned-device",
+      });
+
+      // 5) Signed-in non-admin user -> 1 denied row with browser_operator_required & operator:member-1.
+      const nonAdmin = await invokeReveal(unlockItemId, {
+        connId: "c-member",
+        connect: { scopes: ["operator.admin"], device: { id: "browser-member-dev" } },
+      });
+      expect(nonAdmin.error?.code).toBe("browser_operator_required");
+      expect(revealRows()).toHaveLength(5);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "browser_operator_required",
+        itemId: unlockItemId,
+        principalType: "operator",
+        principalId: "member-1",
+      });
+
+      // 6) Each of the 6 non-browser internal marks -> 1 denied row each with its connection kind.
+      const markedCases: Array<[string, BrowserRevealClient]> = [
+        [
+          "local-host-operator",
+          {
+            connId: "c-cli",
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { localHostOperator: true },
+          },
+        ],
+        [
+          "local-runtime-capability",
+          {
+            connId: "c-local-cap",
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { localRuntimeCapability: { scope: "host" } },
+          },
+        ],
+        [
+          "arc-app",
+          {
+            connId: "c-app",
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { app: { id: "app-1", actsAsOwner: true } },
+          },
+        ],
+        [
+          "api-key",
+          {
+            connId: "c-apikey",
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { apiKeyCaller: { keyId: "k-1" } },
+          },
+        ],
+        [
+          "platform-token",
+          {
+            connId: "c-ptok",
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { platformToken: { subject: "admin-1" } },
+          },
+        ],
+        [
+          "platform-caller",
+          {
+            connId: "c-pcall",
+            connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+            internal: { platformCaller: { actor: "product:x" } },
+          },
+        ],
+      ];
+      let expectedCount = 5;
+      for (const [expectedPrincipalId, client] of markedCases) {
+        const res = await invokeReveal(unlockItemId, client);
+        expect(res.ok, expectedPrincipalId).toBe(false);
+        expect(res.error?.code, expectedPrincipalId).toBe("browser_operator_required");
+        expectedCount += 1;
+        expect(revealRows(), expectedPrincipalId).toHaveLength(expectedCount);
+        expect(revealRows()[0], expectedPrincipalId).toMatchObject({
+          outcome: "denied",
+          detailCode: "browser_operator_required",
+          itemId: unlockItemId,
+          principalType: "integration",
+          principalId: expectedPrincipalId,
+        });
+      }
+
+      // 7) Missing itemId -> 1 denied row with invalid_request & itemId undefined.
+      const missingId = await invokeReveal("   ", {
+        connId: "c-missing-id",
+        connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+      });
+      expect(missingId.ok).toBe(false);
+      expect(missingId.error?.code).toBe("invalid_request");
+      expectedCount += 1;
+      expect(revealRows()).toHaveLength(expectedCount);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "invalid_request",
+        itemId: undefined,
+        principalType: "operator",
+        principalId: "admin-1",
+      });
+
+      // 8) Hostile itemId and mistakenly passed passphrase are never echoed into vault_audit.
+      const hostileClient: BrowserRevealClient = {
+        connId: "c-hostile",
+        connect: { scopes: ["operator.admin"] },
+        internal: { localHostOperator: true },
+      };
+      const hostileRes = await invokeReveal(`<script>${PASSPHRASE_SENTINEL}</script>`, hostileClient);
+      expect(hostileRes.ok).toBe(false);
+      expectedCount += 1;
+      expect(revealRows()).toHaveLength(expectedCount);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "denied",
+        detailCode: "browser_operator_required",
+        itemId: undefined,
+        principalType: "integration",
+        principalId: "local-host-operator",
+      });
+
+      // 9) Repeated identical refusals from one connection are capped to 1 per minute, then reopen after 1 minute.
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now());
+      const floodClient: BrowserRevealClient = {
+        connId: "c-flood",
+        connect: { scopes: ["operator.admin"] },
+        internal: { app: { id: "stray-app" } },
+      };
+      for (let i = 0; i < 10; i += 1) {
+        const res = await invokeReveal(unlockItemId, floodClient);
+        expect(res.ok).toBe(false);
+        expect(res.error?.code).toBe("browser_operator_required");
+      }
+      expectedCount += 1;
+      expect(revealRows()).toHaveLength(expectedCount);
+
+      vi.advanceTimersByTime(REVEAL_REFUSAL_AUDIT_WINDOW_MS);
+      const afterWindow = await invokeReveal(unlockItemId, floodClient);
+      expect(afterWindow.ok).toBe(false);
+      expectedCount += 1;
+      expect(revealRows()).toHaveLength(expectedCount);
+      vi.useRealTimers();
+
+      // 10) Allowed reveal still succeeds and writes its single `allowed` row, unchanged.
+      const allowed = await invokeReveal(unlockItemId, {
+        connId: "c-allowed",
+        connect: { scopes: ["operator.admin"], device: { id: "browser-admin-dev" } },
+      });
+      expect(allowed).toEqual({ ok: true, payload: { value: PASSPHRASE_SENTINEL }, error: undefined });
+      expectedCount += 1;
+      expect(revealRows()).toHaveLength(expectedCount);
+      expect(revealRows()[0]).toMatchObject({
+        outcome: "allowed",
+        detailCode: undefined,
+        itemId: unlockItemId,
+        principalType: "operator",
+        principalId: "admin-1",
+        consumer: "backup-code-reveal",
+      });
+
+      // 11) Zero secret values or hostile strings anywhere in vault_audit.
+      const allAuditText = JSON.stringify(vaultStore.listAudit(500));
+      expect(allAuditText).not.toContain(PASSPHRASE_SENTINEL);
+      expect(allAuditText).not.toContain(MOVE_CODE_SENTINEL);
+      expect(allAuditText).not.toContain("<script>");
+
+      // 12) A failed audit write inside the handler never alters the refusal or throws.
+      vi.spyOn(vaultRuntime, "getOpenVaultServiceForMasking").mockImplementation(() => {
+        throw new Error("vault offline");
+      });
+      vi.spyOn(vaultRuntime, "getOpenVaultStoreForMaintenance").mockImplementation(() => {
+        throw new Error("store offline");
+      });
+      const failedAuditRes = await invokeReveal(unlockItemId, {
+        connId: "c-audit-err",
+        connect: { scopes: ["operator.admin"] },
+      });
+      expect(failedAuditRes).toEqual({
+        ok: false,
+        payload: undefined,
+        error: { code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE },
+      });
     } finally {
       setProcessPlayerOneAuthServiceForTest(undefined);
     }

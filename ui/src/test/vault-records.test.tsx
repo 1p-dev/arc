@@ -253,6 +253,57 @@ describe("Vault record rows", () => {
     expect(within(row).queryByText(/^via /)).not.toBeInTheDocument();
     expect(within(row).getByText("Allowed")).toBeVisible();
   });
+
+  it("shows allowed and refused backup code reveal audit rows with plain labels and refusal reasons", () => {
+    const records: VaultAuditRecord[] = [
+      {
+        id: "audit-reveal-denied",
+        timestamp: Date.now() - 2 * 60_000,
+        itemId: DOCS_KEY,
+        action: "backup_code_reveal",
+        principalType: "integration",
+        principalId: "local-host-operator",
+        consumer: "backup-code-reveal",
+        outcome: "denied",
+        detailCode: "browser_operator_required",
+      },
+      {
+        id: "audit-reveal-missing-id",
+        timestamp: Date.now() - 3 * 60_000,
+        action: "backup_code_reveal",
+        principalType: "operator",
+        principalId: "admin-1",
+        consumer: "backup-code-reveal",
+        outcome: "denied",
+        detailCode: "invalid_request",
+      },
+      {
+        id: "audit-reveal-allowed",
+        timestamp: Date.now() - 4 * 60_000,
+        itemId: DOCS_KEY,
+        action: "backup_code_reveal",
+        principalType: "operator",
+        principalId: "admin-1",
+        consumer: "backup-code-reveal",
+        outcome: "allowed",
+      },
+    ];
+    renderWithProviders(<VaultAuditSection records={records} directory={DIRECTORY} names={NAMES} />);
+
+    const [deniedRow, missingIdRow, allowedRow] = rows();
+    expect(within(deniedRow).getByText("Backup code reveal")).toBeVisible();
+    expect(within(deniedRow).getByText("local-host-operator")).toBeVisible();
+    expect(within(deniedRow).getByText("Browser operator required")).toBeVisible();
+    expect(within(deniedRow).getByText("Denied")).toBeVisible();
+
+    expect(within(missingIdRow).getByText("Backup code reveal")).toBeVisible();
+    expect(within(missingIdRow).getByText("No item")).toBeVisible();
+    expect(within(missingIdRow).getByText("Invalid request")).toBeVisible();
+    expect(within(missingIdRow).getByText("Denied")).toBeVisible();
+
+    expect(within(allowedRow).getByText("Backup code reveal")).toBeVisible();
+    expect(within(allowedRow).getByText("Allowed")).toBeVisible();
+  });
 });
 
 describe("Vault names", () => {

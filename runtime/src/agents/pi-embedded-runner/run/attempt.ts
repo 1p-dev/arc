@@ -1951,6 +1951,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
       runId: params.runId,
       ...(params.inputProvenance?.kind ? { inputProvenanceKind: params.inputProvenance.kind } : {}),
+      ...(params.inputSystemEntry?.type ? { inputSystemEntryType: params.inputSystemEntry.type } : {}),
     };
     // A turn that may not reach the operator's paired devices does not read
     // the entries about them its chat already holds either (#810): the same

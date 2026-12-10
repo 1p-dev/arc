@@ -113,6 +113,45 @@ describe("the model decision line", () => {
     expect(lines[0]).toContain("agent=main");
     expect(lines[0]).toContain("by=job-pin");
   });
+
+  it("records pool and poolSource on the [model-route] line when the route carries pool metadata", () => {
+    const projectPoolRoute: ResolvedRoute = {
+      ...ruleRoute,
+      poolId: "g1",
+      poolName: "G1",
+      poolSource: "project",
+    };
+    const fields = modelRouteDecisionFields({
+      path: "turn",
+      session: "agent:local-lead:subagent:a2a-1",
+      agent: "local-lead",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "route",
+      route: projectPoolRoute,
+    });
+    expect(fields).toMatchObject({ pool: "g1", poolSource: "project" });
+
+    logModelRouteDecision({
+      path: "turn",
+      session: "agent:local-lead:subagent:a2a-1",
+      agent: "local-lead",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "route",
+      route: projectPoolRoute,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("pool=g1");
+    expect(lines[0]).toContain("poolSource=project");
+
+    // When activePool was not materialized in account_pools, poolSource="default" still logs pool=default.
+    const defaultImplicit = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "route",
+      route: { ...ruleRoute, poolSource: "default" },
+    });
+    expect(defaultImplicit).toMatchObject({ pool: "default", poolSource: "default" });
+  });
 });
 
 describe("the kind decision line", () => {

@@ -496,4 +496,35 @@ describe("gateway account lifecycle", () => {
     await task;
     expect(stop).toHaveBeenCalledOnce();
   });
+
+  it("treats a Google Workspace oauth2 account with no smtp block as configured in both isConfigured and status snapshot", () => {
+    const gmailCfg = {
+      channels: {
+        email: {
+          accounts: {
+            gmail: {
+              address: "jane@example.com",
+              auth: {
+                mode: "oauth2",
+                provider: "google-workspace",
+                connectionRef: {
+                  source: "connection",
+                  provider: "player-one",
+                  adapter: "google-workspace",
+                  id: "itm_google",
+                },
+              },
+              outbound: { from: "Jane <jane@example.com>" },
+            },
+          },
+        },
+      },
+    };
+    const account = emailChannelPlugin.config.resolveAccount(gmailCfg as never, "gmail");
+    expect(emailChannelPlugin.config.isConfigured!(account)).toBe(true);
+    expect(emailChannelPlugin.status!.buildAccountSnapshot!({ account })).toMatchObject({
+      accountId: "gmail",
+      configured: true,
+    });
+  });
 });

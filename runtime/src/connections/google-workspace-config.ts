@@ -181,6 +181,22 @@ export const GMAIL_MAILBOX = {
   },
 } as const;
 
+/**
+ * Scopes that allow sending mail through the Gmail API (`users.messages.send`).
+ * IMAP XOAUTH2 still requires `GMAIL_MAILBOX.scope` (`https://mail.google.com/`),
+ * while HTTPS API sends accept any of these scopes.
+ */
+export const GMAIL_SEND_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/gmail.compose",
+  "https://www.googleapis.com/auth/gmail.modify",
+  GMAIL_MAILBOX.scope,
+] as const;
+
+export function hasGmailSendScope(scopes: readonly string[]): boolean {
+  return scopes.some((scope) => (GMAIL_SEND_SCOPES as readonly string[]).includes(scope));
+}
+
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;
 export type GoogleWorkspaceAccess = "readonly" | "readwrite";
 export type GoogleWorkspaceOptions = {

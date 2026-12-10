@@ -53,7 +53,45 @@ describe("account auth mode (config)", () => {
     const parsed = EmailAccountConfigSchema.parse(account({ auth: oauth2 }));
     expect(parsed.auth).toEqual(oauth2);
     expect(parsed.inbound?.mode === "imap" && parsed.inbound.imap.pass).toBeUndefined();
-    expect(parsed.outbound.smtp.pass).toBeUndefined();
+    expect(parsed.outbound.smtp?.pass).toBeUndefined();
+  });
+
+  it("does not demand outbound.smtp for a Google Workspace oauth2 account, while keeping it required for others", () => {
+    const googleAuth = {
+      mode: "oauth2" as const,
+      provider: "google-workspace" as const,
+      connectionRef: { ...connectionRef, adapter: "google-workspace" as const },
+    };
+    const sendOnlyGoogle = EmailAccountConfigSchema.safeParse({
+      address: "jane@example.com",
+      auth: googleAuth,
+      outbound: { from: "Jane <jane@example.com>" },
+    });
+    expect(sendOnlyGoogle.success).toBe(true);
+    if (sendOnlyGoogle.success) {
+      expect(sendOnlyGoogle.data.outbound.smtp).toBeUndefined();
+    }
+
+    // Backward compatibility: an existing Google oauth2 account that still has outbound.smtp also parses.
+    expect(EmailAccountConfigSchema.safeParse(account({ auth: googleAuth })).success).toBe(true);
+
+    // Microsoft 365 oauth2 and password accounts still require outbound.smtp.
+    const m365NoSmtp = EmailAccountConfigSchema.safeParse({
+      address: "ian@example.com",
+      auth: oauth2,
+      outbound: { from: "ian@example.com" },
+    });
+    expect(m365NoSmtp.success).toBe(false);
+    expect(m365NoSmtp.success ? [] : m365NoSmtp.error.issues.map((i) => i.path.join("."))).toContain("outbound.smtp");
+
+    const passwordNoSmtp = EmailAccountConfigSchema.safeParse({
+      address: "ian@example.com",
+      outbound: { from: "ian@example.com" },
+    });
+    expect(passwordNoSmtp.success).toBe(false);
+    expect(passwordNoSmtp.success ? [] : passwordNoSmtp.error.issues.map((i) => i.path.join("."))).toContain(
+      "outbound.smtp",
+    );
   });
 
   it("accepts a send-only oauth2 account", () => {
@@ -139,6 +177,26 @@ describe("connection access token provider", () => {
     expect(mailboxAccessToken).toHaveBeenLastCalledWith({ connectionRef });
     await provider({ renew: true });
     expect(mailboxAccessToken).toHaveBeenLastCalledWith({ connectionRef, forceRefresh: true });
+    await provider({ renew: false, purpose: "send" });
+    expect(mailboxAccessToken).toHaveBeenLastCalledWith({ connectionRef, purpose: "send" });
+  });
+
+  it("maps missing send capability on purpose=send to OAUTH_SEND_SCOPE_MISSING without leaking provider text", async () => {
+    const scopeMissing = createConnectionAccessTokenProvider(resolved, () => ({
+      mailboxAccessToken: async () => {
+        throw Object.assign(new Error("Google Workspace connection lacks permission to send; secret-detail-99"), {
+          code: "missing_capability",
+        });
+      },
+    }));
+    await expect(scopeMissing({ renew: false, purpose: "send" })).rejects.toMatchObject({
+      name: "EmailOAuthTokenError",
+      code: "OAUTH_SEND_SCOPE_MISSING",
+      message: expect.stringContaining("lacks permission to send"),
+    });
+    await expect(scopeMissing({ renew: false, purpose: "send" })).rejects.toThrow(
+      expect.not.stringContaining("secret-detail-99"),
+    );
   });
 
   it("maps the gateway's answers onto the two typed errors and never carries its text", async () => {

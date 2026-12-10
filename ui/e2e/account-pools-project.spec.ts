@@ -366,4 +366,59 @@ test.describe("project account pool UI and fresh-chat resolution (T-1208)", () =
       await context.close();
     }
   });
+
+  test("setting Allowed pools first and Default pool second in one save persists both across reload (T-1209)", async ({
+    browser,
+  }) => {
+    test.setTimeout(3 * 60 * 1000);
+    const project = await createTestProject("Local Two");
+    const context = await browser.newContext();
+    try {
+      await seedBrowserSession(context, project.id);
+      const page = await context.newPage();
+
+      await page.goto("/project/advanced", { waitUntil: "domcontentloaded" });
+      const poolsCard = page.locator("[data-project-account-pools-card]");
+      await expect(poolsCard).toBeVisible({ timeout: 30_000 });
+
+      // 1. Tick Allowed G1 first -> warning appears because Default still inherits Default Pool.
+      const g1Checkbox = poolsCard.locator(`[data-project-allowed-pool="${envInfo.g1PoolId}"]`);
+      await expect(g1Checkbox).toBeVisible({ timeout: 10_000 });
+      await g1Checkbox.click();
+      await expect(g1Checkbox).toHaveAttribute("data-state", "checked");
+      await expect(poolsCard.locator("[data-project-default-outside-allowed]")).toBeVisible();
+
+      // 2. Pick Default pool = G1 -> warning clears.
+      const defaultSelect = poolsCard.locator("[data-project-default-pool-select]");
+      await defaultSelect.click();
+      await page.getByRole("option", { name: /^G1\b/ }).click();
+      await expect(poolsCard.locator("[data-project-default-outside-allowed]")).toBeHidden();
+
+      // 3. Save both together in one click.
+      const saveBtn = poolsCard.locator("[data-project-pools-save]");
+      await expect(saveBtn).toBeEnabled();
+      await saveBtn.click();
+      await expect(saveBtn).toBeDisabled({ timeout: 15_000 });
+
+      // 4. Reload and confirm both Default pool and Allowed pools persist in UI and store.
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(poolsCard).toBeVisible({ timeout: 30_000 });
+      await expect(poolsCard.locator("[data-project-default-pool-select]")).toContainText("G1");
+      await expect(poolsCard.locator(`[data-project-allowed-pool="${envInfo.g1PoolId}"]`)).toHaveAttribute(
+        "data-state",
+        "checked",
+      );
+      await expect(poolsCard.locator('[data-project-allowed-pool="default"]')).toHaveAttribute(
+        "data-state",
+        "unchecked",
+      );
+      await capture(page, "project-advanced-allowed-first-after-reload");
+
+      const savedProject = await readTestProject(project.id);
+      expect(savedProject.defaultPoolId).toBe(envInfo.g1PoolId);
+      expect(savedProject.allowedPools).toEqual([envInfo.g1PoolId]);
+    } finally {
+      await context.close();
+    }
+  });
 });

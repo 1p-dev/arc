@@ -79,11 +79,16 @@ export async function sendEmail(ctx: OutboundSendContext, msg: OutboundSendInput
     text,
     html,
     headers: mergedHeaders,
+    ...(existing?.gmailThreadId ? { threadId: existing.gmailThreadId } : {}),
     attachments: msg.attachments,
   });
 
-  const sentMessageId = unbracket(headers["Message-ID"]);
-  await ctx.threadStore.append(msg.sessionKey, sentMessageId);
+  const sentMessageId = unbracket(result.messageId || headers["Message-ID"]);
+  await ctx.threadStore.append(
+    msg.sessionKey,
+    sentMessageId,
+    result.threadId ? { gmailThreadId: result.threadId } : undefined,
+  );
 
   return {
     messageId: bracket(sentMessageId),

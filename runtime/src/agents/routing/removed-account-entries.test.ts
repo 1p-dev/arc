@@ -314,6 +314,60 @@ describe("cleanRoutingOfRemovedProvider (T-1209 item 4 & T-1207-provider-delete-
     }
   });
 
+  it("keeps routing rows and switches when raw 1p.json still holds models.providers.<id> (P3-2 / M11)", async () => {
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "removed-provider-config-guard-"));
+    try {
+      process.env.PLAYER_ONE_AGENT_DIR = tmp;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      const configPath = path.join(tmp, "1p.json");
+      fs.writeFileSync(path.join(tmp, "auth-profiles.json"), JSON.stringify({ version: 1, profiles: {} }), "utf8");
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          models: {
+            providers: {
+              anthropic: { baseUrl: "https://proxy.example.test/v1", api: "anthropic-messages", models: [] },
+            },
+          },
+        }),
+        "utf8",
+      );
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      writeRoutingTable({ default: { models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"] } });
+      setModelSwitch("chat", "anthropic/claude-sonnet-5-5", "never");
+
+      const cleaned = await cleanRoutingAfterProviderRemoved(["anthropic"], { verifiedEmpty: true });
+      expect(cleaned).toBeUndefined();
+      expect(readRoutingTable().default).toEqual({
+        models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"],
+      });
+      expect(readModelSwitches("chat").blocked).toEqual(["anthropic/claude-sonnet-5-5"]);
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("boot pass (cleanRoutingOfAccountsNotInStore) never sweeps bare provider/model rows", async () => {
     writeRoutingTable({
       default: { models: ["player-one-provider/claude-sonnet-5-5", "anthropic/claude-opus-5-5"] },

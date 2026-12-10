@@ -2,8 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
 import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
+import {
+  configCleanupNoticeOf,
+  configEntriesConfirmOf,
+  type DisconnectConfigEntriesAsk,
+} from "@/gateway/disconnectConfigEntries";
 import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
 import {
   AlertDialog,
@@ -194,14 +200,26 @@ export function ConnectedProviderDetailModal({
     left: ReferencesLeft;
     removeDerivedCount?: number;
     confirmPoolIds?: string[];
+    confirmConfigEntries?: string[];
   } | null>(null);
   const [planAsk, setPlanAsk] = useState<{
     name: string;
     ask: PlayerOnePlanRemoveAsk;
     acknowledgeReferences?: string;
     confirmPoolIds?: string[];
+    confirmConfigEntries?: string[];
   } | null>(null);
-  const [disconnectAsk, setDisconnectAsk] = useState<(ConnectionDisconnectAsk & { confirmPoolIds?: string[] }) | null>(null);
+  const [configEntriesAsk, setConfigEntriesAsk] = useState<{
+    name: string;
+    ask: DisconnectConfigEntriesAsk;
+    acknowledgeReferences?: string;
+    confirmPlayerOnePlanRemove?: boolean;
+    confirmPoolIds?: string[];
+    removeDerivedCount?: number;
+  } | null>(null);
+  const [disconnectAsk, setDisconnectAsk] = useState<
+    (ConnectionDisconnectAsk & { confirmPoolIds?: string[]; confirmConfigEntries?: string[] }) | null
+  >(null);
   const [addOpening, setAddOpening] = useState<AddAccountOpening | null>(null);
 
   const loadAccount = useCallback(async () => {
@@ -706,6 +724,7 @@ export function ConnectedProviderDetailModal({
         removeDerivedCount?: number;
         confirmPlayerOnePlanRemove?: boolean;
         confirmPoolIds?: string[];
+        confirmConfigEntries?: string[];
       } = {},
     ) => {
       setRemoving(true);
@@ -715,6 +734,9 @@ export function ConnectedProviderDetailModal({
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
           ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
           ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+          ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+            ? { confirmConfigEntries: opts.confirmConfigEntries }
+            : {}),
         };
         const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
         const poolConfirm = poolDisconnectConfirmOf(res);
@@ -738,6 +760,21 @@ export function ConnectedProviderDetailModal({
             left,
             ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
             ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+              ? { confirmConfigEntries: opts.confirmConfigEntries }
+              : {}),
+          });
+          return;
+        }
+        const cfgAsk = configEntriesConfirmOf(res);
+        if (cfgAsk) {
+          setConfigEntriesAsk({
+            name: displayName,
+            ask: cfgAsk,
+            ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
           });
           return;
         }
@@ -748,6 +785,9 @@ export function ConnectedProviderDetailModal({
             ask: plan,
             ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
             ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+              ? { confirmConfigEntries: opts.confirmConfigEntries }
+              : {}),
           });
           return;
         }
@@ -758,10 +798,18 @@ export function ConnectedProviderDetailModal({
             syncedCount,
             ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
             ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+              ? { confirmConfigEntries: opts.confirmConfigEntries }
+              : {}),
           });
           return;
         }
         if (res.ok) {
+          const cleanupNotice = configCleanupNoticeOf(res, displayName);
+          if (cleanupNotice) {
+            if (cleanupNotice.kind === "error") toast.error(cleanupNotice.message);
+            else toast.info(cleanupNotice.message);
+          }
           setMembershipAsk(null);
           setMembershipNote(null);
           onOpenChange(false);
@@ -970,6 +1018,9 @@ export function ConnectedProviderDetailModal({
               acknowledgeReferences: left.fingerprint,
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: target.confirmConfigEntries }
+                : {}),
             });
           }
         }}
@@ -986,6 +1037,27 @@ export function ConnectedProviderDetailModal({
               confirmPlayerOnePlanRemove: true,
               ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: target.confirmConfigEntries }
+                : {}),
+            });
+          }
+        }}
+      />
+      <DisconnectConfigEntriesDialog
+        name={configEntriesAsk?.name ?? ""}
+        ask={configEntriesAsk?.ask ?? null}
+        onCancel={() => setConfigEntriesAsk(null)}
+        onConfirm={(configEntries) => {
+          const target = configEntriesAsk;
+          setConfigEntriesAsk(null);
+          if (target) {
+            void removeAccount({
+              confirmConfigEntries: configEntries,
+              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+              ...(target.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
             });
           }
         }}
@@ -1039,6 +1111,9 @@ export function ConnectedProviderDetailModal({
                     removeDerivedCount: target.syncedCount,
                     ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
                     ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+                    ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                      ? { confirmConfigEntries: target.confirmConfigEntries }
+                      : {}),
                   });
                 }
               }}

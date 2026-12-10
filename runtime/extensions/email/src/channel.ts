@@ -24,6 +24,7 @@ import { EmailChannelRuntime, type EmailAccountRuntimeStatus } from "./host-wiri
 import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import { emailOutbound } from "./outbound-adapter.js";
+import { isGmailApiOutboundAccount } from "./outbound/gmail-api-adapter.js";
 import { getEmailRuntime } from "./runtime.js";
 import { canonicaliseSenders, checkAllowList } from "./security/sender-canonical.js";
 import { senderVerificationUnavailable } from "./security/sender-trust.js";
@@ -43,6 +44,10 @@ type EmailAdmissionResult = {
 export const CHANNEL_ID = "email" as const;
 
 type PlayerOneConfigLike = { channels?: { email?: EmailChannelConfig } };
+
+function isOutboundConfigured(account: Pick<ResolvedEmailAccount, "auth" | "outbound">): boolean {
+  return Boolean(account.outbound?.from && (isGmailApiOutboundAccount(account) || account.outbound?.smtp?.host));
+}
 
 const INVALID_ACCOUNT_MESSAGE = "Email account configuration is invalid. Check the account settings, then save again.";
 
@@ -368,7 +373,7 @@ export const emailChannelPlugin = {
       // Either direction is sufficient. A relay account may be send-only,
       // while an inbox connected to an agent may deliberately be receive-only.
       const inboundConfigured = account.inbound?.mode === "imap";
-      const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
+      const outboundConfigured = isOutboundConfigured(account);
       return inboundConfigured || outboundConfigured;
     },
     // The SDK contract is a total function returning a reason, and both ways
@@ -413,7 +418,7 @@ export const emailChannelPlugin = {
     }) {
       const live = emailGlobals().runtimeSingleton?.getAccountStatus(account.accountId);
       const inboundConfigured = account.inbound?.mode === "imap";
-      const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
+      const outboundConfigured = isOutboundConfigured(account);
       return {
         ...runtime,
         accountId: account.accountId,

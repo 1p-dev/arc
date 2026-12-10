@@ -472,6 +472,14 @@ describe("Microsoft 365 connection adapter", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(store.item.currentVersion).toBe(2);
 
+    // Microsoft 365 has no HTTPS Graph send path yet, so purpose "send" must be refused rather
+    // than answered with the Outlook IMAP/SMTP token.
+    await expect(service.runtime.mailboxAccessToken({ connectionRef, purpose: "send" })).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "missing_capability",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: { ...connectionRef, adapter: "google-workspace" } }),
     ).rejects.toThrow("Google Workspace connection needs to be reconnected");

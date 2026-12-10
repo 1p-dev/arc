@@ -57,6 +57,12 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
+import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
+import {
+  configCleanupNoticeOf,
+  configEntriesConfirmOf,
+  type DisconnectConfigEntriesAsk,
+} from "@/gateway/disconnectConfigEntries";
 import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
@@ -1376,6 +1382,7 @@ export function ProvidersSection({
     left: ReferencesLeft;
     removeDerivedCount?: number;
     confirmPoolIds?: string[];
+    confirmConfigEntries?: string[];
   } | null>(null);
   // Disconnecting a router connection asks once with its synced account count.
   const [disconnectAsk, setDisconnectAsk] = useState<{
@@ -1384,6 +1391,7 @@ export function ProvidersSection({
     syncedCount: number;
     acknowledgeReferences?: string;
     confirmPoolIds?: string[];
+    confirmConfigEntries?: string[];
   } | null>(null);
 
   // Removing a Player One AI plan account asks once, in the runtime's words (it may be the only AI); "Remove" sends the
@@ -1394,6 +1402,18 @@ export function ProvidersSection({
     ask: PlayerOnePlanRemoveAsk;
     acknowledgeReferences?: string;
     confirmPoolIds?: string[];
+    confirmConfigEntries?: string[];
+  } | null>(null);
+
+  // Disconnecting a provider that has 1p.json entries asks once naming each entry before removing them (T-1209).
+  const [configEntriesAsk, setConfigEntriesAsk] = useState<{
+    profileId: string;
+    name: string;
+    ask: DisconnectConfigEntriesAsk;
+    acknowledgeReferences?: string;
+    confirmPlayerOnePlanRemove?: boolean;
+    confirmPoolIds?: string[];
+    removeDerivedCount?: number;
   } | null>(null);
 
   const removeAccount = useCallback((
@@ -1403,6 +1423,7 @@ export function ProvidersSection({
       removeDerivedCount?: number;
       confirmPlayerOnePlanRemove?: boolean;
       confirmPoolIds?: string[];
+      confirmConfigEntries?: string[];
     } = {},
   ) => {
     void (async () => {
@@ -1415,6 +1436,9 @@ export function ProvidersSection({
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
           ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
           ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+          ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+            ? { confirmConfigEntries: opts.confirmConfigEntries }
+            : {}),
         };
         const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
           const left = referencesLeftOf(res);
@@ -1425,6 +1449,9 @@ export function ProvidersSection({
             left,
             ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
             ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+              ? { confirmConfigEntries: opts.confirmConfigEntries }
+              : {}),
           });
           return true;
         };
@@ -1444,16 +1471,31 @@ export function ProvidersSection({
           void reloadPools();
           return true;
         };
+        const askAboutConfigEntries = (res: { ok?: boolean; error?: unknown }): boolean => {
+          const cfgAsk = configEntriesConfirmOf(res);
+          if (!cfgAsk) return false;
+          setConfigEntriesAsk({
+            profileId,
+            name: provider ? accountName(provider) : providerDisplayName(cfgAsk.provider || profileId),
+            ask: cfgAsk,
+            ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+          });
+          return true;
+        };
 
         if (isConfigProvider && provider) {
           // Provider CONNECTION lives in the runtime providers store now; the
           // config-resolution overlay re-injects any store provider the config
-          // lacks. So removing it from config alone makes it "come back" on the
-          // next read -- delete it from the store FIRST so it stays gone. Then
-          // the config.patch below clears any lingering config copy (transition).
+          // lacks. `providers.delete` removes the store row AND any 1p.json
+          // entries (after confirm); keep the fallback config.patch only if a
+          // config copy somehow remains.
           const deleted = await gw.request("providers.delete", { id: provider.provider, ...ack }).catch(() => undefined);
           if (deleted && askAbout(deleted)) return;
           if (deleted && askAboutPools(deleted)) return;
+          if (deleted && askAboutConfigEntries(deleted)) return;
           // The connection holds Player One AI's plan accounts: removing it asks first, as the account's removal does.
           const plan = deleted ? playerOnePlanRemoveAskOf(deleted) : undefined;
           if (plan) {
@@ -1463,35 +1505,53 @@ export function ProvidersSection({
               ask: plan,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
               ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+              ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: opts.confirmConfigEntries }
+                : {}),
             });
             return;
           }
-          // Config-based provider: remove from models.providers via config.patch
-          const configRes = await gw.request("config.get", {});
-          if (configRes.ok) {
-            const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
-            const baseHash = configPayload.hash;
-            const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
-            // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
-            // the UI acknowledges on the operator's behalf (human-supervised).
-            const patchParams: Record<string, unknown> = {
-              raw,
-              acknowledged_skills_loaded: true,
-            };
-            if (baseHash) patchParams.baseHash = baseHash;
-            const patchRes = await gw.request("config.patch", patchParams);
-            if (patchRes.ok) {
-              setProviders(prev => prev.filter(p => p.id !== profileId));
-              setDetailProviderId(current => (current === profileId ? null : current));
-              setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-            } else {
-              showRemoveError(provider.provider, patchRes.error?.message);
+          // Config-based provider: providers.delete already removes models.providers.<id> from 1p.json (T-1209).
+          // Keep the fallback config.patch only when providers.delete did not already remove that config entry.
+          const removedCfg = (deleted?.payload as { removedConfigEntries?: unknown } | undefined)?.removedConfigEntries;
+          const removedProviderEntry =
+            deleted?.ok === true &&
+            Array.isArray(removedCfg) &&
+            removedCfg.some((entry) => entry === `models.providers.${provider.provider}`);
+          if (removedProviderEntry) {
+            setProviders(prev => prev.filter(p => p.id !== profileId));
+            setDetailProviderId(current => (current === profileId ? null : current));
+            setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            void reloadPools();
+          } else {
+            const configRes = await gw.request("config.get", {});
+            if (configRes.ok) {
+              const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
+              const baseHash = configPayload.hash;
+              const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
+              // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
+              // the UI acknowledges on the operator's behalf (human-supervised).
+              const patchParams: Record<string, unknown> = {
+                raw,
+                acknowledged_skills_loaded: true,
+              };
+              if (baseHash) patchParams.baseHash = baseHash;
+              const patchRes = await gw.request("config.patch", patchParams);
+              if (patchRes.ok) {
+                setProviders(prev => prev.filter(p => p.id !== profileId));
+                setDetailProviderId(current => (current === profileId ? null : current));
+                setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+                void reloadPools();
+              } else {
+                showRemoveError(provider.provider, patchRes.error?.message);
+              }
             }
           }
         } else {
           const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
           if (askAbout(res)) return;
           if (askAboutPools(res)) return;
+          if (askAboutConfigEntries(res)) return;
           const plan = playerOnePlanRemoveAskOf(res);
           if (plan) {
             setPlanAsk({
@@ -1500,6 +1560,9 @@ export function ProvidersSection({
               ask: plan,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
               ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+              ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: opts.confirmConfigEntries }
+                : {}),
             });
             return;
           }
@@ -1511,10 +1574,18 @@ export function ProvidersSection({
               syncedCount,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
               ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+              ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: opts.confirmConfigEntries }
+                : {}),
             });
             return;
           }
           if (res.ok) {
+            const cleanupNotice = configCleanupNoticeOf(res, provider ? accountName(provider) : profileId);
+            if (cleanupNotice) {
+              if (cleanupNotice.kind === "error") toast.error(cleanupNotice.message);
+              else toast.info(cleanupNotice.message);
+            }
             // The router's own account takes the accounts derived from it; the next read confirms.
             if (opts.removeDerivedCount !== undefined) void loadProviders();
             setProviders(prev => prev.filter(p => p.id !== profileId));
@@ -1655,7 +1726,12 @@ export function ProvidersSection({
           });
         },
         asksOwnQuestion: (res) =>
-          Boolean(referencesLeftOf(res) || playerOnePlanRemoveAskOf(res) || connectionDisconnectCountOf(res) !== undefined),
+          Boolean(
+            referencesLeftOf(res) ||
+              playerOnePlanRemoveAskOf(res) ||
+              configEntriesConfirmOf(res) ||
+              connectionDisconnectCountOf(res) !== undefined,
+          ),
         handledElsewhere: (id) => id.endsWith(":config"),
         handOver: (id) => {
           const confirmPoolIds = confirmPoolIdsFor(id);
@@ -3079,6 +3155,9 @@ export function ProvidersSection({
               acknowledgeReferences: left.fingerprint,
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: target.confirmConfigEntries }
+                : {}),
             });
           }
         }}
@@ -3096,6 +3175,28 @@ export function ProvidersSection({
               confirmPlayerOnePlanRemove: true,
               ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: target.confirmConfigEntries }
+                : {}),
+            });
+          }
+        }}
+      />
+      {/* Disconnecting a provider that has 1p.json entries asks once, naming each entry before removing it. */}
+      <DisconnectConfigEntriesDialog
+        name={configEntriesAsk?.name ?? ""}
+        ask={configEntriesAsk?.ask ?? null}
+        onCancel={() => setConfigEntriesAsk(null)}
+        onConfirm={(configEntries) => {
+          const target = configEntriesAsk;
+          setConfigEntriesAsk(null);
+          if (target) {
+            removeAccount(target.profileId, {
+              confirmConfigEntries: configEntries,
+              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+              ...(target.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
             });
           }
         }}
@@ -3132,6 +3233,9 @@ export function ProvidersSection({
                     removeDerivedCount: target.syncedCount,
                     ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
                     ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+                    ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                      ? { confirmConfigEntries: target.confirmConfigEntries }
+                      : {}),
                   });
                 }
               }}
