@@ -45,7 +45,7 @@ import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
 import { readShareRequestCard } from "@/components/sharing/share-request-data";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
-import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { formatAvailabilityUntil, isModelNotUsedInArc, isModelSwitchedOff } from "@/lib/modelAvailability";
 import { servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { PlayerOneGatewayOkHeader } from "@/components/chat/PlayerOneGatewayOkHeader";
@@ -514,7 +514,13 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
   const failedFamilies = new Set(
     failedProviders.map((provider) => resolveProviderFamily(provider).id),
   );
-  const enriched = models.filter(isModelFresh);
+  const enriched = models.filter(
+    (m) =>
+      isModelFresh(m) &&
+      !isModelNotUsedInArc(m) &&
+      !isModelSwitchedOff(m) &&
+      m.verdict?.pickable !== false,
+  );
   const out: ModelChoice[] = [];
   for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
     const servingFamilyId = family.router ? resolveProviderFamily(family.router.provider).id : family.id;

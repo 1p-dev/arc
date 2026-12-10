@@ -61,4 +61,71 @@ describe("the failure card's Switch model chips", () => {
     expect(chip(METERED.name).querySelector("[data-account-kind]")?.textContent).toBe("API");
     expect(chip(ALWAYS.name).querySelector("[data-account-kind]")?.textContent).toBe("Subscription");
   });
+
+  it("never offers a model served only by accounts switched off in Arc or otherwise unpickable (T-1210)", () => {
+    const offInArc = {
+      ...ALWAYS,
+      off: true,
+      verdict: {
+        automatic: false,
+        pickable: false,
+        enabled: false,
+        canBill: false,
+        billingPhrase: "in_your_plan" as const,
+        reason: "not_used_in_arc" as const,
+        explanation: "Switched off in Arc.",
+      },
+    };
+    const modelFailure = {
+      reason: "no_usable_account",
+      title: "No model is selected",
+      message: "No model is available for chat right now.",
+      attempts: [],
+      availableProviders: [],
+    };
+    state.models = [offInArc];
+    state.providers = [row(ALWAYS.provider)];
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <SystemNoticeCard
+            system={{
+              type: "auth",
+              severity: "error",
+              data: { rawError: modelFailure.message, modelFailure },
+            }}
+            text={`⚠️ ${modelFailure.title}. ${modelFailure.message}`}
+          />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTitle(`Switch to ${ALWAYS.name}`)).toBeNull();
+    expect(screen.queryByText(/Switch model:/)).toBeNull();
+
+    cleanup();
+    const unpickable = {
+      ...METERED,
+      verdict: {
+        automatic: false,
+        pickable: false,
+        enabled: true,
+        canBill: true,
+        billingPhrase: "pay_per_use" as const,
+        reason: "account_disabled" as const,
+        explanation: "Disabled.",
+      },
+    };
+    state.models = [offInArc, unpickable];
+    state.providers = [row(ALWAYS.provider), row(METERED.provider)];
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <SystemNoticeCard system={{ type: "api-error", severity: "error" }} text="429 rate limit exceeded" />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTitle(`Switch to ${ALWAYS.name}`)).toBeNull();
+    expect(screen.queryByTitle(`Switch to ${METERED.name}`)).toBeNull();
+    expect(screen.queryByText(/Switch model:/)).toBeNull();
+  });
 });
