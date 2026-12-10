@@ -269,6 +269,45 @@ describe("Microsoft 365 connection adapter", () => {
     ).rejects.toThrow("secure browser capture");
   });
 
+  it("rejects bad options or a missing callback URL on own-app start before any Vault call", async () => {
+    const store = vault(Buffer.from("app-client-secret"));
+    const { adapter } = adapterWith({ vault: store, fetch: vi.fn() });
+
+    await expect(
+      adapter.start({
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
+        options: { tenant: "not valid!" },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow("Microsoft 365 tenant must be");
+    await expect(
+      adapter.start({
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
+        options: { clientId: "   " },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow("clientId must be");
+
+    const noCallback = createMicrosoft365ConnectionAdapter({
+      env: {},
+      deliver: vi.fn() as any,
+      store: intentStore() as any,
+      service: store.service as any,
+    });
+    await expect(
+      noCallback.start({
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
+        options: { clientId: "app-client-id" },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow(/https|callback|public/iu);
+
+    expect(store.service.checkItemAccess).not.toHaveBeenCalled();
+    expect(store.service.getManagedItem).not.toHaveBeenCalled();
+    expect(store.service.grantItem).not.toHaveBeenCalled();
+    expect(store.service.resolveForIntegration).not.toHaveBeenCalled();
+  });
+
   it("completes the callback: exchanges the code, stores the bundle, grants the runtime and tells the chat", async () => {
     const store = vault(Buffer.from("app-client-secret"));
     const fetch = vi.fn(async (url: string, init: RequestInit) => {

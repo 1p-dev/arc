@@ -537,6 +537,11 @@ async function startConnection(
   deps: AdapterDeps,
 ): Promise<Record<string, unknown>> {
   const sessionKey = callerSession(input.caller);
+  const options = normalizeOptions(input.options);
+  const redirectUri = callbackUrl(deps);
+  const scopes = microsoft365Scopes();
+  const now = (deps.now ?? Date.now)();
+  const expiresAt = now + INTENT_TTL_MS;
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
   const authorised = await requireVaultUse(service, input.caller, ref.id);
@@ -560,11 +565,6 @@ async function startConnection(
       },
     });
   }
-  const options = normalizeOptions(input.options);
-  const redirectUri = callbackUrl(deps);
-  const scopes = microsoft365Scopes();
-  const now = (deps.now ?? Date.now)();
-  const expiresAt = now + INTENT_TTL_MS;
   const source = assertClientSource(item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,
