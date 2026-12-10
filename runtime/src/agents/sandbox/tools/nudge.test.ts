@@ -273,7 +273,8 @@ describe("sandbox_nudge (T-1210)", () => {
       expect(enqueued.input.text).toContain("topic saturday_delivery");
       expect(enqueued.input.text).toContain("Nina asked if Saturday delivery reaches Gozo.");
       // Forged end marker inside visitor text is neutralised by wrapExternalContent.
-      expect(enqueued.input.text).toContain("[[MARKER_SANITIZED]]");
+      expect(enqueued.input.text).toContain("[[END_MARKER_SANITIZED]]");
+      expect(enqueued.input.text).not.toContain("<<<END_EXTERNAL_UNTRUSTED_CONTENT>>>");
       expect(enqueued.input.text).toContain(
         "Owner instruction:\nYes, Saturday delivery covers Gozo between 09:00 and 13:00. Reply to Nina in her language.",
       );
