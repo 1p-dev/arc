@@ -323,9 +323,9 @@ describe("router disconnect cleans migration redirects and emptied upstream rout
     expect(
       resolveMigratedSessionModelPin({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" }),
     ).toMatchObject({
-      providerOverride: "anthropic",
-      modelOverride: "claude-haiku-5-5",
-      authProfileOverride: "anthropic:via:cliproxy:a1",
+      afterProvider: "anthropic",
+      afterModel: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
+      toRef: "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1",
     });
 
     // First call returns config_entries_remove_confirm naming the 1p.json entries to remove.
