@@ -69,6 +69,24 @@ describe("resolving a request's harness from its key", () => {
     expect(caller?.sessionPoolAssignedBy).toBe("inherited");
   });
 
+  it("prefers live projectOf (session_projects) over stale seat.projectId when a chat moves projects", () => {
+    const movedIntoLocal = resolveHarnessCaller("ak_seat1", {
+      ...deps([seat({ projectId: "one-p" })], {
+        "agent:main:acp:claude-7": { acp: { agent: "claude" } as never },
+      }),
+      projectOf: () => "local-one",
+    });
+    expect(movedIntoLocal?.projectId).toBe("local-one");
+
+    const fallbackToSeat = resolveHarnessCaller("ak_seat1", {
+      ...deps([seat({ projectId: "local-one" })], {
+        "agent:main:acp:claude-7": { acp: { agent: "claude" } as never },
+      }),
+      projectOf: () => undefined,
+    });
+    expect(fallbackToSeat?.projectId).toBe("local-one");
+  });
+
   it("resolves two keys to their own harnesses, so each is routed by its own rule", () => {
     const rows = [seat(), seat({ keyId: "ak_seat2", resource: "harness:codex", sessionKey: "agent:main:acp:codex-3" })];
     const entries = {

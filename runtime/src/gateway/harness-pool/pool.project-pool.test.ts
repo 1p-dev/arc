@@ -13,8 +13,10 @@ import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool, writeAgentPool } from "../..
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
+import type { SeatKeyRow } from "../../seat-keys/types.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
-import type { HarnessCaller } from "./caller.js";
+import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { writeHarnessPoolRecord } from "./list-store.js";
 import { harnessPoolRoutingAccount } from "./plan-account.js";
 import { openHarnessPool } from "./pool.js";
@@ -538,5 +540,161 @@ describe("T-1210: harness sessions honour session, project and agent pools (fail
       poolId: "g1",
     });
     expect(cooled).toEqual({ skip: "account_unavailable" });
+  });
+
+  it("ignores inherited or agent session pools outside the project's allowedPools, while keeping operator picks (P1)", () => {
+    const store = makeRealMaiLikeStore();
+    writeAccountPool({
+      id: "onep",
+      name: "1p Dedicated",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a7"],
+      strategy: { kind: "inherit" },
+    });
+
+    // Parent pool `onep` inherited into Example Org (allowedPools: ["g1"]) MUST NOT cross payers -> falls to g1.
+    const inheritedOutside = openHarnessPool({
+      apiKeyId: "ak_inh_outside",
+      provider: "anthropic",
+      caller: {
+        keyId: "ak_inh_outside",
+        sessionKey: "agent:claude:acp:inh-outside",
+        harness: "claude",
+        agentId: "claude",
+        projectId: "local-one",
+        sessionPoolId: "onep",
+        sessionPoolAssignedBy: "inherited",
+      },
+      store: () => store,
+    });
+    expect(inheritedOutside.walkOptions.poolId).toBe("g1");
+    expect(inheritedOutside.walkOptions.listed).toEqual(["anthropic:default", "anthropic:via:cliproxy:a2"]);
+
+    // Agent-assigned session pool outside Example Org's allowedPools ALSO falls back to g1.
+    const agentOutside = openHarnessPool({
+      apiKeyId: "ak_agent_outside",
+      provider: "anthropic",
+      caller: {
+        keyId: "ak_agent_outside",
+        sessionKey: "agent:claude:acp:agent-outside",
+        harness: "claude",
+        agentId: "claude",
+        projectId: "local-one",
+        sessionPoolId: "onep",
+        sessionPoolAssignedBy: "agent",
+      },
+      store: () => store,
+    });
+    expect(agentOutside.walkOptions.poolId).toBe("g1");
+    expect(agentOutside.walkOptions.listed).toEqual(["anthropic:default", "anthropic:via:cliproxy:a2"]);
+
+    // Explicit operator session pick outside allowedPools still holds.
+    const operatorOutside = openHarnessPool({
+      apiKeyId: "ak_op_outside",
+      provider: "anthropic",
+      caller: {
+        keyId: "ak_op_outside",
+        sessionKey: "agent:claude:acp:op-outside",
+        harness: "claude",
+        agentId: "claude",
+        projectId: "local-one",
+        sessionPoolId: "onep",
+        sessionPoolAssignedBy: "operator",
+      },
+      store: () => store,
+    });
+    expect(operatorOutside.walkOptions.poolId).toBe("onep");
+    expect(operatorOutside.walkOptions.listed).toEqual(["anthropic:via:cliproxy:a7"]);
+
+    // Inherited session pool INSIDE the project's allowedPools is honoured.
+    writeAccountPool({
+      id: "g1-alt",
+      name: "G1 Alt",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+    seedProject("local-multi", "Local Multi", "g1", ["g1", "g1-alt"]);
+    const inheritedInside = openHarnessPool({
+      apiKeyId: "ak_inh_inside",
+      provider: "anthropic",
+      caller: {
+        keyId: "ak_inh_inside",
+        sessionKey: "agent:claude:acp:inh-inside",
+        harness: "claude",
+        agentId: "claude",
+        projectId: "local-multi",
+        sessionPoolId: "g1-alt",
+        sessionPoolAssignedBy: "inherited",
+      },
+      store: () => store,
+    });
+    expect(inheritedInside.walkOptions.poolId).toBe("g1-alt");
+    expect(inheritedInside.walkOptions.listed).toEqual(["anthropic:via:cliproxy:a2"]);
+  });
+
+  it("follows live session_projects over stale seat.projectId when a chat moves into or out of Example Org (P2)", () => {
+    const store = makeRealMaiLikeStore();
+    const db = getPlayerOneDb();
+    const sessionKey = "agent:claude:acp:moved-chat";
+    const staleSeat: SeatKeyRow = {
+      keyId: "ak_moved",
+      claimId: `harness-session:${sessionKey}`,
+      resource: "harness:claude",
+      sessionKey,
+      agentId: "claude",
+      projectId: "one-p",
+      vaultItemId: "",
+      createdAt: 1,
+      expiresAt: 9e12,
+    };
+
+    // Chat moved into Example Org in session_projects while seat.projectId still says one-p -> serves strictly from g1.
+    db.prepare("INSERT OR REPLACE INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)").run(
+      sessionKey,
+      "local-one",
+      new Date().toISOString(),
+    );
+    const callerInLocal = resolveHarnessCaller("ak_moved", {
+      seatOf: () => staleSeat,
+      entryOf: () => ({ sessionId: "s-moved", updatedAt: Date.now(), acp: { agent: "claude" } as never }),
+      projectOf: readSessionProjectId,
+    });
+    expect(callerInLocal?.projectId).toBe("local-one");
+    const poolInLocal = openHarnessPool({
+      apiKeyId: "ak_moved",
+      provider: "anthropic",
+      caller: callerInLocal,
+      store: () => store,
+    });
+    expect(poolInLocal.walkOptions.poolId).toBe("g1");
+    expect(poolInLocal.walkOptions.listed).toEqual(["anthropic:default", "anthropic:via:cliproxy:a2"]);
+
+    // Move back out of Example Org to one-p while seat still says local-one -> stops billing g1, returns to Default Pool.
+    db.prepare("INSERT OR REPLACE INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)").run(
+      sessionKey,
+      "one-p",
+      new Date().toISOString(),
+    );
+    const callerInOneP = resolveHarnessCaller("ak_moved", {
+      seatOf: () => ({ ...staleSeat, projectId: "local-one" }),
+      entryOf: () => ({ sessionId: "s-moved", updatedAt: Date.now(), acp: { agent: "claude" } as never }),
+      projectOf: readSessionProjectId,
+    });
+    expect(callerInOneP?.projectId).toBe("one-p");
+    const poolInOneP = openHarnessPool({
+      apiKeyId: "ak_moved",
+      provider: "anthropic",
+      caller: callerInOneP,
+      store: () => store,
+    });
+    expect(poolInOneP.walkOptions.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect(poolInOneP.walkOptions.listed).toEqual([
+      "anthropic:via:cliproxy:a5",
+      "anthropic:via:cliproxy:a4",
+      "anthropic:via:cliproxy:a3",
+      "anthropic:via:cliproxy:a7",
+      "anthropic:via:cliproxy:a1",
+    ]);
   });
 });

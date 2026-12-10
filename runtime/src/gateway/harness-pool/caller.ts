@@ -93,15 +93,14 @@ export function resolveHarnessCaller(
     }
     const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const agentId = seat.agentId?.trim() || resolveAgentIdFromSessionKey(seat.sessionKey);
-    const projectId =
-      seat.projectId?.trim() ||
-      (() => {
-        try {
-          return deps.projectOf?.(seat.sessionKey)?.trim() || undefined;
-        } catch {
-          return undefined;
-        }
-      })();
+    const liveProjectId = (() => {
+      try {
+        return deps.projectOf?.(seat.sessionKey)?.trim() || undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    const projectId = liveProjectId || seat.projectId?.trim() || undefined;
     const sessionPoolId = entry?.poolId?.trim() || undefined;
     const sessionPoolAssignedBy = sessionPoolId ? entry?.poolAssignedBy : undefined;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
