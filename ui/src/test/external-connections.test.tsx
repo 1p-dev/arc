@@ -548,7 +548,7 @@ describe("the Connections page", () => {
                 {
                   type: "confirm",
                   id: "inbox",
-                  label: "Use this account as an email inbox",
+                  label: "Let agents read this inbox",
                   afterConnect: {
                     title: "Set up the inbox",
                     description: "The inbox itself is not set up yet.",
@@ -570,7 +570,7 @@ describe("the Connections page", () => {
     page("/admin/connections?connect=dropbox");
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Use this account as an email inbox" }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Let agents read this inbox" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
     fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
