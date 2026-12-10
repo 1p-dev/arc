@@ -819,6 +819,64 @@ describe("the Connections page", () => {
       }),
     );
   });
+
+  it("shows the brokered disconnect wording for brokered accounts and keeps main's own-app revocation wording", async () => {
+    answers({
+      "connections.list": {
+        connections: [
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            clientKind: "brokered",
+            connectionRef: { id: "c-brokered" },
+            accountEmail: "brokered@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["storage"],
+          },
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            revocationConfigured: true,
+            connectionRef: { id: "c-own-revoke" },
+            accountEmail: "own-revoke@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["storage"],
+          },
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            clientKind: "own-app",
+            revocationConfigured: false,
+            connectionRef: { id: "c-own-plain" },
+            accountEmail: "own-plain@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["storage"],
+          },
+        ],
+      },
+    });
+    page();
+    await screen.findByText("brokered@example.test"); // pii-ok: test fixture
+    const buttons = screen.getAllByRole("button", { name: "Disconnect" });
+    expect(buttons).toHaveLength(3);
+
+    fireEvent.click(buttons[0]!);
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Arc will also revoke the connection before removing it\./)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/ask the provider to revoke the refresh token/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(buttons[1]!);
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Arc will also ask the provider to revoke the refresh token\./)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/revoke the connection before removing it/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(buttons[2]!);
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/Arc will also/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  });
 });
 
 describe("the page's rules", () => {

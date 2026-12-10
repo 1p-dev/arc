@@ -405,9 +405,11 @@ export default function ExternalConnections() {
             ) : (
               <p className="mb-4 text-xs text-muted-foreground">
                 Your agents lose access to {confirming.displayName ?? confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
-                {confirming.revocationConfigured || confirming.clientKind === "brokered"
+                {confirming.clientKind === "brokered"
                   ? " Arc will also revoke the connection before removing it."
-                  : ""}
+                  : confirming.revocationConfigured
+                    ? " Arc will also ask the provider to revoke the refresh token."
+                    : ""}
               </p>
             )}
             {confirming.usedBy?.some((user) => user.channel === "email") && (
