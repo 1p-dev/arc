@@ -32,6 +32,7 @@ function createMappedHooksHandler() {
       mappings: [
         {
           id: "thrivecart",
+          hasExplicitId: true,
           matchPath: "thrivecart",
           action: "agent",
           agentId: "main",
