@@ -16,6 +16,7 @@
  * content beside the owner's instruction, and marked `"reviewed"` once the
  * turn is enqueued.
  */
+import { randomUUID } from "node:crypto";
 import { isA2aHostedSessionKeyShape } from "../../../a2a/conversation/hosted-turn.js";
 import { loadConfig, type PlayerOneConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath, type SessionEntry } from "../../../config/sessions.js";
@@ -254,10 +255,11 @@ export function createSandboxNudgeTool(
             `No recorded suggestion '${suggestionId}' found for sandboxed agent '${agentId}'.`,
           );
         }
-        if (linkedSuggestion.sessionKey && linkedSuggestion.sessionKey.trim().toLowerCase() !== canonicalSessionKey) {
+        const suggestionSessionKey = linkedSuggestion.sessionKey?.trim().toLowerCase();
+        if (!suggestionSessionKey || suggestionSessionKey !== canonicalSessionKey) {
           return err(
             "suggestion_session_mismatch",
-            `Suggestion '${suggestionId}' belongs to a different chat and cannot be attached to '${canonicalSessionKey}'.`,
+            `Suggestion '${suggestionId}' is not tied to chat '${canonicalSessionKey}' and cannot be attached here.`,
           );
         }
       }
@@ -268,9 +270,10 @@ export function createSandboxNudgeTool(
         suggestion: linkedSuggestion,
       });
 
+      const runScope = opts.operatorDeviceTurn?.runId?.trim() || opts.runId?.trim() || randomUUID();
       const receipt = await deliverNudge({
         sessionKey: canonicalSessionKey,
-        idempotencyKey: `sandbox-nudge:${toolCallId}`,
+        idempotencyKey: `sandbox-nudge:${canonicalSessionKey}:${runScope}:${toolCallId}`,
         input: {
           kind: "user",
           text,
@@ -284,6 +287,13 @@ export function createSandboxNudgeTool(
           ...(route.threadId !== undefined ? { threadId: route.threadId } : {}),
         },
       });
+
+      if (receipt.status === "duplicate") {
+        return err("duplicate_nudge", "This nudge was already enqueued.", {
+          deliveryId: receipt.deliveryId,
+          status: receipt.status,
+        });
+      }
 
       let suggestionStatusChanged: boolean | undefined;
       if (linkedSuggestion) {

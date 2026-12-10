@@ -360,14 +360,15 @@ const SANDBOX_OWNER_NUDGE_DELIVERY_REQUIRED =
   "the sandbox owner nudge door takes an owner-attributed user message without origin, with explicit channel delivery into a jailed agent's peer session.";
 
 /**
- * The owner-only door onto the durable queue for nudging a sandboxed agent's
- * existing peer channel session (`sandbox_nudge`).
+ * The owner-flagged door onto the durable queue for nudging a sandboxed
+ * agent's existing peer channel session (`sandbox_nudge`).
  *
  * Unlike `deliverA2aHostedOwnerSessionInput`, this door NEVER calls
- * `deliverWithOwnerTurnAuthorization`: the owner flag gates the caller (`main`
- * via `outside-turn-gate` + `assertOwnerOrThrow`), while the sandboxed turn
- * stays strictly outside with its fixed `SANDBOX_BUILTINS` tool surface and
- * delivers its single reply on the peer's channel.
+ * `deliverWithOwnerTurnAuthorization`: the owner flag gates the caller (any
+ * non-sandboxed local agent on an owner-flagged turn via `outside-turn-gate` +
+ * the fail-closed in-tool check), while the sandboxed turn stays strictly
+ * outside with its fixed `SANDBOX_BUILTINS` tool surface and delivers its
+ * single reply on the peer's channel.
  */
 export async function deliverSandboxOwnerNudgeSessionInput(
   params: DeliverSessionInputParams,

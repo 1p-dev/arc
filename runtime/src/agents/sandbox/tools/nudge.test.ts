@@ -42,7 +42,7 @@ import { resolveSandboxAgentTools } from "../../tools/policy/sandbox-agent-tools
 import { runInTurnUseScope } from "../../turn-use-scope.js";
 import { isWithinJailCeiling, RESERVED_SANDBOX_TOOL_NAMES } from "../jail-floor.js";
 import { recordSandboxSuggestion } from "../suggestions/record.js";
-import { getSandboxSuggestion } from "../suggestions/store.js";
+import { getSandboxSuggestion, insertImportedSandboxSuggestions } from "../suggestions/store.js";
 import { createSandboxNudgeTool, SANDBOX_NUDGE_DESCRIPTION } from "./nudge.js";
 
 const SANDBOX_AGENT = "local-dev-assistant";
@@ -131,7 +131,8 @@ describe("sandbox_nudge (T-1210)", () => {
 
     const tool = createSandboxNudgeTool("main", cfg, {
       sessionKey: "agent:main:main",
-      operatorDeviceTurn: { origin: { origin: "operator", passedOn: false } },
+      runId: "run-main-1",
+      operatorDeviceTurn: { origin: { origin: "operator", passedOn: false }, runId: "run-main-1" },
     });
     expect(tool.description).toBe(SANDBOX_NUDGE_DESCRIPTION);
 
@@ -157,7 +158,7 @@ describe("sandbox_nudge (T-1210)", () => {
     expect(deliverWithOwnerTurnAuthorization).not.toHaveBeenCalled();
     const enqueued = captured[0];
     expect(enqueued.sessionKey).toBe(NINA_SESSION_KEY);
-    expect(enqueued.idempotencyKey).toBe("sandbox-nudge:call-nina-1");
+    expect(enqueued.idempotencyKey).toBe(`sandbox-nudge:${NINA_SESSION_KEY}:run-main-1:call-nina-1`);
     expect(enqueued.delivery).toEqual({
       deliver: true,
       channel: "telegram",
@@ -286,7 +287,7 @@ describe("sandbox_nudge (T-1210)", () => {
     expect(updated?.statusChangedAtMs).toBe(Date.parse("2026-12-10T15:10:00.000Z"));
   });
 
-  it("refuses missing or cross-session suggestionId without enqueueing or changing status", async () => {
+  it("refuses missing, cross-session, imported (NULL key), and null-key tool suggestionIds without enqueueing or changing status", async () => {
     await seedEvaPeerSession();
     const deliverNudge = vi.fn();
 
@@ -300,6 +301,33 @@ describe("sandbox_nudge (T-1210)", () => {
     });
     expect(otherVisitorSuggestion.ok).toBe(true);
     if (!otherVisitorSuggestion.ok) {
+      return;
+    }
+
+    // Legacy imported suggestion row (session_key IS NULL).
+    const importedId = "imported-null-key-1";
+    insertImportedSandboxSuggestions(getPlayerOneDb(), [
+      {
+        id: importedId,
+        agentId: SANDBOX_AGENT,
+        kind: "question",
+        topic: "imported_topic",
+        text: "Visitor A asked something imported from the legacy markdown file.",
+        createdAtMs: Date.parse("2026-10-20T09:00:00.000Z"),
+      },
+    ]);
+
+    // Tool-recorded suggestion row with no caller sessionKey (session_key IS NULL).
+    const nullKeyToolSuggestion = await recordSandboxSuggestion({
+      agentId: SANDBOX_AGENT,
+      sessionKey: null,
+      kind: "question",
+      topic: "no_session_key",
+      text: "Visitor A note recorded without a caller session key.",
+      nowMs: Date.parse("2026-12-10T14:06:00.000Z"),
+    });
+    expect(nullKeyToolSuggestion.ok).toBe(true);
+    if (!nullKeyToolSuggestion.ok) {
       return;
     }
 
@@ -326,6 +354,22 @@ describe("sandbox_nudge (T-1210)", () => {
     });
     expect(crossChatRes.details).toMatchObject({ ok: false, error: "suggestion_session_mismatch" });
 
+    const importedRes = await leadTool.execute("call-sugg-imported", {
+      agentId: SANDBOX_AGENT,
+      sessionKey: NINA_SESSION_KEY,
+      suggestionId: importedId,
+      instruction: "Reply to Nina",
+    });
+    expect(importedRes.details).toMatchObject({ ok: false, error: "suggestion_session_mismatch" });
+
+    const nullKeyRes = await leadTool.execute("call-sugg-null-key", {
+      agentId: SANDBOX_AGENT,
+      sessionKey: NINA_SESSION_KEY,
+      suggestionId: nullKeyToolSuggestion.id,
+      instruction: "Reply to Nina",
+    });
+    expect(nullKeyRes.details).toMatchObject({ ok: false, error: "suggestion_session_mismatch" });
+
     const emptyRes = await leadTool.execute("call-sugg-empty", {
       agentId: SANDBOX_AGENT,
       sessionKey: NINA_SESSION_KEY,
@@ -336,6 +380,71 @@ describe("sandbox_nudge (T-1210)", () => {
 
     expect(deliverNudge).not.toHaveBeenCalled();
     expect(getSandboxSuggestion({ agentId: SANDBOX_AGENT, id: otherVisitorSuggestion.id })?.status).toBe("new");
+    expect(getSandboxSuggestion({ agentId: SANDBOX_AGENT, id: importedId })?.status).toBe("new");
+    expect(getSandboxSuggestion({ agentId: SANDBOX_AGENT, id: nullKeyToolSuggestion.id })?.status).toBe("new");
+  });
+
+  it("scopes idempotencyKey without colliding across runless calls and refuses to mark reviewed on duplicate", async () => {
+    await seedEvaPeerSession();
+
+    const recorded = await recordSandboxSuggestion({
+      agentId: SANDBOX_AGENT,
+      sessionKey: NINA_SESSION_KEY,
+      kind: "question",
+      topic: "hours",
+      text: "Nina asked about Sunday opening hours.",
+      nowMs: Date.parse("2026-12-10T14:10:00.000Z"),
+    });
+    expect(recorded.ok).toBe(true);
+    if (!recorded.ok) {
+      return;
+    }
+
+    const keys: string[] = [];
+    const deliverNudge = vi.fn(
+      async (
+        params: DeliverSessionInputParams,
+      ): Promise<{ deliveryId: string; status: "queued" | "steered" | "duplicate" }> => {
+        keys.push(params.idempotencyKey);
+        return { deliveryId: `del-${keys.length}`, status: "queued" };
+      },
+    );
+
+    // Two runless calls with the exact same toolCallId (e.g. same-ms /tools/invoke) get distinct idempotency keys.
+    const runlessTool = createSandboxNudgeTool(
+      DELIVERY_LEAD,
+      cfg,
+      { operatorDeviceTurn: { origin: { origin: "operator", passedOn: false } } },
+      { deliverNudge },
+    );
+    await runlessTool.execute("http-1700000000000", {
+      agentId: SANDBOX_AGENT,
+      sessionKey: NINA_SESSION_KEY,
+      instruction: "First nudge",
+    });
+    await runlessTool.execute("http-1700000000000", {
+      agentId: SANDBOX_AGENT,
+      sessionKey: NINA_SESSION_KEY,
+      instruction: "Second nudge",
+    });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+
+    // Duplicate delivery returns ok:false and leaves suggestion status untouched.
+    deliverNudge.mockResolvedValueOnce({ deliveryId: "del-dup", status: "duplicate" });
+    const dupRes = await runlessTool.execute("call-dup", {
+      agentId: SANDBOX_AGENT,
+      sessionKey: NINA_SESSION_KEY,
+      suggestionId: recorded.id,
+      instruction: "Sunday hours are 10:00-14:00.",
+    });
+    expect(dupRes.details).toMatchObject({
+      ok: false,
+      error: "duplicate_nudge",
+      deliveryId: "del-dup",
+      status: "duplicate",
+    });
+    expect(getSandboxSuggestion({ agentId: SANDBOX_AGENT, id: recorded.id })?.status).toBe("new");
   });
 
   it("refuses outside/contact turns on main and leads, unstamped turns, jailed callers, and remote callers", async () => {
