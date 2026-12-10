@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../model-fallback-failure.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
@@ -146,6 +147,7 @@ function makeAttemptResult(lastAssistant: AssistantMessage): EmbeddedRunAttemptR
   return {
     aborted: false,
     timedOut: false,
+    timedOutDuringCompaction: false,
     promptError: null,
     sessionIdUsed: "sess-t1210",
     systemPromptReport: {
@@ -162,6 +164,7 @@ function makeAttemptResult(lastAssistant: AssistantMessage): EmbeddedRunAttemptR
     lastAssistant,
     didSendViaMessagingTool: false,
     messagingToolSentTexts: [],
+    messagingToolSentMediaUrls: [],
     messagingToolSentTargets: [],
     cloudCodeAssistFormatError: false,
   };
@@ -175,14 +178,13 @@ function makeLocalStore(overrides?: Partial<AuthProfileStore>): AuthProfileStore
         type: "api_key",
         provider: "cliproxy",
         key: "router-client-key", // secret-scan-ok: inert fixture
-        baseUrl: "http://127.0.0.1:8317",
       },
       [A2_VIA]: {
         type: "api_key",
         provider: "anthropic",
         key: "router-client-key", // secret-scan-ok: inert fixture
         accountKind: "subscription",
-        displayName: "D2 G1",
+        metadata: { displayName: "D2 G1" },
         servedModels: [MODEL],
         servedKinds: ["chat"],
         via: {
@@ -197,32 +199,32 @@ function makeLocalStore(overrides?: Partial<AuthProfileStore>): AuthProfileStore
         type: "api_key",
         provider: "anthropic",
         key: "direct-d1-key", // secret-scan-ok: inert fixture
-        displayName: "D1 G1",
+        metadata: { displayName: "D1 G1" },
       },
       [OUTSIDE_DEFAULT_POOL]: {
         type: "api_key",
         provider: "anthropic",
         key: "outside-default-key", // secret-scan-ok: inert fixture
-        displayName: "Default Pool Account",
+        metadata: { displayName: "Default Pool Account" },
       },
       [ONLY_PICKED_G1]: {
         type: "api_key",
         provider: "anthropic",
         key: "only-picked-key", // secret-scan-ok: inert fixture
-        displayName: "G1 Only Picked",
+        metadata: { displayName: "G1 Only Picked" },
       },
       [OFF_G1]: {
         type: "api_key",
         provider: "anthropic",
         key: "off-key", // secret-scan-ok: inert fixture
-        displayName: "G1 Off",
+        metadata: { displayName: "G1 Off" },
       },
     },
     accountPlace: {
       [A2_VIA]: "routable",
       [DIRECT_D1]: "routable",
       [OUTSIDE_DEFAULT_POOL]: "routable",
-      [ONLY_PICKED_G1]: "only-when-picked",
+      [ONLY_PICKED_G1]: "not_routable",
       [OFF_G1]: "routable",
     },
     arcUse: {
@@ -249,8 +251,9 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     sessionFile = path.join(tmpDir, "session.jsonl");
     workspaceDir = path.join(tmpDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
+    closePlayerOneDb();
+    poolFenceSeen.resetRoutingDbDegradedWarnForTests();
     setRoutingDbPathForTests(routingDbPath);
-    poolFenceSeen.resetPoolFenceSeenForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
     runEmbeddedAttemptMock.mockReset();
@@ -260,7 +263,8 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     clearVirtualAccountAdaptersForTests();
     clearRuntimeAuthProfileStoreSnapshots();
     setRoutingDbPathForTests(null);
-    poolFenceSeen.resetPoolFenceSeenForTests();
+    closePlayerOneDb();
+    poolFenceSeen.resetRoutingDbDegradedWarnForTests();
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -357,7 +361,8 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
         toProfileId: DIRECT_D1,
         poolId: "g1",
       });
-      const text = String(failoverEvents[0]?.text ?? "");
+      const rawText = failoverEvents[0]?.text;
+      const text = typeof rawText === "string" ? rawText : "";
       expect(text).toContain("D2 G1 · via CLIProxyAPI");
       expect(text).toContain("D1 G1");
       expect(text).toContain("in the same pool");
