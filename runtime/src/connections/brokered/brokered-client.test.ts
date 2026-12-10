@@ -1280,7 +1280,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     expect(repeat.headers.location).not.toContain(SECRET_HANDLE);
   });
 
-  it("reconnects existing brokered Dropbox and OneDrive items via credentialRef after hoisting start validation", async () => {
+  it("reconnects brokered Dropbox and OneDrive items via credentialRef", async () => {
     const client = makeFakeClient();
     registerClientInPluginRegistry(client);
 
@@ -1316,7 +1316,7 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     assertNoSecretsLeaked(logs);
   });
 
-  it("reconnects an existing brokered Google Workspace item via credentialRef without own-app services option", async () => {
+  it("reconnects a brokered Google Workspace item via credentialRef without services", async () => {
     const client = makeFakeClient();
     registerClientInPluginRegistry(client);
 
