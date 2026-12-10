@@ -2379,6 +2379,7 @@ export async function runWithModelFallback<T>(params: {
       // candidates in this walk see the latest cooldown horizon.
       if (authStore && params.agentDir) {
         try {
+          // whole-scan: allowed because refresh runs only after a failed candidate; N is bounded by the fallback chain length
           const fresh = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
           if (fresh?.usageStats) {
             authStore.usageStats = fresh.usageStats;
