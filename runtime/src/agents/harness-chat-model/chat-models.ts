@@ -98,6 +98,7 @@ export type HarnessChatModelsDeps = {
   arcModels: (params: {
     harness: string;
     cfg: PlayerOneConfig;
+    sessionKey?: string;
     pinned?: string;
     profile?: string;
   }) => Promise<HarnessEndpointModels>;
@@ -249,6 +250,7 @@ export async function harnessChatModels(
             deps.arcModels({
               harness,
               cfg,
+              sessionKey,
               ...(own ? { pinned: own } : {}),
               ...(row?.routingProfile ? { profile: row.routingProfile } : {}),
             }),

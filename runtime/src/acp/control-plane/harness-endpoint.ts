@@ -48,6 +48,7 @@ export type HarnessEndpointDeps = {
   routingAccount: (params: {
     harness: string;
     cfg: PlayerOneConfig;
+    sessionKey?: string;
     pinned?: string;
     profile?: string;
   }) => Promise<HarnessRoutingAccount>;
@@ -57,6 +58,7 @@ export type HarnessEndpointDeps = {
   servedModels: (params: {
     harness: string;
     cfg: PlayerOneConfig;
+    sessionKey?: string;
     pinned?: string;
     profile?: string;
   }) => Promise<HarnessEndpointModels>;
@@ -230,7 +232,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   let reason: Unrouted;
   try {
     if (params.starting) {
-      const account = await deps.routingAccount({ harness, cfg: params.cfg, ...pinned });
+      const account = await deps.routingAccount({ harness, cfg: params.cfg, sessionKey, ...pinned });
       routes = account === "routes";
       reason =
         account === "no-model"
@@ -263,7 +265,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   let models: HarnessEndpointModels | undefined;
   if (routes) {
     try {
-      models = await deps.servedModels({ harness, cfg: params.cfg, ...pinned });
+      models = await deps.servedModels({ harness, cfg: params.cfg, sessionKey, ...pinned });
       if (bound) {
         models = keepBinding(models, bound);
       }

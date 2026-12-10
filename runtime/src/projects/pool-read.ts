@@ -14,6 +14,45 @@ export type ProjectPoolReadResult =
   | { status: "absent" }
   | { status: "unavailable"; error?: string };
 
+export type ProjectPoolPolicyReadResult =
+  | { status: "present"; defaultPoolId?: string; allowedPools?: string[] }
+  | { status: "absent" }
+  | { status: "unavailable"; error?: string };
+
+/**
+ * Strict read of a project's `default_pool_id` and `allowed_pools_json`,
+ * distinguishing absent from DB/JSON faults so callers fail closed on errors.
+ */
+export function readProjectPoolPolicyStrict(projectId: string): ProjectPoolPolicyReadResult {
+  const id = projectId.trim();
+  if (!id) {
+    return { status: "absent" };
+  }
+  try {
+    const row = getPlayerOneDb()
+      .prepare("SELECT default_pool_id, allowed_pools_json FROM projects WHERE id = ?")
+      .get(id) as { default_pool_id: string | null; allowed_pools_json: string | null } | undefined;
+    if (!row) {
+      return { status: "absent" };
+    }
+    const defaultPoolId = row.default_pool_id?.trim() || undefined;
+    let allowedPools: string[] | undefined;
+    if (row.allowed_pools_json) {
+      const parsed: unknown = JSON.parse(row.allowed_pools_json);
+      if (Array.isArray(parsed)) {
+        allowedPools = parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+      }
+    }
+    return {
+      status: "present",
+      ...(defaultPoolId ? { defaultPoolId } : {}),
+      ...(allowedPools ? { allowedPools } : {}),
+    };
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * Strict read of a project's `default_pool_id`, distinguishing absent from DB
  * read errors so active-pool resolution fails closed on DB faults.

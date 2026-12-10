@@ -45,9 +45,46 @@ describe("resolving a request's harness from its key", () => {
       keyId: "ak_seat1",
       sessionKey: "agent:main:acp:claude-7",
       harness: "claude",
+      agentId: "main",
       position: { arcTeam: "leaflet-1", role: "worker", label: "ui-api" },
       projectId: "project-a",
     });
+  });
+
+  it("carries agentId, sessionPoolId and falls back to projectOf when seat.projectId is absent", () => {
+    const caller = resolveHarnessCaller("ak_seat1", {
+      ...deps([seat({ agentId: "arc-coder", projectId: undefined })], {
+        "agent:arc-coder:acp:claude-9": {
+          acp: { agent: "claude" } as never,
+          poolId: "g1",
+          poolAssignedBy: "inherited",
+        },
+      }),
+      seatOf: () => seat({ agentId: "arc-coder", sessionKey: "agent:arc-coder:acp:claude-9", projectId: undefined }),
+      projectOf: () => "local-one",
+    });
+    expect(caller?.agentId).toBe("arc-coder");
+    expect(caller?.projectId).toBe("local-one");
+    expect(caller?.sessionPoolId).toBe("g1");
+    expect(caller?.sessionPoolAssignedBy).toBe("inherited");
+  });
+
+  it("prefers live projectOf (session_projects) over stale seat.projectId when a chat moves projects", () => {
+    const movedIntoLocal = resolveHarnessCaller("ak_seat1", {
+      ...deps([seat({ projectId: "one-p" })], {
+        "agent:main:acp:claude-7": { acp: { agent: "claude" } as never },
+      }),
+      projectOf: () => "local-one",
+    });
+    expect(movedIntoLocal?.projectId).toBe("local-one");
+
+    const fallbackToSeat = resolveHarnessCaller("ak_seat1", {
+      ...deps([seat({ projectId: "local-one" })], {
+        "agent:main:acp:claude-7": { acp: { agent: "claude" } as never },
+      }),
+      projectOf: () => undefined,
+    });
+    expect(fallbackToSeat?.projectId).toBe("local-one");
   });
 
   it("resolves two keys to their own harnesses, so each is routed by its own rule", () => {
