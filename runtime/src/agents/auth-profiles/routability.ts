@@ -657,9 +657,10 @@ function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Se
 /**
  * The plan accounts that cover each kind: a subscription or included account,
  * other than `excludeProfileId`, that serves the kind, is eligible or lapsed (a
- * sign-in that needs reconnecting is still the account the operator chose) and
- * is not switched off. A cooling plan account counts. A free provider is no
- * plan and covers nothing. Profile ids in store order.
+ * sign-in that needs reconnecting is still the account the operator chose), is
+ * on in Arc, is not switched off, and is routable for the kind. A cooling plan
+ * account counts. A free provider is no plan and covers nothing. Profile ids in
+ * store order.
  */
 export function planCoverage(params: {
   store: AuthProfileStore;
@@ -679,11 +680,17 @@ export function planCoverage(params: {
     if (isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)) {
       continue;
     }
+    if (accountUseRefusal(params.store, profileId) !== undefined) {
+      continue;
+    }
     const eligibility = evaluateStoredCredentialEligibility({ credential, now });
     if (!eligibility.eligible && eligibility.reasonCode !== "expired") {
       continue;
     }
     for (const served of servedKindsOfStoredProfile(params.store, profileId)) {
+      if (readAccountPlace(params.store, profileId, served) === "not_routable") {
+        continue;
+      }
       covered.set(served, [...(covered.get(served) ?? []), profileId]);
     }
   }
@@ -954,12 +961,14 @@ export function accountUsedFor(params: {
       modelKey: profileId,
       accountReason: verdict.routable ? undefined : verdict.reason,
     }).decidedBy as Extract<DecidingLevel, "account" | "nothing">;
-    // A plan account the operator switched off for this kind covers nothing of it here; never list the account itself
-    // or a parent router connection whose derived accounts represent the sign-ins behind it.
+    // A plan account the operator switched off (off in Arc or placed not_routable for this kind) covers nothing of it
+    // here; never list the account itself or a parent router connection whose derived accounts represent the sign-ins
+    // behind it.
     const coveredBy = (coverage.get(kind) ?? []).filter(
       (planProfileId) =>
         planProfileId !== profileId &&
         !routerParents.has(planProfileId) &&
+        accountUseRefusal(store, planProfileId) === undefined &&
         readAccountPlace(store, planProfileId, kind) !== "not_routable",
     );
     const why: UsedForWhy | undefined = verdict.routable

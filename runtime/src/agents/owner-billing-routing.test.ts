@@ -61,7 +61,8 @@ describe("owner-billing routing, billing holds, chain leading, and cost zeroing 
     expect(
       providerRoutability({ store: unplaced, provider: "1p-provider", kind: "chat", modelId: "claude-sonnet-4-6" }),
     ).toMatchObject({ routable: false, canBill: false });
-    expect(planCoverage({ store: unplaced }).get("chat")).toContain("1p-provider:default");
+    // Unplaced (not_routable) account cannot serve automatic chat, so it does not cover chat in planCoverage (T-1210).
+    expect(planCoverage({ store: unplaced }).get("chat")).toBeUndefined();
 
     // Newly gained kind with no stored place stays not_routable even after Flat rate.
     const gainedKind = makeStore({
@@ -87,6 +88,7 @@ describe("owner-billing routing, billing holds, chain leading, and cost zeroing 
       },
     });
     expect(readAccountPlace(placedRoutable, "1p-provider:default", "chat", "claude-sonnet-4-6")).toBe("routable");
+    expect(planCoverage({ store: placedRoutable }).get("chat")).toContain("1p-provider:default");
 
     // Case C: explicit not_routable stays not_routable even when set to Flat rate (D-1130).
     const explicitlyKeptOut = makeStore({
@@ -108,6 +110,7 @@ describe("owner-billing routing, billing holds, chain leading, and cost zeroing 
         modelId: "claude-sonnet-4-6",
       }),
     ).toMatchObject({ routable: false, canBill: false });
+    expect(planCoverage({ store: explicitlyKeptOut }).get("chat")).toBeUndefined();
   });
 
   it("applies per-model overrides cleanly for billing holds, chatRowJudge, chain leading, accountServesOnPlan, and turn cost (P1)", () => {
