@@ -14,6 +14,7 @@ import {
 import { routerLocationLabel } from "@/lib/accountPoolDisplay";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
+import { managementHeldSentence } from "@/lib/routerManagementHold";
 import { cn } from "@/lib/utils";
 
 export type RouterConnectionCardItem = {
@@ -28,6 +29,8 @@ export type RouterConnectionCardItem = {
   operatorDisabled?: boolean;
   unreachable?: boolean;
   unreachableUntil?: number;
+  /** The router refused the management key: usage and sync wait until then (epoch ms). Chat still goes out. */
+  managementHeldUntil?: number;
   unpinnedPoolOn?: boolean;
   /** True when the router connection is waiting for the operator's OK (Finish setup / Allow). */
   stepOffered?: boolean;
@@ -83,8 +86,13 @@ function RouterCard({
   const locationLabel = routerLocationLabel(router.baseUrl);
   const syncedText = `${router.syncedCount} ${router.syncedCount === 1 ? "synced account" : "synced accounts"}`;
   // Why accounts are not listed, in plain words (T-1209). A rejected Vault item has its own chip instead.
+  // A refused key that Arc is holding gets the held-key line below, which also says what waits and until when; the
+  // short reason here would say it twice (T-1209, #1185 + #1188).
+  const refusalShownBelow = panelStatus?.syncFailure === "key_refused" && router.managementHeldUntil !== undefined;
   const syncFailureText =
-    panelStatus?.syncFailure && !keyRejected ? ROUTER_SYNC_FAILURE_TEXT[panelStatus.syncFailure] : undefined;
+    panelStatus?.syncFailure && !keyRejected && !refusalShownBelow
+      ? ROUTER_SYNC_FAILURE_TEXT[panelStatus.syncFailure]
+      : undefined;
   const heldAccounts = extractHeldRouterAccounts(panelStatus);
   const routerHealthyAndOn =
     !router.needsAddress &&
@@ -271,6 +279,16 @@ function RouterCard({
             Allow
           </Button>
         </div>
+      ) : null}
+
+      {router.managementHeldUntil !== undefined ? (
+        <p
+          className="mt-2.5 flex items-start gap-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground"
+          data-router-management-held={router.provider}
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+          <span>{managementHeldSentence(router.managementHeldUntil, Date.now())}</span>
+        </p>
       ) : null}
 
       {heldAccounts.length > 0 ? (

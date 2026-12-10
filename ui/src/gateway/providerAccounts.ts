@@ -67,6 +67,8 @@ export type ProviderAccount = {
   notServing?: boolean;
   /** True when the upstream router is unreachable (`routerDown`). */
   routerDown?: boolean;
+  /** The router refused its management key: usage and sync wait until this time (epoch ms). Chat is unaffected. */
+  routerManagementHeldUntil?: number;
   /** Vendor suspension info (`suspendedByProvider`). */
   suspendedByProvider?: { appealUrl?: string };
   /** Whether the account is routable for chat (`routable`). */
@@ -184,6 +186,7 @@ export type ProviderProfileRow = {
   disabledInRouter?: boolean;
   notServing?: boolean;
   routerDown?: boolean;
+  routerManagementHeldUntil?: number;
   suspendedByProvider?: { appealUrl?: string };
   routable?: boolean;
   placeStepOpen?: boolean;
@@ -285,6 +288,7 @@ type OnboardProvider = {
   disabledInRouter?: boolean;
   notServing?: boolean;
   routerDown?: boolean;
+  routerManagementHeldUntil?: number;
   suspendedByProvider?: { appealUrl?: string };
   routable?: boolean;
   placeStepOpen?: boolean;
@@ -444,6 +448,9 @@ export async function loadProviderAccounts(
               ...(p.disabledInRouter === true ? { disabledInRouter: true } : {}),
               ...(p.notServing === true ? { notServing: true } : {}),
               ...(p.routerDown === true ? { routerDown: true } : {}),
+              ...(typeof p.routerManagementHeldUntil === "number"
+                ? { routerManagementHeldUntil: p.routerManagementHeldUntil }
+                : {}),
               ...(p.suspendedByProvider ? { suspendedByProvider: p.suspendedByProvider } : {}),
               ...(typeof p.routable === "boolean" ? { routable: p.routable } : {}),
               ...(p.placeStepOpen === true ? { placeStepOpen: true } : {}),
@@ -481,6 +488,9 @@ export async function loadProviderAccounts(
             ...(p.disabledInRouter === true ? { disabledInRouter: true } : {}),
             ...(p.notServing === true ? { notServing: true } : {}),
             ...(p.routerDown === true ? { routerDown: true } : {}),
+            ...(typeof p.routerManagementHeldUntil === "number"
+              ? { routerManagementHeldUntil: p.routerManagementHeldUntil }
+              : {}),
             ...(p.suspendedByProvider ? { suspendedByProvider: p.suspendedByProvider } : {}),
             ...(typeof p.routable === "boolean" ? { routable: p.routable } : {}),
             ...(p.placeStepOpen === true ? { placeStepOpen: true } : {}),

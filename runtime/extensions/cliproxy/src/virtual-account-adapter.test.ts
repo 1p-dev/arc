@@ -220,7 +220,7 @@ describe("CLIProxyAPI VirtualAccountAdapter — listAccounts & nameAccounts", ()
     expect(codex.display?.status).toBe("not_serving");
   });
 
-  it("holds management key on 401 with zero retries and reports management_held in connectionHealth", async () => {
+  it("holds management key on 401 with zero retries, reports it as a management hold, and leaves connectionHealth alone", async () => {
     const adapter = createCliProxyVirtualAccountAdapter();
     const fetchMock = vi.fn(
       async () => new Response("invalid management key", { status: 401 }),
@@ -238,11 +238,9 @@ describe("CLIProxyAPI VirtualAccountAdapter — listAccounts & nameAccounts", ()
     await expect(adapter.listAccounts(conn)).rejects.toThrow(/401/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const health = adapter.connectionHealth("cliproxy:ban-test", 1_700_000_000_500);
-    expect(health.healthy).toBe(false);
-    if (!health.healthy) {
-      expect(health.reason).toBe("management_held");
-    }
+    // A refused management key says nothing about the client key chat uses (T-1209): shown, never routed on.
+    expect(adapter.connectionHealth("cliproxy:ban-test", 1_700_000_000_500)).toEqual({ healthy: true });
+    expect(adapter.managementHold?.("cliproxy:ban-test", 1_700_000_000_500)?.until).toBeGreaterThan(1_700_000_000_500);
   });
 
   it("nameAccounts assigns stable opaque prefixes skipping existing ones via PATCH /v8/management/credentials/fields", async () => {

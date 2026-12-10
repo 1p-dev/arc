@@ -97,6 +97,7 @@ interface StatusAccountRow {
   routerType?: "cliproxy";
   via?: VirtualAccountVia;
   routerDown?: boolean;
+  routerManagementHeldUntil?: number;
   disabledInRouter?: boolean;
   routerPaused?: boolean;
   suspendedByProvider?: { appealUrl?: string };
@@ -251,6 +252,7 @@ export function ConnectedProviderDetailModal({
             routerType?: "cliproxy";
             via?: unknown;
             routerDown?: boolean;
+            routerManagementHeldUntil?: number;
             disabledInRouter?: boolean;
             routerPaused?: boolean;
             suspendedByProvider?: { appealUrl?: string };
@@ -929,6 +931,7 @@ export function ConnectedProviderDetailModal({
         providerId={row?.provider ?? providerId}
         profileId={profileId}
         viaLabel={effectiveVia?.label}
+        routerManagementHeldUntil={isVia ? row?.routerManagementHeldUntil : undefined}
         title={displayTitle}
         defaultName={effectiveAccount?.email || displayTitle}
         account={effectiveAccount}
