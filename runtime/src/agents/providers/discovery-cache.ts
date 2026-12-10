@@ -9,7 +9,12 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
+import {
+  ensureAuthProfileStore,
+  listProfilesForProvider,
+  resolveAuthProfileOrder,
+  type AuthProfileStore,
+} from "../auth-profiles.js";
 import type { AdapterAccountsSyncResult } from "../auth-profiles/adapter-sync.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
@@ -244,6 +249,19 @@ export function providerDiscoveryNeedsKey(providerId: string): boolean {
 }
 
 /**
+ * Whether the provider's last discovery attempt was refused for auth (401/403), either carrying a key that the
+ * endpoint rejected (`"refused"`) or carrying no key (`"needs_key"`). Cleared on a successful discovery or
+ * `clearProviderDiscoveryBackoff`.
+ */
+export function providerDiscoveryAuthFailure(providerId: string): "refused" | "needs_key" | undefined {
+  const entry = backoff.get(providerId);
+  if (!entry?.authRefused) {
+    return undefined;
+  }
+  return entry.needsKey ? "needs_key" : "refused";
+}
+
+/**
  * Drop the back-off for one provider (or all of them), so the next refresh asks
  * again immediately. Called from the provider RPCs that mean the operator has
  * changed the credential or asked for the connection to be re-made; there is no
@@ -302,10 +320,21 @@ export async function resolveStoredProviderApiKey(params: {
    *  the endpoint refuses it. Not part of the return, which stays the key. */
   onResolved?: (profileId: string) => void;
 }): Promise<string | undefined> {
+  // Discovery reads the shared model list for no turn (T-1207), never for a pool's routing fence (D-1207 /
+  // plans/account-pools-membership/plan.md step 3). Passing the provider's own profiles via `listed` resolves
+  // router connections excluded from Default Pool (`isRouterConnectionAccount`) and keys added under a named pool
+  // (T-1209-key-added-in-named-pool-discovery-keyless) without widening pool-fenced routing.
+  const providerKey = normalizeProviderId(params.provider);
+  const storedOrder = params.store.order?.[providerKey] ?? params.store.order?.[params.provider] ?? [];
+  const configuredOrder = params.cfg?.auth?.order?.[providerKey] ?? params.cfg?.auth?.order?.[params.provider] ?? [];
+  const listed = Array.from(
+    new Set([...storedOrder, ...configuredOrder, ...listProfilesForProvider(params.store, params.provider)]),
+  );
   const order = resolveAuthProfileOrder({
     cfg: params.cfg,
     store: params.store,
     provider: params.provider,
+    listed,
   }).filter((profileId) => discoversWithPlanKey(profileId));
   let lastError: unknown;
   for (const profileId of order) {
@@ -741,6 +770,13 @@ function listFingerprint(rows: readonly unknown[] | undefined): string {
   return rows === undefined ? "none" : JSON.stringify(rows.map((row) => JSON.stringify(row)).toSorted());
 }
 
+function isRouterAdapterProvider(rec: ProviderRecord): boolean {
+  return (
+    Boolean(getVirtualAccountAdapter(rec.type) ?? getVirtualAccountAdapter(rec.id)) ||
+    providerReadsRouterManagement(rec)
+  );
+}
+
 /** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
 async function syncViaVirtualAccountAdapter(params: {
   providerId: string;
@@ -749,6 +785,8 @@ async function syncViaVirtualAccountAdapter(params: {
   readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  /** Tests only: drive the production `syncAdapterAccounts` branch under vitest without injecting `readManagement`. */
+  syncAdapter?: (providerId: string) => Promise<AdapterAccountsSyncResult | undefined>;
 }): Promise<AdapterSyncOutcome> {
   const key = params.providerId.trim().toLowerCase();
   if (params.readManagement) {
@@ -795,12 +833,14 @@ async function syncViaVirtualAccountAdapter(params: {
   if (!params.force && lastAt !== undefined && params.now - lastAt < ADAPTER_SYNC_FLOOR_MS) {
     return { status: "cached", accountsChanged: false };
   }
-  if (process.env.VITEST || process.env.NODE_ENV === "test") {
+  if (!params.syncAdapter && (process.env.VITEST || process.env.NODE_ENV === "test")) {
     return { status: "ok", accountsChanged: true };
   }
   try {
     const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
-    const result = await syncAdapterAccounts({ provider: params.providerId });
+    const result = params.syncAdapter
+      ? await params.syncAdapter(params.providerId)
+      : await syncAdapterAccounts({ provider: params.providerId });
     if (!result) {
       return { status: "failed", accountsChanged: false };
     }
@@ -852,6 +892,8 @@ export function refreshProviderDiscovery(opts?: {
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  /** Tests only: drive the production `syncAdapterAccounts` path without injecting `readManagement`. */
+  syncAdapter?: (providerId: string) => Promise<AdapterAccountsSyncResult | undefined>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -879,6 +921,28 @@ export function refreshProviderDiscovery(opts?: {
     let changed = false;
     // Which provider changed what, for the one log line a change gets: without it a rebuild's cause is a guess.
     const changedBy: string[] = [];
+    const runForcedAdapterSync = async (rec: ProviderRecord): Promise<void> => {
+      const sync = await syncViaVirtualAccountAdapter({
+        providerId: rec.id,
+        force: true,
+        now: stamp,
+        readManagement: opts?.readManagement,
+        autoName: opts?.autoName,
+        syncDerived: opts?.syncDerived,
+        syncAdapter: opts?.syncAdapter,
+      });
+      if (sync.status === "ok") {
+        outcomes.set(rec.id, "ok");
+        changed ||= sync.accountsChanged;
+        if (sync.accountsChanged) {
+          changedBy.push(`provider=${rec.id} reason=accounts`);
+        }
+      } else if (sync.status === "cached") {
+        outcomes.set(rec.id, "ok");
+      } else {
+        outcomes.set(rec.id, "failed");
+      }
+    };
     for (const rec of providers) {
       if (perKey.includes(rec)) {
         const accounts = accountKeys?.[normalizeProviderId(rec.id)];
@@ -892,10 +956,17 @@ export function refreshProviderDiscovery(opts?: {
         changed ||= result.changed;
         continue;
       }
+      const isAdapterConnection = isRouterAdapterProvider(rec);
       // A provider inside its back-off window is not asked at all. This is the
       // whole point of the back-off: skipping the fetch, not making it cheaper.
+      // For a forced router sync, however, the management API uses a separate
+      // management key and must not be blocked by client-key `/v1/models` backoff.
       if (isBackedOff(rec.id, stamp)) {
-        outcomes.set(rec.id, "failed");
+        if (forceManagementRead && isAdapterConnection) {
+          await runForcedAdapterSync(rec);
+        } else {
+          outcomes.set(rec.id, "failed");
+        }
         continue;
       }
       try {
@@ -906,7 +977,6 @@ export function refreshProviderDiscovery(opts?: {
         });
         const { credentialSent } = discovered;
         const adapter = getVirtualAccountAdapter(rec.type) ?? getVirtualAccountAdapter(rec.id);
-        const isAdapterConnection = Boolean(adapter) || providerReadsRouterManagement(rec);
         const models = adapter?.filterDiscoveredModels
           ? adapter.filterDiscoveredModels(discovered.models)
           : discovered.models;
@@ -935,6 +1005,7 @@ export function refreshProviderDiscovery(opts?: {
               readManagement: opts?.readManagement,
               autoName: opts?.autoName,
               syncDerived: opts?.syncDerived,
+              syncAdapter: opts?.syncAdapter,
             });
             changed ||= sync.accountsChanged;
             if (sync.accountsChanged) {
@@ -943,7 +1014,6 @@ export function refreshProviderDiscovery(opts?: {
             outcomes.set(rec.id, sync.status === "failed" && preserveManagementView ? "failed" : "ok");
           }
         } else if (failure) {
-          outcomes.set(rec.id, "failed");
           recordDiscoveryFailure({
             providerId: rec.id,
             profileId: resolved?.profileId,
@@ -951,6 +1021,11 @@ export function refreshProviderDiscovery(opts?: {
             credentialSent,
             now: stamp,
           });
+          if (forceManagementRead && isAdapterConnection) {
+            await runForcedAdapterSync(rec);
+          } else {
+            outcomes.set(rec.id, "failed");
+          }
         } else if (isAdapterConnection && preserveManagementView) {
           const sync = await syncViaVirtualAccountAdapter({
             providerId: rec.id,
@@ -959,6 +1034,7 @@ export function refreshProviderDiscovery(opts?: {
             readManagement: opts?.readManagement,
             autoName: opts?.autoName,
             syncDerived: opts?.syncDerived,
+            syncAdapter: opts?.syncAdapter,
           });
           if (sync.status === "ok") {
             outcomes.set(rec.id, "ok");
@@ -975,7 +1051,6 @@ export function refreshProviderDiscovery(opts?: {
           outcomes.set(rec.id, "failed");
         }
       } catch (err) {
-        outcomes.set(rec.id, "failed");
         const detail = err instanceof Error ? err.message : String(err);
         recordDiscoveryFailure({
           providerId: rec.id,
@@ -986,6 +1061,11 @@ export function refreshProviderDiscovery(opts?: {
           now: stamp,
         });
         log.warn(`discovery failed for ${rec.id}: ${detail}`);
+        if (forceManagementRead && isAdapterConnection) {
+          await runForcedAdapterSync(rec);
+        } else {
+          outcomes.set(rec.id, "failed");
+        }
       }
     }
     lastRefreshAt = stamp;
@@ -1096,6 +1176,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
   readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  syncAdapter?: (providerId: string) => Promise<AdapterAccountsSyncResult | undefined>;
   now?: number;
 }): Promise<void> {
   const targets = opts?.providerIds?.map((id) => id.trim()).filter(Boolean);
@@ -1125,7 +1206,9 @@ export async function refreshProviderDiscoveryNow(opts?: {
     if (selectedProviders.length === 0) {
       return;
     }
-    if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+    const allBlocked = () =>
+      selectedProviders.every((p) => isBackedOff(p.id, stamp) && !(opts?.force && isRouterAdapterProvider(p)));
+    if (allBlocked()) {
       return;
     }
     if (refreshInFlight) {
@@ -1134,7 +1217,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
         return;
       }
       clearTransientTargets();
-      if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+      if (allBlocked()) {
         return;
       }
     }
@@ -1146,6 +1229,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
       forceManagementRead: opts?.force,
       autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
+      syncAdapter: opts?.syncAdapter,
       now: stamp,
     });
     await pass;
@@ -1177,13 +1261,18 @@ export async function syncRouterProviderDiscoveryNow(
     clearTransient();
     const allProviders = opts?.providers ?? discoverableProviders();
     const selectedProviders = allProviders.filter((p) => p.id === id);
-    if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+    if (selectedProviders.length === 0) {
+      return { read: "failed" };
+    }
+    // A router's management read uses a separate management key and must not be blocked by client-key discovery backoff.
+    const allBlocked = () => selectedProviders.every((p) => isBackedOff(p.id, stamp) && !isRouterAdapterProvider(p));
+    if (allBlocked()) {
       return { read: "failed" };
     }
     if (refreshInFlight) {
       await refreshInFlight.catch(() => {});
       clearTransient();
-      if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+      if (allBlocked()) {
         return { read: "failed" };
       }
     }
@@ -1195,6 +1284,7 @@ export async function syncRouterProviderDiscoveryNow(
       forceManagementRead: true,
       autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
+      syncAdapter: opts?.syncAdapter,
       now: stamp,
     });
     await pass;
@@ -1252,6 +1342,7 @@ export async function syncRouterProviderBackground(
       preserveManagementViewOnFailure: true,
       autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
+      syncAdapter: opts?.syncAdapter,
       now: stamp,
     });
     await pass;

@@ -32,6 +32,7 @@ import {
   type DiscoverFns,
   getDiscoveredModels,
   getDiscoveredRawModels,
+  providerDiscoveryAuthFailure,
   providerDiscoveryNeedsKey,
   refreshProviderDiscovery,
   refreshProviderDiscoveryNow,
@@ -993,5 +994,81 @@ describe("the router's management view rides the discovery pass (router plan v2,
     } finally {
       setCatalogChangedSink(null);
     }
+  });
+
+  it("syncRouterProviderDiscoveryNow runs management read even during client-key authRefused backoff (T-1210)", async () => {
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+    const openaiCompat = vi.fn(async (opts: { onFailure?: (f: unknown) => void }) => {
+      opts.onFailure?.({ kind: "auth", status: 401, detail: "HTTP 401" });
+      return [] as ModelDefinitionConfig[];
+    });
+    const refusingDiscover = { ollama: vi.fn(async () => []), openaiCompat } as unknown as DiscoverFns;
+
+    // 1. Client-key 401 puts cliproxy into authRefused backoff.
+    await refreshProviderDiscovery({
+      discover: refusingDiscover,
+      providers: [provider],
+      resolveApiKeys: () => ({ cliproxy: { apiKey: "bad-client-key", profileId: "cliproxy:default" } }), // secret-scan-ok: inert fixture
+      now: 1_000,
+    });
+    expect(openaiCompat).toHaveBeenCalledTimes(1);
+    expect(providerDiscoveryAuthFailure("cliproxy")).toBe("refused");
+
+    // 2. Forced Sync during the backoff window must NOT spam /v1/models, yet MUST run readManagement + syncDerived.
+    const readManagement = vi.fn(async () => VIEW);
+    const syncDerived = vi.fn(async () => {});
+    const okRes = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover: refusingDiscover,
+      providers: [provider],
+      readManagement,
+      syncDerived,
+      now: 2_000,
+    });
+    expect(okRes).toEqual({ read: "ok" });
+    expect(openaiCompat).toHaveBeenCalledTimes(1);
+    expect(readManagement).toHaveBeenCalledWith("cliproxy", { force: true });
+    expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
+    expect(providerDiscoveryAuthFailure("cliproxy")).toBe("refused");
+
+    // 3. When management read also fails during client-key backoff, Sync reports read: "failed".
+    const failRes = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover: refusingDiscover,
+      providers: [provider],
+      readManagement: async () => undefined,
+      syncDerived,
+      now: 3_000,
+    });
+    expect(failRes).toEqual({ read: "failed" });
+    expect(openaiCompat).toHaveBeenCalledTimes(1);
+    expect(syncDerived).toHaveBeenCalledTimes(1);
+
+    // 4. Clearing backoff clears providerDiscoveryAuthFailure too.
+    clearProviderDiscoveryBackoff("cliproxy");
+    expect(providerDiscoveryAuthFailure("cliproxy")).toBeUndefined();
+  });
+
+  it("syncRouterProviderDiscoveryNow still runs management read when /v1/models 401s on the forced pass itself", async () => {
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+    const openaiCompat = vi.fn(async (opts: { onFailure?: (f: unknown) => void }) => {
+      opts.onFailure?.({ kind: "auth", status: 401, detail: "HTTP 401" });
+      return [] as ModelDefinitionConfig[];
+    });
+    const refusingDiscover = { ollama: vi.fn(async () => []), openaiCompat } as unknown as DiscoverFns;
+    const readManagement = vi.fn(async () => VIEW);
+    const syncDerived = vi.fn(async () => {});
+
+    const res = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover: refusingDiscover,
+      providers: [provider],
+      resolveApiKeys: () => ({ cliproxy: { apiKey: "bad-client-key", profileId: "cliproxy:default" } }), // secret-scan-ok: inert fixture
+      readManagement,
+      syncDerived,
+      now: 1_000,
+    });
+    expect(res).toEqual({ read: "ok" });
+    expect(openaiCompat).toHaveBeenCalledTimes(1);
+    expect(readManagement).toHaveBeenCalledWith("cliproxy", { force: true });
+    expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
+    expect(providerDiscoveryAuthFailure("cliproxy")).toBe("refused");
   });
 });

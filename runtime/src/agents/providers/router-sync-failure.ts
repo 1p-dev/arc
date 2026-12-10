@@ -10,13 +10,24 @@
 
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 
-export const ROUTER_SYNC_FAILURES = ["no_key", "key_refused", "redirect_to_signin", "unreachable"] as const;
+export const ROUTER_SYNC_FAILURES = [
+  "no_key",
+  "key_refused",
+  "redirect_to_signin",
+  "unreachable",
+  "client_key_refused",
+  "client_key_missing",
+] as const;
 /**
  * - `no_key`: no management key is linked, so accounts are not listed (chat through the client key still works).
  * - `key_refused`: the router answered 401/403 (wrong key, management off, or a ban); the hold in
  *   `gateway/router-panel/management-hold.ts` then stops sending that key.
  * - `redirect_to_signin`: a redirect or an HTML page where JSON was expected (a sign-in proxy in front of the API).
  * - `unreachable`: a network error, a timeout or any other answer.
+ * - `client_key_refused`: the router refused `/v1/models` (401/403) on the stored client key, so models could not be
+ *   listed even when the management key still reads accounts.
+ * - `client_key_missing`: `/v1/models` answered 401/403 to a request that carried no client key, so models could not
+ *   be listed.
  */
 export type RouterSyncFailure = (typeof ROUTER_SYNC_FAILURES)[number];
 

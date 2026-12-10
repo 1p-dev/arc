@@ -126,7 +126,6 @@ const PICKING: Allowed = new Map([
   ["src/infra/provider-usage.auth.ts", "not a choice: the usage meters read each account's usage"],
   ["src/vault/migration/auth-profiles.ts", "not a choice: the Vault's migration walks every account"],
   ["src/vault/migration/provider-credentials.ts", "not a choice: the Vault's migration walks every account"],
-  ["src/agents/providers/discovery-cache.ts", "on purpose: a custom connection's own model list, on its own account"],
   ["src/commands/models/scan.ts", "on purpose: the CLI's OpenRouter scan, on the OpenRouter connection"],
   ["src/gateway/server-methods/voice.ts", "on purpose: the ElevenLabs voice check, on the connection the page names"],
   ["src/voice/provider-voices.ts", "on purpose: a provider's voice list, on the connection that names it"],
