@@ -60,7 +60,7 @@ function chatModelFor(catalog: ModelCatalogEntry[], provider: string): { provide
   const family = accountProviderFamily(provider);
   const ids = family === "google-ai-studio" ? [provider, "google", "gemini"] : [provider];
   for (const id of ids) {
-    const pick = selectProviderTestModel(catalog, id);
+    const pick = selectCatalogTestModel(catalog, id);
     if (pick) {
       return { provider: pick.provider, model: pick.id };
     }
@@ -87,22 +87,20 @@ function canonicalCuratedRowFor(entry: ModelCatalogEntry): CuratedModel | undefi
 }
 
 /**
- * Pick one test model from a derived router account's own served entries: prefer rows mapped to a current curated
- * canonical model (supplying the canonical model's known cost and grades for ranking only, never mutating catalog
- * rows) so retired unmapped router rows like `claude-3-5-haiku-20241022` never beat active cheapest models such as
- * `claude-haiku-5-5` or `gpt-6-luna`. Falls back to all served rows when nothing maps to the curated catalogue.
+ * Pick one test model for a provider from catalog entries: when any row maps via `canonicalRef` to a current curated
+ * canonical model, prefer those active curated rows (supplying the canonical model's known cost and grades for ranking
+ * only, never mutating catalog rows) so retired unmapped router rows like `claude-3-5-haiku-20241022` never beat
+ * active cheapest models such as `claude-haiku-5-5` or `gpt-6-luna`. Falls back to all rows for the provider when
+ * nothing maps to the curated catalogue (direct providers and local-only routers).
  */
-function selectDerivedRouterTestModel(
-  entries: ModelCatalogEntry[],
-  served: ReadonlySet<string>,
-  provider: string,
-): { provider: string; model: string } | undefined {
-  const servedEntries = entries.filter((entry) => served.has(entry.id));
-  if (servedEntries.length === 0) {
+function selectCatalogTestModel<T extends ModelCatalogEntry>(entries: readonly T[], provider: string): T | undefined {
+  const wanted = provider.trim().toLowerCase();
+  const providerEntries = entries.filter((entry) => entry.provider.toLowerCase() === wanted);
+  if (providerEntries.length === 0) {
     return undefined;
   }
-  const curatedCandidates: TestModelCandidate[] = [];
-  for (const entry of servedEntries) {
+  const curatedCandidates: Array<TestModelCandidate & { readonly original: T }> = [];
+  for (const entry of providerEntries) {
     const curated = canonicalCuratedRowFor(entry);
     if (!curated) {
       continue;
@@ -111,17 +109,38 @@ function selectDerivedRouterTestModel(
     curatedCandidates.push({
       ...entry,
       ...((entry.costUnknown || !entry.cost) && curated.cost ? { cost: curated.cost, costUnknown: false } : {}),
-      ...(!entry.grades && canonicalGrades ? { grades: canonicalGrades } : {}),
+      ...(entry.grades?.provider?.cost === undefined && canonicalGrades
+        ? {
+            grades: {
+              ...entry.grades,
+              ...(canonicalGrades.provider
+                ? { provider: { ...entry.grades?.provider, ...canonicalGrades.provider } }
+                : {}),
+              ...(!entry.grades?.global && canonicalGrades.global ? { global: canonicalGrades.global } : {}),
+            },
+          }
+        : {}),
+      original: entry,
     });
   }
   if (curatedCandidates.length > 0) {
     const pick = selectProviderTestModel(curatedCandidates, provider);
     if (pick) {
-      return { provider: pick.provider, model: pick.id };
+      return pick.original;
     }
   }
-  const fallback = selectProviderTestModel(servedEntries, provider);
-  return fallback ? { provider: fallback.provider, model: fallback.id } : undefined;
+  return selectProviderTestModel(providerEntries, provider);
+}
+
+/** Pick one test model from a derived router account's own served entries. */
+function selectDerivedRouterTestModel(
+  entries: ModelCatalogEntry[],
+  served: ReadonlySet<string>,
+  provider: string,
+): { provider: string; model: string } | undefined {
+  const servedEntries = entries.filter((entry) => served.has(entry.id));
+  const pick = selectCatalogTestModel(servedEntries, provider);
+  return pick ? { provider: pick.provider, model: pick.id } : undefined;
 }
 
 /**

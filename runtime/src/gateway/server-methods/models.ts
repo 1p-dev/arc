@@ -38,12 +38,15 @@ import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
 import { describeProviderAccount } from "../../canon/provider-account-subject.js";
-import { selectProviderTestModel } from "../../canon/test-model.js";
+import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
 import {
   curatedCatalogueNews,
   curatedCatalogueNewsSince,
   curatedCatalogueRevision,
   curatedRankingSources,
+  curatedRowIdForSpelling,
+  curatedRowsForProvider,
+  gradesOf,
   isCuratedChatUnsupported,
 } from "../../catalog/curated-models.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
@@ -66,6 +69,67 @@ function withConfiguredEffort(params: {
       catalog: params.catalog,
     }),
   };
+}
+
+/**
+ * Same canonical-curated preference as `account-test.ts`: when a router provider has rows mapped via `canonicalRef`
+ * to an active curated model, rank those active curated rows using canonical cost and cost grade (without mutating
+ * catalog entries) so retired unmapped rows like `claude-3-5-haiku-20241022` never receive `testModel: true`.
+ * Kept local (no import of `account-test.ts`) so `models.ts` stays off the memory-provider scan graph.
+ */
+function selectListedTestModel(entries: readonly ModelCatalogEntry[], provider: string): ModelCatalogEntry | undefined {
+  const wanted = provider.trim().toLowerCase();
+  const providerEntries = entries.filter((entry) => entry.provider.toLowerCase() === wanted);
+  if (providerEntries.length === 0) {
+    return undefined;
+  }
+  const curatedCandidates: Array<TestModelCandidate & { readonly original: ModelCatalogEntry }> = [];
+  for (const entry of providerEntries) {
+    const ref = entry.canonicalRef?.trim();
+    if (!ref) {
+      continue;
+    }
+    const slash = ref.indexOf("/");
+    if (slash <= 0 || slash >= ref.length - 1) {
+      continue;
+    }
+    const canonicalProvider = ref.slice(0, slash).trim().toLowerCase();
+    const canonicalModelId = ref.slice(slash + 1).trim();
+    if (!canonicalProvider || !canonicalModelId) {
+      continue;
+    }
+    const rows = curatedRowsForProvider(canonicalProvider);
+    if (rows.length === 0) {
+      continue;
+    }
+    const resolvedId = curatedRowIdForSpelling(canonicalProvider, canonicalModelId) ?? canonicalModelId;
+    const target = resolvedId.trim().toLowerCase();
+    const curated = rows.find((row) => row.id.toLowerCase() === target);
+    if (!curated) {
+      continue;
+    }
+    const canonicalProviderGrades = gradesOf(curated).provider;
+    let providerGrades: NonNullable<ModelCatalogEntry["grades"]>["provider"];
+    if (canonicalProviderGrades) {
+      const { powerOff: _powerOff, onPlan: _onPlan, ...rest } = canonicalProviderGrades;
+      providerGrades = rest;
+    }
+    curatedCandidates.push({
+      ...entry,
+      ...((entry.costUnknown || !entry.cost) && curated.cost ? { cost: curated.cost, costUnknown: false } : {}),
+      ...(entry.grades?.provider?.cost === undefined && providerGrades
+        ? { grades: { ...entry.grades, provider: { ...entry.grades?.provider, ...providerGrades } } }
+        : {}),
+      original: entry,
+    });
+  }
+  if (curatedCandidates.length > 0) {
+    const pick = selectProviderTestModel(curatedCandidates, provider);
+    if (pick) {
+      return pick.original;
+    }
+  }
+  return selectProviderTestModel(providerEntries, provider);
 }
 
 /**
@@ -367,7 +431,7 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     try {
       const picks = new Map<string, string>();
       for (const provider of new Set(base.map((entry) => entry.provider))) {
-        const pick = selectProviderTestModel(base, provider);
+        const pick = selectListedTestModel(base, provider);
         if (pick) {
           picks.set(provider, pick.id);
         }
