@@ -82,6 +82,19 @@ function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAge
   return allowed;
 }
 
+/** Whether `targetSessionKey` is explicitly listed in the requester's configured `outsideRelayTargets`. */
+export function isConfiguredOutsideRelayTarget(
+  cfg: PlayerOneConfig,
+  requesterAgentId: string,
+  targetSessionKey: string,
+): boolean {
+  const targetKey = normalizeSessionKey(targetSessionKey);
+  if (!isCanonicalSubagentKey(targetKey)) {
+    return false;
+  }
+  return resolveConfiguredOutsideRelayTargets(cfg, requesterAgentId).has(targetKey);
+}
+
 /**
  * Whether an outside turn may target `targetSessionKey` via team chat.
  *

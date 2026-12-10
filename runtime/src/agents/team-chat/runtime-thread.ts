@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isCanonicalSubagentKey } from "../../canon/outside-relay-targets.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -6,11 +7,13 @@ import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
+import { readJobOriginForSession } from "../../jobs/store/job-origin.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { wrapExternalContent } from "../../security/external-content.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
   decideArcStartTeam,
@@ -18,6 +21,7 @@ import {
   readArcTeamPlace,
   type ArcTeamEntryReader,
 } from "../../sessions/arc-team.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import {
   originToRecord,
   turnProvenanceStamp,
@@ -26,7 +30,9 @@ import {
 } from "../../sessions/message-origin.js";
 import type { writePairedWith } from "../../sessions/paired-session-store.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
+import { isA2aSessionKeyShape, isVoiceSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
+import { originOfSessionRow } from "../../sessions/session-origin.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
@@ -40,6 +46,7 @@ import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-a
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
+import { chatIsHosted, isSharedChatKey } from "../tools/policy/inside-session.js";
 import type { TakeOnCardDeps } from "../tools/policy/take-on-card.js";
 import { createSessionVisibilityGuard } from "../tools/sessions-helpers.js";
 import type { claimLabelFromHolder } from "./label-claim.js";
@@ -59,7 +66,12 @@ import {
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { readSenderPlace } from "./sender-place.js";
 import type { StartProjectDeps } from "./start-project.js";
-import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
+import {
+  isConfiguredOutsideRelayTarget,
+  resolveAgentChatTarget,
+  type AgentChatRuntimeOptions,
+  type AgentChatToolContext,
+} from "./target.js";
 import {
   enqueueTeamChatPost,
   getTeamChatPost,
@@ -255,7 +267,115 @@ export type StartedTeamChatExchange = {
   coreTeam?: TeamRef;
   /** Paired partner session key when started with `pairWith`. */
   pairedWith?: string;
+  /** The provenance actually delivered to the target session (differs from sender's only on approved hook relays). */
+  deliveredProvenance?: InputProvenance;
 };
+
+const EXTERNAL_CONTENT_MARKER_ID_RE = /(<<<(?:END_)?EXTERNAL_UNTRUSTED_CONTENT id=")[0-9a-f]{16}(">>>)/gu;
+
+function normalizeWrappedRelayForCompare(text: string): string {
+  return text.replace(EXTERNAL_CONTENT_MARKER_ID_RE, "$1<id>$2");
+}
+
+/**
+ * Whether `targetSessionKey` is positively an operator-originated local subagent session
+ * that may keep its own rights when receiving an operator-approved webhook relay (T-1210).
+ * Fails closed (`false`) on any missing, outside, hosted, shared, ACP, or unreadable record.
+ */
+function targetSessionIsPositivelyOperator(params: {
+  targetSessionKey: string;
+  loadSessionEntry: typeof loadSessionEntry;
+}): boolean {
+  const key = normalizeSessionKey(params.targetSessionKey);
+  if (!isCanonicalSubagentKey(key) || isA2aSessionKeyShape(key) || isVoiceSessionKey(key) || isSharedChatKey(key)) {
+    return false;
+  }
+  let entry: SessionEntry | undefined;
+  try {
+    entry = params.loadSessionEntry(key).entry;
+  } catch {
+    return false;
+  }
+  if (!entry || entry.acp) {
+    return false;
+  }
+  const chatType = entry.chatType ?? entry.origin?.chatType;
+  if (chatType === "group" || chatType === "channel") {
+    return false;
+  }
+  if (originOfSessionRow(key, entry) !== "operator") {
+    return false;
+  }
+  const spawnedBy = typeof entry.spawnedBy === "string" ? entry.spawnedBy.trim() : undefined;
+  const rootKey = typeof entry.rootSessionKey === "string" ? entry.rootSessionKey.trim() : undefined;
+  if (
+    (spawnedBy && (isSharedChatKey(spawnedBy) || isA2aSessionKeyShape(spawnedBy))) ||
+    (rootKey && (isSharedChatKey(rootKey) || isA2aSessionKeyShape(rootKey)))
+  ) {
+    return false;
+  }
+  try {
+    if (
+      chatIsHosted({ sessionKey: key, spawnedBy }) ||
+      (rootKey && chatIsHosted({ sessionKey: key, spawnedBy: rootKey }))
+    ) {
+      return false;
+    }
+    const jobOrigin = readJobOriginForSession(key);
+    if (jobOrigin !== undefined && jobOrigin !== "operator") {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Approved webhook relay (T-1210, option a): strictly when a clean `hook` turn sends to an
+ * operator-configured `outsideRelayTargets` session whose own immutable origin is positively
+ * `"operator"`, the target turn keeps its own `"operator"` rights and the relayed text is
+ * fenced as quoted untrusted webhook content (`wrapExternalContent`). Contact relays (`direct`,
+ * `contact`, `group`, `phone`, `remote`, `api`), non-approved targets, new child starts, and
+ * non-operator target sessions remain completely unchanged.
+ */
+function shouldKeepOperatorRightsForApprovedHookRelay(params: {
+  senderOrigin: TurnOrigin | undefined;
+  context: AgentChatToolContext;
+  targetSessionKey: string;
+  shouldCreateSession?: boolean;
+}): boolean {
+  if (params.shouldCreateSession === true) {
+    return false;
+  }
+  const sender = params.senderOrigin;
+  if (
+    !sender ||
+    sender.origin !== "hook" ||
+    sender.unreadable === true ||
+    sender.doorDefault === true ||
+    sender.sessionRefused === true ||
+    sender.unverifiedReason !== undefined ||
+    (sender.scheduledJobs && sender.scheduledJobs.length > 0)
+  ) {
+    return false;
+  }
+  if (!isConfiguredOutsideRelayTarget(params.context.cfg, params.context.requesterAgentId, params.targetSessionKey)) {
+    return false;
+  }
+  return targetSessionIsPositivelyOperator({
+    targetSessionKey: params.targetSessionKey,
+    loadSessionEntry: params.context.loadSessionEntry,
+  });
+}
+
+function wrapRelayedWebhookMessage(redactedMessage: string, senderSessionKey: string): string {
+  return wrapExternalContent(redactedMessage, {
+    source: "webhook",
+    sender: senderSessionKey,
+    includeWarning: true,
+  });
+}
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
   return {
@@ -1045,14 +1165,27 @@ export async function startTeamChatExchange(params: {
         : {}),
       chain: params.chain,
     };
-    const provenance = {
+    const approvedHookRelay = shouldKeepOperatorRightsForApprovedHookRelay({
+      senderOrigin: params.senderOrigin,
+      context: params.context,
+      targetSessionKey: oriented.recipientSessionKey,
+      shouldCreateSession,
+    });
+    const deliveredOriginStamp = approvedHookRelay
+      ? { origin: "operator" as const }
+      : turnProvenanceStamp(params.senderOrigin);
+    const provenance: InputProvenance = {
       kind: "inter_session" as const,
       sourceSessionKey: oriented.senderSessionKey,
       sourceChannel: params.options.agentChannel,
       sourceTool: "teammate",
-      ...turnProvenanceStamp(params.senderOrigin),
+      ...deliveredOriginStamp,
       ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
     };
+    const redactedMessage = redactTeamChatMessage(params.message).text;
+    const deliveredMessageText = approvedHookRelay
+      ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
+      : redactedMessage;
 
     // Set once the new session is created and kept: a failure after it (its
     // first message not delivered) still names it.
@@ -1100,7 +1233,7 @@ export async function startTeamChatExchange(params: {
         idempotencyKey,
         input: {
           kind: "user",
-          text: redactTeamChatMessage(params.message).text,
+          text: deliveredMessageText,
           inputProvenance: provenance,
           teamChat: buildRunContext(delivered),
         },
@@ -1154,6 +1287,7 @@ export async function startTeamChatExchange(params: {
           ...(created?.role ? { role: created.role } : {}),
           ...(created?.coreTeam ? { coreTeam: created.coreTeam } : {}),
           ...(shouldCreateSession && params.pairWith ? { pairedWith: params.pairWith.sessionKey } : {}),
+          deliveredProvenance: provenance,
         },
       };
     } catch (error) {
@@ -1234,13 +1368,26 @@ export async function queueTeamChatPost(params: {
         }),
       };
     }
+    const approvedHookRelay = shouldKeepOperatorRightsForApprovedHookRelay({
+      senderOrigin: params.senderOrigin,
+      context: params.context,
+      targetSessionKey: oriented.recipientSessionKey,
+    });
+    const redactedMessage = redactTeamChatMessage(params.message).text;
+    const deliveredPostText = approvedHookRelay
+      ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
+      : redactedMessage;
+    const postMessagesMatch = (storedMessage: string): boolean =>
+      approvedHookRelay
+        ? normalizeWrappedRelayForCompare(storedMessage) === normalizeWrappedRelayForCompare(deliveredPostText)
+        : storedMessage === deliveredPostText;
     if (params.postId) {
       const existing = getTeamChatPost(params.postId);
       if (existing) {
         const samePost =
           existing.threadId === current.threadId &&
           existing.targetSessionKey === oriented.recipientSessionKey &&
-          existing.descriptor.message === redactTeamChatMessage(params.message).text &&
+          postMessagesMatch(existing.descriptor.message) &&
           (!params.jobId || existing.descriptor.teamChat.jobId === params.jobId) &&
           (!params.taskId || existing.descriptor.teamChat.taskId === params.taskId);
         if (!samePost) {
@@ -1292,20 +1439,23 @@ export async function queueTeamChatPost(params: {
       chain: params.chain,
     };
     try {
+      const deliveredOriginStamp = approvedHookRelay
+        ? { origin: "operator" as const }
+        : turnProvenanceStamp(params.senderOrigin);
       const stored = enqueueTeamChatPost({
         postId,
         threadId: current.threadId,
         targetSessionKey: oriented.recipientSessionKey,
         descriptor: {
-          // Stored already masked, so the queued path and the wake path hand
-          // the recipient the same bytes.
-          message: redactTeamChatMessage(params.message).text,
+          // Stored already masked (and fenced on approved webhook relays), so
+          // the queued path and the wake path hand the recipient the same bytes.
+          message: deliveredPostText,
           teamChat: incoming,
           provenance: {
             kind: "inter_session",
             sourceSessionKey: oriented.senderSessionKey,
             sourceTool: "teammate",
-            ...turnProvenanceStamp(params.senderOrigin),
+            ...deliveredOriginStamp,
             ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
           },
         },
@@ -1313,7 +1463,7 @@ export async function queueTeamChatPost(params: {
       if (
         stored.threadId !== current.threadId ||
         stored.targetSessionKey !== oriented.recipientSessionKey ||
-        stored.descriptor.message !== redactTeamChatMessage(params.message).text
+        !postMessagesMatch(stored.descriptor.message)
       ) {
         throw new Error("This idempotency key is already used by a different team-chat post.");
       }
