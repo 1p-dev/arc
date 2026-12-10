@@ -34,7 +34,7 @@ import { createPlayerOneCodingTools } from "../../pi-tools.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../policy/local-resource-principal.js";
 import { createGatewaySessionInputDeliveryService } from "../../session-input/gateway.js";
 import { createSessionInputQueueStore } from "../../session-input/store.js";
-import type { DeliverSessionInputParams } from "../../session-input/types.js";
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../session-input/types.js";
 import { SANDBOX_BUILTINS } from "../../tools/policy/agent-groups-access.js";
 import { TOOLS_ANY_ACTIVE } from "../../tools/policy/agent-tool-groups.js";
 import { checkOutsideTurnToolCall, isToolAllowedOnOutsideTurn } from "../../tools/policy/outside-turn-gate.js";
@@ -401,14 +401,10 @@ describe("sandbox_nudge (T-1210)", () => {
     }
 
     const keys: string[] = [];
-    const deliverNudge = vi.fn(
-      async (
-        params: DeliverSessionInputParams,
-      ): Promise<{ deliveryId: string; status: "queued" | "steered" | "duplicate" }> => {
-        keys.push(params.idempotencyKey);
-        return { deliveryId: `del-${keys.length}`, status: "queued" };
-      },
-    );
+    const deliverNudge = vi.fn(async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
+      keys.push(params.idempotencyKey);
+      return { deliveryId: `del-${keys.length}`, status: "queued" };
+    });
 
     // Two runless calls with the exact same toolCallId (e.g. same-ms /tools/invoke) get distinct idempotency keys.
     const runlessTool = createSandboxNudgeTool(
