@@ -129,7 +129,7 @@ export async function writeAgentOutsideRelayTargets(params: {
       const list = Array.isArray(fresh.agents?.list)
         ? (fresh.agents.list as Array<{ id?: string; outsideRelayTargets?: string[] }>)
         : null;
-      const entry = list?.find((item) => Boolean(item?.id) && normalizeAgentId(item.id!) === agentId);
+      const entry = list?.find((item) => typeof item?.id === "string" && normalizeAgentId(item.id) === agentId);
       if (!entry) {
         notFound = true;
         return SKIP_WRITE;

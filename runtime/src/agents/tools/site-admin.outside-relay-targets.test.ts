@@ -175,7 +175,7 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
       }),
     );
 
-    expect(res.ok).toBe(true);
+    expect(res.error).toBeUndefined();
     expect(res.status).toBe("pending");
     expect(typeof res.requestId).toBe("string");
     // The card names the target agent, the target session, and what outside turns could then reach.
@@ -207,7 +207,7 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
         updates: { outsideRelayTargets: [TARGET_LEAD] },
       }),
     );
-    expect(res.ok).toBe(true);
+    expect(res.error).toBeUndefined();
     expect(res.status).toBe("pending");
 
     const denied = await resolvePermissionRequest({
@@ -306,7 +306,7 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
         updates: { outsideRelayTargets: [TARGET_LEAD] },
       }),
     );
-    expect(res.ok).toBe(true);
+    expect(res.error).toBeUndefined();
     expect(res.status).toBe("pending");
 
     // Concurrent operator change on disk before Approve is clicked.
@@ -351,7 +351,7 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
         updates: { outsideRelayTargets: null },
       }),
     );
-    expect(res.ok).toBe(true);
+    expect(res.error).toBeUndefined();
     expect(res.status).toBe("pending");
     expect(res.question).toContain(SECOND_TARGET);
     expect(res.question).toContain("site default");

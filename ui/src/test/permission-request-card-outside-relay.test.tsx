@@ -66,7 +66,7 @@ describe("the outside-relay-targets permission request card", () => {
       "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be able to message these sessions.",
     );
     expect(container.querySelector("[data-permission-request-permissions-link]")?.getAttribute("href")).toBe(
-      "/agents/local-lead/settings",
+      "/agents/local-lead/settings/permissions",
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
