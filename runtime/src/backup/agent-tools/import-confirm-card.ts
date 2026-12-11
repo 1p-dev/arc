@@ -16,13 +16,36 @@
 // them could put "Allow notifications?" on a card that restores agents and
 // skills, and the operator's press would mean nothing. Pure.
 
+import { chatKindOf } from "../../sessions/session-key-utils.js";
 import type { CardRecord } from "../../ui-cards/types.js";
+import type { ImportChatKind } from "../full-contracts.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";
 const IMPORT_CONFIRM_LABEL = "Import";
+const FULL_RESTORE_CONFIRM_LABEL = "Restore";
 
 /** Per kind of item (`chat`, `agent`, `skill`, ...): how many the plan adds and replaces. */
-export type KindCounts = Record<string, { create: number; overwrite: number }>;
+export type KindCounts = Record<
+  string,
+  {
+    create: number;
+    overwrite: number;
+    /** Chats only: how many of those are cron runs (scheduled runs), so the card can split them out. */
+    cron?: { create: number; overwrite: number };
+  }
+>;
+
+/** Where the incoming items go and what happens on a clash: the choices the one yes covers. */
+export type ImportOrganisation = {
+  /** Each planned project: its name in the backup, and the project here it lands in, or the new one it becomes. */
+  projects: Array<{ from: string; to: string; isNew: boolean; matchedByName?: true }>;
+  /** The rule for an item already here, and any rule of its own a kind has. */
+  clash: { byDefault: "skip" | "overwrite"; byKind: Record<string, "skip" | "overwrite"> };
+  /** Memory Spaces and workspaces the plan replaces: the name here, and the backup's when it differs. */
+  replaced: Array<{ kind: string; name: string; incoming?: string }>;
+  /** Kinds the backup holds that the plan brings none of. */
+  kindsLeftOut: string[];
+};
 
 export type ImportConfirmFacts = {
   importId: string;
@@ -30,14 +53,145 @@ export type ImportConfirmFacts = {
   kinds: KindCounts;
   /** Items the plan leaves as they are (already here, or not selected). */
   untouched: number;
+  /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
+  leftOutChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** Non-instance items left out of the plan (by `except` or `select`), counted by entity kind (excluding chats already counted in `leftOutChatKinds`). */
+  leftOutByKind?: Record<string, number>;
+  /** Planned items whose owning agent no longer exists (soft `orphan_agent`), counted by entity kind. */
+  orphanAgentByKind?: Record<string, number>;
+  /** True when the plan applies the `instance` part (a full restore, not a merge). */
+  fullRestore?: boolean;
+  /** Where the backup comes from: proven host for a pull, or archive's own label for uploaded parts. */
+  source?: string | null;
+  /** How the backup arrived, so the card distinguishes a proven pull host from the archive's self-reported label. */
+  sourceKind?: "pull" | "archive";
+  /** True when a full restore overwrites built-in agents, spaces or projects on this Arc. */
+  replacesBuiltIns?: boolean;
+  /** True when this import was unlocked using a Vault item on this Arc (which stays). */
+  hasUnlockVaultItem?: boolean;
+  /** True when this import's move code came from a Vault item on this Arc (which stays). */
+  hasMoveCodeVaultItem?: boolean;
+  /** False when a full restore leaves no usable AI provider keys on the restored Arc. Defaults to true when omitted. */
+  hasProviderKeys?: boolean;
+  /** Colliding backup chats kept (not restored) during a full restore because the asking chat stays. */
+  skippedCollidingChats?: ReadonlyArray<{ sessionKey: string; name: string }>;
+  /** Additional automations switched off on a merge (flow schedules and active jobs). */
+  switchedOff?: { flowSchedules?: number; activeJobs?: number };
+  /** Imported scheduled tasks on a merge whose delivery channel isn't set up on this Arc. */
+  missingDeliveryChannelTasks?: number;
   includesSecrets: boolean;
+  organisation?: ImportOrganisation;
 };
+
+/** The most entries a card names in one list; the rest are counted. */
+export const CARD_LIST_LIMIT = 5;
+/** The longest name a card shows, in characters, before it is cut with an ellipsis. */
+const CARD_NAME_LIMIT = 40;
+
+/**
+ * A name someone else chose (the backup's, another chat's, the agent's), made
+ * safe to show inside the card's markdown: no control, format or bidi
+ * characters, no markdown or link syntax, no quotes of its own to close the
+ * card's, whitespace collapsed and its length capped. Empty when nothing
+ * printable is left.
+ */
+export function quoted(name: string): string {
+  const plain = name
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
+    // After the markdown is gone, so "ht*tp://" cannot become a link once its "*" is dropped.
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const points = codePointsOf(plain);
+  return points.length > CARD_NAME_LIMIT
+    ? `${points
+        .slice(0, CARD_NAME_LIMIT - 1)
+        .join("")
+        .trimEnd()}…`
+    : plain;
+}
+
+/** A text's code points, so a cut never splits a character in two. */
+export function codePointsOf(text: string): string[] {
+  const points: string[] = [];
+  for (const point of text) {
+    points.push(point);
+  }
+  return points;
+}
+
+function q(name: string): string {
+  return `\u201C${quoted(name) || "unnamed"}\u201D`;
+}
+
+/** A list of at most CARD_LIST_LIMIT entries, the rest counted. */
+function capped(entries: readonly string[]): string {
+  const shown = entries.slice(0, CARD_LIST_LIMIT);
+  const more = entries.length - shown.length;
+  return more > 0 ? `${shown.join("; ")}; and ${more} more` : shown.join("; ");
+}
+
+function kindPlural(kind: string): string {
+  return (KIND_NAMES[kind] ?? [kind, kind])[1];
+}
+
+function ruleWords(rule: "skip" | "overwrite"): string {
+  return rule === "overwrite" ? "replaced" : "kept";
+}
+
+/** The card's lines on where things go and what happens on a clash, in a fixed order. */
+function organisationLines(organisation: ImportOrganisation, leftOutByKind?: Record<string, number>): string[] {
+  const lines: string[] = [];
+  if (organisation.projects.length > 0) {
+    const formatProject = (project: ImportOrganisation["projects"][number]): string =>
+      project.isNew
+        ? `${q(project.from)} as a new project ${q(project.to)}`
+        : project.matchedByName
+          ? `${q(project.from)} \u2192 ${q(project.to)} (same name)`
+          : `${q(project.from)} into ${q(project.to)}`;
+    const sameName = organisation.projects.filter((project) => !project.isNew && project.matchedByName);
+    const other = organisation.projects.filter((project) => project.isNew || !project.matchedByName);
+    // Every project matched automatically by name stays visible on the card so the one yes covers it.
+    const entries = [...sameName.map(formatProject), ...other.map(formatProject)];
+    const limit = Math.max(CARD_LIST_LIMIT, sameName.length);
+    const shown = entries.slice(0, limit);
+    const more = entries.length - shown.length;
+    lines.push(`Projects: ${more > 0 ? `${shown.join("; ")}; and ${more} more` : shown.join("; ")}.`);
+  }
+  const { byDefault, byKind } = organisation.clash;
+  const exceptions = Object.keys(byKind)
+    .toSorted()
+    .filter((kind) => kind !== "chat")
+    .map((kind) => `${kindPlural(kind)} ${ruleWords(byKind[kind])}`);
+  lines.push(
+    `Items already here: ${ruleWords(byDefault)}${exceptions.length > 0 ? `, except ${capped(exceptions)}` : ""}; chats already here are always kept.`,
+  );
+  if (organisation.replaced.length > 0) {
+    const entries = organisation.replaced.map(
+      (item) =>
+        `${(KIND_NAMES[item.kind] ?? [item.kind])[0]} ${q(item.name)}${item.incoming === undefined ? "" : ` (the backup's ${q(item.incoming)})`}`,
+    );
+    lines.push(`Replaced with the backup's: ${capped(entries)}.`);
+  }
+  const remainingLeftOutKinds = organisation.kindsLeftOut.filter(
+    (kind) => !(leftOutByKind && (leftOutByKind[kind] ?? 0) > 0),
+  );
+  if (remainingLeftOutKinds.length > 0) {
+    const leftOut = remainingLeftOutKinds
+      .toSorted()
+      .map((kind) => (kind === "instance" ? "the backup's own instance settings" : kindPlural(kind)));
+    lines.push(`Not brought, by choice: ${capped(leftOut)}.`);
+  }
+  return lines;
+}
 
 export type ImportConfirmCard = {
   title: string;
   summary: string;
   components: Array<Record<string, unknown>>;
-  data: { importId: string; planDigest: string };
+  data: { importId: string; planDigest: string; fullRestore?: boolean; hasProviderKeys?: boolean };
   finalActions: string[];
 };
 
@@ -66,6 +220,10 @@ export function countsByKind(operations: ReadonlyArray<{ sourceKey: string; oper
     const kind = sourceKey.slice(0, Math.max(0, sourceKey.indexOf(":"))) || sourceKey;
     kinds[kind] ??= { create: 0, overwrite: 0 };
     kinds[kind][operation] += 1;
+    if (kind === "chat" && chatKindOf(sourceKey.slice("chat:".length)) === "cron") {
+      kinds[kind].cron ??= { create: 0, overwrite: 0 };
+      kinds[kind].cron[operation] += 1;
+    }
   }
   return kinds;
 }
@@ -79,24 +237,256 @@ function listed(kinds: KindCounts, operation: "create" | "overwrite"): string {
   return Object.keys(kinds)
     .toSorted()
     .filter((kind) => kinds[kind][operation] > 0)
-    .map((kind) => named(kind, kinds[kind][operation]))
+    .map((kind) => {
+      const text = named(kind, kinds[kind][operation]);
+      const cron = kind === "chat" ? (kinds[kind].cron?.[operation] ?? 0) : 0;
+      return cron > 0 ? `${text}, of which ${cron} ${cron === 1 ? "scheduled run" : "scheduled runs"}` : text;
+    })
     .join(", ");
 }
 
+const CHAT_KIND_NAMES: Record<ImportChatKind, [string, string]> = {
+  cron: ["cron run", "cron runs"],
+  helper: ["helper chat", "helper chats"],
+  user: ["user chat", "user chats"],
+};
+
+const CHAT_KIND_ORDER: readonly ImportChatKind[] = ["cron", "helper", "user"];
+
+/** Human-readable count of chats left out by kind, e.g. "214 cron runs and 40 helper chats", or null when none. */
+export function formatLeftOutChatKinds(counts: Partial<Record<ImportChatKind, number>> | undefined): string | null {
+  if (!counts) {
+    return null;
+  }
+  const parts: string[] = [];
+  for (const kind of CHAT_KIND_ORDER) {
+    const count = counts[kind] ?? 0;
+    if (count > 0) {
+      const [one, many] = CHAT_KIND_NAMES[kind];
+      parts.push(`${count} ${count === 1 ? one : many}`);
+    }
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+  return joinAnd(parts);
+}
+
+/** Human-readable count of all left-out items by kind, combining chat-kind filter counts and explicit leave-outs. */
+export function formatLeftOutItems(
+  leftOutChatKinds: Partial<Record<ImportChatKind, number>> | undefined,
+  leftOutByKind: Record<string, number> | undefined,
+): string | null {
+  const parts: string[] = [];
+  if (leftOutChatKinds) {
+    for (const kind of CHAT_KIND_ORDER) {
+      const count = leftOutChatKinds[kind] ?? 0;
+      if (count > 0) {
+        const [one, many] = CHAT_KIND_NAMES[kind];
+        parts.push(`${count} ${count === 1 ? one : many}`);
+      }
+    }
+  }
+  if (leftOutByKind) {
+    for (const kind of Object.keys(leftOutByKind).toSorted()) {
+      const count = leftOutByKind[kind] ?? 0;
+      if (count > 0) {
+        parts.push(named(kind, count));
+      }
+    }
+  }
+  return parts.length > 0 ? joinAnd(parts) : null;
+}
+
+function joinAnd(parts: readonly string[]): string {
+  if (parts.length <= 1) {
+    return parts[0] ?? "";
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+const ORPHAN_KIND_ORDER = ["chat", "workspace", "job", "scheduledTask"] as const;
+
+/**
+ * One plain sentence when items from deleted/unregistered agents come in as
+ * they are (both full restore and merge). Null when there are none.
+ */
+export function formatOrphanAgentItemsLine(counts: Record<string, number> | undefined): string | null {
+  if (!counts) {
+    return null;
+  }
+  const orderedKinds = [
+    ...ORPHAN_KIND_ORDER.filter((kind) => (counts[kind] ?? 0) > 0),
+    ...Object.keys(counts)
+      .filter((kind) => !(ORPHAN_KIND_ORDER as readonly string[]).includes(kind) && (counts[kind] ?? 0) > 0)
+      .toSorted(),
+  ];
+  if (orderedKinds.length === 0) {
+    return null;
+  }
+  let total = 0;
+  const parts = orderedKinds.map((kind) => {
+    const count = counts[kind] ?? 0;
+    total += count;
+    return named(kind, count);
+  });
+  return total === 1
+    ? `${parts[0]} from an agent that no longer exists comes in as it is.`
+    : `${joinAnd(parts)} from agents that no longer exist come in as they are.`;
+}
+
+/**
+ * One sentence on a merge when the plan brings automations that arrive switched
+ * off (scheduled tasks, declared flow schedules, and active jobs). Absent on a
+ * full restore (which restores states via Go live) or when none come in.
+ */
+function switchedOffMergeLine(facts: ImportConfirmFacts): string | null {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  if (isFullRestore) {
+    return null;
+  }
+  const scheduledTasks = (facts.kinds.scheduledTask?.create ?? 0) + (facts.kinds.scheduledTask?.overwrite ?? 0);
+  const flowSchedules = facts.switchedOff?.flowSchedules ?? 0;
+  const activeJobs = facts.switchedOff?.activeJobs ?? 0;
+  const parts: string[] = [];
+  let total = 0;
+  if (scheduledTasks > 0) {
+    parts.push(`${scheduledTasks} ${scheduledTasks === 1 ? "scheduled task" : "scheduled tasks"}`);
+    total += scheduledTasks;
+  }
+  if (flowSchedules > 0) {
+    parts.push(`${flowSchedules} ${flowSchedules === 1 ? "flow schedule" : "flow schedules"}`);
+    total += flowSchedules;
+  }
+  if (activeJobs > 0) {
+    parts.push(`${activeJobs} ${activeJobs === 1 ? "job" : "jobs"}`);
+    total += activeJobs;
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+  const verb = parts.length === 1 && total === 1 ? "comes" : "come";
+  return `${joinAnd(parts)} ${verb} in switched off; turn on the ones you want.`;
+}
+
+/**
+ * One sentence on a merge when imported scheduled tasks deliver to a channel
+ * this Arc doesn't have set up. Absent on a full restore or when none do.
+ */
+function missingDeliveryChannelMergeLine(facts: ImportConfirmFacts): string | null {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  if (isFullRestore) {
+    return null;
+  }
+  const count = facts.missingDeliveryChannelTasks ?? 0;
+  if (count <= 0) {
+    return null;
+  }
+  return count === 1
+    ? "1 imported scheduled task delivers to a channel this Arc doesn't have."
+    : `${count} imported scheduled tasks deliver to a channel this Arc doesn't have.`;
+}
+
+/**
+ * A proven pull host (`new URL(origin).host`, e.g. `www.example.com:8443`),
+ * safe for card markdown without stripping a `www.` hostname prefix.
+ */
+function quotedPullHost(host: string): string {
+  const plain = host
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")
+    .replace(/[^A-Za-z0-9._:-]/gu, "")
+    .trim();
+  const points = codePointsOf(plain);
+  return points.length > CARD_NAME_LIMIT ? `${points.slice(0, CARD_NAME_LIMIT - 1).join("")}…` : plain;
+}
+
+function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
+  const cleanSource = facts.source
+    ? facts.sourceKind === "pull"
+      ? quotedPullHost(facts.source)
+      : quoted(facts.source)
+    : "";
+  const copyOf = !cleanSource
+    ? "this backup"
+    : facts.sourceKind === "pull"
+      ? `\u201C${cleanSource}\u201D`
+      : `the backup from \u201C${cleanSource}\u201D`;
+  const replacedScope = facts.replacesBuiltIns
+    ? "This Arc's provider and model settings are replaced by the backup's, along with its settings and built-in agents, spaces and projects"
+    : "This Arc's provider and model settings are replaced by the backup's, along with its settings";
+  const stays =
+    facts.hasUnlockVaultItem && facts.hasMoveCodeVaultItem
+      ? "this chat and the move and unlock Vault items stay"
+      : facts.hasUnlockVaultItem
+        ? "this chat and the unlock Vault item stay"
+        : facts.hasMoveCodeVaultItem
+          ? "this chat and the move-code Vault item stay"
+          : "this chat stays";
+  const hasProviderKeys = facts.hasProviderKeys !== false;
+  const lines = [
+    `Full restore: this Arc becomes a copy of ${copyOf}.`,
+    `${replacedScope}; ${stays}.`,
+    ...(hasProviderKeys
+      ? ["The Arc restarts and goes live on its own, and I'll report here when it's back."]
+      : [
+          "This backup has no AI provider keys: after the restart, connect a provider before your agents can answer.",
+          "The Arc restarts and goes live on its own. The outcome shows on the Backups page and in this chat once a provider is connected.",
+        ]),
+  ];
+  const skipped = facts.skippedCollidingChats ?? [];
+  if (skipped.length > 0) {
+    const names = capped(skipped.map((chat) => q(chat.name)));
+    lines.push(
+      skipped.length === 1
+        ? `1 chat from the backup (${names}) is not restored because this chat stays.`
+        : `${skipped.length} chats from the backup (${names}) are not restored because this chat stays.`,
+    );
+  }
+  return lines;
+}
+
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
+  const isFullRestore =
+    facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
+  const isMergeOfFullBackup = !isFullRestore && facts.organisation?.kindsLeftOut.includes("instance") === true;
   const added = listed(facts.kinds, "create");
   const replaced = listed(facts.kinds, "overwrite");
+  const leftOut = formatLeftOutItems(facts.leftOutChatKinds, facts.leftOutByKind);
+  const orphanLine = formatOrphanAgentItemsLine(facts.orphanAgentByKind);
+  const switchedOffLine = switchedOffMergeLine(facts);
+  const missingDeliveryLine = missingDeliveryChannelMergeLine(facts);
   const lines = [
+    ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
+    ...(isMergeOfFullBackup ? ["Merge: this Arc keeps its own settings."] : []),
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
     ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
+    ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
+    ...(orphanLine ? [orphanLine] : []),
+    ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),
+    ...(switchedOffLine ? [switchedOffLine] : []),
+    ...(missingDeliveryLine ? [missingDeliveryLine] : []),
+    // Last, so no list above can push it out of sight.
     ...(facts.includesSecrets
       ? ["**Includes secrets**: connected accounts, keys and vault items are written too."]
       : []),
   ];
   const onlyChats = Object.keys(facts.kinds).every((kind) => kind === "chat") && !replaced;
+  const title = isFullRestore
+    ? "Full restore this Arc?"
+    : isMergeOfFullBackup
+      ? "Merge into this Arc?"
+      : onlyChats
+        ? "Import these chats?"
+        : "Import these items?";
   return {
-    title: onlyChats ? "Import these chats?" : "Import these items?",
+    title,
     summary: lines.join(" "),
     components: [
       { id: "root", component: "Column", children: ["actions"] },
@@ -105,11 +495,17 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
         id: "confirm",
         component: "Button",
         variant: "primary",
-        label: IMPORT_CONFIRM_LABEL,
+        label: isFullRestore ? FULL_RESTORE_CONFIRM_LABEL : IMPORT_CONFIRM_LABEL,
         action: { event: { name: IMPORT_CONFIRM_ACTION } },
       },
     ],
-    data: { importId: facts.importId, planDigest: facts.planDigest },
+    data: {
+      importId: facts.importId,
+      planDigest: facts.planDigest,
+      ...(isFullRestore
+        ? { fullRestore: true, ...(facts.hasProviderKeys === false ? { hasProviderKeys: false } : {}) }
+        : {}),
+    },
     finalActions: [IMPORT_CONFIRM_ACTION],
   };
 }
@@ -172,7 +568,12 @@ export function checkImportConfirmation(params: {
   ) {
     return { ok: false, reason: "not_this_card" };
   }
-  if (card.data.importId !== expected.data.importId || card.data.planDigest !== expected.data.planDigest) {
+  if (
+    card.data.importId !== expected.data.importId ||
+    card.data.planDigest !== expected.data.planDigest ||
+    Boolean(card.data.fullRestore) !== Boolean(expected.data.fullRestore) ||
+    (card.data.hasProviderKeys === false) !== (expected.data.hasProviderKeys === false)
+  ) {
     return { ok: false, reason: "not_this_plan" };
   }
   return card.state === "answered" ? { ok: true } : { ok: false, reason: "not_answered" };

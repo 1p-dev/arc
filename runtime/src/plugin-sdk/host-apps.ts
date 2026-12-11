@@ -11,6 +11,17 @@
 
 import {
   getHostAppsBridge,
+  getHostAppsOperatorBridge,
+  type HostAppEnsureResult,
+  type HostAppEnsureSpec,
+  type HostAppRemoveResult,
+  type HostAppRouterConnectParams,
+  type HostAppRouterConnectResult,
+  type HostAppRouterDisconnectResult,
+  type HostAppSecretDeleteResult,
+  type HostAppSecretGenerateParams,
+  type HostAppSecretGenerateResult,
+  type HostAppVaultRef,
   type HostAppLaunchOptions,
   type HostAppLaunchResult,
   type HostAppMountSummary,
@@ -20,9 +31,24 @@ import {
   type HostAppReconcileResult,
   type HostAppRefreshDiscoveryOptions,
   type HostAppRuntimeInfo,
+  type PlatformCallerChecker,
+  type PlatformCallerCheckerRegisterResult,
 } from "../plugins/host-apps-bridge.js";
 
 export type {
+  HostAppEnsureResult,
+  HostAppEnsureSpec,
+  HostAppOperatorCommonCode,
+  HostAppOperatorRefusal,
+  HostAppRemoveResult,
+  HostAppRouterConnectCode,
+  HostAppRouterConnectParams,
+  HostAppRouterConnectResult,
+  HostAppRouterDisconnectResult,
+  HostAppSecretDeleteResult,
+  HostAppSecretGenerateParams,
+  HostAppSecretGenerateResult,
+  HostAppVaultRef,
   HostAppLaunchOptions,
   HostAppLaunchResult,
   HostAppMountSummary,
@@ -36,6 +62,13 @@ export type {
   HostAppStateSummary,
   HostAppStatus,
   HostAppUrlBindingSummary,
+  PlatformCallerCheckInput,
+  PlatformCallerCheckResult,
+  PlatformCallerChecker,
+  PlatformCallerCheckerRegisterCode,
+  PlatformCallerCheckerRegisterResult,
+  PlatformCallerRefusalCode,
+  PlatformCallerTier,
 } from "../plugins/host-apps-bridge.js";
 
 function requireBridge() {
@@ -107,4 +140,77 @@ export async function notifyHostAppOperator(params: HostAppOperatorNoticeParams)
     return;
   }
   await bridge.notifyOperator(params);
+}
+
+// ── Operator-only calls (router for hosted customers, T-992c9b4b8aec) ──────
+// Each takes the calling extension's own plugin `api` (the object `register(api)` received) first. The gateway checks
+// it at call time and answers `operator_only` to anything that is not an operator extension's api: a guard against
+// mistakes, not a security boundary (every plugin shares the gateway's process). Expected refusals
+// resolve as `{ ok: false, code, message }`. On a gateway older than these calls they are not exported at all: import
+// this subpath as a namespace and check `typeof hostApps.ensureHostApp === "function"`.
+
+const OPERATOR_BRIDGE_MISSING = {
+  ok: false,
+  code: "unavailable",
+  message: "host-apps operator bridge is not initialised",
+} as const;
+
+/** Register, or update in place, a permanent app this operator extension owns. Registers only; launches nothing. */
+export async function ensureHostApp(api: object, spec: HostAppEnsureSpec): Promise<HostAppEnsureResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.ensureHostApp(api, spec) : OPERATOR_BRIDGE_MISSING;
+}
+
+/** Stop, then remove, an app this operator extension made. No such app: `removed: false`. */
+export async function removeHostApp(api: object, id: string): Promise<HostAppRemoveResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.removeHostApp(api, id) : OPERATOR_BRIDGE_MISSING;
+}
+
+/** `connect_router` for the operator: the same steps, no confirm. Needs the gateway listening. */
+export async function connectRouterAsOperator(
+  api: object,
+  params: HostAppRouterConnectParams,
+): Promise<HostAppRouterConnectResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.connectRouterAsOperator(api, params) : OPERATOR_BRIDGE_MISSING;
+}
+
+/** `providers.delete` on a CLIProxyAPI row (default `cliproxy`): its accounts, minted key and row go. */
+export async function disconnectRouterAsOperator(
+  api: object,
+  provider?: string,
+): Promise<HostAppRouterDisconnectResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.disconnectRouterAsOperator(api, provider) : OPERATOR_BRIDGE_MISSING;
+}
+
+/** Make an operator-held Vault secret; its value is given once, in process, only when it is made. */
+export async function generateOperatorSecret(
+  api: object,
+  params: HostAppSecretGenerateParams,
+): Promise<HostAppSecretGenerateResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.generateOperatorSecret(api, params) : OPERATOR_BRIDGE_MISSING;
+}
+
+/** Delete a Vault secret this operator extension made; refused while it is still in use. */
+export async function deleteOperatorSecret(
+  api: object,
+  ref: HostAppVaultRef | string,
+): Promise<HostAppSecretDeleteResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.deleteOperatorSecret(api, ref) : OPERATOR_BRIDGE_MISSING;
+}
+
+/**
+ * Register the single platform caller checker for software presenting exchanged platform tokens.
+ * Refuses ordinary plugins (`operator_only`) and refuses a second active registration (`already_registered`).
+ */
+export function registerPlatformCallerChecker(
+  api: object,
+  checker: PlatformCallerChecker,
+): PlatformCallerCheckerRegisterResult {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.registerPlatformCallerChecker(api, checker) : OPERATOR_BRIDGE_MISSING;
 }

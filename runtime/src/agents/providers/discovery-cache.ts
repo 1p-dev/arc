@@ -1,9 +1,21 @@
-import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
+  PLAYER_ONE_PLAN_META_KEY,
+  playerOnePlanIdOfProfile,
+  playerOnePlanProfilePrefix,
+} from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
+import {
+  ensureAuthProfileStore,
+  listProfilesForProvider,
+  resolveAuthProfileOrder,
+  type AuthProfileStore,
+} from "../auth-profiles.js";
+import type { AdapterAccountsSyncResult } from "../auth-profiles/adapter-sync.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -11,16 +23,60 @@ import {
   discoverOpenAICompatibleLocalModels,
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
+import { OUTSIDE_ANY_TURN, runOutsideAnyTurn } from "../turn-use-scope.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
-import { isDiscoverableProvider } from "./discoverable-routers.js";
+import {
+  clearDiscoveredModelMetadata,
+  retainDiscoveredModelIds,
+  retainDiscoveredModelMetadataFor,
+} from "./discovered-model-metadata.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
-import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
-import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
-import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
-import type { RouterClaudeListedName } from "./router-model-names.js";
-import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
+import { getKnownProvider, isCuratedKnownProvider, officialProviderEndpoints } from "./known-providers.js";
+import {
+  forgetAccountModelLists,
+  recordAccountModelList,
+  resetAccountModelListsForTests,
+  retainAccountModelLists,
+  unionAccountModelLists,
+} from "./router-account-lists.js";
+import {
+  providerDeclaresRouterDiscovery,
+  providerListsModelsPerKey,
+  providerReadsRouterManagement,
+} from "./router-discovery.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
+import { fixedOriginUrlKey } from "./sign-in-destination.js";
 import { type ProviderRecord, readProviders } from "./store.js";
+import { clearAdapterSnapshotsForTests, getVirtualAccountAdapter } from "./virtual-account-adapter.js";
+
+/**
+ * A stored connection whose models come from its own live list: on, with an address, and not a curated built-in. A
+ * router whose manifest declares per-key lists is centrally managed: it is discovered whatever its stored flag says,
+ * its catalogue rows standing in only until an account has a list.
+ */
+export function isDiscoverableProvider(p: ProviderRecord): boolean {
+  if (!p.enabled || !p.baseUrl) {
+    return false;
+  }
+  if (providerListsModelsPerKey(p)) {
+    return true;
+  }
+  return p.discovery && !isCuratedKnownProvider(p.id);
+}
+
+/**
+ * Drops the recorded rows of every router that is no longer discoverable (removed, switched off, taken off discovery),
+ * right when that changes rather than at the next discovery pass, so routing never offers its rows meanwhile.
+ */
+export function pruneDiscoveredRowsToLiveRouters(): void {
+  let live: ProviderRecord[];
+  try {
+    live = readProviders().filter(isDiscoverableProvider);
+  } catch {
+    return;
+  }
+  retainDiscoveredModelMetadataFor(live.map((p) => p.id));
+}
 
 const log = createSubsystemLogger("providers-discovery");
 
@@ -88,8 +144,6 @@ const DISCOVERY_BACKOFF_MAX_MS = 30 * 60_000;
 interface CacheEntry {
   models: ModelDefinitionConfig[];
   rawModels?: DiscoveredRouterModelRaw[];
-  /** A CLIProxyAPI router's Claude-shaped list, read for names when no management key is linked (B-4). */
-  claudeListed?: RouterClaudeListedName[];
   fetchedAt: number;
 }
 
@@ -114,6 +168,9 @@ interface BackoffEntry {
 
 const cache = new Map<string, CacheEntry>();
 const backoff = new Map<string, BackoffEntry>();
+const lastAdapterSyncAt = new Map<string, number>();
+const ADAPTER_SYNC_FLOOR_MS = 5 * 60_000;
+const passReadOutcomes = new WeakMap<Promise<void>, Map<string, "ok" | "failed">>();
 let refreshInFlight: Promise<void> | null = null;
 let lastRefreshAt = 0;
 
@@ -124,13 +181,16 @@ function isBackedOff(providerId: string, now: number): boolean {
 
 function recordDiscoveryFailure(params: {
   providerId: string;
+  /** Where the back-off is kept: the provider, or one account of a per-key router. */
+  backoffKey?: string;
   profileId?: string;
   failure: ProviderDiscoveryFailure;
   /** Whether the request carried a credential. A refusal of a request that carried none refused no credential. */
   credentialSent: boolean;
   now: number;
 }): void {
-  const previous = backoff.get(params.providerId);
+  const key = params.backoffKey ?? params.providerId;
+  const previous = backoff.get(key);
   const failures = (previous?.failures ?? 0) + 1;
   const waitMs = Math.min(UNCACHED_RETRY_MS * 2 ** (failures - 1), DISCOVERY_BACKOFF_MAX_MS);
   const needsKey = params.failure.kind === "auth" && !params.credentialSent;
@@ -143,7 +203,7 @@ function recordDiscoveryFailure(params: {
     needsKey,
     authRefused,
   };
-  backoff.set(params.providerId, entry);
+  backoff.set(key, entry);
   if (needsKey) {
     if (entry.needsKeyReported) {
       return;
@@ -189,6 +249,19 @@ export function providerDiscoveryNeedsKey(providerId: string): boolean {
 }
 
 /**
+ * Whether the provider's last discovery attempt was refused for auth (401/403), either carrying a key that the
+ * endpoint rejected (`"refused"`) or carrying no key (`"needs_key"`). Cleared on a successful discovery or
+ * `clearProviderDiscoveryBackoff`.
+ */
+export function providerDiscoveryAuthFailure(providerId: string): "refused" | "needs_key" | undefined {
+  const entry = backoff.get(providerId);
+  if (!entry?.authRefused) {
+    return undefined;
+  }
+  return entry.needsKey ? "needs_key" : "refused";
+}
+
+/**
  * Drop the back-off for one provider (or all of them), so the next refresh asks
  * again immediately. Called from the provider RPCs that mean the operator has
  * changed the credential or asked for the connection to be re-made; there is no
@@ -200,6 +273,7 @@ export function providerDiscoveryNeedsKey(providerId: string): boolean {
  */
 export function forgetProviderDiscovery(providerId: string): void {
   cache.delete(providerId);
+  void forgetAccountModelLists(providerId);
   clearDiscoveredModelMetadata(providerId);
 }
 
@@ -209,6 +283,13 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
     return;
   }
   backoff.delete(providerId);
+  // A per-key router's accounts back off one by one (`accountBackoffKey`); a change to the provider clears them all.
+  const accountPrefix = accountBackoffKey(providerId, "");
+  for (const key of backoff.keys()) {
+    if (key.startsWith(accountPrefix)) {
+      backoff.delete(key);
+    }
+  }
 }
 
 /** Injectable discovery functions (tests supply fakes; the real fetch no-ops
@@ -216,14 +297,11 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
 export interface DiscoverFns {
   ollama: typeof discoverOllamaModels;
   openaiCompat: typeof discoverOpenAICompatibleLocalModels;
-  /** A CLIProxyAPI router's Claude-shaped list, for names (B-4); left out, no names are read. */
-  claudeNames?: typeof discoverRouterClaudeModelNames;
 }
 
 const realDiscover: DiscoverFns = {
   ollama: discoverOllamaModels,
   openaiCompat: discoverOpenAICompatibleLocalModels,
-  claudeNames: discoverRouterClaudeModelNames,
 };
 
 /** Resolve provider -> api key from the canonical auth-profiles store (the
@@ -242,21 +320,37 @@ export async function resolveStoredProviderApiKey(params: {
    *  the endpoint refuses it. Not part of the return, which stays the key. */
   onResolved?: (profileId: string) => void;
 }): Promise<string | undefined> {
+  // Discovery reads the shared model list for no turn (T-1207), never for a pool's routing fence (D-1207 /
+  // plans/account-pools-membership/plan.md step 3). Passing the provider's own profiles via `listed` resolves
+  // router connections excluded from Default Pool (`isRouterConnectionAccount`) and keys added under a named pool
+  // (T-1209-key-added-in-named-pool-discovery-keyless) without widening pool-fenced routing.
+  const providerKey = normalizeProviderId(params.provider);
+  const storedOrder = params.store.order?.[providerKey] ?? params.store.order?.[params.provider] ?? [];
+  const configuredOrder = params.cfg?.auth?.order?.[providerKey] ?? params.cfg?.auth?.order?.[params.provider] ?? [];
+  const listed = Array.from(
+    new Set([...storedOrder, ...configuredOrder, ...listProfilesForProvider(params.store, params.provider)]),
+  );
   const order = resolveAuthProfileOrder({
     cfg: params.cfg,
     store: params.store,
     provider: params.provider,
-  }).filter((profileId) => !isPlayerOnePlanAccount(profileId));
+    listed,
+  }).filter((profileId) => discoversWithPlanKey(profileId));
   let lastError: unknown;
   for (const profileId of order) {
     try {
-      const resolved = await resolveApiKeyForProvider({
-        provider: params.provider,
-        cfg: params.cfg,
-        store: params.store,
-        agentDir: params.agentDir,
-        profileId,
-      });
+      // Discovery reads the provider's model list for the shared cache, for no turn (T-1207): a run that starts a
+      // refresh never shapes what the operator later sees, and the key serves the listing alone.
+      const resolved = await runOutsideAnyTurn(() =>
+        resolveApiKeyForProvider({
+          provider: params.provider,
+          cfg: params.cfg,
+          store: params.store,
+          agentDir: params.agentDir,
+          profileId,
+          turnContext: OUTSIDE_ANY_TURN,
+        }),
+      );
       if (resolved.apiKey) {
         params.onResolved?.(profileId);
         return resolved.apiKey;
@@ -265,21 +359,55 @@ export async function resolveStoredProviderApiKey(params: {
       lastError = error;
     }
   }
-  if (hasVaultCutoverForProvider(withoutPlanAccounts(params.store), params.provider)) {
+  if (hasVaultCutoverForProvider(withoutTrialAccounts(params.store), params.provider)) {
     throw lastError ?? new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`);
   }
   return undefined;
 }
 
-/** The store without its Player One AI plan accounts, which a discovery never uses. */
-function withoutPlanAccounts(store: AuthProfileStore): AuthProfileStore {
+/**
+ * Whether a discovery may ask with this account's key. Any account that is not a plan account may. A plan account may
+ * only when it is Player One Provider's and the plan check's marker records its plan as paid: a trial plan's account,
+ * moved or not yet moved off Player One Provider (the boot window, or a move still deferred), is never asked, since a
+ * live list on its key would name the plan's real model (#774 trust review, P1-1; T-1207 two extensions review, P2).
+ */
+function discoversWithPlanKey(profileId: string): boolean {
+  if (!isPlayerOnePlanAccount(profileId)) {
+    return true;
+  }
+  if (!profileId.startsWith(playerOnePlanProfilePrefix(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))) {
+    return false;
+  }
+  const planId = playerOnePlanIdOfProfile(profileId);
+  return planId !== undefined && paidPlanIds().has(planId);
+}
+
+/** The plans the plan check's marker records as paid (`tier: "paid"`), read from its row. */
+function paidPlanIds(): ReadonlySet<string> {
+  const row = readProviders().find((record) => record.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
+  const marker = row?.meta?.[PLAYER_ONE_PLAN_META_KEY];
+  const plans =
+    marker && typeof marker === "object" && Array.isArray((marker as { plans?: unknown }).plans)
+      ? ((marker as { plans: unknown[] }).plans as Array<{ id?: unknown; tier?: unknown }>)
+      : [];
+  return new Set(
+    plans.filter((plan) => plan?.tier === "paid" && typeof plan.id === "string").map((plan) => plan.id as string),
+  );
+}
+
+/**
+ * The store without its Player One Trial accounts, which a discovery never uses: the trial's one model is the plan's,
+ * and a live list on its key would show the real model's ids. A paid plan's account (Player One Provider's, real names)
+ * lists its models like any key (T-1207 two extensions, step 3).
+ */
+function withoutTrialAccounts(store: AuthProfileStore): AuthProfileStore {
   const ids = Object.keys(store.profiles);
-  if (!ids.some((profileId) => isPlayerOnePlanAccount(profileId))) {
+  if (!ids.some((profileId) => !discoversWithPlanKey(profileId))) {
     return store;
   }
   return {
     ...store,
-    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => !isPlayerOnePlanAccount(id))),
+    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => discoversWithPlanKey(id))),
   };
 }
 
@@ -321,14 +449,176 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
   }
 }
 
-/** The discovered models for a provider, or [] if none are cached yet. Sync. */
-export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
-  return cache.get(providerId)?.models ?? [];
+/**
+ * One account of a per-key router and its own key. An account whose key did not resolve this pass has none: it is not
+ * asked, and keeps its last good list.
+ */
+export type AccountKey = { profileId: string; apiKey?: string };
+
+/**
+ * Every account of each per-key router with its own key, Player One AI plan accounts left out (their list would show
+ * the plan's real model ids, as `resolveStoredProviderApiKey` says). Undefined when the store or config could not be
+ * read at all: the pass then leaves every kept list as it is.
+ */
+async function realResolveAccountKeys(providers: ProviderRecord[]): Promise<Record<string, AccountKey[]> | undefined> {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") {
+    return {};
+  }
+  try {
+    const agentDir = resolvePlayerOneCodingAgentDir();
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const cfg = loadConfig();
+    const keys: Record<string, AccountKey[]> = {};
+    for (const provider of new Set(providers.map((entry) => normalizeProviderId(entry.id)))) {
+      const accounts: AccountKey[] = [];
+      for (const profileId of accountsOfProvider(store, provider)) {
+        try {
+          // For no turn, as `resolveStoredProviderApiKey`: the key serves the shared listing alone (T-1207).
+          const resolved = await runOutsideAnyTurn(() =>
+            resolveApiKeyForProvider({ provider, cfg, store, agentDir, profileId, turnContext: OUTSIDE_ANY_TURN }),
+          );
+          accounts.push(resolved.apiKey ? { profileId, apiKey: resolved.apiKey } : { profileId }); // secret-scan-ok: a typed runtime value, not a literal
+        } catch (error) {
+          accounts.push({ profileId });
+          log.warn(`credential resolution failed for ${profileId}: ${String(error)}`);
+        }
+      }
+      keys[provider] = accounts;
+    }
+    return keys;
+  } catch (error) {
+    log.warn(`account keys for per-key routers could not be read: ${String(error)}`);
+    return undefined;
+  }
 }
 
-/** A CLIProxyAPI router's Claude-shaped list from the last pass, or undefined (a management key is linked, or none). */
-export function getDiscoveredClaudeListedNames(providerId: string): RouterClaudeListedName[] | undefined {
-  return cache.get(providerId)?.claudeListed;
+/** A provider's own accounts in the store, trial plan accounts left out (a paid plan's lists its own models). */
+export function accountsOfProvider(store: AuthProfileStore, provider: string): string[] {
+  return Object.entries(store.profiles)
+    .filter(
+      ([profileId, credential]) =>
+        normalizeProviderId(credential.provider) === provider && discoversWithPlanKey(profileId),
+    )
+    .map(([profileId]) => profileId);
+}
+
+function accountBackoffKey(providerId: string, profileId: string): string {
+  return `${providerId}\u0000${profileId}`;
+}
+
+/**
+ * One pass over a per-key router: each account's `/v1/models` with its own key, kept per account, and the provider's
+ * rows set to the union of the accounts' last good lists. Each account backs off and is reported on its own, so one
+ * key's refusal never stops the others. An account that has gone from the store loses its list; one whose key did not
+ * resolve keeps it and is not asked.
+ */
+async function discoverPerKeyRouter(params: {
+  rec: ProviderRecord;
+  discover: DiscoverFns;
+  accounts: readonly AccountKey[];
+  now: number;
+}): Promise<{ ok: boolean; changed: boolean }> {
+  const { rec, discover, accounts, now } = params;
+  let listed = false;
+  let failed = false;
+  const writes: Array<Promise<void> | undefined> = [
+    retainAccountModelLists(rec.id, new Set(accounts.map((account) => account.profileId))),
+  ];
+  for (const account of accounts) {
+    if (!account.apiKey) {
+      continue;
+    }
+    const backoffKey = accountBackoffKey(rec.id, account.profileId);
+    if (isBackedOff(backoffKey, now)) {
+      failed = true;
+      continue;
+    }
+    let failure: ProviderDiscoveryFailure | undefined;
+    try {
+      const discovered = await discoverForProvider(rec, discover, account.apiKey, (reported) => {
+        failure ??= reported;
+      });
+      if (discovered.models.length > 0 || !failure) {
+        // An empty answer with no failure is a key whose plan lists nothing: kept, so it serves nothing.
+        writes.push(
+          recordAccountModelList(rec.id, account.profileId, {
+            models: discovered.models,
+            ...(discovered.rawModels ? { rawModels: discovered.rawModels } : {}),
+            fetchedAt: now,
+          }),
+        );
+        backoff.delete(backoffKey);
+        listed = true;
+        continue;
+      }
+      failed = true;
+      recordDiscoveryFailure({
+        providerId: rec.id,
+        backoffKey,
+        profileId: account.profileId,
+        failure,
+        credentialSent: discovered.credentialSent,
+        now,
+      });
+    } catch (err) {
+      failed = true;
+      const detail = err instanceof Error ? err.message : String(err);
+      recordDiscoveryFailure({
+        providerId: rec.id,
+        backoffKey,
+        profileId: account.profileId,
+        failure: { kind: "error", detail },
+        credentialSent: false,
+        now,
+      });
+      log.warn(`discovery failed for ${rec.id} (${account.profileId}): ${detail}`);
+    }
+  }
+  await Promise.all(writes);
+  const union = unionAccountModelLists(rec.id);
+  const previous = cache.get(rec.id);
+  if (!union) {
+    cache.delete(rec.id);
+    return { ok: !failed, changed: previous !== undefined };
+  }
+  // A pass that lands the same union is no catalogue change (main's rule for every discovered list).
+  const changed = discoveredListChanged(previous, union.models, union.rawModels);
+  cache.set(rec.id, { ...union, fetchedAt: now });
+  retainDiscoveredModelIds(
+    rec.id,
+    [...union.models, ...(union.rawModels ?? [])].map((model) => model.id),
+  );
+  return { ok: listed || !failed, changed };
+}
+
+/** The discovered models for a provider, or [] if none are cached yet. Sync. */
+export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
+  return cachedEntry(providerId)?.models ?? [];
+}
+
+/**
+ * Whether the provider has a live list at all, empty or not: a per-key router whose every key lists nothing offers
+ * nothing, rather than its catalogue rows.
+ */
+export function hasDiscoveredModelList(providerId: string): boolean {
+  return cachedEntry(providerId) !== undefined;
+}
+
+/**
+ * The cached list, or for a per-key router not fetched since this process started, its accounts' last good lists
+ * (kept across restarts), so a restart offers what the router last served rather than the catalogue's rows.
+ */
+function cachedEntry(providerId: string): CacheEntry | undefined {
+  const hit = cache.get(providerId);
+  if (hit) {
+    return hit;
+  }
+  const kept = unionAccountModelLists(providerId);
+  if (!kept) {
+    return undefined;
+  }
+  cache.set(providerId, kept);
+  return kept;
 }
 
 /**
@@ -337,7 +627,7 @@ export function getDiscoveredClaudeListedNames(providerId: string): RouterClaude
  * rows when a test-injected discoverer returned models directly.
  */
 export function getDiscoveredRawModels(providerId: string): DiscoveredRouterModelRaw[] {
-  const entry = cache.get(providerId);
+  const entry = cachedEntry(providerId);
   if (!entry) {
     return [];
   }
@@ -400,10 +690,6 @@ type DiscoveryAttempt = {
   credentialSent: boolean;
 };
 
-function isCliProxyRecord(rec: Pick<ProviderRecord, "id" | "type">): boolean {
-  return rec.id.trim().toLowerCase() === "cliproxy" || rec.type.trim().toLowerCase() === "cliproxy";
-}
-
 async function discoverForProvider(
   rec: ProviderRecord,
   discover: DiscoverFns,
@@ -417,12 +703,29 @@ async function discoverForProvider(
   if (!rec.baseUrl) {
     return { models: [], credentialSent: false };
   }
-  const discoveryBaseUrl = isCliProxyRecord(rec) ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl) : rec.baseUrl;
+  const discoveryBaseUrl = providerDeclaresRouterDiscovery(rec)
+    ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl)
+    : rec.baseUrl;
+  const known = getKnownProvider(rec.id);
+  const fixedOrigin = known?.fixedOrigin === true;
+  if (fixedOrigin) {
+    const allowed = new Set(
+      officialProviderEndpoints(known.id)
+        .map((url) => fixedOriginUrlKey(url))
+        .filter((entry): entry is string => entry !== undefined),
+    );
+    const candidateKey = fixedOriginUrlKey(discoveryBaseUrl.trim());
+    if (!candidateKey || !allowed.has(candidateKey)) {
+      onFailure({ kind: "error", detail: "unapproved fixed-origin discovery endpoint" });
+      return { models: [], credentialSent: false };
+    }
+  }
   let rawModels: DiscoveredRouterModelRaw[] | undefined;
   const models = await discover.openaiCompat({
     baseUrl: discoveryBaseUrl,
     label: rec.id,
     apiKey,
+    ...(fixedOrigin ? { redirect: "error" as const } : {}),
     onFailure,
     onRawModels: (parsed) => {
       rawModels = parsed;
@@ -435,44 +738,133 @@ async function discoverForProvider(
   };
 }
 
-/** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
-async function readManagementView(
-  providerId: string,
-  read?: (providerId: string) => Promise<RouterManagementView | undefined>,
-): Promise<RouterManagementView | undefined> {
-  try {
-    if (read) {
-      return await read(providerId);
-    }
-    const { readRouterManagementView } = await import("./router-management-read.runtime.js");
-    return await readRouterManagementView(providerId);
-  } catch (err) {
-    log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
-    return undefined;
-  }
+/** What an adapter sync came to: whether it read, and whether it changed the accounts the pickers list. */
+type AdapterSyncOutcome = { status: "ok" | "cached" | "failed"; accountsChanged: boolean };
+
+function adapterSyncChangedAccounts(result: AdapterAccountsSyncResult): boolean {
+  return result.added.length > 0 || result.updated.length > 0 || result.removed.length > 0 || result.unpinnedDefaultOff;
 }
 
-/** Brings the router's derived accounts in line with the read; a failed read changes nothing. Never throws. */
-async function syncDerivedAccounts(
-  providerId: string,
-  view: RouterManagementView | undefined,
-  sync?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>,
-): Promise<void> {
+/**
+ * Whether a fetched list differs from what the cache holds. A refresh that lands the same list is not a catalogue
+ * change: calling it one reset the catalogue and made every open UI refetch at once, every five minutes (T-1207).
+ * Order is not a change: CLIProxyAPI lists its models from a Go map, so the same list comes back reshuffled whenever
+ * its registry changes (a quota cooldown, an account registering), and the catalogue sorts its rows anyway.
+ */
+function discoveredListChanged(
+  previous: CacheEntry | undefined,
+  models: ModelDefinitionConfig[],
+  rawModels: DiscoveredRouterModelRaw[] | undefined,
+): boolean {
+  if (!previous) {
+    return true;
+  }
+  return (
+    listFingerprint(previous.models) !== listFingerprint(models) ||
+    listFingerprint(previous.rawModels) !== listFingerprint(rawModels)
+  );
+}
+
+/** One string per list that ignores the rows' order; undefined stays apart from an empty list. */
+function listFingerprint(rows: readonly unknown[] | undefined): string {
+  return rows === undefined ? "none" : JSON.stringify(rows.map((row) => JSON.stringify(row)).toSorted());
+}
+
+function isRouterAdapterProvider(rec: ProviderRecord): boolean {
+  return (
+    Boolean(getVirtualAccountAdapter(rec.type) ?? getVirtualAccountAdapter(rec.id)) ||
+    providerReadsRouterManagement(rec)
+  );
+}
+
+/** Sync virtual accounts (and auto-name if consented) through the generic VirtualAccountAdapter seam. Never throws. */
+async function syncViaVirtualAccountAdapter(params: {
+  providerId: string;
+  force: boolean;
+  now: number;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
+  syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  /** Tests only: drive the production `syncAdapterAccounts` branch under vitest without injecting `readManagement`. */
+  syncAdapter?: (providerId: string) => Promise<AdapterAccountsSyncResult | undefined>;
+}): Promise<AdapterSyncOutcome> {
+  const key = params.providerId.trim().toLowerCase();
+  if (params.readManagement) {
+    try {
+      const view = params.force
+        ? await params.readManagement(params.providerId, { force: true })
+        : await params.readManagement(params.providerId);
+      if (!view) {
+        return { status: "failed", accountsChanged: false };
+      }
+      lastAdapterSyncAt.set(key, params.now);
+      let namedView: RouterManagementView | undefined = view;
+      if (params.autoName) {
+        try {
+          namedView = await params.autoName(params.providerId, view);
+        } catch (err) {
+          log.warn(
+            `adapter auto-naming failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      if (params.syncDerived) {
+        try {
+          await params.syncDerived(params.providerId, namedView);
+        } catch (err) {
+          log.warn(
+            `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      } else if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
+        const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
+        await syncAdapterAccounts({ provider: params.providerId, fallbackView: namedView });
+      }
+      // A caller's own read and sync say nothing about what they changed, so this path counts as a change.
+      return { status: "ok", accountsChanged: true };
+    } catch (err) {
+      log.warn(
+        `adapter management read failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { status: "failed", accountsChanged: false };
+    }
+  }
+  const lastAt = lastAdapterSyncAt.get(key);
+  if (!params.force && lastAt !== undefined && params.now - lastAt < ADAPTER_SYNC_FLOOR_MS) {
+    return { status: "cached", accountsChanged: false };
+  }
+  if (!params.syncAdapter && (process.env.VITEST || process.env.NODE_ENV === "test")) {
+    return { status: "ok", accountsChanged: true };
+  }
   try {
-    if (sync) {
-      await sync(providerId, view);
-      return;
+    const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
+    const result = params.syncAdapter
+      ? await params.syncAdapter(params.providerId)
+      : await syncAdapterAccounts({ provider: params.providerId });
+    if (!result) {
+      return { status: "failed", accountsChanged: false };
     }
-    // Tests inject the sync; the real one writes the account store.
-    if (!view || process.env.VITEST || process.env.NODE_ENV === "test") {
-      return;
+    let accountsChanged = adapterSyncChangedAccounts(result);
+    lastAdapterSyncAt.set(key, params.now);
+    const { getAdapterSnapshots } = await import("./virtual-account-adapter.js");
+    const snapshots = getAdapterSnapshots(params.providerId);
+    if (snapshots && snapshots.length > 0) {
+      const { autoNameAdapterAccountsAfterRead, unnamedSnapshotAccountRefs } =
+        await import("../auth-profiles/adapter-naming.js");
+      if (unnamedSnapshotAccountRefs(snapshots).length > 0) {
+        const named = await autoNameAdapterAccountsAfterRead(params.providerId, undefined, undefined, snapshots);
+        if (named.snapshots) {
+          const renamed = await syncAdapterAccounts({ provider: params.providerId, snapshots: named.snapshots });
+          accountsChanged ||= renamed !== undefined && adapterSyncChangedAccounts(renamed);
+        }
+      }
     }
-    const { syncRouterDerivedProfiles } = await import("./router-derived-sync.runtime.js");
-    await syncRouterDerivedProfiles({ provider: providerId, view });
+    return { status: "ok", accountsChanged };
   } catch (err) {
     log.warn(
-      `router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
+      `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
     );
+    return { status: "failed", accountsChanged: false };
   }
 }
 
@@ -486,9 +878,22 @@ export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
-  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  /** For a per-key router: every account's own key (tests inject it). */
+  resolveAccountKeys?: () =>
+    | Record<string, AccountKey[]>
+    | undefined
+    | Promise<Record<string, AccountKey[]> | undefined>;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  /** Bypass the 5-minute router management read floor via `forceRouterManagementRead` (keeps 401/403 holds). */
+  forceManagementRead?: boolean;
+  /** Keep any previous good router management view when a management read fails, without bypassing the 5-minute floor. */
+  preserveManagementViewOnFailure?: boolean;
+  /** Router accounts rework slice 6: automatic naming after a management read (tests inject it). */
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  /** Tests only: drive the production `syncAdapterAccounts` path without injecting `readManagement`. */
+  syncAdapter?: (providerId: string) => Promise<AdapterAccountsSyncResult | undefined>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -497,14 +902,71 @@ export function refreshProviderDiscovery(opts?: {
   const discover = opts?.discover ?? realDiscover;
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
+  const forceManagementRead = opts?.forceManagementRead === true;
+  const preserveManagementView = forceManagementRead || opts?.preserveManagementViewOnFailure === true;
+  const outcomes = new Map<string, "ok" | "failed">();
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
-    const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
+    const perKey = providers.filter((rec) => providerListsModelsPerKey(rec));
+    const shared = providers.filter((rec) => !perKey.includes(rec));
+    const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(shared));
+    let accountKeys: Record<string, AccountKey[]> | undefined = {};
+    if (perKey.length > 0) {
+      try {
+        accountKeys = await (opts?.resolveAccountKeys ? opts.resolveAccountKeys() : realResolveAccountKeys(perKey));
+      } catch {
+        accountKeys = undefined;
+      }
+    }
     let changed = false;
+    // Which provider changed what, for the one log line a change gets: without it a rebuild's cause is a guess.
+    const changedBy: string[] = [];
+    const runForcedAdapterSync = async (rec: ProviderRecord): Promise<void> => {
+      const sync = await syncViaVirtualAccountAdapter({
+        providerId: rec.id,
+        force: true,
+        now: stamp,
+        readManagement: opts?.readManagement,
+        autoName: opts?.autoName,
+        syncDerived: opts?.syncDerived,
+        syncAdapter: opts?.syncAdapter,
+      });
+      if (sync.status === "ok") {
+        outcomes.set(rec.id, "ok");
+        changed ||= sync.accountsChanged;
+        if (sync.accountsChanged) {
+          changedBy.push(`provider=${rec.id} reason=accounts`);
+        }
+      } else if (sync.status === "cached") {
+        outcomes.set(rec.id, "ok");
+      } else {
+        outcomes.set(rec.id, "failed");
+      }
+    };
     for (const rec of providers) {
+      if (perKey.includes(rec)) {
+        const accounts = accountKeys?.[normalizeProviderId(rec.id)];
+        if (!accounts) {
+          // The accounts could not be read this pass: every kept list stays as it is.
+          outcomes.set(rec.id, "failed");
+          continue;
+        }
+        const result = await discoverPerKeyRouter({ rec, discover, accounts, now: stamp });
+        outcomes.set(rec.id, result.ok ? "ok" : "failed");
+        changed ||= result.changed;
+        continue;
+      }
+      const isAdapterConnection = isRouterAdapterProvider(rec);
       // A provider inside its back-off window is not asked at all. This is the
       // whole point of the back-off: skipping the fetch, not making it cheaper.
+      // For a forced router sync, however, the management API uses a separate
+      // management key and must not be blocked by client-key `/v1/models` backoff.
       if (isBackedOff(rec.id, stamp)) {
+        if (forceManagementRead && isAdapterConnection) {
+          await runForcedAdapterSync(rec);
+        } else {
+          outcomes.set(rec.id, "failed");
+        }
         continue;
       }
       try {
@@ -514,13 +976,16 @@ export function refreshProviderDiscovery(opts?: {
           failure ??= reported;
         });
         const { credentialSent } = discovered;
-        // A CLIProxyAPI router lists every model again per prefixed account (`a1/<id>`); the pooled list keeps one row
-        // per model (router full integration S4).
-        const cliproxy = isCliProxyRecord(rec);
-        const models = cliproxy ? dropRouterPrefixedCopies(discovered.models) : discovered.models;
+        const adapter = getVirtualAccountAdapter(rec.type) ?? getVirtualAccountAdapter(rec.id);
+        const models = adapter?.filterDiscoveredModels
+          ? adapter.filterDiscoveredModels(discovered.models)
+          : discovered.models;
         const rawModels =
-          cliproxy && discovered.rawModels ? dropRouterPrefixedCopies(discovered.rawModels) : discovered.rawModels;
+          adapter?.filterDiscoveredModels && discovered.rawModels
+            ? adapter.filterDiscoveredModels(discovered.rawModels)
+            : discovered.rawModels;
         if (models.length > 0) {
+          const listChanged = discoveredListChanged(cache.get(rec.id), models, rawModels);
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           // A model the router stopped listing loses its recorded row now, not at the next registry pass (P1-4).
           retainDiscoveredModelIds(
@@ -528,25 +993,25 @@ export function refreshProviderDiscovery(opts?: {
             [...models, ...(rawModels ?? [])].map((model) => model.id),
           );
           backoff.delete(rec.id);
-          changed = true;
-          if (isCliProxyRecord(rec)) {
-            // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
-            // failed read drops the view, so this router alone declares from its model list until the next pass.
-            const view = await readManagementView(rec.id, opts?.readManagement);
-            setRouterManagementView(rec.id, view);
-            // One Arc account per account behind it that carries a prefix (router full integration, S3).
-            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
-            // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
-            const claudeListed =
-              view || !discover.claudeNames || !rec.baseUrl
-                ? undefined
-                : await discover.claudeNames({
-                    baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
-                    apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
-                  });
-            if (claudeListed) {
-              cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+          changed ||= listChanged;
+          if (listChanged) {
+            changedBy.push(`provider=${rec.id} reason=list`);
+          }
+          if (isAdapterConnection) {
+            const sync = await syncViaVirtualAccountAdapter({
+              providerId: rec.id,
+              force: forceManagementRead,
+              now: stamp,
+              readManagement: opts?.readManagement,
+              autoName: opts?.autoName,
+              syncDerived: opts?.syncDerived,
+              syncAdapter: opts?.syncAdapter,
+            });
+            changed ||= sync.accountsChanged;
+            if (sync.accountsChanged) {
+              changedBy.push(`provider=${rec.id} reason=accounts`);
             }
+            outcomes.set(rec.id, sync.status === "failed" && preserveManagementView ? "failed" : "ok");
           }
         } else if (failure) {
           recordDiscoveryFailure({
@@ -556,6 +1021,34 @@ export function refreshProviderDiscovery(opts?: {
             credentialSent,
             now: stamp,
           });
+          if (forceManagementRead && isAdapterConnection) {
+            await runForcedAdapterSync(rec);
+          } else {
+            outcomes.set(rec.id, "failed");
+          }
+        } else if (isAdapterConnection && preserveManagementView) {
+          const sync = await syncViaVirtualAccountAdapter({
+            providerId: rec.id,
+            force: forceManagementRead,
+            now: stamp,
+            readManagement: opts?.readManagement,
+            autoName: opts?.autoName,
+            syncDerived: opts?.syncDerived,
+            syncAdapter: opts?.syncAdapter,
+          });
+          if (sync.status === "ok") {
+            outcomes.set(rec.id, "ok");
+            changed ||= sync.accountsChanged;
+            if (sync.accountsChanged) {
+              changedBy.push(`provider=${rec.id} reason=accounts`);
+            }
+          } else if (sync.status === "cached") {
+            outcomes.set(rec.id, "ok");
+          } else {
+            outcomes.set(rec.id, "failed");
+          }
+        } else {
+          outcomes.set(rec.id, "failed");
         }
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
@@ -568,10 +1061,15 @@ export function refreshProviderDiscovery(opts?: {
           now: stamp,
         });
         log.warn(`discovery failed for ${rec.id}: ${detail}`);
+        if (forceManagementRead && isAdapterConnection) {
+          await runForcedAdapterSync(rec);
+        } else {
+          outcomes.set(rec.id, "failed");
+        }
       }
     }
     lastRefreshAt = stamp;
-    // Invalidate the DISPLAY catalogue when discovery lands new models. The
+    // Invalidate the DISPLAY catalogue when discovery lands a changed list (or changed accounts). The
     // per-run dispatch registry rebuilds every call so it picks the cache up on
     // its own, but loadModelCatalog (models.list / the picker) memoises its
     // result -- so a models.list that ran while this cache was still cold (the
@@ -581,6 +1079,7 @@ export function refreshProviderDiscovery(opts?: {
     // Lazy import breaks the model-catalog -> pi-model-discovery -> discovery-
     // cache require cycle. No thrash: refresh runs at most per REFRESH_TTL_MS.
     if (changed) {
+      log.info(`discovery changed ${changedBy.join("; ")}`);
       try {
         const { resetModelCatalogCache } = await import("../model-catalog.runtime.js");
         resetModelCatalogCache();
@@ -596,6 +1095,7 @@ export function refreshProviderDiscovery(opts?: {
     }
   })();
   const done = refreshInFlight;
+  passReadOutcomes.set(done, outcomes);
   void done.finally(() => {
     if (refreshInFlight === done) {
       refreshInFlight = null;
@@ -623,7 +1123,7 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
     // not going to be asked, so holding the whole refresh on the short window
     // for its sake would re-run the auth-store read and every OTHER provider's
     // fetch every thirty seconds for as long as the refusal lasts.
-    uncached = discoverableProviders().some((p) => getDiscoveredModels(p.id).length === 0 && !isBackedOff(p.id, now));
+    uncached = discoverableProviders().some((p) => !hasDiscoveredModelList(p.id) && !isBackedOff(p.id, now));
   } catch {
     uncached = false;
   }
@@ -668,11 +1168,15 @@ export function listDiscoverableProviderSnapshots(): Array<{
  */
 export async function refreshProviderDiscoveryNow(opts?: {
   providerIds?: string[];
+  /** Bypass the post-wait cached-models early return and the 5-minute router management read floor. */
+  force?: boolean;
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
-  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  syncAdapter?: (providerId: string) => Promise<AdapterAccountsSyncResult | undefined>;
   now?: number;
 }): Promise<void> {
   const targets = opts?.providerIds?.map((id) => id.trim()).filter(Boolean);
@@ -702,29 +1206,149 @@ export async function refreshProviderDiscoveryNow(opts?: {
     if (selectedProviders.length === 0) {
       return;
     }
-    if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+    const allBlocked = () =>
+      selectedProviders.every((p) => isBackedOff(p.id, stamp) && !(opts?.force && isRouterAdapterProvider(p)));
+    if (allBlocked()) {
       return;
     }
     if (refreshInFlight) {
       await refreshInFlight.catch(() => {});
-      if (targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
+      if (!opts?.force && targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
         return;
       }
       clearTransientTargets();
-      if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+      if (allBlocked()) {
         return;
       }
     }
-    await refreshProviderDiscovery({
+    const pass = refreshProviderDiscovery({
       discover: opts?.discover,
       providers: selectedProviders,
       resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
       readManagement: opts?.readManagement,
+      forceManagementRead: opts?.force,
+      autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
+      syncAdapter: opts?.syncAdapter,
       now: stamp,
     });
+    await pass;
   } catch {
     // Fail-open: callers never crash on a discovery refresh fault.
+  }
+}
+
+/**
+ * Operator-triggered forced router sync returning whether this forced read actually succeeded (`"ok"`) or failed /
+ * was held (`"failed"`, even if a prior good management view was preserved).
+ */
+export async function syncRouterProviderDiscoveryNow(
+  providerId: string,
+  opts?: Omit<NonNullable<Parameters<typeof refreshProviderDiscoveryNow>[0]>, "providerIds" | "force">,
+): Promise<{ read: "ok" | "failed" }> {
+  const id = providerId.trim();
+  if (!id) {
+    return { read: "failed" };
+  }
+  const stamp = opts?.now ?? Date.now();
+  const clearTransient = () => {
+    const entry = backoff.get(id);
+    if (entry && !entry.authRefused) {
+      backoff.delete(id);
+    }
+  };
+  try {
+    clearTransient();
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders = allProviders.filter((p) => p.id === id);
+    if (selectedProviders.length === 0) {
+      return { read: "failed" };
+    }
+    // A router's management read uses a separate management key and must not be blocked by client-key discovery backoff.
+    const allBlocked = () => selectedProviders.every((p) => isBackedOff(p.id, stamp) && !isRouterAdapterProvider(p));
+    if (allBlocked()) {
+      return { read: "failed" };
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      clearTransient();
+      if (allBlocked()) {
+        return { read: "failed" };
+      }
+    }
+    const pass = refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      forceManagementRead: true,
+      autoName: opts?.autoName,
+      syncDerived: opts?.syncDerived,
+      syncAdapter: opts?.syncAdapter,
+      now: stamp,
+    });
+    await pass;
+    return { read: passReadOutcomes.get(pass)?.get(id) === "ok" ? "ok" : "failed" };
+  } catch {
+    return { read: "failed" };
+  }
+}
+
+/**
+ * Low-rate background router sync reusing the same discovery + naming + derived-accounts sync path as Refresh
+ * (D-1130 off-by-default, never touches placement), while strictly respecting the 5-minute management read floor,
+ * the 401/403 ban hold, single-flight dedupe, and last-good-view preservation on failed reads. Never throws.
+ */
+export async function syncRouterProviderBackground(
+  providerId: string,
+  opts?: Omit<NonNullable<Parameters<typeof refreshProviderDiscoveryNow>[0]>, "providerIds" | "force"> & {
+    /** Test hook: override the 5-minute management read floor check. */
+    isWithinFloor?: (providerId: string, now: number) => boolean;
+  },
+): Promise<{ read: "ok" | "failed" | "skipped" }> {
+  const id = providerId.trim();
+  if (!id) {
+    return { read: "skipped" };
+  }
+  const stamp = opts?.now ?? Date.now();
+  const checkWithinFloor = async (): Promise<boolean> => {
+    if (opts?.isWithinFloor) {
+      return opts.isWithinFloor(id, stamp);
+    }
+    const lastAt = lastAdapterSyncAt.get(id.toLowerCase());
+    return lastAt !== undefined && stamp - lastAt < ADAPTER_SYNC_FLOOR_MS;
+  };
+  try {
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders = allProviders.filter((p) => p.id === id);
+    if (selectedProviders.length === 0) {
+      return { read: "skipped" };
+    }
+    if (isBackedOff(id, stamp) || (await checkWithinFloor())) {
+      return { read: "skipped" };
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      if (isBackedOff(id, stamp) || (await checkWithinFloor())) {
+        return { read: "skipped" };
+      }
+    }
+    const pass = refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      forceManagementRead: false,
+      preserveManagementViewOnFailure: true,
+      autoName: opts?.autoName,
+      syncDerived: opts?.syncDerived,
+      syncAdapter: opts?.syncAdapter,
+      now: stamp,
+    });
+    await pass;
+    return { read: passReadOutcomes.get(pass)?.get(id) === "ok" ? "ok" : "failed" };
+  } catch {
+    return { read: "failed" };
   }
 }
 
@@ -732,7 +1356,9 @@ export async function refreshProviderDiscoveryNow(opts?: {
 export function resetDiscoveryCacheForTests(): void {
   cache.clear();
   backoff.clear();
+  lastAdapterSyncAt.clear();
   refreshInFlight = null;
   lastRefreshAt = 0;
-  clearRouterManagementViews();
+  clearAdapterSnapshotsForTests();
+  resetAccountModelListsForTests();
 }

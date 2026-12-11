@@ -14,7 +14,7 @@ vi.mock("../confirm/record.js", () => ({
 }));
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
-const { executeConnectRouter } = await import("./providers-connect-router.js");
+const { executeConnectRouter, executeConnectRouterAsOperator } = await import("./providers-connect-router.js");
 const { verifyRouterConnectionThroughTurnPath } = await import("./providers-connect-router.verify.js");
 type ConnectRouterDeps = NonNullable<Parameters<typeof executeConnectRouter>[2]>;
 const { addRouterClientKey } = await import("../../gateway/router-panel/client-key.js");
@@ -31,6 +31,40 @@ const ENDPOINT = "https://router.example.test/v1";
 const MINTED_REF = { source: "vault" as const, provider: "player-one" as const, id: "minted-1" };
 const FAKE_MGMT = "fake-management-key"; // secret-scan-ok: test fake
 const FAKE_CLIENT = "fake-client-key-made-by-the-test"; // secret-scan-ok: test fake
+const FAKE_ROTATED_CLIENT = "fake-rotated-client-key-by-test"; // secret-scan-ok: test fake
+
+const HELD_USED_FOR = {
+  profileId: "cliproxy:default",
+  stepOpen: true,
+  rows: [
+    {
+      kind: "chat",
+      label: "Chat",
+      place: "not_routable",
+      routable: false,
+      phrase: "pay_per_use",
+      billing: "Pay per use",
+      canBill: true,
+      held: true as const,
+    },
+  ],
+};
+
+const ROUTABLE_USED_FOR = {
+  profileId: "cliproxy:default",
+  stepOpen: false,
+  rows: [
+    {
+      kind: "chat",
+      label: "Chat",
+      place: "routable",
+      routable: true,
+      phrase: "flat_rate",
+      billing: "In your plan",
+      canBill: false,
+    },
+  ],
+};
 
 function tokenOf(answer: { message?: string }): string {
   return /confirm: "([^"]+)"/.exec(answer.message ?? "")?.[1] ?? "";
@@ -40,18 +74,31 @@ function harness(
   over: {
     record?: ProviderRecord;
     addOk?: boolean;
+    replaceOk?: boolean;
+    routerTakesKey?: boolean;
+    restoreVaultThrows?: boolean;
+    replaceOldKeyPresent?: boolean;
+    removeOk?: boolean;
+    replaceVaultThrows?: boolean;
     verifyOk?: boolean;
     connectThrows?: boolean;
     itemProject?: string;
     minted?: boolean;
+    oldClientKey?: string;
+    nextClientKey?: string;
     discardThrows?: boolean;
     linkThrows?: boolean;
     rowGoneAfterConnect?: boolean;
     namingFails?: boolean;
+    usedFor?: typeof HELD_USED_FOR | typeof ROUTABLE_USED_FOR | null;
   } = {},
 ) {
   const log: string[] = [];
   const namings: string[] = [];
+  const refreshes: string[] = [];
+  const replaceRouterCalls: Array<{ oldClientKey: string; newClientKey: string; routerRoot: string }> = [];
+  const removeRouterCalls: string[] = [];
+  const replaceVaultCalls: Array<{ value: string; boundEndpoint: string }> = [];
   const checks: RouterManagementKeyCheck[] = [];
   const connects: Array<Record<string, unknown>> = [];
   const stores: Array<Record<string, unknown>> = [];
@@ -71,10 +118,29 @@ function harness(
       };
     },
 
-    makeKey: () => FAKE_CLIENT,
+    makeKey: () => over.nextClientKey ?? FAKE_CLIENT,
     store: (async (input: Record<string, unknown>) => {
       log.push("store");
       stores.push(input);
+      return { sourceId: "router-minted:cliproxy:default", ref: MINTED_REF, item: {} as never };
+    }) as never,
+    readMintedKey: (async () => ({
+      ok: true as const,
+      sourceId: "router-minted:cliproxy:default",
+      ref: MINTED_REF,
+      item: {} as never,
+      boundEndpoint: ENDPOINT,
+      value: over.oldClientKey ?? FAKE_CLIENT,
+    })) as never,
+    replaceStoredKey: (async (input: { value: string; boundEndpoint: string }) => {
+      log.push(`replace-vault ${input.value === (over.nextClientKey ?? FAKE_CLIENT)}`);
+      replaceVaultCalls.push({ value: input.value, boundEndpoint: input.boundEndpoint });
+      if (over.replaceVaultThrows && input.value === (over.nextClientKey ?? FAKE_CLIENT)) {
+        throw new Error("Vault is locked");
+      }
+      if (over.restoreVaultThrows && input.value === (over.oldClientKey ?? FAKE_CLIENT)) {
+        throw new Error("Vault is locked");
+      }
       return { sourceId: "router-minted:cliproxy:default", ref: MINTED_REF, item: {} as never };
     }) as never,
     discard: async () => {
@@ -88,9 +154,36 @@ function harness(
       log.push(`add ${params.routerRoot} ${params.clientKey === FAKE_CLIENT} ${params.managementKeyItemId}`);
       return over.addOk === false ? { ok: false as const, message: "the router refused" } : { ok: true as const };
     },
+    addRotatedKey: async (params: { oldClientKey: string; newClientKey: string; routerRoot: string }) => {
+      log.push(`add-rotated ${params.routerRoot}`);
+      replaceRouterCalls.push({
+        oldClientKey: params.oldClientKey,
+        newClientKey: params.newClientKey,
+        routerRoot: params.routerRoot,
+      });
+      if (over.replaceOk === false) {
+        return { ok: false as const, message: "the router refused" };
+      }
+      return { ok: true as const, oldKeyPresent: over.replaceOldKeyPresent ?? true };
+    },
+    verifyKey: async (params: { clientKey: string }) => {
+      log.push(`verify-key ${params.clientKey === (over.nextClientKey ?? FAKE_CLIENT)}`);
+      return over.routerTakesKey === false
+        ? { ok: false as const, message: "the router refused the new client key on GET /v1/models (HTTP 401)" }
+        : { ok: true as const };
+    },
+    recordRotation: (params: { retiredKey: string; currentKey: string }) => {
+      log.push(`record ${params.retiredKey === FAKE_CLIENT ? "old->new" : "new->old"}`);
+    },
     removeKey: async (params: { clientKey: string }) => {
       log.push(`remove ${params.clientKey === FAKE_CLIENT}`);
-      return { ok: true as const };
+      removeRouterCalls.push(params.clientKey);
+      return over.removeOk === false
+        ? { ok: false as const, message: "the router could not be reached" }
+        : { ok: true as const };
+    },
+    flushCaches: async () => {
+      log.push("flush");
     },
     connect: async (request: Record<string, unknown>) => {
       log.push("connect");
@@ -129,8 +222,8 @@ function harness(
       }
       return undefined;
     },
-    link: (params: { vaultItemId: string; by: string }) => {
-      log.push(`link ${params.vaultItemId} ${params.by}`);
+    link: (params: { vaultItemId: string; by: string; grantNamingConsent?: boolean }) => {
+      log.push(`link ${params.vaultItemId} ${params.by}${params.grantNamingConsent ? " consent" : ""}`);
       if (over.linkThrows) {
         throw new Error("store write failed");
       }
@@ -147,8 +240,23 @@ function harness(
             unknown: ["r9"],
           };
     },
+    refreshDiscovery: (provider: string) => {
+      refreshes.push(provider);
+    },
+    readUsedFor: async () => (over.usedFor === null ? undefined : (over.usedFor ?? HELD_USED_FOR)),
   };
-  return { deps, log, checks, connects, stores, namings };
+  return {
+    deps,
+    log,
+    checks,
+    connects,
+    stores,
+    namings,
+    refreshes,
+    replaceRouterCalls,
+    removeRouterCalls,
+    replaceVaultCalls,
+  };
 }
 
 async function confirmed(deps: ConnectRouterDeps, call: Record<string, unknown> = CALL) {
@@ -175,7 +283,9 @@ describe("providers connect_router", () => {
     expect(String(answer.message)).toContain("router.example.test");
     expect(String(answer.message)).toContain(ENDPOINT);
     // The same confirm names the router's accounts, and says other apps on the router will see the names (D-1201).
-    expect(String(answer.message)).toContain("name each account behind the router that has no name yet: a1, a2");
+    expect(String(answer.message)).toContain(
+      "name each account behind the router that has no name yet: a1, a2, and so on, and any account added to the router later, until you unlink the key or the router moves",
+    );
     expect(String(answer.message)).toContain("Other apps that use this router will see these names too");
     expect(log).toEqual([]);
     expect(checks).toEqual([
@@ -197,7 +307,7 @@ describe("providers connect_router", () => {
       "add https://router.example.test true mgmt-1",
       "connect",
       "verify cliproxy cliproxy:default https://router.example.test",
-      "link mgmt-1 agent:main",
+      "link mgmt-1 agent:main consent",
     ]);
     expect(stores).toEqual([
       { provider: "cliproxy", label: "default", value: FAKE_CLIENT, boundEndpoint: ENDPOINT, projectId: "project-a" },
@@ -227,7 +337,7 @@ describe("providers connect_router", () => {
     const { deps, log, namings } = harness({ record });
     const done = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
     expect(done).toMatchObject({ status: "ok" });
-    expect(log).not.toContain("link mgmt-1 agent:main");
+    expect(log.some((entry) => entry.startsWith("link "))).toBe(false);
     // No confirm was asked, so nothing is named: the agent is pointed at name_router_accounts, which asks.
     expect(namings).toEqual([]);
     expect(String(done.note)).toContain("providers name_router_accounts names them (it asks first)");
@@ -369,7 +479,7 @@ describe("providers connect_router", () => {
     const done = await confirmed(deps);
     expect(done).toMatchObject({ status: "error", error: "connect_failed" });
     expect(log.slice(-3)).toEqual(["connect", "remove true", "discard"]);
-    expect(log).not.toContain("link mgmt-1 agent:main");
+    expect(log.some((entry) => entry.startsWith("link "))).toBe(false);
   });
 
   it("asks again when the router's address changes after the token was issued", async () => {
@@ -547,5 +657,435 @@ describe("providers connect_router", () => {
     );
     expect(result).toEqual({ ok: true });
     expect(sent).toEqual([{ url: "http://127.0.0.1:8317/v1/models", auth: `Bearer ${FAKE_CLIENT}` }]);
+  });
+
+  it("refreshes discovery after link succeeds (and skips refresh if linking failed)", async () => {
+    const okHarness = harness();
+    await confirmed(okHarness.deps);
+    expect(okHarness.refreshes).toEqual(["cliproxy"]);
+
+    const failLink = harness({ linkThrows: true });
+    const done = await confirmed(failLink.deps);
+    expect(done).toMatchObject({ status: "ok", managementKeyLinked: false });
+    expect(failLink.refreshes).toEqual([]);
+  });
+
+  it("returns usedFor and stepOpen aligned with connect on fresh connect and reconnect", async () => {
+    const fresh = harness({ usedFor: HELD_USED_FOR });
+    const freshDone = await confirmed(fresh.deps);
+    expect(freshDone).toMatchObject({
+      status: "ok",
+      usedFor: HELD_USED_FOR.rows,
+      stepOpen: true,
+    });
+    expect(String(freshDone.note)).toContain("Held off until the operator confirms them");
+
+    // Reconnect over an existing label that already has routable uses does not claim uses start off.
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const reconnect = harness({ record: existingRow, usedFor: ROUTABLE_USED_FOR });
+    const reconnectDone = (await executeConnectRouter(CALL, CTX, reconnect.deps)) as Record<string, unknown>;
+    expect(reconnectDone).toMatchObject({
+      status: "ok",
+      usedFor: ROUTABLE_USED_FOR.rows,
+      stepOpen: false,
+    });
+    expect(String(reconnectDone.note)).toContain("Used automatically now: Chat (In your plan)");
+    expect(String(reconnectDone.note)).not.toContain("Every use that can bill starts off");
+  });
+
+  it("rotate: true replaces the client key in place on the same router and Vault item without a new confirm when unchanged", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      usedFor: ROUTABLE_USED_FOR,
+    });
+    const done = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(done).toMatchObject({
+      status: "ok",
+      rotated: true,
+      profile: "cliproxy:default",
+      clientKey: { ref: MINTED_REF, boundTo: ENDPOINT },
+      usedFor: ROUTABLE_USED_FOR.rows,
+      stepOpen: false,
+    });
+    // T-1206: the new key is added beside the old one, Arc switches over, and only then is the old key removed.
+    expect(h.replaceRouterCalls).toEqual([
+      {
+        oldClientKey: FAKE_CLIENT,
+        newClientKey: FAKE_ROTATED_CLIENT,
+        routerRoot: "https://router.example.test",
+      },
+    ]);
+    expect(h.replaceVaultCalls).toEqual([{ value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT }]);
+    expect(h.stores).toEqual([]);
+    expect(h.connects).toEqual([]);
+    expect(h.removeRouterCalls).toEqual([FAKE_CLIENT]);
+    expect(h.log).toEqual([
+      "add-rotated https://router.example.test",
+      "verify-key true",
+      "replace-vault true",
+      "record old->new",
+      "flush",
+      "verify cliproxy cliproxy:default https://router.example.test",
+      "remove true",
+    ]);
+    expect(String(done.note)).toContain("then removed the previous key from the router");
+    expect(JSON.stringify(done)).not.toContain(FAKE_CLIENT);
+    expect(JSON.stringify(done)).not.toContain(FAKE_ROTATED_CLIENT);
+    expect(JSON.stringify(done)).not.toContain(FAKE_MGMT);
+  });
+
+  it("rotate: true rolls back router and Vault to the previous key when live verification fails", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      verifyOk: false,
+    });
+    const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
+    expect(String(answer.message)).toContain("The new key was taken off the router again");
+    expect(String(answer.message)).toContain("Vault item was restored to the previous key");
+    // The old key never left the router: Arc switches back first, and only the new key is taken off.
+    expect(h.replaceRouterCalls).toEqual([
+      { oldClientKey: FAKE_CLIENT, newClientKey: FAKE_ROTATED_CLIENT, routerRoot: "https://router.example.test" },
+    ]);
+    expect(h.removeRouterCalls).toEqual([FAKE_ROTATED_CLIENT]);
+    expect(h.log.filter((line) => line.startsWith("record"))).toEqual(["record old->new", "record new->old"]);
+    expect(h.replaceVaultCalls).toEqual([
+      { value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT },
+      { value: FAKE_CLIENT, boundEndpoint: ENDPOINT },
+    ]);
+  });
+
+  it("rotate: true leaves Vault untouched if router PATCH fails, and refuses when no minted key exists", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const refusedRouter = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      replaceOk: false,
+    });
+    const refused = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, refusedRouter.deps)) as Record<
+      string,
+      unknown
+    >;
+    expect(refused).toMatchObject({ status: "error", error: "router_refused" });
+    expect(refusedRouter.replaceVaultCalls).toEqual([]);
+
+    const noMinted = harness({ record: existingRow, minted: false });
+    const missing = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, noMinted.deps)) as Record<
+      string,
+      unknown
+    >;
+    expect(missing).toMatchObject({ status: "error", error: "not_minted" });
+    expect(noMinted.checks).toEqual([]);
+  });
+
+  // review-829 P2-1, as rotation now works (T-1206): when live verification fails and the Vault can't be switched back,
+  // Arc keeps the new key and both keys stay on the router, so nothing is refused.
+  it("rotate: true keeps the new key and both keys on the router when live verify fails and the Vault can't be restored", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      verifyOk: false,
+      restoreVaultThrows: true,
+    });
+    const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
+    expect(String(answer.message)).toContain("Rotated, live check failed");
+    expect(String(answer.message)).toContain("both keys stay on the router");
+    expect(h.replaceVaultCalls).toEqual([
+      { value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT },
+      { value: FAKE_CLIENT, boundEndpoint: ENDPOINT },
+    ]);
+    expect(h.removeRouterCalls).toEqual([]);
+    expect(h.log.filter((line) => line.startsWith("record"))).toEqual(["record old->new"]);
+  });
+
+  it("rotate: true touches nothing in Arc when the router does not take the new key, and takes it off again", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      routerTakesKey: false,
+    });
+    const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
+    expect(String(answer.message)).toContain("Nothing was rotated: the router did not take the new key");
+    expect(h.replaceVaultCalls).toEqual([]);
+    expect(h.removeRouterCalls).toEqual([FAKE_ROTATED_CLIENT]);
+    expect(h.log.some((line) => line.startsWith("record") || line === "flush")).toBe(false);
+  });
+
+  // review-829 P2-2: when old key was already removed from the router, NEVER re-add it: keep new in both places and report.
+  it("rotate: true keeps the new key and never re-adds an already-removed old key when live verify fails", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      replaceOldKeyPresent: false,
+      verifyOk: false,
+    });
+    const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "client_key_not_live" });
+    expect(String(answer.message)).toContain("Rotated, live check failed");
+    expect(String(answer.message)).toContain("old key was already gone from the router");
+    expect(String(answer.message)).toContain("new key stays in both places");
+    // Only the add ran; the rollback never put the old key back onto the router!
+    expect(h.replaceRouterCalls).toEqual([
+      { oldClientKey: FAKE_CLIENT, newClientKey: FAKE_ROTATED_CLIENT, routerRoot: "https://router.example.test" },
+    ]);
+    expect(h.removeRouterCalls).toEqual([]);
+    // Vault stays on the new key (matching what the router holds).
+    expect(h.replaceVaultCalls).toEqual([{ value: FAKE_ROTATED_CLIENT, boundEndpoint: ENDPOINT }]);
+
+    // When Vault replace itself fails while old was already gone, remove new instead of patching old back.
+    const vaultFail = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      replaceOldKeyPresent: false,
+      replaceVaultThrows: true,
+    });
+    const vaultFailAnswer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, vaultFail.deps)) as Record<
+      string,
+      unknown
+    >;
+    expect(vaultFailAnswer).toMatchObject({ status: "error", error: "vault_replace_failed" });
+    expect(vaultFail.replaceRouterCalls).toEqual([
+      { oldClientKey: FAKE_CLIENT, newClientKey: FAKE_ROTATED_CLIENT, routerRoot: "https://router.example.test" },
+    ]);
+    expect(vaultFail.removeRouterCalls).toEqual([FAKE_ROTATED_CLIENT]);
+  });
+
+  // review-829 P3-1: when Vault replace fails and router revert also fails, tell the operator how to repair.
+  it("rotate: true tells the operator to remove the extra key when the Vault replace and taking the new key off both fail", async () => {
+    const existingRow: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const h = harness({
+      record: existingRow,
+      minted: true,
+      oldClientKey: FAKE_CLIENT,
+      nextClientKey: FAKE_ROTATED_CLIENT,
+      replaceVaultThrows: true,
+      removeOk: false,
+    });
+    const answer = (await executeConnectRouter({ ...CALL, rotate: true }, CTX, h.deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "vault_replace_failed" });
+    expect(String(answer.message)).toContain("the previous key was never removed");
+    expect(String(answer.message)).toContain("remove the extra client key in CLIProxyAPI's panel");
+  });
+});
+
+// connectRouterAsOperator (T-992c9b4b8aec): an operator extension's connect for the hosted router. The same steps as
+// connect_router after its confirm (one shared core), with no confirm, the operator's own management-key check, and
+// idempotent when it is already connected there.
+describe("connectRouterAsOperator", () => {
+  const OP_CALL = { baseUrl: "https://router.example.test", managementKeyRef: CALL.managementKey };
+
+  beforeEach(() => {
+    clearConfirmTokensForTest();
+    recorded.calls = [];
+  });
+
+  function strip(request: Record<string, unknown>): Record<string, unknown> {
+    const { requestedBy: _by, ...rest } = request;
+    return rest;
+  }
+
+  it("gives the same row, minted key and link as connect_router, with no confirm", async () => {
+    const agent = harness();
+    const agentDone = await confirmed(agent.deps);
+    expect(agentDone).toMatchObject({ status: "ok" });
+
+    const op = harness();
+    const audits: string[] = [];
+    const opDone = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, {
+      ...op.deps,
+      audit: (line) => audits.push(line),
+    });
+    expect(opDone).toEqual({
+      ok: true,
+      provider: "cliproxy",
+      profileId: "cliproxy:default",
+      baseUrl: ENDPOINT,
+      clientKeyRef: MINTED_REF,
+      managementKeyLinked: true,
+      alreadyConnected: false,
+    });
+    // The same steps in the same order: store, add to the router, connect, prove live, link with naming consent.
+    expect(op.log.map((line) => line.replace("operator-extension:player-one-cloud", "BY"))).toEqual(
+      agent.log.map((line) => line.replace("agent:main", "BY")),
+    );
+    expect(op.log).toContain("link mgmt-1 operator-extension:player-one-cloud consent");
+    // The same connection request (a CLIProxyAPI row at this endpoint, the minted key's ref, billing held).
+    expect(op.connects.map(strip)).toEqual(agent.connects.map(strip));
+    expect(op.connects[0]).toMatchObject({ requestedBy: "operator-extension:player-one-cloud", holdBillingUses: true });
+    // The same minted key: bound to this endpoint. The operator's has no chat project; the agent's belongs to its chat's.
+    expect(op.stores).toEqual([{ ...agent.stores[0], projectId: undefined }]);
+    expect(op.stores[0]).toMatchObject({ provider: "cliproxy", label: "default", boundEndpoint: ENDPOINT });
+    expect(op.namings).toEqual(["cliproxy operator-extension:player-one-cloud"]);
+    // No confirm, and the management key is checked as the operator's own link is.
+    expect(op.checks).toEqual([{ mode: "operator-link" }]);
+    expect(recorded.calls).toHaveLength(1); // the agent's confirm only
+    expect(audits).toEqual([
+      "evt=router-operator-connect plugin=player-one-cloud host=router.example.test provider=cliproxy",
+    ]);
+    // No key value in the result or the audit line.
+    expect(JSON.stringify(opDone)).not.toContain(FAKE_CLIENT);
+    expect(audits.join("\n")).not.toContain(FAKE_CLIENT);
+  });
+
+  it("changes nothing when it is already connected there with a key Arc made and this management key", async () => {
+    const op = harness({
+      minted: true,
+      record: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: ENDPOINT,
+        enabled: true,
+        discovery: true,
+        position: 0,
+        meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+      },
+    });
+    const answer = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, {
+      ...op.deps,
+      findMintedKeyRef: async () => MINTED_REF,
+    });
+    expect(answer).toEqual({
+      ok: true,
+      provider: "cliproxy",
+      profileId: "cliproxy:default",
+      baseUrl: ENDPOINT,
+      clientKeyRef: MINTED_REF,
+      managementKeyLinked: true,
+      alreadyConnected: true,
+    });
+    expect(op.log).toEqual([]);
+  });
+
+  it("never moves a row at another address, and never makes a second key", async () => {
+    const elsewhere = harness({
+      record: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://other-router.example.test/v1",
+        enabled: true,
+        discovery: true,
+        position: 0,
+      },
+    });
+    const moved = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, elsewhere.deps);
+    expect(moved).toMatchObject({ ok: false, code: "router_elsewhere" });
+    expect(elsewhere.log).toEqual([]);
+
+    const half = harness({ minted: true });
+    const again = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, half.deps);
+    expect(again).toMatchObject({ ok: false, code: "refused" });
+    expect(half.log).toEqual([]);
+  });
+
+  it("undoes the key when the router refuses it, and answers with the agent tool's code", async () => {
+    const op = harness({ addOk: false });
+    const answer = await executeConnectRouterAsOperator("player-one-cloud", OP_CALL, op.deps);
+    expect(answer).toMatchObject({ ok: false, code: "router_refused" });
+    expect(op.log).toEqual(["store", "add https://router.example.test true mgmt-1", "discard"]);
+    expect(JSON.stringify(answer)).not.toContain(FAKE_CLIENT);
+  });
+
+  it("refuses bad input before anything is read", async () => {
+    const op = harness();
+    expect(await executeConnectRouterAsOperator("player-one-cloud", { baseUrl: "" }, op.deps)).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+    expect(
+      await executeConnectRouterAsOperator(
+        "player-one-cloud",
+        { ...OP_CALL, baseUrl: "https://router.example.test/?x=1" },
+        op.deps,
+      ),
+    ).toMatchObject({ ok: false, code: "invalid_params" });
+    expect(op.checks).toEqual([]);
+    expect(op.log).toEqual([]);
   });
 });

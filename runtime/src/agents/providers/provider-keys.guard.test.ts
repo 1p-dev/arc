@@ -102,7 +102,7 @@ const CHAT_DISPATCH = new Map<string, string>([
     "compaction's key: pi's registry's, or the connection's in place of one pi took from the environment",
   ],
   ["extensions/telegram/src/sticker-cache.ts", "sticker description, which runs on a chat model"],
-  ["extensions/openai/codex-image-generation-provider.ts", "ChatGPT's Codex images, on the ChatGPT sign-in"],
+  ["extensions/openai-codex/codex-image-generation-provider.ts", "ChatGPT's Codex images, on the ChatGPT sign-in"],
 ]);
 
 /**

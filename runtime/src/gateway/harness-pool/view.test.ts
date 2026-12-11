@@ -3,6 +3,11 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
+import {
+  recordMachineQuotaExhausted,
+  recordMachineQuotaRenewed,
+  resetMachineFreshnessForTests,
+} from "./machine-sessions.js";
 import { forgetStickyAccountsForTests, rememberStickyAccount } from "./sticky.js";
 import { readHarnessPoolView, type HarnessPoolViewDeps } from "./view.js";
 
@@ -95,6 +100,7 @@ function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
 
 afterEach(() => {
   forgetStickyAccountsForTests();
+  resetMachineFreshnessForTests();
   record = undefined;
 });
 
@@ -234,5 +240,298 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b"]);
     expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
+  });
+
+  it("reports Mode 1 transportMode, bound poolId/poolName, routingProfile, and readyAccounts preview for endpoint-routed harnesses", async () => {
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({ readRecord: () => ({ accounts: [], poolId: "default", routingProfile: "fast-claude" }) }),
+    );
+
+    expect(view.transportMode).toBe("endpoint-routed");
+    expect(view.poolId).toBe("default");
+    expect(view.poolName).toBe("Default Pool");
+    expect(view.routingProfile).toBe("fast-claude");
+    expect(view.readyAccounts?.some((a) => a.profileId === "anthropic-b" && a.state === "ready")).toBe(true);
+    expect(view.machines).toBeUndefined();
+  });
+
+  it("reports Mode 2 transportMode, paired machines, quotaState, defaultMachineId, and staleSessions for Antigravity", async () => {
+    recordMachineQuotaExhausted({ nodeId: "node-pc", until: NOW + HOUR, now: NOW - 30_000 });
+    recordMachineQuotaRenewed({ nodeId: "node-pc", now: NOW - 10_000 });
+
+    const agyStore = (): AuthProfileStore => ({
+      version: 1,
+      profiles: {
+        "google-antigravity:node-pc": {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-pc",
+          status: "signed-in",
+          statusAt: NOW - 10_000,
+          metadata: { computerName: "Workstation" },
+        },
+      },
+    });
+    const agySessions = [
+      {
+        sessionKey: "agent:agy:acp:old",
+        entry: { sessionId: "s-old", updatedAt: NOW - 60_000, execNode: "node-pc" } as SessionEntry,
+        acp: {
+          backend: "arc-harness",
+          agent: "antigravity",
+          runtimeSessionName: "s-old",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: NOW - 60_000,
+        } as SessionAcpMeta,
+      },
+      {
+        sessionKey: "agent:agy:acp:fresh",
+        entry: { sessionId: "s-fresh", updatedAt: NOW - 2_000, execNode: "node-pc" } as SessionEntry,
+        acp: {
+          backend: "arc-harness",
+          agent: "antigravity",
+          runtimeSessionName: "s-fresh",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: NOW - 2_000,
+        } as SessionAcpMeta,
+      },
+    ];
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => agySessions,
+        readRecord: () => ({ accounts: [], defaultMachineId: "node-pc" }),
+        nodes: async () => [
+          {
+            nodeId: "node-pc",
+            displayName: "Workstation",
+            paired: true,
+            connected: true,
+            commands: ["shell.run"],
+            caps: [],
+          },
+        ],
+      }),
+    );
+
+    expect(view.transportMode).toBe("machine-signed-in");
+    expect(view.defaultMachineId).toBe("node-pc");
+    expect(view.machines).toEqual([
+      {
+        nodeId: "node-pc",
+        displayName: "Workstation",
+        online: true,
+        signedIn: true,
+        quotaState: "ready",
+        activeSessions: 1,
+        staleSessions: 1,
+      },
+    ]);
+  });
+
+  it("never marks a router copy served in a harness on a computer's own sign-in (Use in Arc 03 row 12)", async () => {
+    const agyStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "google-antigravity:via:cliproxy:a2": {
+            type: "api_key",
+            provider: "google-antigravity",
+            key: "fixture-router-key", // secret-scan-ok: a test fixture
+            accountKind: "subscription",
+            servedModels: ["gemini-3-flash"],
+            servedKinds: ["chat"],
+            via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "ref-a2" },
+          },
+          "google-antigravity:node-pc": {
+            type: "machine",
+            provider: "google-antigravity",
+            nodeId: "node-pc",
+            status: "signed-in",
+          },
+        },
+        order: { "google-antigravity": ["google-antigravity:via:cliproxy:a2", "google-antigravity:node-pc"] },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => [],
+        readList: (harness, s) =>
+          harnessPoolList({
+            harness,
+            record,
+            store: s,
+            familyHarnessesOf: (p) => (p === "google-antigravity" ? ["antigravity"] : []),
+          }),
+      }),
+    );
+
+    expect(view.list.map((entry) => entry.profileId)).toEqual(["google-antigravity:node-pc"]);
+    expect(view.addable.find((entry) => entry.profileId === "google-antigravity:via:cliproxy:a2")?.served).not.toBe(
+      true,
+    );
+  });
+
+  it("reads each computer's sign-in state as its Accounts row does, not as signed out (Use in Arc 03 row 12)", async () => {
+    const machine = (nodeId: string, status: string) => ({
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId,
+      status,
+      statusAt: NOW - 10_000,
+    });
+    const agyStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "google-antigravity:node-pc": machine("node-pc", "signed-in"),
+          "google-antigravity:node-dev": machine("node-dev", "signed-in"),
+          "google-antigravity:node-old": machine("node-old", "expired"),
+          "google-antigravity:node-off": machine("node-off", "signed-in"),
+        },
+        usageStats: { "google-antigravity:node-dev": { usageCooldownUntil: NOW + HOUR } },
+        operatorDisabled: { "google-antigravity:node-off": { setAt: NOW - HOUR } },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "antigravity",
+      deps({
+        store: agyStore,
+        sessions: async () => [],
+        readList: (harness, s) =>
+          harnessPoolList({
+            harness,
+            record,
+            store: s,
+            familyHarnessesOf: (p) => (p === "google-antigravity" ? ["antigravity"] : []),
+          }),
+      }),
+    );
+
+    const byId = new Map(view.list.map((entry) => [entry.profileId, entry]));
+    expect(byId.get("google-antigravity:node-pc")).toMatchObject({ state: "ready", served: true });
+    expect(byId.get("google-antigravity:node-dev")).toMatchObject({ state: "cooling", restingUntil: NOW + HOUR });
+    expect(byId.get("google-antigravity:node-old")?.state).toBe("signed-out");
+    expect(byId.get("google-antigravity:node-off")?.state).toBe("parked");
+  });
+
+  it("skips auto-migration and omits Default Pool when readRecordStrict reports malformed or unavailable (Fable P2)", async () => {
+    for (const status of ["malformed", "unavailable"] as const) {
+      const view = await readHarnessPoolView(
+        "claude",
+        deps({
+          readRecordStrict: () => ({ status, error: `store ${status}` }),
+        }),
+      );
+      expect(view.poolId).toBeUndefined();
+      expect(view.poolName).toBeUndefined();
+      expect(view.readyAccounts).toEqual([]);
+    }
+  });
+
+  it("exposes virtual viaRef and enforces fail-closed persisted plans and fresh display.plan precedence in readyAccounts", async () => {
+    const virtualStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "anthropic:via:cliproxy:a1": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "inert-router-key", // secret-scan-ok: test fixture
+            accountKind: "subscription",
+            servedModels: ["claude-opus-5-5"],
+            servedKinds: ["chat"],
+            metadata: { displayName: "D1" },
+            display: { status: "active" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a1",
+              ref: "ref-a1",
+              label: "CLIProxyAPI",
+            },
+          },
+          "anthropic:via:cliproxy:a2": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "inert-router-key", // secret-scan-ok: test fixture
+            accountKind: "subscription",
+            servedModels: ["claude-opus-5-5"],
+            servedKinds: ["chat"],
+            metadata: { displayName: "Legacy" },
+            display: { status: "active" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a2",
+              ref: "ref-a2",
+              label: "CLIProxyAPI",
+            },
+          },
+          "anthropic:via:cliproxy:a3": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "inert-router-key", // secret-scan-ok: test fixture
+            accountKind: "subscription",
+            servedModels: ["claude-opus-5-5"],
+            servedKinds: ["chat"],
+            metadata: { displayName: "Downgraded" },
+            display: { plan: "free", status: "active" },
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a3",
+              ref: "ref-a3",
+              label: "CLIProxyAPI",
+            },
+          },
+        },
+        accounts: {
+          "anthropic:via:cliproxy:a1": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            planLabel: "Claude Max 20x",
+            fetchedAt: NOW,
+            details: { viaRef: "ref-a1" },
+          },
+          // Missing details.viaRef -> must fail closed (P1-2).
+          "anthropic:via:cliproxy:a2": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            planLabel: "Claude Max 20x",
+            fetchedAt: NOW,
+          },
+          // Fresh display.plan ("free") must beat stale persisted "Claude Max 20x" (P1-3).
+          "anthropic:via:cliproxy:a3": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            planLabel: "Claude Max 20x",
+            fetchedAt: NOW,
+            details: { viaRef: "ref-a3" },
+          },
+        },
+      }) as unknown as AuthProfileStore;
+
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({
+        store: virtualStore,
+        readRecord: () => ({ accounts: [], poolId: "default" }),
+      }),
+    );
+
+    const byId = new Map((view.readyAccounts ?? []).map((a) => [a.profileId, a]));
+    expect(byId.get("anthropic:via:cliproxy:a1")).toMatchObject({
+      via: "cliproxy",
+      viaLabel: "CLIProxyAPI",
+      viaRef: "ref-a1",
+      planLabel: "Claude Max 20x",
+    });
+    expect(byId.get("anthropic:via:cliproxy:a2")?.planLabel).toBeUndefined();
+    expect(byId.get("anthropic:via:cliproxy:a3")?.planLabel).toBe("Claude Free");
   });
 });

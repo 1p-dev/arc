@@ -12,11 +12,14 @@
  *   so a removal finds the entry's index server-side and deletes by index. The list the router answers with holds
  *   every client key; it is read here and never returned.
  * - Routes (CLIProxyAPI v8.0.52, `config_lists.go`): `PATCH /v0/management/api-keys {"old": V, "new": V}` replaces a
- *   matching entry or appends one, so adding is idempotent; `GET` lists them; `DELETE ?index=N` removes one.
+ *   matching entry or appends one, so adding is idempotent; `GET` lists them; `DELETE ?index=N` removes one. A rotation
+ *   adds the new key beside the old one and removes the old one last; the list holds both in between.
  */
 
 import { sleepWithAbort } from "../../infra/backoff.js";
+import { readRouterMintedClientKey } from "../../vault/provider-credentials.js";
 import { isLoopbackHost } from "../net.js";
+import { normalizeRouterUpstreamRootUrl } from "./config.js";
 import { guardRouterManagementFetch } from "./management-hold.js";
 import { readRouterManagementKeySecret, type RouterVaultReadResult } from "./vault-key.js";
 
@@ -44,7 +47,9 @@ export type RouterClientKeyParams = {
   readManagementKey?: (itemId: string) => Promise<RouterVaultReadResult>;
 };
 
-async function managementKeyOf(params: RouterClientKeyParams): Promise<string | RouterClientKeyResult> {
+async function managementKeyOf(
+  params: Pick<RouterClientKeyParams, "managementKeyItemId" | "readManagementKey">,
+): Promise<string | { ok: false; message: string }> {
   const read = await (
     params.readManagementKey ??
     ((itemId: string) => readRouterManagementKeySecret(itemId, { purpose: CLIENT_KEY_WRITE_READ_PURPOSE }))
@@ -76,7 +81,7 @@ export function routerManagementWriteRoot(routerRoot: string | undefined): URL |
 }
 
 async function managementRequest(
-  params: RouterClientKeyParams,
+  params: Pick<RouterClientKeyParams, "provider" | "routerRoot" | "fetchFn">,
   managementKey: string,
   request: { method: "GET" | "PATCH" | "DELETE"; index?: number; body?: Record<string, string> },
 ): Promise<Response | string> {
@@ -106,10 +111,11 @@ async function managementRequest(
         ...(request.body ? { "Content-Type": "application/json" } : {}),
       },
       ...(request.body ? { body: JSON.stringify(request.body) } : {}),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (res.redirected || (res.status >= 300 && res.status < 400)) {
+    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+      await res.body?.cancel().catch(() => {});
       return "the router answered with a redirect";
     }
     return res;
@@ -149,6 +155,137 @@ export async function addRouterClientKey(params: RouterClientKeyParams): Promise
     return { ok: false, message: refusal(res, "add the client key") };
   }
   return { ok: true };
+}
+
+export type RotatedRouterClientKeyParams = Omit<RouterClientKeyParams, "clientKey"> & {
+  oldClientKey: string;
+  newClientKey: string;
+};
+
+export type RotatedRouterClientKeyResult = { ok: true; oldKeyPresent: boolean } | { ok: false; message: string };
+
+/**
+ * The first half of a rotation: add `newClientKey` beside `oldClientKey`, leaving the old key where it is
+ * (`PATCH {"old": new, "new": new}`, which appends a key not yet listed). The old key is removed only once Arc sends
+ * the new one everywhere (`removeRouterClientKey`), so no request is refused in between (T-1206: replacing in place cut
+ * every router account for two minutes on 6 Dec 2026).
+ * Reads the client-key list first (`GET`) so the caller knows whether `oldClientKey` was there at all: an operator may
+ * have removed a leaked key in CLIProxyAPI's panel, and then a failed rotation must never put it back (review-829 P2-2).
+ */
+export async function addRotatedRouterClientKey(
+  params: RotatedRouterClientKeyParams,
+): Promise<RotatedRouterClientKeyResult> {
+  if (!routerManagementWriteRoot(params.routerRoot)) {
+    return { ok: false, message: ROOT_REFUSED };
+  }
+  const oldKey = params.oldClientKey.trim();
+  const newKey = params.newClientKey.trim();
+  if (!oldKey || !newKey) {
+    return { ok: false, message: "rotating the client key needs both the existing key and the new key" };
+  }
+  if (oldKey === newKey) {
+    return { ok: false, message: "the new client key is the existing key" };
+  }
+  const managementKey = await managementKeyOf(params);
+  if (typeof managementKey !== "string") {
+    return managementKey;
+  }
+  const listed = await managementRequest(params, managementKey, { method: "GET" });
+  if (typeof listed === "string") {
+    return { ok: false, message: listed };
+  }
+  if (!listed.ok) {
+    return { ok: false, message: refusal(listed, "read the client keys") };
+  }
+  const listBody = (await listed.json().catch(() => undefined)) as { "api-keys"?: unknown } | undefined;
+  const keys = Array.isArray(listBody?.["api-keys"]) ? listBody["api-keys"] : undefined;
+  if (!keys) {
+    return { ok: false, message: "the router's client-key list was not in the form Arc reads" };
+  }
+  const oldKeyPresent = keys.some((entry) => typeof entry === "string" && entry.trim() === oldKey);
+  const res = await managementRequest(params, managementKey, {
+    method: "PATCH",
+    body: { old: newKey, new: newKey },
+  });
+  if (typeof res === "string") {
+    return { ok: false, message: res };
+  }
+  if (!res.ok) {
+    return { ok: false, message: refusal(res, "add the new client key") };
+  }
+  return { ok: true, oldKeyPresent };
+}
+
+export type RouterClientKeyLeftover = {
+  label: string;
+  message: string;
+};
+
+/**
+ * Best-effort removal of Arc-minted client keys from a CLIProxyAPI router before disconnect deletes their Vault items
+ * (T-ca59d142d96f). Never throws and never blocks local disconnect: any failure is returned as a clear non-secret
+ * leftover note so the operator knows to remove the unused key in CLIProxyAPI.
+ */
+export async function removeRouterMintedClientKeysOnDisconnect(
+  params: {
+    provider: string;
+    labels: readonly string[];
+    routerRoot: string | undefined;
+    managementKeyItemId: string | undefined;
+  },
+  deps: {
+    readMintedKey?: typeof readRouterMintedClientKey;
+    removeKey?: typeof removeRouterClientKey;
+    fetchFn?: typeof fetch;
+    readManagementKey?: (itemId: string) => Promise<RouterVaultReadResult>;
+  } = {},
+): Promise<RouterClientKeyLeftover[]> {
+  const provider = params.provider.trim().toLowerCase();
+  const routerRoot = normalizeRouterUpstreamRootUrl(params.routerRoot);
+  const managementKeyItemId = params.managementKeyItemId?.trim();
+  if (!provider || !routerRoot || !managementKeyItemId || params.labels.length === 0) {
+    return [];
+  }
+  const uniqueLabels = [...new Set(params.labels.map((raw) => raw.trim().toLowerCase() || "default"))];
+  const readMinted = deps.readMintedKey ?? readRouterMintedClientKey;
+  const removeKey = deps.removeKey ?? removeRouterClientKey;
+  const leftovers: RouterClientKeyLeftover[] = [];
+  for (const label of uniqueLabels) {
+    let read: Awaited<ReturnType<typeof readRouterMintedClientKey>>;
+    try {
+      read = await readMinted({ provider, label });
+    } catch (error) {
+      leftovers.push({ label, message: error instanceof Error ? error.message : String(error) });
+      continue;
+    }
+    if (!read.ok) {
+      if (read.reason === "not_found") {
+        continue;
+      }
+      leftovers.push({ label, message: read.message });
+      continue;
+    }
+    const boundRoot = normalizeRouterUpstreamRootUrl(read.boundEndpoint);
+    if (boundRoot !== routerRoot) {
+      leftovers.push({
+        label,
+        message: `the minted key is bound to ${boundRoot ?? read.boundEndpoint}, not ${routerRoot}`,
+      });
+      continue;
+    }
+    const removed = await removeKey({
+      provider,
+      routerRoot,
+      managementKeyItemId,
+      clientKey: read.value,
+      ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+      ...(deps.readManagementKey ? { readManagementKey: deps.readManagementKey } : {}),
+    });
+    if (!removed.ok) {
+      leftovers.push({ label, message: removed.message });
+    }
+  }
+  return leftovers;
 }
 
 /** Remove `clientKey` from the router's client keys, by its index; a key that is not there is already removed. */

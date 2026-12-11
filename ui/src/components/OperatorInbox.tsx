@@ -2019,6 +2019,8 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
         {...CORNER_POPUP_PLACEMENT}
         {...HEADER_POPOVER_MARKER}
         data-shell-corner=""
+        // Programmatic focus elsewhere must not snap the open bell pop-up shut; real outside clicks still dismiss via pointerdown.
+        onFocusOutside={(event) => event.preventDefault()}
         className="w-[min(24rem,calc(100vw-1rem))] p-0"
       >
         {head}

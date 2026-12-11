@@ -6,10 +6,8 @@ import {
   logJobIgnoresSubagentsModel,
   logKindRouteDecision,
   logModelRouteDecision,
-  logPinMovedToPlan,
   MODEL_ROUTE_DECISION_EVT,
   modelRouteDecisionFields,
-  PIN_MOVED_TO_PLAN_EVT,
 } from "./decision-log.js";
 import type { KindRow } from "./kind-resolver.js";
 import type { ResolvedRoute } from "./router.js";
@@ -115,6 +113,45 @@ describe("the model decision line", () => {
     expect(lines[0]).toContain("agent=main");
     expect(lines[0]).toContain("by=job-pin");
   });
+
+  it("records pool and poolSource on the [model-route] line when the route carries pool metadata", () => {
+    const projectPoolRoute: ResolvedRoute = {
+      ...ruleRoute,
+      poolId: "g1",
+      poolName: "G1",
+      poolSource: "project",
+    };
+    const fields = modelRouteDecisionFields({
+      path: "turn",
+      session: "agent:local-lead:subagent:a2a-1",
+      agent: "local-lead",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "route",
+      route: projectPoolRoute,
+    });
+    expect(fields).toMatchObject({ pool: "g1", poolSource: "project" });
+
+    logModelRouteDecision({
+      path: "turn",
+      session: "agent:local-lead:subagent:a2a-1",
+      agent: "local-lead",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "route",
+      route: projectPoolRoute,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("pool=g1");
+    expect(lines[0]).toContain("poolSource=project");
+
+    // When activePool was not materialized in account_pools, poolSource="default" still logs pool=default.
+    const defaultImplicit = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "route",
+      route: { ...ruleRoute, poolSource: "default" },
+    });
+    expect(defaultImplicit).toMatchObject({ pool: "default", poolSource: "default" });
+  });
 });
 
 describe("the kind decision line", () => {
@@ -148,31 +185,6 @@ describe("the kind decision line", () => {
   it("says none when nothing can serve", () => {
     logKindRouteDecision("embedding", { candidates: [], passedOver: [] });
     expect(lines[0]).toContain("first=none");
-  });
-});
-
-describe("the pin's move to a plan", () => {
-  it("names the chat, the key's row and the subscription, at warn", () => {
-    const warned: string[] = [];
-    __testing.setBaseForTest({
-      info: (line: string) => lines.push(line),
-      warn: (line: string) => {
-        lines.push(line);
-        warned.push(line);
-      },
-      error: (line: string) => lines.push(line),
-    });
-    logPinMovedToPlan({
-      session: "agent:main:aa:5208330e",
-      from: { provider: "openai", model: "gpt-6-sol" },
-      to: { provider: "openai-codex", model: "gpt-6-sol" },
-    });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`evt=${PIN_MOVED_TO_PLAN_EVT}`);
-    expect(lines[0]).toContain("session=agent:main:aa:5208330e");
-    expect(lines[0]).toContain("from=openai/gpt-6-sol");
-    expect(lines[0]).toContain("to=openai-codex/gpt-6-sol");
-    expect(warned).toEqual(lines);
   });
 });
 

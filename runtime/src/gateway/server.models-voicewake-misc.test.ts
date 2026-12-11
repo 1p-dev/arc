@@ -146,7 +146,15 @@ const buildPiCatalogFixture = (): PiCatalogFixtureEntry[] => [
 ];
 
 describe("gateway server models + voicewake", () => {
-  const listModels = async () => rpcReq<{ models: ModelCatalogRpcEntry[] }>(ws, "models.list");
+  // The gateway test harness overrides PLAYER_ONE_BUNDLED_PLUGINS_DIR to a
+  // nonexistent path to skip channel/plugin disk loading. Since T-1205 gates
+  // curated provider registration on installed provider extension manifests,
+  // clear that override for models.list calls so bundled provider manifests
+  // are visible (manifest-only, zero plugin JS loaded).
+  const listModels = async () =>
+    withEnvAsync({ PLAYER_ONE_BUNDLED_PLUGINS_DIR: undefined }, () =>
+      rpcReq<{ models: ModelCatalogRpcEntry[] }>(ws, "models.list"),
+    );
 
   const seedPiCatalog = () => {
     piSdkMock.enabled = true;
@@ -300,6 +308,17 @@ describe("gateway server models + voicewake", () => {
     expect(res2.payload?.models).toEqual(models);
 
     expect(piSdkMock.discoverCalls).toBeLessThanOrEqual(1);
+  });
+
+  test("models.list omits unmounted curated providers when no provider extensions are installed", async () => {
+    // Keep the harness's nonexistent PLAYER_ONE_BUNDLED_PLUGINS_DIR (zero bundled
+    // or operator provider extensions mounted) and verify curated providers stay hidden.
+    const res = await rpcReq<{ models: ModelCatalogRpcEntry[] }>(ws, "models.list");
+    expect(res.ok).toBe(true);
+    const providers = new Set((res.payload?.models ?? []).map((model) => model.provider));
+    expect(providers.has("anthropic")).toBe(false);
+    expect(providers.has("openai")).toBe(false);
+    expect(providers.has("openai-codex")).toBe(false);
   });
 
   test("models.list marks the enabled test harness provider as connected", async () => {

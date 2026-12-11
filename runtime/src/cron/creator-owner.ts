@@ -1,8 +1,10 @@
-import { readSourceSessionOrigin } from "../agents/turn-origin.js";
+import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
+import { insideSessionPassesOn } from "../agents/tools/policy/inside-session.js";
+import { isUnrecordedOperatorDashboardSession, readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import type { MessageOrigin } from "../sessions/message-origin.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { cronJobOrigin } from "./origin-migration.js";
 import type { CronJob, CronJobCreatedBy } from "./types.js";
 
@@ -36,15 +38,78 @@ export function isCronCreatorChannelOwner(cfg: PlayerOneConfig, createdBy: CronJ
 }
 
 /**
- * The origin a scheduled job's run acts as when the job carries no stamp: the
- * one `cronJobOrigin` gives, the function every migration asks too, here with
- * the owner check the channel plugins make possible. None when nothing shows
- * one, which the run reads as a scheduled job's own origin, outside.
+ * Whether a job's recorded `makerSessionKey` belongs to an inside, non-sandboxed session
+ * of this installation (local, non-shared, non-hosted). Fails closed on any error.
  */
-export function scheduledRunOrigin(job: CronJob, cfg: PlayerOneConfig): MessageOrigin | undefined {
+export function isCronMakerSessionInside(sessionKey: string, cfg?: PlayerOneConfig): boolean {
+  try {
+    if (!insideSessionPassesOn(sessionKey)) {
+      return false;
+    }
+    if (cfg && resolveSandboxRuntimeStatus({ cfg, sessionKey }).sandboxed) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveRuntimeConfig(cfg?: PlayerOneConfig): PlayerOneConfig | undefined {
+  if (cfg) {
+    return cfg;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The origin a scheduled job's run acts as when the job carries no stamp: the
+ * one `cronJobOrigin` gives, with the channel-owner check enabled using `cfg`.
+ * Structural `makerSessionIsInside` widening is reserved for the one-time upgrade
+ * migration only (S3): at runtime, an unstamped `makerSessionKey` only grants
+ * operator if its session row positively records `messageOrigin: "operator"`.
+ */
+export function scheduledRunOrigin(job: CronJob, cfg?: PlayerOneConfig): MessageOrigin | undefined {
+  const effectiveCfg = resolveRuntimeConfig(cfg);
   const answer = cronJobOrigin(job, {
     sourceOrigin: readSourceSessionOrigin,
-    isChannelOwner: (createdBy) => isCronCreatorChannelOwner(cfg, createdBy),
+    isOperatorDashboardSession: (sessionKey) => {
+      try {
+        return isUnrecordedOperatorDashboardSession(sessionKey);
+      } catch {
+        return false;
+      }
+    },
+    ...(effectiveCfg ? { isChannelOwner: (createdBy) => isCronCreatorChannelOwner(effectiveCfg, createdBy) } : {}),
   });
   return answer.decided ? answer.origin : undefined;
+}
+
+/**
+ * The effective origin a scheduled job, timer (`sessionInput`), or `systemEvent` acts as
+ * when it fires (Design Gate item 4 + B2/S3 rulings):
+ * - A malformed job with no payload returns `undefined` (outside).
+ * - A non-operator `payload.origin` stays outside (never widened).
+ * - An `"operator"` `payload.origin` is kept unless the job's recorded maker/creator explicitly contradicts it as outside.
+ * - An absent `payload.origin` falls back to `scheduledRunOrigin` (`writtenBy`, recorded `makerSessionKey` origin,
+ *   channel-owner `createdBy`, `sessionKey`, `parentJobMakers`).
+ * - No maker recorded -> `undefined` (outside).
+ */
+export function effectiveCronJobOrigin(job: CronJob, cfg?: PlayerOneConfig): MessageOrigin | undefined {
+  if (!job?.payload || typeof job.payload !== "object") {
+    return undefined;
+  }
+  const stamped = job.payload.origin;
+  if (stamped !== undefined && stamped !== "operator") {
+    return stamped;
+  }
+  const fromMaker = scheduledRunOrigin(job, cfg);
+  if (stamped === "operator") {
+    return fromMaker !== undefined && fromMaker !== "operator" ? moreOutsideOrigin(stamped, fromMaker) : "operator";
+  }
+  return fromMaker;
 }

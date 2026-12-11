@@ -46,6 +46,15 @@ type ReportRevRow = {
   lastOperationId: string | null;
 };
 
+export const COMPACTION_STARTED_BY_VALUES = ["operator", "agent", "trigger", "idle", "overflow"] as const;
+
+/** What started a compaction, persisted on `compaction_reports.startedBy`. */
+export type CompactionStartedBy = (typeof COMPACTION_STARTED_BY_VALUES)[number];
+
+export function isCompactionStartedBy(value: unknown): value is CompactionStartedBy {
+  return typeof value === "string" && (COMPACTION_STARTED_BY_VALUES as readonly string[]).includes(value);
+}
+
 export type CompactionReportCoveredRange = {
   firstEntryId: string | null;
   lastEntryId: string | null;
@@ -60,6 +69,7 @@ export type CompactionReportData = {
   compactionEntryId: string;
   coveredRange: CompactionReportCoveredRange;
   report: string;
+  startedBy?: CompactionStartedBy;
 };
 
 export type CompactionReportRecord = CompactionReportData & {
@@ -101,6 +111,7 @@ type CompactionReportRow = {
   toTs: unknown;
   report: unknown;
   createdAt: unknown;
+  startedBy?: unknown;
 };
 
 type ReportCursor = {
@@ -139,7 +150,7 @@ function isoTimestamp(value: unknown): string | null {
 function reportColumns(): string {
   return `sessionKey, operationId, compactionEntryId,
           firstEntryId, lastEntryId, firstTurnNo, lastTurnNo,
-          fromTs, toTs, report, createdAt`;
+          fromTs, toTs, report, createdAt, startedBy`;
 }
 
 /**
@@ -191,6 +202,7 @@ function reportSqlValues(record: CompactionReportRecord): SqlValue[] {
     record.coveredRange.toTs,
     record.report,
     record.createdAt,
+    record.startedBy ?? null,
   ];
 }
 
@@ -208,12 +220,14 @@ function parseReportRow(row: CompactionReportRow): CompactionReportRecord | null
   if (!sessionKey || !operationId || !compactionEntryId || report === null || !createdAt) {
     return null;
   }
+  const startedBy = isCompactionStartedBy(row.startedBy) ? row.startedBy : undefined;
   return {
     sessionKey,
     operationId,
     compactionEntryId,
     report,
     createdAt,
+    ...(startedBy ? { startedBy } : {}),
     coveredRange: {
       firstEntryId: requiredBoundedText(row.firstEntryId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES),
       lastEntryId: requiredBoundedText(row.lastEntryId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES),
@@ -238,6 +252,7 @@ function normalizeRecord(record: CompactionReportRecord): CompactionReportRecord
     toTs: record.coveredRange.toTs,
     report: redactRunNoticeUrlInText(record.report),
     createdAt: record.createdAt,
+    startedBy: record.startedBy,
   });
   if (!parsed) {
     throw new Error("invalid_compaction_report_record");
@@ -251,7 +266,7 @@ export function upsertCompactionReport(recordValue: CompactionReportRecord): voi
   getPlayerOneDb()
     .prepare(
       `INSERT INTO compaction_reports (${reportColumns()})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(sessionKey, operationId) DO UPDATE SET
          compactionEntryId = excluded.compactionEntryId,
          firstEntryId = excluded.firstEntryId,
@@ -261,7 +276,8 @@ export function upsertCompactionReport(recordValue: CompactionReportRecord): voi
          fromTs = excluded.fromTs,
          toTs = excluded.toTs,
          report = excluded.report,
-         createdAt = excluded.createdAt`,
+         createdAt = excluded.createdAt,
+         startedBy = COALESCE(excluded.startedBy, compaction_reports.startedBy)`,
     )
     .run(...reportSqlValues(record));
 }
@@ -303,6 +319,7 @@ function extractCoveredRange(details: Record<string, unknown> | null): Compactio
 export function parseCompactionReportEntry(
   sessionKeyValue: string,
   entryValue: unknown,
+  options?: { startedBy?: CompactionStartedBy },
 ): CompactionReportRecord | null {
   const sessionKey = requiredText(sessionKeyValue);
   if (!sessionKey || !entryValue || typeof entryValue !== "object" || Array.isArray(entryValue)) {
@@ -326,6 +343,7 @@ export function parseCompactionReportEntry(
       : null;
   const operationId =
     requiredBoundedText(details?.operationId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES) ?? compactionEntryId;
+  const startedBy = options?.startedBy ?? (isCompactionStartedBy(details?.startedBy) ? details.startedBy : undefined);
 
   return {
     sessionKey,
@@ -334,15 +352,20 @@ export function parseCompactionReportEntry(
     coveredRange: extractCoveredRange(details),
     report,
     createdAt,
+    ...(startedBy ? { startedBy } : {}),
   };
 }
 
 /** Fail-open write-through: parse and upsert one native compaction entry.
  *  Never throws; returns whether a row was written. No events are emitted --
  *  this is a disposable derived cache, not a source of truth. */
-export function upsertCompactionReportFromEntry(sessionKeyValue: string, entryValue: unknown): boolean {
+export function upsertCompactionReportFromEntry(
+  sessionKeyValue: string,
+  entryValue: unknown,
+  options?: { startedBy?: CompactionStartedBy },
+): boolean {
   try {
-    const record = parseCompactionReportEntry(sessionKeyValue, entryValue);
+    const record = parseCompactionReportEntry(sessionKeyValue, entryValue, options);
     if (!record) {
       return false;
     }
@@ -746,12 +769,24 @@ function replaceSessionCompactionReports(sessionKey: string, records: Compaction
   const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
+    const existingRows = db
+      .prepare("SELECT operationId, startedBy FROM compaction_reports WHERE sessionKey = ? AND startedBy IS NOT NULL")
+      .all(sessionKey) as Array<{ operationId?: unknown; startedBy?: unknown }>;
+    const existingStartedBy = new Map<string, CompactionStartedBy>();
+    for (const row of existingRows) {
+      const operationId = requiredText(row.operationId);
+      if (operationId && isCompactionStartedBy(row.startedBy)) {
+        existingStartedBy.set(operationId, row.startedBy);
+      }
+    }
     db.prepare("DELETE FROM compaction_reports WHERE sessionKey = ?").run(sessionKey);
     const insert = db.prepare(
-      `INSERT INTO compaction_reports (${reportColumns()}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO compaction_reports (${reportColumns()}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const record of records) {
-      insert.run(...reportSqlValues(normalizeRecord(record)));
+      const startedBy = record.startedBy ?? existingStartedBy.get(record.operationId);
+      const merged = startedBy ? { ...record, startedBy } : record;
+      insert.run(...reportSqlValues(normalizeRecord(merged)));
     }
     db.exec("COMMIT");
   } catch (error) {

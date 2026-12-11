@@ -22,6 +22,7 @@
 
 import { bedrockRegionFromBaseUrl, isAwsRegionName } from "../amazon-bedrock-region.js";
 import { COPILOT_DEFAULT_API_BASE_URL, COPILOT_TOKEN_PAGE_URL } from "./github-copilot-api.js";
+import { PLAYER_ONE_APPROVED_PROXY_ORIGINS, PLAYER_ONE_PROVIDER_BASE_URL } from "./player-one-proxy-hosts.js";
 
 export interface KnownProvider {
   /** Canonical provider id (matches the dispatch + auth-profile provider id). */
@@ -66,6 +67,13 @@ export interface KnownProvider {
    * plaintext `http:`, embedded userinfo, or off-origin host.
    */
   fixedOrigin?: true;
+  /**
+   * Additional approved HTTPS origins (including the default `baseUrl` origin)
+   * when a `fixedOrigin` provider is served across a short static allowlist of
+   * first-party hosts. `officialProviderEndpoints(id)` projects `baseUrl` and
+   * same-origin `baseUrlByApi` paths onto each origin in this list.
+   */
+  approvedOrigins?: readonly string[];
   /** Env var(s) that also carry this provider's key (display/help only). */
   envVars?: readonly string[];
   /**
@@ -78,6 +86,14 @@ export interface KnownProvider {
    * own auth methods are the truth.
    */
   agentConnectableAuth?: "api_key";
+  /**
+   * True when this provider is a runtime-native built-in with NO provider
+   * extension of its own (e.g. TypeSafe, Voyage, Brave, Exa, Tavily, Firecrawl,
+   * Deepgram, Groq, ElevenLabs). Only `runtimeNative: true` entries remain
+   * visible in `providers.available` via `knownProvidersWithoutPlugin`; every
+   * plugin-owned provider disappears cleanly when its extension is unmounted.
+   */
+  runtimeNative?: true;
   /**
    * The provider's key is another service's general credential (a GitHub token for GitHub Copilot), so a Vault item
    * links to it only when it names this provider or was typed for the connection
@@ -99,6 +115,11 @@ export interface KnownProvider {
 export interface KnownProviderCard {
   /** How the account connects. Only an API key for now: a sign-in flow needs a hand-written card. */
   auth: "api_key";
+  /**
+   * Optional display name for the Add an account chooser and connect header when the plugin's
+   * short label (used on usage tiles) differs from the provider's full name.
+   */
+  title?: string;
   /** The one line under the name, e.g. "Pay as you go, billed by the provider". */
   description: string;
   /** The key field's placeholder, showing the key's format ("sk-..."). A hint only, never a validation pattern. */
@@ -739,6 +760,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.typesafe.ai/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
   },
   // Voyage AI -- EMBEDDING models only (catalog/models/voyage.jsonc, its
   // `embedding` block). Like TypeSafe it has no chat models and no plugin, so
@@ -756,6 +778,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     envVars: ["VOYAGE_API_KEY"],
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Embedding models that turn text into vectors for searching by meaning, billed per token",
@@ -784,6 +807,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.search.brave.com/res/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Web search from Brave's own index, billed per request",
@@ -804,6 +828,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.exa.ai",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Neural web search with page contents, billed per request",
@@ -824,6 +849,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.tavily.com",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Web search and page extraction for agents, billed in credits",
@@ -844,6 +870,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.firecrawl.dev",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Web search, scraping and page fetching, billed in credits",
@@ -889,6 +916,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.deepgram.com/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Speech to text for voice notes and audio files, billed per minute of audio",
@@ -915,6 +943,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.groq.com/openai/v1",
     curated: false,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "Fast open models for chat, and Whisper speech to text for voice notes, billed per use",
@@ -946,6 +975,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.elevenlabs.io",
     curated: true,
     agentConnectableAuth: "api_key",
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description:
@@ -1136,18 +1166,20 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     displayName: "Player One Provider",
     type: "player-one-provider",
     api: "openai-completions",
-    baseUrl: "https://providers.1p.dev",
+    baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
     baseUrlByApi: {
-      "anthropic-messages": "https://providers.1p.dev",
-      "openai-responses": "https://providers.1p.dev/v1",
-      "openai-completions": "https://providers.1p.dev/v1",
-      "google-generative-ai": "https://providers.1p.dev/v1beta",
+      "anthropic-messages": PLAYER_ONE_PROVIDER_BASE_URL,
+      "openai-responses": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "openai-completions": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "google-generative-ai": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`,
     },
     curated: true,
     fixedOrigin: true,
+    approvedOrigins: PLAYER_ONE_APPROVED_PROXY_ORIGINS,
     card: {
       auth: "api_key",
-      description: "Hosted multi-model router billed through Player One (Claude, GPT, Gemini, Grok)",
+      title: "Player One Provider",
+      description: "AI that comes with your Player One plan.",
       keyPlaceholder: "Player One Provider client key",
       keyHelp: {
         url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",
@@ -1155,6 +1187,26 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         hint: "— paste your client key here.",
       },
     },
+  },
+  // Player One Trial: the hidden "Player One AI" a free-trial plan gives (D-1207 two extensions), on the same approved
+  // proxy origins and wires as Player One Provider. No card: nothing adds or reconnects it by hand, since its
+  // accounts come only from the plan check (its manifest's `providerAccounts.managed`). curated:true, as its one row
+  // is the plan's (`agents/providers/player-one-plan-models.ts`), never a discovered list.
+  "player-one-trial": {
+    id: "player-one-trial",
+    displayName: "Player One AI",
+    type: "player-one-trial",
+    api: "openai-completions",
+    baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
+    baseUrlByApi: {
+      "anthropic-messages": PLAYER_ONE_PROVIDER_BASE_URL,
+      "openai-responses": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "openai-completions": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+      "google-generative-ai": `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`,
+    },
+    curated: true,
+    fixedOrigin: true,
+    approvedOrigins: PLAYER_ONE_APPROVED_PROXY_ORIGINS,
   },
 };
 
@@ -1176,7 +1228,6 @@ export const USER_ADDRESS_PROVIDER_CARDS: Readonly<Record<string, KnownProviderC
       placeholder: "https://router.example.com",
       hint: "Your CLIProxyAPI router URL (with or without /v1).",
     },
-    hiddenFromAdd: true,
   },
 };
 
@@ -1192,11 +1243,11 @@ export function isUserAddressProvider(id: string): boolean {
 }
 
 /**
- * The `providers.available` rows for known providers that no plugin registered:
- * runtime-native providers that declare `agentConnectableAuth`, and any that
- * declare a generic connect `card` (which connects with an API key). `seen`
- * holds the ids the plugin pass already listed, so a provider is never listed
- * twice and a plugin's own auth methods always win.
+ * The `providers.available` rows for runtime-native built-in providers that
+ * have no provider plugin (`runtimeNative: true`, e.g. TypeSafe, Voyage, web
+ * search, and voice-only speech/STT keys). Plugin-owned providers that declare
+ * a generic `card` are NEVER re-injected here, so unmounting a provider
+ * extension hides it completely from `providers.available` and Add Account.
  */
 export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
   id: string;
@@ -1206,7 +1257,7 @@ export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
   baseUrl: string;
 }> {
   return Object.values(KNOWN_PROVIDERS)
-    .filter((known) => (known.agentConnectableAuth !== undefined || known.card !== undefined) && !seen.has(known.id))
+    .filter((known) => known.runtimeNative === true && !seen.has(known.id))
     .map((known) => ({
       id: known.id,
       label: known.displayName,
@@ -1273,11 +1324,41 @@ export function officialProviderEndpoints(id: string): string[] {
   if (!known) {
     return [];
   }
-  return [
+  const baseEndpoints = [
     known.baseUrl,
     ...Object.values(known.baseUrlByApi ?? {}),
     ...(known.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
   ];
+  if (!known.approvedOrigins || known.approvedOrigins.length === 0) {
+    return [...new Set(baseEndpoints)];
+  }
+  let defaultOrigin: string | undefined;
+  try {
+    defaultOrigin = new URL(known.baseUrl).origin;
+  } catch {
+    defaultOrigin = undefined;
+  }
+  const sameOriginPaths = new Set<string>([""]);
+  if (defaultOrigin) {
+    for (const candidate of [known.baseUrl, ...Object.values(known.baseUrlByApi ?? {})]) {
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.origin === defaultOrigin) {
+          sameOriginPaths.add(parsed.pathname.replace(/\/+$/, ""));
+        }
+      } catch {
+        // Ignore unparseable entries.
+      }
+    }
+  }
+  const projected: string[] = [];
+  for (const approvedOrigin of known.approvedOrigins) {
+    const cleanOrigin = approvedOrigin.replace(/\/+$/, "");
+    for (const pathname of sameOriginPaths) {
+      projected.push(`${cleanOrigin}${pathname}`);
+    }
+  }
+  return [...new Set([...baseEndpoints, ...projected])];
 }
 
 /**

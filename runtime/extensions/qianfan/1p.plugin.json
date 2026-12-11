@@ -44,5 +44,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "qianfan",
+      "provider": "qianfan",
+      "title": "Qianfan",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "qianfan-token-plan",
+      "provider": "qianfan-token-plan",
+      "title": "Qianfan Token Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "qianfan": {
+      "displayName": "Qianfan",
+      "logo": "qianfan",
+      "familyId": "Qianfan",
+      "headerChipMode": "none"
+    },
+    "qianfan-token-plan": {
+      "displayName": "Qianfan Token Plan",
+      "logo": "qianfan-token-plan",
+      "familyId": "Qianfan Token Plan",
+      "headerChipMode": "none"
+    }
   }
 }

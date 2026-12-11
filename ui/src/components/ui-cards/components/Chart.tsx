@@ -32,19 +32,23 @@
  * rest, and every one under reduced motion, is drawn complete.
  */
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { chartPointText, chartValueText, readChart, type ChartReading } from "../host/canon";
+import { chartPointText, chartValueText, readChart, type ChartKind, type ChartReading, type Tone } from "../host/canon";
+import { MultiSeriesBarChart } from "./chart-bars-multi";
+import { SparklineChart } from "./chart-sparkline";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface ChartProps {
-  kind: "bar" | "line";
-  /** The points, resolved by the host when bound: `{ label, value }` each. */
+  kind: ChartKind;
+  /** The points, resolved by the host when bound: `{ label, value }` each (or `{ label, values }` / numbers for multi-series / sparkline). */
   points: unknown;
   /** A line's second series, resolved by the host when bound: `{ label, value }` each, under the labels of points. */
   compare?: unknown;
-  /** The two lines' names, points' first. */
-  series?: string[];
+  /** The series names for the legend (2 for line compare, 2–4 for groupedBar, 2–5 for stackedBar). */
+  series?: unknown;
   unit?: string;
   highlight?: string;
+  /** Accent tone for `sparkline` charts (defaults to `"brand"`). */
+  tone?: Tone;
   caption?: string;
 }
 
@@ -296,13 +300,14 @@ function line({ points, mark, names }: ChartReading, w: number, value: (n: numbe
   };
 }
 
-export default function Chart({ kind, points, compare, series, unit, highlight, caption, accessibility, weight }: ComponentProps<ChartProps>) {
-  const chart = readChart({ kind, points, highlight, compare, series });
+export default function Chart({ kind, points, compare, series, unit, highlight, tone, caption, accessibility, weight }: ComponentProps<ChartProps>) {
+  const chart = readChart({ kind, points, highlight, compare, series, tone });
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
   // The mask that cuts a line's values out of the drawing under them, named for this chart alone.
   const cut = `chart-cut-${useId().replace(/\W/g, "")}`;
-  const drawn = chart.points.length > 0;
+  const isBarOrLine = chart.kind === "bar" || chart.kind === "line";
+  const drawn = isBarOrLine && chart.points.length > 0;
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -314,6 +319,22 @@ export default function Chart({ kind, points, compare, series, unit, highlight, 
     observer.observe(el);
     return () => observer.disconnect();
   }, [drawn]);
+
+  if (chart.kind === "groupedBar" || chart.kind === "stackedBar") {
+    return (
+      <MultiSeriesBarChart
+        reading={chart}
+        unit={unit}
+        highlight={highlight}
+        caption={caption}
+        accessibility={accessibility}
+        weight={weight}
+      />
+    );
+  }
+  if (chart.kind === "sparkline") {
+    return <SparklineChart reading={chart} unit={unit} caption={caption} accessibility={accessibility} weight={weight} />;
+  }
 
   if (!drawn) return null;
   const value = (n: number) => chartValueText(n, unit);

@@ -14,8 +14,9 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { readStoredAccounts } from "./accounts.js";
-import { resolveAuthProfileOrder } from "./order.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
 import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
 import {
@@ -28,7 +29,7 @@ import {
   type PlacementStrategy,
 } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown, isProfileInUsageCooldown } from "./usage.js";
+import { isProfileInUsageCooldown } from "./usage.js";
 
 export type SessionPlacementDeps = {
   /** The account's held usage reading (`placement-reading.ts`); undefined when it has never been read. */
@@ -71,8 +72,26 @@ export function liveDeps(cfg?: PlayerOneConfig): SessionPlacementDeps {
   };
 }
 
-/** The operator's placement setting (`auth.placement`), spread by default. */
-export function resolvePlacementStrategy(cfg?: PlayerOneConfig): PlacementStrategy {
+/**
+ * The effective placement strategy: a pool's own override (`account_pools.placement`) when set, otherwise the
+ * install-wide setting (`auth.placement.strategy`, spread by default). Unbound legacy harnesses (`listed: true`
+ * without `poolId`) inherit the install-wide setting without reading Default Pool.
+ */
+export function resolvePlacementStrategy(
+  cfg?: PlayerOneConfig,
+  opts?: { poolId?: string; listed?: boolean },
+): PlacementStrategy {
+  const poolId = opts?.poolId?.trim().toLowerCase() || (!opts?.listed ? DEFAULT_ACCOUNT_POOL_ID : undefined);
+  if (poolId) {
+    try {
+      const poolPlacement = readAccountPool(poolId)?.placement;
+      if (poolPlacement) {
+        return poolPlacement;
+      }
+    } catch {
+      // Fail open to the install-wide setting when routing.db is unavailable.
+    }
+  }
   return cfg?.auth?.placement?.strategy ?? DEFAULT_PLACEMENT_STRATEGY;
 }
 
@@ -85,6 +104,10 @@ export function placeSessionAccount(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  /** Optional model id so accounts with an active per-model cooldown or unreachable router are skipped. */
+  modelId?: string;
+  /** Optional active account pool ID (D-1203) restricting placement strictly to accounts in the active pool. */
+  poolId?: string;
   /** Reserve only: the session may take the reserved account (a manager's session, an operator's chat). */
   mayUseReserved?: boolean;
   /**
@@ -103,16 +126,29 @@ export function placeSessionAccount(params: {
     cfg,
     store,
     provider,
+    now,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
   });
   if (order.length === 0) {
     return undefined;
   }
-  const available = order.filter((id) => !isProfileInCooldown(store, id, now));
+  const available = order.filter((id) => !isProfileUnavailableForModel(store, id, params.modelId, now));
   if (available.length === 0) {
     return order[0];
   }
-  return placeAmong({ ...params, among: available, now, deps }).profileId;
+  return placeAmong({
+    cfg,
+    store,
+    provider,
+    among: available,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.listed ? { listed: true } : {}),
+    ...(params.mayUseReserved !== undefined ? { mayUseReserved: params.mayUseReserved } : {}),
+    now,
+    deps,
+  }).profileId;
 }
 
 export function candidateOf(params: {
@@ -138,6 +174,9 @@ export function placeAmong(params: {
   store: AuthProfileStore;
   provider: string;
   among: readonly string[];
+  poolId?: string;
+  /** True when placing over a harness's own `listed` accounts (so an unbound harness does not read Default Pool). */
+  listed?: boolean;
   mayUseReserved?: boolean;
   now: number;
   deps: SessionPlacementDeps;
@@ -152,7 +191,10 @@ export function placeAmong(params: {
   }
   const reserved = cfg?.auth?.placement?.reserve?.trim();
   const placement = placeAccount({
-    strategy: resolvePlacementStrategy(cfg),
+    strategy: resolvePlacementStrategy(cfg, {
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.listed ? { listed: true } : {}),
+    }),
     candidates,
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
   });
@@ -179,19 +221,39 @@ export function settleSessionAccount(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  modelId?: string;
+  poolId?: string;
   mayUseReserved?: boolean;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
   const { entry } = params;
   const current = entry.authProfileOverride?.trim() || undefined;
-  if (current) {
+  const currentOutsideHardPool =
+    Boolean(current && isPoolListFenced(params.poolId)) &&
+    !resolveAuthProfileOrder({
+      cfg: params.cfg,
+      store: params.store,
+      provider: params.provider,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      poolId: params.poolId,
+      routableFor: "chat",
+      ...(current && sessionAccountSource(entry) === "user" ? { named: [current] } : {}),
+      now: params.now,
+    }).includes(current as string);
+  if (current && !currentOutsideHardPool) {
     if (sessionAccountSource(entry) === "user") {
       return undefined;
     }
-    if (!isProfileInCooldown(params.store, current, params.now)) {
+    if (
+      params.store.profiles[current] &&
+      !isProfileUnavailableForModel(params.store, current, params.modelId, params.now)
+    ) {
       return undefined;
     }
+  }
+  if (current && currentOutsideHardPool && sessionAccountSource(entry) === "user") {
+    return undefined;
   }
   const placed = placeSessionAccount({ ...params, mayUseReserved: params.mayUseReserved ?? entry.role === "manager" });
   // Only an account stored under the provider's own id: the agent path clears a row's account whose stored provider
@@ -237,16 +299,28 @@ export function placedAccountMovedAtLimit(params: {
    * so the run's own verdict keeps the move on the first limit turn (T-b9d12684d84c).
    */
   limitedThisRun?: ReadonlySet<string>;
+  /**
+   * Accounts removed or refused locally by outbound transport during this run (T-1211): treated like a real limit so
+   * the auto session row moves to the replacement account at once even after the old profile leaves `store.profiles`.
+   */
+  unavailableThisRun?: ReadonlySet<string>;
+  /** Provider id fallback when `startedOn` has already been removed from `store.profiles`. */
+  provider?: string;
   now?: number;
 }): string | undefined {
   const { store, startedOn, servedOn } = params;
   if (params.startedOnSource !== "auto" || !startedOn || !servedOn || startedOn === servedOn) {
     return undefined;
   }
-  // A real limit only: a short throttle or a transient error moves nothing for good.
-  if (params.limitedThisRun?.has(startedOn) !== true && !isProfileInUsageCooldown(store, startedOn, params.now)) {
+  const unavailable = params.unavailableThisRun?.has(startedOn) === true || !store.profiles[startedOn];
+  // A real limit or an unavailable/removed account only: a short throttle or transient error moves nothing for good.
+  if (
+    !unavailable &&
+    params.limitedThisRun?.has(startedOn) !== true &&
+    !isProfileInUsageCooldown(store, startedOn, params.now)
+  ) {
     return undefined;
   }
-  const provider = store.profiles[startedOn]?.provider;
+  const provider = store.profiles[startedOn]?.provider ?? params.provider;
   return provider && store.profiles[servedOn]?.provider === provider ? startedOn : undefined;
 }

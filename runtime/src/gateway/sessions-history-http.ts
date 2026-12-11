@@ -14,7 +14,7 @@ import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
-import { getIndexHeadersBySessionIds, missingHistoryRev, readHistoryPage } from "./chat-history-index.js";
+import { getIndexHeadersBySessionIds, missingHistoryRev, readHistoryPageAsync } from "./chat-history-index.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import {
   EMPTY_REPORT_REV,
@@ -29,6 +29,8 @@ import {
   setSseHeaders,
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
+import { READ_SCOPE } from "./method-scopes.js";
+import { checkPlatformCallerSessionReadAccess, sendPlatformCallerManageHttpError } from "./platform-caller.js";
 import {
   attachPlayerOneTranscriptMeta,
   resolveGatewaySessionStoreTarget,
@@ -173,7 +175,7 @@ function resolveCursorSeq(cursor: string | undefined): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function paginateSessionMessages(
+async function paginateSessionMessages(
   sessionId: string,
   transcriptPath: string | undefined,
   limit: number,
@@ -181,7 +183,7 @@ function paginateSessionMessages(
   after: number | undefined,
   /** The entry's version, the index's authority over the transcript header. */
   playerOneSessionVersion?: number,
-): PaginatedSessionHistory {
+): Promise<PaginatedSessionHistory> {
   if (!transcriptPath) {
     return {
       items: [],
@@ -196,7 +198,7 @@ function paginateSessionMessages(
     };
   }
   const before = resolveCursorSeq(cursor);
-  const page = readHistoryPage(sessionId, transcriptPath, {
+  const page = await readHistoryPageAsync(sessionId, transcriptPath, {
     limit,
     ...(before === undefined ? {} : { before }),
     ...(after === undefined ? {} : { after }),
@@ -475,7 +477,7 @@ async function authorizeSessionReaderRequest(params: {
     rateLimiter?: AuthRateLimiter;
   };
   allowGatewayAuth: boolean;
-}): Promise<boolean> {
+}): Promise<{ ok: true; platformCaller?: Readonly<{ actor: string }> } | { ok: false }> {
   const cfg = loadConfig();
   const token = getBearerToken(params.req); // secret-scan-ok: request reference only
   const authResult = await authorizeHttpGatewayConnect({
@@ -487,12 +489,21 @@ async function authorizeSessionReaderRequest(params: {
     rateLimiter: params.opts.rateLimiter,
     requiredApiKeyScope: "history.read",
     allowGatewayAuth: params.allowGatewayAuth,
+    ...(params.allowGatewayAuth
+      ? {
+          platformCallerScope: READ_SCOPE,
+          platformCallerRoute: "GET /sessions/:sessionKey/history",
+        }
+      : {}),
   });
   if (authResult.ok) {
-    return true;
+    return {
+      ok: true,
+      ...(authResult.method === "platform-caller" ? { platformCaller: { actor: authResult.user ?? "" } } : {}),
+    };
   }
   sendGatewayAuthFailure(params.res, authResult);
-  return false;
+  return { ok: false };
 }
 
 function sseWrite(res: ServerResponse, event: string, payload: unknown): void {
@@ -529,7 +540,7 @@ export async function handleSessionHistoryHttpRequest(
     opts,
     allowGatewayAuth: route.kind === "history",
   });
-  if (!authorized) {
+  if (!authorized.ok) {
     return true;
   }
 
@@ -551,6 +562,21 @@ export async function handleSessionHistoryHttpRequest(
 
   const target = resolveGatewaySessionStoreTarget({ cfg, key: sessionKey });
   const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
+  // Software platform callers (D-1126): own conversations only, checked BEFORE the 404 branch so
+  // missing, operator-owned, and other-actor sessions return the exact same 403 manage-is-a-persons.
+  if (authorized.platformCaller) {
+    const access = checkPlatformCallerSessionReadAccess({
+      cfg,
+      actor: authorized.platformCaller.actor,
+      sessionKey,
+      canonicalKey: target.canonicalKey,
+      entry,
+    });
+    if (!access.ok) {
+      sendPlatformCallerManageHttpError(res, access.message);
+      return true;
+    }
+  }
   if (!entry?.sessionId) {
     sendJson(res, 404, {
       ok: false,
@@ -598,7 +624,7 @@ export async function handleSessionHistoryHttpRequest(
       after,
       entry.playerOneSessionVersion,
     );
-  const history = readCurrentHistory();
+  const history = await readCurrentHistory();
 
   const transcriptCandidates = new Set(
     resolveSessionTranscriptCandidates(entry.sessionId, target.storePath, entry.sessionFile, target.agentId)
@@ -628,8 +654,44 @@ export async function handleSessionHistoryHttpRequest(
     }
   }, 15_000);
 
+  let sseClosed = false;
+  let sseRefreshing = false;
+  let sseRefreshPending = false;
+  const triggerSseHistoryRefresh = () => {
+    if (sseClosed || res.writableEnded) {
+      return;
+    }
+    if (sseRefreshing) {
+      sseRefreshPending = true;
+      return;
+    }
+    sseRefreshing = true;
+    void (async () => {
+      try {
+        do {
+          sseRefreshPending = false;
+          if (sseClosed || res.writableEnded) {
+            return;
+          }
+          sentHistory = await readCurrentHistory();
+          if (sseClosed || res.writableEnded) {
+            return;
+          }
+          sseWrite(res, "history", {
+            sessionKey: target.canonicalKey,
+            ...sentHistory,
+          });
+        } while (sseRefreshPending && !sseClosed && !res.writableEnded);
+      } catch {
+        // Transcript vanished or changed while the SSE client disconnected.
+      } finally {
+        sseRefreshing = false;
+      }
+    })();
+  };
+
   const unsubscribe = onSessionTranscriptUpdate((update) => {
-    if (res.writableEnded) {
+    if (sseClosed || res.writableEnded) {
       return;
     }
     const updatePath = canonicalizePath(update.sessionFile);
@@ -657,14 +719,11 @@ export async function handleSessionHistoryHttpRequest(
         return;
       }
     }
-    sentHistory = readCurrentHistory();
-    sseWrite(res, "history", {
-      sessionKey: target.canonicalKey,
-      ...sentHistory,
-    });
+    triggerSseHistoryRefresh();
   });
 
   const cleanup = () => {
+    sseClosed = true;
     clearInterval(heartbeat);
     unsubscribe();
   };

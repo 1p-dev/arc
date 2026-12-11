@@ -96,6 +96,9 @@ describe("Engram runtime policy", () => {
       "connection-setup",
       "job-completion",
       "job-cancelled",
+      // A backup or import started by this chat ended: the turn reports it and
+      // carries on with the next backup/import step.
+      "backup-job",
       // A Memory Space's copy ended or was cut off: the turn reports it and
       // offers to pick it up or to use the new space in more projects.
       "memory-copy",
@@ -116,16 +119,18 @@ describe("Engram runtime policy", () => {
       // ask's own wait ended: the turn finishes the work the answer was for.
       "operator-request",
       "notification-event",
+      "place-event",
       "cli-watchdog",
       "acp-progress",
       "tool-call-recovery",
-      "onboarding-kickoff",
       // The operator pressed Clean up storage: a tool-free turn here would be
       // an agent that can only apologise. Engram still gets no exception.
       "storage-cleanup-requested",
       // A run ended with waits nothing will wake: the session names them or closes
       // the task, and a manager nudges the session below; both write with tools.
       "open-wait",
+      // A worker session crossed its job-count or size threshold; its lead keeps tools to act.
+      "worker-overload",
       // A named wait's subject ended or arrived: the session carries on with the
       // work that waited for it. Engram still gets no exception.
       "wait-ended",
@@ -202,7 +207,13 @@ describe("Engram runtime policy", () => {
         admission: undefined,
       }),
     ).toBeUndefined();
-    for (const inputType of ["system-notice", "mode-change", "resource-pressure", "compaction-warning"] as const) {
+    for (const inputType of [
+      "system-notice",
+      "mode-change",
+      "resource-pressure",
+      "compaction-warning",
+      "onboarding-kickoff",
+    ] as const) {
       expect(
         resolveSystemEntryToolDisable({
           agentId: "main",

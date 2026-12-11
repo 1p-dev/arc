@@ -15,11 +15,13 @@
 // Pure and light on purpose: the handlers register synchronously at boot, so
 // nothing here may reach the zip writer, the appliers or the packers.
 
+import { chatKindOf } from "../sessions/session-key-utils.js";
 import type { CollisionResolution } from "./apply-types.js";
 import type {
   ExportListKind,
   ExportScopeV7,
   ExportSection,
+  ImportChatKind,
   ImportItem,
   ImportItemsRequest,
   ImportResolutionV7,
@@ -311,6 +313,23 @@ export function exportSectionOf(selection: SelectionV7, scope?: ExportScopeV7): 
 
 const COLLISION_RESOLUTIONS = { overwrite: true, skip: true } as const satisfies Record<CollisionResolution, true>;
 
+const IMPORT_CHAT_KINDS = { cron: true, helper: true, user: true } as const satisfies Record<ImportChatKind, true>;
+
+export function isImportChatKind(value: unknown): value is ImportChatKind {
+  return typeof value === "string" && Object.hasOwn(IMPORT_CHAT_KINDS, value);
+}
+
+function readExceptChatKinds(value: unknown): ImportChatKind[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.some((item) => !isImportChatKind(item))) {
+    throw new Error('backup: exceptChatKinds must be a list of "cron", "helper" or "user"');
+  }
+  const unique = [...new Set(value)];
+  return unique.length > 0 ? unique : undefined;
+}
+
 function isCollisionResolution(value: unknown): value is CollisionResolution {
   return typeof value === "string" && Object.hasOwn(COLLISION_RESOLUTIONS, value);
 }
@@ -343,7 +362,7 @@ function readSelectionMode(value: unknown): SelectionMode {
  * explicit key list; everything else is carried over unchanged.
  */
 export function expandImportResolution(v7: ImportResolutionV7, entities: readonly EntityDiff[]): ImportResolution {
-  const { defaultCollision, collisionExceptions, selection, ...rest } = v7;
+  const { defaultCollision, collisionExceptions, selection, exceptChatKinds: rawExceptChatKinds, ...rest } = v7;
   if (!isCollisionResolution(defaultCollision)) {
     throw new Error('backup: defaultCollision must be "overwrite" or "skip"');
   }
@@ -352,6 +371,7 @@ export function expandImportResolution(v7: ImportResolutionV7, entities: readonl
   if (invalid) {
     throw new Error(`backup: collision exception for '${invalid[0]}' must be "overwrite" or "skip"`);
   }
+  const exceptChatKinds = readExceptChatKinds(rawExceptChatKinds);
   const keys = [...new Set(entities.map((entity) => `${entity.type}:${entity.id}`))];
   // Built through a Map and `Object.fromEntries`, which define own properties:
   // a key such as `__proto__` from the request stays a key.
@@ -361,13 +381,24 @@ export function expandImportResolution(v7: ImportResolutionV7, entities: readonl
   }
   const mode = readSelectionMode(selection);
   let selectedEntityKeys: string[];
+  let exceptEntityKeys: string[] | undefined;
   if (mode.mode === "all") {
     const except = new Set(mode.except);
     selectedEntityKeys = keys.filter((key) => !except.has(key));
+    const knownExcept = keys.filter((key) => except.has(key));
+    if (knownExcept.length > 0) {
+      exceptEntityKeys = knownExcept;
+    }
   } else {
     selectedEntityKeys = [...new Set(mode.ids)];
   }
-  return { ...rest, perEntity: Object.fromEntries(perEntity), selectedEntityKeys };
+  return {
+    ...rest,
+    perEntity: Object.fromEntries(perEntity),
+    selectedEntityKeys,
+    ...(exceptEntityKeys ? { exceptEntityKeys } : {}),
+    ...(exceptChatKinds ? { exceptChatKinds } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -400,9 +431,12 @@ export function pageImportItems(
   }
   const filter = request.filter ?? {};
   const needle = normaliseQuery(filter.query);
+  const excludedKinds =
+    filter.excludeChatKinds && filter.excludeChatKinds.length > 0 ? new Set(filter.excludeChatKinds) : null;
   const matches = (entity: EntityDiff): boolean =>
     (!filter.action || entity.action === filter.action) &&
     (!filter.type || entity.type === filter.type) &&
+    (!excludedKinds || entity.type !== "chat" || !excludedKinds.has(entity.chatKind ?? chatKindOf(entity.id))) &&
     (!needle || nameSortKey(entity.name).includes(needle) || entity.id.toLowerCase().includes(needle));
 
   const items: ImportItem[] = [];
@@ -465,6 +499,92 @@ export function pageItemProblems(
   };
 }
 
+/** Which group a named holding belongs to in `backup_status`'s `brings` list. */
+export type BringsGroup = "projects" | "agents" | "memorySpaces" | "workspaces";
+
+/** One named holding entry before paging into `BackupStatusImportBrings`. */
+export interface BringsEntry {
+  group: BringsGroup;
+  id: string;
+  name: string;
+}
+
+/**
+ * One page of a previewed backup's named holdings, in fixed group order. Uses
+ * the same keyset cursor and preview-drift check as `pageItemProblems`.
+ */
+export function pageBringsItems(
+  entries: readonly BringsEntry[],
+  request: { cursor?: unknown; limit?: unknown } = {},
+): Page<BringsEntry> {
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  let start = 0;
+  if (after) {
+    const keyOf = (entry: BringsEntry | undefined) => (entry ? `${entry.group}:${entry.id}` : null);
+    const position =
+      keyOf(entries[after.id]) === after.key ? after.id : entries.findIndex((entry) => keyOf(entry) === after.key);
+    if (position < 0) {
+      throw new InvalidCursorError("cursor names an item this preview no longer has");
+    }
+    start = position + 1;
+  }
+  const page = entries.slice(start, start + limit);
+  const lastIndex = start + page.length - 1;
+  const last = entries[lastIndex];
+  return {
+    items: page,
+    nextCursor:
+      lastIndex < entries.length - 1 && last ? encodeCursor({ key: `${last.group}:${last.id}`, id: lastIndex }) : null,
+    total: entries.length,
+  };
+}
+
+/** One chat holding entry before paging into `BackupStatusImportBrings.chats`. */
+export interface BringsChatEntry {
+  key: string;
+  title: string | null;
+  kind: ImportChatKind;
+  projectId: string | null;
+  projectName: string | null;
+}
+
+/**
+ * One page of a previewed backup's chat holdings (titles and keys), using the
+ * same keyset cursor and preview-drift check as `pageBringsItems`. `cursorScope`
+ * is JSON-encoded beside the chat key so a cursor from another import or a
+ * different filter cannot match or collide on delimiters.
+ */
+export function pageBringsChats(
+  entries: readonly BringsChatEntry[],
+  request: { cursor?: unknown; limit?: unknown; cursorScope?: readonly (string | null)[] } = {},
+): Page<BringsChatEntry> {
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  const scope = request.cursorScope ?? [];
+  const cursorKeyOf = (entry: BringsChatEntry | undefined) => (entry ? JSON.stringify([...scope, entry.key]) : null);
+  let start = 0;
+  if (after) {
+    const position =
+      cursorKeyOf(entries[after.id]) === after.key
+        ? after.id
+        : entries.findIndex((entry) => cursorKeyOf(entry) === after.key);
+    if (position < 0) {
+      throw new InvalidCursorError("cursor names a chat this preview or filter no longer has");
+    }
+    start = position + 1;
+  }
+  const page = entries.slice(start, start + limit);
+  const lastIndex = start + page.length - 1;
+  const last = entries[lastIndex];
+  return {
+    items: page,
+    nextCursor:
+      lastIndex < entries.length - 1 && last ? encodeCursor({ key: cursorKeyOf(last)!, id: lastIndex }) : null,
+    total: entries.length,
+  };
+}
+
 function toImportItem(entity: EntityDiff): ImportItem {
   return {
     type: entity.type,
@@ -474,5 +594,6 @@ function toImportItem(entity: EntityDiff): ImportItem {
     missing: entity.missing ?? [],
     addedBy: entity.addedBy ?? null,
     dependencyReason: entity.dependencyReason ?? null,
+    ...(entity.type === "chat" ? { chatKind: entity.chatKind ?? chatKindOf(entity.id) } : {}),
   };
 }

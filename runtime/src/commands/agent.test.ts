@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import "../cron/isolated-agent.mocks.js";
@@ -18,11 +19,18 @@ import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
+import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
-import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { __testing as decisionLogTesting } from "../agents/routing/decision-log.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../agents/routing/pools-store.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
@@ -34,6 +42,7 @@ import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import {
   resetModelFallbackFixture,
+  seedConnectedRoutingDefaultChain,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import * as workspaceModule from "../agents/workspace.js";
@@ -76,7 +85,12 @@ import {
 } from "../infra/agent-events.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
-import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
+import {
+  enqueueSystemEvent,
+  peekSystemEventEntries,
+  peekSystemEvents,
+  resetSystemEventsForTest,
+} from "../infra/system-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
@@ -199,6 +213,21 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(fn, { prefix: "player-one-agent-" });
 }
 
+const CONNECTED_IN_MOCK_CONFIG = ["anthropic", "openai"];
+
+/** The providers an agent-defaults override names, in its model or its models map. */
+function providersNamedBy(overrides: { model?: unknown; models?: Record<string, unknown> } | undefined): string[] {
+  const model = overrides?.model;
+  const refs = [
+    ...Object.keys(overrides?.models ?? {}),
+    ...(typeof model === "string" ? [model] : []),
+    ...(model && typeof model === "object"
+      ? [(model as { primary?: string }).primary ?? "", ...((model as { fallbacks?: string[] }).fallbacks ?? [])]
+      : []),
+  ];
+  return refs.map((ref) => ref.split("/")[0] ?? "").filter((provider) => provider.length > 0);
+}
+
 function mockConfig(
   home: string,
   storePath: string,
@@ -220,7 +249,14 @@ function mockConfig(
     channels: {
       telegram: telegramOverrides ? { ...telegramOverrides } : undefined,
     },
+    // The providers these runs route to are connected: the router keeps only connected providers' rows.
   } as PlayerOneConfig;
+  setProvidersDbPathForTests(path.join(home, "providers.db"));
+  for (const provider of new Set([...CONNECTED_IN_MOCK_CONFIG, ...providersNamedBy(agentOverrides)])) {
+    if (!getProvider(provider)) {
+      upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+    }
+  }
   configSpy.mockReturnValue(cfg);
   return cfg;
 }
@@ -394,7 +430,7 @@ beforeEach(() => {
   // agents.defaults.model key is migrated only at gateway boot, and there is no
   // platform default model for an empty store to fall back on. A case that
   // needs another chain seeds its own.
-  seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+  seedConnectedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
   MODEL_CONTEXT_TOKEN_CACHE.clear();
   clearSessionStoreCacheForTest();
   resetAgentEventsForTest();
@@ -414,6 +450,7 @@ beforeEach(() => {
 
 afterEach(() => {
   MODEL_CONTEXT_TOKEN_CACHE.clear();
+  setProvidersDbPathForTests(null);
   resetModelFallbackFixture();
 });
 
@@ -488,6 +525,50 @@ describe("agentCommand", () => {
     });
   });
 
+  it("isolates inside and outside queued system events by turn origin in agentCommand", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:queued-origin-isolation";
+      writeSessionStoreSeed(store, { [sessionKey]: { sessionId: "queued-origin-session", updatedAt: Date.now() } });
+      mockConfig(home, store);
+      resetSystemEventsForTest();
+
+      enqueueSystemEvent("Operator setting notice", { sessionKey, origin: "operator" });
+      enqueueSystemEvent("Software wake payload", { sessionKey, origin: "api" });
+
+      await agentCommand(
+        {
+          message: "operator turn",
+          sessionKey,
+          inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+        },
+        runtime,
+      );
+
+      const opEntry = getLastEmbeddedCall()?.inboundSystemEntries?.find((entry) => entry.type === "system-events");
+      expect(opEntry?.text).toContain("System: ");
+      expect(opEntry?.text).toContain("Operator setting notice");
+      expect(opEntry?.text).not.toContain("Software wake payload");
+      expect(peekSystemEventEntries(sessionKey, { originClass: "outside" })).toHaveLength(1);
+
+      enqueueSystemEvent("Operator follow-up notice", { sessionKey, origin: "operator" });
+      await agentCommand(
+        {
+          message: "software turn",
+          sessionKey,
+          inputProvenance: { kind: "external_user", sourceChannel: "platform-caller", origin: "api" },
+        },
+        runtime,
+      );
+
+      const swEntry = getLastEmbeddedCall()?.inboundSystemEntries?.find((entry) => entry.type === "system-events");
+      expect(swEntry?.text).toContain("System (untrusted): ");
+      expect(swEntry?.text).toContain("Software wake payload");
+      expect(swEntry?.text).not.toContain("Operator follow-up notice");
+      expect(peekSystemEventEntries(sessionKey, { originClass: "inside" })).toHaveLength(1);
+    });
+  });
+
   it("sets runtime snapshots from source config before embedded agent run", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
@@ -500,6 +581,8 @@ describe("agentCommand", () => {
           },
         },
         session: { store, mainKey: "main" },
+        // A key on a config row is retired on load, so the account is what connects OpenAI.
+        auth: { profiles: { "openai:default": { provider: "openai", mode: "api_key" } } },
         models: {
           providers: {
             openai: {
@@ -514,10 +597,10 @@ describe("agentCommand", () => {
           },
         },
       } as unknown as PlayerOneConfig;
-      // OpenAI is the connected provider here (a key, no models): the chain
-      // names a model on it, since a chain on an unconnected provider is
+      // OpenAI is the connected provider here (an account, no models): the
+      // chain names a model on it, since a chain on an unconnected provider is
       // dropped and there is no platform default model.
-      seedRoutingDefaultChain(["openai/test-model"]);
+      seedConnectedRoutingDefaultChain(["openai/test-model"]);
       const sourceConfig = {
         ...loadedConfig,
         models: {
@@ -830,11 +913,166 @@ describe("agentCommand", () => {
       expect(prompt).toBe("/model openai/gpt-small hello");
     });
 
-    it("is what switched the chat's model while inline directives were on", async () => {
+    it("keeps the chat's model and hands the model the words as sent even when parseInlineDirectives is omitted", async () => {
       const { saved, prompt } = await peerSendsModelDirective(undefined);
 
-      expect(saved).toMatchObject({ providerOverride: "openai", modelOverride: "gpt-small" });
-      expect(prompt).toBe("hello");
+      expect(saved).toMatchObject({ providerOverride: "anthropic", modelOverride: "claude-test-opus-d" });
+      expect(prompt).toBe("/model openai/gpt-small hello");
+    });
+  });
+
+  describe("inter-session and internal-system inline directives (T-1205)", () => {
+    const SMOKING_GUN_PROSE =
+      "To use it for this chat, pick it with /model openai/gpt-6.2-sol@openai:default. To let Arc use it automatically, switch Chat on under Admin → Accounts.";
+
+    async function runDirectiveCase(params: {
+      message: string;
+      inputProvenance?: NonNullable<Parameters<typeof agentCommandFromIngress>[0]["inputProvenance"]>;
+      inputSystemEntry?: Parameters<typeof agentCommandFromIngress>[0]["inputSystemEntry"];
+      teamChat?: Parameters<typeof agentCommandFromIngress>[0]["teamChat"];
+      parseInlineDirectives?: boolean;
+      senderIsOwner?: boolean;
+    }) {
+      return await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:main";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-t1205-directive",
+            updatedAt: Date.now(),
+            providerOverride: "anthropic",
+            modelOverride: "claude-test-opus-d",
+          },
+        });
+        mockConfig(home, store, {
+          models: {
+            "anthropic/claude-test-opus-d": {},
+            "openai/gpt-6.2-sol": {},
+            "openai/gpt-small": {},
+          },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "claude-test-opus-d", name: "Claude Test Opus D", provider: "anthropic" },
+          { id: "gpt-6.2-sol", name: "GPT 6.2 Sol", provider: "openai" },
+          { id: "gpt-small", name: "GPT Small", provider: "openai" },
+        ]);
+
+        await agentCommandFromIngress(
+          {
+            message: params.message,
+            sessionKey,
+            senderIsOwner: params.senderIsOwner ?? true,
+            allowModelOverride: false,
+            ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
+            ...(params.inputSystemEntry ? { inputSystemEntry: params.inputSystemEntry } : {}),
+            ...(params.teamChat ? { teamChat: params.teamChat } : {}),
+            ...(params.parseInlineDirectives !== undefined
+              ? { parseInlineDirectives: params.parseInlineDirectives }
+              : {}),
+          },
+          runtime,
+        );
+
+        const saved = readSessionStore<{
+          providerOverride?: string;
+          modelOverride?: string;
+          authProfileOverride?: string;
+          authProfileOverrideSource?: string;
+          modelInitiatedBy?: string;
+        }>(store)[sessionKey];
+        const call = getLastEmbeddedCall();
+        return { saved, prompt: call?.prompt, provider: call?.provider, model: call?.model };
+      });
+    }
+
+    it.each([
+      ["mid-sentence relayed error prose", SMOKING_GUN_PROSE],
+      ["standalone line-start /model", "/model openai/gpt-6.2-sol@openai:default"],
+      ["line-start /model with trailing text", "/model openai/gpt-6.2-sol@openai:default please check this"],
+    ])("does not parse, strip, or apply %s on an inter_session teammate turn", async (_label, message) => {
+      const { saved, prompt, provider, model } = await runDirectiveCase({
+        message,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:harness:subagent:launcher",
+          sourceTool: "teammate",
+          origin: "operator",
+        },
+      });
+
+      expect(saved?.providerOverride).toBe("anthropic");
+      expect(saved?.modelOverride).toBe("claude-test-opus-d");
+      expect(saved?.authProfileOverride).toBeUndefined();
+      expect(saved?.authProfileOverrideSource).toBeUndefined();
+      expect(provider).toBe("anthropic");
+      expect(model).toBe("claude-test-opus-d");
+      expect(prompt).toBe(message);
+    });
+
+    it("does not parse, strip, or apply /model on an internal_system turn or system entry without provenance", async () => {
+      const fromProvenance = await runDirectiveCase({
+        message: SMOKING_GUN_PROSE,
+        inputProvenance: { kind: "internal_system", sourceTool: "timer", origin: "operator" },
+      });
+      expect(fromProvenance.saved?.providerOverride).toBe("anthropic");
+      expect(fromProvenance.saved?.modelOverride).toBe("claude-test-opus-d");
+      expect(fromProvenance.saved?.authProfileOverride).toBeUndefined();
+      expect(fromProvenance.prompt).toBe(SMOKING_GUN_PROSE);
+
+      const fromSystemEntry = await runDirectiveCase({
+        message: SMOKING_GUN_PROSE,
+        inputSystemEntry: {
+          type: "timer-callback",
+          text: SMOKING_GUN_PROSE,
+          idempotencyKey: "timer-t1205-1",
+        },
+      });
+      expect(fromSystemEntry.saved?.providerOverride).toBe("anthropic");
+      expect(fromSystemEntry.saved?.modelOverride).toBe("claude-test-opus-d");
+      expect(fromSystemEntry.saved?.authProfileOverride).toBeUndefined();
+      expect(fromSystemEntry.prompt).toBe(SMOKING_GUN_PROSE);
+    });
+
+    it.each([
+      ["mid-sentence relayed error prose", SMOKING_GUN_PROSE],
+      ["line-start /model with trailing text", "/model openai/gpt-6.2-sol@openai:default summarize this shared note"],
+    ])(
+      "does not parse, strip, or apply %s on a paired-node agent.request share (T-1205 P1)",
+      async (_label, message) => {
+        const { saved, prompt, provider, model } = await runDirectiveCase({
+          message,
+          senderIsOwner: false,
+          parseInlineDirectives: false,
+          inputProvenance: {
+            kind: "internal_system",
+            sourceChannel: "node",
+            sourceTool: "gateway.node.agent.request",
+            origin: "api",
+          },
+        });
+
+        expect(saved?.providerOverride).toBe("anthropic");
+        expect(saved?.modelOverride).toBe("claude-test-opus-d");
+        expect(saved?.authProfileOverride).toBeUndefined();
+        expect(saved?.authProfileOverrideSource).toBeUndefined();
+        expect(provider).toBe("anthropic");
+        expect(model).toBe("claude-test-opus-d");
+        expect(prompt).toBe(message);
+      },
+    );
+
+    it("still parses, strips, and applies /model on an authentic external_user operator turn", async () => {
+      const { saved, prompt, provider, model } = await runDirectiveCase({
+        message: "/model openai/gpt-small hello from operator",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+      });
+
+      expect(saved?.providerOverride).toBe("openai");
+      expect(saved?.modelOverride).toBe("gpt-small");
+      expect(provider).toBe("openai");
+      expect(model).toBe("gpt-small");
+      expect(prompt).toBe("hello from operator");
     });
   });
 
@@ -2519,6 +2757,8 @@ describe("agentCommand", () => {
       // watches, gets no model rather than another account's.
       seedRoutingDefaultChain(["nvidia/deepseek-ai/deepseek-v4.1-flash"]);
       mockConfig(home, store);
+      // The account the chain names is connected; its terms, not a missing connection, are what refuse the job.
+      upsertProvider({ id: "nvidia", type: "nvidia", enabled: true, discovery: false }, "operator");
       await expect(
         agentCommand(
           {
@@ -3342,7 +3582,7 @@ describe("agentCommand", () => {
         [key]: {
           sessionId: "session-player-one-ai-pin",
           updatedAt: Date.now(),
-          providerOverride: "player-one-provider",
+          providerOverride: "player-one-trial",
           modelOverride: "player-one-ai",
         },
       });
@@ -3353,7 +3593,7 @@ describe("agentCommand", () => {
       const pinned = pinOf();
       seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
       mockConfig(home, store, {
-        models: { "openai/gpt-4.1-mini": {}, "player-one-provider/player-one-ai": {} },
+        models: { "openai/gpt-4.1-mini": {}, "player-one-trial/player-one-ai": {} },
       });
 
       // No plan holds a model: the catalogue in hand has no Player One AI.
@@ -3363,7 +3603,7 @@ describe("agentCommand", () => {
       await runAgentWithSessionKey(key);
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
-        fromProvider: "player-one-provider",
+        fromProvider: "player-one-trial",
         fromModel: "player-one-ai",
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
@@ -3371,7 +3611,7 @@ describe("agentCommand", () => {
         detail: "Player One AI is no longer on this install, so this chat now uses openai/gpt-4.1-mini",
       });
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition?.why).toContain(
-        "The chat stays pinned to player-one-provider/player-one-ai",
+        "The chat stays pinned to player-one-trial/player-one-ai",
       );
       expect(pinOf()).toBe(pinned);
 
@@ -3384,10 +3624,10 @@ describe("agentCommand", () => {
       try {
         vi.mocked(loadModelCatalog).mockResolvedValueOnce([
           { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
-          { id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" },
+          { id: "player-one-ai", name: "Player One AI", provider: "player-one-trial" },
         ]);
         await runAgentWithSessionKey(key);
-        expectLastRunProviderModel("player-one-provider", "player-one-ai");
+        expectLastRunProviderModel("player-one-trial", "player-one-ai");
         expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
         expect(pinOf()).toBe(pinned);
       } finally {
@@ -5523,6 +5763,116 @@ describe("agentCommand: a user_prompt answer", () => {
         runtime,
       );
       expect(notes().map((note) => note.data?.reason)).toEqual(["prompt_unknown"]);
+    });
+  });
+
+  it("expands route.primaryProfileId to healthy same-router :via: siblings when the primary account hits its weekly limit (T-1209)", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:main";
+      writeSessionStoreSeed(storePath, {
+        [sessionKey]: { sessionId: "session-via-sibling-rotation", updatedAt: Date.now() },
+      });
+      const d3Profile = "anthropic:via:cliproxy:d3";
+      const d1Profile = "anthropic:via:cliproxy:d1";
+      const directProfile = "anthropic:api";
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "router-test-key", // secret-scan-ok: inert fixture
+          },
+          [d3Profile]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "router-test-key", // secret-scan-ok: inert fixture
+            accountKind: "subscription",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "d3",
+              ref: "claude-d3.json",
+              label: "CLIProxyAPI",
+            },
+          },
+          [d1Profile]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "router-test-key", // secret-scan-ok: inert fixture
+            accountKind: "subscription",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "d1",
+              ref: "claude-d1.json",
+              label: "CLIProxyAPI",
+            },
+          },
+          [directProfile]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "direct-test-key", // secret-scan-ok: inert fixture
+          },
+        },
+        accountPlace: {
+          [d3Profile]: "routable",
+          [d1Profile]: "routable",
+          [directProfile]: "routable",
+        },
+        ownerBilling: {
+          [d3Profile]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" }, models: {} },
+          [d1Profile]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-09T22:00:00Z" }, models: {} },
+        },
+        arcUse: {
+          [d3Profile]: { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" },
+          [d1Profile]: { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" },
+          [directProfile]: { allowed: true, by: "operator", at: "2026-12-09T22:00:00Z" },
+        },
+        usageStats: {
+          [d3Profile]: {
+            errorCount: 1,
+            usageCooldownUntil: Date.now() + 3 * 60 * 60 * 1000,
+            usageCooldownReason: "weekly-limit",
+          },
+        },
+      };
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      const cfg = mockConfig(home, storePath, {
+        model: { primary: "anthropic/claude-sonnet-5-5" },
+        models: { "anthropic/claude-sonnet-5-5": {} },
+      });
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+      registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: [d3Profile, d1Profile, directProfile],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        default: { models: [`anthropic/claude-sonnet-5-5@${d3Profile}`] },
+      });
+      flushRouterCaches();
+      const fallbackSpy = vi.spyOn(modelFallbackModule, "runWithModelFallback");
+      try {
+        await agentCommand({ message: "hello via sibling", sessionKey }, runtime);
+        expect(fallbackSpy).toHaveBeenCalled();
+        const fallbackParams = fallbackSpy.mock.calls.at(-1)?.[0];
+        expect(fallbackParams?.primaryAllowedProfileIds).toEqual([d3Profile, d1Profile]);
+        expect(fallbackParams?.primaryAllowedProfileIds).not.toContain(directProfile);
+        expect(getLastEmbeddedCall()?.allowedProfileIds).toEqual([d3Profile, d1Profile]);
+      } finally {
+        fallbackSpy.mockRestore();
+        clearVirtualAccountAdaptersForTests();
+      }
     });
   });
 });

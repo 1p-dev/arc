@@ -17,6 +17,7 @@ import {
   stripTeamChatModelEnvelopeFromAssistantMessage,
   type TeamChatRunContext,
 } from "../sessions/team-chat.js";
+import { withoutTransientImages } from "../sessions/transient-images.js";
 import { stampTurnStartOnUserMessage } from "../sessions/turn-start-stamp.js";
 import { applyUiResponseStampToUserMessage, type UiResponseStamp } from "../ui-cards/stamp.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
@@ -48,6 +49,7 @@ export function guardSessionManager(
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRunContext;
     suppressAssistantDisplay?: boolean;
+    omitAssistantTextPersistence?: boolean;
     allowSyntheticToolResults?: boolean;
   },
 ): GuardedSessionManager {
@@ -110,7 +112,7 @@ export function guardSessionManager(
             applyInputProvenanceToUserMessage(
               applyReplyToMessageFlag(
                 applyUiResponseStampToUserMessage(
-                  applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+                  applyClientMessageIdToUserMessage(withoutTransientImages(message), opts?.clientMessageId),
                   opts?.uiResponse,
                 ),
                 opts?.replyToMessage,
@@ -126,6 +128,7 @@ export function guardSessionManager(
     },
     transformToolResultForPersistence: transform,
     allowSyntheticToolResults: opts?.allowSyntheticToolResults,
+    omitAssistantTextPersistence: opts?.omitAssistantTextPersistence,
     beforeMessageWriteHook: beforeMessageWrite,
     onToolResultPersisted:
       isEngramAgentId(opts?.agentId) && opts?.sessionKey

@@ -1,9 +1,11 @@
 import fs from "node:fs/promises";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import chutesPlugin from "../../extensions/chutes/index.js";
 import cloudflareAiGatewayPlugin from "../../extensions/cloudflare-ai-gateway/index.js";
+import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
 import googlePlugin from "../../extensions/google/index.js";
 import huggingfacePlugin from "../../extensions/huggingface/index.js";
 import kimiCodingPlugin from "../../extensions/kimi-coding/index.js";
@@ -11,6 +13,7 @@ import minimaxPlugin from "../../extensions/minimax/index.js";
 import mistralPlugin from "../../extensions/mistral/index.js";
 import moonshotPlugin from "../../extensions/moonshot/index.js";
 import ollamaPlugin from "../../extensions/ollama/index.js";
+import openAICodexPlugin from "../../extensions/openai-codex/index.js";
 import openAIPlugin from "../../extensions/openai/index.js";
 import opencodeGoPlugin from "../../extensions/opencode-go/index.js";
 import opencodePlugin from "../../extensions/opencode/index.js";
@@ -21,6 +24,7 @@ import syntheticPlugin from "../../extensions/synthetic/index.js";
 import togetherPlugin from "../../extensions/together/index.js";
 import venicePlugin from "../../extensions/venice/index.js";
 import vercelAiGatewayPlugin from "../../extensions/vercel-ai-gateway/index.js";
+import xaiSubscriptionPlugin from "../../extensions/xai-subscription/index.js";
 import xaiPlugin from "../../extensions/xai/index.js";
 import xiaomiPlugin from "../../extensions/xiaomi/index.js";
 import { setDetectZaiEndpointForTesting } from "../../extensions/zai/detect.js";
@@ -165,9 +169,11 @@ async function resolveStoredOAuth(profileId: string, profile: StoredAuthProfile 
 function createDefaultProviderPlugins() {
   return registerProviderPlugins(
     anthropicPlugin,
+    anthropicSubscriptionPlugin,
     chutesPlugin,
     cloudflareAiGatewayPlugin,
     googlePlugin,
+    googleGeminiCliPlugin,
     huggingfacePlugin,
     kimiCodingPlugin,
     minimaxPlugin,
@@ -175,6 +181,7 @@ function createDefaultProviderPlugins() {
     moonshotPlugin,
     ollamaPlugin,
     openAIPlugin,
+    openAICodexPlugin,
     opencodeGoPlugin,
     opencodePlugin,
     openrouterPlugin,
@@ -185,6 +192,7 @@ function createDefaultProviderPlugins() {
     venicePlugin,
     vercelAiGatewayPlugin,
     xaiPlugin,
+    xaiSubscriptionPlugin,
     xiaomiPlugin,
     zaiPlugin,
   );

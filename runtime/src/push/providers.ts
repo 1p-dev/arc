@@ -50,9 +50,20 @@ export type PushSendOutcome =
       gone: boolean;
     };
 
+/**
+ * What a send needs of a token's row: a phone's own registration, a Live
+ * Activity's, or a VoIP token's with the relay device id of the same phone's
+ * own registration. `platformDeviceId` rides along so a relayed send names the
+ * phone's platform device and the relay can refuse one the platform ended.
+ */
+export type PushSendTarget = Pick<
+  PushRegistration,
+  "deviceId" | "token" | "kind" | "appId" | "updatedAtMs" | "platformDeviceId"
+>;
+
 export type PushSender = {
   transport: PushTransport;
-  send: (registration: PushRegistration, message: BuiltPushMessage) => Promise<PushSendOutcome>;
+  send: (registration: PushSendTarget, message: BuiltPushMessage) => Promise<PushSendOutcome>;
 };
 
 export type PushSenderResolution = { ok: true; value: PushSender } | { ok: false; error: string };
@@ -76,6 +87,10 @@ export type PushProvidersDeps = {
 
 /** Apple's reason for a token that is gone, which a relay may pass on with a status of its own. */
 const APNS_GONE_REASON = "Unregistered";
+/** Apple's suffix on the app id for a PushKit VoIP push. */
+export const APNS_VOIP_TOPIC_SUFFIX = ".voip";
+/** Apple's suffix on the app id for a Live Activity's push. */
+export const APNS_LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity";
 
 /**
  * The platform relay's own refusals of a phone, answered with HTTP 410: the
@@ -102,6 +117,17 @@ function fcmMessage(message: BuiltPushMessage): FcmPushMessage {
     throw new Error("an FCM token was handed an APNs message");
   }
   return message;
+}
+
+/** The topic a push goes on: the app id, with Apple's suffix for a VoIP or Live Activity push. */
+export function apnsTopicFor(appId: string, message: Pick<ApnsPushMessage, "pushType">): string {
+  if (message.pushType === "voip") {
+    return `${appId}${APNS_VOIP_TOPIC_SUFFIX}`;
+  }
+  if (message.pushType === "liveactivity") {
+    return `${appId}${APNS_LIVE_ACTIVITY_TOPIC_SUFFIX}`;
+  }
+  return appId;
 }
 
 function apnsOutcome(
@@ -150,20 +176,23 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
         value: {
           transport: "direct",
           send: async (registration, message) => {
-            const { payload, collapseId, expiresAtSec } = apnsMessage(message);
+            const built = apnsMessage(message);
+            const { payload, collapseId, expiresAtSec } = built;
             const result = await sendApnsNotification({
               auth: auth.value,
               registration: {
                 nodeId: registration.deviceId,
                 transport: "direct",
                 token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
-                topic: registration.appId,
+                topic: apnsTopicFor(registration.appId, built),
                 environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
                 updatedAtMs: registration.updatedAtMs,
               },
               payload,
-              delivery: { collapseId, expiresAtSec },
+              delivery: { ...(collapseId ? { collapseId } : {}), expiresAtSec },
               requestSender: deps.apnsRequestSender,
+              pushType: built.pushType ?? "alert",
+              priority: built.priority ?? "10",
             });
             return apnsOutcome("direct", result, result.apnsId);
           },
@@ -179,16 +208,17 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
       value: {
         transport: "relay",
         send: async (registration, message) => {
-          const { payload, collapseId, expiresAtSec } = apnsMessage(message);
+          const built = apnsMessage(message);
+          const { payload, collapseId, expiresAtSec } = built;
           const result = await sendApnsRelayTokenPush({
             relayConfig: relay.value,
             bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
             platformDeviceId: registration.platformDeviceId,
             token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
-            topic: registration.appId,
+            topic: apnsTopicFor(registration.appId, built),
             environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
-            pushType: "alert",
-            priority: "10",
+            pushType: built.pushType ?? "alert",
+            priority: built.priority ?? "10",
             payload,
             collapseId,
             expiresAtSec,

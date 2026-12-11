@@ -182,10 +182,12 @@ describe("the exports seam S1 names", () => {
     const ruling86 = ["Table"];
     // DECISIONS 92; its rules are in a2ui-chat-catalogue.ruling-92.test.ts.
     const ruling92 = ["Chart"];
+    // D-1204 (T-1204); their rules are in a2ui-chat-catalogue.five-visuals.test.ts.
+    const d1204 = ["OrgChart", "Flow", "Timeline", "Meter"];
     expect([...COMPONENT_NAMES].toSorted()).toEqual(
-      [...standard, ...ours, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92].toSorted(),
+      [...standard, ...ours, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92, ...d1204].toSorted(),
     );
-    expect(COMPONENT_NAMES).toHaveLength(35);
+    expect(COMPONENT_NAMES).toHaveLength(39);
     for (const name of COMPONENT_NAMES) {
       const spec = COMPONENTS[name];
       expect(["none", "single", "list"]).toContain(spec.children);

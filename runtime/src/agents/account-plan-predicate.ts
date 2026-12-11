@@ -17,8 +17,28 @@ import {
   ownerBillingZeroesCost,
   resolveOwnerBilling,
 } from "../canon/owner-billing.js";
-import { isPlayerOnePlanCredential, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import { isPlayerOnePlanCredential, isPlayerOnePlanProvider } from "../canon/player-one-plans.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
+
+/** Minimal credential shape inspected by the leaf account-plan predicates. */
+export type AccountPlanCredentialLike = {
+  type?: unknown;
+  metadata?: Readonly<Record<string, unknown>>;
+  accountKind?: unknown;
+  via?: unknown;
+};
+
+/**
+ * Parse a virtual account's stored canon `AccountKind` (`"api" | "subscription" | "included"`).
+ * Fails closed to `"api"` when missing or invalid (including `"api_key"` or unknown strings)
+ * so a malformed virtual account can never bypass billing holds or zero out billable cost.
+ */
+function parseVirtualAccountKind(raw: unknown): AccountKind {
+  if (raw === "subscription" || raw === "api" || raw === "included") {
+    return raw;
+  }
+  return "api";
+}
 
 /**
  * True when turns this credential serves on this provider cost nothing per
@@ -29,7 +49,7 @@ import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
  */
 export function accountPlanZeroesCost(
   provider: string,
-  credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+  credential: AccountPlanCredentialLike | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
   ownerBilling?: OwnerBillingSetting,
   modelId?: string,
 ): boolean {
@@ -51,7 +71,7 @@ export function accountPlanZeroesCost(
  */
 export function accountKindForCredential(
   provider: string,
-  credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+  credential: AccountPlanCredentialLike | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
   ownerBilling?: OwnerBillingSetting,
   modelId?: string,
 ): AccountKind | undefined {
@@ -65,10 +85,12 @@ export function accountKindForCredential(
   if (isPlanProvider(provider) && isPlayerOnePlanCredential(credential)) {
     return "included";
   }
-  const base = accountKindOf(
-    curatedProviderBillingFacts(provider),
-    credential ? credentialPlanFacts(credential) : undefined,
-  );
+  // A virtual account backed by a VirtualAccountAdapter (`credential.via`) carries its real canon
+  // `accountKind` (`"subscription" | "api" | "included"`). Missing or invalid values fail closed to `"api"`.
+  const hasVia = credential !== undefined && credential.via !== undefined && credential.via !== null;
+  const base = hasVia
+    ? parseVirtualAccountKind(credential.accountKind)
+    : accountKindOf(curatedProviderBillingFacts(provider), credential ? credentialPlanFacts(credential) : undefined);
   if (ownerBilling) {
     const resolved = resolveOwnerBilling(ownerBilling, modelId);
     if (resolved.mode !== "not_set") {
@@ -78,7 +100,7 @@ export function accountKindForCredential(
   return base;
 }
 
-/** True when `provider` names Player One Provider, the plan accounts' provider. */
+/** True when `provider` names a provider plan accounts belong to (Player One Trial, or Player One Provider for paid). */
 function isPlanProvider(provider: string): boolean {
-  return provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID;
+  return isPlayerOnePlanProvider(provider);
 }

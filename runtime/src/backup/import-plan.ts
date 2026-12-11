@@ -20,6 +20,8 @@ import { importExtractDir, importStagingDir, readMasterManifest } from "./import
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
 import { isMasterManifestV2, parseDepId, type ManifestEntity, type MasterManifestV2 } from "./manifest.js";
+import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
+import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { splitFlowId } from "./pack.js";
 import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
@@ -67,11 +69,24 @@ export function bootDefaultWorkspaceTargets(
 ): Record<string, string> {
   const projectDefaults = new Set((master.projects ?? []).map((project) => project.defaultWorkspaceSourceId));
   const rows = getOrchestrationDb()
-    .prepare("SELECT id, slug, agentId, kind FROM workspaces ORDER BY createdAt ASC, id ASC")
-    .all() as Array<{ id: string; slug: string | null; agentId: string | null; kind: string | null }>;
+    .prepare("SELECT id, slug, agentId, kind, description, isManual FROM workspaces ORDER BY createdAt ASC, id ASC")
+    .all() as Array<{
+    id: string;
+    slug: string | null;
+    agentId: string | null;
+    kind: string | null;
+    description: string | null;
+    isManual: number | null;
+  }>;
   const targetByKey = new Map<string, string>();
   for (const row of rows) {
-    const key = bootDefaultKey("workspace", row.id, row);
+    const key = bootDefaultKey("workspace", row.id, {
+      slug: row.slug,
+      agentId: row.agentId,
+      kind: row.kind,
+      description: row.description,
+      isManual: Boolean(row.isManual),
+    });
     // The earliest row is the one boot keeps when it finds two (`ensureAgentWorkspaces`).
     if (key && !targetByKey.has(key)) {
       targetByKey.set(key, row.id);
@@ -92,6 +107,8 @@ export function bootDefaultWorkspaceTargets(
       slug: textOrNull(metadata.slug),
       agentId: textOrNull(metadata.agentId),
       kind: textOrNull(metadata.kind),
+      description: textOrNull(metadata.description),
+      isManual: Boolean(metadata.isManual),
     });
     const target = key ? targetByKey.get(key) : undefined;
     if (target) {
@@ -159,16 +176,56 @@ export function buildPlanForApply(
 ): ImportPlan {
   const master = restorableManifest(archived, diff);
   const liveProjects = listProjects();
+  const liveProjectById = new Map(liveProjects.map((project) => [project.id, project]));
+  const sourceNameById = new Map(master.projects.map((project) => [project.sourceId, project.name]));
   const proposals = proposeProjectMappings(master.projects, liveProjects, DEFAULT_PROJECT_ID);
+  const explicitProjectMap = resolution.projectIdMap ?? {};
+  const explicitCreateNames = resolution.projectCreateNames ?? {};
   const projectIdMap: Record<string, string> = {};
+  const matchedByNameProjectIds = new Set<string>();
+  const ambiguousProjects = new Map<string, { sourceName: string; candidates: Array<{ id: string; name: string }> }>();
   for (const proposal of proposals) {
-    if ((proposal.status === "automatic" || proposal.status === "create") && proposal.targetProjectId) {
+    const hasExplicitTarget = Object.hasOwn(explicitProjectMap, proposal.sourceProjectId);
+    const hasExplicitCreateName =
+      !hasExplicitTarget &&
+      typeof explicitCreateNames[proposal.sourceProjectId] === "string" &&
+      explicitCreateNames[proposal.sourceProjectId].trim().length > 0;
+    if (hasExplicitTarget) {
+      projectIdMap[proposal.sourceProjectId] = explicitProjectMap[proposal.sourceProjectId];
+    } else if (proposal.status === "automatic" && proposal.targetProjectId) {
       projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+    } else if (proposal.status === "create" && proposal.targetProjectId) {
+      projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+    } else if ((proposal.status === "suggested" || proposal.status === "ambiguous") && hasExplicitCreateName) {
+      // Explicit `projectNames` asks for a new project under the chosen name instead of matching by name.
+      projectIdMap[proposal.sourceProjectId] = proposal.sourceProjectId;
+    } else if (proposal.status === "suggested" && proposal.targetProjectId) {
+      projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+      matchedByNameProjectIds.add(proposal.sourceProjectId);
+    } else if (proposal.status === "ambiguous") {
+      const candidates = (proposal.candidates ?? [])
+        .map((id) => liveProjectById.get(id))
+        .filter((project): project is NonNullable<typeof project> => Boolean(project))
+        .map((project) => ({ id: project.id, name: project.name }));
+      ambiguousProjects.set(proposal.sourceProjectId, {
+        sourceName: sourceNameById.get(proposal.sourceProjectId) ?? proposal.sourceProjectId,
+        candidates,
+      });
     }
   }
-  Object.assign(projectIdMap, resolution.projectIdMap ?? {});
+  for (const [sourceProjectId, targetProjectId] of Object.entries(explicitProjectMap)) {
+    if (!Object.hasOwn(projectIdMap, sourceProjectId)) {
+      projectIdMap[sourceProjectId] = targetProjectId;
+    }
+  }
 
   const archiveKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const rawArchivedKeys = new Set(archived.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const unrestorableKeys = new Set([...rawArchivedKeys].filter((key) => !archiveKeys.has(key)));
+  const knownTargetAgentIds = knownTargetAgentIdsForManifest(
+    master.entities,
+    diff.flatMap((item) => item.missing ?? []),
+  );
   const liveDependencyIdByKey: Record<string, string> = {};
   for (const [sourceKey, targetIdRaw] of Object.entries(resolution.entityIdMap ?? {})) {
     if (archiveKeys.has(sourceKey)) {
@@ -292,7 +349,15 @@ export function buildPlanForApply(
       }
       const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
       const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];
-      const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
+      const hasUnresolvedDependency = missing.some(
+        (dependency) =>
+          !liveDependencyIdByKey[dependency] &&
+          !isSoftOrphanAgentDep(dependency, {
+            archivedKeys: rawArchivedKeys,
+            knownTargetAgentIds,
+            liveDependencyIdByKey,
+          }),
+      );
       if (previewAction === "missing_dep" && hasUnresolvedDependency && resolution.missingDeps === "skip") {
         return [key, { operation: "skip" as const }];
       }
@@ -318,9 +383,11 @@ export function buildPlanForApply(
       return [key, { operation: "create" as const, targetId }];
     }),
   );
-  return buildImportPlan({
+  const plan = buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
+    ...(resolution.exceptEntityKeys ? { exceptEntityKeys: resolution.exceptEntityKeys } : {}),
+    ...(resolution.exceptChatKinds ? { exceptChatKinds: resolution.exceptChatKinds } : {}),
     projectIdMap,
     resolutions,
     existingEntityIdByKey,
@@ -328,7 +395,46 @@ export function buildPlanForApply(
     targetFoldSources: discoverTargetFoldSources(),
     liveProjectIds: new Set(liveProjects.map((project) => project.id)),
     instanceSpaceNames: instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
+    ...(matchedByNameProjectIds.size > 0 ? { matchedByNameProjectIds } : {}),
+    ...(ambiguousProjects.size > 0 ? { ambiguousProjects } : {}),
+    ...(unrestorableKeys.size > 0 ? { unrestorableKeys } : {}),
+    ...(knownTargetAgentIds.size > 0 ? { knownTargetAgentIds } : {}),
   });
+  // Derive merge switch-off counts and scheduled-task delivery channels from
+  // the previewed diff for every entity this plan brings, so
+  // `planDigestOf(plan, resolution)` covers them.
+  const diffByKey = new Map(diff.map((item) => [`${item.type}:${item.id}`, item]));
+  let flowScheduleCount = 0;
+  let activeJobCount = 0;
+  const deliveryChannelCounts = new Map<string, number>();
+  for (const entity of plan.entities) {
+    if (entity.operation !== "create" && entity.operation !== "overwrite") {
+      continue;
+    }
+    const item = diffByKey.get(entity.sourceKey);
+    if (!item) {
+      continue;
+    }
+    if (entity.type === "flow" && typeof item.flowScheduleCount === "number" && item.flowScheduleCount > 0) {
+      flowScheduleCount += item.flowScheduleCount;
+    }
+    if (entity.type === "job" && item.activeJob === true) {
+      activeJobCount += 1;
+    }
+    if (entity.type === "scheduledTask" && typeof item.deliveryChannel === "string" && item.deliveryChannel) {
+      deliveryChannelCounts.set(item.deliveryChannel, (deliveryChannelCounts.get(item.deliveryChannel) ?? 0) + 1);
+    }
+  }
+  const scheduledTaskDeliveryChannels =
+    deliveryChannelCounts.size > 0
+      ? Object.fromEntries([...deliveryChannelCounts.entries()].toSorted(([a], [b]) => a.localeCompare(b)))
+      : undefined;
+  return {
+    ...plan,
+    ...(flowScheduleCount > 0 ? { flowScheduleCount } : {}),
+    ...(activeJobCount > 0 ? { activeJobCount } : {}),
+    ...(scheduledTaskDeliveryChannels ? { scheduledTaskDeliveryChannels } : {}),
+  };
 }
 
 /**

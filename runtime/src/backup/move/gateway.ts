@@ -21,17 +21,35 @@ import type {
   PullStartRequest,
   ReauthProof,
 } from "../full-contracts.js";
+import { holdsAdmin } from "../gateway-paging.js";
+import type { ReauthClient } from "../reauth.js";
 import { backupMove } from "./consumer.js";
 import { MoveSourceError } from "./errors.js";
 import { MovePullError } from "./target.js";
 
 type Respond = (ok: boolean, payload?: unknown, error?: { code: string; message: string; details?: unknown }) => void;
 
+type MoveGatewayClient = ReauthClient & {
+  connect?: { scopes?: unknown; client?: { id?: unknown } | null } | null;
+  internal?: { localHostOperator?: boolean } | null;
+};
+
+type MoveGatewayConnection = { principal?: { id?: string } };
+
 type MoveGatewayApi = {
   registerGatewayMethod: (
     name: string,
-    handler: (ctx: { params?: Record<string, unknown>; respond: Respond; client?: unknown }) => void | Promise<void>,
+    handler: (ctx: {
+      params?: Record<string, unknown>;
+      respond: Respond;
+      connection?: MoveGatewayConnection;
+      client?: MoveGatewayClient | null;
+    }) => void | Promise<void>,
   ) => void;
+};
+
+export type MoveGatewayOptions = {
+  actorOf?: (client: MoveGatewayClient | null | undefined, connection: MoveGatewayConnection | undefined) => string;
 };
 
 function refuse(respond: Respond, error: unknown): void {
@@ -53,7 +71,7 @@ function refuse(respond: Respond, error: unknown): void {
   });
 }
 
-export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
+export function registerBackupMoveGatewayMethods(api: MoveGatewayApi, options: MoveGatewayOptions = {}): void {
   api.registerGatewayMethod("backup.move.availability", ({ respond }) => {
     respond(true, backupMove().source.availability());
   });
@@ -71,6 +89,32 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
     } catch (error) {
       refuse(respond, error);
     }
+  });
+
+  // Host-CLI Vault-only move-code issue (`1p backup move-code <id>`, D-1207):
+  // Accepts ONLY a verified direct loopback host-CLI operator connection with admin
+  // scope, mints the 1-hour move code straight into the operator's Vault, and returns
+  // ONLY the Vault reference and item title — never the code value over WS.
+  api.registerGatewayMethod("backup.move.issueToVault", async ({ params, respond, client, connection }) => {
+    if (!holdsAdmin(client) || client?.internal?.localHostOperator !== true) {
+      respond(false, undefined, {
+        code: "reauth_unavailable",
+        message: "backup.move.issueToVault requires a local host CLI operator connection with admin scope.",
+      });
+      return;
+    }
+    const exportId = textFromUnknown(params?.exportId ?? "");
+    const actor = options.actorOf ? options.actorOf(client, connection) : await backupMove().source.actorOf(client);
+    const { hostIssueMoveCodeToVault } = await import("../agent-tools/export-run.js");
+    const outcome = await hostIssueMoveCodeToVault({ actor, exportId });
+    if (!outcome.ok) {
+      respond(false, undefined, { code: outcome.code, message: outcome.message });
+      return;
+    }
+    respond(true, {
+      exportId: outcome.exportId,
+      moveCode: outcome.moveCode,
+    });
   });
 
   api.registerGatewayMethod("backup.move.revoke", async ({ params, respond, client }) => {

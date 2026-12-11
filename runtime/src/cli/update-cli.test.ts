@@ -27,6 +27,9 @@ const formatPortDiagnostics = vi.fn();
 const pathExists = vi.fn();
 const syncPluginsForUpdateChannel = vi.fn();
 const updateNpmInstalledPlugins = vi.fn();
+const execFileUtf8Mock = vi.hoisted(() =>
+  vi.fn(async (_cmd: string, _args: string[], _opts?: unknown) => ({ stdout: "", stderr: "", code: 0 })),
+);
 const { defaultRuntime: runtimeCapture, resetRuntimeCapture } = createCliRuntimeCapture();
 
 vi.mock("@clack/prompts", () => ({
@@ -110,6 +113,14 @@ vi.mock("../daemon/service.js", () => ({
   })),
 }));
 
+vi.mock("../daemon/exec-file.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../daemon/exec-file.js")>();
+  return {
+    ...actual,
+    execFileUtf8: (...args: Parameters<typeof actual.execFileUtf8>) => execFileUtf8Mock(...args),
+  };
+});
+
 vi.mock("../infra/ports.js", () => ({
   inspectPortUsage: (...args: unknown[]) => inspectPortUsage(...args),
   classifyPortListener: (...args: unknown[]) => classifyPortListener(...args),
@@ -139,6 +150,9 @@ const { checkUpdateStatus, fetchNpmTagVersion, resolveNpmChannelTag } = await im
 const { runCommandWithTimeout } = await import("../process/exec.js");
 const { runDaemonRestart, runDaemonInstall } = await import("./daemon-cli.js");
 const { defaultRuntime } = await import("../runtime.js");
+const { auditGatewayServiceConfig, SERVICE_AUDIT_CODES } = await import("../daemon/service-audit.js");
+const { GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME } = await import("../daemon/systemd-unit.js");
+const { resolveSystemdUserUnitPath } = await import("../daemon/systemd.js");
 const { updateCommand, updateStatusCommand, updateWizardCommand } = await import("./update-cli.js");
 const { resolveGitInstallDir } = await import("./update-cli/shared.js");
 
@@ -282,6 +296,7 @@ describe("update-cli", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetRuntimeCapture();
+    execFileUtf8Mock.mockResolvedValue({ stdout: "", stderr: "", code: 0 });
     vi.mocked(defaultRuntime.exit).mockImplementation(() => {});
     vi.mocked(resolvePlayerOnePackageRoot).mockResolvedValue(process.cwd());
     vi.mocked(readConfigFileSnapshot).mockResolvedValue(baseSnapshot);
@@ -846,6 +861,65 @@ describe("update-cli", () => {
       vi.clearAllMocks();
       await testCase.run();
       testCase.assert();
+    }
+  });
+
+  it("updateCommand --no-restart applies KillMode=mixed drop-in on Linux without restarting or overwriting customizations", async () => {
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "p1-update-killmode-"));
+    try {
+      const unitPath = resolveSystemdUserUnitPath({ HOME: tempHome });
+      const dropInDir = `${unitPath}.d`;
+      const dropInPath = path.join(dropInDir, GATEWAY_SYSTEMD_KILL_MODE_DROP_IN_NAME);
+      const customUnit = [
+        "[Unit]",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "[Service]",
+        "ExecStart=/usr/bin/node /opt/player-one/dist/entry.js gateway --port 18789",
+        "RestartSec=5",
+        "Environment=CUSTOM_UPDATE_FLAG=1",
+        "KillMode=control-group",
+        "",
+      ].join("\n");
+      const customDropIn = "[Service]\nMemoryMax=4G\n";
+      await fs.mkdir(dropInDir, { recursive: true });
+      await fs.writeFile(unitPath, customUnit, "utf8");
+      await fs.writeFile(path.join(dropInDir, "40-custom-memory.conf"), customDropIn, "utf8");
+
+      vi.mocked(runGatewayUpdate).mockResolvedValue(makeOkUpdateResult());
+      serviceLoaded.mockResolvedValue(true);
+      execFileUtf8Mock.mockImplementation(async (_cmd: string, args: string[]) => {
+        if (args.includes("show")) {
+          return { stdout: "LoadState=loaded\nKillMode=mixed\n", stderr: "", code: 0 };
+        }
+        return { stdout: "", stderr: "", code: 0 };
+      });
+
+      await withEnvAsync({ HOME: tempHome }, async () => {
+        await updateCommand({ restart: false });
+      });
+
+      expect(runDaemonInstall).not.toHaveBeenCalled();
+      expect(runRestartScript).not.toHaveBeenCalled();
+      expect(runDaemonRestart).not.toHaveBeenCalled();
+
+      if (process.platform === "linux") {
+        expect(await fs.readFile(dropInPath, "utf8")).toBe("[Service]\nKillMode=mixed\n");
+        expect(await fs.readFile(unitPath, "utf8")).toBe(customUnit);
+        expect(await fs.readFile(path.join(dropInDir, "40-custom-memory.conf"), "utf8")).toBe(customDropIn);
+
+        const audit = await auditGatewayServiceConfig({
+          env: { HOME: tempHome },
+          platform: "linux",
+          command: {
+            programArguments: ["/usr/bin/node", "gateway"],
+            environment: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+          },
+        });
+        expect(audit.issues.some((issue) => issue.code === SERVICE_AUDIT_CODES.systemdKillMode)).toBe(false);
+      }
+    } finally {
+      await fs.rm(tempHome, { recursive: true, force: true });
     }
   });
 

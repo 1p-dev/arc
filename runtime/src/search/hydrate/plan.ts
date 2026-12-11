@@ -201,7 +201,7 @@ export type SelectorInput = {
   refresh: ReadonlySet<string>;
   /** Tools the calling agent may load at all (allowlist), or null when unknown. */
   attachable: ReadonlySet<string> | null;
-  thresholds: { upper: number; lower: number };
+  thresholds: { upper: number; lower: number; floor?: number; floorRows?: number };
   shares: typeof HYDRATE_SOFT_SHARES;
 };
 

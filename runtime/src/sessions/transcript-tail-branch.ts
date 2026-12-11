@@ -202,13 +202,28 @@ function scanWindow(fd: number, size: number, length: number): WindowScan | Tail
  * `hops` is then how much of the walk one window's worth of file bought --
  * which is what sizes the next one.
  */
-function walkBranch(scan: WindowScan, maxEntries: number): { complete: boolean; hops: number } {
+function walkBranch(
+  scan: WindowScan,
+  maxEntries: number,
+  stopWhen?: (entry: TranscriptRecord) => boolean,
+): { complete: boolean; hops: number } {
   let entry = scan.leaf;
-  for (let seen = 0; seen < maxEntries; seen += 1) {
+  const limit = Math.min(maxEntries, scan.byId.size + 1);
+  const visited = stopWhen ? new Set<string>() : undefined;
+  for (let seen = 0; seen < limit; seen += 1) {
     if (!entry) {
       // Only a window covering the whole file can honestly report an end of
       // chain it did not see an explicit root for.
       return { complete: scan.wholeFile, hops: seen };
+    }
+    if (visited && typeof entry.id === "string") {
+      if (visited.has(entry.id)) {
+        return { complete: true, hops: seen };
+      }
+      visited.add(entry.id);
+    }
+    if (stopWhen?.(entry)) {
+      return { complete: true, hops: seen + 1 };
     }
     const parentId = entry.parentId;
     if (parentId === null || parentId === undefined) {
@@ -222,7 +237,7 @@ function walkBranch(scan: WindowScan, maxEntries: number): { complete: boolean; 
       return { complete: scan.wholeFile, hops: seen + 1 };
     }
   }
-  return { complete: true, hops: maxEntries }; // the caller's own limit reached inside the window
+  return { complete: true, hops: limit }; // the caller's own limit reached inside the window
 }
 
 /**
@@ -236,6 +251,9 @@ function walkBranch(scan: WindowScan, maxEntries: number): { complete: boolean; 
  * needs.
  */
 function nextWindowBytes(length: number, hops: number, maxEntries: number): number {
+  if (!Number.isFinite(maxEntries)) {
+    return Math.min(length * 4, MAX_TAIL_SCAN_BYTES);
+  }
   const perHop = length / Math.max(hops, 1);
   const estimate = Math.ceil(perHop * (maxEntries + 1) * WINDOW_ESTIMATE_HEADROOM);
   // Never smaller than a doubling: an estimate that does not grow cannot
@@ -249,13 +267,15 @@ function nextWindowBytes(length: number, hops: number, maxEntries: number): numb
  * must open a `SessionManager` instead.
  *
  * `maxEntries` is the caller's walk limit -- the number of hops it will take
- * from the leaf. The window is grown until that many hops are covered, so the
- * reader answers exactly what a whole-file manager would answer for a walk of
- * that length.
+ * from the leaf. The window is grown until that many hops are covered, or until
+ * `stopWhen` accepts an entry on the active branch, so the reader answers
+ * exactly what a whole-file manager would answer for that walk without reading
+ * past the stopping entry.
  */
 export function readTranscriptTailBranch(params: {
   transcriptPath: string;
   maxEntries: number;
+  stopWhen?: (entry: Record<string, unknown>) => boolean;
 }): TranscriptTailBranchResult {
   const transcriptPath = resolvePath(params.transcriptPath);
   let fd: number | undefined;
@@ -286,7 +306,7 @@ export function readTranscriptTailBranch(params: {
         }
         return { refused: scan };
       }
-      const walk = walkBranch(scan, params.maxEntries);
+      const walk = walkBranch(scan, params.maxEntries, params.stopWhen);
       if (walk.complete) {
         break;
       }

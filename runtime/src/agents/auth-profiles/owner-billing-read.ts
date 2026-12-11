@@ -18,7 +18,7 @@ import {
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 
-type StoredProfileLike = { type?: unknown; provider?: unknown };
+type StoredProfileLike = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown>; via?: unknown };
 
 export type OwnerBillingStoreView = {
   profiles?: Readonly<Record<string, unknown>>;
@@ -42,6 +42,14 @@ export function supportsOwnerBillingProvider(provider: string, entry?: StoredPro
   if (entry?.type === "machine" || isFixtureProvider(normalized) || isVoiceOnlyProvider(normalized)) {
     return false;
   }
+  // Virtual accounts backed by a router/adapter (`credential.via`) carry their
+  // real upstream provider (e.g. `anthropic`, `openai-codex`) and may carry an
+  // explicit `ownerBilling` override (such as `pay_per_use` preserved across
+  // migration or set by the operator). Honor it rather than discarding it on
+  // curated upstream provider IDs.
+  if (entry?.via !== undefined && entry.via !== null) {
+    return true;
+  }
   return curatedProviderBillingFacts(normalized) === undefined;
 }
 
@@ -54,7 +62,12 @@ function profileProviderOf(entry: StoredProfileLike | undefined, profileId: stri
   return colon > 0 ? profileId.slice(0, colon).trim() : "";
 }
 
-/** Stored ownerBilling entry for `profileId`, or undefined when absent or not eligible. */
+/**
+ * Effective ownerBilling entry for `profileId`, or undefined when absent or not
+ * eligible. Virtual accounts behind a router store their real upstream provider
+ * and canon `accountKind` directly, so no router billing inheritance runs here;
+ * an agent's `cleared` trace remains preserved and conservative (`not_set`).
+ */
 export function accountOwnerBillingSetting(
   store: OwnerBillingStoreView | undefined,
   profileId: string,
@@ -82,10 +95,15 @@ export function resolveStoredProfileOwnerBilling(
   return resolveOwnerBilling(accountOwnerBillingSetting(store, profileId), modelId);
 }
 
-/** Accounts-page / read-only projection for one stored profile; undefined when not configurable. */
+/**
+ * Accounts-page / read-only projection for one stored profile; undefined when not configurable.
+ * Keeps `own.cleared` visible when no default is set so an agent's `not_set` clear remains
+ * traceable and conservative.
+ */
 export function accountOwnerBillingView(
   store: OwnerBillingStoreView | undefined,
   profileId: string,
+  _options?: { inherit?: boolean },
 ): OwnerBillingView | undefined {
   if (!store?.profiles || !profileId) {
     return undefined;
@@ -98,11 +116,12 @@ export function accountOwnerBillingView(
   if (!supportsOwnerBillingProvider(profileProviderOf(entry, profileId), entry)) {
     return undefined;
   }
-  const setting = store.ownerBilling?.[profileId];
+  const own = store.ownerBilling?.[profileId];
+  const ownCleared = own?.cleared;
   return {
     configurable: true,
-    ...(setting?.default ? { default: setting.default } : {}),
-    models: { ...setting?.models },
-    ...(setting?.cleared && !setting.default ? { cleared: setting.cleared } : {}),
+    ...(own?.default ? { default: own.default } : {}),
+    models: { ...own?.models },
+    ...(ownCleared && !own?.default ? { cleared: ownCleared } : {}),
   };
 }

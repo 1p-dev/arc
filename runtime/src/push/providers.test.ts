@@ -2,6 +2,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ApnsRequestSender } from "../infra/push-apns.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
+import { buildVoipCallPush } from "./incoming-call.js";
+import { buildLiveActivityPush } from "./live-activity.js";
 import { buildApnsPushMessage, buildFcmPushMessage, type PushNotification } from "./notification.js";
 import { createPushProviders, type PushSender } from "./providers.js";
 
@@ -179,6 +181,28 @@ describe("APNs, direct", () => {
     expect(requestSender.mock.calls[0]?.[0].bearerToken).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
   });
 
+  it("a Live Activity's push goes on the app's liveactivity topic, with its own push type and priority", async () => {
+    const { requestSender, providers } = directApns({ status: 200 });
+    const registration = iphone();
+    const progress = {
+      chatId: "agent:main:main",
+      runId: "r1",
+      phase: "working" as const,
+      agentName: "Ready",
+      startedAtMs: NOW_MS - 10_000,
+    };
+    const update = buildLiveActivityPush({ event: "update", progress, previewAllowed: false, facts, refKey: REF_KEY });
+    await (await senderFor(providers, "apns")).send(registration, update);
+    const sent = requestSender.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
+      topic: "playerone.sidekick.push-type.liveactivity",
+      pushType: "liveactivity",
+      priority: "5",
+      payload: update.payload,
+    });
+    expect(sent?.collapseId).toBeUndefined();
+  });
+
   it("a sandbox token goes to Apple's sandbox", async () => {
     const { requestSender, providers } = directApns({ status: 200 });
     const registration = iphone("apns-sandbox");
@@ -202,6 +226,32 @@ describe("APNs, direct", () => {
       await senderFor(providers, "apns")
     ).send(registration, buildApnsPushMessage(notification, registration, facts));
     expect(outcome).toMatchObject({ ok: false, transport: "direct", status: answer.status, gone });
+  });
+
+  it("rings an iPhone with a VoIP push on the app's .voip topic, no collapse id and the ring's short life", async () => {
+    const { requestSender, providers } = directApns({ status: 200 });
+    const message = buildVoipCallPush(
+      {
+        kind: "call",
+        chatRef: "r".repeat(22),
+        callId: "call-1",
+        itemId: "req-1",
+        level: "urgent",
+        agentId: "main",
+        agentName: "Main",
+      },
+      NOW_MS,
+    );
+    await (await senderFor(providers, "apns")).send(iphone(), message);
+    const sent = requestSender.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
+      topic: "playerone.sidekick.voip",
+      pushType: "voip",
+      priority: "10",
+      expiresAtSec: Math.floor(NOW_MS / 1000) + 30,
+      payload: { kind: "call", chatRef: "r".repeat(22), callId: "call-1", itemId: "req-1", level: "urgent" },
+    });
+    expect(sent?.collapseId).toBeUndefined();
   });
 
   it("refuses to send an FCM message to an Apple token", async () => {
@@ -304,6 +354,73 @@ describe("APNs, through the relay", () => {
       (await senderFor(providers, "apns")).send(registration, buildApnsPushMessage(notification, registration, facts)),
     ).rejects.toThrow("push relay token not issued");
     expect(calls).toEqual([]);
+  });
+
+  it("hands the relay a VoIP push with its topic, push type and the phone's platform device, never a session key", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+      relayToken,
+    });
+    const message = buildVoipCallPush(
+      {
+        kind: "call",
+        chatRef: "r".repeat(22),
+        callId: "call-1",
+        itemId: "req-1",
+        level: "urgent",
+        agentId: "main",
+        agentName: "Main",
+      },
+      NOW_MS,
+    );
+    // A VoIP token's target carries the platform device of the phone's own registration (`incoming-call.ts`).
+    await (await senderFor(providers, "apns")).send({ ...iphone(), platformDeviceId: "dev_7Hq2" }, message);
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer push-audience-token");
+    const body = JSON.parse(calls[0]?.body ?? "{}");
+    expect(body).toMatchObject({
+      deviceId: "dev_7Hq2",
+      topic: "playerone.sidekick.voip",
+      pushType: "voip",
+      priority: 10,
+      payload: { kind: "call", chatRef: "r".repeat(22), callId: "call-1" },
+    });
+    expect(body.collapseId).toBeUndefined();
+    expect(body.payload).not.toHaveProperty("chatId");
+  });
+});
+
+describe("APNs Live Activity, through the relay", () => {
+  it("hands the relay the liveactivity topic and push type, and the activity's platform device", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+    });
+    const message = buildLiveActivityPush({
+      event: "end",
+      progress: { chatId: "c", runId: "r", phase: "done", agentName: "Ready", startedAtMs: NOW_MS, endedAtMs: NOW_MS },
+      previewAllowed: false,
+      facts,
+      refKey: REF_KEY,
+    });
+    // A Live Activity's row, as `run-push.ts` hands it over: the phone's platform device rides along.
+    const activityRow = { ...iphone(), token: "cd".repeat(40), platformDeviceId: "dev_7Hq2" };
+    await (await senderFor(providers, "apns")).send(activityRow, message);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+      deviceId: "dev_7Hq2",
+      topic: "playerone.sidekick.push-type.liveactivity",
+      pushType: "liveactivity",
+      priority: 10,
+      payload: message.payload,
+    });
   });
 });
 

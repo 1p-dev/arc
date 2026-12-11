@@ -1,4 +1,5 @@
 import type { RankedModelNeed } from "../../catalog/curated-models.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
 import { type ModelRole, roleForSurface } from "./roles.js";
 
@@ -54,6 +55,15 @@ export type RoutingContext = {
    * the context gets without its need.
    */
   account?: { provider: string; profileId?: string; model?: string; thinking?: string };
+  /** Active account pool id for pool-aware routing and strategy lookup (D-1203). */
+  poolId?: string;
+  /**
+   * Who assigned the chat's `poolId` (`SessionEntry.poolAssignedBy`). It only names the tier the pool came from
+   * (`ResolvedRoute.poolSource`: `inherited` reads as `session_inherited`); it never changes which pool wins.
+   */
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  /** Active project id for project-scoped routing rules. */
+  projectId?: string;
   /**
    * A job inside a chat the operator is using (a title, search ranking), as
    * opposed to one no person watches (Fold). An unattended job never falls
@@ -132,6 +142,16 @@ export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
     description:
       "What kind of run this is: from the session key's scope segment OR a routingScope the caller declares on the run. Values: auto-title (chat-title generation), test (provider connectivity probe), aa (web chat), subagent, flow-runtime, voice, coding (code workers/inline coding runs), reasoning (research/analysis runs), flowdown-lint (Flowdown's semantic lint), cron (every scheduled job, with its agent). Use it when the agent alone is too broad -- e.g. the passthrough agent serves titles AND tests. coding/reasoning also drive a built-in capability fallback (route to that role's agentic models) when no rule matches.",
     get: (ctx) => ctx.scope,
+  },
+  pool: {
+    label: "Pool",
+    description: "The active account pool id (e.g. default, studio-pool).",
+    get: (ctx) => ctx.poolId,
+  },
+  project: {
+    label: "Project",
+    description: "The active project id for this chat or run.",
+    get: (ctx) => ctx.projectId,
   },
 };
 

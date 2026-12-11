@@ -5,6 +5,7 @@
  * and its row are replaced.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { runInTurnUseScope } from "../turn-use-scope.js";
 
 const row = vi.hoisted(() => ({ meta: undefined as Record<string, unknown> | undefined }));
 
@@ -69,6 +70,8 @@ async function whoami(
   modelProvider = "anthropic",
   authProfileId?: string,
   sandboxed = false,
+  // The operator's own turn by default: an outsider's reads no account of theirs (T-1207 Done Gate).
+  turn: { outside: boolean; unattended: boolean } = { outside: false, unattended: false },
 ): Promise<Record<string, unknown>> {
   const tool = createWhoamiTool({
     sessionKey: "agent:main:subagent:x",
@@ -77,9 +80,8 @@ async function whoami(
     ...(authProfileId ? { authProfileId } : {}),
     ...(sandboxed ? { sandboxed: true } : {}),
   });
-  return (await (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
-    "call",
-    {},
+  return (await runInTurnUseScope(turn, () =>
+    (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)("call", {}),
   )) as Record<string, unknown>;
 }
 
@@ -91,6 +93,16 @@ const lastTurn = {
 
 beforeEach(() => {
   row.meta = undefined;
+});
+
+describe("whoami in an outsider's turn (T-1207 Done Gate)", () => {
+  it("names no account of the operator's: no profile id, custom name or email; the operator's turn still does", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, lastTurn } as never;
+    const outsiders = await whoami("anthropic", undefined, false, { outside: true, unattended: false });
+    expect(outsiders.accountId).toBeNull();
+    expect(JSON.stringify(outsiders)).not.toMatch(/anthropic:d4|"D4"|@/);
+    expect(await whoami()).toMatchObject({ accountId: "anthropic:d4", accountLabel: "D4" });
+  });
 });
 
 describe("whoami: the session's own account", () => {

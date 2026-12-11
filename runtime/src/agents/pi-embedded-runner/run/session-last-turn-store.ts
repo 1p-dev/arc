@@ -261,6 +261,7 @@ export async function persistSessionLastTurn(
      * starts there and does not move back when the old one clears.
      */
     accountMovedFrom?: string;
+    accountMoveCause?: SessionAccountMoveCause;
   },
   deps?: PersistSessionLastTurnDeps,
 ): Promise<void> {
@@ -297,7 +298,7 @@ export async function persistSessionLastTurn(
           ...(operatorsOwn ? { operatorTurnAt: Date.now() } : {}),
           ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId, {
             at: Date.now(),
-            cause: "limit",
+            cause: params.accountMoveCause ?? "limit",
           }),
         };
       },

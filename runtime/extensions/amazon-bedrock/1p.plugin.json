@@ -1,6 +1,7 @@
 {
   "id": "amazon-bedrock",
   "providers": ["amazon-bedrock"],
+  "providerConnectChecks": true,
   "providerLabels": {
     "amazon-bedrock": "Amazon Bedrock"
   },
@@ -27,5 +28,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "amazon-bedrock",
+      "provider": "amazon-bedrock",
+      "title": "Amazon Bedrock",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "amazon-bedrock": {
+      "displayName": "Amazon Bedrock",
+      "logo": "amazon-bedrock",
+      "familyId": "Amazon Bedrock",
+      "headerChipMode": "none"
+    }
   }
 }

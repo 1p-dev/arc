@@ -2,25 +2,22 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
+import type { AccountKind } from "../../canon/account-kind.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
+  resolveProviderMessagesForward as resolveProviderMessagesForwardRuntime,
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
+import type { ProviderMessagesForward } from "../../plugins/types.js";
 import { streamSimple } from "../pi-api-registry.js";
+import { resolveProviderCapabilities } from "../provider-capabilities.js";
+import { resolveCuratedCanonicalTarget } from "../providers/discovered-model-metadata.js";
 import {
-  createRouterAccountTraceCheckWrapper,
-  type ResolvedRouterAccount,
-} from "../providers/router-account-trace-check.js";
-import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
-import {
-  createAnthropicBetaHeadersWrapper,
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
-  createAnthropicSystemRoleMessagesWrapper,
   createAnthropicToolPayloadCompatibilityWrapper,
-  resolveAnthropicBetas,
   resolveCacheRetention,
 } from "./anthropic-stream-wrappers.js";
 import { createCatalogueFastModeWrapper } from "./catalogue-fast-mode.js";
@@ -28,34 +25,36 @@ import { createGoogleThinkingPayloadWrapper } from "./google-stream-wrappers.js"
 import { log } from "./logger.js";
 import {
   createMoonshotThinkingWrapper,
-  resolveMoonshotThinkingType,
   createSiliconFlowThinkingWrapper,
-  shouldApplyMoonshotPayloadCompat,
-  shouldApplySiliconFlowThinkingOffCompat,
+  resolveMoonshotThinkingType,
 } from "./moonshot-stream-wrappers.js";
-import {
-  createOpenAIAttributionHeadersWrapper,
-  createOpenAICodexDeveloperInstructionsWrapper,
-  createOpenAICodexEffortWrapper,
-  createOpenAIDefaultTransportWrapper,
-  createOpenAIResponsesContextManagementWrapper,
-  createOpenAIServiceTierWrapper,
-  resolveOpenAIServiceTier,
-} from "./openai-stream-wrappers.js";
+import { createOpenAIResponsesContextManagementWrapper } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
   appliesAnthropicNativeCacheControl,
+  appliesAnthropicRunToolPlan,
   createAnthropicMessagesStableCachePlacementWrapper,
   createAnthropicNativeCacheControlWrapper,
   createInterimAnthropicMessagesCacheControlWrapper,
 } from "./proxy-stream-wrappers.js";
 import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
-import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
-import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
+
+type MessagesForwardWithStreamWrapper = ProviderMessagesForward & {
+  wrapMessagesStreamFn?: (params: {
+    streamFn: StreamFn | undefined;
+    provider: string;
+    modelId: string;
+    extraParams?: Record<string, unknown>;
+    agentId?: string;
+    onWarn?: (message: string) => void;
+    onDebug?: (message: string) => void;
+  }) => StreamFn;
+};
 
 const defaultProviderRuntimeDeps = {
   prepareProviderExtraParams: prepareProviderExtraParamsRuntime,
   wrapProviderStreamFn: wrapProviderStreamFnRuntime,
+  resolveProviderMessagesForward: resolveProviderMessagesForwardRuntime,
 };
 
 const providerRuntimeDeps = {
@@ -68,10 +67,13 @@ export const __testing = {
       deps?.prepareProviderExtraParams ?? defaultProviderRuntimeDeps.prepareProviderExtraParams;
     providerRuntimeDeps.wrapProviderStreamFn =
       deps?.wrapProviderStreamFn ?? defaultProviderRuntimeDeps.wrapProviderStreamFn;
+    providerRuntimeDeps.resolveProviderMessagesForward =
+      deps?.resolveProviderMessagesForward ?? defaultProviderRuntimeDeps.resolveProviderMessagesForward;
   },
   resetProviderRuntimeDepsForTest(): void {
     providerRuntimeDeps.prepareProviderExtraParams = defaultProviderRuntimeDeps.prepareProviderExtraParams;
     providerRuntimeDeps.wrapProviderStreamFn = defaultProviderRuntimeDeps.wrapProviderStreamFn;
+    providerRuntimeDeps.resolveProviderMessagesForward = defaultProviderRuntimeDeps.resolveProviderMessagesForward;
   },
 };
 
@@ -90,23 +92,9 @@ export function resolveExtraParams(params: {
   const modelKey = `${params.provider}/${params.modelId}`;
   let catalogueParams = curatedModelParams(params.provider, params.modelId);
   if (!catalogueParams) {
-    const identity = resolveEffectiveModelIdentity({
-      provider: params.provider,
-      modelId: params.modelId,
-    });
-    if (identity.isDelegated) {
-      const inherited = curatedModelParams(identity.effectiveProvider, identity.effectiveModelId);
-      if (inherited) {
-        if (
-          identity.routerCapabilities?.promptCache === "dropped" ||
-          identity.routerCapabilities?.nativeAnthropicWire === "dropped"
-        ) {
-          const { cache_control: _droppedCacheControl, ...rest } = inherited;
-          catalogueParams = Object.keys(rest).length > 0 ? rest : undefined;
-        } else {
-          catalogueParams = inherited;
-        }
-      }
+    const canonical = resolveCuratedCanonicalTarget(params.provider, params.modelId);
+    if (canonical) {
+      catalogueParams = curatedModelParams(canonical.provider, canonical.modelId);
     }
   }
   const modelConfig = params.cfg?.agents?.defaults?.models?.[modelKey];
@@ -228,9 +216,26 @@ function createParallelToolCallsWrapper(baseStreamFn: StreamFn | undefined, enab
   };
 }
 
+function resolveConfiguredAnthropicBetas(extraParams: Record<string, unknown> | undefined): string[] | undefined {
+  const betas = new Set<string>();
+  const configured = extraParams?.anthropicBeta;
+  if (typeof configured === "string" && configured.trim()) {
+    betas.add(configured.trim());
+  } else if (Array.isArray(configured)) {
+    for (const beta of configured) {
+      if (typeof beta === "string" && beta.trim()) {
+        betas.add(beta.trim());
+      }
+    }
+  }
+  return betas.size > 0 ? [...betas] : undefined;
+}
+
 /**
  * Apply extra params (like temperature) to an agent's streamFn.
- * Also applies verified provider-specific request wrappers, such as OpenRouter attribution.
+ * Provider-owned request shaping lives in each provider extension's
+ * `prepareExtraParams` / `wrapStreamFn` hooks; core keeps only generic
+ * extraParams merging and wire-protocol helpers.
  * Returns the params the wrappers read, which is what each request asks for
  * (its cache retention among them, for prompt-cache-lifetime.ts).
  *
@@ -247,11 +252,8 @@ export function applyExtraParamsToAgent(
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
   onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
-  /**
-   * The turn's account, when it is one derived from an account behind a router (full-integration S5): the provider's
-   * wrapper sends `<prefix>/<model>`, and the router's trace is checked against the account after the turn.
-   */
-  routerAccount?: ResolvedRouterAccount,
+  /** Optional account hint (profileId / canon accountKind) so catalogue fast mode knows sign-in vs API key. */
+  fastModeAccount?: { profileId?: string; accountKind?: AccountKind },
 ): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
@@ -277,14 +279,6 @@ export function applyExtraParamsToAgent(
       },
     }) ?? merged;
 
-  if (provider === "openai" || provider === "openai-codex") {
-    if (provider === "openai") {
-      // Default OpenAI Responses to WebSocket-first with transparent SSE fallback.
-      agent.streamFn = createOpenAIDefaultTransportWrapper(agent.streamFn);
-    }
-    agent.streamFn = createOpenAIAttributionHeadersWrapper(agent.streamFn);
-  }
-
   const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, effectiveExtraParams, provider, modelId);
 
   if (wrappedStreamFn) {
@@ -292,26 +286,11 @@ export function applyExtraParamsToAgent(
     agent.streamFn = wrappedStreamFn;
   }
 
-  const anthropicBetas = resolveAnthropicBetas(effectiveExtraParams, provider, modelId);
-  if (anthropicBetas?.length) {
-    log.debug(`applying Anthropic beta header for ${provider}/${modelId}: ${anthropicBetas.join(",")}`);
-    agent.streamFn = createAnthropicBetaHeadersWrapper(agent.streamFn, anthropicBetas);
-  }
-
-  // Re-assert the system blocks for Anthropic OAuth requests, plus the Player One
-  // identity overlay (suppressed for passthrough and Engram). The wrapper self-gates on
-  // api + OAuth token, so it is a no-op for API-key and non-Anthropic paths.
-  agent.streamFn = createAnthropicOAuthPreambleWrapper(agent.streamFn, { agentId });
-
-  if (shouldApplySiliconFlowThinkingOffCompat({ provider, modelId, thinkingLevel })) {
-    log.debug(`normalizing thinking=off to thinking=null for SiliconFlow compatibility (${provider}/${modelId})`);
-    agent.streamFn = createSiliconFlowThinkingWrapper(agent.streamFn);
-  }
-
   agent.streamFn = createAnthropicToolPayloadCompatibilityWrapper(agent.streamFn, {
     config: cfg,
     workspaceDir,
   });
+
   const providerStreamBase = agent.streamFn;
   const pluginWrappedStreamFn = providerRuntimeDeps.wrapProviderStreamFn({
     provider,
@@ -323,124 +302,103 @@ export function applyExtraParamsToAgent(
       extraParams: effectiveExtraParams,
       thinkingLevel,
       streamFn: providerStreamBase,
-      ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
     },
   });
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
-  if (routerAccount && pluginWrappedStreamFn) {
-    // Outside the provider's own wrapper, which puts the router's trace on the finished message.
-    agent.streamFn = createRouterAccountTraceCheckWrapper(agent.streamFn, {
-      provider,
-      profileId: routerAccount.route.profileId,
-      ref: routerAccount.ref,
-    });
-  }
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
+  // Generic `anthropic-messages` hook delegator for custom rows (e.g. a user's
+  // custom Claude row carrying a sign-in token) and `plugins.enabled: false` /
+  // disabled-plugin configs where `wrapProviderStreamFn` did not already run the
+  // provider's own wrapper. Delegates completely to `ProviderMessagesForward`
+  // with zero Anthropic constants in core.
+  if (!providerWrapperHandled) {
+    const forward = providerRuntimeDeps.resolveProviderMessagesForward({
+      provider,
+      config: cfg,
+      workspaceDir,
+    }) as MessagesForwardWithStreamWrapper | undefined;
+    if (forward?.wrapMessagesStreamFn) {
+      agent.streamFn = forward.wrapMessagesStreamFn({
+        streamFn: agent.streamFn,
+        provider,
+        modelId,
+        extraParams: effectiveExtraParams,
+        agentId,
+        onWarn: (message) => log.warn(message),
+        onDebug: (message) => log.debug(message),
+      });
+    } else {
+      agent.streamFn = createAnthropicOAuthPreambleWrapper(agent.streamFn, {
+        agentId,
+        betas: resolveConfiguredAnthropicBetas(effectiveExtraParams),
+      });
+    }
+  }
+
   if (appliesAnthropicNativeCacheControl(provider, modelId)) {
-    // Catalogue params stay provider-native. Anthropic owns cache_control, on
-    // its own API and on Vertex; absent native params leave pi-ai's default
-    // prompt caching enabled. Either way the final message breakpoint is moved
-    // off ephemeral content. The run's tool plan shapes the tools array on
-    // Anthropic's own API only: on Vertex its deferred tools are unproven, so
-    // pi-ai's own tool placement stays.
     agent.streamFn = createAnthropicNativeCacheControlWrapper(
       agent.streamFn,
       effectiveExtraParams,
-      provider === "anthropic-vertex" ? undefined : toolPlan,
+      appliesAnthropicRunToolPlan(provider, modelId) ? toolPlan : undefined,
       onToolPlanDrift,
     );
-  } else if (
-    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
-    !isCuratedProvider(provider) &&
-    isCuratedModel("anthropic", modelId)
-  ) {
-    // INTERIM: replaced by router step 1's cache split.
-    // Custom or router (non-curated) rows talking `anthropic-messages` with a
-    // curated Anthropic id get 1h cache_control, system-block split, and
-    // tool-schema caching (self-gated on `model.api`; RunToolPlan / defer_loading
-    // stays off).
+  } else if (!isCuratedProvider(provider) && isCuratedModel("anthropic", modelId)) {
     agent.streamFn = createInterimAnthropicMessagesCacheControlWrapper(agent.streamFn, effectiveExtraParams);
   }
-  // Every other route that sends Anthropic's message format (Kimi, MiniMax, the
-  // gateways' Claude rows) keeps pi-ai's own marks, and nothing above
-  // translates a row's cache_control for them. The placement rule still holds
-  // there: the final message mark stays off a one-off message. After the
-  // wrapper above it changes nothing.
   agent.streamFn = createAnthropicMessagesStableCachePlacementWrapper(agent.streamFn);
 
-  if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {
-    // Preserve the legacy Moonshot compatibility path when no plugin wrapper
-    // actually handled the stream function. This covers platform-tests/disabled plugins
-    // and Ollama Cloud Kimi models until they gain a dedicated runtime hook.
-    const thinkingType = resolveMoonshotThinkingType({
-      configuredThinking: effectiveExtraParams?.thinking,
-      thinkingLevel,
-    });
-    agent.streamFn = createMoonshotThinkingWrapper(agent.streamFn, thinkingType);
+  // Capability-driven OpenAI-compatible payload normalization for providers
+  // without an active plugin wrapper (e.g. non-bundled / disabled-plugin paths).
+  if (!providerWrapperHandled) {
+    const payloadNormalization = resolveProviderCapabilities(provider, {
+      config: cfg,
+      workspaceDir,
+    }).openAiPayloadNormalizationMode;
+    if (payloadNormalization === "moonshot-thinking") {
+      const thinkingType = resolveMoonshotThinkingType({
+        configuredThinking: effectiveExtraParams?.thinking,
+        thinkingLevel,
+      });
+      agent.streamFn = createMoonshotThinkingWrapper(agent.streamFn, thinkingType);
+    } else if (
+      payloadNormalization === "siliconflow-thinking-off" &&
+      thinkingLevel === "off" &&
+      modelId.startsWith("Pro/")
+    ) {
+      log.debug(`normalizing thinking=off to thinking=null (${provider}/${modelId})`);
+      agent.streamFn = createSiliconFlowThinkingWrapper(agent.streamFn);
+    }
+
+    // Generic `google-generative-ai` wire thinking-budget guard when no provider
+    // extension wrapped the stream (e.g. custom Gemini-compatible endpoints).
+    agent.streamFn = createGoogleThinkingPayloadWrapper(agent.streamFn, thinkingLevel);
   }
 
-  // Guard Google payloads against invalid negative thinking budgets emitted by
-  // upstream model-ID heuristics for Gemini 3.1 variants.
-  agent.streamFn = createGoogleThinkingPayloadWrapper(agent.streamFn, thinkingLevel);
-
-  // Rewrite Anthropic thinking/output_config from the catalogue effort spec —
-  // pi-ai only speaks adaptive thinking to 4.6-generation ids; Opus 4.7/4.8,
-  // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
-  // failing over to thinking-off (private-repo/1p/plans/models/sections/07-effort-control.md §6.1).
+  // Generic `anthropic-messages` wire-level effort & request-shape wrapper
+  // (catalogue-driven across Anthropic, Vertex, routers, and custom endpoints).
   agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel, { cfg });
 
-  // Re-emit typed system transcript entries as mid-conversation
-  // `role: "system"` messages on Anthropic models that support them (Opus
-  // 4.8/5, Fable 5, Mythos 5). Wire-only; self-gates on api/provider/model and
-  // enforces the API's placement rules on the exact payload, so every other
-  // model keeps the labeled user-role fallback unchanged.
-  agent.streamFn = createAnthropicSystemRoleMessagesWrapper(agent.streamFn);
-
-  // Send xAI's top-level reasoning_effort per the catalogue spec (pi-ai drops
-  // the level for xai models entirely; grok-4.3 always ran at provider-default
-  // low). Fixed always-on models (grok-build) never receive the param.
-  agent.streamFn = createXaiEffortWrapper(agent.streamFn, thinkingLevel);
-
-  // xAI caches prompts automatically, but its cache is server-local. Reuse
-  // the stable agent session ID as the documented Chat Completions routing
-  // header so later turns are sent back to the same cache server.
-  agent.streamFn = createXaiPromptCacheAffinityWrapper(agent.streamFn);
-
-  // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
-  // express (max), clamped to the curated ladder.
-  agent.streamFn = createOpenAICodexEffortWrapper(agent.streamFn, thinkingLevel);
-
-  // OpenAI-Codex: move the standing system prompt out of top-level
-  // `instructions` into `input[0]` as a `developer` message so GPT-6.2 prefix
-  // caching covers it across growing turns.
-  agent.streamFn = createOpenAICodexDeveloperInstructionsWrapper(agent.streamFn);
-
-  // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary
-  // enable_thinking compat; binary GLMs pass through untouched.
-  agent.streamFn = createZaiEffortWrapper(agent.streamFn, thinkingLevel);
-
   // Fast mode: the curated row declares the mechanism (CuratedModel.fast) and
-  // the one catalogue wrapper applies it. MiniMax's faster tier is a row of its
-  // own, priced as such, so it declares none.
+  // the one catalogue wrapper applies it.
   const fastMode = normalizeFastMode(
     (effectiveExtraParams?.fastMode ?? effectiveExtraParams?.fast_mode) as string | boolean | null | undefined,
   );
   if (fastMode) {
     log.debug(`applying catalogue fast mode for ${provider}/${modelId}`);
-    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true);
+    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true, {
+      cfg,
+      ...(fastModeAccount?.accountKind ? { accountKind: fastModeAccount.accountKind } : {}),
+      ...(fastModeAccount?.profileId ? { profileId: fastModeAccount.profileId } : {}),
+    });
   }
 
-  const openAIServiceTier = resolveOpenAIServiceTier(effectiveExtraParams);
-  if (openAIServiceTier) {
-    log.debug(`applying OpenAI service_tier=${openAIServiceTier} for ${provider}/${modelId}`);
-    agent.streamFn = createOpenAIServiceTierWrapper(agent.streamFn, openAIServiceTier);
+  // Generic `openai-responses` wire compat (strips unsupported `store` and
+  // prompt-cache fields on non-OpenAI hosts, plus Azure direct store handling).
+  // Direct OpenAI applies its own context management inside `extensions/openai`.
+  if (!providerWrapperHandled) {
+    agent.streamFn = createOpenAIResponsesContextManagementWrapper(agent.streamFn, effectiveExtraParams);
   }
-
-  // Work around upstream pi-ai hardcoding `store: false` for Responses API.
-  // Force `store=true` for direct OpenAI Responses models and auto-enable
-  // server-side compaction for compatible OpenAI Responses payloads.
-  agent.streamFn = createOpenAIResponsesContextManagementWrapper(agent.streamFn, effectiveExtraParams);
 
   const rawParallelToolCalls = resolveAliasedParamValue(
     [resolvedExtraParams, override],
@@ -458,9 +416,9 @@ export function applyExtraParamsToAgent(
     }
   }
 
-  // Outermost, so every wrapper above sees the agent's key and this rewrite
-  // runs after theirs: one prompt cache key per agent and model, not per chat,
-  // so a new chat reuses the cache its agent's other chats wrote (#849).
+  // Outermost, so every wrapper above sees the agent's key and `agentId` symbol
+  // and this rewrite runs after theirs: one prompt cache key per agent and model,
+  // not per chat, so a new chat reuses the cache its agent's other chats wrote (#849).
   agent.streamFn = createAgentPromptCacheKeyWrapper(agent.streamFn, agentId);
   return effectiveExtraParams;
 }

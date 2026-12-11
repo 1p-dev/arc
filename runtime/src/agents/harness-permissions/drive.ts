@@ -58,8 +58,10 @@ import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import {
   describeOperatorDeviceDenial,
   insideSessionPassesOn,
+  isUnverifiedTurnOrigin,
   resolveOperatorDeviceDenial,
   turnIsInside,
+  UNVERIFIED_TURN_ORIGIN_NEXT_STEP,
 } from "../tools/policy/operator-devices.js";
 import { type HarnessAgentUseDeps, harnessAgentUseRefusal } from "./agent-use.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
@@ -90,8 +92,15 @@ export function harnessTurnOutsideRefusal(
     return undefined;
   }
   log.info(
-    `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn} session=${sessionKey}`,
+    `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn}${origin.unverifiedReason ? ` unverified=${origin.unverifiedReason}` : ""} session=${sessionKey}`,
   );
+  if (isUnverifiedTurnOrigin(origin)) {
+    return (
+      "A coding harness runs on this machine with full access to its folder, so only work from inside this " +
+      "installation may give it work. This turn could not be given to the harness because " +
+      `${describeOperatorDeviceDenial("passed-on", origin)}. ${UNVERIFIED_TURN_ORIGIN_NEXT_STEP}`
+    );
+  }
   return (
     "A coding harness runs on this machine with full access to its folder, so only work from inside this " +
     "installation may give it work: the operator, this installation's own agents, and the jobs and flows they " +
@@ -132,6 +141,13 @@ const defaultHarnessTargetDeps: HarnessTargetDeps = {
 };
 
 const NOTHING_SENT = " Nothing was sent.";
+
+function logHarnessSendRefused(reason: string, sender: HarnessTargetSender, targetSessionKey: string): void {
+  const { origin } = sender;
+  log.info(
+    `evt=harness-send-refused reason=${reason} origin=${origin.origin ?? "none"} passedOn=${origin.passedOn}${origin.unverifiedReason ? ` unverified=${origin.unverifiedReason}` : ""}${origin.unreadable ? " unreadable=true" : ""}${origin.doorDefault ? " doorDefault=true" : ""} session=${sender.sessionKey} target=${targetSessionKey}`,
+  );
+}
 
 /**
  * Whether the ACP session manager would drive this session as a harness, by the one test (`acp/runtime/session-meta.ts`,
@@ -178,6 +194,7 @@ export async function harnessTargetRefusal(
   const sandboxed =
     sender.sandboxed || resolveSandboxRuntimeStatus({ cfg: params.cfg, sessionKey: sender.sessionKey }).sandboxed;
   if (sandboxed) {
+    logHarnessSendRefused("sandboxed", sender, params.targetSessionKey);
     return "A sandboxed session cannot message a coding harness: a harness runs on the host, outside the sandbox. Nothing was sent.";
   }
   // The inside rule, with the reason its refusal names. A harness may message another harness (`harnessMessage`).
@@ -188,7 +205,10 @@ export async function harnessTargetRefusal(
     harnessMessage: true,
   });
   if (denial) {
-    return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
+    logHarnessSendRefused(denial, sender, params.targetSessionKey);
+    const nextStep =
+      denial === "passed-on" && isUnverifiedTurnOrigin(sender.origin) ? ` ${UNVERIFIED_TURN_ORIGIN_NEXT_STEP}` : "";
+    return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial, sender.origin)}. Nothing was sent.${nextStep}`;
   }
   // The turn the delivering door will read (`agents/turn-origin.ts`, `resolveTurnOrigin`): none for a session whose row
   // cannot be read; else the harness session's own recorded origin when it is not the operator's, else the message's
@@ -218,6 +238,7 @@ export async function harnessTargetRefusal(
     driverSessionKey: sender.sessionKey,
   });
   if (outside) {
+    logHarnessSendRefused("target-outside", sender, params.targetSessionKey);
     return outside + NOTHING_SENT;
   }
   const scheduled = await scheduledHarnessTurnRefusal(
@@ -236,6 +257,7 @@ export async function harnessTargetRefusal(
     deps.scheduled,
   );
   if (scheduled) {
+    logHarnessSendRefused("scheduled", sender, params.targetSessionKey);
     return scheduled + NOTHING_SENT;
   }
   // And the agent-use switch, on the same turn: a send is never a person's own chat in the harness's, so it is refused
@@ -244,5 +266,9 @@ export async function harnessTargetRefusal(
     { sessionKey: params.targetSessionKey, origin: deliveredTurn },
     ...(deps.agentUse ? [deps.agentUse] : []),
   );
-  return agentUse ? agentUse + NOTHING_SENT : undefined;
+  if (agentUse) {
+    logHarnessSendRefused("agent-use", sender, params.targetSessionKey);
+    return agentUse + NOTHING_SENT;
+  }
+  return undefined;
 }

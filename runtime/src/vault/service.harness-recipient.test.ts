@@ -235,6 +235,359 @@ describe("a harness recipient in the Vault service", () => {
     expect(isVaultReadAudit("harness_mcp_value", "allowed")).toBe(true);
   });
 
+  it("hands a backup unlock a value only for an agent or harness holding use, never an operator context", async () => {
+    const item = await newItem();
+    for (const existing of store.listGrants(item.id)) {
+      await service.revokeGrant(operatorContext(), existing.id);
+    }
+    // Nobody holds use yet: the agent and the harness are refused.
+    await expect(service.resolveForBackupUnlock(workerContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForBackupUnlock(harnessContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    // An operator context, or an agent's flagged as the operator, would pass the
+    // policy before any grant is read: refused outright.
+    await expect(service.resolveForBackupUnlock(operatorContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForBackupUnlock(workerContext({ operator: true }), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+
+    await service.grantItem(operatorContext(), {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["discover", "use"],
+    });
+    const value = await service.resolveForBackupUnlock(workerContext(), item.id);
+    expect(value.toString("utf8")).toBe("harness-file-secret");
+    // Another agent gets nothing from worker-a's grant.
+    await expect(
+      service.resolveForBackupUnlock(workerContext({ principalId: "worker-b", agentId: "worker-b" }), item.id),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    const rows = store.listAudit(1000).filter((row) => row.action === "backup_unlock" && row.itemId === item.id);
+    expect(rows.map((row) => row.outcome)).toContain("allowed");
+    expect(rows.map((row) => row.outcome)).toContain("denied");
+    expect(JSON.stringify(rows)).not.toContain("harness-file-secret");
+    expect(isVaultReadAudit("backup_unlock", "allowed")).toBe(true);
+  });
+
+  it("mints backup unlock and move code items as operator-owned with zero grants, and audits under distinct actions", async () => {
+    // Non-operator contexts are refused from minting or storing backup export codes.
+    await expect(service.mintBackupPassphrase(workerContext(), { title: "Denied unlock" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(
+      service.mintBackupPassphrase(harnessContext(), { title: "Denied harness unlock" }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    await expect(
+      service.storeBackupMoveCode(workerContext(), {
+        code: "player-one-move-1.denied",
+        title: "Denied move",
+        exportId: "exp-denied",
+        expiresAt: Date.now() + 60_000,
+      }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+
+    const unlock = await service.mintBackupPassphrase(operatorContext(), {
+      title: "host.example.com backup unlock code (2026-12-08)",
+      description: "Unlock code for host.example.com backup.",
+      projectId: "project-a",
+      exportId: "exp-1",
+    });
+    const unlockValue = unlock.material.toString("utf8");
+    unlock.material.fill(0);
+    expect(unlockValue.length).toBe(32);
+    expect(unlock.item.accessMode).toBe("operator-managed");
+    expect(unlock.item.metadata.exposure).toBe("secure-only");
+    expect(store.listGrants(unlock.item.id)).toEqual([]);
+    expect(JSON.stringify(unlock.item.metadata)).not.toContain(unlockValue);
+
+    const moveCodeSentinel = "player-one-move-1.SENTINEL_MOVE_CODE_42";
+    const move = await service.storeBackupMoveCode(operatorContext(), {
+      code: moveCodeSentinel,
+      title: "host.example.com move code (2026-12-08)",
+      description: "One-time move code for host.example.com.",
+      projectId: "project-a",
+      exportId: "exp-1",
+      expiresAt: Date.now() + 3_600_000,
+    });
+    expect(move.item.accessMode).toBe("operator-managed");
+    expect(move.item.metadata.exposure).toBe("secure-only");
+    expect(store.listGrants(move.item.id)).toEqual([]);
+    expect(JSON.stringify(move.item.metadata)).not.toContain(moveCodeSentinel);
+
+    // Neither the calling agent, main agent, nor a harness can read or use either item.
+    for (const id of [unlock.item.id, move.item.id]) {
+      for (const ctx of [workerContext(), mainContext(), harnessContext()]) {
+        await expect(service.resolveForBackupUnlock(ctx, id)).rejects.toBeInstanceOf(VaultAccessDeniedError);
+        await expect(service.resolveForBackupMoveCode(ctx, id)).rejects.toBeInstanceOf(VaultAccessDeniedError);
+      }
+    }
+
+    const audit = store.listAudit(1000);
+    expect(
+      audit.some(
+        (row) =>
+          row.action === "backup_export_passphrase" && row.itemId === unlock.item.id && row.outcome === "allowed",
+      ),
+    ).toBe(true);
+    expect(
+      audit.some(
+        (row) => row.action === "backup_move_code_mint" && row.itemId === move.item.id && row.outcome === "allowed",
+      ),
+    ).toBe(true);
+    expect(isVaultReadAudit("backup_export_passphrase", "allowed")).toBe(false);
+    expect(isVaultReadAudit("backup_move_code_mint", "allowed")).toBe(false);
+    expect(JSON.stringify(audit)).not.toContain(unlockValue);
+    expect(JSON.stringify(audit)).not.toContain(moveCodeSentinel);
+  });
+
+  it("resolves a backup move code only for an agent or harness holding use, never an operator context", async () => {
+    const moveCodeSentinel = "player-one-move-1.RESOLVE_MOVE_CODE_99";
+    const stored = await service.storeBackupMoveCode(operatorContext(), {
+      code: moveCodeSentinel,
+      title: "host.example.com move code (2026-12-08)",
+      projectId: "project-a",
+      exportId: "exp-2",
+      expiresAt: Date.now() + 3_600_000,
+    });
+    // Without a grant, agent and harness are refused; operator contexts are always refused.
+    await expect(service.resolveForBackupMoveCode(workerContext(), stored.item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForBackupMoveCode(harnessContext(), stored.item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForBackupMoveCode(operatorContext(), stored.item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(
+      service.resolveForBackupMoveCode(workerContext({ operator: true }), stored.item.id),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+
+    // Grant `use` to worker-a: worker-a resolves it, worker-b stays refused, audit records backup_move_code.
+    await service.grantItem(operatorContext(), {
+      itemId: stored.item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["discover", "use"],
+    });
+    const resolved = await service.resolveForBackupMoveCode(workerContext(), stored.item.id);
+    expect(resolved.toString("utf8")).toBe(moveCodeSentinel);
+    resolved.fill(0);
+    await expect(
+      service.resolveForBackupMoveCode(workerContext({ principalId: "worker-b", agentId: "worker-b" }), stored.item.id),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+
+    const rows = store
+      .listAudit(1000)
+      .filter((row) => row.action === "backup_move_code" && row.itemId === stored.item.id);
+    expect(rows.map((row) => row.outcome)).toContain("allowed");
+    expect(rows.map((row) => row.outcome)).toContain("denied");
+    expect(JSON.stringify(rows)).not.toContain(moveCodeSentinel);
+    expect(isVaultReadAudit("backup_move_code", "allowed")).toBe(true);
+  });
+
+  it("reveals only live minted backup codes to the operator, locks backup provenance across create/edit/replace/restore, and blocks every agent/harness read path", async () => {
+    const unlock = await service.mintBackupPassphrase(operatorContext(), {
+      title: "host.example.com backup unlock code (2026-12-08)",
+      description: "Unlock code for host.example.com backup.",
+      projectId: "project-a",
+      exportId: "exp-reveal-1",
+    });
+    const unlockValue = unlock.material.toString("utf8");
+    unlock.material.fill(0);
+
+    const moveCodeSentinel = "player-one-move-1.REVEAL_LIVE_MOVE_CODE_77";
+    const move = await service.storeBackupMoveCode(operatorContext(), {
+      code: moveCodeSentinel,
+      title: "host.example.com move code (2026-12-08)",
+      description: "One-time move code for host.example.com (valid 1 hour).",
+      projectId: "project-a",
+      exportId: "exp-reveal-1",
+      expiresAt: Date.now() + 3_600_000,
+    });
+
+    const expiredMove = await service.storeBackupMoveCode(operatorContext(), {
+      code: "player-one-move-1.REVEAL_EXPIRED_MOVE_CODE_88",
+      title: "host.example.com move code expired (2026-12-08)",
+      projectId: "project-a",
+      exportId: "exp-reveal-expired",
+      expiresAt: Date.now() - 1000,
+    });
+
+    // Both minted values remain masked by listMaskableSecrets().
+    const maskable = await service.listMaskableSecrets();
+    const allMaskedValues = maskable.flatMap((entry) => entry.values);
+    expect(allMaskedValues).toContain(unlockValue);
+    expect(allMaskedValues).toContain(moveCodeSentinel);
+
+    // Operator can read both live backup codes through readBackupCodeForOperator, audited forever with zero value in audit.
+    const revealedUnlock = await service.readBackupCodeForOperator(operatorContext(), unlock.item.id);
+    expect(revealedUnlock.toString("utf8")).toBe(unlockValue);
+    revealedUnlock.fill(0);
+    const revealedMove = await service.readBackupCodeForOperator(operatorContext(), move.item.id);
+    expect(revealedMove.toString("utf8")).toBe(moveCodeSentinel);
+    revealedMove.fill(0);
+
+    // Expired move code is refused (`expired`).
+    await expect(service.readBackupCodeForOperator(operatorContext(), expiredMove.item.id)).rejects.toMatchObject({
+      reason: "expired",
+    });
+
+    // Non-operator contexts (agent, main agent, harness, integration) are always refused (`operator_required`).
+    const integrationCtx: VaultAuthorizationContext = {
+      principalType: "integration",
+      principalId: "backup",
+      consumer: "test-integration",
+      purpose: "test denied",
+    };
+    for (const ctx of [workerContext(), mainContext(), harnessContext(), integrationCtx]) {
+      await expect(service.readBackupCodeForOperator(ctx, unlock.item.id)).rejects.toMatchObject({
+        reason: "operator_required",
+      });
+    }
+
+    // Agent oc_vault read, access_request with read, operator grant with read, manage grant adding read, and harness file use are all refused/closed.
+    for (const id of [unlock.item.id, move.item.id]) {
+      expect(store.listGrants(id)).toEqual([]);
+      await expect(service.getItem(mainContext(), { itemId: id, mode: "read" })).rejects.toBeInstanceOf(
+        VaultAccessDeniedError,
+      );
+      await expect(
+        service.requestAccess(mainContext(), {
+          itemId: id,
+          target: { principalType: "agent", principalId: "main", projectId: "project-a" },
+          actions: ["discover", "read"],
+        }),
+      ).rejects.toThrow(/read grant|secure-note/iu);
+      await expect(
+        service.grantItem(operatorContext(), {
+          itemId: id,
+          principalType: "agent",
+          principalId: "main",
+          projectId: "project-a",
+          actions: ["discover", "read"],
+        }),
+      ).rejects.toThrow(/read grant|secure-note/iu);
+      await expect(service.resolveForRemoteHarnessKeyFile(harnessContext(), id)).rejects.toBeInstanceOf(
+        VaultAccessDeniedError,
+      );
+    }
+
+    // Granting `manage` to an agent on a backup code never auto-adds `read`.
+    const manageGrant = await service.grantItem(operatorContext(), {
+      itemId: unlock.item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["discover", "manage"],
+    });
+    expect(manageGrant.actions).not.toContain("read");
+    await service.revokeGrant(operatorContext(), manageGrant.id);
+
+    // Non-backup Vault items (ordinary password, secret-text, api-key, secure-note) are refused (`not_backup_code`).
+    for (const kind of ["password", "secret-text", "api-key", "secure-note"] as const) {
+      const ordinary = await service.createItem(operatorContext(), {
+        metadata: { kind, title: `Ordinary ${kind}`, tags: ["backup-unlock-code"], aliases: [] },
+        material: Buffer.from(`ordinary-${kind}-secret`),
+      });
+      await expect(service.readBackupCodeForOperator(operatorContext(), ordinary.id)).rejects.toMatchObject({
+        reason: "not_backup_code",
+      });
+    }
+
+    // No item can reach backup-export or backup-move provenance after mint: create, updateItemMetadata, replaceItem, and importItemFromBackup.
+    for (const sourceType of ["backup-export", "backup-move"] as const) {
+      await expect(
+        service.createItem(operatorContext(), {
+          metadata: {
+            kind: "password",
+            title: "Forged backup code",
+            tags: ["backup-unlock-code", "backup-move-code"],
+            aliases: [],
+            provenance: { sourceType },
+          },
+          material: Buffer.from("forged-secret"),
+        }),
+      ).rejects.toMatchObject({ reason: "provenance_source_fixed" });
+
+      const ordinary = await service.createItem(operatorContext(), {
+        metadata: { kind: "password", title: `Ordinary before ${sourceType}`, tags: [], aliases: [] },
+        material: Buffer.from("ordinary-secret"),
+      });
+      await expect(
+        service.updateItemMetadata(operatorContext(), ordinary.id, {
+          ...ordinary.metadata,
+          tags: ["backup-unlock-code", "backup-move-code"],
+          provenance: { sourceType },
+        }),
+      ).rejects.toMatchObject({ reason: "provenance_source_fixed" });
+      await expect(
+        service.replaceItem(operatorContext(), ordinary.id, {
+          metadata: {
+            ...ordinary.metadata,
+            tags: ["backup-unlock-code", "backup-move-code"],
+            provenance: { sourceType },
+          },
+          material: Buffer.from("replaced-secret"),
+        }),
+      ).rejects.toMatchObject({ reason: "provenance_source_fixed" });
+      await expect(
+        service.updateItemMetadataIfVersion(operatorContext(), ordinary.id, ordinary.currentVersion, {
+          ...ordinary.metadata,
+          tags: ["backup-unlock-code", "backup-move-code"],
+          provenance: { sourceType },
+        }),
+      ).rejects.toMatchObject({ reason: "provenance_source_fixed" });
+
+      // Crafted backup archive import carrying backup-export / backup-move provenance has it stripped so it cannot be revealed.
+      const imported = await service.importItemFromBackup(operatorContext(), {
+        id: `archive-${sourceType}-1`,
+        metadata: {
+          kind: "password",
+          title: "Crafted archive item",
+          tags: ["backup-unlock-code", "backup-move-code"],
+          aliases: [],
+          provenance: { sourceType, sourceId: "crafted-export" },
+        },
+        material: Buffer.from("crafted-archive-secret"),
+        status: "active",
+        grants: [],
+        projectId: "project-a",
+        accessMode: "operator-managed",
+        creator: { principalType: "operator", principalId: "operator-ui" },
+      });
+      expect(imported.status).toBe("imported");
+      if (imported.status === "imported") {
+        expect(imported.item.metadata.provenance?.sourceType).toBe("backup-restored");
+        await expect(service.readBackupCodeForOperator(operatorContext(), imported.item.id)).rejects.toMatchObject({
+          reason: "not_backup_code",
+        });
+      }
+    }
+
+    // Disabled backup code is refused (`not_found`).
+    await service.setItemEnabled(operatorContext(), unlock.item.id, false);
+    await expect(service.readBackupCodeForOperator(operatorContext(), unlock.item.id)).rejects.toMatchObject({
+      reason: "not_found",
+    });
+
+    // Audit records `backup_code_reveal` (kept forever, not a trimmable read) with zero secret values.
+    const revealAudit = store.listAudit(1000).filter((row) => row.action === "backup_code_reveal");
+    expect(revealAudit.some((row) => row.itemId === unlock.item.id && row.outcome === "allowed")).toBe(true);
+    expect(revealAudit.some((row) => row.itemId === move.item.id && row.outcome === "allowed")).toBe(true);
+    expect(isVaultReadAudit("backup_code_reveal", "allowed")).toBe(false);
+    expect(JSON.stringify(revealAudit)).not.toContain(unlockValue);
+    expect(JSON.stringify(revealAudit)).not.toContain(moveCodeSentinel);
+  });
+
   it("leaves a request for a harness to Main or to an agent that may share the item", async () => {
     const item = await newItem();
     await expect(

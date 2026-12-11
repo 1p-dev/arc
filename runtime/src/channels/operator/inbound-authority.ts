@@ -1,0 +1,18 @@
+/**
+ * Channels whose inbound messages can never carry operator authority (D-1211).
+ *
+ * Email can be spoofed, so verified email rows on the operator's contact card
+ * route outbound alerts only and never authorize inbound operator answers,
+ * approvals, card buttons, or choices. Kept in its own leaf module so the
+ * channel-agnostic operator setup and registry files stay free of hardcoded
+ * messaging channel literals (`notifications/messaging-adapter.test.ts`).
+ */
+const NON_OPERATOR_INBOUND_CHANNELS: ReadonlySet<string> = new Set(["email"]);
+
+export function channelCanAnswerAsOperator(channel: string | null | undefined): boolean {
+  if (typeof channel !== "string") {
+    return false;
+  }
+  const normalized = channel.trim().toLowerCase();
+  return normalized.length > 0 && !NON_OPERATOR_INBOUND_CHANNELS.has(normalized);
+}

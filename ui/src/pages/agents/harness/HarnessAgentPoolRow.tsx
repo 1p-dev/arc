@@ -1,0 +1,219 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
+import { CrossPayerPoolDialog, type CrossPayerRequest } from "@/components/pools/CrossPayerPoolDialog";
+import { projectsOutsidePool } from "@/components/pools/agent-pool-projects";
+import { AGENT_APPLIES_TO } from "@/components/pools/pool-chooser-model";
+import { useProjectOptional } from "@/contexts/ProjectContext";
+import {
+  assignAgentAccountPool,
+  DEFAULT_POOL_ID,
+  DEFAULT_POOL_NAME,
+  useAccountPools,
+} from "@/gateway/accountPools";
+import { useHarnessPool } from "@/gateway/harnessPool";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useProviderAccounts } from "@/gateway/jobsApi";
+import type { PoolFallback } from "@/gateway/poolContext";
+import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
+import type { AgentHarness } from "@/lib/harness-agents";
+import { harnessPath } from "@/pages/admin/harnesses/model";
+
+/** One setting: its label above its control on a phone, beside it from `sm` up (as the Model section's rows). */
+const ROW = "grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-6";
+
+type LastTurnAccountState =
+  | { status: "idle" }
+  | { status: "loaded"; profileId: string | null }
+  | { status: "error" };
+
+function parseLastTurnProfileId(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const sessions = (payload as { sessions?: unknown }).sessions;
+  if (!Array.isArray(sessions) || sessions.length === 0) return null;
+  const first = sessions[0];
+  if (!first || typeof first !== "object") return null;
+  const account = (first as { providerAccount?: unknown }).providerAccount;
+  if (!account || typeof account !== "object") return null;
+  const profileId = (account as { profileId?: unknown }).profileId;
+  return typeof profileId === "string" && profileId.trim() ? profileId.trim() : null;
+}
+
+function formatAccountLabel(profileId: string, accounts: ProviderAccountsMap | null): string {
+  const match = accounts?.byProfile?.[profileId] ?? accounts?.profiles?.[profileId];
+  const custom = match?.customName?.trim();
+  if (custom) return `${custom} (${profileId})`;
+  const email = match && "email" in match ? match.email?.trim() : undefined;
+  if (email) return `${email} (${profileId})`;
+  const name = match && "name" in match ? match.name?.trim() : undefined;
+  if (name) return `${name} (${profileId})`;
+  return profileId;
+}
+
+/**
+ * Settings > Model on a harness agent's page: editable per-agent account pool
+ * (written through `pools.assignAgent`, with cross-payer confirmation when a
+ * pick leaves a project's allowed pools), plus the account that served this
+ * agent's last turn. When cleared, chats follow: session pool -> project pool
+ * -> this agent's pool -> the harness's bound pool (Admin > Harnesses).
+ * A harness with its own sign-in (Antigravity CLI) has no pool and is hidden.
+ */
+export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; harness: AgentHarness }) {
+  const gw = useGateway();
+  const { status: gwStatus } = useGatewayStatus();
+  const { pools, agentPools, supported, loading, reload } = useAccountPools();
+  const { view } = useHarnessPool(harness.id);
+  const { data: providerAccounts } = useProviderAccounts();
+  const project = useProjectOptional()?.selectedProject ?? null;
+  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<{ poolId: string; request: CrossPayerRequest } | null>(null);
+  const [lastTurn, setLastTurn] = useState<LastTurnAccountState>({ status: "idle" });
+
+  useEffect(() => {
+    if (harness.ownSignIn || !gw || gwStatus !== "connected" || !agentId) {
+      setLastTurn({ status: "idle" });
+      return;
+    }
+    let cancelled = false;
+    void gw
+      .request("sessions.list", { agentId, limit: 1 })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setLastTurn({ status: "error" });
+          return;
+        }
+        setLastTurn({ status: "loaded", profileId: parseLastTurnProfileId(res.payload) });
+      })
+      .catch(() => {
+        if (!cancelled) setLastTurn({ status: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId, gw, gwStatus, harness.ownSignIn]);
+
+  if (harness.ownSignIn || (!supported && !loading)) return null;
+
+  const own = agentPools[agentId] ?? null;
+  const harnessPoolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
+  const harnessPool = pools.find((entry) => entry.id === harnessPoolId);
+  const harnessPoolName =
+    harnessPool?.name ?? view?.poolName ?? (harnessPoolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : harnessPoolId);
+
+  const projectDefaultId = project?.defaultPoolId?.trim() || null;
+  const projectDefault = projectDefaultId ? pools.find((entry) => entry.id === projectDefaultId) : undefined;
+  const inheritTarget: PoolFallback = projectDefault
+    ? { id: projectDefault.id, name: projectDefault.name, source: "project" }
+    : { id: harnessPoolId, name: harnessPoolName, source: "default" };
+  const effectivePoolId = own ?? inheritTarget.id;
+
+  const save = async (poolId: string | null): Promise<void> => {
+    setSaving(true);
+    try {
+      await assignAgentAccountPool(gw, { agentId, poolId });
+      await reload();
+      toast.success(
+        poolId === null
+          ? `This agent now follows its project or ${harness.displayName}'s pool.`
+          : "Agent account pool updated.",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update the agent's account pool.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const pick = async (poolId: string | null): Promise<void> => {
+    if (poolId === own) return;
+    if (poolId === null) {
+      await save(null);
+      return;
+    }
+    setSaving(true);
+    let outside: Awaited<ReturnType<typeof projectsOutsidePool>>;
+    try {
+      outside = await projectsOutsidePool(gw, { agentId, poolId });
+    } catch (error) {
+      setSaving(false);
+      toast.error(
+        `Could not check which projects this agent works in, so its pool was not changed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return;
+    }
+    setSaving(false);
+    if (outside.length === 0) {
+      await save(poolId);
+      return;
+    }
+    const pool = pools.find((entry) => entry.id === poolId);
+    const nameOf = (id: string) => pools.find((entry) => entry.id === id)?.name ?? id;
+    setPending({
+      poolId,
+      request: {
+        poolName: pool?.name ?? poolId,
+        payerSummary: pool?.payerSummary ?? null,
+        projectNames: outside.map((entry) => entry.projectName),
+        projectAllows: outside[0].effectiveAllowedPools.map(nameOf),
+        projectAllowsBy: outside.map((entry) => ({
+          project: entry.projectName,
+          allows: entry.effectiveAllowedPools.map(nameOf),
+        })),
+        appliesTo: AGENT_APPLIES_TO,
+      },
+    });
+  };
+
+  const lastAccountProfileId = lastTurn.status === "loaded" ? lastTurn.profileId : null;
+
+  return (
+    <div className={ROW} data-harness-agent-pool={effectivePoolId}>
+      <span className="text-sm font-medium text-foreground">Account pool</span>
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <AccountPoolChooser
+            variant="dropdown"
+            label={`${harness.displayName} account pool`}
+            triggerData={{ "data-harness-agent-pool-select": true }}
+            className="w-64"
+            pools={pools}
+            value={own}
+            allowInherit
+            inheritTarget={inheritTarget}
+            danglingPoolId={own !== null && !pools.some((pool) => pool.id === own) ? own : null}
+            disabled={saving || loading}
+            onChange={(next) => void pick(next)}
+          />
+          {lastTurn.status === "loaded" ? (
+            <span
+              className="text-sm text-muted-foreground"
+              data-harness-agent-last-account={lastAccountProfileId ?? "none"}
+            >
+              {lastAccountProfileId
+                ? `Last turn: ${formatAccountLabel(lastAccountProfileId, providerAccounts)}`
+                : "Last turn: none yet"}
+            </span>
+          ) : null}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Used when a chat or its project has no pool of its own. Otherwise chats follow{" "}
+          <Link to={harnessPath(harness.id)} className="underline underline-offset-4 hover:text-foreground">
+            {harness.displayName}&apos;s pool ({harnessPoolName})
+          </Link>
+          .
+        </p>
+      </div>
+      <CrossPayerPoolDialog
+        request={pending?.request ?? null}
+        busy={saving}
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (!pending) return;
+          void save(pending.poolId).finally(() => setPending(null));
+        }}
+      />
+    </div>
+  );
+}

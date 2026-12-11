@@ -96,16 +96,14 @@ export function MemoryModelsSection() {
           </Link>
         </p>
       </div>
-      {error && !purposes ? (
-        <p className="text-sm text-destructive">{error}</p>
-      ) : (
-        <KindLists
-          kind="embedding"
-          lists={answer?.lists}
-          loading={loading && !purposes}
-          refresh={refresh}
+      <KindLists
+        kind="embedding"
+        lists={answer?.lists}
+        loading={loading && !purposes}
+        error={error}
+        refresh={refresh}
           what="the embedding models"
-          use="Embeddings"
+          use="Memory search"
           label="Embedding models"
           automaticHint="The first that can serve is the one used."
           pickedHint="Never used by itself."
@@ -130,7 +128,6 @@ export function MemoryModelsSection() {
             return testAnswered(state) ? <TestResult state={state} /> : null;
           }}
         />
-      )}
     </section>
   );
 }

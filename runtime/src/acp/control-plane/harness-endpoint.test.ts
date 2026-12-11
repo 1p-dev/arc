@@ -85,14 +85,20 @@ describe("a harness session's start", () => {
   it("goes through Arc when its harness's list holds an account for its profile's models", async () => {
     const d = deps();
     expect(await start(d, { agent: "Claude" })).toBe(true);
-    expect(d.routingAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
+    expect(d.routingAccount).toHaveBeenCalledWith({ harness: "claude", cfg, sessionKey: SESSION });
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
   });
 
   it("reads its agent's routing profile and its own pin, for the route and for the models", async () => {
     const d = deps();
     await start(d, { routingProfile: "gpt-coding", pinnedModel: "openai-codex/gpt-6.2-sol" });
-    const asked = { harness: "claude", cfg, pinned: "openai-codex/gpt-6.2-sol", profile: "gpt-coding" };
+    const asked = {
+      harness: "claude",
+      cfg,
+      pinned: "openai-codex/gpt-6.2-sol",
+      profile: "gpt-coding",
+      sessionKey: SESSION,
+    };
     expect(d.routingAccount).toHaveBeenCalledWith(asked);
     expect(d.servedModels).toHaveBeenCalledWith(asked);
   });
@@ -202,7 +208,12 @@ describe("a routed session's later turns", () => {
     };
     const d = deps({ wasRouted: true, models: fresh });
     expect(await turn(d, { routingProfile: "claude-code" })).toBe(true);
-    expect(d.servedModels).toHaveBeenCalledWith({ harness: "claude", cfg, profile: "gpt-coding" });
+    expect(d.servedModels).toHaveBeenCalledWith({
+      harness: "claude",
+      cfg,
+      profile: "gpt-coding",
+      sessionKey: SESSION,
+    });
     expect(d.ensureKey).toHaveBeenCalledWith({
       sessionKey: SESSION,
       harness: "claude",

@@ -8,11 +8,14 @@ import {
   loadConfig,
 } from "../config/config.js";
 import { createConfigRuntimeEnv } from "../config/env-vars.js";
+import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isRecord, resolveUserPath } from "../utils.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { isAuthSingleStoreEnabled } from "./auth-profiles/paths.js";
 import { planPlayerOneModelsJson } from "./models-config.plan.js";
+import { syncConfiguredModelMetadata } from "./providers/discovered-model-metadata.js";
 import { applyProvidersOverlay } from "./providers/overlay.js";
-import { syncConfiguredModelMetadata } from "./providers/router-feature-carry.js";
 
 const log = createSubsystemLogger("models-config");
 
@@ -145,20 +148,21 @@ function resolveModelsConfigInput(config?: PlayerOneConfig): {
  * before starting the second.
  */
 async function withModelsJsonWriteLock<T>(targetPath: string, run: () => Promise<T>): Promise<T> {
-  const prior = MODELS_JSON_WRITE_LOCKS.get(targetPath) ?? Promise.resolve();
+  const lockKey = path.resolve(targetPath);
+  const prior = MODELS_JSON_WRITE_LOCKS.get(lockKey) ?? Promise.resolve();
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const pending = prior.then(() => gate);
-  MODELS_JSON_WRITE_LOCKS.set(targetPath, pending);
+  MODELS_JSON_WRITE_LOCKS.set(lockKey, pending);
   try {
     await prior;
     return await run();
   } finally {
     release();
-    if (MODELS_JSON_WRITE_LOCKS.get(targetPath) === pending) {
-      MODELS_JSON_WRITE_LOCKS.delete(targetPath);
+    if (MODELS_JSON_WRITE_LOCKS.get(lockKey) === pending) {
+      MODELS_JSON_WRITE_LOCKS.delete(lockKey);
     }
   }
 }
@@ -231,6 +235,136 @@ export async function ensurePlayerOneModelsJson(
     }
     throw error;
   }
+}
+
+async function resolveAgentDirsForModelsJsonCleanup(params: {
+  agentDirs?: readonly string[];
+  stateDir?: string;
+}): Promise<string[]> {
+  const dirs = new Set<string>();
+  const add = (dir: string | undefined) => {
+    const trimmed = dir?.trim();
+    if (trimmed) {
+      dirs.add(path.resolve(trimmed));
+    }
+  };
+  if (params.agentDirs) {
+    for (const dir of params.agentDirs) {
+      add(dir);
+    }
+    return [...dirs];
+  }
+  add(resolvePlayerOneCodingAgentDir());
+  // In per-agent auth store mode (PLAYER_ONE_AUTH_SINGLE_STORE opted out or deferred),
+  // callers only inspect the main/coding agent's auth store; another agent's store may
+  // still hold an account for this provider, so limit pruning to the coding agent dir
+  // rather than touching other agents' models.json files (T-1208 review P3-1).
+  if (!isAuthSingleStoreEnabled()) {
+    return [...dirs];
+  }
+  const stateDir = params.stateDir?.trim() ? path.resolve(params.stateDir.trim()) : resolveStateDir();
+  add(path.join(stateDir, "agents", "default", "agent"));
+  try {
+    const cfg = loadConfig();
+    const list = cfg.agents?.list;
+    if (Array.isArray(list)) {
+      for (const entry of list) {
+        if (!entry || typeof entry !== "object") {
+          continue;
+        }
+        const rawDir = typeof entry.agentDir === "string" ? entry.agentDir.trim() : "";
+        const agentDir = rawDir ? resolveUserPath(rawDir) : undefined;
+        const agentId = typeof entry.id === "string" ? entry.id.trim() : "";
+        if (agentDir) {
+          add(agentDir);
+          add(path.join(agentDir, "agent"));
+        }
+        if (agentId) {
+          add(path.join(stateDir, "agents", agentId, "agent"));
+        }
+      }
+    }
+  } catch {
+    // Config unreadable: fall back to default coding agent dir + filesystem scan.
+  }
+  try {
+    // whole-scan: allowed because removeProviderFromModelsJson runs only on explicit provider disconnect/delete and N is bounded by the instance's local agent directories
+    const entries = await fs.readdir(path.join(stateDir, "agents"), { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+        continue;
+      }
+      add(path.join(stateDir, "agents", entry.name, "agent"));
+    }
+  } catch {
+    // agents directory does not exist yet
+  }
+  return [...dirs];
+}
+
+/**
+ * Remove one or more disconnected providers' blocks from existing agent `models.json` files.
+ *
+ * Uses the same per-path write lock as `ensurePlayerOneModelsJson` and edits the existing
+ * document directly so removal works even when regeneration would skip an empty provider set
+ * (`models-config.plan.ts`). Clears the ready cache and the model catalogue cache when any
+ * file changes. Never creates a `models.json` file where none exists.
+ */
+export async function removeProviderFromModelsJson(params: {
+  providerIds: string | readonly string[];
+  agentDirs?: readonly string[];
+  stateDir?: string;
+}): Promise<{ removedFrom: string[] }> {
+  const rawIds = typeof params.providerIds === "string" ? [params.providerIds] : params.providerIds;
+  const targetKeys = new Set(rawIds.map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0));
+  if (targetKeys.size === 0) {
+    return { removedFrom: [] };
+  }
+  const agentDirs = await resolveAgentDirsForModelsJsonCleanup({
+    agentDirs: params.agentDirs,
+    stateDir: params.stateDir,
+  });
+  const removedFrom: string[] = [];
+  for (const agentDir of agentDirs) {
+    const targetPath = path.join(agentDir, "models.json");
+    const removedKeys = await withModelsJsonWriteLock(targetPath, async () => {
+      const existing = await readExistingModelsFile(targetPath);
+      if (!existing.raw || !isRecord(existing.parsed) || !isRecord(existing.parsed.providers)) {
+        return [] as string[];
+      }
+      const nextProviders: Record<string, unknown> = {};
+      const dropped: string[] = [];
+      for (const [key, value] of Object.entries(existing.parsed.providers)) {
+        if (targetKeys.has(key.trim().toLowerCase())) {
+          dropped.push(key);
+        } else {
+          nextProviders[key] = value;
+        }
+      }
+      if (dropped.length === 0) {
+        return dropped;
+      }
+      const nextContents = `${JSON.stringify({ ...existing.parsed, providers: nextProviders }, null, 2)}\n`;
+      await writeModelsFileAtomic(targetPath, nextContents);
+      await ensureModelsFileMode(targetPath);
+      MODELS_JSON_READY_CACHE.delete(targetPath);
+      MODELS_JSON_READY_CACHE.delete(path.resolve(targetPath));
+      log.info(`models.json pruned: ${targetPath} (removed ${dropped.join(", ")})`);
+      return dropped;
+    });
+    if (removedKeys.length > 0) {
+      removedFrom.push(targetPath);
+    }
+  }
+  if (removedFrom.length > 0) {
+    try {
+      const { resetModelCatalogCache } = await import("./model-catalog.js");
+      resetModelCatalogCache();
+    } catch {
+      // Best-effort cache invalidation in isolated test harnesses.
+    }
+  }
+  return { removedFrom };
 }
 
 export function resetModelsJsonReadyCacheForTest(): void {

@@ -81,7 +81,16 @@ export type IdleCompactionTimerDeps = {
   schedule: (run: () => void, delayMs: number) => () => void;
   /** The session's row read fresh, with what its settings come to; undefined with no row. */
   readSession: (target: IdleCompactionTurn) => IdleSessionSnapshot | undefined;
+  /** Optional check for a turn already running or queued on the session, checked before reading the transcript. */
+  turnUnderWay?: (params: { sessionId: string; sessionKeys: readonly string[] }) => boolean;
   compactedSince: (params: { transcriptPath: string; startedAt: number }) => CompactedSince;
+  /** Optional O(1) indexed fallback when the bounded tail read returns `"unknown"`. */
+  compactedSinceIndexed?: (params: {
+    sessionKey: string;
+    sessionId: string;
+    transcriptPath: string;
+    startedAt: number;
+  }) => CompactedSince;
   /** The compaction service, with no fallback (agents/compaction-request.ts). */
   compact: (request: SessionCompactionRequest) => Promise<SessionCompactionOutcome>;
   /** The sessions with a stored last turn whose rows changed at or after `since`, for the re-arm after a restart. */
@@ -218,11 +227,30 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
       }
       const request = snapshot.lastRequest;
       route = request ? `${request.provider}/${request.model}` : undefined;
+      if (
+        request?.startedAt === next.lastRequestStartedAt &&
+        deps.turnUnderWay?.({ sessionId: snapshot.sessionId, sessionKeys: [key] })
+      ) {
+        record(key, { at, outcome: "skipped", reason: "turn_under_way" }, route);
+        return;
+      }
       step = "compacted_since";
-      const compactedSince: CompactedSince =
+      let compactedSince: CompactedSince =
         request?.startedAt === next.lastRequestStartedAt
           ? deps.compactedSince({ transcriptPath: snapshot.transcriptPath, startedAt: request.startedAt })
           : "unknown";
+      if (
+        compactedSince === "unknown" &&
+        request?.startedAt === next.lastRequestStartedAt &&
+        deps.compactedSinceIndexed
+      ) {
+        compactedSince = deps.compactedSinceIndexed({
+          sessionKey: key,
+          sessionId: snapshot.sessionId,
+          transcriptPath: snapshot.transcriptPath,
+          startedAt: request.startedAt,
+        });
+      }
       step = "judge";
       const decision = judgeIdleCheck({
         now: at,

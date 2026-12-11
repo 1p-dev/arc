@@ -17,9 +17,11 @@ import {
   isExportListKind,
   isExportSection,
   listPageFromAll,
+  pageBringsChats,
   pageFromListed,
   pageImportItems,
   readCursor,
+  type BringsChatEntry,
 } from "./paging.js";
 
 function base64url(text: string): string {
@@ -323,6 +325,20 @@ describe("expandImportResolution", () => {
       diff,
     );
     expect(resolution.selectedEntityKeys).toEqual(["agent:a1", "job:j1", "job:j2"]);
+    expect(resolution.exceptEntityKeys).toEqual(["workspace:w1"]);
+  });
+
+  it("omits exceptEntityKeys when no known archive key is excepted or in some mode", () => {
+    const all = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] } },
+      diff,
+    );
+    expect(all).not.toHaveProperty("exceptEntityKeys");
+    const some = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "some", ids: ["agent:a1"] } },
+      diff,
+    );
+    expect(some).not.toHaveProperty("exceptEntityKeys");
   });
 
   it("selects exactly the keys named in some mode, once each", () => {
@@ -381,6 +397,39 @@ describe("expandImportResolution", () => {
     const resolution = expandImportResolution(v7, diff);
     expect(Object.getPrototypeOf(resolution.perEntity)).toBe(Object.prototype);
     expect(Object.hasOwn(resolution.perEntity, "__proto__")).toBe(true);
+  });
+
+  it("carries deduplicated exceptChatKinds and refuses invalid kind names", () => {
+    const resolution = expandImportResolution(
+      {
+        ...base,
+        defaultCollision: "skip",
+        selection: { mode: "all", except: [] },
+        exceptChatKinds: ["cron", "helper", "cron"],
+      },
+      diff,
+    );
+    expect(resolution.exceptChatKinds).toEqual(["cron", "helper"]);
+
+    const empty = expandImportResolution(
+      { ...base, defaultCollision: "skip", selection: { mode: "all", except: [] }, exceptChatKinds: [] },
+      diff,
+    );
+    expect(empty).not.toHaveProperty("exceptChatKinds");
+
+    for (const bad of [["bogus"], "cron", [123]]) {
+      expect(() =>
+        expandImportResolution(
+          {
+            ...base,
+            defaultCollision: "skip",
+            selection: { mode: "all", except: [] },
+            exceptChatKinds: bad,
+          } as unknown as ImportResolutionV7,
+          diff,
+        ),
+      ).toThrow(/exceptChatKinds/);
+    }
   });
 
   it.each([
@@ -472,5 +521,78 @@ describe("pageImportItems", () => {
       "j2",
     ]);
     expect(() => pageImportItems(diff.slice(2), { cursor: first.nextCursor ?? undefined })).toThrow(InvalidCursorError);
+  });
+
+  it("populates chatKind on chat rows and filters by excludeChatKinds without dropping other types", () => {
+    const mixed: EntityDiff[] = [
+      { type: "agent", id: "a1", name: "Alpha", action: "new" },
+      { type: "chat", id: "agent:main:aa:user-1", name: "Planning", action: "new", chatKind: "user" },
+      { type: "chat", id: "agent:main:subagent:h1:subagent:h2", name: "Deep helper", action: "new" },
+      { type: "chat", id: "agent:main:cron:nightly:run:r1", name: "Nightly run", action: "new", chatKind: "cron" },
+    ];
+    const all = pageImportItems(mixed);
+    expect(all.items[0]).not.toHaveProperty("chatKind");
+    expect(all.items.slice(1).map((item) => [item.id, item.chatKind])).toEqual([
+      ["agent:main:aa:user-1", "user"],
+      ["agent:main:subagent:h1:subagent:h2", "helper"],
+      ["agent:main:cron:nightly:run:r1", "cron"],
+    ]);
+
+    const withoutCronAndHelper = pageImportItems(mixed, { filter: { excludeChatKinds: ["cron", "helper"] } });
+    expect(withoutCronAndHelper.items.map((item) => item.id)).toEqual(["a1", "agent:main:aa:user-1"]);
+    expect(withoutCronAndHelper.total).toBe(2);
+
+    const onlyChatsAllLeftOut = pageImportItems(mixed, {
+      filter: { type: "chat", excludeChatKinds: ["cron", "helper", "user"] },
+    });
+    expect(onlyChatsAllLeftOut).toEqual({ items: [], nextCursor: null, total: 0 });
+  });
+});
+
+describe("pageBringsChats", () => {
+  const chats: BringsChatEntry[] = Array.from({ length: 5 }, (_, index) => ({
+    key: `chat:agent:main:aa:chat-${index}`,
+    title: `Chat ${index}`,
+    kind: "user",
+    projectId: "proj-1",
+    projectName: "Work",
+  }));
+
+  it("pages chat holdings and rejects cursors from another import, filter or delimiter collision", () => {
+    const scopeA = ["imp-a", "user", "work"] as const;
+    const page1 = pageBringsChats(chats, { limit: 2, cursorScope: scopeA });
+    expect(page1.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:chat-0", "chat:agent:main:aa:chat-1"]);
+    expect(page1.total).toBe(5);
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    const page2 = pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: scopeA });
+    expect(page2.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:chat-2", "chat:agent:main:aa:chat-3"]);
+    expect(page2.nextCursor).toEqual(expect.any(String));
+
+    const page3 = pageBringsChats(chats, { limit: 2, cursor: page2.nextCursor, cursorScope: scopeA });
+    expect(page3.items.map((chat) => chat.key)).toEqual(["chat:agent:main:aa:chat-4"]);
+    expect(page3.nextCursor).toBeNull();
+
+    // Same session keys in another import or under another filter must reject the cursor.
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: ["imp-b", "user", "work"] }),
+    ).toThrow(InvalidCursorError);
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: ["imp-a", "cron", "work"] }),
+    ).toThrow(InvalidCursorError);
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: page1.nextCursor, cursorScope: ["imp-a", null, "work"] }),
+    ).toThrow(InvalidCursorError);
+
+    // Arbitrary delimiter characters in scope parts cannot collide.
+    const trickyA = pageBringsChats(chats, { limit: 2, cursorScope: ["imp-a", null, "a\0b"] });
+    expect(() =>
+      pageBringsChats(chats, { limit: 2, cursor: trickyA.nextCursor, cursorScope: ["imp-a\0", "a", "b"] }),
+    ).toThrow(InvalidCursorError);
+
+    // Cursor naming a chat that disappeared after a re-preview is refused.
+    expect(() => pageBringsChats(chats.slice(2), { limit: 2, cursor: page1.nextCursor, cursorScope: scopeA })).toThrow(
+      InvalidCursorError,
+    );
   });
 });

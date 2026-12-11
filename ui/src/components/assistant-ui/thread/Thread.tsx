@@ -49,6 +49,7 @@ import { AssistantMessage } from "./AssistantMessage";
 import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import { ThreadMessageList, type ThreadRowComponents } from "./ThreadMessageList";
+import { WaitingApprovalCards } from "@/components/chat/WaitingApprovalCards";
 import {
   attachThreadNavigationGestureForwarding,
   captureThreadReaderAnchor,
@@ -200,6 +201,17 @@ const emptySessionHint = (
     <div className="text-center space-y-2">
       <p className="text-sm text-muted-foreground">No messages yet.</p>
       <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
+    </div>
+  </div>
+);
+
+/** Calm terminal state when an opened chat has been deleted or moved to Trash
+ *  and `chat.history.page` returned `session_not_found`. */
+const missingSessionHint = (
+  <div className="flex items-center justify-center h-full" role="status">
+    <div className="text-center space-y-2">
+      <p className="text-sm text-muted-foreground">This chat is no longer available.</p>
+      <p className="text-xs text-muted-foreground/60">It may have been deleted or moved to Trash.</p>
     </div>
   </div>
 );
@@ -799,6 +811,7 @@ const Thread = ({
     messageCount: loadedHistoryMessageCount,
     historyKey,
     seededFromRevisitCache,
+    sessionNotFound = false,
   } = useChatHistoryState();
   const historyPending =
     !!historyLoading ||
@@ -1708,6 +1721,17 @@ const Thread = ({
           navigation={entryNavigation}
           targetMissing={navigationTargetMissing}
         />
+        {sessionNotFound && messageCount > 0 && (
+          <div className="mx-auto w-full max-w-[720px] px-4 pt-3">
+            <Alert>
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>This chat is no longer available</AlertTitle>
+              <AlertDescription>
+                It may have been deleted or moved to Trash.
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
         <ThreadPrimitive.Viewport
           ref={viewportRef}
           className={cn(
@@ -1774,7 +1798,9 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {navigationOwnsEmptyState ? null : !readOnly && voiceMode ? null : readOnly ? (
+          {navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
+            missingSessionHint
+          ) : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
           ) : !centered && voiceSessionKey ? (
             emptyStatePending ? null : emptySessionHint
@@ -1808,6 +1834,8 @@ const Thread = ({
         {!readOnly && runtimeSessionKey ? <CacheNoticeLine sessionKey={runtimeSessionKey} /> : null}
         {/* A share member's arrivals waiting for the person's choice (private-repo/1p/plans/shared-documents/ D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
         {!readOnly ? <WakeCardSlot sessionKey={runtimeSessionKey} placement="transcript" /> : null}
+        {/* The operator's card for a turn blocked on it, here while the turn waits: its transcript entry lands only after (T-1207). */}
+        {!readOnly && runtimeSessionKey ? <WaitingApprovalCards sessionKey={runtimeSessionKey} /> : null}
         {/* The free-floating compaction banner lived here until 2026-09-16.
             It was the last of the three loose chips: it owned the "a compaction
             is running" moment on its own, could not say who asked or what came

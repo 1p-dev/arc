@@ -128,28 +128,36 @@ export function rowWire(params: {
     return { api, baseUrl: wirePath ?? row.baseUrl };
   }
   if (known.fixedOrigin) {
-    // Fixed-origin hosted providers (such as player-one-provider) normalize valid root and /v1
-    // base forms via their wireBaseUrls hook anchored strictly to the official HTTPS origin.
-    // Off-origin, plaintext http:, userinfo, or unapproved bases are never rewritten or
-    // double-prefixed so credential and stream guards fail closed.
+    // Fixed-origin hosted providers (such as player-one-provider / player-one-trial) normalize
+    // valid root and /v1 base forms via their wireBaseUrls hook anchored strictly to the matched
+    // approved HTTPS origin. Unapproved, plaintext http:, userinfo, or malformed bases are never
+    // rewritten or double-prefixed so credential and stream guards fail closed.
     const trimmedBaseUrl = connection.baseUrl.trim();
     const candidateKey = fixedOriginUrlKey(trimmedBaseUrl);
-    const knownRootKey = fixedOriginUrlKey(known.baseUrl);
-    if (
-      !candidateKey ||
-      !knownRootKey ||
-      (candidateKey !== knownRootKey && candidateKey.toLowerCase() !== `${knownRootKey}/v1`)
-    ) {
+    const approvedRootKeys = (
+      known.approvedOrigins && known.approvedOrigins.length > 0 ? known.approvedOrigins : [known.baseUrl]
+    )
+      .map((url) => fixedOriginUrlKey(url))
+      .filter((entry): entry is string => entry !== undefined);
+    const matchedRoot = candidateKey
+      ? approvedRootKeys.find((rootKey) => candidateKey === rootKey || candidateKey.toLowerCase() === `${rootKey}/v1`)
+      : undefined;
+    if (!matchedRoot) {
       return { api, baseUrl: trimmedBaseUrl };
     }
     const rawWireBaseUrls =
       params.wireBaseUrls ?? resolveProviderWireBaseUrls({ provider: params.provider, baseUrl: trimmedBaseUrl });
-    const approvedWireBaseUrls = filterSameOriginWireBaseUrls(known.baseUrl, rawWireBaseUrls);
+    const approvedWireBaseUrls = filterSameOriginWireBaseUrls(matchedRoot, rawWireBaseUrls);
     const wireBase = getOwnWireBaseUrl(approvedWireBaseUrls, api);
     if (wireBase && wireBase.startsWith("https://")) {
       return { api, baseUrl: wireBase };
     }
-    return { api, baseUrl: wirePath ?? row.baseUrl };
+    const fallbackBaseUrl = wirePath
+      ? sameUrl(matchedRoot, known.baseUrl)
+        ? wirePath
+        : movedWirePath(known.baseUrl, wirePath, matchedRoot)
+      : matchedRoot;
+    return { api, baseUrl: fallbackBaseUrl };
   }
   if (!wirePath) {
     return { api, baseUrl: connection.baseUrl };

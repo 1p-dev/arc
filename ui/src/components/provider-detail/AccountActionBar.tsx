@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Key,
   Loader2,
+  ExternalLink,
   LogIn,
   Power,
   PowerOff,
@@ -15,8 +16,16 @@ import {
 } from "lucide-react";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { formatTimeUntil } from "@/lib/duration";
 import { cn } from "@/lib/utils";
-import type { ProviderIssue } from "@/gateway/providerUsage";
+import {
+  vendorAppealHref,
+  vendorSuspensionRemoveSentence,
+  vendorSuspensionSentence,
+  type VendorSuspension,
+} from "@/lib/vendor-suspension";
+import type { CooldownRouterHold, ProviderIssue } from "@/gateway/providerUsage";
 
 export const ACCOUNT_TEST_RESULT_LINE_CLASSES = "min-w-0 flex-1 truncate text-xs leading-5";
 
@@ -45,7 +54,12 @@ export interface AccountDetailActions {
   accountName: string;
   isMachine?: boolean;
   isOAuth?: boolean;
-  routerAccount?: boolean;
+  /** Backing provider extension is not installed (Slice 6D): disable Test/Refresh/Reconnect, keep Remove enabled. */
+  extensionNotInstalled?: boolean;
+  /** Operator-facing hint from `onboard.status` explaining which extension is missing. */
+  missingExtensionHint?: string;
+  /** External manager label for synced virtual accounts (e.g. "CLIProxyAPI"), replacing Remove with "Managed in <label>". */
+  managedInLabel?: string;
   providerSwitchedOff?: boolean;
   switchingProvider?: boolean;
   onTurnProviderOn?: () => void;
@@ -53,26 +67,38 @@ export interface AccountDetailActions {
   migratable?: boolean;
   migrating?: boolean;
   onMigrate?: () => void;
+  /** "Use in Arc" master switch is off: Test is disabled with "Turn on Use in Arc to test" and cooldown/refresh actions pause. */
+  notUsedInArc?: boolean;
   /** Operator disable / re-enable. */
   canDisable?: boolean;
   operatorDisabled?: boolean;
   disabling?: boolean;
   onTurnOff?: (durationMs?: number) => void;
   onTurnBackOn?: () => void;
+  /** The vendor suspended the account: a notice with the appeal link replaces any reconnect or cooldown clear. */
+  suspendedByProvider?: VendorSuspension | null;
   /** Signed-out reconnect. */
   signedOut?: boolean;
+  /** Player One Trial, managed centrally (T-1207): no reconnect, and a signed-out account checks its plan instead. */
+  managedByPlayerOne?: boolean;
   onSignInAgain?: () => void;
   /** Cooldown clearing. */
   cooldownDescription?: string;
   clearingCooldown?: boolean;
   onClearCooldown?: () => void;
+  /** Plain router-side hold returned by `cooldowns.clear` when the upstream router is still holding the account. */
+  routerHold?: CooldownRouterHold | null;
+  onConfirmRouterHoldClear?: () => void;
+  onDismissRouterHold?: () => void;
+  nowMs?: number;
   /** Account test & its result. */
   test?: AccountDetailTestState;
   activeIssueTitle?: string;
   onTest?: () => void;
-  /** OAuth token refresh & its result. */
+  /** OAuth token refresh or router account sync & its result. */
   refreshing?: boolean;
   onRefresh?: () => void;
+  refreshTitle?: string;
   refreshMsg?: AccountDetailRefreshState;
   onDismissRefreshMsg?: () => void;
   /** Durable failed/unfinished last sign-in message. */
@@ -82,8 +108,15 @@ export interface AccountDetailActions {
   needsAddress?: boolean;
   onSetAddress?: () => void;
   stepOffered?: boolean;
+  /** True when chat is held off while waiting for Allow (defaults to true when omitted). */
+  stepOfferedChatOff?: boolean;
   onChooseUsedFor?: () => void;
-  /** Two-step removal (or router-managed hint). */
+  /** Pool-scoped removal from the open pool, plus full disconnect (D-1207 / T-1208). */
+  poolName?: string;
+  onRemoveFromPool?: () => void;
+  onDisconnectClick?: () => void;
+  disconnecting?: boolean;
+  /** Legacy two-step removal (retained for isolated callers without pool/disconnect handlers). */
   removing?: boolean;
   confirmRemove?: boolean;
   onRemoveClick?: () => void;
@@ -110,20 +143,47 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
   const [detailOpen, setDetailOpen] = useState(false);
 
   const test = actions.test ?? { status: "idle" };
-  const hasLeftAction =
-    Boolean(actions.migratable && actions.onMigrate) ||
-    Boolean(actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
-    Boolean(!actions.operatorDisabled && actions.signedOut && actions.onSignInAgain) ||
-    Boolean(!actions.isMachine && !actions.operatorDisabled && !actions.signedOut && actions.cooldownDescription && actions.onClearCooldown) ||
-    Boolean(!actions.isMachine && actions.onTest) ||
-    Boolean(actions.isOAuth && actions.onRefresh) ||
-    Boolean(!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
-  const hasRightAction = Boolean(actions.routerAccount || actions.onRemoveClick);
+  const extMissing = actions.extensionNotInstalled === true;
+  const extMissingTooltip =
+    actions.missingExtensionHint?.trim() || `${actions.providerName} extension is not installed.`;
 
+  const notInArc = actions.notUsedInArc === true;
+  const hasLeftAction = extMissing
+    ? !actions.isMachine
+    : Boolean(actions.migratable && actions.onMigrate) ||
+      Boolean(!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
+      Boolean(
+        !notInArc &&
+          !actions.operatorDisabled &&
+          !actions.suspendedByProvider &&
+          actions.signedOut &&
+          actions.onSignInAgain,
+      ) ||
+      Boolean(
+        !notInArc &&
+          !actions.isMachine &&
+          !actions.operatorDisabled &&
+          !actions.signedOut &&
+          !actions.suspendedByProvider &&
+          actions.cooldownDescription &&
+          actions.onClearCooldown,
+      ) ||
+      Boolean(!actions.isMachine && (actions.onTest || notInArc)) ||
+      Boolean((!notInArc || actions.managedInLabel) && actions.onRefresh) ||
+      Boolean(!notInArc && !actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
+  const hasRightAction = Boolean(
+    actions.managedInLabel || actions.onRemoveFromPool || actions.onDisconnectClick || actions.onRemoveClick,
+  );
+
+  const suspended = Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
+  const appealHref = vendorAppealHref(actions.suspendedByProvider);
   const hasNotices =
+    extMissing ||
+    suspended ||
     Boolean(actions.providerSwitchedOff && actions.onTurnProviderOn) ||
     Boolean(actions.needsAddress && actions.onSetAddress) ||
     Boolean(actions.stepOffered && actions.onChooseUsedFor) ||
+    Boolean(actions.routerHold?.routerStillHolding) ||
     Boolean(actions.lastSignInText) ||
     Boolean(actions.refreshMsg) ||
     test.status !== "idle";
@@ -137,146 +197,229 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
       {hasLeftAction || hasRightAction ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/25 px-5 py-2.5 sm:px-6">
           <div className="flex flex-wrap items-center gap-1.5">
-            {actions.migratable && actions.onMigrate ? (
-              <button
-                type="button"
-                onClick={actions.onMigrate}
-                disabled={actions.migrating}
-                className={cn(PILL_BASE, PILL_PRIMARY)}
-              >
-                <Key className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {actions.migrating ? "Migrating…" : "Migrate"}
-              </button>
-            ) : null}
-
-            {actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn ? (
-              <button
-                type="button"
-                onClick={actions.onTurnBackOn}
-                disabled={actions.disabling}
-                className={cn(PILL_BASE, PILL_PRIMARY)}
-              >
-                <Power className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {actions.disabling ? "Turning back on…" : "Turn back on"}
-              </button>
-            ) : null}
-
-            {!actions.operatorDisabled && actions.signedOut && actions.onSignInAgain ? (
-              <button
-                type="button"
-                onClick={actions.onSignInAgain}
-                className={cn(PILL_BASE, PILL_PRIMARY)}
-              >
-                <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Sign in again
-              </button>
-            ) : null}
-
-            {!actions.isMachine &&
-            !actions.operatorDisabled &&
-            !actions.signedOut &&
-            actions.cooldownDescription &&
-            actions.onClearCooldown ? (
-              <button
-                type="button"
-                onClick={actions.onClearCooldown}
-                disabled={actions.clearingCooldown}
-                title={actions.cooldownDescription}
-                className={cn(PILL_BASE, PILL_PRIMARY)}
-              >
-                <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {actions.clearingCooldown ? "Clearing…" : "Clear cooldown"}
-              </button>
-            ) : null}
-
-            {!actions.isMachine && actions.onTest ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setDetailOpen(false);
-                  actions.onTest?.();
-                }}
-                disabled={test.status === "testing"}
-                title={`Check ${actions.accountName} works right now.`}
-                className={cn(PILL_BASE, PILL_SECONDARY)}
-              >
-                {test.status === "testing" ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                ) : test.status === "ok" ? (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
-                ) : test.status === "fail" ? (
-                  <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
-                ) : (
-                  <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                )}
-                {test.status === "testing" ? "Testing…" : "Test"}
-              </button>
-            ) : null}
-
-            {actions.isOAuth && actions.onRefresh ? (
-              <button
-                type="button"
-                onClick={actions.onRefresh}
-                disabled={actions.refreshing}
-                title="Re-authenticates if the refresh fails."
-                className={cn(PILL_BASE, PILL_SECONDARY)}
-              >
-                <RefreshCw
-                  className={cn("h-3.5 w-3.5 shrink-0", actions.refreshing && "animate-spin")}
-                  aria-hidden="true"
-                />
-                {actions.refreshing ? "Refreshing…" : "Refresh"}
-              </button>
-            ) : null}
-
-            {!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff ? (
-              <Popover open={turnOffOpen} onOpenChange={setTurnOffOpen}>
-                <PopoverTrigger asChild>
+            {extMissing ? (
+              !actions.isMachine ? (
+                <>
                   <button
                     type="button"
-                    disabled={actions.disabling}
+                    disabled
+                    title={extMissingTooltip}
                     className={cn(PILL_BASE, PILL_SECONDARY)}
                   >
-                    <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Turn off
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Test
                   </button>
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-60 max-w-[calc(100vw-2rem)] p-2">
-                  <div className="space-y-0.5">
-                    <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-                      Stop using this account for a while. Your other accounts carry the work, and it stays connected:
-                      nothing is signed out or deleted.
-                    </p>
-                    {ACCOUNT_DISABLE_DURATIONS.map((option) => (
+                  <button
+                    type="button"
+                    disabled
+                    title={extMissingTooltip}
+                    className={cn(PILL_BASE, PILL_SECONDARY)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Refresh
+                  </button>
+                  {actions.managedByPlayerOne ? null : (
+                    <button
+                      type="button"
+                      disabled
+                      title={extMissingTooltip}
+                      className={cn(PILL_BASE, PILL_SECONDARY)}
+                    >
+                      <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {actions.isOAuth ? "Sign in again" : "Reconnect"}
+                    </button>
+                  )}
+                </>
+              ) : null
+            ) : (
+              <>
+                {actions.migratable && actions.onMigrate ? (
+                  <button
+                    type="button"
+                    onClick={actions.onMigrate}
+                    disabled={actions.migrating}
+                    className={cn(PILL_BASE, PILL_PRIMARY)}
+                  >
+                    <Key className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {actions.migrating ? "Migrating…" : "Migrate"}
+                  </button>
+                ) : null}
+
+                {!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn ? (
+                  <button
+                    type="button"
+                    onClick={actions.onTurnBackOn}
+                    disabled={actions.disabling}
+                    className={cn(PILL_BASE, PILL_PRIMARY)}
+                  >
+                    <Power className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {actions.disabling ? "Turning back on…" : "Turn back on"}
+                  </button>
+                ) : null}
+
+                {!notInArc &&
+                !actions.operatorDisabled &&
+                !actions.suspendedByProvider &&
+                actions.signedOut &&
+                actions.onSignInAgain ? (
+                  <button
+                    type="button"
+                    onClick={actions.onSignInAgain}
+                    className={cn(PILL_BASE, PILL_PRIMARY)}
+                  >
+                    <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {actions.managedByPlayerOne ? "Check your Player One plan" : "Sign in again"}
+                  </button>
+                ) : null}
+
+                {!notInArc &&
+                !actions.isMachine &&
+                !actions.operatorDisabled &&
+                !actions.signedOut &&
+                !actions.suspendedByProvider &&
+                actions.cooldownDescription &&
+                actions.onClearCooldown ? (
+                  <button
+                    type="button"
+                    onClick={actions.onClearCooldown}
+                    disabled={actions.clearingCooldown}
+                    title={actions.cooldownDescription}
+                    className={cn(PILL_BASE, PILL_PRIMARY)}
+                  >
+                    <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {actions.clearingCooldown ? "Clearing…" : "Clear cooldown"}
+                  </button>
+                ) : null}
+
+                {!actions.isMachine && notInArc ? (
+                  <button
+                    type="button"
+                    disabled
+                    data-test-disabled-not-in-arc
+                    title="Turn on Use in Arc to test this account."
+                    className={cn(PILL_BASE, PILL_SECONDARY)}
+                  >
+                    <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Turn on Use in Arc to test
+                  </button>
+                ) : !actions.isMachine && actions.onTest ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailOpen(false);
+                      actions.onTest?.();
+                    }}
+                    disabled={test.status === "testing"}
+                    title={`Check ${actions.accountName} works right now.`}
+                    className={cn(PILL_BASE, PILL_SECONDARY)}
+                  >
+                    {test.status === "testing" ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                    ) : test.status === "ok" ? (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                    ) : test.status === "fail" ? (
+                      <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+                    ) : (
+                      <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    {test.status === "testing" ? "Testing…" : "Test"}
+                  </button>
+                ) : null}
+
+                {(!notInArc || actions.managedInLabel) && actions.onRefresh ? (
+                  <button
+                    type="button"
+                    onClick={actions.onRefresh}
+                    disabled={actions.refreshing}
+                    title={actions.refreshTitle ?? "Re-authenticates if the refresh fails."}
+                    className={cn(PILL_BASE, PILL_SECONDARY)}
+                  >
+                    <RefreshCw
+                      className={cn("h-3.5 w-3.5 shrink-0", actions.refreshing && "animate-spin")}
+                      aria-hidden="true"
+                    />
+                    {actions.refreshing ? "Refreshing…" : "Refresh"}
+                  </button>
+                ) : null}
+
+                {!notInArc && !actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff ? (
+                  <Popover open={turnOffOpen} onOpenChange={setTurnOffOpen}>
+                    <PopoverTrigger asChild>
                       <button
-                        key={option.label}
                         type="button"
-                        onClick={() => {
-                          setTurnOffOpen(false);
-                          actions.onTurnOff?.(option.durationMs);
-                        }}
-                        className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent"
+                        disabled={actions.disabling}
+                        className={cn(PILL_BASE, PILL_SECONDARY)}
                       >
-                        {option.label}
+                        <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Turn off
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
                       </button>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            ) : null}
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-60 max-w-[calc(100vw-2rem)] p-2">
+                      <div className="space-y-0.5">
+                        <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                          Stop using this account for a while. Your other accounts carry the work, and it stays connected:
+                          nothing is signed out or deleted.
+                        </p>
+                        {ACCOUNT_DISABLE_DURATIONS.map((option) => (
+                          <button
+                            key={option.label}
+                            type="button"
+                            onClick={() => {
+                              setTurnOffOpen(false);
+                              actions.onTurnOff?.(option.durationMs);
+                            }}
+                            className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent"
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                ) : null}
+              </>
+            )}
           </div>
 
           {hasRightAction ? (
-            <div className="ml-auto flex shrink-0 items-center">
-              {actions.routerAccount ? (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {actions.managedInLabel ? (
                 <span
                   className="px-2 text-xs text-muted-foreground"
-                  title="This account comes from the router. Remove it in CLIProxyAPI, or take off its prefix there."
-                  data-router-remove-hint={actions.profileId}
+                  title={`This account is synced through ${actions.managedInLabel}. Manage or remove it there.`}
+                  data-managed-in-hint={actions.profileId}
                 >
-                  Remove it in CLIProxyAPI
+                  Managed in {actions.managedInLabel}
                 </span>
+              ) : actions.onRemoveFromPool || actions.onDisconnectClick ? (
+                <>
+                  {actions.onRemoveFromPool && actions.poolName ? (
+                    <button
+                      type="button"
+                      onClick={actions.onRemoveFromPool}
+                      disabled={actions.removing || actions.disconnecting}
+                      data-account-remove-from-pool={actions.profileId}
+                      title={`Remove this account from ${actions.poolName}.`}
+                      className={cn(PILL_BASE, PILL_SECONDARY)}
+                    >
+                      Remove from {actions.poolName}
+                    </button>
+                  ) : null}
+                  {actions.onDisconnectClick ? (
+                    <button
+                      type="button"
+                      onClick={actions.onDisconnectClick}
+                      disabled={actions.removing || actions.disconnecting}
+                      data-account-disconnect={actions.profileId}
+                      title="Disconnect this account from every pool. You can reconnect it later."
+                      className={cn(PILL_BASE, PILL_DANGER)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {actions.removing || actions.disconnecting ? "Disconnecting…" : "Disconnect"}
+                    </button>
+                  ) : null}
+                </>
               ) : actions.onRemoveClick ? (
                 <button
                   type="button"
@@ -300,6 +443,30 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
 
       {hasNotices ? (
         <div className="space-y-2 border-t border-border px-5 py-2.5 sm:px-6">
+          {extMissing ? (
+            <Notice tone="warning" compact data-extension-not-installed-notice={actions.profileId}>
+              <NoticeText>
+                {extMissingTooltip} Your saved credentials and pool position are preserved; reinstall the extension to
+                resume routing, or remove this account.
+              </NoticeText>
+            </Notice>
+          ) : null}
+
+          {suspended ? (
+            <Notice tone="warning" compact data-suspended-notice={actions.profileId}>
+              <NoticeText>{vendorSuspensionSentence(actions.providerName)}</NoticeText>
+              {appealHref ? (
+                <NoticeText>
+                  <a href={appealHref} target="_blank" rel="noopener noreferrer" className={NOTICE_ACTION_BTN}>
+                    <ExternalLink className="mr-1.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Appeal with {actions.providerName}
+                  </a>
+                </NoticeText>
+              ) : null}
+              <NoticeText data-suspended-remove-hint>{vendorSuspensionRemoveSentence(actions.managedInLabel)}</NoticeText>
+            </Notice>
+          ) : null}
+
           {actions.providerSwitchedOff && actions.onTurnProviderOn ? (
             <Notice tone="warning" compact>
               <NoticeText>
@@ -332,13 +499,55 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
           {actions.stepOffered && actions.onChooseUsedFor ? (
             <Notice tone="warning" compact data-step-offered={actions.profileId}>
               <NoticeText>
-                Not finished: anything it can bill for stays off until you choose what it is used for.
+                {actions.stepOfferedChatOff !== false
+                  ? "Waiting for your OK: chat won't use this connection until you click Allow."
+                  : "Waiting for your OK: only used when you pick it until you click Allow."}
               </NoticeText>
               <NoticeText>
                 <button type="button" onClick={actions.onChooseUsedFor} className={NOTICE_ACTION_BTN}>
-                  Choose what it is used for
+                  Allow
                 </button>
               </NoticeText>
+            </Notice>
+          ) : null}
+
+          {actions.routerHold?.routerStillHolding ? (
+            <Notice tone="warning" compact data-router-cooldown-hold={actions.profileId}>
+              <NoticeText>
+                {actions.routerHold.note ??
+                  `Arc's cooldown was cleared, but ${actions.managedInLabel ?? "the router"} is still holding this account.`}
+                {actions.routerHold.retryAt && actions.routerHold.retryAt > (actions.nowMs ?? Date.now()) ? (
+                  <>
+                    {" "}
+                    Resets {formatAvailabilityUntil(actions.routerHold.retryAt)} (
+                    {formatTimeUntil(actions.routerHold.retryAt, actions.nowMs ?? Date.now()) || "<1m"}).
+                  </>
+                ) : null}
+              </NoticeText>
+              {actions.routerHold.requiresConfirm && actions.onConfirmRouterHoldClear ? (
+                <NoticeText>
+                  <button
+                    type="button"
+                    disabled={actions.clearingCooldown}
+                    onClick={actions.onConfirmRouterHoldClear}
+                    className={NOTICE_ACTION_BTN}
+                  >
+                    {actions.clearingCooldown
+                      ? "Clearing…"
+                      : `Clear in ${actions.managedInLabel ?? "router"}`}
+                  </button>
+                </NoticeText>
+              ) : actions.onDismissRouterHold ? (
+                <NoticeText>
+                  <button
+                    type="button"
+                    onClick={actions.onDismissRouterHold}
+                    className={NOTICE_ACTION_BTN}
+                  >
+                    Dismiss
+                  </button>
+                </NoticeText>
+              ) : null}
             </Notice>
           ) : null}
 

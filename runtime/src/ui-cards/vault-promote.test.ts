@@ -412,6 +412,36 @@ describe("staging and promotion", () => {
     );
   });
 
+  it("trims a trailing line break when promoting a single-line api-key card field", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    expect(tickets.stage(grant.ticket, Buffer.from(`${SECRET}\r\n`, "utf8"), { persist: true })).toMatchObject({
+      ok: true,
+    });
+    const result = await press(uiId, { "answers/account": "acct-placeholder", "__vault/stripe_key": grant.ticketId });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const material = await service.readImportedMaterialForRecovery(operator, {
+      sourceId: userPromptVaultSourceId("stripe-live"),
+      sourceType: "user-prompt",
+    });
+    expect(material?.toString("utf8")).toBe(SECRET);
+  });
+
+  it("refuses a card api-key field containing an embedded line break without leaking material", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    const bad = "synthetic-card-line-1\nsynthetic-card-line-2";
+    expect(tickets.stage(grant.ticket, Buffer.from(bad, "utf8"), { persist: true })).toMatchObject({ ok: true });
+    const result = await press(uiId, { "answers/account": "acct-placeholder", "__vault/stripe_key": grant.ticketId });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "vault_refused",
+      details: { path: "/values/__vault/stripe_key", vault: "invalid_material" },
+    });
+    expect(JSON.stringify(result)).not.toContain("synthetic-card-line-1");
+    expect(await storedStripeItem()).toBeUndefined();
+  });
+
   it("saves an unticked capture under its own capture name, titled by the field, never as the persist name", async () => {
     const { uiId } = await showStripeCard();
     const grant = await ticketFor(uiId);

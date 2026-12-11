@@ -795,6 +795,11 @@ async function haltStoppedBranch(params: {
         await SessionStore.update(storePath, key, async (current) => {
           current.haltedAt = halt.haltedAt;
           current.haltedBy = halt.haltedBy;
+          // A halted session waits for nothing: its cooldown wake went with its other wakes (#1211 review P1-1).
+          if (current.waiting || current.status === "waiting") {
+            current.waiting = undefined;
+            current.status = "killed";
+          }
           if (halt.wakes?.length) {
             current.haltedWakes = [...(current.haltedWakes ?? []), ...halt.wakes];
           }

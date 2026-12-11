@@ -1,0 +1,170 @@
+/**
+ * Apply an approved `pool-assign` permission request (canon
+ * `permission-requests-pool-assign.ts`): re-checks that the requested pool
+ * (and target project for `targetKind === "project"`) still exists and matches
+ * the card's name, then writes the assignment as the operator's confirmed
+ * choice. A pool or project that disappeared or changed identity since the card
+ * was raised writes nothing (`PermissionRequestStaleError`).
+ */
+
+import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
+import { loadConfig } from "../../config/config.js";
+import { resolveStorePath } from "../../config/sessions/paths.js";
+import { updateSessionStoreEntry } from "../../config/sessions/store.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
+import { getProject } from "../../projects/store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { emitRouteEvent } from "./events.js";
+import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  readAccountPool,
+  seedDefaultAccountPoolFromLegacy,
+  writeAccountPool,
+  writeAgentPool,
+} from "./pools-store.js";
+import { assignProjectAccountPools } from "./project-pool-assign.js";
+
+const log = createSubsystemLogger("routing/pool-assign");
+
+export type ApplyPoolAssignDeps = {
+  readPool?: typeof readAccountPool;
+  writePool?: typeof writeAccountPool;
+  writeAgentPool?: typeof writeAgentPool;
+  writeSessionPool?: (sessionKey: string, poolId: string, coversChildren: boolean) => Promise<void>;
+  getProject?: (projectId: string) => { id: string; name?: string } | null;
+  assignProjectPools?: (input: {
+    projectId: string;
+    defaultPoolId?: string | null;
+    allowedPools?: string[] | null;
+  }) => { ok: true } | { ok: false; message: string };
+};
+
+async function defaultWriteSessionPool(sessionKey: string, poolId: string, coversChildren: boolean): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = resolveAgentIdFromSessionKey(sessionKey);
+  const storePath = resolveStorePath(cfg.session?.store, { agentId });
+  await updateSessionStoreEntry({
+    storePath,
+    sessionKey,
+    update: async (existing) => ({
+      ...existing,
+      poolId,
+      poolAssignedBy: "operator",
+      poolCoversChildren: coversChildren,
+      updatedAt: Date.now(),
+    }),
+  });
+}
+
+function assertLivePoolMatches(
+  poolId: string,
+  expectedName: string | undefined,
+  readPool: typeof readAccountPool,
+): void {
+  if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
+    return;
+  }
+  const livePool = readPool(poolId);
+  if (!livePool) {
+    const label = expectedName ? `${expectedName} (${poolId})` : poolId;
+    throw new PermissionRequestStaleError(
+      `Nothing was changed: account pool ${label} no longer exists.`,
+      "pool-missing",
+    );
+  }
+  if (expectedName && livePool.name.trim() !== expectedName.trim()) {
+    throw new PermissionRequestStaleError(
+      `Nothing was changed: account pool ${poolId} was renamed to ${livePool.name} since this was asked. Ask again.`,
+      "pool-renamed",
+    );
+  }
+}
+
+export async function applyPoolAssignRequest(
+  change: PoolAssignRequestChange,
+  deps: ApplyPoolAssignDeps = {},
+): Promise<void> {
+  const readPool = deps.readPool ?? readAccountPool;
+  assertLivePoolMatches(change.poolId, change.poolName, readPool);
+
+  if (change.targetKind === "placement") {
+    const existing =
+      readPool(change.poolId) ??
+      (change.poolId === DEFAULT_ACCOUNT_POOL_ID
+        ? (seedDefaultAccountPoolFromLegacy().pool ?? {
+            id: DEFAULT_ACCOUNT_POOL_ID,
+            name: DEFAULT_ACCOUNT_POOL_NAME,
+            isDefault: true,
+            accountOrder: [],
+            strategy: { kind: "inherit" as const },
+          })
+        : undefined);
+    if (!existing) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: account pool ${change.poolName} (${change.poolId}) no longer exists.`,
+        "pool-missing",
+      );
+    }
+    const writePool = deps.writePool ?? writeAccountPool;
+    writePool({
+      ...existing,
+      placement: change.placement ?? undefined,
+    });
+    if (!deps.writePool) {
+      finishOperatorPoolsWrite();
+    }
+    emitRouteEvent({ type: "route.table_updated" });
+    log.info(
+      `evt=pool-assign-approved targetKind=placement pool=${change.poolId} placement=${change.placement ?? "inherit"}`,
+    );
+    return;
+  }
+
+  if (change.targetKind === "project") {
+    const readProject = deps.getProject ?? getProject;
+    const project = readProject(change.targetId);
+    if (!project) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: project ${change.projectName ?? change.targetId} no longer exists.`,
+        "project-missing",
+      );
+    }
+    if (Array.isArray(change.allowedPools)) {
+      for (const allowedId of change.allowedPools) {
+        assertLivePoolMatches(allowedId, change.allowedPoolNames?.[allowedId], readPool);
+      }
+    }
+    const writeProjectPools =
+      deps.assignProjectPools ??
+      ((input) =>
+        assignProjectAccountPools(input, {
+          readAccountPool: readPool,
+        }));
+    const result = writeProjectPools({
+      projectId: change.targetId,
+      ...(change.defaultPoolId !== undefined ? { defaultPoolId: change.defaultPoolId } : {}),
+      ...(change.allowedPools !== undefined ? { allowedPools: change.allowedPools } : {}),
+    });
+    if (!result.ok) {
+      throw new PermissionRequestStaleError(`Nothing was changed: ${result.message}`, "project-pool-invalid");
+    }
+    log.info(
+      `evt=pool-assign-approved targetKind=project target=${change.targetId} defaultPool=${change.defaultPoolId ?? "-"} allowed=${Array.isArray(change.allowedPools) ? change.allowedPools.join(",") : "-"}`,
+    );
+    return;
+  }
+
+  if (change.targetKind === "agent") {
+    (deps.writeAgentPool ?? writeAgentPool)(change.targetId, change.poolId);
+    log.info(`evt=pool-assign-approved targetKind=agent target=${change.targetId} pool=${change.poolId}`);
+    return;
+  }
+
+  await (deps.writeSessionPool ?? defaultWriteSessionPool)(change.targetId, change.poolId, change.coversChildren);
+  log.info(
+    `evt=pool-assign-approved targetKind=session target=${change.targetId} pool=${change.poolId} coversChildren=${change.coversChildren}`,
+  );
+}

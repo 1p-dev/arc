@@ -55,6 +55,111 @@ export const CUSTOM_OAUTH_BOUND_SOURCE_TYPE = "custom-oauth-bound";
 export const ROUTER_MINTED_SOURCE_TYPE = "router-minted";
 
 /**
+ * Provenance source types and tags written exclusively by `VaultService.mintBackupPassphrase`
+ * and `VaultService.storeBackupMoveCode` (`backup/agent-tools/export-vault.ts`, D-1207).
+ * Only items carrying BOTH a backup-code `sourceType` and its matching tag may be revealed
+ * to the signed-in operator via `backup.export.revealCode`. No caller may create, edit,
+ * replace, or restore an item into either `sourceType`.
+ */
+export const BACKUP_EXPORT_SOURCE_TYPE = "backup-export";
+export const BACKUP_MOVE_SOURCE_TYPE = "backup-move";
+export const BACKUP_UNLOCK_CODE_TAG = "backup-unlock-code";
+export const BACKUP_MOVE_CODE_TAG = "backup-move-code";
+
+const BACKUP_CODE_SOURCE_TYPES: ReadonlySet<string> = new Set([BACKUP_EXPORT_SOURCE_TYPE, BACKUP_MOVE_SOURCE_TYPE]);
+
+const REVEAL_AUDIT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REVEAL_AUDIT_SAFE_SHORT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const REVEAL_AUDIT_SAFE_DETAIL_CODE_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** Normalizes a refusal code for `backup_code_reveal` audit rows, preserving exact caller codes. */
+export function normalizeRevealRefusalDetailCode(code: unknown): string {
+  if (typeof code !== "string") {
+    return "refused";
+  }
+  const trimmed = code.trim();
+  return REVEAL_AUDIT_SAFE_DETAIL_CODE_RE.test(trimmed) ? trimmed : "refused";
+}
+
+/**
+ * Validates and bounds an item id for `backup_code_reveal` refusal audit rows.
+ * Accepts a strict UUID directly (real Vault item ids are UUIDs; 32-char
+ * base64url passphrases, move codes, tokens, and hostile strings never match),
+ * or resolves a safe short id only when it names an existing Vault item.
+ * Returns `undefined` for anything else so hostile or secret-like inputs are
+ * never echoed into `vault_audit`.
+ */
+export function sanitizeRevealAuditItemId(
+  raw: unknown,
+  resolveExistingItemId?: (candidate: string) => string | undefined,
+): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (REVEAL_AUDIT_UUID_RE.test(trimmed)) {
+    return trimmed;
+  }
+  if (resolveExistingItemId && REVEAL_AUDIT_SAFE_SHORT_ID_RE.test(trimmed)) {
+    const resolved = resolveExistingItemId(trimmed);
+    if (resolved && (REVEAL_AUDIT_UUID_RE.test(resolved) || REVEAL_AUDIT_SAFE_SHORT_ID_RE.test(resolved))) {
+      return resolved;
+    }
+  }
+  return undefined;
+}
+
+/** True when an item's primary or secondary provenance claims to be a minted backup code. */
+export function hasBackupCodeSourceType(metadata: Pick<VaultItemMetadata, "provenance">): boolean {
+  const provenance = metadata.provenance;
+  if (!provenance) {
+    return false;
+  }
+  if (BACKUP_CODE_SOURCE_TYPES.has(provenance.sourceType.trim())) {
+    return true;
+  }
+  return (provenance.sources ?? []).some((source) => BACKUP_CODE_SOURCE_TYPES.has(source.sourceType.trim()));
+}
+
+/** True only for a Vault item minted as a backup unlock code or move code (both sourceType and tag match). */
+export function isBackupCodeVaultItem(metadata: Pick<VaultItemMetadata, "provenance" | "tags">): boolean {
+  const sourceType = metadata.provenance?.sourceType.trim();
+  const tags = metadata.tags ?? [];
+  if (sourceType === BACKUP_EXPORT_SOURCE_TYPE) {
+    return tags.includes(BACKUP_UNLOCK_CODE_TAG);
+  }
+  if (sourceType === BACKUP_MOVE_SOURCE_TYPE) {
+    return tags.includes(BACKUP_MOVE_CODE_TAG);
+  }
+  return false;
+}
+
+/** Strips minted backup-code provenance from archive-imported Vault items so a backup cannot plant a revealable item. */
+export function stripBackupCodeProvenance(metadata: VaultItemMetadata): VaultItemMetadata {
+  if (!hasBackupCodeSourceType(metadata) || !metadata.provenance) {
+    return metadata;
+  }
+  const provenance = metadata.provenance;
+  const remainingSources = (provenance.sources ?? []).filter(
+    (source) => !BACKUP_CODE_SOURCE_TYPES.has(source.sourceType.trim()),
+  );
+  const nextSourceType = BACKUP_CODE_SOURCE_TYPES.has(provenance.sourceType.trim())
+    ? "backup-restored"
+    : provenance.sourceType;
+  return {
+    ...metadata,
+    provenance: {
+      ...provenance,
+      sourceType: nextSourceType,
+      ...(provenance.sources ? { sources: remainingSources } : {}),
+    },
+  };
+}
+
+/**
  * The tags a user_prompt capture writes beside its provenance. They are labels for search, never proof: an agent's
  * import could once carry them (`exec` `vaultImport` tags), so a check reads `hasUserPromptCaptureSource` instead,
  * an agent's import refuses them, and adding one to an item that is not a capture is the operator's alone.
@@ -230,6 +335,8 @@ export function operatorOnlyMetadataChange(
       sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE ||
       sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE ||
       sourceAfter?.trim() === ROUTER_MINTED_SOURCE_TYPE ||
+      BACKUP_CODE_SOURCE_TYPES.has(sourceAfter?.trim() ?? "") ||
+      BACKUP_CODE_SOURCE_TYPES.has(sourceBefore?.trim() ?? "") ||
       PLATFORM_SOURCE_TYPES.has(sourceAfter?.trim() ?? "") ||
       PLATFORM_SOURCE_TYPES.has(sourceBefore?.trim() ?? ""))
   ) {

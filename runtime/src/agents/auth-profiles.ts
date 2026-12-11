@@ -9,7 +9,7 @@ export type { AuthCredentialReasonCode, TokenExpiryState } from "./auth-profiles
 export type { AuthProfileEligibilityReasonCode } from "./auth-profiles/order.js";
 export { resolveAuthProfileDisplayLabel } from "./auth-profiles/display.js";
 export { formatAuthDoctorHint } from "./auth-profiles/doctor.js";
-export { resolveApiKeyForProfile } from "./auth-profiles/oauth.js";
+export { resolveApiKeyForProfile, secretProviderForProfile } from "./auth-profiles/oauth.js";
 export {
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
@@ -51,15 +51,29 @@ export type {
   AuthProfileStore,
   MachineSignInCredential,
   OAuthCredential,
+  ProfileModelCooldown,
   ResolvedOAuthCredential,
   SecretBearingCredential,
   ProfileUsageStats,
   TokenCredential,
+  VirtualAccountCredential,
+  VirtualAccountDisplay,
+  VirtualAccountDisplayStatus,
+  VirtualAccountFields,
+  VirtualAccountVia,
 } from "./auth-profiles/types.js";
+export {
+  getActiveModelCooldown,
+  isProfileModelInCooldown,
+  MAX_MODEL_COOLDOWNS_PER_PROFILE,
+  pruneModelCooldowns,
+} from "./auth-profiles/model-cooldowns.js";
+export { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
 export {
   calculateAuthProfileCooldownMs,
   clearAuthProfileCooldown,
   clearExpiredCooldowns,
+  clearProfileModelCooldown,
   everyProfileInsideProbeFloor,
   everyProfileUnderProviderStatedUsageWindow,
   formatUsageCooldownMessage,
@@ -73,6 +87,7 @@ export {
   markAuthProfileCooldown,
   markAuthProfileFailure,
   markAuthProfileUsed,
+  recordProfileModelCooldown,
   resolveProfilesUnavailableReason,
   resolveProfileUnusableUntilForDisplay,
 } from "./auth-profiles/usage.js";

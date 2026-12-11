@@ -1,6 +1,6 @@
 {
   "name": "progress",
-  "hint": "phases, states, figures",
+  "hint": "status, phases, key figures",
   "when": "Progress on a job: a bar over the phases ticked off as a checklist, a pill for its state, figures as tiles. A job you run: state busy, moved on with ui_update; a snapshot you were given: not busy, and asOf says when it was taken.",
   "vary": "Fill: data shaped like the sample (title, description, state, asOf; steps: label; current, progress; stats: label, value, note, badge); busy only while you run it, patching /state, /current, /progress, /stats and /asOf as you go.",
   "title": "Site move",

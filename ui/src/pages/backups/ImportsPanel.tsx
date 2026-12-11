@@ -23,6 +23,7 @@ import {
   useBackupApi,
   type CollisionResolution,
   type EntityType,
+  type ImportChatKind,
   type ImportItem,
   type ImportPlanResponse,
   type ImportPreviewSummary,
@@ -68,6 +69,52 @@ const TYPE_LABELS: Record<string, string> = {
 
 type ActionFilter = "all" | ImportItem["action"];
 
+const CHAT_KIND_OPTIONS: ReadonlyArray<{
+  kind: ImportChatKind;
+  label: string;
+  rowLabel: string;
+  one: string;
+  many: string;
+}> = [
+  { kind: "user", label: "User chats", rowLabel: "User chat", one: "user chat", many: "user chats" },
+  { kind: "helper", label: "Helper chats", rowLabel: "Helper chat", one: "helper chat", many: "helper chats" },
+  { kind: "cron", label: "Cron runs", rowLabel: "Cron run", one: "cron run", many: "cron runs" },
+];
+
+const CHAT_KIND_ROW_LABELS: Record<ImportChatKind, string> = {
+  user: "User chat",
+  helper: "Helper chat",
+  cron: "Cron run",
+};
+
+const LEFT_OUT_KIND_ORDER: readonly ImportChatKind[] = ["cron", "helper", "user"];
+
+function formatExcludedChatKinds(counts: Partial<Record<ImportChatKind, number>> | undefined): string | null {
+  if (!counts) return null;
+  const parts: string[] = [];
+  for (const kind of LEFT_OUT_KIND_ORDER) {
+    const count = counts[kind] ?? 0;
+    if (count <= 0) continue;
+    const option = CHAT_KIND_OPTIONS.find((item) => item.kind === kind);
+    if (!option) continue;
+    parts.push(`${count.toLocaleString()} ${count === 1 ? option.one : option.many}`);
+  }
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+function formatExcludedKindNames(kinds: readonly ImportChatKind[]): string | null {
+  const parts = LEFT_OUT_KIND_ORDER.filter((kind) => kinds.includes(kind))
+    .map((kind) => CHAT_KIND_OPTIONS.find((item) => item.kind === kind)?.many)
+    .filter((label): label is string => Boolean(label));
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
 function itemKey(item: Pick<ImportItem, "type" | "id">): string {
   return `${item.type}:${item.id}`;
 }
@@ -91,6 +138,16 @@ function describePlanWarning(warning: ImportWarning, projectName: (sourceProject
     const candidateCount = warning.candidateSourceIds?.length;
     const matches = candidateCount ? `${candidateCount} local Fold sources match it` : "more than one local Fold source matches it";
     return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
+  }
+  if (warning.code === "orphan_agent") {
+    const item = warning.entityKey ?? "An item";
+    const agent = warning.dependencyKey?.replace(/^agent:/, "") || "a deleted agent";
+    return `${item} comes in as it is (its agent ‘${agent}’ no longer exists).`;
+  }
+  if (warning.code === "unmapped_project" && warning.candidateProjects && warning.candidateProjects.length > 0) {
+    const project = warning.sourceProjectId ? `‘${projectName(warning.sourceProjectId)}’` : "A project";
+    const names = warning.candidateProjects.map((candidate) => `‘${candidate.name}’`).join(", ");
+    return `${project} matches more than one project here (${names}); choose which project it goes into or create a new one.`;
   }
   return `${warning.code}: ${warning.entityKey ?? warning.sourceProjectId ?? "archive"}`;
 }
@@ -191,6 +248,7 @@ export default function ImportsPanel({
   const searchId = useId();
   const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [excludedChatKinds, setExcludedChatKinds] = useState<ReadonlySet<ImportChatKind>>(() => new Set());
   const [query, setQuery] = useState("");
   const settledQuery = useDebouncedValue(query.trim());
   const [selection, setSelection] = useState<PickerSelection>(selectAll);
@@ -212,9 +270,24 @@ export default function ImportsPanel({
   const [reviewed, setReviewed] = useState<{ key: string; plan: ImportPlanResponse } | null>(null);
   const [working, setWorking] = useState<"plan" | "apply" | null>(null);
 
+  const toggleChatKind = useCallback((kind: ImportChatKind) => {
+    setExcludedChatKinds((current) => {
+      const next = new Set(current);
+      if (next.has(kind)) next.delete(kind);
+      else next.add(kind);
+      return next;
+    });
+  }, []);
+
+  const exceptChatKinds = useMemo(
+    () => LEFT_OUT_KIND_ORDER.filter((kind) => excludedChatKinds.has(kind)),
+    [excludedChatKinds],
+  );
+
   const filter = {
     ...(actionFilter !== "all" ? { action: actionFilter } : {}),
     ...(typeFilter !== "all" ? { type: typeFilter as EntityType } : {}),
+    ...(exceptChatKinds.length > 0 ? { excludeChatKinds: exceptChatKinds } : {}),
     ...(settledQuery ? { query: settledQuery } : {}),
   };
   const list = usePagedList<ImportItem>({
@@ -224,6 +297,18 @@ export default function ImportsPanel({
   });
 
   const totalItems = preview.counts.new + preview.counts.collision + preview.counts.missingDep;
+  const chatTotal = preview.chatKindCounts
+    ? preview.chatKindCounts.cron + preview.chatKindCounts.helper + preview.chatKindCounts.user
+    : (preview.summary.counts.chat ?? 0);
+  const hasChats = chatTotal > 0;
+  const excludedChatsCount = useMemo(() => {
+    if (exceptChatKinds.length === 0) return 0;
+    if (preview.chatKindCounts) {
+      return exceptChatKinds.reduce((sum, kind) => sum + (preview.chatKindCounts?.[kind] ?? 0), 0);
+    }
+    return exceptChatKinds.length === CHAT_KIND_OPTIONS.length ? chatTotal : 0;
+  }, [chatTotal, exceptChatKinds, preview.chatKindCounts]);
+  const eligibleTotal = Math.max(0, totalItems - excludedChatsCount);
   const typesPresent = useMemo(
     () => Object.entries(preview.summary.counts).filter(([, count]) => (count ?? 0) > 0).map(([type]) => type),
     [preview.summary.counts],
@@ -241,6 +326,7 @@ export default function ImportsPanel({
       defaultCollision,
       ...(Object.keys(exceptions).length > 0 ? { collisionExceptions: exceptions } : {}),
       selection: chosen,
+      ...(exceptChatKinds.length > 0 ? { exceptChatKinds } : {}),
       missingDeps: "skip",
       projectIdMap,
       projectCreateNames,
@@ -248,11 +334,11 @@ export default function ImportsPanel({
       ...(targetProjectId ? { targetProjectId } : {}),
       linkExistingToProjects: [...linkExisting].sort(),
     };
-  }, [defaultCollision, entityIdMap, exceptions, linkExisting, preview.fullRestore, projectCreateNames, projectIdMap, selection, targetProjectId]);
+  }, [defaultCollision, entityIdMap, exceptChatKinds, exceptions, linkExisting, preview.fullRestore, projectCreateNames, projectIdMap, selection, targetProjectId]);
   const planKey = JSON.stringify(resolution);
   const plan = reviewed?.key === planKey ? reviewed.plan : null;
   const mappingsIncomplete = preview.projectMappings.some((mapping) => !projectIdMap[mapping.sourceProjectId]);
-  const picked = pickedCount(selection, totalItems);
+  const picked = pickedCount(selection, eligibleTotal);
   const nothingPicked = picked === 0;
 
   const runPlan = async () => {
@@ -298,7 +384,14 @@ export default function ImportsPanel({
     [defaultCollision],
   );
 
-  const headerState = selectAllState(selection, totalItems);
+  const headerState = selectAllState(selection, eligibleTotal);
+  const excludedSummary = preview.chatKindCounts
+    ? formatExcludedChatKinds(
+        Object.fromEntries(exceptChatKinds.map((kind) => [kind, preview.chatKindCounts?.[kind] ?? 0])),
+      )
+    : formatExcludedKindNames(exceptChatKinds);
+  const allChatsLeftOut = hasChats && exceptChatKinds.length === CHAT_KIND_OPTIONS.length;
+  const planExcludedSummary = formatExcludedChatKinds(plan?.excludedChatKinds);
 
   return (
     <div className="space-y-5" data-assist-surface="Backups › Import chosen items">
@@ -358,6 +451,28 @@ export default function ImportsPanel({
             </Select>
           </div>
         ) : null}
+        {hasChats ? (
+          <div className="space-y-1.5" role="group" aria-labelledby={`${searchId}-chat-kinds`}>
+            <div className="text-xs font-medium" id={`${searchId}-chat-kinds`}>Chats</div>
+            <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5">
+              {CHAT_KIND_OPTIONS.map(({ kind, label }) => {
+                const included = !excludedChatKinds.has(kind);
+                const count = preview.chatKindCounts?.[kind];
+                return (
+                  <label key={kind} className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs">
+                    <Checkbox checked={included} onCheckedChange={() => toggleChatKind(kind)} />
+                    <span>
+                      {label}
+                      {count !== undefined ? (
+                        <span className="ml-1 text-muted-foreground">({count.toLocaleString()})</span>
+                      ) : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         <div className="min-w-48 flex-1 space-y-1.5">
           <label htmlFor={searchId} className="text-xs font-medium">Search</label>
           <Input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} className="h-8 text-xs" />
@@ -368,13 +483,16 @@ export default function ImportsPanel({
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
           <Checkbox
             checked={headerState}
-            disabled={totalItems === 0}
+            disabled={eligibleTotal === 0}
             onCheckedChange={() => setSelection(headerState === true ? NOTHING_SELECTED : selectAll())}
           />
-          Select all ({totalItems.toLocaleString()})
+          Select all ({eligibleTotal.toLocaleString()})
         </label>
         <span className="text-xs text-muted-foreground" aria-live="polite">
-          {picked === totalItems ? `All ${picked.toLocaleString()} selected` : `${picked.toLocaleString()} of ${totalItems.toLocaleString()} selected`}
+          {picked === totalItems && !excludedSummary
+            ? `All ${picked.toLocaleString()} selected`
+            : `${picked.toLocaleString()} of ${totalItems.toLocaleString()} selected`}
+          {excludedSummary ? ` · leaving out ${excludedSummary}` : ""}
         </span>
       </div>
 
@@ -383,7 +501,11 @@ export default function ImportsPanel({
       ) : list.loading && list.items.length === 0 ? (
         <div className="text-xs text-muted-foreground">Loading…</div>
       ) : list.items.length === 0 ? (
-        <div className="text-xs text-muted-foreground">No matches.</div>
+        <div className="text-xs text-muted-foreground">
+          {allChatsLeftOut && (typeFilter === "chat" || chatTotal === totalItems) && !settledQuery && actionFilter === "all"
+            ? "All chats are left out."
+            : "No matches."}
+        </div>
       ) : (
         <VirtualRows
           items={list.items}
@@ -409,7 +531,11 @@ export default function ImportsPanel({
                       disabled={instance}
                       onCheckedChange={() => setSelection((current) => togglePicked(current, key))}
                     />
-                    <span className="w-28 shrink-0 text-xs uppercase text-muted-foreground">{TYPE_LABELS[item.type] ?? item.type}</span>
+                    <span className="w-28 shrink-0 text-xs uppercase text-muted-foreground">
+                      {item.type === "chat" && item.chatKind
+                        ? CHAT_KIND_ROW_LABELS[item.chatKind]
+                        : (TYPE_LABELS[item.type] ?? item.type)}
+                    </span>
                     <span className="truncate">{item.name}</span>
                   </label>
                   {instance ? (
@@ -573,6 +699,9 @@ export default function ImportsPanel({
               {plan.counts.memberships} project link{plan.counts.memberships === 1 ? "" : "s"} · {plan.counts.foldSourceConnections} knowledge-source connection
               {plan.counts.foldSourceConnections === 1 ? "" : "s"}
             </div>
+            {planExcludedSummary ? (
+              <div className="text-xs text-muted-foreground">Leaves out {planExcludedSummary}.</div>
+            ) : null}
             {plan.createdProjects.length > 0 ? (
               <div className="text-xs text-muted-foreground">
                 New {plan.createdProjects.length === 1 ? "project" : "projects"}:{" "}

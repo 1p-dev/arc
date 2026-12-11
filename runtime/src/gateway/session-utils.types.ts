@@ -1,5 +1,6 @@
 import type { ChatType } from "../channels/chat-type.js";
 import type { SessionEntry } from "../config/sessions.js";
+import type { TurnPauseReason } from "../process/turn-budget.js";
 import type { SessionAccount } from "../sessions/session-account.js";
 import type {
   GatewayAgentRow as SharedGatewayAgentRow,
@@ -14,7 +15,7 @@ export type GatewaySessionsDefaults = {
   contextTokens: number | null;
 };
 
-export type SessionRunStatus = "running" | "done" | "failed" | "killed" | "timeout";
+export type SessionRunStatus = "running" | "done" | "waiting" | "failed" | "killed" | "timeout";
 
 export type GatewaySessionRow = {
   key: string;
@@ -49,7 +50,8 @@ export type GatewaySessionRow = {
   totalTokens?: number;
   totalTokensFresh?: boolean;
   estimatedCostUsd?: number;
-  status?: SessionRunStatus;
+  status?: SessionRunStatus | "paused";
+  pauseReason?: TurnPauseReason;
   startedAt?: number;
   endedAt?: number;
   runtimeMs?: number;
@@ -70,6 +72,14 @@ export type GatewaySessionRow = {
    * request's account, with which. Not `lastAccountId`, which is the channel account a reply was delivered through.
    */
   providerAccount?: SessionAccount;
+  /**
+   * The account pool bound to this chat itself (`SessionEntry.poolId`), with who assigned it and whether helpers
+   * started from it inherit it. Absent for a chat with no pool of its own, which then follows its agent, project or
+   * Default Pool: the pool in force comes from `routing.test`, not from here.
+   */
+  poolId?: string;
+  poolAssignedBy?: SessionEntry["poolAssignedBy"];
+  poolCoversChildren?: boolean;
   /**
    * G1 fork extension: tools the agent has loaded via tools_load this
    * session, in load order. Surfaced through sessions.list so the UI
@@ -120,7 +130,10 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
    *  current model) and the client should surface this and not leave the
    *  picker showing the refused model. */
   modelRefused?: {
+    kind?: string;
     candidate: string;
+    reason?: string;
+    canBill?: boolean;
     required?: number;
     candidateContextWindow?: number;
     message: string;

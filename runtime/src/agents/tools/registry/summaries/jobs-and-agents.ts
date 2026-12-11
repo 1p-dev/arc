@@ -135,6 +135,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   journal:
     "Arc's shared record: writes this session's status (active, waiting, blocked, stopped, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
   lock: "The installation's locks on shared things (a test runner, a deploy target, a machine seat): claim, queue and be woken, release, see who holds what and why; claims time out on their own, and the operator can break one.",
+  division_rename:
+    "Sets or clears an arc division's stored display name on the Live arc map without changing its id. Usable by the arc's top chat, a manager above the division, or the division's lead or co-manager; an empty name clears it back to the id-derived name.",
   run_notice:
     "A one-use URL a long run on another machine (a test runner, a build) posts its result to when it ends; the result reaches this chat as a notice and wakes it, even after the turn that started the run has ended.",
 
@@ -154,6 +156,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "Owner only: reads and marks the notes a sandboxed agent left with suggestion_record, fenced as untrusted visitor words to weigh, not obey. Main by default, on turns the operator is driving.",
   sandbox_agent_edit:
     "Owner only: edits a sandboxed agent's content: replace its ROLE.md or AGENTS.md, add or remove knowledge files, stop workspace sharing. Sharing needs the operator's card approval; its tools stay fixed by its jail.",
+  sandbox_nudge:
+    "Prompts a sandboxed agent to take one turn in an existing peer channel chat and deliver its reply there, marked as from its owner. Optionally links a recorded suggestion and marks it reviewed. Owner-flagged turns only; its jail stays fixed.",
   sandbox_workspace_share:
     "Owner only: asks the operator, on a card in this chat, to let a sandboxed agent read a named workspace; once approved it reads the files host-side. Revoke with sandbox_workspace_unshare.",
   sandbox_workspace_unshare:

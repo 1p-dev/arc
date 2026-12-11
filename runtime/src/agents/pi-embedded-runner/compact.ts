@@ -43,6 +43,7 @@ import {
  * and a correspondingly smaller retained trail.
  */
 // secret-scan-ok -- token allowance
+import { type CompactionStartedBy, upsertCompactionReportFromEntry } from "../../gateway/compaction-reports-store.js";
 import { markSessionCompacting } from "../../gateway/session-activity.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
@@ -59,6 +60,7 @@ import { recordSessionCompactionPolicy } from "../../sessions/context-usage.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import { resolveUserPath } from "../../utils.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
@@ -129,6 +131,8 @@ import {
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
+import { currentTurnUseScope, runInTurnUseScope } from "../turn-use-scope.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
@@ -178,20 +182,15 @@ function readCompactionContextMessages(
   }
 }
 
-function readPersistedCompactionProjection(params: {
-  sessionManager: Pick<SessionManager, "getBranch" | "getEntries">;
+function findPersistedCompactionEntry(params: {
+  sessionManager: Pick<SessionManager, "getBranch">;
   operationId: string;
   summary: string;
   firstKeptEntryId: string;
-}):
-  | {
-      contextMessages: AgentMessage[];
-      checkpointMessages: AgentMessage[];
-    }
-  | undefined {
+}) {
   try {
     const branch = params.sessionManager.getBranch();
-    let compactionEntry = branch.findLast((entry) => {
+    const byOperationId = branch.findLast((entry) => {
       if (entry.type !== "compaction") {
         return false;
       }
@@ -203,12 +202,34 @@ function readPersistedCompactionProjection(params: {
         (details as { operationId?: unknown }).operationId === params.operationId
       );
     });
-    compactionEntry ??= branch.findLast(
-      (entry) =>
-        entry.type === "compaction" &&
-        entry.summary === params.summary &&
-        entry.firstKeptEntryId === params.firstKeptEntryId,
+    return (
+      byOperationId ??
+      branch.findLast(
+        (entry) =>
+          entry.type === "compaction" &&
+          entry.summary === params.summary &&
+          entry.firstKeptEntryId === params.firstKeptEntryId,
+      )
     );
+  } catch {
+    return undefined;
+  }
+}
+
+function readPersistedCompactionProjection(params: {
+  sessionManager: Pick<SessionManager, "getBranch" | "getEntries">;
+  operationId: string;
+  summary: string;
+  firstKeptEntryId: string;
+}):
+  | {
+      entry: ReturnType<typeof findPersistedCompactionEntry>;
+      contextMessages: AgentMessage[];
+      checkpointMessages: AgentMessage[];
+    }
+  | undefined {
+  try {
+    const compactionEntry = findPersistedCompactionEntry(params);
     if (!compactionEntry) {
       return undefined;
     }
@@ -218,12 +239,33 @@ function readPersistedCompactionProjection(params: {
     }
     const entries = params.sessionManager.getEntries();
     return {
+      entry: compactionEntry,
       contextMessages: buildSessionContext(entries, compactionEntry.id).messages,
       checkpointMessages,
     };
   } catch {
     return undefined;
   }
+}
+
+/** What started a compaction, persisted alongside the write-through report row. */
+function resolveCompactionStartedBy(
+  origin: ReturnType<typeof requestOrigin>,
+  trigger: NonNullable<CompactEmbeddedPiSessionParams["trigger"]>,
+): CompactionStartedBy | undefined {
+  if (origin.requestSource === "user") {
+    return "operator";
+  }
+  if (origin.requestSource === "agent") {
+    return "agent";
+  }
+  if (origin.autoCause) {
+    return origin.autoCause;
+  }
+  if (trigger === "overflow" || trigger === "overflow_recovery") {
+    return "overflow";
+  }
+  return trigger === "local_player_one" ? "trigger" : undefined;
 }
 
 /**
@@ -245,6 +287,30 @@ function requestOrigin(
     requestSource,
     ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
     ...(autoCause ? { autoCause } : {}),
+  };
+}
+
+/**
+ * Message token estimator scaled by the model's tokenizer-calibration ratio
+ * (`resolveCompactionCharsPerToken`), instead of Pi's hardcoded `chars / 4`.
+ * Used on both source and replacement messages so reductiveness comparisons
+ * stay on one matched basis while matching the model's real token scale.
+ */
+function createModelMessageTokenEstimator(charsPerToken: number): (message: AgentMessage) => number {
+  const ratio = Number.isFinite(charsPerToken) && charsPerToken > 0 ? charsPerToken : 4;
+  return (message: AgentMessage): number => {
+    const role = (message as { role?: unknown }).role;
+    if (role === "compactionSummary" || role === "branchSummary") {
+      const summary = (message as { summary?: unknown }).summary;
+      if (typeof summary === "string") {
+        return summary.length > 0 ? Math.ceil(summary.length / ratio) : 0;
+      }
+    }
+    const piTokens = estimateTokens(message); // secret-scan-ok -- token count
+    if (piTokens <= 0) {
+      return 0;
+    }
+    return ratio === 4 ? piTokens : Math.ceil((piTokens * 4) / ratio); // secret-scan-ok -- token count
   };
 }
 
@@ -293,6 +359,12 @@ function measureCompactionReductiveness(params: {
 export type CompactEmbeddedPiSessionParams = {
   sessionId: string;
   runId?: string;
+  /**
+   * The turn this compaction is for (T-1207): the accounts its keys may be handed are judged by it, inside the lane's
+   * task (a lane drains from its own context, so a caller's scope would not reach). Absent, the run it is part of
+   * (`readHeldRunTurnUseContext(runId)`), else the caller's own scope at the call; with none, an unknown turn.
+   */
+  turnContext?: TurnUseContext;
   sessionKey?: string;
   messageChannel?: string;
   messageProvider?: string;
@@ -303,6 +375,10 @@ export type CompactEmbeddedPiSessionParams = {
   /** Trusted sender id from inbound context for scoped message-tool discovery. */
   senderId?: string;
   authProfileId?: string;
+  /** Active account pool ID (D-1203) to fence compaction key resolution to the active pool. */
+  poolId?: string;
+  /** Hard payer-affinity allowlist of profile IDs permitted for this compaction call. */
+  allowedProfileIds?: readonly string[];
   /** Group id for channel-level tool policy resolution. */
   groupId?: string | null;
   /** Group channel label (e.g. #general) for channel-level tool policy resolution. */
@@ -395,7 +471,11 @@ function createCompactionDiagId(): string {
 }
 
 function normalizeObservedTokenCount(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+  // Reject the MAX_SAFE_INTEGER sentinel ("occupancy unknown"); subtracting one
+  // transcript from it would fabricate an impossible immutable prompt.
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value < Number.MAX_SAFE_INTEGER
+    ? Math.floor(value)
+    : undefined;
 }
 
 function resolveCompactionMechanism(
@@ -879,6 +959,7 @@ export async function compactEmbeddedPiSessionDirect(
   const diagId = params.diagId?.trim() || createCompactionDiagId();
   const trigger = params.trigger ?? "manual";
   const mechanism = resolveCompactionMechanism(trigger);
+  const diagTrigger = requestOrigin(params, trigger).autoCause === "idle" ? "idle" : trigger;
   const attempt = params.attempt ?? 1;
   const maxAttempts = params.maxAttempts ?? 1;
   const runId = params.runId ?? params.sessionId;
@@ -924,7 +1005,7 @@ export async function compactEmbeddedPiSessionDirect(
   const fail = (reason: string): EmbeddedPiCompactResult => {
     log.warn(
       `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-        `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+        `diagId=${diagId} trigger=${diagTrigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
         `attempt=${attempt} maxAttempts=${maxAttempts} outcome=failed reason=${classifyCompactionReason(reason)} ` +
         `durationMs=${Date.now() - startedAt}`,
     );
@@ -947,14 +1028,26 @@ export async function compactEmbeddedPiSessionDirect(
     return fail(reason);
   }
   let runtimeModel = model;
+  const allowedProfiles = params.allowedProfileIds;
+  const scopedAuthProfileId =
+    authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined;
   let apiKeyInfo: Awaited<ReturnType<typeof getApiKeyForModel>> | null = null;
   try {
     apiKeyInfo = await getApiKeyForModel({
       model: runtimeModel,
       cfg: params.config,
-      profileId: authProfileId,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
+      ...(scopedAuthProfileId && (!allowedProfiles || allowedProfiles.length <= 1)
+        ? { profileId: scopedAuthProfileId }
+        : scopedAuthProfileId
+          ? { preferredProfile: scopedAuthProfileId }
+          : {}),
       agentDir,
       routableFor: "chat",
+      // The run this compaction is part of: its account is chosen for that turn, unattended or from outside
+      // (T-1206). None held (a manual compaction, whose run id is the session's): today's choice.
+      turnContext: readHeldRunTurnUseContext(params.runId),
     });
 
     if (!apiKeyInfo.apiKey) {
@@ -1311,9 +1404,16 @@ export async function compactEmbeddedPiSessionDirect(
       // a compaction is a queued task on the session's lane exactly as a turn
       // is, over the same transcript, and its whole-file open is charged to the
       // loop as one indivisible block.
-      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "compaction:session-load");
-      if (sessionOpen.path !== "preloaded") {
+      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "compaction:session-load", {
+        preferCompactedTail: true,
+      });
+      if (sessionOpen.path !== "preloaded" && sessionOpen.path !== "tail") {
         log.info(`[session-load] whole-file open: compaction path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`);
+      }
+      if (sessionOpen.path !== "tail" && sessionOpen.tailFallbackReason) {
+        log.info(
+          `[session-load] tail-open fallback: compaction reason=${sessionOpen.tailFallbackReason} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
+        );
       }
       const sessionManager = guardSessionManager(sessionOpen.manager, {
         agentId: sessionAgentId,
@@ -1553,7 +1653,21 @@ export async function compactEmbeddedPiSessionDirect(
             load: getGlobalHookRunner,
           }),
         );
-        const observedTokenCount = normalizeObservedTokenCount(params.currentTokenCount);
+        const headerMatchesSession =
+          headerSessionEntry !== undefined &&
+          (!headerSessionEntry.sessionId || headerSessionEntry.sessionId === params.sessionId);
+        const sessionRowHasStaleTokenSnapshot = headerMatchesSession && headerSessionEntry.totalTokensFresh === false;
+        // A stale session snapshot (`totalTokensFresh === false`) falls back to
+        // accumulated multi-call `inputTokens + cacheRead + cacheWrite`, not a
+        // single-request occupancy measurement. Subtracting one transcript from
+        // an N-call sum attributes repeated cached prefixes to the immutable
+        // prompt and falsely refuses with `base_prompt_exceeds_model_window`.
+        // Only a genuine provider overflow carries a fresh request count
+        // independent of the session row.
+        const observedTokenCount =
+          trigger !== "overflow" && sessionRowHasStaleTokenSnapshot
+            ? undefined
+            : normalizeObservedTokenCount(params.currentTokenCount);
         const beforeHookMetrics = buildBeforeCompactionHookMetrics({
           originalMessages,
           currentMessages: session.messages,
@@ -1585,7 +1699,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (diagEnabled && preMetrics) {
           log.debug(
             `[compaction-diag] start runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+              `diagId=${diagId} trigger=${diagTrigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
               `attempt=${attempt} maxAttempts=${maxAttempts} ` +
               `pre.messages=${preMetrics.messages} pre.historyTextChars=${preMetrics.historyTextChars} ` +
               `pre.toolResultChars=${preMetrics.toolResultChars} pre.estTokens=${preMetrics.estTokens ?? "unknown"}`,
@@ -1838,6 +1952,12 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         const compactStartedAt = Date.now();
+        // Resolve the model's chars/token once from tokenizer-calibration.ts for
+        // the matched reductiveness pair and report figure. `tokensAfter` and
+        // `fullSessionTokensBefore` keep Pi's `estimateTokens` so the sanity cut
+        // and scheduler trigger comparisons stay unchanged.
+        const compactionCharsPerToken = resolveCompactionCharsPerToken({ provider, id: modelId }); // secret-scan-ok -- chars-per-token ratio
+        const estimateModelTokens = createModelMessageTokenEstimator(compactionCharsPerToken); // secret-scan-ok -- token estimator
         // Measure compactedCount from the original pre-limiting transcript so compaction
         // lifecycle metrics represent total reduction through the compaction pipeline.
         const messageCountCompactionInput = messageCountOriginal;
@@ -1905,7 +2025,7 @@ export async function compactEmbeddedPiSessionDirect(
                 sourceContextMessages,
                 replacementContextMessages: persistedCompactionProjection.contextMessages,
                 replacementCheckpointMessages: persistedCompactionProjection.checkpointMessages,
-                estimateTokensFn: estimateTokens,
+                estimateTokensFn: estimateModelTokens,
               })
             : undefined;
         if (reductivenessMeasurement) {
@@ -1968,6 +2088,9 @@ export async function compactEmbeddedPiSessionDirect(
         const completedStatusDetails: CompactionStatusDetails = {
           ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
           ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
+          ...(precomputedSummary && params.cacheCallCheckpoint?.usage
+            ? { summaryUsage: params.cacheCallCheckpoint.usage }
+            : {}),
           ...(typeof tokensAfter === "number" && Number.isFinite(tokensAfter) ? { tokensAfter } : {}),
         };
         const compactionPolicySessionKey = params.sessionKey?.trim();
@@ -2006,6 +2129,23 @@ export async function compactEmbeddedPiSessionDirect(
             ...(compactBoundaries.suppression ? { suppression: compactBoundaries.suppression } : {}),
           });
         }
+        const persistedCompactionEntry =
+          persistedCompactionProjection?.entry ??
+          findPersistedCompactionEntry({
+            sessionManager,
+            operationId: compactionOperationId,
+            summary: result.summary,
+            firstKeptEntryId: result.firstKeptEntryId,
+          });
+        const reportSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey?.trim());
+        if (reportSessionKey && persistedCompactionEntry) {
+          const startedBy = resolveCompactionStartedBy(requestOrigin(params, trigger), trigger);
+          upsertCompactionReportFromEntry(
+            reportSessionKey,
+            persistedCompactionEntry,
+            startedBy ? { startedBy } : undefined,
+          );
+        }
         await runPostCompactionSideEffects({
           config: params.config,
           sessionAgentId,
@@ -2020,7 +2160,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (diagEnabled && preMetrics && postMetrics) {
           log.debug(
             `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+              `diagId=${diagId} trigger=${diagTrigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
               `attempt=${attempt} maxAttempts=${maxAttempts} outcome=compacted reason=none ` +
               `durationMs=${Date.now() - compactStartedAt} retrying=false ` +
               `post.messages=${postMetrics.messages} post.historyTextChars=${postMetrics.historyTextChars} ` +
@@ -2139,6 +2279,14 @@ export async function compactEmbeddedPiSessionDirect(
  * Use this from outside a lane context. If already inside a lane, use
  * `compactEmbeddedPiSessionDirect` to avoid deadlocks.
  */
+/**
+ * The lane task run in the compaction's turn (T-1207): a lane drains its queue from whatever context drains it, so the
+ * turn is entered inside the task itself, never around the enqueue.
+ */
+export function inCompactionTurn<T>(turn: TurnUseContext | undefined, task: () => Promise<T>): () => Promise<T> {
+  return turn ? () => runInTurnUseScope(turn, task) : task;
+}
+
 export async function compactEmbeddedPiSession(
   params: CompactEmbeddedPiSessionParams,
 ): Promise<EmbeddedPiCompactResult> {
@@ -2149,7 +2297,10 @@ export async function compactEmbeddedPiSession(
   const laneSource = `compaction@${params.sessionKey ?? params.sessionId}#${(params.runId ?? params.sessionId).slice(0, 8)}`;
   const enqueueSessionAs = <T>(task: () => Promise<T>) =>
     enqueueCommandInLane(sessionLane, task, { source: laneSource });
-  const enqueueGlobalAs = <T>(task: () => Promise<T>) => enqueueGlobal(task, { source: laneSource });
+  // Read at the call, in the caller's context, and entered inside the global lane's task, as run.ts does (T-1207).
+  const turn = params.turnContext ?? readHeldRunTurnUseContext(params.runId) ?? currentTurnUseScope();
+  const enqueueGlobalAs = <T>(task: () => Promise<T>) =>
+    enqueueGlobal(inCompactionTurn(turn, task), { source: laneSource });
   return enqueueSessionAs(() =>
     enqueueGlobalAs(async () => {
       const { sessionAgentId } = resolveSessionAgentIds({
@@ -2409,6 +2560,7 @@ export const __testing = {
   hasRealConversationContent,
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
+  createModelMessageTokenEstimator,
   estimateTokensAfterCompaction,
   resolveCompactionImmutablePromptTokens,
   resolveWholePromptTokensBefore,

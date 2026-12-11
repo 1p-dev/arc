@@ -54,7 +54,7 @@ import type { PendingReason } from "./session-pending-work.js";
  * in `gateway/session-end-notices.ts`.
  */
 
-export type SessionEndOutcome = "ended" | "stopped" | "died" | "closed" | "resumed";
+export type SessionEndOutcome = "ended" | "stopped" | "died" | "closed" | "resumed" | "waiting";
 
 /** Why the heartbeat resumed a harness: nothing was running for it, or the reset it waited for had come. */
 export type SessionResumption = "orphan" | "reset";
@@ -86,6 +86,7 @@ export type SessionEndRow = Partial<
     | "lastReportedAt"
     | "haltedAt"
     | "acp"
+    | "waiting"
     | "sessionId"
   >
 >;
@@ -109,6 +110,8 @@ export type SessionEndFacts = {
   died?: SessionDeath;
   /** For `resumed`: why. `at` is then when it was orphaned, or when the reset it waited for came. */
   resumed?: SessionResumption;
+  /** For `waiting`: epoch ms when the first cooling account resets. */
+  waitingUntil?: number;
   /** For `stopped`: a harness's running task cut short by `stoppedBy`, by a stop or by a new message. */
   cut?: TurnCutWhy;
   startedBy?: RunStarter;
@@ -248,6 +251,7 @@ export function decideSessionEndNotice(input: {
       ...(facts.stoppedBy ? { stopper: describeStopper(facts.stoppedBy, input.stopperLabel) } : {}),
       ...(facts.died ? { died: facts.died } : {}),
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
+      ...(facts.waitingUntil !== undefined ? { waitingUntil: facts.waitingUntil } : {}),
       ...(cut ? { cut } : {}),
       reported,
     }),
@@ -259,16 +263,21 @@ export function decideSessionEndNotice(input: {
       ...(facts.runId ? { runId: facts.runId } : {}),
       ...(facts.stoppedBy ? { stoppedBy: facts.stoppedBy } : {}),
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
+      ...(facts.waitingUntil !== undefined ? { waitingUntil: facts.waitingUntil } : {}),
       ...(cut ? { cut } : {}),
       reported,
     },
   };
 }
 
-/** Is the session's `acp.waiting` record (`acp/harness-wait.ts`) one the reset has not yet ended at `at`? */
+/** Is the session's `waiting` or `acp.waiting` record one the reset has not yet ended at `at`? */
 function waitsForReset(row: SessionEndRow, at: number): boolean {
-  const until = row.acp?.waiting?.until;
-  return typeof until === "number" && until > at;
+  const sessionUntil = row.waiting?.until;
+  if (typeof sessionUntil === "number" && sessionUntil > at) {
+    return true;
+  }
+  const acpUntil = row.acp?.waiting?.until;
+  return typeof acpUntil === "number" && acpUntil > at;
 }
 
 function describeStopper(stoppedBy: string, label: string | undefined): string {
@@ -298,6 +307,8 @@ export function buildSessionEndText(params: {
   stopper?: string;
   died?: SessionDeath;
   resumed?: SessionResumption;
+  /** For `waiting`: epoch ms when the first cooling account resets. */
+  waitingUntil?: number;
   /** For `stopped`: the task it was given was cut short, by a stop or by a new message. */
   cut?: TurnCutWhy;
   reported: boolean;
@@ -316,15 +327,20 @@ export function buildSessionEndText(params: {
       : params.cut === "new-message"
         ? `was sent a new message by ${stopper} at ${at}, which cut short the task you gave it, and it works on that message now. A message from you would cut that turn short in turn, so wait until it is idle, or ask ${stopper} first.`
         : `was stopped${params.stopper ? ` by ${params.stopper}` : ""} at ${at}.`;
+  const waitingUntil =
+    typeof params.waitingUntil === "number" && Number.isFinite(params.waitingUntil)
+      ? new Date(params.waitingUntil).toISOString()
+      : "an unknown time";
   const what: Record<SessionEndOutcome, string> = {
     ended: `finished its run at ${at}, with nothing left running, queued or scheduled.`,
     stopped,
     died: `died at ${at}: ${DEATHS[params.died ?? "run-failed"]}.`,
     closed: `was closed at ${at}: it was moved to the Trash.`,
     resumed,
+    waiting: `paused at ${at} because every account it may use is cooling down until ${waitingUntil}. It is waiting and will resume automatically at the reset.`,
   };
   const unreported =
-    params.outcome !== "closed" && params.outcome !== "resumed" && !params.reported
+    params.outcome !== "closed" && params.outcome !== "resumed" && params.outcome !== "waiting" && !params.reported
       ? " It sent you no message in that run."
       : "";
   return `The session ${name}, below you, ${what[params.outcome]}${unreported}`;

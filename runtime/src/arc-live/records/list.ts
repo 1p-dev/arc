@@ -75,6 +75,8 @@ export type RecordsQuery = {
   ids?: readonly string[];
   /** Only the records that hold these words (`search.ts`), trimmed and lower-cased; any when absent or empty. */
   text?: string;
+  /** Stored display names for the asking arc's divisions (`sessions/arc-division-names.ts`), for text search. */
+  divisionNames?: ReadonlyMap<string, string>;
 };
 
 /** How many records of the kind each section and each division holds, for a page's counts (A-1126-23). */
@@ -183,7 +185,7 @@ function matchingOf(records: readonly ParsedRecord[], query: RecordsQuery, divis
     if (
       (query.division !== undefined && record.division !== query.division) ||
       (ids !== null && !ids.has(record.id)) ||
-      !recordHolds(record, words)
+      !recordHolds(record, words, query.divisionNames)
     ) {
       return false;
     }

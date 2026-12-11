@@ -21,6 +21,7 @@ import {
   resolveAgentIdByWorkspacePath,
   resolveAgentIdsByWorkspacePath,
 } from "./agent-scope.js";
+import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { flushRouterCaches } from "./routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
 
@@ -32,9 +33,24 @@ function seedRoutingStore(table: ModelRoutingConfig): void {
   writeRoutingTable(table);
 }
 
+/**
+ * `cfg` with an auth profile for each of `providers`: real connection state, so
+ * the router keeps those providers' chain rows (it keeps only connected ones).
+ */
+function withConnected(cfg: PlayerOneConfig, ...providers: string[]): PlayerOneConfig {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-scope-providers-"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  for (const provider of providers) {
+    upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+  }
+  flushRouterCaches();
+  return cfg;
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
   setRoutingDbPathForTests(null);
+  setProvidersDbPathForTests(null);
   flushRouterCaches();
 });
 
@@ -106,7 +122,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves explicit and effective model primary from the routing store", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "main" }] } }, "anthropic");
 
     // Default chain only: effective resolves, explicit (rule-scoped) does not.
     seedRoutingStore({ default: { models: ["anthropic/claude-sonnet-4-6"] } });
@@ -120,7 +136,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("supports per-agent rules with primary+fallback chains", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "linus" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "linus" }] } }, "anthropic", "openai");
     seedRoutingStore({
       rules: [
         {
@@ -173,7 +189,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves run fallback overrides via shared helper", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "support" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "support" }] } }, "anthropic", "openai");
     seedRoutingStore({
       rules: [
         {
@@ -203,7 +219,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves a task=job rule's fallbacks for a job-worker key (derives taskKind from the key)", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "general" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "general" }] } }, "anthropic", "openai-codex");
     seedRoutingStore({
       rules: [
         {
@@ -242,8 +258,85 @@ describe("resolveAgentConfig", () => {
     ).toEqual([]);
   });
 
+  it("prepends route.primary@primaryProfileId ahead of fallbacks when a session pin overrides the route primary", () => {
+    const cfg = withConnected({ agents: { list: [{ id: "arc-manager" }] } }, "google-antigravity", "openai");
+    seedRoutingStore({
+      rules: [
+        {
+          id: "agent-arc-manager",
+          when: [{ provider: "agent", value: "arc-manager" }],
+          use: {
+            models: [
+              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a8[high]",
+              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2[high]",
+              "google-antigravity/gemini-4-carbon@google-antigravity:a8[high]",
+            ],
+          },
+        },
+      ],
+    });
+
+    // Session pin overrides route.primary -> route primary WITH @a8 MUST be prepended ahead of @a2.
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "google-antigravity",
+        model: "claude-opus-5-5",
+      }),
+    ).toEqual([
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a8",
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2",
+      "google-antigravity/gemini-4-carbon@google-antigravity:a8",
+    ]);
+
+    // Unpinned turn running the route's own primary+profile keeps route.fallbacks unchanged.
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "google-antigravity",
+        model: "gemini-4-neon-xhigh",
+        primaryAllowedProfileIds: ["google-antigravity:a8"],
+      }),
+    ).toEqual([
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2",
+      "google-antigravity/gemini-4-carbon@google-antigravity:a8",
+    ]);
+
+    // Single-model route (`fallbacks: []`) stays fail-closed even when a session pin overrides primary.
+    seedRoutingStore({
+      default: { models: ["openai/gpt-4.1-mini"] },
+    });
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "claude-cli",
+        model: "opus",
+      }),
+    ).toEqual([]);
+
+    // Plain multi-model route without a `@profileId` sibling keeps `route.fallbacks` unchanged.
+    seedRoutingStore({
+      default: { models: ["openai/gpt-4.1-mini", "openai/gpt-5.2"] },
+    });
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "arc-manager",
+        sessionKey: "agent:arc-manager:session",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      }),
+    ).toEqual(["openai/gpt-5.2"]);
+  });
+
   it("computes whether any model fallbacks are configured via shared helper", () => {
-    const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
+    const cfg = withConnected({ agents: { list: [{ id: "main" }, { id: "support" }] } }, "anthropic", "openai");
 
     seedRoutingStore({
       rules: [

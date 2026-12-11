@@ -148,6 +148,14 @@ export type RunEmbeddedPiAgentParams = {
   suppressAssistantDisplay?: boolean;
   /** Suppress lifecycle start/end/error events for an internal pre-turn inside a parent run. */
   suppressLifecycleEvents?: boolean;
+  /**
+   * Internal pre-compaction check hook: intercepts `oc_subagents(action="compact")`
+   * during a `pre-compaction-check` turn and captures the confirmed pin ids
+   * without scheduling a competing in-turn compaction.
+   */
+  onPreCompactionConfirmed?: (confirmedPins: readonly string[]) => void;
+  /** Fires once this run acquires its lanes and turn slot (and was not withdrawn while queued). */
+  onRunStarted?: () => void;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
   /**
@@ -172,6 +180,12 @@ export type RunEmbeddedPiAgentParams = {
    * are found for a vision model, as it was when it rode the prompt.
    */
   inboundSystemEntries?: InboundSystemEntry[];
+  /**
+   * Exact door-verified attachment paths for the current turn (e.g. web uploads
+   * validated by `chat.send`) that an outside turn may open with `read`. Never
+   * populated from untrusted message text.
+   */
+  inboundAttachmentPaths?: readonly string[];
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */
   clientTools?: ClientToolDefinition[];
@@ -181,6 +195,18 @@ export type RunEmbeddedPiAgentParams = {
   model?: string;
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user";
+  /**
+   * Hard payer-affinity profile allowlist (from `@profileId` chain entries or migrated
+   * router pins). Restricts selection and in-run rotation strictly to these profiles so
+   * dispatch never widens onto a direct or other-router account.
+   */
+  allowedProfileIds?: readonly string[];
+  /**
+   * Active account pool ID (D-1203). When set to a non-default or unreadable pool,
+   * acts as a hard payer fence restricting account selection, rotation, and key resolution
+   * strictly to accounts in that pool (intersected with `allowedProfileIds` if both are set).
+   */
+  poolId?: string;
   /**
    * Explicit provider/account-health probe. Provider failures always surface
    * as FailoverError to the direct probe caller. When a profile is selected it
@@ -256,6 +282,11 @@ export type RunEmbeddedPiAgentParams = {
    * A message with provenance carries its origin there (`sessions/message-origin.ts`).
    */
   messageOrigin?: MessageOrigin;
+  /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for
+   * a hook ingress run (T-1210). Never read from request payloads.
+   */
+  hookSourceId?: string;
   /**
    * The scheduled jobs whose run this is, by id: the job itself, then the jobs
    * the turn that made it descends from (`parentJobs`). Set by the scheduler's

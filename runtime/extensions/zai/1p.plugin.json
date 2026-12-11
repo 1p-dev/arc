@@ -92,5 +92,22 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "zai",
+      "provider": "zai",
+      "title": "Z.AI",
+      "subtitle": "Z.AI GLM API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "zai": {
+      "displayName": "Z.AI",
+      "logo": "zai",
+      "familyId": "Z.AI",
+      "headerChipMode": "usage"
+    }
   }
 }

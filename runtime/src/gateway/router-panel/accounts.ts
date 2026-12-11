@@ -11,16 +11,22 @@
  * (the providers tool), never to a read-only client or a sandboxed agent.
  */
 
+import { snapshotAccountNameState } from "../../agents/auth-profiles/adapter-naming.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
-import { routerAccountNameState } from "../../agents/providers/router-account-names.js";
-import { getRouterDerivedAccounts, getRouterManagementView } from "../../agents/providers/router-management-view.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import type {
   RouterDerivedAccount,
   RouterManagementView,
   RouterUpstream,
   RouterUpstreamAccount,
 } from "../../agents/providers/router-provider.types.js";
-import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
+import {
+  getAdapterSnapshots,
+  getAdapterSyncRefusals,
+  virtualAccountProfileId,
+  type AdapterSyncRefusalRecord,
+  type VirtualAccountSnapshot,
+} from "../../agents/providers/virtual-account-adapter.js";
 import { USAGE_EVENT_RETENTION_DAYS } from "../usage-db/schema.js";
 import { readRouterAccountUsage, type RouterAccountUsage } from "../usage-db/store.js";
 
@@ -39,6 +45,11 @@ export type RouterAccountView = RouterUpstreamAccount & {
    * lists no plain models for it, so nothing tells whether it already has a name and Arc leaves it alone.
    */
   nameState?: "unnamed" | "unknown";
+  /**
+   * True when adapter sync refused this router account (`hand-made-profile`) because a direct sign-in holds its
+   * profile id; the router's own login sits unused.
+   */
+  heldByDirectSignIn?: true;
 };
 
 export type RouterUpstreamAccountsView = Omit<RouterUpstream, "accounts" | "models"> & {
@@ -57,17 +68,120 @@ export type RouterAccountsDeps = {
   getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined;
   getDerived?: (provider: string) => readonly RouterDerivedAccount[];
   getView?: (provider: string) => RouterManagementView | undefined;
+  getSnapshots?: (provider: string) => readonly VirtualAccountSnapshot[] | undefined;
+  getRefusals?: (provider: string) => readonly AdapterSyncRefusalRecord[] | undefined;
   readUsage?: typeof readRouterAccountUsage;
   now?: () => number;
 };
 
+/** Build `RouterUpstream[]` from stored virtual accounts and the latest adapter snapshot cache. */
+export function buildVirtualAccountUpstreams(
+  provider: string,
+  snapshots?: readonly VirtualAccountSnapshot[],
+): RouterUpstream[] | undefined {
+  const key = provider.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  const byProvider = new Map<string, RouterUpstream>();
+  const seenRefs = new Set<string>();
+  const addEntry = (entry: {
+    provider: string;
+    kind: "subscription" | "api" | "included" | "unknown";
+    ref: string;
+    label: string;
+    plan?: string;
+    status: "active" | "disabled" | "needs-sign-in" | "blocked" | "error";
+    models: string[];
+  }) => {
+    if (seenRefs.has(entry.ref)) {
+      return;
+    }
+    seenRefs.add(entry.ref);
+    const id = entry.provider.trim().toLowerCase();
+    const existing = byProvider.get(id);
+    if (existing) {
+      existing.accounts.push({ ref: entry.ref, label: entry.label, status: entry.status });
+      for (const m of entry.models) {
+        if (!existing.models.includes(m)) {
+          existing.models.push(m);
+        }
+      }
+      return;
+    }
+    byProvider.set(id, {
+      id,
+      company: id,
+      kind: entry.kind,
+      label: entry.plan ?? id,
+      ...(entry.plan ? { plan: entry.plan } : {}),
+      source: "management",
+      accounts: [{ ref: entry.ref, label: entry.label, status: entry.status }],
+      models: [...entry.models],
+    });
+  };
+
+  for (const snap of snapshots ?? getAdapterSnapshots(provider) ?? []) {
+    const status =
+      snap.display?.status === "disabled_upstream"
+        ? "disabled"
+        : snap.display?.status === "sign_in_failed"
+          ? "needs-sign-in"
+          : "active";
+    addEntry({
+      provider: snap.provider,
+      kind: snap.accountKind,
+      ref: snap.ref,
+      label: snap.display?.email || snap.prefix || snap.ref,
+      plan: snap.display?.plan,
+      status,
+      models: snap.servedModels,
+    });
+  }
+
+  try {
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    for (const credential of Object.values(store.profiles ?? {})) {
+      if (!isVirtualAccountCredential(credential)) {
+        continue;
+      }
+      if (
+        credential.via.adapter.trim().toLowerCase() !== key &&
+        !credential.via.connectionProfileId.toLowerCase().startsWith(`${key}:`)
+      ) {
+        continue;
+      }
+      const status =
+        credential.display?.status === "disabled_upstream"
+          ? "disabled"
+          : credential.display?.status === "sign_in_failed"
+            ? "needs-sign-in"
+            : "active";
+      addEntry({
+        provider: credential.provider,
+        kind: credential.accountKind,
+        ref: credential.via.ref,
+        label: credential.metadata?.displayName?.trim() || credential.display?.email || credential.via.prefix,
+        plan: credential.display?.plan,
+        status,
+        models: credential.servedModels,
+      });
+    }
+  } catch {
+    // Best-effort store read.
+  }
+
+  const out = [...byProvider.values()];
+  return out.length > 0 ? out : undefined;
+}
+
 /**
- * The accounts behind `provider`'s router, by service. Undefined when discovery has declared nothing for it yet (no
- * management key linked, or no read yet). Usage that can't be read leaves the accounts without figures rather than
- * hiding them.
+ * The accounts behind `provider`'s router, by service. Undefined when no virtual accounts or adapter
+ * snapshots exist yet. Usage that can't be read leaves the accounts without figures rather than hiding them.
  */
 export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = {}): RouterAccountsView | undefined {
-  const upstreams = (deps.getUpstreams ?? getRouterUpstreams)(provider);
+  const snapshots = (deps.getSnapshots ?? getAdapterSnapshots)(provider);
+  const upstreams = deps.getUpstreams ? deps.getUpstreams(provider) : buildVirtualAccountUpstreams(provider, snapshots);
   if (!upstreams || upstreams.length === 0) {
     return undefined;
   }
@@ -83,19 +197,58 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
   } catch {
     // Accounting is best-effort: the accounts still show, without figures.
   }
-  let derivedByRef = new Map<string, string>();
+  const derivedByRef = new Map<string, string>();
   try {
-    derivedByRef = new Map(
-      (deps.getDerived ?? defaultDerived)(provider).map((account) => [account.ref, account.profileId] as const),
-    );
+    if (deps.getDerived) {
+      for (const account of deps.getDerived(provider)) {
+        derivedByRef.set(account.ref, account.profileId);
+      }
+    } else {
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const normalizedProvider = provider.trim().toLowerCase();
+      for (const [profileId, credential] of Object.entries(store.profiles ?? {})) {
+        if (
+          isVirtualAccountCredential(credential) &&
+          (credential.via.adapter.trim().toLowerCase() === normalizedProvider ||
+            credential.via.connectionProfileId.toLowerCase().startsWith(`${normalizedProvider}:`))
+        ) {
+          derivedByRef.set(credential.via.ref, profileId);
+        }
+      }
+    }
   } catch {
     // Without the list, no account reads as named: the panel shows every one as not named yet.
   }
-  const nameStates = new Map<string, "named" | "unnamed" | "unknown">(
-    ((deps.getView ?? getRouterManagementView)(provider)?.accounts ?? []).map(
-      (account) => [account.ref, routerAccountNameState(account)] as const,
-    ),
-  );
+  const nameStates = new Map<string, "named" | "unnamed" | "unknown">();
+  const snapshotByRef = new Map<string, VirtualAccountSnapshot>();
+  for (const snap of snapshots ?? []) {
+    snapshotByRef.set(snap.ref, snap);
+    nameStates.set(snap.ref, snapshotAccountNameState(snap));
+  }
+  const refusals = (deps.getRefusals ?? getAdapterSyncRefusals)(provider) ?? [];
+  const heldRefs = new Set<string>();
+  const heldProfileIds = new Set<string>();
+  for (const refusal of refusals) {
+    if (refusal.reason !== "hand-made-profile") {
+      continue;
+    }
+    if (refusal.ref) {
+      heldRefs.add(refusal.ref);
+    }
+    heldProfileIds.add(refusal.profileId);
+  }
+  for (const account of deps.getView?.(provider)?.accounts ?? []) {
+    if (!nameStates.has(account.ref)) {
+      nameStates.set(
+        account.ref,
+        account.prefix
+          ? "named"
+          : account.models.length === 0 || account.models.some((m) => m.id.includes("/"))
+            ? "unknown"
+            : "unnamed",
+      );
+    }
+  }
   return {
     usageDays: USAGE_EVENT_RETENTION_DAYS,
     upstreams: upstreams.map(({ accounts, models, ...upstream }) => ({
@@ -104,25 +257,25 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
       accounts: accounts.map((account) => {
         const served = usage.get(account.ref);
         const profileId = derivedByRef.get(account.ref);
-        const state = profileId ? undefined : nameStates.get(account.ref);
-        // An account the router shows with a prefix but no Arc account (a clash) can't be named again either.
+        const snap = snapshotByRef.get(account.ref);
+        const expectedProfileId = snap?.prefix
+          ? virtualAccountProfileId(snap.provider, provider, snap.prefix)
+          : undefined;
+        const heldByDirectSignIn =
+          !profileId &&
+          (heldRefs.has(account.ref) || (expectedProfileId !== undefined && heldProfileIds.has(expectedProfileId)))
+            ? (true as const)
+            : undefined;
+        const state = profileId || heldByDirectSignIn ? undefined : nameStates.get(account.ref);
         const nameState = state === "unnamed" ? "unnamed" : state ? "unknown" : undefined;
         return {
           ...account,
           ...(served ? { usage: served } : {}),
           ...(profileId ? { profileId } : {}),
           ...(nameState ? { nameState } : {}),
+          ...(heldByDirectSignIn ? { heldByDirectSignIn } : {}),
         };
       }),
     })),
   };
-}
-
-function defaultDerived(provider: string): readonly RouterDerivedAccount[] {
-  return getRouterDerivedAccounts(provider, {
-    storedProfiles: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles as Record<
-      string,
-      unknown
-    >,
-  });
 }

@@ -1,22 +1,57 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
+import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
+import {
+  accountKindOfStoredProfile,
+  billingPhraseOfStoredProfile,
+  onlyWhenPickedRefusal,
+  type OnlyWhenPickedRefusal,
+} from "../../agents/auth-profiles/routability.js";
+import {
+  routerConnectionsOffInArc,
+  routerRowsServedByAccounts,
+} from "../../agents/auth-profiles/router-connection-rows.js";
+import {
+  ensureAuthProfileStore,
+  getAuthProfileStoreFileStamp,
+  getAuthProfileStoreGeneration,
+  withAuthProfileStoreReadScope,
+} from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
+import { createBatchAvailabilityEvaluator, evaluateAvailability } from "../../agents/availability/evaluate.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
-import { listRouterUpstreams, summarizeRouterUpstream } from "../../agents/providers/router-upstreams.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
+import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
+import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
+import { routingStoreRevision } from "../../agents/routing/store.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
+import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
+import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
-import { selectProviderTestModel } from "../../canon/test-model.js";
+import { describeProviderAccount } from "../../canon/provider-account-subject.js";
+import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
 import {
   curatedCatalogueNews,
   curatedCatalogueNewsSince,
+  curatedCatalogueRevision,
   curatedRankingSources,
+  curatedRowIdForSpelling,
+  curatedRowsForProvider,
+  gradesOf,
   isCuratedChatUnsupported,
 } from "../../catalog/curated-models.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
+import { recordLoopHolder } from "../../infra/loop-holders.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateModelsListParams } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -37,6 +72,67 @@ function withConfiguredEffort(params: {
 }
 
 /**
+ * Same canonical-curated preference as `account-test.ts`: when a router provider has rows mapped via `canonicalRef`
+ * to an active curated model, rank those active curated rows using canonical cost and cost grade (without mutating
+ * catalog entries) so retired unmapped rows like `claude-3-5-haiku-20241022` never receive `testModel: true`.
+ * Kept local (no import of `account-test.ts`) so `models.ts` stays off the memory-provider scan graph.
+ */
+function selectListedTestModel(entries: readonly ModelCatalogEntry[], provider: string): ModelCatalogEntry | undefined {
+  const wanted = provider.trim().toLowerCase();
+  const providerEntries = entries.filter((entry) => entry.provider.toLowerCase() === wanted);
+  if (providerEntries.length === 0) {
+    return undefined;
+  }
+  const curatedCandidates: Array<TestModelCandidate & { readonly original: ModelCatalogEntry }> = [];
+  for (const entry of providerEntries) {
+    const ref = entry.canonicalRef?.trim();
+    if (!ref) {
+      continue;
+    }
+    const slash = ref.indexOf("/");
+    if (slash <= 0 || slash >= ref.length - 1) {
+      continue;
+    }
+    const canonicalProvider = ref.slice(0, slash).trim().toLowerCase();
+    const canonicalModelId = ref.slice(slash + 1).trim();
+    if (!canonicalProvider || !canonicalModelId) {
+      continue;
+    }
+    const rows = curatedRowsForProvider(canonicalProvider);
+    if (rows.length === 0) {
+      continue;
+    }
+    const resolvedId = curatedRowIdForSpelling(canonicalProvider, canonicalModelId) ?? canonicalModelId;
+    const target = resolvedId.trim().toLowerCase();
+    const curated = rows.find((row) => row.id.toLowerCase() === target);
+    if (!curated) {
+      continue;
+    }
+    const canonicalProviderGrades = gradesOf(curated).provider;
+    let providerGrades: NonNullable<ModelCatalogEntry["grades"]>["provider"];
+    if (canonicalProviderGrades) {
+      const { powerOff: _powerOff, onPlan: _onPlan, ...rest } = canonicalProviderGrades;
+      providerGrades = rest;
+    }
+    curatedCandidates.push({
+      ...entry,
+      ...((entry.costUnknown || !entry.cost) && curated.cost ? { cost: curated.cost, costUnknown: false } : {}),
+      ...(entry.grades?.provider?.cost === undefined && providerGrades
+        ? { grades: { ...entry.grades, provider: { ...entry.grades?.provider, ...providerGrades } } }
+        : {}),
+      original: entry,
+    });
+  }
+  if (curatedCandidates.length > 0) {
+    const pick = selectProviderTestModel(curatedCandidates, provider);
+    if (pick) {
+      return pick.original;
+    }
+  }
+  return selectProviderTestModel(providerEntries, provider);
+}
+
+/**
  * How a model bills for chat on its active account, as `models.list` says it: the chat's model chip names a model that
  * bills per use from it, so no per-use turn is silent (T-01ba3cb8b672). Fail-open: absent when it cannot be read.
  */
@@ -48,14 +144,249 @@ function billingOf(provider: string, id: string): { billing?: string } {
   }
 }
 
+const MODELS_LIST_CACHE_TTL_MS = 5_000;
+
+type ModelsListPayload = ReturnType<typeof listModels>;
+
+type WireModelVerdict = Pick<
+  AvailabilityVerdict,
+  "automatic" | "pickable" | "enabled" | "canBill" | "billingPhrase" | "reason" | "explanation" | "retryAt"
+>;
+
+export type WireModelServedBy = {
+  profileId: string;
+  label: string;
+  billing: BillingPhrase;
+};
+
+export type WireModelServingRefusal = {
+  code: "only_when_picked";
+  message: string;
+  placedLabel?: string;
+  keptOutLabel?: string;
+};
+
+/**
+ * Operator-facing label for an account in the model picker: operator name first, then sign-in email, then plain
+ * credential kind ("sign-in" or "API key"), with ` · via <router>` for virtual accounts. Never falls back to a raw
+ * profile id suffix (such as a UUID or `:default`).
+ */
+function servingAccountLabel(store: AuthProfileStore, profileId: string): string {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  const explicitName = authProfileDisplayName(credential);
+  const directEmail =
+    typeof (credential as { email?: unknown } | undefined)?.email === "string"
+      ? (credential as { email: string }).email.trim() || undefined
+      : undefined;
+  const virtualEmail = isVirtualAccountCredential(credential) ? credential.display?.email : undefined;
+  const email = directEmail ?? virtualEmail;
+  const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
+  const kind = !explicitName && !email && credential ? accountKindOfStoredProfile(store, profileId) : undefined;
+  const fallbackKind =
+    kind === "subscription" ? "sign-in" : kind === "included" ? "included" : kind === "api" ? "API key" : undefined;
+  return describeProviderAccount({
+    profileId,
+    ...(credential ? { provider: credential.provider } : {}),
+    ...(explicitName ? { accountName: explicitName } : fallbackKind ? { accountName: fallbackKind } : {}),
+    ...(email ? { email } : {}),
+    ...(viaLabel ? { viaLabel } : {}),
+  }).subject;
+}
+
+function formatServingRefusal(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): WireModelServingRefusal {
+  const placedId = refusal.placed[0];
+  const keptOutId = refusal.keptOut[0];
+  const placedLabel = placedId ? servingAccountLabel(store, placedId) : undefined;
+  const keptOutLabel = keptOutId ? servingAccountLabel(store, keptOutId) : undefined;
+  const why =
+    placedId && accountUseRefusal(store, placedId)
+      ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
+      : `${placedLabel ?? "Your default account"} can't serve this right now.`;
+  const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
+  return {
+    code: "only_when_picked",
+    message,
+    ...(placedLabel ? { placedLabel } : {}),
+    ...(keptOutLabel ? { keptOutLabel } : {}),
+  };
+}
+
+/**
+ * Which account will answer `(provider, modelId)` in a chat using `poolId`, asked of the exact same #1049 order and
+ * partition (`resolveAuthProfileOrderForUse` + `partitionRoutableProfiles` + `onlyWhenPickedRefusal`) that chat turns
+ * run (T-1207). No second decider.
+ */
+function resolveChatServingAccount(params: {
+  store: AuthProfileStore | undefined;
+  cfg: PlayerOneConfig;
+  provider: string;
+  modelId: string;
+  poolId?: string;
+  verdictEnabled: boolean;
+  now: number;
+}): { servedBy?: WireModelServedBy; servingRefusal?: WireModelServingRefusal } {
+  if (!params.verdictEnabled || !params.store) {
+    return {};
+  }
+  const store = params.store;
+  try {
+    const accountOrder = resolveAuthProfileOrderForUse({
+      cfg: params.cfg,
+      store,
+      provider: params.provider,
+      modelId: params.modelId,
+      routableFor: "chat",
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      now: params.now,
+    });
+    if (accountOrder.order.length === 0 && accountOrder.onlyWhenPicked) {
+      return { servingRefusal: formatServingRefusal(store, accountOrder.onlyWhenPicked) };
+    }
+    const hasAvailable = accountOrder.order.some(
+      (id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now),
+    );
+    if (!hasAvailable) {
+      // Every placed/routable account is currently unavailable (operator-disabled or cooling). Ask the #1049 decider
+      // against the remaining usable kept-out accounts so the picker refuses fallback rather than showing an
+      // unavailable account as live or silently falling back to an only-when-picked key.
+      const usableKeptOut = (accountOrder.keptOut ?? []).filter(
+        (id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now),
+      );
+      if (usableKeptOut.length > 0) {
+        const refusal = onlyWhenPickedRefusal({
+          store,
+          provider: params.provider,
+          kind: "chat",
+          modelId: params.modelId,
+          keptOut: usableKeptOut,
+        });
+        if (refusal) {
+          return { servingRefusal: formatServingRefusal(store, refusal) };
+        }
+      }
+    }
+    const profileId = accountOrder.order.find(
+      (id) => !isOperatorDisableActive(store.operatorDisabled?.[id], params.now) && Boolean(store.profiles?.[id]),
+    );
+    if (!profileId) {
+      return {};
+    }
+    return {
+      servedBy: {
+        profileId,
+        label: servingAccountLabel(store, profileId),
+        billing: billingPhraseOfStoredProfile(store, profileId, params.modelId),
+      },
+    };
+  } catch {
+    return {};
+  }
+}
+
+function toWireModelVerdict(verdict: AvailabilityVerdict): WireModelVerdict {
+  return {
+    automatic: verdict.automatic,
+    pickable: verdict.pickable,
+    enabled: verdict.enabled,
+    canBill: verdict.canBill,
+    billingPhrase: verdict.billingPhrase,
+    reason: verdict.reason,
+    explanation: verdict.explanation,
+    ...(verdict.retryAt !== undefined ? { retryAt: verdict.retryAt } : {}),
+  };
+}
+
+type ModelsListCacheEntry = {
+  catalog: ModelCatalogEntry[];
+  cfg: PlayerOneConfig;
+  agentDir: string;
+  poolId: string | undefined;
+  catalogueRevision: number;
+  catalogChangeGeneration: number;
+  routingRevision: number;
+  providersRevision: number;
+  authGeneration: number;
+  authFileStamp: string;
+  expiresAtMs: number;
+  payload: ModelsListPayload;
+};
+
+type ModelsListCacheState = {
+  entry: ModelsListCacheEntry | null;
+  buildCount: number;
+};
+
+function modelsListCache(): ModelsListCacheState {
+  return resolveGlobalSingleton<ModelsListCacheState>(Symbol.for("player-one.gateway.models-list-cache"), () => ({
+    entry: null,
+    buildCount: 0,
+  }));
+}
+
+/** Test helper: drop the cached `models.list` payload and reset its build counter. */
+export function clearModelsListCacheForTests(): void {
+  const cache = modelsListCache();
+  cache.entry = null;
+  cache.buildCount = 0;
+}
+
+/** Test/diagnostic helper: how many times the `models.list` payload was built. */
+export function getModelsListCacheBuildCountForTests(): number {
+  return modelsListCache().buildCount;
+}
+
+/**
+ * Earliest future availability recovery deadline in the payload, so a cached
+ * cooled/unavailable annotation never outlives its own `until` timestamp.
+ */
+function earliestAvailabilityUntil(payload: ModelsListPayload, now: number): number {
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const model of payload.models) {
+    const until = model.availability?.until;
+    if (typeof until === "number" && Number.isFinite(until) && until > now && until < earliest) {
+      earliest = until;
+    }
+    const retryAt = model.verdict?.retryAt;
+    if (typeof retryAt === "number" && Number.isFinite(retryAt) && retryAt > now && retryAt < earliest) {
+      earliest = retryAt;
+    }
+  }
+  return earliest;
+}
+
 /** The models.list payload for the catalogue in hand: synchronous, so one read scope covers it. */
-function listModels(catalog: ModelCatalogEntry[]) {
-  const cfg = loadConfig();
+function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir: string, poolId?: string) {
   const { allowedCatalog } = buildAllowedModelSet({
     cfg,
     catalog,
   });
-  const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  // A router connection's own row that a synced account in a real service serves is left out: that account lists
+  // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
+  // A connection whose plain pool reaches an account off in Arc lists none of its own rows (Use in Arc 03 row 7).
+  const { authStore, servedByAccounts, connectionsOff } = (() => {
+    try {
+      const store = ensureAuthProfileStore(agentDir);
+      return {
+        authStore: store,
+        servedByAccounts: routerRowsServedByAccounts(store),
+        connectionsOff: routerConnectionsOffInArc(store),
+      };
+    } catch {
+      return {
+        authStore: undefined as AuthProfileStore | undefined,
+        servedByAccounts: new Map<string, Set<string>>(),
+        connectionsOff: new Set<string>(),
+      };
+    }
+  })();
+  const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  const base =
+    servedByAccounts.size > 0 || connectionsOff.size > 0
+      ? allowed.filter((entry) => {
+          const provider = normalizeProviderIdForAuth(entry.provider);
+          return !connectionsOff.has(provider) && !servedByAccounts.get(provider)?.has(entry.id.toLowerCase());
+        })
+      : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing
   // store is unavailable the field is simply absent — the list itself must
@@ -81,7 +412,6 @@ function listModels(catalog: ModelCatalogEntry[]) {
   // How each row bills and the level that decided it (the routing experience): every row says both.
   const decisionFor = collectChatRowDecisions();
   const connectedByProvider = new Map<string, boolean>();
-  const agentDir = resolvePlayerOneCodingAgentDir();
   for (const entry of base) {
     if (connectedByProvider.has(entry.provider)) {
       continue;
@@ -101,7 +431,7 @@ function listModels(catalog: ModelCatalogEntry[]) {
     try {
       const picks = new Map<string, string>();
       for (const provider of new Set(base.map((entry) => entry.provider))) {
-        const pick = selectProviderTestModel(base, provider);
+        const pick = selectListedTestModel(base, provider);
         if (pick) {
           picks.set(provider, pick.id);
         }
@@ -111,35 +441,121 @@ function listModels(catalog: ModelCatalogEntry[]) {
       return null;
     }
   })();
-  const models = base.map((entry) => {
+  const now = Date.now();
+  const evaluateVerdict = createBatchAvailabilityEvaluator({
+    kind: "chat",
+    ...(poolId ? { poolId } : {}),
+    caller: "operator",
+    now,
+    deps: { agentDir },
+  });
+  const annotated = base.map((entry) => {
     const availability = availabilityFor(entry.provider, entry.id);
     const notRoutable = notRoutableFor(entry.provider, entry.id);
     const decision = decisionFor(entry.provider, entry.id, {
       off: availability?.state === "unavailable" && availability.source === "operator",
     });
+    const cleanEntryName = stripEffortFromModelName(entry.name);
+    const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, cleanEntryName);
+    const { servedBy, servingRefusal } = resolveChatServingAccount({
+      store: authStore,
+      cfg,
+      provider: entry.provider,
+      modelId: entry.id,
+      poolId,
+      verdictEnabled: fullVerdict.enabled,
+      now,
+    });
+    const rawVerdict = toWireModelVerdict(fullVerdict);
+    const verdict: WireModelVerdict = servingRefusal
+      ? {
+          ...rawVerdict,
+          automatic: false,
+          pickable: false,
+          explanation: servingRefusal.message,
+        }
+      : rawVerdict;
     return {
       // A Player One AI plan row shows nothing that names or prices its real model (trust review of #782, P1-1).
-      ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
+      ...withoutPlanModelIdentity(withConfiguredEffort({ entry: { ...entry, name: cleanEntryName }, cfg, catalog })),
       connected: connectedByProvider.get(entry.provider) ?? false,
       ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
       ...(availability ? { availability } : {}),
       ...(notRoutable ? { notRoutable } : {}),
-      billing: decision.billing,
+      billing: servedBy?.billing ?? decision.billing,
       decidedBy: decision.decidedBy,
+      verdict,
+      off: !verdict.enabled,
+      ...(servedBy ? { servedBy } : {}),
+      ...(servingRefusal ? { servingRefusal } : {}),
       // Whether the row is a chat model: an image generator, a decision model or another specialist the catalogue
       // grades out of chat (`capabilities.chat: "unsupported"`) is not, and no page lists it as one.
       chatCapable: entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
       ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
     };
   });
-  // What is behind each router that has rows here: one declaration per router, which rows name by id. Each
-  // upstream says how many accounts it has and the worst state among them, never the accounts (their labels are
-  // emails, and agents' tools read this list); Accounts and usage read the full accounts from core.
-  const listedProviders = new Set(models.map((model) => model.provider.toLowerCase()));
-  const routers = listRouterUpstreams()
-    .filter((router) => listedProviders.has(router.provider))
-    .map((router) => ({ provider: router.provider, upstreams: router.upstreams.map(summarizeRouterUpstream) }));
-  return { models, ...(routers.length > 0 ? { routers } : {}) };
+  // Fold effort-suffixed siblings within the same (provider, upstream) group into one display row with Option A
+  // effort-to-id mapping; every underlying id stays registered so saved pins/routes/rules keep resolving.
+  const { folded: models } = foldEffortVariantEntries(annotated);
+  return { models };
+}
+
+function listModelsCached(catalog: ModelCatalogEntry[], poolId?: string): ModelsListPayload {
+  const cache = modelsListCache();
+  const cfg = loadConfig();
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  const now = Date.now();
+  const catalogueRevision = curatedCatalogueRevision();
+  const catalogChangeGeneration = getCatalogChangeGeneration();
+  const routingRevision = routingStoreRevision();
+  const providersRevision = providersStoreRevision();
+  const authGeneration = getAuthProfileStoreGeneration();
+  const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
+  const cached = cache.entry;
+  if (
+    cached &&
+    authFileStamp !== undefined &&
+    now < cached.expiresAtMs &&
+    cached.catalog === catalog &&
+    cached.cfg === cfg &&
+    cached.agentDir === agentDir &&
+    cached.poolId === poolId &&
+    cached.catalogueRevision === catalogueRevision &&
+    cached.catalogChangeGeneration === catalogChangeGeneration &&
+    cached.routingRevision === routingRevision &&
+    cached.providersRevision === providersRevision &&
+    cached.authGeneration === authGeneration &&
+    cached.authFileStamp === authFileStamp
+  ) {
+    return cached.payload;
+  }
+  const startedAt = Date.now();
+  // Everything below is synchronous and asks the accounts store per provider and per row: one store for the
+  // whole list (whole-scan audit, row 14).
+  const payload = withAuthProfileStoreReadScope(() => listModels(catalog, cfg, agentDir, poolId));
+  const finishedAt = Date.now();
+  recordLoopHolder("rpc:models.list", finishedAt - startedAt);
+  cache.buildCount += 1;
+  if (authFileStamp !== undefined) {
+    const expiresAtMs = Math.min(finishedAt + MODELS_LIST_CACHE_TTL_MS, earliestAvailabilityUntil(payload, finishedAt));
+    cache.entry = {
+      catalog,
+      cfg,
+      agentDir,
+      poolId,
+      catalogueRevision: curatedCatalogueRevision(),
+      catalogChangeGeneration: getCatalogChangeGeneration(),
+      routingRevision: routingStoreRevision(),
+      providersRevision: providersStoreRevision(),
+      authGeneration: getAuthProfileStoreGeneration(),
+      authFileStamp,
+      expiresAtMs,
+      payload,
+    };
+  } else {
+    cache.entry = null;
+  }
+  return payload;
 }
 
 export const modelsHandlers: GatewayRequestHandlers = {
@@ -157,9 +573,11 @@ export const modelsHandlers: GatewayRequestHandlers = {
     }
     try {
       const catalog = await context.loadGatewayModelCatalog();
-      // Everything below is synchronous and asks the accounts store per provider and per row: one store for the
-      // whole list (whole-scan audit, row 14).
-      const listed = withAuthProfileStoreReadScope(() => listModels(catalog));
+      const poolId =
+        typeof (params as { poolId?: unknown } | undefined)?.poolId === "string"
+          ? (params as { poolId: string }).poolId.trim() || undefined
+          : undefined;
+      const listed = listModelsCached(catalog, poolId);
       respond(true, listed, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -192,9 +610,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
   // -- a hit never rebuilds it. Responds `{ model: null }` for an unknown id
   // (never an error) so a stale/renamed id degrades gracefully.
   "models.get": async ({ params, respond, context }) => {
-    const p = (params ?? {}) as { provider?: unknown; id?: unknown };
+    const p = (params ?? {}) as { provider?: unknown; id?: unknown; poolId?: unknown };
     const provider = typeof p.provider === "string" ? p.provider.trim() : "";
     const id = typeof p.id === "string" ? p.id.trim() : "";
+    const poolId = typeof p.poolId === "string" ? p.poolId.trim() || undefined : undefined;
     if (!provider || !id) {
       respond(
         false,
@@ -206,12 +625,67 @@ export const modelsHandlers: GatewayRequestHandlers = {
     try {
       const catalog = await context.loadGatewayModelCatalog();
       const cfg = loadConfig();
+      const agentDir = resolvePlayerOneCodingAgentDir();
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
-        ? {
-            ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
-            ...withAuthProfileStoreReadScope(() => billingOf(provider, id)),
-          }
+        ? withAuthProfileStoreReadScope(() => {
+            const now = Date.now();
+            const authStore = (() => {
+              try {
+                return ensureAuthProfileStore(agentDir);
+              } catch {
+                return undefined;
+              }
+            })();
+            const sameProvider = catalog.filter((e) => e.provider === provider);
+            const { groupByMemberKey } = foldEffortVariantEntries(sameProvider);
+            const foldedGroup = groupByMemberKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+            const cleanName = foldedGroup?.name ?? stripEffortFromModelName(entry.name);
+            const fullVerdict = evaluateAvailability(
+              {
+                kind: "chat",
+                modelRef: { provider, model: id },
+                ...(poolId ? { poolId } : {}),
+                caller: "operator",
+                now,
+              },
+              { modelLabel: cleanName, agentDir },
+            );
+            const { servedBy, servingRefusal } = resolveChatServingAccount({
+              store: authStore,
+              cfg,
+              provider,
+              modelId: id,
+              poolId,
+              verdictEnabled: fullVerdict.enabled,
+              now,
+            });
+            const rawVerdict = toWireModelVerdict(fullVerdict);
+            const verdict: WireModelVerdict = servingRefusal
+              ? {
+                  ...rawVerdict,
+                  automatic: false,
+                  pickable: false,
+                  explanation: servingRefusal.message,
+                }
+              : rawVerdict;
+            const baseEntry: ModelCatalogEntry = {
+              ...entry,
+              name: cleanName,
+              ...(foldedGroup?.effort ? { effort: foldedGroup.effort } : {}),
+              ...(foldedGroup?.effortVariants ? { effortVariants: foldedGroup.effortVariants } : {}),
+              ...(foldedGroup?.foldedIds ? { foldedIds: foldedGroup.foldedIds } : {}),
+            };
+            const fallbackBilling = billingOf(provider, id);
+            return {
+              ...withoutPlanModelIdentity(withConfiguredEffort({ entry: baseEntry, cfg, catalog })),
+              ...(servedBy ? { billing: servedBy.billing } : fallbackBilling),
+              verdict,
+              off: !verdict.enabled,
+              ...(servedBy ? { servedBy } : {}),
+              ...(servingRefusal ? { servingRefusal } : {}),
+            };
+          })
         : null;
       respond(true, { model }, undefined);
     } catch (err) {

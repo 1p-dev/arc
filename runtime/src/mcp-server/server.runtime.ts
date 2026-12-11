@@ -226,13 +226,37 @@ async function buildHarnessSessionServer(
   onToolsChanged: () => void,
 ): Promise<McpServer> {
   const lists = listsTools(body);
-  const needsAgentTools = lists || calledToolNames(body).some((name) => !SELF_CONTAINED_TOOL_NAMES.has(name));
-  const agentTools = needsAgentTools ? buildSessionAgentTools(actor, SESSION_TOOL_NAMES) : [];
+  const called = calledToolNames(body);
+  const needsLoadingTools =
+    lists ||
+    called.some(
+      (name) =>
+        name === SESSION_TOOLS_SEARCH_NAME || name === SESSION_TOOLS_LOAD_NAME || name === SESSION_TOOLS_CALL_NAME,
+    );
+  const calledAgentNames = called.filter((name) => !SESSION_TOOL_NAMES.has(name));
+  const needsAgentTools = needsLoadingTools || calledAgentNames.length > 0;
+  const callsMessaging = called.some((name) => name === TEAMMATE_TOOL_NAME || name === TEAMMATE_SEND_TOOL_NAME);
+  const agentTools = needsAgentTools
+    ? buildSessionAgentTools(
+        actor,
+        SESSION_TOOL_NAMES,
+        undefined,
+        needsLoadingTools
+          ? { includeSendDoor: callsMessaging }
+          : { onlyToolNames: new Set(calledAgentNames), includeSendDoor: callsMessaging },
+      )
+    : [];
   // An agent with no tools served has nothing to find, so it is given no tools to find them, and its list stays whole.
+  const eagerSessionTools = HARNESS_SESSION_TOOLS.filter((tool) => !ON_DEMAND_SESSION_TOOL_NAMES.has(tool.name));
   const onDemand = HARNESS_SESSION_TOOLS.filter((tool) => ON_DEMAND_SESSION_TOOL_NAMES.has(tool.name));
   const loading =
-    agentTools.length > 0
-      ? buildSessionToolLoadingTools({ actor, universe: [...onDemand, ...agentTools], onListChanged: onToolsChanged })
+    needsLoadingTools && agentTools.length > 0
+      ? buildSessionToolLoadingTools({
+          actor,
+          universe: [...onDemand, ...agentTools],
+          eagerTools: eagerSessionTools,
+          onListChanged: onToolsChanged,
+        })
       : [];
   if (!lists) {
     return buildSessionToolsServer(actor, harnessSessionInstructions(), [

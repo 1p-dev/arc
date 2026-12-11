@@ -21,11 +21,49 @@ import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
+import { type TurnOnAsAsked, type TurnOnChange, turnOnChangedSince } from "./turn-on-as-asked.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
-/** Whether this account is a sign-in, which carries the switch. */
-export function carriesAgentUseSwitch(entry: AuthProfileCredential | undefined): boolean {
-  return entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine";
+type VirtualAccountAgentUseMeta = {
+  accountKind?: "api" | "subscription" | "included";
+};
+
+/**
+ * Reads optional virtual-account transport fields carried on a routed credential (`via` + canon `accountKind`)
+ * without coupling this module to the adapter seam.
+ */
+function readVirtualAccountAgentUseMeta(
+  entry: AuthProfileCredential | undefined,
+): VirtualAccountAgentUseMeta | undefined {
+  if (!entry || typeof entry !== "object") {
+    return undefined;
+  }
+  const raw = entry as AuthProfileCredential & { via?: unknown; accountKind?: unknown };
+  if (!raw.via || typeof raw.via !== "object" || Array.isArray(raw.via)) {
+    return undefined;
+  }
+  const kind = raw.accountKind;
+  const accountKind = kind === "api" || kind === "subscription" || kind === "included" ? kind : undefined;
+  return accountKind ? { accountKind } : {};
+}
+
+/** Whether this account is a sign-in (direct or routed virtual subscription/included), which carries the switch. */
+export function carriesAgentUseSwitch(
+  entry: AuthProfileCredential | undefined,
+  store?: Pick<AuthProfileStore, "profiles" | "agentUse">,
+  profileId?: string,
+): boolean {
+  if (entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine") {
+    return true;
+  }
+  const virtualMeta = readVirtualAccountAgentUseMeta(entry);
+  if (virtualMeta) {
+    if (virtualMeta.accountKind === "subscription" || virtualMeta.accountKind === "included") {
+      return true;
+    }
+    return Boolean(profileId && store?.agentUse?.[profileId] !== undefined);
+  }
+  return false;
 }
 
 /**
@@ -70,10 +108,23 @@ export function agentUseOfProvider(provider: string, setting: AgentUseSetting | 
 /** An account's switch as the store holds it, or undefined for an account that is no sign-in (or is not there). */
 export function accountAgentUse(store: AuthProfileStore, profileId: string): AgentUseState | undefined {
   const entry = store.profiles[profileId];
-  if (!entry || !carriesAgentUseSwitch(entry)) {
+  if (!entry) {
     return undefined;
   }
-  return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  if (entry.type === "oauth" || entry.type === "token" || entry.type === "machine") {
+    return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  }
+  const setting = store.agentUse?.[profileId];
+  const virtualMeta = readVirtualAccountAgentUseMeta(entry);
+  if (virtualMeta) {
+    if (virtualMeta.accountKind !== "subscription" && virtualMeta.accountKind !== "included" && !setting) {
+      return undefined;
+    }
+    // A router copy is stored under its upstream provider's id and reads that provider's default and note: the
+    // vendor's terms bind the subscription however it is driven (Use in Arc, T-1206).
+    return agentUseOfProvider(entry.provider, setting);
+  }
+  return undefined;
 }
 
 /** Whether agents may use this account: yes for one with no switch (a key), else what its switch says. */
@@ -83,14 +134,23 @@ export function agentsMayUseAccount(store: AuthProfileStore, profileId: string):
 
 export type AgentUseWrite =
   | { ok: true; setting: AgentUseSetting }
-  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten" };
+  | { ok: false; error: "unknown_account" | "no_switch" | "unwritten" }
+  | { ok: false; error: "changed"; what: TurnOnChange };
 
 /**
  * Sets one account's switch, recording who and when, through the store's locked update. Refused for an account that
  * is not there or is no sign-in. `by` is `operator` from Accounts, or the confirming session with its why.
  */
 export async function setAccountAgentUse(
-  params: { profileId: string; allowed: boolean; by: string; now?: number; agentDir?: string },
+  params: {
+    profileId: string;
+    allowed: boolean;
+    by: string;
+    now?: number;
+    agentDir?: string;
+    /** For a yes on the operator's card: written only if the switch is still as the card showed it (T-1207). */
+    asAsked?: TurnOnAsAsked;
+  },
   deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
 ): Promise<AgentUseWrite> {
   const setting: AgentUseSetting = {
@@ -99,6 +159,7 @@ export async function setAccountAgentUse(
     at: new Date(params.now ?? Date.now()).toISOString(),
   };
   let refused: "unknown_account" | "no_switch" | undefined;
+  let changed: TurnOnChange | undefined;
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
@@ -107,9 +168,16 @@ export async function setAccountAgentUse(
         refused = "unknown_account";
         return false;
       }
-      if (!carriesAgentUseSwitch(entry)) {
+      if (!carriesAgentUseSwitch(entry, fresh, params.profileId)) {
         refused = "no_switch";
         return false;
+      }
+      const current = params.asAsked ? accountAgentUse(fresh, params.profileId) : undefined;
+      if (params.asAsked && current) {
+        changed = turnOnChangedSince(current, params.asAsked, { terms: false });
+        if (changed) {
+          return false;
+        }
       }
       fresh.agentUse = { ...fresh.agentUse, [params.profileId]: setting };
       return true;
@@ -117,6 +185,9 @@ export async function setAccountAgentUse(
   });
   if (refused) {
     return { ok: false, error: refused };
+  }
+  if (changed) {
+    return { ok: false, error: "changed", what: changed };
   }
   return store ? { ok: true, setting } : { ok: false, error: "unwritten" };
 }

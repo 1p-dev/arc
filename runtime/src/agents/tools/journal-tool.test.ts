@@ -488,6 +488,7 @@ describe("the journal tool's place", () => {
       "pins",
       "teammate_send",
       "lock",
+      "division_rename",
     ]);
     expect(TOOLS_ANY_ACTIVE).toContain(JOURNAL_TOOL_NAME);
   });

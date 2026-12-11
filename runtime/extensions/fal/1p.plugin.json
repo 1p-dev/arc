@@ -28,5 +28,22 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "fal",
+      "provider": "fal",
+      "title": "fal",
+      "subtitle": "fal API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "fal": {
+      "displayName": "fal",
+      "logo": "fal",
+      "familyId": "fal",
+      "headerChipMode": "none"
+    }
   }
 }

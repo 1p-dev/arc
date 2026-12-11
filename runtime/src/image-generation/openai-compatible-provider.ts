@@ -1,11 +1,13 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeAccessRefusal } from "../agents/providers/provider-access-message.js";
 import {
   productionProviderAccessDeps,
   providerAccessDepsForStore,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
+import { getProvider } from "../agents/providers/store.js";
+import { getVirtualAccountAdapter } from "../agents/providers/virtual-account-adapter.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
@@ -46,6 +48,33 @@ const IMAGE_OK_APIS = new Set(["openai-completions", "openai-responses"]);
  */
 export function isKnownNonImageProvider(providerId: string): boolean {
   return getKnownProvider(providerId)?.curated === true && curatedRowsForProvider(providerId).length === 0;
+}
+
+const ROUTER_PARENT_TYPES = new Set(["cliproxy"]);
+
+/**
+ * A router-parent connection (e.g. `cliproxy`, or a custom-named router row
+ * backed by a virtual-account adapter, router type, or `routerPanel` metadata)
+ * whose upstream accounts are exposed as virtual accounts under their real
+ * service providers. Never synthesize a standalone generic OpenAI-Images
+ * adapter or list the router parent itself in `image_generate(action="list")`.
+ */
+export function isRouterParentImageProvider(providerId: string): boolean {
+  const normalized = providerId.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  if (ROUTER_PARENT_TYPES.has(normalized) || getVirtualAccountAdapter(normalized)) {
+    return true;
+  }
+  const record = getProvider(normalized);
+  if (!record) {
+    return false;
+  }
+  const recordType = record.type.trim().toLowerCase();
+  return Boolean(
+    ROUTER_PARENT_TYPES.has(recordType) || getVirtualAccountAdapter(record.type) || record.meta?.routerPanel,
+  );
 }
 
 /** Is a custom connection eligible for the generic OpenAI-Images adapter? True
@@ -164,7 +193,7 @@ export async function discoverCustomImageModels(params: {
     params.authStore ? providerAccessDepsForStore(params.authStore) : productionProviderAccessDeps,
   );
   if (!access.ok) {
-    return { imageModels: [], otherModels: [], error: describeConnectionUnavailable(access.provider, access.reason) };
+    return { imageModels: [], otherModels: [], error: describeAccessRefusal(access) };
   }
   const baseUrl = access.baseUrl?.trim();
   if (!baseUrl) {
@@ -210,6 +239,7 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
   return {
     id: providerId,
     label: providerId,
+    supportsVirtualTransport: true,
     capabilities: {
       // Conservative, OpenAI-standard params only (model/prompt/n/size); no
       // aspect_ratio/resolution, which some compatible hosts reject.
@@ -271,8 +301,10 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
           ? setTimeout(() => controller.abort(), timeoutMs)
           : undefined;
 
+      const wireModel = req.connection?.wireModelId ?? model;
+
       const body: Record<string, unknown> = {
-        model,
+        model: wireModel,
         prompt: req.prompt,
         n: Math.min(req.count ?? 1, 4),
         response_format: "b64_json",
@@ -281,7 +313,8 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
         body.size = req.size;
       }
 
-      const response = await fetch(`${baseUrl.replace(/\/+$/u, "")}/images/generations`, {
+      const fetchFn = req.connection?.fetch ?? fetch;
+      const response = await fetchFn(`${baseUrl.replace(/\/+$/u, "")}/images/generations`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,

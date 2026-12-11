@@ -1,12 +1,3 @@
-// THIS is the live agent-run handler, and now the only one. The runtime
-// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
-// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
-// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
-// all run through here. Post-run behaviour for the UI / homepage chat (model
-// fallback promotion, dev toggles, etc.) belongs HERE.
-// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
-// is gone; its history is under that path if you need it.
-// See engram: 2026-06-01-two-agent-command-implementations.
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
@@ -24,6 +15,18 @@ import {
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
 } from "../agents/harness-permissions/index.js";
+import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+// THIS is the live agent-run handler, and now the only one. The runtime
+// `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
+// the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
+// openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)
+// all run through here. Post-run behaviour for the UI / homepage chat (model
+// fallback promotion, dev toggles, etc.) belongs HERE.
+// The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
+// is gone; its history is under that path if you need it.
+// See engram: 2026-06-01-two-agent-command-implementations.
+import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -32,6 +35,13 @@ import {
 } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import { getSessionProjectId } from "../projects/store.js";
+import { turnUseContext } from "../sessions/turn-use-context.js";
+import {
+  applyOnboardingKickoffRouting,
+  isOnboardingKickoffSystemEntry,
+  resolveOnboardingKickoffThinkingOnce,
+} from "./agent-onboarding-kickoff.js";
 
 const log = createSubsystemLogger("commands/agent");
 const autoLog = createTaggedLogger(log, "auto-model");
@@ -58,6 +68,13 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
+import {
+  parsePinnedModelOverride,
+  resolvePayerAffinityProfiles,
+  resolvePinnedTurnAllowedProfiles,
+  resolveStoredSessionPinProfileId,
+} from "../agents/auth-profiles/payer-affinity.js";
 import { settleSessionAccountForTurn } from "../agents/auth-profiles/place-moving-session.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
@@ -83,6 +100,7 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
+import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -120,8 +138,9 @@ import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
+import { isHardPoolFenceId } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute } from "../agents/routing/router.js";
+import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -192,16 +211,20 @@ import {
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
+import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import {
+  inputProvenanceAllowsCommands,
+  isReceivedSessionMessage,
+  isToolsLoadContinuationInputProvenance,
+} from "../sessions/input-provenance.js";
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
-import { pickedRowOfMovedPin, withPickedRowNext } from "../sessions/moved-pin-fallbacks.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
@@ -271,6 +294,8 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeSelectedModel"
   | "fallbackNoticeActiveModel"
   | "fallbackNoticeReason"
+  | "temporaryFallback"
+  | "repinNotice"
   | "claudeCliSessionId"
   | "modelInitiatedBy"
   | "autoModelPending"
@@ -288,6 +313,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "fallbackNoticeSelectedModel",
   "fallbackNoticeActiveModel",
   "fallbackNoticeReason",
+  "temporaryFallback",
+  "repinNotice",
   "claudeCliSessionId",
   // Cleared with the pin it describes, so an operator's /model never inherits an agent's or Auto's attribution.
   "modelInitiatedBy",
@@ -525,6 +552,9 @@ function runAgentAttempt(params: {
   storePath?: string;
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
+  allowedProfileIds?: readonly string[];
+  pinnedProfileId?: string;
+  poolId?: string;
 }) {
   const effectivePrompt = params.body;
   const bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
@@ -684,12 +714,18 @@ function runAgentAttempt(params: {
     });
   }
 
-  const authProfile = resolveProviderScopedAuthProfile({
+  const rawAuthProfile = resolveProviderScopedAuthProfile({
     provider: params.providerOverride,
     primaryProvider: params.authProfileProvider,
-    authProfileId: params.sessionEntry?.authProfileOverride,
-    authProfileIdSource: params.sessionEntry?.authProfileOverrideSource,
+    authProfileId: params.pinnedProfileId ?? params.sessionEntry?.authProfileOverride,
+    authProfileIdSource: params.pinnedProfileId ? "user" : params.sessionEntry?.authProfileOverrideSource,
   });
+  const authProfile =
+    params.allowedProfileIds &&
+    params.allowedProfileIds.length > 0 &&
+    (!rawAuthProfile.authProfileId || !params.allowedProfileIds.includes(rawAuthProfile.authProfileId))
+      ? { authProfileId: params.allowedProfileIds[0], authProfileIdSource: "auto" as const }
+      : rawAuthProfile;
 
   // The one entry-point resolver: this run's exec elevation comes from the
   // SESSION's owner, resolved from the session and never from how the message
@@ -780,6 +816,8 @@ function runAgentAttempt(params: {
     fallbackTransition: params.fallbackTransition,
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     ...authProfile,
+    ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
     timeoutMs: resolveEmbeddedAgentRunTimeoutMs(params.opts.lane, params.timeoutMs, params.sessionAgentId),
@@ -819,10 +857,17 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
   // The context itself is built once the session is known, in its zone.
   const requestTimestampMs = Date.now();
 
-  // API ingress (openai-compat) opts out of inline-directive parsing: its
-  // payloads are machine-built and can EMBED directive-shaped text (file
-  // content with "/model ..." examples) -- see AgentCommandOpts.
-  const inlineDirectivesEnabled = opts.parseInlineDirectives !== false;
+  // Non-external_user turns (inter_session teammate/subagent sends,
+  // internal_system/timer/system-entry turns, remote_peer turns, HTTP API apps,
+  // and explicit opt-outs) must never parse, strip, or apply inline directives:
+  // their literal text (e.g. relayed error messages containing "/model ...")
+  // reaches the model untouched (T-1205).
+  const inlineDirectivesEnabled =
+    opts.parseInlineDirectives !== false &&
+    opts.inputSystemEntry === undefined &&
+    (opts.inputSystemEntries?.length ?? 0) === 0 &&
+    opts.teamChat === undefined &&
+    inputProvenanceAllowsCommands(opts.inputProvenance);
   // Extract /model directive from message text (UI sends "/model provider/model"
   // standalone or prepended to a message).
   const modelDirective = inlineDirectivesEnabled
@@ -1504,6 +1549,12 @@ async function agentCommandInternalAdmitted(
           ...(resumesOwnChatTurn ? { resumesOwnChatTurn } : {}),
         };
         const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+        // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
+        const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+          ...turnEntry,
+          trigger: "user",
+        });
+        opts.onTurnUseContext?.(useContext);
         const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
         if (agentUseRefusal) {
           throw new Error(agentUseRefusal);
@@ -1604,7 +1655,7 @@ async function agentCommandInternalAdmitted(
               },
             },
             turnOrigin,
-            { personsOwnChat },
+            { personsOwnChat, useContext },
           ),
         );
         sessionEntry = turnTranscript.sessionEntry;
@@ -1617,12 +1668,18 @@ async function agentCommandInternalAdmitted(
         // A turn that ends with nothing to read, and was not stopped on purpose,
         // is a failure the chat says so: a blank turn left the operator's next
         // messages looking dead (Codex chat on mai, 2026-11-13).
+        // Input from another session (team-chat info messages, session sends,
+        // harness reports) is exempt: Arc's team-chat guidance tells the harness
+        // to stay silent when no reply is needed, so an empty turn is a normal
+        // quiet end rather than a failed run (T-1203).
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
           !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
+          !isReceivedSessionMessage(opts.inputProvenance) &&
+          opts.teamChat?.record.direction !== "incoming" &&
           !turnTranscript.hasOutput()
         ) {
           throw new AcpRuntimeError(
@@ -1892,19 +1949,39 @@ async function agentCommandInternalAdmitted(
     const runContext = resolveAgentRunContext(opts);
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
-    const routingContext = {
-      agentId: sessionAgentId,
-      sessionId: sessionKey ?? sessionId,
-      messageChannel,
-      surface: runContext.routing?.surface ?? derivedRouting.surface,
-      voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
-      taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
-      jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
-      flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
-      scope: runContext.routing?.scope ?? derivedRouting.scope,
-      ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
-    };
+    const sessionProjectId = sessionKey
+      ? (() => {
+          try {
+            return getSessionProjectId(sessionKey)?.trim();
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
+    const isOnboardingKickoffTurn = isOnboardingKickoffSystemEntry(opts.inputSystemEntry);
+    const routingContext = applyOnboardingKickoffRouting(
+      {
+        agentId: sessionAgentId,
+        sessionId: sessionKey ?? sessionId,
+        messageChannel,
+        surface: runContext.routing?.surface ?? derivedRouting.surface,
+        voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
+        taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
+        jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
+        flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
+        scope: runContext.routing?.scope ?? derivedRouting.scope,
+        ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
+        // The same source the chat preview reports (`chatRoutingContext`): it names the tier, it never moves the pool.
+        ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
+          ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
+          : {}),
+        ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+        ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
+      },
+      opts.inputSystemEntry,
+    );
     const route = resolveRoute({ cfg, context: routingContext });
+    const effectiveTurnPoolId = route.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
     // A job no person watches (Fold), on an account whose terms rule out
     // background use, has no model: it fails with the reason, and never moves
     // to another account. A caller's own model still runs.
@@ -1938,39 +2015,61 @@ async function agentCommandInternalAdmitted(
     // model and effort before its turn, pinned as Auto's and read below like
     // any other pin (agents/auto-model/ask.ts, which a channel chat's turn
     // calls too). Auto never holds a turn up.
-    const { thinking: autoThinking } = autoMayAsk(sessionEntry, route)
-      ? await askAutoBeforeTurn({
-          cfg,
-          agentDir,
-          agentId: sessionAgentId,
-          entry: sessionEntry,
-          sessionKey,
-          canPersist: Boolean(sessionStore && sessionKey),
-          route,
-          routingContext,
-          prompt: body,
-          callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
-          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-          persist: async (entry) => {
-            if (sessionStore && sessionKey) {
-              await persistSessionEntry({
-                sessionStore,
-                sessionKey,
-                storePath,
-                entry,
-                generationGuard: sessionGenerationWriteGuard,
-              });
-            }
-          },
-          log,
-          autoLog,
-        })
-      : {};
+    // Auto asks before the run, outside its turn scope: the turn, read as the run reads it, judges the decision
+    // accounts it uses (T-1207).
+    const autoTurnContext = readTurnUseContextOfRun({
+      sessionKey,
+      inputProvenance: opts.inputProvenance,
+      inputSystemEntry: opts.inputSystemEntry,
+      inputSystemEntries: opts.inputSystemEntries,
+      trigger: "user",
+      senderIsOwner: opts.senderIsOwner,
+      ownerAuthoritySource: opts.ownerAuthoritySource,
+      messageChannel,
+      ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
+    });
+    const { thinking: autoThinking } =
+      !isOnboardingKickoffTurn && autoMayAsk(sessionEntry, route)
+        ? await runInTurnUseScope(autoTurnContext, () =>
+            askAutoBeforeTurn({
+              cfg,
+              agentDir,
+              agentId: sessionAgentId,
+              entry: sessionEntry,
+              sessionKey,
+              canPersist: Boolean(sessionStore && sessionKey),
+              route,
+              routingContext,
+              prompt: body,
+              callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
+              ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+              persist: async (entry) => {
+                if (sessionStore && sessionKey) {
+                  await persistSessionEntry({
+                    sessionStore,
+                    sessionKey,
+                    storePath,
+                    entry,
+                    generationGuard: sessionGenerationWriteGuard,
+                  });
+                }
+              },
+              log,
+              autoLog,
+            }),
+          )
+        : {};
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same
     // model when the operator's provider order puts that subscription first.
-    reconcileSessionModelPin({ entry: sessionEntry, cfg, storePath, sessionKey });
+    reconcileSessionModelPin({
+      entry: sessionEntry,
+      cfg,
+      storePath,
+      sessionKey,
+      ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+    });
     // A legacy chat starting a turn is upgraded to the current Player One session
     // version, so this turn and its history carry the usage ledger.
     upgradeLegacySessionVersion({ entry: sessionEntry, storePath, sessionKey });
@@ -2012,7 +2111,8 @@ async function agentCommandInternalAdmitted(
     if (sessionEntry && sessionStore && sessionKey && shouldApplyStoredOverride) {
       const entry = sessionEntry;
       const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
-      const overrideModel = sessionEntry.modelOverride?.trim();
+      const rawOverrideModel = sessionEntry.modelOverride?.trim();
+      const overrideModel = rawOverrideModel ? parsePinnedModelOverride(rawOverrideModel).model : undefined;
       const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
       if (normalizedOverride) {
         const key = modelKey(normalizedOverride.provider, normalizedOverride.model);
@@ -2122,7 +2222,19 @@ async function agentCommandInternalAdmitted(
     }
 
     const storedProviderOverride = sessionEntry?.providerOverride?.trim();
-    const storedModelOverride = sessionEntry?.modelOverride?.trim();
+    const rawStoredModelOverride = sessionEntry?.modelOverride?.trim();
+    const parsedStoredModelOverride = rawStoredModelOverride
+      ? parsePinnedModelOverride(rawStoredModelOverride)
+      : undefined;
+    const storedModelOverride = parsedStoredModelOverride?.model;
+    const storedPinProfileId = resolveStoredSessionPinProfileId({
+      modelOverride: rawStoredModelOverride,
+      authProfileOverride: sessionEntry?.authProfileOverride,
+      authProfileOverrideSource: sessionEntry?.authProfileOverrideSource,
+      ...(sessionEntry?.authProfileOverride
+        ? { store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }) }
+        : {}),
+    });
     // A pin with no provider and no route to read it against resolves through
     // the catalogue; one that names no single model is not applied.
     const normalizedStored =
@@ -2141,7 +2253,20 @@ async function agentCommandInternalAdmitted(
         allowedKeys: allowedModelKeys,
         inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
-      if (!storedRefusal) {
+      const storedPinOutsideHardPool =
+        isHardPoolFenceId(effectiveTurnPoolId) &&
+        resolveAuthProfileOrder({
+          cfg,
+          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          provider: normalizedStored.provider,
+          modelId: normalizedStored.model,
+          poolId: effectiveTurnPoolId,
+          routableFor: "chat",
+          ...(sessionEntry?.authProfileOverride && sessionEntry.authProfileOverrideSource === "user"
+            ? { named: [sessionEntry.authProfileOverride] }
+            : {}),
+        }).length === 0;
+      if (!storedRefusal && !storedPinOutsideHardPool) {
         provider = normalizedStored.provider;
         model = normalizedStored.model;
       }
@@ -2150,13 +2275,19 @@ async function agentCommandInternalAdmitted(
     // route/session selection. Keep the route fallback chain unchanged and do
     // not persist this temporary primary selection into the session.
     const authProfileProvider = provider;
+    let explicitPinProfileId: string | undefined;
     if (hasExplicitRunOverride) {
+      const parsedExplicitOverride = explicitModelOverride
+        ? parsePinnedModelOverride(explicitModelOverride)
+        : undefined;
+      explicitPinProfileId = parsedExplicitOverride?.profileId;
+      const cleanExplicitModel = parsedExplicitOverride?.model;
       // A provider-only override keeps the selected model; with none selected
       // (no route, no pin) there is no model to move to that provider.
-      const parsedExplicitRef = explicitModelOverride
+      const parsedExplicitRef = cleanExplicitModel
         ? explicitProviderOverride
-          ? normalizeModelRef(explicitProviderOverride, explicitModelOverride)
-          : parseModelRef(explicitModelOverride, provider, cfg)
+          ? normalizeModelRef(explicitProviderOverride, cleanExplicitModel)
+          : parseModelRef(cleanExplicitModel, provider, cfg)
         : explicitProviderOverride && model
           ? normalizeModelRef(explicitProviderOverride, model)
           : null;
@@ -2212,6 +2343,9 @@ async function agentCommandInternalAdmitted(
     // with the terminal failure's auth arm, naming no provider: the refusal an
     // unconnected turn already reached, without trying a model first.
     if (!model) {
+      if (route.source === "none" && route.poolRefused) {
+        throw new Error(route.reason);
+      }
       throw noModelToRunOnFailure(cfg);
     }
     if (
@@ -2271,13 +2405,24 @@ async function agentCommandInternalAdmitted(
       const authProfileId = sessionEntry.authProfileOverride;
       if (authProfileId) {
         const entry = sessionEntry;
-        const store = ensureAuthProfileStore();
+        const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
         const profile = store.profiles[authProfileId];
-        if (!profile || profile.provider !== authProfileProvider) {
-          if (voiceRouteOverridesSessionModel) {
-            // The voice route is temporary. Do not erase the chat's sticky
-            // auth choice just because the voice model uses another provider;
-            // omit it from this run and let the next non-voice turn reuse it.
+        const outsideHardPool =
+          Boolean(profile && profile.provider === authProfileProvider && isHardPoolFenceId(effectiveTurnPoolId)) &&
+          !resolveAuthProfileOrder({
+            cfg,
+            store,
+            provider: authProfileProvider,
+            modelId: model,
+            poolId: effectiveTurnPoolId,
+            routableFor: "chat",
+            ...(sessionEntry.authProfileOverrideSource === "user" ? { named: [authProfileId] } : {}),
+          }).includes(authProfileId);
+        if (!profile || profile.provider !== authProfileProvider || outsideHardPool) {
+          if (voiceRouteOverridesSessionModel || outsideHardPool) {
+            // The voice route or active named pool does not permit this sticky
+            // auth choice: omit it from this run without silently widening across
+            // payer boundaries.
             sessionEntryForRun = { ...sessionEntry };
             delete sessionEntryForRun.authProfileOverride;
             delete sessionEntryForRun.authProfileOverrideSource;
@@ -2309,18 +2454,77 @@ async function agentCommandInternalAdmitted(
     // gone cold, on an account past its stop point, may move now for free
     // (part 6), but never while a run is active for the session: its requests
     // keep the cache warm though the row's last turn is old.
-    if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey) {
+    const pinRan = normalizedStored
+      ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
+      : false;
+    const activePinnedProfileId = hasExplicitRunOverride
+      ? explicitPinProfileId
+      : pinRan
+        ? storedPinProfileId
+        : undefined;
+    const primaryAllowedProfileIds = (() => {
+      if (hasExplicitRunOverride) {
+        if (explicitPinProfileId) {
+          return resolvePinnedTurnAllowedProfiles({
+            store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+            profileId: explicitPinProfileId,
+            provider,
+            modelId: model,
+            ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+          });
+        }
+        return undefined;
+      }
+      if (pinRan && storedPinProfileId) {
+        return resolvePinnedTurnAllowedProfiles({
+          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          profileId: storedPinProfileId,
+          provider,
+          modelId: model,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+        });
+      }
+      if (!pinRan && route.primaryProfileId) {
+        return resolvePayerAffinityProfiles({
+          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          profileId: route.primaryProfileId,
+          provider,
+          modelId: model,
+          includeSameConnectionSiblings: true,
+        });
+      }
+      return undefined;
+    })();
+    if (
+      sessionEntry &&
+      !voiceRouteOverridesSessionModel &&
+      !isOnboardingKickoffTurn &&
+      sessionStore &&
+      sessionKey &&
+      !primaryAllowedProfileIds &&
+      !activePinnedProfileId
+    ) {
       const runActive = Boolean(sessionEntry.sessionId && isEmbeddedPiRunActive(sessionEntry.sessionId));
       const placed = settleSessionAccountForTurn({
         entry: sessionEntry,
         cfg,
-        store: ensureAuthProfileStore(),
+        store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
         provider: authProfileProvider,
+        modelId: model,
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         ...(runActive
           ? {}
           : { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: sessionAgentId }) } }),
       });
       if (placed) {
+        if (sessionEntryForRun && sessionEntryForRun !== sessionEntry) {
+          sessionEntryForRun = {
+            ...sessionEntryForRun,
+            authProfileOverride: sessionEntry.authProfileOverride,
+            authProfileOverrideSource: sessionEntry.authProfileOverrideSource,
+            authProfileOverrideCompactionCount: sessionEntry.authProfileOverrideCompactionCount,
+          };
+        }
         await persistSessionEntry({
           entry: sessionEntry,
           sessionStore,
@@ -2334,9 +2538,6 @@ async function agentCommandInternalAdmitted(
     // One line for the model this turn starts on and what decided it
     // (agents/routing/decision-log.ts): a model the caller named, the chat's
     // pin and who pinned it, a live voice route over the pin, or the route.
-    const pinRan = normalizedStored
-      ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
-      : false;
     logModelRouteDecision({
       path: "turn",
       ...(sessionKey ? { session: sessionKey } : {}),
@@ -2387,7 +2588,14 @@ async function agentCommandInternalAdmitted(
         catalog: catalogForThinking,
         route,
         agentId: sessionAgentId,
-        once: thinkOnce,
+        once: resolveOnboardingKickoffThinkingOnce({
+          inputSystemEntry: opts.inputSystemEntry,
+          route,
+          provider: attemptProvider,
+          model: attemptModel,
+          once: thinkOnce,
+          explicit: thinkOverride,
+        }),
         explicit: thinkOverride,
         session: autoThinking ?? persistedThinking,
         // The chat's own level was pinned against the model the turn asked
@@ -2408,7 +2616,7 @@ async function agentCommandInternalAdmitted(
       // out-of-spec level, so e.g. a voice agent pinned to gpt-5.5-pro — whose
       // spec omits "low" — hard-failed every turn.)
       const explicitThink = primaryThinking.source === "once" || primaryThinking.source === "explicit";
-      const interactiveOverride = opts.allowModelOverride !== false;
+      const interactiveOverride = opts.allowModelOverride !== false && !isOnboardingKickoffTurn;
       if (explicitThink && interactiveOverride) {
         throw new Error(
           `Thinking level "${primaryThinking.requested}" is not supported for this model. Available: ${primaryThinking.allowed.join(", ")}.`,
@@ -2489,6 +2697,7 @@ async function agentCommandInternalAdmitted(
     // none. Turns typed in the web chat come through here, and until now
     // they never drained the queue: the model did not hear of the change and
     // the chat drew no line for it.
+    const turnOriginClass = resolveSystemEventOriginClass(opts.inputProvenance?.origin);
     const systemEventsEntry = sessionKey
       ? await drainSystemEventsEntry({
           cfg,
@@ -2498,6 +2707,7 @@ async function agentCommandInternalAdmitted(
             sessionEntry?.chatType !== "channel" &&
             sessionKey === normalizeMainKey(cfg.session?.mainKey),
           isNewSession,
+          originClass: turnOriginClass,
         })
       : undefined;
     // A user_prompt answer this turn cannot verify is noted beside it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).
@@ -2545,11 +2755,16 @@ async function agentCommandInternalAdmitted(
       // Fallbacks come from the resolved route (runContext/messageChannel were
       // computed alongside it above) -- one centralized resolution path for
       // session overrides, rules, per-chat routes, and the default chain.
-      // A pin moved to a plan falls through to the row it was picked as next (sessions/moved-pin-fallbacks.ts).
-      const effectiveFallbacksOverride = withPickedRowNext(
-        pickedRowOfMovedPin(sessionEntry, { provider, model }),
-        route.fallbacks,
-      );
+      // When a session pin or explicit run override replaced `route.primary`,
+      // keep `route.primary` (including `@route.primaryProfileId`) at the head
+      // of the fallback chain so its account is never dropped.
+      const effectiveFallbacksOverride =
+        resolveRouteFallbacksForTurn({
+          route,
+          primaryProvider: provider,
+          primaryModel: model,
+          primaryAllowedProfileIds,
+        }) ?? route.fallbacks;
 
       // Track whether the failed candidate reached session.prompt(). A
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
@@ -2589,12 +2804,23 @@ async function agentCommandInternalAdmitted(
             skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            authProfileId: resolveProviderScopedAuthProfile({
-              provider: candidate.provider,
-              primaryProvider: authProfileProvider,
-              authProfileId: sessionEntryForRun?.authProfileOverride,
-              authProfileIdSource: sessionEntryForRun?.authProfileOverrideSource,
-            }).authProfileId,
+            ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+            ...(() => {
+              const rawAuth = resolveProviderScopedAuthProfile({
+                provider: candidate.provider,
+                primaryProvider: authProfileProvider,
+                authProfileId: sessionEntryForRun?.authProfileOverride,
+                authProfileIdSource: sessionEntryForRun?.authProfileOverrideSource,
+              }).authProfileId;
+              const allowed = candidate.allowedProfileIds;
+              if (allowed !== undefined) {
+                return {
+                  allowedProfileIds: allowed,
+                  ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
+                };
+              }
+              return { authProfileId: rawAuth };
+            })(),
             thinkLevel: thinkingFor(candidate.provider, candidate.model).level,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
@@ -2606,23 +2832,43 @@ async function agentCommandInternalAdmitted(
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
           }),
       });
+      const effectiveRunPoolId = effectiveTurnPoolId ?? sessionEntryForRun?.poolId?.trim() ?? undefined;
+      // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
+      // model whose accounts are all switched off for it; handed to the caller for its own side calls (T-1207).
+      const runTurnContext = readTurnUseContextOfRun({
+        sessionKey,
+        inputProvenance: opts.inputProvenance,
+        inputSystemEntry: opts.inputSystemEntry,
+        inputSystemEntries: opts.inputSystemEntries,
+        trigger: "user",
+        senderIsOwner: opts.senderIsOwner,
+        ownerAuthoritySource: opts.ownerAuthoritySource,
+        messageChannel,
+        ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
+      });
+      opts.onTurnUseContext?.(runTurnContext);
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
         model,
         // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
         ...(pinRan ? { pickedModel: true } : {}),
+        ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+        ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
         runId,
         agentDir,
         includeFallbackTransition: true,
         ...(sessionEntryForRun?.authProfileOverride && sessionEntryForRun.authProfileOverrideSource === "user"
           ? { namedProfileId: sessionEntryForRun.authProfileOverride }
-          : {}),
+          : activePinnedProfileId
+            ? { namedProfileId: activePinnedProfileId }
+            : {}),
         fallbacksOverride: effectiveFallbacksOverride,
         // The explainer's trace is the whole turn: what compile already
         // skipped (ignored by you, switched off by you, flagged) leads the
         // runtime walk's own skips and failures.
         priorTrace: routeDroppedTraceSteps(route.dropped),
+        turnContext: runTurnContext,
         // Same decision runAgentAttempt makes per attempt, asked once up front
         // so the chain can drop a candidate that cannot carry this run's tools.
         // Pure function of opts, so the two can never disagree.
@@ -2698,6 +2944,9 @@ async function agentCommandInternalAdmitted(
             storePath,
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            ...(activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
+            ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
             onAgentEvent: (evt) => {
               // Track lifecycle end for fallback emission below.
               if (
@@ -2831,14 +3080,19 @@ async function agentCommandInternalAdmitted(
         ? (terminalError.cancel(), false)
         : terminalError.flush();
       if (!passthroughGenerationInvalidated && !emittedDeferredError && !lifecycleEnded) {
+        const nowEnded = Date.now();
+        const cooldownResetAt = isModelFallbackFailureError(err)
+          ? resolveCooldownWaitResetAt(err, nowEnded)
+          : undefined;
         emitAgentEvent({
           runId,
           stream: "lifecycle",
           data: {
             phase: "error",
             startedAt,
-            endedAt: Date.now(),
+            endedAt: nowEnded,
             error: String(err),
+            ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },
         });
       }

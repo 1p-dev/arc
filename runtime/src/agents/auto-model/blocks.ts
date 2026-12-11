@@ -10,6 +10,7 @@ import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelGrades } from "../../catalog/curated-models.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
 import { modelKey } from "../model-key.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { AutoModelChoice } from "./candidates.js";
 
@@ -137,9 +138,10 @@ export function modelNamer(choices: readonly AutoModelChoice[]): (entry: string)
   }
   return (entry) => {
     const { ref, thinking } = splitTrailingThinkingLevel(entry);
-    const slash = ref.indexOf("/");
-    const provider = slash > 0 ? ref.slice(0, slash) : "";
-    const model = (slash > 0 ? ref.slice(slash + 1) : ref).replace(/@.*$/, "");
+    const bare = splitTrailingAuthProfile(ref).model;
+    const slash = bare.indexOf("/");
+    const provider = slash > 0 ? bare.slice(0, slash) : "";
+    const model = slash > 0 ? bare.slice(slash + 1) : bare;
     const name =
       names.get(modelKey(provider, model)) ??
       (provider ? curatedModelGrades(provider, model)?.global?.name : undefined) ??
@@ -180,6 +182,10 @@ export function routingText(params: {
   nameOf: (entry: string) => string;
   /** The rule this chat matched, or undefined when it took the default. */
   matchedRuleId?: string;
+  /** Active account pool name, when resolved. */
+  poolName?: string;
+  /** Effective provider order from the active pool's accountOrder (supersedes legacy table.providerOrder). */
+  providerOrder?: readonly string[];
 }): string {
   const { table, nameOf } = params;
   const rules = (table.rules ?? []).filter((rule) => rule.enabled !== false && rule.when.length > 0);
@@ -189,8 +195,13 @@ export function routingText(params: {
     ...rules.map((rule) => `- ${rule.when.map(predicateText).join(" and ")} → ${useText(rule.use, table, nameOf)}`),
     `- default → ${table.default ? useText(table.default, table, nameOf) : "each connected provider's recommended model"}`,
   ];
-  if (table.providerOrder && table.providerOrder.length > 0) {
-    lines.push(`Provider order: ${table.providerOrder.join(", ")}`);
+  if (params.poolName) {
+    lines.push(`Active pool: ${params.poolName}`);
+  }
+  const effectiveOrder =
+    params.providerOrder && params.providerOrder.length > 0 ? params.providerOrder : table.providerOrder;
+  if (effectiveOrder && effectiveOrder.length > 0) {
+    lines.push(`Provider order: ${effectiveOrder.join(", ")}`);
   }
   if (params.ignored.size > 0) {
     lines.push(`Ignored by the operator: ${[...params.ignored].map(nameOf).join(", ")}`);

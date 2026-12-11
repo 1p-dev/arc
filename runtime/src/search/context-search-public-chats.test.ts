@@ -316,11 +316,13 @@ describe("the ranked Searched line says whose chats full text read", () => {
     stubs.projectSessions = new Set([MAIN_CHAT]);
     const out = await search("main", RANKED);
     expect(out).toContain("can we issue a refund");
-    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d* \(chats: Generation One only\), catalogues 0\.$/);
+    expect(searchedLine(out)).toMatch(
+      /^Searched: full-text [1-9]\d* \(chats: Generation One only\), catalogues 0 candidates\.$/,
+    );
   });
 
   it("with no project, is unchanged", async () => {
     const out = await search("main", RANKED);
-    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d*, catalogues 0\.$/);
+    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d*, catalogues 0 candidates\.$/);
   });
 });

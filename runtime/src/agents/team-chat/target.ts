@@ -1,7 +1,9 @@
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { isCanonicalSubagentKey, normalizeTrustedRelayHookId } from "../../canon/outside-relay-targets.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -9,15 +11,19 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
-import { isRegisteredAgentId } from "../agent-scope.js";
+import { isRegisteredAgentId, resolveAgentConfig } from "../agent-scope.js";
 import { harnessTakeOverAvailable, harnessTargetRefusal } from "../harness-permissions/index.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
+import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
@@ -28,7 +34,11 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL, isWithinApiTurnSessionTree } from "./api-turn-tree.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
+import { hasTeamChatThreadOpenedBy } from "./thread-store.js";
+
+const log = createSubsystemLogger("agents/team-chat");
 
 export type AgentChatTarget = {
   kind: "pair" | "explicit";
@@ -52,7 +62,106 @@ export type AgentChatToolContext = {
   requesterSandboxed: boolean;
   /** Where the sending turn came from (`resolveSenderTurnOrigin`), read once for the send. */
   senderOrigin: TurnOrigin;
+  /** Whether the sending turn was positively resolved as outside (has turn/row origin without owner flag). */
+  outsideTurn: boolean;
 };
+
+const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
+  "Outside turns may only message their own session tree or a configured outside relay target. Use operator_notify or operator_ask to reach the operator.";
+
+function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAgentId: string): Set<string> {
+  const rawTargets =
+    resolveAgentConfig(cfg, requesterAgentId)?.outsideRelayTargets ?? cfg.agents?.defaults?.outsideRelayTargets ?? [];
+  const allowed = new Set<string>();
+  for (const entry of rawTargets) {
+    if (typeof entry !== "string" || !isCanonicalSubagentKey(entry)) {
+      continue;
+    }
+    allowed.add(normalizeSessionKey(entry));
+  }
+  return allowed;
+}
+
+/** Whether `targetSessionKey` is explicitly listed in the requester's configured `outsideRelayTargets`. */
+export function isConfiguredOutsideRelayTarget(
+  cfg: PlayerOneConfig,
+  requesterAgentId: string,
+  targetSessionKey: string,
+): boolean {
+  const targetKey = normalizeSessionKey(targetSessionKey);
+  if (!isCanonicalSubagentKey(targetKey)) {
+    return false;
+  }
+  return resolveConfiguredOutsideRelayTargets(cfg, requesterAgentId).has(targetKey);
+}
+
+/**
+ * Whether `hookSourceId` (a producer-stamped namespaced ID: `webhook:whk_...`
+ * or `mapping:<explicitId>`) is explicitly named in the requester agent's
+ * per-agent `trustedRelayHooks` setting (T-1210, Mai ruling b + D1). Strictly
+ * per-agent; never falls back to `agents.defaults`.
+ */
+export function isConfiguredTrustedRelayHook(
+  cfg: PlayerOneConfig,
+  requesterAgentId: string,
+  hookSourceId: string | undefined,
+): boolean {
+  const canonicalSource = normalizeTrustedRelayHookId(hookSourceId);
+  if (!canonicalSource) {
+    return false;
+  }
+  const rawHooks = resolveAgentConfig(cfg, requesterAgentId)?.trustedRelayHooks;
+  if (!Array.isArray(rawHooks)) {
+    return false;
+  }
+  return rawHooks.some((entry) => typeof entry === "string" && normalizeTrustedRelayHookId(entry) === canonicalSource);
+}
+
+/**
+ * Whether an outside turn may target `targetSessionKey` via team chat.
+ *
+ * Allowed strictly when:
+ * 1. `isProspectiveNewChild` is set (`action=start` creates a fresh child stamped with the outside origin);
+ * 2. `harnessTakeOverPassed` is set (`harnessTakeOver` passed `harnessTakeOverAvailable` for this `:acp:` send,
+ *    which then requires confirm / operator approval card before delivery);
+ * 3. `targetSessionKey` is a descendant in the requester's own session tree (`isSessionAncestor`);
+ * 4. `targetSessionKey` is the requester's own `:subagent:` lead (`leadKeyOf`, never an operator chat);
+ * 5. `targetSessionKey` is the canonical `:subagent:` session that opened a team-chat thread to the
+ *    requester's own chat (checked from the runtime's thread store, never from caller input); or
+ * 6. `targetSessionKey` is explicitly listed in the requester's `outsideRelayTargets` (per-agent or defaults).
+ */
+function isAllowedOutsideTeamChatTarget(params: {
+  context: AgentChatToolContext;
+  targetSessionKey: string;
+  isProspectiveNewChild?: boolean;
+  harnessTakeOverPassed?: boolean;
+}): boolean {
+  if (params.isProspectiveNewChild === true || params.harnessTakeOverPassed === true) {
+    return true;
+  }
+  if (
+    isSessionAncestor({
+      ancestorKey: params.context.requesterSessionKey,
+      sessionKey: params.targetSessionKey,
+      read: (key) => params.context.loadSessionEntry(key).entry,
+    })
+  ) {
+    return true;
+  }
+  const targetKey = normalizeSessionKey(params.targetSessionKey);
+  if (!isCanonicalSubagentKey(targetKey)) {
+    return false;
+  }
+  const requesterKey = normalizeSessionKey(params.context.requesterSessionKey);
+  const requesterLead = leadKeyOf(params.context.loadSessionEntry(params.context.requesterSessionKey).entry);
+  if (requesterLead && isCanonicalSubagentKey(requesterLead) && normalizeSessionKey(requesterLead) === targetKey) {
+    return true;
+  }
+  if (hasTeamChatThreadOpenedBy(targetKey, requesterKey)) {
+    return true;
+  }
+  return resolveConfiguredOutsideRelayTargets(params.context.cfg, params.context.requesterAgentId).has(targetKey);
+}
 
 type GatewayCaller = typeof callGateway;
 
@@ -61,6 +170,7 @@ export function resolveAgentChatToolContext(opts?: {
   sandboxed?: boolean;
   runId?: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  fenceOutsideTurnToTree?: boolean;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
@@ -72,16 +182,29 @@ export function resolveAgentChatToolContext(opts?: {
   });
   const cfg = sessionContext.cfg;
   const requesterSessionKey = sessionContext.effectiveRequesterKey;
+  const senderOrigin = resolveSenderTurnOrigin({
+    agentSessionKey: opts?.agentSessionKey,
+    runId: opts?.runId,
+    operatorDeviceTurn: opts?.operatorDeviceTurn,
+  });
+  const hasTurnContext = Boolean(
+    (opts?.operatorDeviceTurn?.runId ?? opts?.runId)?.trim() || opts?.operatorDeviceTurn?.origin,
+  );
+  const outsideTurn =
+    (hasTurnContext || senderOrigin.origin !== undefined) && isOutsideTurnForGate({ turnOrigin: senderOrigin });
+  const fenceToTree = outsideTurn && opts?.fenceOutsideTurnToTree === true;
   return {
     cfg,
     requesterAgentId: resolveAgentIdFromSessionKey(requesterSessionKey),
     requesterSessionKey,
     a2aPolicy: createAgentToAgentPolicy(cfg, {
       requesterSandboxed: opts?.sandboxed === true,
+      outsideTurn: fenceToTree,
     }),
     visibility: resolveEffectiveSessionToolsVisibility({
       cfg,
       sandboxed: opts?.sandboxed === true,
+      outsideTurn: fenceToTree,
     }),
     restrictToSpawned: sessionContext.restrictToSpawned,
     mainKey: sessionContext.mainKey,
@@ -89,11 +212,8 @@ export function resolveAgentChatToolContext(opts?: {
     mainSessionKey: sessionContext.mainSessionKey,
     loadSessionEntry: opts?.loadSessionEntry ?? loadSessionEntry,
     requesterSandboxed: opts?.sandboxed === true,
-    senderOrigin: resolveSenderTurnOrigin({
-      agentSessionKey: opts?.agentSessionKey,
-      runId: opts?.runId,
-      operatorDeviceTurn: opts?.operatorDeviceTurn,
-    }),
+    senderOrigin,
+    outsideTurn,
   };
 }
 
@@ -142,6 +262,8 @@ export async function checkAgentChatTargetAccess(params: {
    * again before anything is sent, with the origin the message then goes out with.
    */
   harnessTakeOver?: boolean;
+  /** True only when `action=start` probes a prospective brand-new child session under the requester. */
+  isProspectiveNewChild?: boolean;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
   // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
@@ -188,17 +310,16 @@ export async function checkAgentChatTargetAccess(params: {
     targetSessionKey: params.targetSessionKey,
     sender: harnessSender,
   });
-  if (
+  const harnessTakeOverPassed = Boolean(
     harnessRefusal &&
-    !(
-      params.harnessTakeOver === true &&
-      (await harnessTakeOverAvailable({
-        cfg: params.context.cfg,
-        targetSessionKey: params.targetSessionKey,
-        sender: harnessSender,
-      }))
-    )
-  ) {
+    params.harnessTakeOver === true &&
+    (await harnessTakeOverAvailable({
+      cfg: params.context.cfg,
+      targetSessionKey: params.targetSessionKey,
+      sender: harnessSender,
+    })),
+  );
+  if (harnessRefusal && !harnessTakeOverPassed) {
     return { ok: false, status: "forbidden", error: harnessRefusal };
   }
   const sandbox = resolveSandboxRuntimeStatus({
@@ -212,6 +333,19 @@ export async function checkAgentChatTargetAccess(params: {
       error: `Target agent "${sandbox.agentId}" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.`,
     };
   }
+  const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
+  if (
+    isOutsideSender &&
+    params.context.senderOrigin?.origin === "api" &&
+    !params.isProspectiveNewChild &&
+    !isWithinApiTurnSessionTree({
+      requesterSessionKey: params.context.requesterSessionKey,
+      targetSessionKey: params.targetSessionKey,
+      loadSessionEntry: params.context.loadSessionEntry,
+    })
+  ) {
+    return { ok: false, status: "forbidden", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
+  }
   const guard = await createSessionVisibilityGuard({
     action: "send",
     requesterSessionKey: params.context.requesterSessionKey,
@@ -219,7 +353,32 @@ export async function checkAgentChatTargetAccess(params: {
     a2aPolicy: params.context.a2aPolicy,
   });
   const access = guard.check(params.targetSessionKey);
-  return access.allowed ? { ok: true } : { ok: false, status: access.status, error: access.error };
+  if (!access.allowed) {
+    return { ok: false, status: access.status, error: access.error };
+  }
+  if (
+    params.context.senderOrigin?.origin !== "api" &&
+    params.context.outsideTurn &&
+    isOutsideSender &&
+    !isAllowedOutsideTeamChatTarget({
+      context: params.context,
+      targetSessionKey: params.targetSessionKey,
+      isProspectiveNewChild: params.isProspectiveNewChild,
+      harnessTakeOverPassed,
+    })
+  ) {
+    if (params.context.senderOrigin?.origin === undefined) {
+      log.warn(
+        `outside team-chat fence refused send (no origin stamp, treated as outside): session=${JSON.stringify(params.context.requesterSessionKey)} target=${JSON.stringify(params.targetSessionKey)}`,
+      );
+    }
+    return {
+      ok: false,
+      status: "forbidden",
+      error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL,
+    };
+  }
+  return { ok: true };
 }
 
 export async function resolveAgentChatTarget(params: {
@@ -230,6 +389,8 @@ export async function resolveAgentChatTarget(params: {
   callGateway?: GatewayCaller;
   /** A send that offers a harness take-over (`checkAgentChatTargetAccess`). */
   harnessTakeOver?: boolean;
+  /** True only when `action=start` probes a prospective brand-new child session under the requester. */
+  isProspectiveNewChild?: boolean;
 }): Promise<{ ok: true; target: AgentChatTarget } | { ok: false; status: string; error: string; sessionKey?: string }> {
   const gatewayCall = params.callGateway ?? callGateway;
   const sessionKeyParam = params.sessionKey?.trim();
@@ -276,12 +437,21 @@ export async function resolveAgentChatTarget(params: {
       // First contact always creates a target subagent session. Probe that
       // prospective shape so mode=non-main is classified correctly.
       targetSessionKey: `agent:${targetAgentId}:subagent:team-chat-target-check`,
+      ...(params.isProspectiveNewChild ? { isProspectiveNewChild: true } : {}),
     });
     if (!access.ok) {
       return access;
     }
     return { ok: true, target: { kind: "pair", targetAgentId } };
   }
+
+  const labelOnlyOutsideLookup =
+    params.context.outsideTurn &&
+    isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin }) &&
+    !sessionKeyParam &&
+    Boolean(labelParam);
+  const outsideLabelRefusal =
+    params.context.senderOrigin?.origin === "api" ? API_TURN_TEAM_CHAT_TREE_REFUSAL : OUTSIDE_TEAM_CHAT_TARGET_REFUSAL;
 
   let requestedKey = sessionKeyParam;
   if (!requestedKey && labelParam) {
@@ -297,6 +467,9 @@ export async function resolveAgentChatTarget(params: {
       });
       requestedKey = resolved?.key?.trim();
     } catch (error) {
+      if (labelOnlyOutsideLookup) {
+        return { ok: false, status: "forbidden", error: outsideLabelRefusal };
+      }
       return {
         ok: false,
         status: params.context.restrictToSpawned ? "forbidden" : "error",
@@ -309,6 +482,9 @@ export async function resolveAgentChatTarget(params: {
     }
   }
   if (!requestedKey) {
+    if (labelOnlyOutsideLookup) {
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
+    }
     return {
       ok: false,
       status: "error",
@@ -325,6 +501,9 @@ export async function resolveAgentChatTarget(params: {
     mainTargetKey: params.context.mainSessionKey,
   });
   if (!resolved.ok) {
+    if (labelOnlyOutsideLookup) {
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
+    }
     return { ok: false, status: resolved.status, error: resolved.error };
   }
   const visible = await resolveVisibleSessionReference({
@@ -334,6 +513,9 @@ export async function resolveAgentChatTarget(params: {
     visibilitySessionKey: requestedKey,
   });
   if (!visible.ok) {
+    if (labelOnlyOutsideLookup) {
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
+    }
     return {
       ok: false,
       status: visible.status,
@@ -355,6 +537,9 @@ export async function resolveAgentChatTarget(params: {
     ...(params.harnessTakeOver ? { harnessTakeOver: true } : {}),
   });
   if (!access.ok) {
+    if (labelOnlyOutsideLookup) {
+      return { ok: false, status: "forbidden", error: outsideLabelRefusal };
+    }
     return { ...access, sessionKey: visible.displayKey };
   }
   return {
@@ -411,6 +596,8 @@ export type AgentChatRuntimeOptions = {
   agentDir?: string;
   modelProvider?: string;
   modelId?: string;
+  /** Defence in depth for `sessions_send`: clamp outside turns strictly to the requester's own session tree. */
+  fenceOutsideTurnToTree?: boolean;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;

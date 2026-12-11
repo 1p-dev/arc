@@ -31,10 +31,13 @@ import { readFileSync } from "node:fs";
 import { A2A_CONNECTIONS_PATHS } from "../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
+import { chatKindOf } from "../sessions/session-key-utils.js";
+import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { VERSION } from "../version.js";
 import type { PreparedInstanceRestore } from "./apply-instance.js";
 import { writeAudit } from "./audit.js";
-import { checkFresh, type FreshCheckSources } from "./fresh-check.js";
+import { checkFresh, type FreshCheckOwnTraces, type FreshCheckSources } from "./fresh-check.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_ID,
@@ -44,6 +47,7 @@ import {
   type FinishChecklistItem,
   type FreshCheckResult,
   type HeldItem,
+  type ImportChatKind,
   type ImportPlanResponse,
   type ImportPreviewSummary,
   type ImportResolutionV7,
@@ -68,10 +72,12 @@ import {
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import { forgetImportUnlock, isImportUnlocked } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
+import { emitImportEvent } from "./job-events.js";
+import { notifyBackupJobEnded } from "./job-notice.js";
 import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, isMasterManifestV2, type MasterManifest } from "./manifest.js";
 import { expandImportResolution } from "./paging.js";
 import type { ImportPlan } from "./planner.js";
-import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
+import { getImport, setImportStartedBySessionKeyIfUnset, updateImportStatus, type ImportRecord } from "./registry.js";
 import { BRINGS_FILES, describeRestoreBrings, workspacePluginNames } from "./restore-brings.js";
 import { replacedBuiltIns } from "./restore-builtins.js";
 import { bundleCensusProblems } from "./restore-census.js";
@@ -85,6 +91,11 @@ const log = getTaggedLogger("backup-restore");
 
 /** The key of the `instance` singleton in a selection or a plan. */
 export const INSTANCE_ENTITY_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
+
+/** True only for the `instance:instance` singleton entity, never a hand-made `instance:<other id>`. */
+export function isInstanceSingleton(entity: { type: string; id: string }): boolean {
+  return entity.type === INSTANCE_ENTITY_TYPE && entity.id === INSTANCE_ENTITY_ID;
+}
 
 /** A refusal an RPC handler turns into its error code. */
 export class RestoreRequestError extends Error {
@@ -174,8 +185,11 @@ function deriveSummary(master: MasterManifest, hasInstance: boolean): ManifestSu
 }
 
 function readInstanceBundle(extractDir: string, master: MasterManifest): InstanceBundle {
-  const entity = master.entities.find((candidate) => (candidate.type as string) === INSTANCE_ENTITY_TYPE);
-  const path = entity?.path || INSTANCE_ARCHIVE_PATHS.primary;
+  const entity = master.entities.find(isInstanceSingleton);
+  if (!entity) {
+    throw new Error("instance bundle entity missing");
+  }
+  const path = entity.path || INSTANCE_ARCHIVE_PATHS.primary;
   return JSON.parse(readFileSync(safeStagingPath(extractDir, path), "utf-8")) as InstanceBundle;
 }
 
@@ -255,6 +269,7 @@ async function freshInstanceBlockers(
   importId: string,
   options: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   },
@@ -266,7 +281,7 @@ async function freshInstanceBlockers(
   }
   const bundle = readInstanceBundle(importExtractDir(importId), master);
   const encrypted = await stagedPartsEncrypted(importId);
-  const fresh = await checkFresh(options.freshSources);
+  const fresh = await checkFresh(options.freshSources, undefined, options.ownTraces);
   const blockers = [
     ...(await instancePartBlockers({
       sourceRuntimeVersion: bundle.sourceRuntimeVersion,
@@ -294,6 +309,7 @@ export async function buildPreviewSummary(
   diff: ImportDiff,
   options: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   } = {},
@@ -303,7 +319,7 @@ export async function buildPreviewSummary(
   if (!master) {
     throw new Error("master manifest missing");
   }
-  const fullRestore = master.entities.some((entity) => (entity.type as string) === INSTANCE_ENTITY_TYPE);
+  const fullRestore = master.entities.some(isInstanceSingleton);
   const blockers: PreviewBlocker[] = [];
   if (!diff.schemaVersionOk && diff.schemaVersion > NEWEST_SUPPORTED_SCHEMA) {
     blockers.push({
@@ -319,7 +335,7 @@ export async function buildPreviewSummary(
   let encrypted: boolean;
   // The `instance` part itself cannot be read: the backup cannot be restored
   // whole, and Import chosen items, which leaves that part out, still can.
-  const instanceProblem = diff.itemProblems.find((item) => (item.type as string) === INSTANCE_ENTITY_TYPE);
+  const instanceProblem = diff.itemProblems.find(isInstanceSingleton);
   if (instanceProblem) {
     encrypted = await stagedPartsEncrypted(importId);
     blockers.push({
@@ -349,8 +365,18 @@ export async function buildPreviewSummary(
   } else {
     encrypted = await stagedPartsEncrypted(importId);
   }
+  const chatKindCounts: Record<ImportChatKind, number> = { cron: 0, helper: 0, user: 0 };
+  const orphanAgentCounts: Partial<Record<EntityTypeV7, number>> = {};
+  for (const entity of diff.entities) {
+    if (entity.type === "chat") {
+      chatKindCounts[entity.chatKind ?? chatKindOf(entity.id)] += 1;
+    }
+    if ((entity.orphanAgents?.length ?? 0) > 0) {
+      orphanAgentCounts[entity.type] = (orphanAgentCounts[entity.type] ?? 0) + 1;
+    }
+  }
   return {
-    summary: { ...deriveSummary(master, fullRestore), encrypted },
+    summary: { ...deriveSummary(master, fullRestore), hasInstanceEntity: fullRestore, encrypted },
     fullRestore,
     fresh,
     blockers,
@@ -369,6 +395,8 @@ export async function buildPreviewSummary(
     itemProblems: boundedItemProblems(diff.itemProblems.slice(0, MAX_ITEM_PROBLEMS_LISTED)),
     itemProblemCount: diff.itemProblems.length,
     replacesBuiltIns,
+    chatKindCounts,
+    ...(Object.keys(orphanAgentCounts).length > 0 ? { orphanAgentCounts } : {}),
   };
 }
 
@@ -410,6 +438,15 @@ export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readon
       throw new RestoreRequestError("invalid_resolution", `selected entity not in the archive: ${unknown}`);
     }
   }
+  // Only `instance:instance` is the instance part. Any other entity of its
+  // type (a hand-made archive's `instance:<other id>`) is left out of every
+  // selection, a merge's or a full restore's, never planned as an ordinary
+  // item for its applier to fail on mid-apply.
+  if (expanded.selectedEntityKeys) {
+    expanded.selectedEntityKeys = expanded.selectedEntityKeys.filter(
+      (key) => key === INSTANCE_ENTITY_KEY || !key.startsWith(`${INSTANCE_ENTITY_TYPE}:`),
+    );
+  }
   return expanded;
 }
 
@@ -436,7 +473,7 @@ function diffOf(rec: ImportRecord): EntityDiff[] {
   return rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
 }
 
-function requirePreviewed(importId: string): ImportRecord {
+export function requirePreviewed(importId: string): ImportRecord {
   const rec = getImport(importId);
   if (!rec) {
     throw new RestoreRequestError("not_found", "import not found");
@@ -447,8 +484,15 @@ function requirePreviewed(importId: string): ImportRecord {
   return rec;
 }
 
-function throwIfBlocked(blockers: readonly PreviewBlocker[], fullRestore: boolean): void {
-  const blocking = effectiveBlockers(blockers, fullRestore);
+function throwIfBlocked(
+  blockers: readonly PreviewBlocker[],
+  fullRestore: boolean,
+  options: { skipCachedNotFresh?: boolean } = {},
+): void {
+  const filtered = options.skipCachedNotFresh
+    ? blockers.filter((blocker) => !(blocker.code === "not_fresh" && instanceOnly(blocker)))
+    : blockers;
+  const blocking = effectiveBlockers(filtered, fullRestore);
   if (blocking.length > 0) {
     throw new RestoreRequestError(
       blocking[0].code,
@@ -479,13 +523,24 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
 export function planImportV7WithOperations(
   importId: string,
   resolutionV7: ImportResolutionV7,
-): { response: ImportPlanResponse; operations: Array<{ sourceKey: string; operation: string }> } {
+  options: { skipCachedNotFresh?: boolean } = {},
+): {
+  response: ImportPlanResponse;
+  operations: Array<{ sourceKey: string; operation: string; targetId: string }>;
+  projects: Array<{ sourceProjectId: string; targetProjectId: string; create: boolean; matchedByName?: true }>;
+  excludedDependencyConflicts: Array<{ excludedKey: string; requiredBy: string[] }>;
+  fullRestore: boolean;
+  flowScheduleCount: number;
+  activeJobCount: number;
+  scheduledTaskDeliveryChannels: Record<string, number>;
+} {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
   const resolution = resolveV7Resolution(resolutionV7, diff);
   const plan = planImport(importId, resolution);
-  throwIfBlocked(preview.blockers, planAppliesInstance(plan, diff));
+  const fullRestore = planAppliesInstance(plan, diff);
+  throwIfBlocked(preview.blockers, fullRestore, options);
   const planDigest = planDigestOf(plan, resolution);
   patchRestoreState(importId, { plan: { digest: planDigest, resolution: resolutionV7 } });
   const counts = { create: 0, overwrite: 0, keep: 0, skip: 0 };
@@ -503,12 +558,29 @@ export function planImportV7WithOperations(
     createdProjects: (plan?.projects ?? [])
       .filter((project) => project.create)
       .map((project) => project.sourceProjectId),
+    ...(plan?.excludedChatKinds ? { excludedChatKinds: plan.excludedChatKinds } : {}),
   };
   const operations = (plan?.entities ?? []).map((entity) => ({
     sourceKey: entity.sourceKey,
     operation: entity.operation,
+    targetId: entity.targetId,
   }));
-  return { response, operations };
+  const projects = (plan?.projects ?? []).map((project) => ({
+    sourceProjectId: project.sourceProjectId,
+    targetProjectId: project.targetProjectId,
+    create: project.create,
+    ...(project.matchedByName ? { matchedByName: true as const } : {}),
+  }));
+  return {
+    response,
+    operations,
+    projects,
+    excludedDependencyConflicts: plan?.excludedDependencyConflicts ?? [],
+    fullRestore,
+    flowScheduleCount: plan?.flowScheduleCount ?? 0,
+    activeJobCount: plan?.activeJobCount ?? 0,
+    scheduledTaskDeliveryChannels: plan?.scheduledTaskDeliveryChannels ?? {},
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -516,14 +588,22 @@ export function planImportV7WithOperations(
 // ---------------------------------------------------------------------------
 
 /** Work still running in this process, so a second request for the same import is refused rather than doubled. */
-const running = new Map<string, Promise<void>>();
+function runningMap(): Map<string, Promise<void>> {
+  return resolveGlobalMap<string, Promise<void>>(Symbol.for("player-one.backup.import-background.running"));
+}
+
+/** True while this process runs a preview or an apply for the import. */
+export function hasBackgroundWork(importId: string): boolean {
+  return runningMap().has(importId);
+}
 
 /** Awaits an import's background work, if any: for tests and the restart path. */
 export async function settledBackgroundWork(importId: string): Promise<void> {
-  await running.get(importId);
+  await runningMap().get(importId);
 }
 
 function runInBackground(importId: string, work: () => Promise<void>): void {
+  const running = runningMap();
   const task = work()
     .catch((error: unknown) => {
       log.warn({ evt: "restore-background-failed", importId, error: String(error) }, "background restore work failed");
@@ -539,6 +619,7 @@ export function startPreview(
   importId: string,
   options: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   } = {},
@@ -547,7 +628,7 @@ export function startPreview(
   if (!rec) {
     throw new RestoreRequestError("not_found", "import not found");
   }
-  if (running.has(importId) || rec.status === "previewing" || rec.status === "applying") {
+  if (runningMap().has(importId) || rec.status === "previewing" || rec.status === "applying") {
     throw new RestoreRequestError("busy", `import is busy: ${rec.status}`);
   }
   // An upload whose status never flipped to staged may still be complete
@@ -581,10 +662,13 @@ export function startPreview(
         preview,
         itemProblems: boundedItemProblems(diff.itemProblems),
       });
+      emitImportEvent({ kind: "settled", importId, status: "previewed", phase: "previewing" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      updateImportStatus(importId, previous === "uploading" ? "uploading" : "staged", { error: message });
+      const fallbackStatus = previous === "uploading" ? "uploading" : "staged";
+      updateImportStatus(importId, fallbackStatus, { error: message });
       patchRestoreState(importId, { phase: "checking", preview: null });
+      emitImportEvent({ kind: "settled", importId, status: fallbackStatus, phase: "checking" });
       throw error;
     }
   });
@@ -768,6 +852,7 @@ export interface StartApplyOptions {
   /** Where a full restore's repeated checks read (default: the live stores and this build). */
   checks?: {
     freshSources?: Partial<FreshCheckSources>;
+    ownTraces?: FreshCheckOwnTraces;
     runtimeVersion?: string;
     oldestMigrationRelease?: string | null;
   };
@@ -781,10 +866,18 @@ export interface StartApplyOptions {
  */
 export async function startApply(
   importId: string,
-  request: { resolution: ImportResolutionV7; planDigest: string; actor?: string },
+  request: {
+    resolution: ImportResolutionV7;
+    planDigest: string;
+    actor?: string;
+    startedBySessionKey?: string;
+    approvingTurn?: TurnOrigin;
+    /** Set only by an agent's verified full-restore apply; ignored on merge and never set by the page. */
+    autoGoLive?: boolean;
+  },
   options: StartApplyOptions = {},
 ): Promise<void> {
-  if (running.has(importId)) {
+  if (runningMap().has(importId)) {
     throw new RestoreRequestError("busy", "import is busy");
   }
   const rec = requirePreviewed(importId);
@@ -793,16 +886,22 @@ export async function startApply(
   const resolution = resolveV7Resolution(request.resolution, diff);
   const plan = planImport(importId, resolution);
   const fullRestore = planAppliesInstance(plan, diff);
-  throwIfBlocked(preview.blockers, fullRestore);
+  // When the agent path supplies trusted `ownTraces`, cached preview `not_fresh`
+  // (computed without `ownTraces` so the page's view stays strict) is skipped here
+  // and live `freshInstanceBlockers(..., ownTraces)` enforces freshness right below.
+  throwIfBlocked(preview.blockers, fullRestore, { skipCachedNotFresh: Boolean(options.checks?.ownTraces) });
   if (planDigestOf(plan, resolution) !== request.planDigest) {
     throw new RestoreRequestError("plan_changed", "the import target changed after review; rebuild the import plan");
   }
   if (fullRestore) {
     const { blockers } = await freshInstanceBlockers(importId, options.checks ?? {});
     throwIfBlocked(blockers, true);
-    if (running.has(importId) || getImport(importId)?.status !== "previewed") {
+    if (runningMap().has(importId) || getImport(importId)?.status !== "previewed") {
       throw new RestoreRequestError("busy", "import is busy");
     }
+  }
+  if (request.startedBySessionKey) {
+    setImportStartedBySessionKeyIfUnset(importId, request.startedBySessionKey);
   }
   const now = options.now ?? (() => new Date());
   const total = plan
@@ -818,6 +917,7 @@ export async function startApply(
     const held = [...(hold?.items ?? []), ...staged.held];
     patchRestoreState(importId, {
       hold: { importId, createdAt: now().toISOString(), items: held, releasedAt: null },
+      ...(fullRestore && request.autoGoLive ? { autoGoLive: { actor: request.actor ?? rec.createdBy } } : {}),
       checklist: buildFinishChecklist({
         importId,
         held,
@@ -832,6 +932,8 @@ export async function startApply(
   };
   runInBackground(importId, async () => {
     let result: ApplyImportResult;
+    let partsReadForApply = false;
+    let succeeded = false;
     try {
       result = await applyImport(
         importId,
@@ -840,29 +942,61 @@ export async function startApply(
           hold,
           recordHold,
           ...(request.actor ? { actor: request.actor } : {}),
+          ...(request.approvingTurn ? { approvingTurn: request.approvingTurn } : {}),
+          onArchiveOpened: () => {
+            partsReadForApply = true;
+          },
           onProgress: (entitiesDone) => {
             patchRestoreState(importId, { progress: { entitiesDone, entitiesTotal: total } });
           },
         },
       );
+      succeeded = true;
     } catch (error) {
-      // applyImport already recorded failed or needs_attention and rolled back.
+      const message = error instanceof Error ? error.message : String(error);
+      const current = getImport(importId);
+      const finalStatus = current?.status === "needs_attention" ? "needs_attention" : "failed";
+      // Throws before `applyImport` marks `applying`/`failed` leave the row at
+      // `previewed` with `error: null`. Persist the real error so the row,
+      // `backup_status` and the end notice all report the true cause.
+      let recordedError = current?.error?.trim() ? current.error : message;
+      if (current && current.status !== "failed" && current.status !== "needs_attention") {
+        updateImportStatus(importId, "failed", { error: message });
+        writeAudit(request.actor ?? rec.createdBy, "import.failed", importId, { error: message });
+        recordedError = message;
+      } else if (current && !current.error?.trim()) {
+        updateImportStatus(importId, finalStatus, { error: message });
+        recordedError = message;
+      }
       if (staging.staged) {
         keepLiveHoldOnly(importId, hold?.items ?? [], staging.staged, now);
       }
       patchRestoreState(importId, { phase: "done" });
+      emitImportEvent({ kind: "settled", importId, status: finalStatus, phase: "done" });
+      void notifyBackupJobEnded({
+        kind: "import",
+        id: importId,
+        outcome: finalStatus === "needs_attention" ? "needs_attention" : "failed",
+        error: recordedError,
+      });
       throw error;
     } finally {
-      // Every part has been read, or the apply failed for good: the import
-      // needs its passphrase no longer.
-      forgetImportUnlock(importId);
+      // Forget the passphrase once apply succeeded or actually opened archive
+      // parts; a failure before reading parts keeps the unlock intact.
+      if (succeeded || partsReadForApply) {
+        forgetImportUnlock(importId);
+      }
     }
+    const applyResult = { applied: result.applied, skipped: result.skipped };
     const staged = result.instanceRestore;
     if (!staged) {
-      patchRestoreState(importId, { phase: "done" });
+      patchRestoreState(importId, { phase: "done", applyResult });
+      emitImportEvent({ kind: "settled", importId, status: "applied", phase: "done" });
+      void notifyBackupJobEnded({ kind: "import", id: importId, outcome: "completed" });
       return;
     }
-    patchRestoreState(importId, { phase: "restarting" });
+    patchRestoreState(importId, { phase: "restarting", applyResult });
+    emitImportEvent({ kind: "settled", importId, status: "awaiting_restart", phase: "restarting" });
     const mode = await (options.requestRestart ?? requestRestoreRestart)(importId);
     const held = (hold?.items.length ?? 0) + staged.held.length;
     writeAudit(request.actor ?? rec.createdBy, "import.restart", importId, { held, mode });

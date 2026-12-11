@@ -2,12 +2,14 @@ import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
+import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { createWebPictures } from "../web-pictures/store.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
+import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
 import type { SandboxBackendHandle } from "./sandbox/backend.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -153,6 +155,13 @@ export function createPlayerOneTools(
     operatorDeviceTurn?: OperatorDeviceTurn;
   } & SpawnedToolContext,
 ): AnyAgentTool[] {
+  return recordLoopHolderAround(
+    () => "tools:create-player-one",
+    () => withAuthProfileStoreReadScope(() => buildPlayerOneTools(options)),
+  );
+}
+
+function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0]): AnyAgentTool[] {
   const resolvedConfig = options?.config ?? playerOneToolsDeps.config;
   // A test dependency override is deliberately static. Production callers
   // pass the current attempt snapshot in options.config, while team-chat tools
@@ -479,18 +488,21 @@ export function createPlayerOneTools(
     createSessionsListTool({
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
+      runId: options?.runId,
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),
     createSessionsHistoryTool({
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
+      runId: options?.runId,
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),
     createSessionReportsTool({
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
+      runId: options?.runId,
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),
@@ -500,6 +512,7 @@ export function createPlayerOneTools(
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
       operatorDeviceTurn,
+      runId: options?.runId,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -517,6 +530,7 @@ export function createPlayerOneTools(
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
       operatorDeviceTurn,
+      runId: options?.runId,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -561,6 +575,7 @@ export function createPlayerOneTools(
       agentSessionKey: options?.agentSessionKey,
       config: resolvedConfig,
       sandboxed: options?.sandboxed,
+      runId: options?.runId,
     }),
     createResourceStatusTool(),
     ...(summariseFileTool ? [summariseFileTool] : []),

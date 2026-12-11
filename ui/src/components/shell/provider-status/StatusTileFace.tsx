@@ -19,62 +19,15 @@ import { cn } from "@/lib/utils";
 import { headerChipProviderId, type HeaderChip, type HeaderStatusTab } from "./header-chips";
 import { tileCaptionText, tileValueIsQuiet, tileValueText, type HeaderTileState } from "./tile-state";
 
-function companyGlyph(company: string, fallbackName: string): ReactNode {
-  const id = company.toLowerCase();
-  if (id === "anthropic") {
-    return <AnthropicBurst className="h-3.5 w-3.5 shrink-0 text-[#D97757]" />;
-  }
-  if (id === "openai") {
-    return <OpenAISwirl className="h-3.5 w-3.5 shrink-0" />;
-  }
-  if (id === "google") {
-    return (
-      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-white ring-1 ring-border/70">
-        <img src="/google-logo.png" alt="" aria-hidden className="h-3 w-3 object-contain" />
-      </span>
-    );
-  }
-  if (id === "xai") {
-    return (
-      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
-        <img src="/grok-logo.png" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
-      </span>
-    );
-  }
-  if (id === "moonshot" || id === "kimi") {
-    return (
-      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
-        <img src="/provider-logos/kimi.svg" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
-      </span>
-    );
-  }
-  return <ProviderLogo providerId={company} name={fallbackName} className="h-3.5 w-3.5 rounded-sm text-[7px]" />;
-}
-
 export function ProviderStatusGlyph({
   family,
   providerId,
   usageKind,
-  company,
 }: {
   family: HeaderChip["family"];
   providerId?: string;
   usageKind?: ProviderUsageSnapshot["usageKind"];
-  company?: string;
 }) {
-  if (family === "Router" || usageKind === "router-accounts") {
-    if (company) {
-      return companyGlyph(company, family || company);
-    }
-    // A router's own logo from the shared brand map (CLIProxyAPI's), else its initials.
-    return (
-      <ProviderLogo
-        providerId={providerId}
-        name={providerId ?? "Router"}
-        className="h-3.5 w-3.5 rounded-sm text-[7px]"
-      />
-    );
-  }
   if (usageKind === "cpa-key-billing") {
     const logo = providerId ? PROVIDER_LOGOS[providerId] : undefined;
     if (logo) {
@@ -106,7 +59,7 @@ export function ProviderStatusGlyph({
       </span>
     );
   }
-  if (family === "Google") {
+  if (family === "Google" || family === "Antigravity" || family === "Gemini") {
     return (
       <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-white ring-1 ring-border/70">
         <img src="/google-logo.png" alt="" aria-hidden className="h-3 w-3 object-contain" />
@@ -143,7 +96,6 @@ export function ProviderStatusGlyph({
 export function StatusTileRows({
   glyph,
   name,
-  via,
   selected,
   mark,
   value,
@@ -152,8 +104,6 @@ export function StatusTileRows({
 }: {
   glyph: ReactNode;
   name: string;
-  /** Optional quiet origin line under the name (e.g. "via CLIProxyAPI" on a router family tile). */
-  via?: string;
   selected: boolean;
   mark?: ReactNode;
   value: string;
@@ -162,41 +112,18 @@ export function StatusTileRows({
 }) {
   return (
     <>
-      {via ? (
-        <span className="flex max-w-full flex-col items-center">
-          <span className="flex h-[15px] max-w-full items-center justify-center gap-1">
-            {glyph}
-            <span
-              className={cn(
-                "min-w-0 truncate text-[11.5px] font-medium leading-[15px]",
-                selected ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {name}
-            </span>
-            {mark}
-          </span>
-          <span
-            data-tile-via
-            className="max-w-full truncate text-[9.5px] leading-[11px] text-muted-foreground"
-          >
-            {via}
-          </span>
+      <span className="flex h-4 max-w-full items-center justify-center gap-1">
+        {glyph}
+        <span
+          className={cn(
+            "min-w-0 truncate text-[11.5px] font-medium leading-4",
+            selected ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {name}
         </span>
-      ) : (
-        <span className="flex h-4 max-w-full items-center justify-center gap-1">
-          {glyph}
-          <span
-            className={cn(
-              "min-w-0 truncate text-[11.5px] font-medium leading-4",
-              selected ? "text-foreground" : "text-muted-foreground",
-            )}
-          >
-            {name}
-          </span>
-          {mark}
-        </span>
-      )}
+        {mark}
+      </span>
       <span
         data-tile-value
         className={cn(
@@ -282,7 +209,6 @@ export function ProviderStatusTileFace({
           family={tab.chip.family}
           providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
           usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
-          company={tab.chip.routerFamily?.company ?? tab.chip.routerAccount?.company}
         />
       }
       name={tab.label}

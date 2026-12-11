@@ -1,6 +1,7 @@
 import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "player-one/plugin-sdk/provider-stream";
 import { MOONSHOT_PROVIDER_ID as PROVIDER_ID, resolveConfiguredMoonshotProvider } from "./configured-provider.js";
+import { validateMoonshotCredential } from "./credential-validation.js";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { applyMoonshotConfig, applyMoonshotConfigCn } from "./onboard.js";
 import { buildMoonshotProvider, moonshotDefaultModelRef } from "./provider-catalog.js";
@@ -66,6 +67,10 @@ export default defineSingleProviderPluginEntry({
       }
       return await fetchMoonshotUsage(ctx.token, configured.provider?.baseUrl, ctx.timeoutMs, ctx.fetchFn);
     },
+    capabilities: {
+      openAiPayloadNormalizationMode: "moonshot-thinking",
+      promptCachePolicy: { kind: "fixed", ms: 5 * 60_000 },
+    },
     wrapStreamFn: (ctx) => {
       const thinkingType = resolveMoonshotThinkingType({
         configuredThinking: ctx.extraParams?.thinking,
@@ -73,6 +78,7 @@ export default defineSingleProviderPluginEntry({
       });
       return createMoonshotThinkingWrapper(ctx.streamFn, thinkingType);
     },
+    validateCredential: ({ apiKey, baseUrl }) => validateMoonshotCredential({ apiKey, baseUrl }),
   },
   register(api) {
     api.registerMediaUnderstandingProvider(moonshotMediaUnderstandingProvider);

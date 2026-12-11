@@ -23,11 +23,17 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { stopRegisteredHostAppsForGatewayShutdown } from "../agents/tools/host-app/shutdown-state.js";
 import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
+import {
+  deliverPendingBackupEndNotices,
+  installBackupJobNoticeAppend,
+  installBackupJobNoticeDeliver,
+} from "../backup/job-notice.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import {
@@ -118,8 +124,12 @@ import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agen
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { registerMessagingNotificationChannels } from "../notifications/index.js";
 import { startContactModeExpiryScheduler, stopContactModeExpiryScheduler } from "../notifications/modes-store.js";
-import { createPermissionRequestHost } from "../permission-requests/host.js";
-import { configurePermissionRequests } from "../permission-requests/registry.js";
+import { createFilePermissionRequestPendingStore, createPermissionRequestHost } from "../permission-requests/host.js";
+import {
+  configurePermissionRequests,
+  restorePendingPermissionRequests,
+  settleExpiredRestoredPermissionRequests,
+} from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -192,6 +202,7 @@ import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
+import { installDiskHoldNotices } from "./disk-hold-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
@@ -269,6 +280,14 @@ import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
 import { wireContactModesChangedEvents } from "./server/contact-modes-events.js";
 import { wireContactsChangedEvents } from "./server/contacts-events.js";
+import {
+  getHealthCache,
+  getHealthVersion,
+  getPresenceVersion,
+  incrementPresenceVersion,
+  refreshGatewayHealthSnapshot,
+} from "./server/health-state.js";
+import { resolveHookClientIpConfig } from "./server/hooks.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -278,14 +297,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import {
-  getHealthCache,
-  getHealthVersion,
-  getPresenceVersion,
-  incrementPresenceVersion,
-  refreshGatewayHealthSnapshot,
-} from "./server/health-state.js";
-import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
@@ -295,6 +306,7 @@ import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { wireVoiceConfigChangedEvents } from "./server/voice-config-events.js";
+import { registerSessionCooldownWakeHandler, removeSessionCooldownWakeForHalt } from "./session-cooldown-wake.js";
 import { noticeRecoveryGaveUp } from "./session-end-notices.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
@@ -305,6 +317,7 @@ import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import { removeSessionWakes, takeOverSessionWakes } from "./session-wake-jobs.js";
 import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
+import { registerStaleWaitSweep } from "./stale-wait-sweep.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
@@ -1148,8 +1161,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (connectionService) {
     setGatewayConnectionsRuntime(connectionService.runtime);
   }
-  const handleConnectionRequest = connectionService
-    ? createConnectionOAuthHttpHandler({ service: connectionService, logger: logConnections })
+  const createConnectionRequestHandler = connectionService
+    ? (authorizeOperatorSession: (req: import("node:http").IncomingMessage) => Promise<boolean>) =>
+        createConnectionOAuthHttpHandler({
+          service: connectionService,
+          authorizeOperatorSession,
+          logger: logConnections,
+        })
     : undefined;
   // Providers store: seed provider CONNECTION into providers.db + stamp the
   // marker BEFORE plugins boot, so a plugin that reads providers on register
@@ -1432,7 +1450,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     resolvedAuth,
     rateLimiter: authRateLimiter,
     gatewayTls,
-    handleConnectionRequest,
+    createConnectionRequestHandler,
     hooksConfig: () => hooksConfig,
     getHookClientIpConfig: () => hookClientIpConfig,
     pluginRegistry,
@@ -1627,17 +1645,23 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       ...(typeof cfgAtStart.media?.ttlHours === "number"
         ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
         : {}),
+      ...(connectionService
+        ? { sweepExpiredPendingConnections: () => connectionService.sweepExpiredPendingBrokered() }
+        : {}),
     }));
   }
 
   // Shared by the agent frames and the transcript listener below: a durable
   // row flushes its session's held text so the text reaches the wire first.
   const agentTextCoalescer = createAgentTextCoalescer();
-  // The Sidekick phone apps' notification channel (`server-push.ts`, N-04):
-  // registers the `push` channel in the unified notification registry.
-  if (!minimalTestGateway) {
-    startGatewayPush();
-  }
+  // The Sidekick phone apps' notification channel and run status (`server-push.ts`, N-04):
+  // registers the `push` channel in the unified notification registry and drives Live Activities / Android run status.
+  const push = minimalTestGateway
+    ? null
+    : startGatewayPush({
+        connections: () => clients,
+        messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+      });
   // The web UI bell as a notification channel (`notifications/web-ui.ts`, N-03):
   // live browser presence + targeted alert fan-out separate from the inbox record.
   const webUiNotificationsUnsub = minimalTestGateway
@@ -1659,6 +1683,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     : onAgentEvent(
         createAgentEventHandler({
           onChatReplyFinal: (reply) => replyAlertService?.replyFinished(reply),
+          onRunProgress: (event) => push?.runs.progress(event),
           broadcast,
           broadcastToConnIds,
           nodeSendToSession,
@@ -1707,6 +1732,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
+  const diskHoldNoticesUnsub = minimalTestGateway ? null : installDiskHoldNotices();
   const credentialDegradationUnsub = minimalTestGateway ? null : installCredentialDegradationNotices();
   const providerTerminalUnsub = minimalTestGateway ? null : installProviderTerminalNotices();
   const providerDiscoveryUnsub = minimalTestGateway ? null : installProviderDiscoveryNotices();
@@ -1751,8 +1777,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // changes, and from then on a use that bills is automatic only with a recorded yes (account-yes-upgrade.ts).
       const { recordYesForAutomaticUses } = await import("../agents/auth-profiles/account-yes-upgrade.js");
       await recordYesForAutomaticUses({ log: log.child("account-yes") });
+      // Then the account-use switches start (Use in Arc, T-1206): once, accounts whose provider says off are recorded
+      // off in Arc, and every account keeps unattended work and others' use; and, every boot, routing entries naming an
+      // account no longer in the store are cleaned. One bell notice says both (account-use-notice.ts).
+      const { runAccountUseUpgrade, announceAccountUse, announceRoutingCleanups, upgradeAgentStoresOnRead } =
+        await import("./account-use-notice.js");
+      await runAccountUseUpgrade(undefined, { signal });
+      announceRoutingCleanups();
+      upgradeAgentStoresOnRead();
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
+      await announceAccountUse();
     });
   }
   // Each coding harness's own list of accounts, once: its pool as it stood before lists, so what served a harness
@@ -1772,6 +1807,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await runCallAnswersUpgrade();
       await sleepWithAbort(CALL_ANSWERS_NOTICE_DELAY_MS, signal);
       await announceCallAnswers();
+    });
+    bootJobs.start("migrations:automation-owner-upgrade-notice", async (signal) => {
+      const { CALL_ANSWERS_NOTICE_DELAY_MS } = await import("./call-answers-notice.js");
+      const { announceAutomationOwnerUpgrade } = await import("../migrations/2026-12-07-automation-owner-origin.js");
+      await sleepWithAbort(CALL_ANSWERS_NOTICE_DELAY_MS, signal);
+      await announceAutomationOwnerUpgrade();
     });
   }
   // The new-models notice: one bell notice for each catalogue change that
@@ -2060,7 +2101,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Something in an arc changed, and what: to every operator page that may read (see the module).
   const arcUnsub = minimalTestGateway
     ? null
-    : wireArcChangedEvents({ broadcast: (event, payload, opts) => broadcast(event, payload, opts) });
+    : wireArcChangedEvents({
+        broadcast: (event, payload, opts) => broadcast(event, payload, opts),
+      });
 
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
@@ -2204,6 +2247,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }
       // Each removed wake is kept, so a session that takes this one's position over has it again.
       const { wakes, removed } = await removeSessionWakes(cron, await haltCronList.jobs, sessionKey);
+      // A session waiting for an account reset has a wake in the durable ledger, not in cron: removed too and counted,
+      // so a manager's stop halts it and the reset never resumes it (#1211 review P1-1). Not kept for a take-over: the
+      // session that takes the position over meets the limit itself, or not.
+      wakes.push(...removeSessionCooldownWakeForHalt(sessionKey));
       // The messages it drops are kept the same way, for the position's next holder.
       const dropped: QueuedRowTaken[] = [];
       const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, {
@@ -2211,7 +2258,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         onDropped: (row) => dropped.push(row),
       });
       const inputs = haltedInputsOf(dropped);
-      return { wakes, removed, queuedInputs: queued.dropped, ...(inputs.length > 0 ? { inputs } : {}) };
+      return {
+        wakes,
+        removed,
+        queuedInputs: queued.dropped,
+        ...(inputs.length > 0 ? { inputs } : {}),
+      };
     },
     // The same wakes, left in place. Read per call: no halt shares its list.
     wakesOf: async (sessionKey) => sessionWakeIds(await cron.list(), sessionKey),
@@ -2502,13 +2554,32 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Permission requests (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
   // section 9): the agent tool raises them through the registry, which holds
   // this function set rather than importing the session stack itself.
+  const permissionRequestLog = log.child("permission-requests");
   configurePermissionRequests(
     createPermissionRequestHost({
       appendSystemEntry: (params) => appendSystemEntryInSessionLane(params),
       deliverSystemSessionInput: (params) => deliverSystemSessionInput(params),
-      log: log.child("permission-requests"),
+      store: createFilePermissionRequestPendingStore({ log: permissionRequestLog }),
+      log: permissionRequestLog,
     }),
   );
+  let restoredPermissionRequests = { restored: 0, expired: 0 };
+  try {
+    restoredPermissionRequests = await restorePendingPermissionRequests();
+  } catch (error) {
+    permissionRequestLog.warn(`failed to restore pending permission requests: ${String(error)}`);
+  }
+  if (restoredPermissionRequests.restored > 0 || restoredPermissionRequests.expired > 0) {
+    permissionRequestLog.info(
+      `restored pending permission requests: live=${restoredPermissionRequests.restored} expired=${restoredPermissionRequests.expired}`,
+    );
+  }
+  if (restoredPermissionRequests.expired > 0) {
+    bootJobs.start("permission-requests:expire-missed", async (signal) => {
+      await sleepWithAbort(2_000, signal);
+      await settleExpiredRestoredPermissionRequests();
+    });
+  }
   // A Memory Space's copy started on a card tells that chat how it ended; the copy holds this function rather
   // than importing the session stack (memory-providers/copy-report.ts). A copy this boot's restart cut off is
   // told once, after the boot settles; that swallows its own failures.
@@ -2654,6 +2725,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
   let stopRunNoticeExpirySweep: (() => void) | undefined;
+  let stopStaleWaitSweep: (() => void) | undefined;
   let stopIdleCompaction: (() => void) | undefined;
   // The recovery and the queue below start before plugin services: an ACP turn
   // that meets a backend a plugin has not registered yet waits for it instead
@@ -2670,8 +2742,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
           subagents: (params) => recordHarnessSubagentSession(params),
-          // Arc's memory nudges are steered into its running turns (`acp/harness-nudge/deliver.ts`).
+          // Arc's memory nudges and arc-worker drift reminders are steered into running turns (`acp/harness-nudge/`).
           nudge: (nudge) => deliverHarnessNudge(nudge),
+          isInArc: async (sessionKey) =>
+            (await import("../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey),
         }),
       );
   // Bind and start the already-constructed durable queue only after the runtime
@@ -2694,7 +2768,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       );
     }
     sessionInputService.start();
+    // Agent-started backups and imports deliver their one end-of-job notice
+    // through this door (`backup/job-notice.ts`); installed after the queue is
+    // bound so early boot never races an unbound delivery runtime.
+    installBackupJobNoticeDeliver((params) => deliverSystemSessionInput(params));
+    installBackupJobNoticeAppend((params) => appendSystemEntryInSessionLane(params));
     if (!minimalTestGateway) {
+      bootJobs.start("backup:end-notices", async () => {
+        await deliverPendingBackupEndNotices();
+      });
       // A coding harness the restart caught between turns lost the background work it had started: it is told which,
       // once (`gateway/harness-work-lost.ts`). After the queue started, so the notice is delivered at once.
       void tellHarnessesOfLostWork({
@@ -2708,6 +2790,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // makes every record unactionable, silently.
       registerExecWakeHandler();
       registerJournalWaitWakeHandler();
+      registerSessionCooldownWakeHandler();
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.
@@ -2729,6 +2812,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopSeatKeys = startSeatKeys();
       // A run-notice URL that expired with no result tells its chat (`run-notice/expiry-job.ts`).
       stopRunNoticeExpirySweep = registerRunNoticeExpirySweep();
+      // Open session/task journal waits older than 4 hours with no time set flag their lead and operator chat (`gateway/stale-wait-sweep.ts`).
+      stopStaleWaitSweep = registerStaleWaitSweep();
       bootJobs.start("lock-service:start", async (signal) => {
         const onAbort = () => stopLockService();
         signal.addEventListener("abort", onAbort, { once: true });
@@ -2946,6 +3031,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } finally {
       acpBackendsStarted?.();
     }
+    // After sidecars are up, release any cleanly restored agent full-restore
+    // hold through the same `goLive` + `startChannels` path the Backups page uses.
+    bootJobs.start("backup:auto-golive", async () => {
+      try {
+        const { runBootAutoGoLive } = await import("../backup/restore-reconcile.js");
+        await runBootAutoGoLive({ startChannels });
+      } catch (err) {
+        log.warn(`[backup] auto go-live failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
   }
 
   if (!minimalTestGateway) {
@@ -3143,6 +3238,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();
+      stopStaleWaitSweep?.();
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();
@@ -3159,6 +3255,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     heartbeatUnsub,
     resourcePressureUnsub,
     resourceDiskUnsub,
+    diskHoldNoticesUnsub,
     credentialDegradationUnsub,
     providerTerminalUnsub,
     providerDiscoveryUnsub,
@@ -3172,6 +3269,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     clients,
     configReloader,
     browserControl,
+    hostAppsStop: () => stopRegisteredHostAppsForGatewayShutdown(),
     wss,
     httpServer,
     httpServers,

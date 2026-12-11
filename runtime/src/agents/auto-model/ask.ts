@@ -96,7 +96,16 @@ export async function askAutoBeforeTurn(params: {
   // used automatically it does not start, asks no decision model and spends
   // neither flag, and the turn takes routing's answer, which with nothing
   // routable is the "Select a model" refusal (agents/no-model-failure.ts).
-  const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg);
+  const activePoolId = route.poolId ?? routingContext.poolId ?? sessionEntry?.poolId;
+  const poolScope =
+    activePoolId || params.agentId || routingContext.projectId
+      ? {
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
+        }
+      : undefined;
+  const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg, poolScope);
   if ((startedOnAuto || askAuto) && !autoCanStart) {
     log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);
   }
@@ -136,6 +145,7 @@ export async function askAutoBeforeTurn(params: {
         cfg,
         agentDir: params.agentDir,
         prompt: params.prompt,
+        ...poolScope,
         ...((route.autoPick?.ruleId ?? route.matchedRuleId)
           ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
           : {}),
@@ -150,6 +160,7 @@ export async function askAutoBeforeTurn(params: {
           ? {
               workRoutes: autoWorkChoices({
                 cfg,
+                ...poolScope,
                 ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
                 ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
                 routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
@@ -175,9 +186,10 @@ export async function askAutoBeforeTurn(params: {
         ...(params.signal ? { signal: params.signal } : {}),
       });
       if (outcome.kind === "chosen") {
+        const pinnedModel = outcome.profileId ? `${outcome.model}@${outcome.profileId}` : outcome.model;
         applyModelOverrideToSessionEntry({
           entry,
-          selection: { provider: outcome.provider, model: outcome.model },
+          selection: { provider: outcome.provider, model: pinnedModel },
           initiatedBy: "auto",
         });
         // A chat started on Auto asked for the model and the effort. A chat
@@ -196,13 +208,16 @@ export async function askAutoBeforeTurn(params: {
           entry.thinkingLevel = outcome.thinking;
           autoThinking = outcome.thinking;
         }
+        // Why the top of a long ladder was not taken (effort.ts, D-1207).
+        const heldBack = outcome.effort?.heldBack;
+        const heldNote = heldBack ? `; ${heldBack.top} held back, p ${heldBack.p.toFixed(2)}` : "";
         const effortNote =
           ownLevel !== undefined
             ? `, keeping the chat's own ${ownLevel}`
             : outcome.effort
               ? outcome.effort.change === "kept"
-                ? ` at routing's ${outcome.effort.baseline}`
-                : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline})`
+                ? ` at routing's ${outcome.effort.baseline}${heldNote ? ` (${heldNote.slice(2)})` : ""}`
+                : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline}${heldNote})`
               : outcome.thinking
                 ? ` at ${outcome.thinking}`
                 : "";
@@ -212,6 +227,7 @@ export async function askAutoBeforeTurn(params: {
           model: chosen,
           ...(outcome.route ? { route: outcome.route.scope } : {}),
         };
+        const rankedSummary = outcome.ranked.map((item) => `${item.key}:${item.probability.toFixed(2)}`).join(",");
         autoLog.info(
           {
             evt: AUTO_ROUTE_DECISION_EVT,
@@ -219,6 +235,8 @@ export async function askAutoBeforeTurn(params: {
             via: outcome.route ? "classified" : "auto",
             ...(outcome.route ? { route: outcome.route.scope, rule: outcome.route.ruleId } : {}),
             model: chosen,
+            ...(outcome.profileId ? { profile: outcome.profileId } : {}),
+            ...(rankedSummary ? { ranked: rankedSummary } : {}),
             p: outcome.probability.toFixed(2),
             by: outcome.decidedBy,
             ms: outcome.latencyMs,

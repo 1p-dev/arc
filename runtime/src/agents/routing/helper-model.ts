@@ -16,8 +16,14 @@
 
 export type HelperKind = "judgement" | "chat";
 
-/** One entry of a routed chain: a model and the level it runs at. */
-export type HelperEntry = { provider: string; model: string; level?: string };
+/** One entry of a routed chain: a model, the level it runs at, and optional payer-affinity pin. */
+export type HelperEntry = {
+  provider: string;
+  model: string;
+  level?: string;
+  profileId?: string;
+  allowedProfileIds?: readonly string[];
+};
 
 /** Which step of the model choice picked the helper, for the job's log. */
 export type HelperStep = "rule" | "judgement" | "fast" | "session";

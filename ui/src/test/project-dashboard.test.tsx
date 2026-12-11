@@ -29,7 +29,10 @@ const state = vi.hoisted(() => ({
   emptyItems: [],
 }));
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     projects: state.projects,

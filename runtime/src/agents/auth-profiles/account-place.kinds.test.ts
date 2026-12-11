@@ -111,6 +111,34 @@ describe("why each use is where it is, on the Used for answer", () => {
     expect(chat).not.toHaveProperty("coveredBy");
   });
 
+  it("does not count a plan account switched off in Arc as covering any kind in Used for or last-step proposals (T-1210)", () => {
+    const store = chatGptAndKey({
+      arcUse: { [CODEX]: { allowed: false, by: "operator", at: "2026-12-10T12:00:00.000Z" } },
+      accountPlace: { [KEY]: "not_routable" },
+      accountKindPlaces: { [KEY]: { places: { "image-description": "not_routable" }, stepOpenAt: Date.now() } },
+    });
+    const rows = new Map((accountUsedFor({ store, profileId: KEY }) ?? []).map((row) => [row.kind, row]));
+    expect(rows.get("chat")).toMatchObject({ proposed: "routable", held: true, why: "held" });
+    expect(rows.get("chat")).not.toHaveProperty("coveredBy");
+    expect(rows.get("image-description")).toMatchObject({ proposed: "routable", held: true, why: "held" });
+    expect(rows.get("image-description")).not.toHaveProperty("coveredBy");
+  });
+
+  it("proposes chat routable when the only plan account is not_routable for chat, while keeping its other routable kinds covered (T-1210)", () => {
+    const store = chatGptAndKey({
+      accountPlace: { [KEY]: "not_routable", [CODEX]: "not_routable" },
+      accountKindPlaces: { [KEY]: { places: { "image-description": "not_routable" }, stepOpenAt: Date.now() } },
+    });
+    const rows = new Map((accountUsedFor({ store, profileId: KEY }) ?? []).map((row) => [row.kind, row]));
+    expect(rows.get("chat")).toMatchObject({ proposed: "routable", held: true, why: "held" });
+    expect(rows.get("chat")).not.toHaveProperty("coveredBy");
+    expect(rows.get("image-description")).toMatchObject({
+      proposed: "not_routable",
+      why: "plan_covers",
+      coveredBy: [CODEX],
+    });
+  });
+
   it("says a use the last step holds is held, before anything a plan covers", () => {
     const store = chatGptAndKey({
       accountPlace: { [KEY]: "not_routable" },

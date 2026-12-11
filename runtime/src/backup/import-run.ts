@@ -8,10 +8,12 @@
 // cover -- not something to do inside a split. The DISCRETE version readers
 // are in import-legacy-shapes.ts.
 
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join, posix } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
+import { resolveCronDeliveryPlan } from "../cron/delivery-plan.js";
+import type { CronJob } from "../cron/types.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { bringAllInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
@@ -27,7 +29,10 @@ import {
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
 } from "../projects/store.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
+import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import {
   commitPreparedInstanceRestore,
   peekPreparedInstanceRestore,
@@ -35,7 +40,7 @@ import {
 } from "./apply-instance.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
+import { INSTANCE_ENTITY_TYPE, isSafeRelativePath } from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
 import { withAdmittedConnectedMemories } from "./import-connected-memories.js";
 import { mapImportedKnowledgeSettings, reportDroppedKnowledgeSettings } from "./import-knowledge-settings.js";
@@ -43,6 +48,7 @@ import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
+import { countDeclaredFlowScheduleTriggers, isImportedActiveJobBundle } from "./import-origin.js";
 import { bootDefaultWorkspaceTargets, buildPlanForApply, restorableManifest } from "./import-plan.js";
 import { mapImportedProjectParents, reportDroppedParents } from "./import-project-parents.js";
 import {
@@ -73,6 +79,9 @@ import {
   type ManifestEntity,
   type MasterManifest,
 } from "./manifest.js";
+import { knownTargetAgentIdsForManifest } from "./orphan-agent-target.js";
+import { isSoftOrphanAgentDep } from "./orphan-agent.js";
+import { flowArchiveSegment } from "./pack.js";
 import { proposeProjectMappings, type ImportPlan, type PlannedMembership } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import type { RestoreHoldCollector } from "./restore-hold.js";
@@ -110,7 +119,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   //    until the apply reads it.
   // 2. Read the master manifest. Prefer the sidecar file if present
   //    (carries correct part checksums); otherwise read the in-zip copy.
-  const master = await readStagedForPreview(importId, rec.exportId, stagingDir, extractDir);
+  const { master, flowScheduleCounts } = await readStagedForPreview(importId, rec.exportId, stagingDir, extractDir);
   const partsPresent = countStagedParts(stagingDir);
   if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
     throw new Error(
@@ -144,7 +153,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   const bootDefaultTargets = bootDefaultWorkspaceTargets(master, extractDir);
   // An item that cannot be restored is not in the archive as far as its
   // dependants are concerned: they need it from this instance or a mapping.
+  const archivedKeys = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
   const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`).filter((key) => !unrestorable.has(key)));
+  const knownTargetAgentIds = knownTargetAgentIdsForManifest(master.entities);
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
     if (unrestorable.has(`${entity.type}:${entity.id}`)) {
@@ -159,11 +170,15 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         }
       : {};
     if (!hasApplier(entity.type)) {
+      const chatMeta = entity.type === "chat" ? previewChatMeta(entity, extractDir) : null;
       diff.push({
         type: entity.type,
         id: entity.id,
         name: entity.name,
         action: "new",
+        ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
+        ...(chatMeta && chatMeta.chatTitle !== undefined ? { chatTitle: chatMeta.chatTitle } : {}),
+        ...(chatMeta?.projectId ? { projectId: chatMeta.projectId } : {}),
         ...provenance,
       });
       continue;
@@ -179,8 +194,11 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     }
     const action = applier.exists(previewTargetId) ? "collision" : "new";
     // Missing deps: any dep not present in the export itself that also
-    // does not exist live.
+    // does not exist live. A valid non-reserved agent absent from both the
+    // archive manifest and this target Arc is recorded as a soft orphan agent
+    // so the item still restores as-is instead of being blocked or dropped.
     const missing: string[] = [];
+    const orphanAgents: string[] = [];
     for (const dep of entity.deps) {
       if (presentIds.has(dep)) {
         continue;
@@ -193,15 +211,31 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
         continue;
       }
       if (!getApplier(parsed.type).exists(parsed.id)) {
-        missing.push(dep);
+        if (isSoftOrphanAgentDep(dep, { archivedKeys, knownTargetAgentIds })) {
+          orphanAgents.push(dep);
+        } else {
+          missing.push(dep);
+        }
       }
     }
+    const flowSchedules = entity.type === "flow" ? (flowScheduleCounts.get(entity.id) ?? 0) : 0;
+    const activeJob = entity.type === "job" && previewJobIsActive(entity, extractDir);
+    const chatMeta = entity.type === "chat" ? previewChatMeta(entity, extractDir) : null;
+    const deliveryChannel =
+      entity.type === "scheduledTask" ? previewScheduledTaskDeliveryChannel(entity, extractDir) : undefined;
     diff.push({
       type: entity.type,
       id: entity.id,
       name: entity.name,
       action: missing.length > 0 ? "missing_dep" : action,
       ...(missing.length > 0 ? { missing } : {}),
+      ...(orphanAgents.length > 0 ? { orphanAgents } : {}),
+      ...(entity.type === "chat" ? { chatKind: chatKindOf(entity.id) } : {}),
+      ...(chatMeta && chatMeta.chatTitle !== undefined ? { chatTitle: chatMeta.chatTitle } : {}),
+      ...(chatMeta?.projectId ? { projectId: chatMeta.projectId } : {}),
+      ...(flowSchedules > 0 ? { flowScheduleCount: flowSchedules } : {}),
+      ...(activeJob ? { activeJob: true } : {}),
+      ...(deliveryChannel ? { deliveryChannel } : {}),
       ...provenance,
     });
   }
@@ -237,13 +271,156 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   };
 }
 
+/** Inspect a previewed job's already-extracted primary bundle to see if it is active. */
+function previewJobIsActive(entity: ManifestEntity, extractDir: string): boolean {
+  if (typeof entity.path !== "string" || !extractableEntityPath(entity.path, extractDir)) {
+    return false;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as unknown;
+    return isImportedActiveJobBundle(raw);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read only a previewed chat's explicit title and source project id from its
+ * already-extracted `chat.json` primary bundle. Never reads `catalogue`,
+ * `firstText`, `runtime`, `attachments` or `transcript.jsonl`.
+ */
+function previewChatMeta(
+  entity: ManifestEntity,
+  extractDir: string,
+): { chatTitle?: string | null; projectId?: string } {
+  if (typeof entity.path !== "string" || !extractableEntityPath(entity.path, extractDir)) {
+    return {};
+  }
+  try {
+    const raw = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return {};
+    }
+    const record = raw as Record<string, unknown>;
+    const chatTitle =
+      typeof record.title === "string" && record.title.trim().length > 0
+        ? record.title
+        : record.title === null || typeof record.title === "string"
+          ? null
+          : undefined;
+    const projectId =
+      typeof record.projectId === "string" && record.projectId.trim().length > 0 ? record.projectId.trim() : undefined;
+    return {
+      ...(chatTitle !== undefined ? { chatTitle } : {}),
+      ...(projectId ? { projectId } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Extract the explicit external delivery channel from a scheduled task bundle
+ * (`{ job }`), or undefined when the task does not deliver to a named channel
+ * (mode `none`, `chat`, `webhook`, or unnamed/`last`). Pure.
+ */
+export function scheduledTaskDeliveryChannelFromBundle(raw: unknown): string | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const job = (raw as { job?: unknown }).job;
+  if (!job || typeof job !== "object" || Array.isArray(job)) {
+    return undefined;
+  }
+  const payload = (job as { payload?: unknown }).payload;
+  const normalizedJob = {
+    ...(job as Record<string, unknown>),
+    payload:
+      payload && typeof payload === "object" && !Array.isArray(payload) ? payload : { kind: "systemEvent", text: "" },
+  } as CronJob;
+  const plan = resolveCronDeliveryPlan(normalizedJob);
+  if (!plan.requested) {
+    return undefined;
+  }
+  const channel = plan.channel?.trim().toLowerCase();
+  if (!channel || channel === "last" || channel === INTERNAL_MESSAGE_CHANNEL) {
+    return undefined;
+  }
+  return channel;
+}
+
+/** Inspect a previewed scheduled task's already-extracted bundle for an explicit delivery channel. */
+function previewScheduledTaskDeliveryChannel(entity: ManifestEntity, extractDir: string): string | undefined {
+  if (typeof entity.path !== "string" || !extractableEntityPath(entity.path, extractDir)) {
+    return undefined;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as unknown;
+    return scheduledTaskDeliveryChannelFromBundle(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Count declared schedule triggers for each flow entity directly from its
+ * staged `FLOW.md` inside the open archive (same source `listFlows` /
+ * `apply-flows` uses on apply; never reads `build.json`).
+ */
+async function readFlowScheduleCountsFromArchive(
+  archive: StagedArchive,
+  master: MasterManifest,
+  extractDir: string,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  for (const entity of master.entities) {
+    if (entity.type !== "flow") {
+      continue;
+    }
+    const seg = flowArchiveSegment(entity.id);
+    let relFlowFile = "FLOW.md";
+    if (typeof entity.path === "string" && extractableEntityPath(entity.path, extractDir)) {
+      try {
+        const meta = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as {
+          flowPathRel?: unknown;
+          flowDirRel?: unknown;
+        };
+        const flowPathRel = typeof meta.flowPathRel === "string" ? meta.flowPathRel.split("\\").join("/") : "";
+        const flowDirRel = typeof meta.flowDirRel === "string" ? meta.flowDirRel.split("\\").join("/") : "";
+        if (flowPathRel && flowDirRel) {
+          const candidate = posix.relative(flowDirRel, flowPathRel);
+          if (candidate && isSafeRelativePath(candidate)) {
+            relFlowFile = candidate;
+          }
+        }
+      } catch {
+        // fall back to FLOW.md
+      }
+    }
+    const archivePath = `flows/${seg}/source/${relFlowFile}`;
+    if (!archive.has(archivePath)) {
+      continue;
+    }
+    try {
+      const content = (await archive.readBuffer(archivePath, MAX_MANIFEST_BYTES)).toString("utf-8");
+      const count = countDeclaredFlowScheduleTriggers(content);
+      if (count > 0) {
+        counts.set(entity.id, count);
+      }
+    } catch {
+      // unreadable FLOW.md stays 0
+    }
+  }
+  return counts;
+}
+
 /** Open the parts, keep the manifest beside them, extract the primary files, and return the master manifest. */
 async function readStagedForPreview(
   importId: string,
   exportId: string | null,
   stagingDir: string,
   extractDir: string,
-): Promise<MasterManifest> {
+): Promise<{ master: MasterManifest; flowScheduleCounts: Map<string, number> }> {
   const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), exportId);
   try {
     if (archive.has("manifest.json")) {
@@ -254,7 +431,8 @@ async function readStagedForPreview(
       throw new Error("master manifest not found in staged parts");
     }
     await extractPrimaryFiles(archive, master, extractDir);
-    return master;
+    const flowScheduleCounts = await readFlowScheduleCountsFromArchive(archive, master, extractDir);
+    return { master, flowScheduleCounts };
   } finally {
     archive.close();
   }
@@ -479,6 +657,8 @@ export interface ApplyImportOptions {
   hold?: RestoreHoldCollector;
   /** Called after each entity with the number handled so far. */
   onProgress?: (entitiesDone: number) => void;
+  /** Called once staged archive parts are actually opened for apply (never on pre-apply validation throws). */
+  onArchiveOpened?: () => void;
   /** Who applied (the password's owner), for the audit; the import's creator otherwise. */
   actor?: string;
   /**
@@ -486,6 +666,8 @@ export interface ApplyImportOptions {
    * before the hold marker is written, so a marker never outlives its record.
    */
   recordHold?: (prepared: PreparedInstanceRestore) => void;
+  /** The turn that approved this import (`import-origin.ts`). Absent fails closed. */
+  approvingTurn?: TurnOrigin;
 }
 
 export async function applyImport(
@@ -534,13 +716,44 @@ export async function applyImport(
   }
   validateProjectAvatarAssets(master, extractDir);
 
-  // Honour the missing-dependency policy using the diff computed at preview.
+  const v2Master = isMasterManifestV2(master) ? master : null;
+  const plan = v2Master
+    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir))
+    : null;
+  const plannedApplyKeys = plan
+    ? new Set(
+        plan.entities
+          .filter((entity) => entity.operation !== "skip" && entity.operation !== "keep")
+          .map((entity) => entity.sourceKey),
+      )
+    : null;
+
+  // Honour the missing-dependency policy using the diff computed at preview,
+  // scoped to what the plan actually applies so items left out by `select`,
+  // `except` or `exceptChatKinds` never abort the apply. Soft orphaned-agent
+  // deps are excluded here too (defense in depth for previews made before
+  // `orphanAgents` was separated from `missing`).
+  const archivedKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const knownTargetAgentIds = knownTargetAgentIdsForManifest(
+    master.entities,
+    diff.flatMap((item) => item.missing ?? []),
+  );
   const unresolvedMissingDepKeys = new Set(
     diff
       .filter(
         (item) =>
           item.action === "missing_dep" &&
+          (!plannedApplyKeys || plannedApplyKeys.has(`${item.type}:${item.id}`)) &&
           (item.missing ?? []).some((dependency) => {
+            if (
+              isSoftOrphanAgentDep(dependency, {
+                archivedKeys,
+                knownTargetAgentIds,
+                liveDependencyIdByKey: resolution.entityIdMap,
+              })
+            ) {
+              return false;
+            }
             const targetId = resolution.entityIdMap?.[dependency];
             const parsed = parseDepId(dependency);
             return !targetId || !parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId);
@@ -554,11 +767,12 @@ export async function applyImport(
     }
     // "skip": entities whose deps are missing are excluded from the loop below.
   }
-
-  const v2Master = isMasterManifestV2(master) ? master : null;
-  const plan = v2Master
-    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir))
-    : null;
+  if (plan?.excludedDependencyConflicts && plan.excludedDependencyConflicts.length > 0) {
+    const conflicts = plan.excludedDependencyConflicts
+      .map(({ excludedKey, requiredBy }) => `${excludedKey} (needed by ${requiredBy.join(", ")})`)
+      .join("; ");
+    throw new Error(`excluded items are needed by kept items: ${conflicts}`);
+  }
   const blockingWarnings = plan?.warnings.filter((warning) => warning.blocking) ?? [];
   if (blockingWarnings.length > 0) {
     throw new Error(`import plan has blockers: ${blockingWarnings.map((warning) => warning.code).join(", ")}`);
@@ -593,6 +807,8 @@ export async function applyImport(
               if (!targetId) {
                 throw new Error(`source project is not mapped: ${source.sourceId}`);
               }
+              const create = getProject(targetId) === null;
+              const carryPoolBindings = create || v2Master.scope.kind === "instance";
               return {
                 sourceId: source.sourceId,
                 targetId,
@@ -603,7 +819,13 @@ export async function applyImport(
                   (source.icon
                     ? { kind: "icon" as const, value: `lucide:${source.icon}` }
                     : { kind: "default" as const }),
-                create: getProject(targetId) === null,
+                create,
+                ...(carryPoolBindings && source.allowedPools !== undefined
+                  ? { allowedPools: source.allowedPools }
+                  : {}),
+                ...(carryPoolBindings && source.defaultPoolId !== undefined
+                  ? { defaultPoolId: source.defaultPoolId }
+                  : {}),
               };
             });
         })()
@@ -714,9 +936,11 @@ export async function applyImport(
       work.push({ entity, key, planned });
     }
     const applying: ReadonlySet<string> = new Set(work.map((item) => item.key));
+    const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId);
+    options.onArchiveOpened?.();
     reader = new InPlaceReader(
       importId,
-      await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId),
+      archive,
       extractDir,
       work.map((item) => item.entity),
     );
@@ -740,6 +964,7 @@ export async function applyImport(
         ...(applier.readsArchive ? { archive: reader.archive } : {}),
         importId,
         ...(options.hold ? { hold: options.hold } : {}),
+        ...(options.approvingTurn ? { approvingTurn: options.approvingTurn } : {}),
       });
       await reader.after(entity);
       if (wrote) {

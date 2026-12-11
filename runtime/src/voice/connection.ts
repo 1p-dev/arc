@@ -23,6 +23,7 @@ import {
   providerEndpoint,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
+import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
@@ -41,19 +42,38 @@ export type VoiceConnectionStatus =
   | { provider: string; connected: false; reason: ProviderAccessReason; message: string };
 
 /** What a connected voice provider gives a call: its key, the API root its paths start under, and the account chosen. */
-export type VoiceConnection = { provider: string; apiKey: string; baseUrl?: string; profileId: string };
+export type VoiceConnection = {
+  provider: string;
+  apiKey: string;
+  baseUrl?: string;
+  profileId: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 /** A voice provider's connection cannot serve: the seam's reason as a value, and the sentence for the operator. */
 export class VoiceConnectionError extends Error {
   readonly provider: string;
   readonly reason: ProviderAccessReason;
-  constructor(provider: string, reason: ProviderAccessReason, message?: string) {
+  /** The account a turn refusal (`not-for-others`, `not-for-unattended`) names, as the seam gives it. */
+  readonly profileId?: string;
+  constructor(provider: string, reason: ProviderAccessReason, message?: string, profileId?: string) {
     super(message ?? describeConnectionUnavailable(provider, reason));
     this.name = "VoiceConnectionError";
     this.provider = provider;
     this.reason = reason;
+    if (profileId) {
+      this.profileId = profileId;
+    }
   }
 }
+
+/**
+ * The turn a voice read is for (T-1207, "Other people's use covers side calls"): what the caller passes, joined with
+ * the run's own scope by the seam. A voice read that names none is judged by the run it is made in, else as an unknown
+ * turn (outside), so every caller here passes the turn it serves: a page's read passes its connection's turn.
+ */
+type VoiceTurn = { turnContext?: TurnContextInput };
 
 function configOrNone(cfg: PlayerOneConfig | undefined): PlayerOneConfig | undefined {
   if (cfg) {
@@ -95,16 +115,19 @@ export function voiceEndpoint(provider: string, baseUrl: string | undefined): st
 /** Whether `provider`'s connection can serve voice, without reading its key. */
 export function voiceConnectionStatus(
   provider: string,
-  params: { cfg?: PlayerOneConfig } = {},
+  params: { cfg?: PlayerOneConfig } & VoiceTurn = {},
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): VoiceConnectionStatus {
-  const status = providerAccessStatus({ provider, cfg: configOrNone(params.cfg) }, deps);
+  const status = providerAccessStatus(
+    { provider, cfg: configOrNone(params.cfg), ...(params.turnContext ? { turnContext: params.turnContext } : {}) },
+    deps,
+  );
   if (!status.ok) {
     return {
       provider: status.provider,
       connected: false,
       reason: status.reason,
-      message: describeConnectionUnavailable(status.provider, status.reason),
+      message: status.message ?? describeConnectionUnavailable(status.provider, status.reason),
     };
   }
   const refusal = liveCallEndpointRefusal(status.provider, providerEndpoint(status.provider, deps));
@@ -115,16 +138,17 @@ export function voiceConnectionStatus(
 
 /** Every voice provider (the canon's, in its order) with whether its connection can serve voice now. */
 export function voiceConnectionStatuses(
-  params: { cfg?: PlayerOneConfig } = {},
+  params: { cfg?: PlayerOneConfig } & VoiceTurn = {},
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): VoiceConnectionStatus[] {
   const cfg = configOrNone(params.cfg);
-  return VOICE_CALL_PROVIDERS.map((provider) => voiceConnectionStatus(provider, { cfg }, deps));
+  const turn = params.turnContext ? { turnContext: params.turnContext } : {};
+  return VOICE_CALL_PROVIDERS.map((provider) => voiceConnectionStatus(provider, { cfg, ...turn }, deps));
 }
 
 /** The voice providers whose connection can serve voice now, in the canon's order. Never throws. */
 export function connectedVoiceProviders(
-  params: { cfg?: PlayerOneConfig } = {},
+  params: { cfg?: PlayerOneConfig } & VoiceTurn = {},
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): string[] {
   try {
@@ -158,18 +182,24 @@ export async function resolveVoiceConnection(
       // A row the operator allowed takes a kept-out key only if it cannot bill.
       ...(params.allowed ? { allowed: true } : {}),
       ...(params.modelId ? { modelId: params.modelId } : {}),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     },
     deps,
   );
   if (!access.ok) {
-    throw new VoiceConnectionError(access.provider, access.reason);
+    throw new VoiceConnectionError(access.provider, access.reason, access.message, access.profileId);
   }
-  const baseUrl = voiceEndpoint(access.provider, access.baseUrl);
+  // Preserve `/v1` on proxied virtual-account transports instead of stripping it via `voiceApiRoot`.
+  const baseUrl = access.fetch
+    ? access.baseUrl?.trim().replace(/\/+$/, "") || undefined
+    : voiceEndpoint(access.provider, access.baseUrl);
   return {
     provider: access.provider,
     apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on, no literal
     profileId: access.profileId,
     ...(baseUrl ? { baseUrl } : {}),
+    ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+    ...(access.fetch ? { fetch: access.fetch } : {}),
   };
 }
 
@@ -246,17 +276,24 @@ export async function resolveVoiceCallConnections(
     sttUse?: ProviderAccessUse;
     ttsUse?: ProviderAccessUse;
     cfg?: PlayerOneConfig;
+    /** The turn the call serves, both directions alike: who started it and who speaks on it (T-1207). */
+    turnContext?: TurnContextInput;
   },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<VoiceCallConnections> {
   const cfg = configOrNone(params.cfg);
+  const turn = params.turnContext ? { turnContext: params.turnContext } : {};
   const sttProvider = params.sttProvider?.trim().toLowerCase();
   const ttsProvider = params.ttsProvider?.trim().toLowerCase();
   const sttPreferred = params.sttCredentialId?.trim() || undefined;
   const ttsPreferred = params.ttsCredentialId?.trim() || undefined;
   const stt = sttProvider
     ? requireLiveCallEndpoint(
-        await resolveVoiceConnection(sttProvider, { ...params.sttUse, cfg, preferredProfile: sttPreferred }, deps),
+        await resolveVoiceConnection(
+          sttProvider,
+          { ...params.sttUse, ...turn, cfg, preferredProfile: sttPreferred },
+          deps,
+        ),
       )
     : undefined;
   // One account serves both directions only when both were chosen alike: a speech provider the list chose by itself
@@ -267,7 +304,11 @@ export async function resolveVoiceCallConnections(
     : stt && sameUse && ttsProvider === sttProvider && (!ttsPreferred || ttsPreferred === stt.profileId)
       ? stt
       : requireLiveCallEndpoint(
-          await resolveVoiceConnection(ttsProvider, { ...params.ttsUse, cfg, preferredProfile: ttsPreferred }, deps),
+          await resolveVoiceConnection(
+            ttsProvider,
+            { ...params.ttsUse, ...turn, cfg, preferredProfile: ttsPreferred },
+            deps,
+          ),
         );
   return { ...(stt ? { stt } : {}), ...(tts ? { tts } : {}) };
 }

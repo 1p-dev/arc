@@ -10,6 +10,7 @@ import { recordOAuthConnectStart } from "../../agents/auth-profiles/oauth-connec
 import { appCallerKey } from "../../apps/permissions/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import type { ProviderDeviceSignIn, ProviderDeviceSignInMessages } from "../../plugins/types.js";
+import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import type { GatewayClient, GatewayRequestHandlerOptions, RespondFn } from "./types.js";
 
@@ -129,6 +130,10 @@ export async function startProviderDeviceSignIn(params: {
         });
         if (result.ok || result.wroteProfileId) {
           params.onAccountChanged();
+        }
+        if (result.ok) {
+          // A new sign-in to an own AI removes Player One AI, in the background (never fails this sign-in).
+          afterChatUseMayHaveStarted({ profileId: result.profileId, wasRoutableForChat: !result.created });
         }
         return result;
       },

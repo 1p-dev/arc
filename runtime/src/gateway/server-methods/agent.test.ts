@@ -1474,6 +1474,188 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("stores a first-turn account pool on the new session, as the operator's, before the turn runs", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, Record<string, unknown>> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = { "agent:main:main": buildExistingMainStoreEntry() };
+      const result = await updater(store);
+      persisted = store;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "Start this chat on G1",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1", poolCoversChildren: false },
+        idempotencyKey: "test-start-on-pool",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]).toMatchObject({
+      poolId: "g1",
+      poolAssignedBy: "operator",
+      poolCoversChildren: false,
+    });
+    // The pool was written to the session before the first turn was handed to the run, so its route reads it.
+    const firstWrite = mocks.updateSessionStoreKeys.mock.invocationCallOrder[writesBefore];
+    const firstTurn = mocks.agentCommand.mock.invocationCallOrder[callsBefore];
+    expect(firstWrite).toBeDefined();
+    expect(firstTurn).toBeDefined();
+    expect(firstWrite).toBeLessThan(firstTurn);
+  });
+
+  it("stores a first-turn pool with the helper flag left unsaid, so helpers inherit it", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, Record<string, unknown>> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = { "agent:main:main": buildExistingMainStoreEntry() };
+      const result = await updater(store);
+      persisted = store;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Start this chat on G1",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1" },
+        idempotencyKey: "test-start-on-pool-default-flag",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]).toMatchObject({ poolId: "g1", poolAssignedBy: "operator" });
+    expect(persisted["agent:main:main"]).not.toHaveProperty("poolCoversChildren");
+  });
+
+  it("clears the session's pool when a first-turn poolId is null", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, Record<string, unknown>> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = {
+        "agent:main:main": buildExistingMainStoreEntry({
+          poolId: "g1",
+          poolAssignedBy: "operator",
+          poolCoversChildren: false,
+        }),
+      };
+      const result = await updater(store);
+      persisted = store;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Back to the default",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: null },
+        idempotencyKey: "test-start-on-pool-cleared",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]).not.toHaveProperty("poolId");
+    expect(persisted["agent:main:main"]).not.toHaveProperty("poolAssignedBy");
+    expect(persisted["agent:main:main"]).not.toHaveProperty("poolCoversChildren");
+  });
+
+  it.each([
+    ["a pool", { poolId: "g1" }],
+    ["a pool and its helper flag", { poolId: "g1", poolCoversChildren: true }],
+    ["a helper flag alone", { poolCoversChildren: false }],
+    ["a cleared pool", { poolId: null }],
+  ])("refuses a first-turn pool override (%s) without owner authority", async (_label, overrides) => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test start on a pool",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: overrides as never,
+        idempotencyKey: `test-start-on-pool-refused-${_label}`,
+      },
+      { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"], respond },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "account pool overrides are not authorized for this caller." }),
+    );
+  });
+
+  it("refuses a first-turn pool from an internal caller that may only override the model", async () => {
+    // `model` takes `internal.allowModelOverride` too. A pool is stored as the operator's own choice, which the
+    // agent-side cross-payer guard never second-guesses, so it takes a real owner/admin connection.
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test start on a pool",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1" },
+        idempotencyKey: "test-start-on-pool-internal-refused",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowModelOverride: true },
+        } as AgentHandlerArgs["client"],
+        respond,
+      },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "account pool overrides are not authorized for this caller." }),
+    );
+  });
+
+  it("refuses an empty first-turn poolId before anything runs", async () => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test start on a pool",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "" } as never,
+        idempotencyKey: "test-start-on-pool-empty",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"], respond },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: expect.stringMatching(/poolId/) }),
+    );
+  });
+
   it.each([
     ["a parent path", ["../secrets"]],
     ["a nested path", ["skills/judge"]],

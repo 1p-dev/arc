@@ -100,6 +100,8 @@ vi.mock("@assistant-ui/react", () => ({
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+// The account pool chip beside the model picker has its own tests; this one is about the model controls' reveal.
+vi.mock("@/components/pools/ChatPoolChip", () => ({ ChatPoolChip: () => null }));
 vi.mock("@/hooks/useAudioRecorder", () => ({
   useAudioRecorder: () => [
     { phase: "idle", streaming: false, elapsedMs: 0, level: 0 },

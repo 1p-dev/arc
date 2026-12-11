@@ -14,14 +14,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePlayerOneConfigHome } from "../canon/paths.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { createProject } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { VERSION } from "../version.js";
+import {
+  AgentImportRefusal,
+  FRESH_FULL_RESTORE_CHOICES_REFUSAL,
+  agentAppliesInstance,
+  agentOwnTraces,
+  applyPlanned,
+  checkNewProjectNames,
+  organisationOf,
+  planWithLiveDependencies,
+} from "./agent-tools/import-plan-run.js";
+import {
+  createImportApplyTool,
+  createImportCancelTool,
+  createImportPlanTool,
+  remedyFor,
+} from "./agent-tools/import-tools.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
+import { instanceApplier } from "./apply-instance.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
 import type { FreshCheckSources } from "./fresh-check.js";
@@ -33,26 +52,32 @@ import {
   type InstanceBundle,
   type PendingRestoreJournal,
 } from "./full-contracts.js";
+import type { BackupStatusToolOutput } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import {
   INSTANCE_ENTITY_KEY,
   buildFinishChecklist,
   planImportV7,
+  planImportV7WithOperations,
+  resolveV7Resolution,
   settledBackgroundWork,
   startApply,
   startPreview,
 } from "./import-background.js";
+import { discardImport } from "./import-discard.js";
 import { importStagingPath } from "./import-staging-dir.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
+import { putPull } from "./move/store.js";
 import { flowArchiveSegment } from "./pack.js";
 import { getImport, listAppliedImportsWithStaging, updateImportStatus } from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import { goLive } from "./restore-golive.js";
-import { heldCodeStagingDir } from "./restore-hold.js";
+import { RestoreHoldCollector, heldCodeStagingDir } from "./restore-hold.js";
 import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-reconcile.js";
 import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
 import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
+import { createBackupStatusTool } from "./status-tool.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
 // The imports whose passphrase was forgotten, through to the real registry.
@@ -94,6 +119,17 @@ const TAG_ROW = { agentId: "restored-agent", tag: "Restored" };
 /** What a test changes in the archive it stages. */
 interface ArchiveOptions {
   withInstance?: boolean;
+  /** The `instance` entity's id in the manifest; a hand-made archive may use any. */
+  instanceId?: string;
+  /** The archive's projects, by source id and name. */
+  projects?: Array<{ sourceId: string; name: string }>;
+  /** Project memberships linking entities to projects in the archive. */
+  memberships?: Array<{
+    sourceProjectId: string;
+    entityType: string;
+    sourceEntityId: string;
+    access?: "use" | "manage";
+  }>;
   tamperLogo?: boolean;
   /** The scheduled task's dependencies in the manifest. */
   taskDeps?: string[];
@@ -101,6 +137,21 @@ interface ArchiveOptions {
   config?: Record<string, unknown>;
   /** Extra carried files: archive path and content, listed in the bundle by `entry`. */
   extraFiles?: Array<{ entry: InstanceBundle["files"][number]; content: string }>;
+  /** Extra chat entities for kind-filter and holdings tests (`chatKind`, `exceptKinds`, child chats, titles, projects). */
+  chats?: Array<{
+    sessionKey: string;
+    name: string;
+    /** Explicit `chat.json` title (defaults to `name`; pass `null` for an untitled chat). */
+    title?: string | null;
+    projectId?: string;
+    firstText?: string;
+    transcriptLine?: string;
+    deps?: string[];
+  }>;
+  /** Entities prepended before the main entities (e.g. a hand-made `instance:x` listed first). */
+  prependEntities?: Array<{ entity: Record<string, unknown>; files?: Array<[string, string]> }>;
+  /** Optional v7 summary attached to the manifest. */
+  manifestSummary?: Record<string, unknown>;
   /** Last word on the bundle before it is written. */
   editBundle?: (bundle: InstanceBundle) => void;
 }
@@ -114,18 +165,53 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
   });
   const taskPath = `scheduledTasks/${flowArchiveSegment("task-1")}/task.json`;
   files.push([taskPath, task]);
-  const entities: Array<Record<string, unknown>> = [
-    {
-      type: "scheduledTask",
-      id: "task-1",
-      name: "Morning summary",
-      path: taskPath,
-      sha256: sha(task),
-      bytes: task.length,
-      deps: options.taskDeps ?? [],
+  const entities: Array<Record<string, unknown>> = [];
+  for (const extra of options.prependEntities ?? []) {
+    for (const file of extra.files ?? []) {
+      files.push(file);
+    }
+    entities.push(extra.entity);
+  }
+  entities.push({
+    type: "scheduledTask",
+    id: "task-1",
+    name: "Morning summary",
+    path: taskPath,
+    sha256: sha(task),
+    bytes: task.length,
+    deps: options.taskDeps ?? [],
+    partNumber: 1,
+  });
+  for (const chat of options.chats ?? []) {
+    const segment = flowArchiveSegment(chat.sessionKey);
+    const transcriptPath = `chats/${segment}/transcript.jsonl`;
+    const transcript =
+      `${JSON.stringify({ version: 1, timestamp: "2026-09-30T09:00:00.000Z" })}\n` +
+      (chat.transcriptLine ? `${JSON.stringify({ role: "user", text: chat.transcriptLine })}\n` : "");
+    const chatPath = `chats/${segment}/chat.json`;
+    const chatJson = JSON.stringify({
+      bundleVersion: 2,
+      sessionKey: chat.sessionKey,
+      sessionId: `sess-${segment}`,
+      agentId: "main",
+      projectId: chat.projectId ?? DEFAULT_PROJECT_ID,
+      title: chat.title !== undefined ? chat.title : chat.name,
+      ...(chat.firstText ? { catalogue: { firstText: chat.firstText } } : {}),
+      transcript: { path: transcriptPath },
+    });
+    files.push([transcriptPath, transcript], [chatPath, chatJson]);
+    entities.push({
+      type: "chat",
+      id: chat.sessionKey,
+      name: chat.name,
+      path: chatPath,
+      sha256: sha(chatJson),
+      bytes: chatJson.length,
+      deps: chat.deps ?? [],
       partNumber: 1,
-    },
-  ];
+      logicalKey: chat.sessionKey,
+    });
+  }
   if (options.withInstance !== false) {
     const logo = "restored logo";
     const configObject = options.config ?? {
@@ -188,7 +274,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
     );
     entities.push({
       type: "instance",
-      id: "instance",
+      id: options.instanceId ?? "instance",
       name: "This instance",
       path: INSTANCE_ARCHIVE_PATHS.primary,
       sha256: sha(bundleJson),
@@ -208,12 +294,18 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
     selection: {},
     flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
     scope: { kind: "allProjects" },
-    projects: [],
-    memberships: [],
-    foldSourceConnections: [],
+    projects: (options.projects ?? []).map((project) => ({
+      ...project,
+      description: null,
+      isDefault: false,
+      defaultWorkspaceSourceId: null,
+    })),
+    memberships: (options.memberships ?? []).map((membership) => ({ access: "manage", ...membership })),
     globalLinks: [],
+    foldSourceConnections: [],
     entities,
     parts: [],
+    ...(options.manifestSummary ? { summary: options.manifestSummary } : {}),
   };
   const writer = new ZipPartWriter({ outDir: importStagingDir(importId), exportId: "exp1" });
   for (const [name, data] of files) {
@@ -280,6 +372,7 @@ beforeEach(() => {
   mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
   mkdirSync(resolvePlayerOneConfigHome(), { recursive: true });
   setOrchestrationDbPathForTests(join(tmp, "data", "orchestration.db"));
+  setPlayerOneDbPathForTests(join(tmp, "data", "1p.db"));
   jobs = new Map();
   configureScheduledTaskAdapter({
     list: async () => [...jobs.values()],
@@ -296,6 +389,8 @@ afterEach(() => {
   configureScheduledTaskAdapter(null);
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) {
       delete process.env[key];
@@ -472,8 +567,8 @@ describe("background apply of a full restore", () => {
     await settledBackgroundWork(id);
     expect(getImport(id)?.status).toBe("applied");
     expect(requestRestart).not.toHaveBeenCalled();
-    // A merge is not held: the task arrives as the source had it.
-    expect(jobs.get("task-1")?.enabled).toBe(true);
+    // A merge is not held: scheduled tasks arrive switched off so they do not duplicate live ones.
+    expect(jobs.get("task-1")?.enabled).toBe(false);
     expect((await buildImportStatusResponse(getImport(id)!)).hold).toBeNull();
     expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
     expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
@@ -1056,5 +1151,1075 @@ describe("the Finish checklist after a backup made without secrets", () => {
   it("says nothing about sharing when the identity travelled, and still asks to reconnect accounts that stayed behind", () => {
     const items = omittedWith(["path:state:credentials"]);
     expect(items.map((item) => item.kind)).toEqual(["reconnectAccount", "reindexing"]);
+  });
+});
+
+describe("an agent's import of a full backup", () => {
+  const planFor = (importId: string, input: Parameters<typeof planWithLiveDependencies>[1] = {}) =>
+    planWithLiveDependencies(importId, input, { freshSources: world({ inUse: true }) });
+
+  it("merges into an instance in use with no choices: the instance part is left out for it", async () => {
+    const id = await previewed({ inUse: true });
+    const planned = await planFor(id, { collisions: "skip" });
+    expect(planned.plan.counts.create).toBe(1);
+    expect(planned.resolution.selection).toEqual({ mode: "all", except: [INSTANCE_ENTITY_KEY] });
+    await applyPlanned({
+      importId: id,
+      resolution: planned.resolution,
+      planDigest: planned.plan.planDigest,
+      includesSecrets: planned.includesSecrets, // secret-scan-ok: a flag name, not a credential
+      actor: "agent:main",
+    });
+    await settledBackgroundWork(id);
+    expect(getImport(id)?.status).toBe("applied");
+    expect(jobs.get("task-1")?.enabled).toBe(false);
+    // A merge: nothing of this instance's own was staged, and no restart is pending.
+    expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+  });
+
+  it("refuses a choice naming the instance part, however it is spelled, with a remedy that names no page", async () => {
+    const id = await previewed({ inUse: true });
+    const choices = [
+      { select: [INSTANCE_ENTITY_KEY, "scheduledTask:task-1"] },
+      { select: [" Instance:instance"] },
+      { select: ["INSTANCE:other"] },
+      { entityIdMap: { [INSTANCE_ENTITY_KEY]: "instance" } },
+      { entityIdMap: { "agent:a1": "instance:instance" } },
+    ];
+    for (const choice of choices) {
+      let refusal: unknown;
+      try {
+        await planFor(id, choice);
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, JSON.stringify(choice)).toBeInstanceOf(AgentImportRefusal);
+      expect(remedyFor(refusal)).toMatch(/import_plan again without naming the instance part/);
+    }
+    expect(getImport(id)?.status).toBe("previewed");
+  });
+
+  it("leaves out a hand-made archive's instance entity whatever its id", async () => {
+    const id = await previewed({ inUse: true, instanceId: "x" });
+    const planned = await planFor(id);
+    expect(planned.resolution.selection).toEqual({ mode: "all", except: ["instance:x"] });
+    expect(planned.plan.counts.create).toBe(1);
+  });
+
+  it("never plans a hand-made instance entity a chosen item names as a dependency", async () => {
+    const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
+    const planned = await planFor(id, { select: ["scheduledTask:task-1"] });
+    expect(planned.plan.counts.create).toBe(1);
+  });
+
+  it("refuses an except key that is not an item in the backup, naming it, so nothing is left out silently", async () => {
+    const id = await previewed({ inUse: true });
+    for (const key of ["scheduledTask", "scheduledTask:*", "scheduledTask:nope", " scheduledTask:task-1"]) {
+      let refusal: unknown;
+      try {
+        await planFor(id, { except: [key] });
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, key).toBeInstanceOf(AgentImportRefusal);
+      expect((refusal as AgentImportRefusal).code).toBe("invalid_choice");
+      expect((refusal as Error).message).toContain(JSON.stringify(key));
+      expect(remedyFor(refusal)).toMatch(/except key/);
+    }
+    // An item's exact key leaves it out, and changes the plan.
+    const all = await planFor(id);
+    const without = await planFor(id, { except: ["scheduledTask:task-1"] });
+    expect(without.plan.planDigest).not.toBe(all.plan.planDigest);
+    expect(without.resolution.selection).toEqual({
+      mode: "all",
+      except: ["scheduledTask:task-1", INSTANCE_ENTITY_KEY],
+    });
+    expect(getImport(id)?.status).toBe("previewed");
+    // An import with no preview is not told its keys are wrong.
+    let unknown: unknown;
+    try {
+      await planFor("no-such-import", { except: ["scheduledTask"] });
+    } catch (error) {
+      unknown = error;
+    }
+    expect((unknown as { code?: string }).code).toBe("not_found");
+  });
+
+  it("gives every refusal a remedy naming a tool, never a page, a path or a link", () => {
+    const codes = [
+      "instance_not_applied",
+      "invalid_choice",
+      "not_previewed",
+      "not_found",
+      "busy",
+      "plan_changed",
+      "invalid_resolution",
+      "passphrase_required",
+      "wrong_passphrase",
+      "missing_parts",
+      "foreign_part",
+      "not_fresh",
+      "too_new",
+      "integrity",
+      "",
+    ];
+    for (const code of codes) {
+      const remedy = remedyFor(Object.assign(new Error("refused"), { code }));
+      expect(remedy, code).not.toMatch(/page|\/|http/i);
+      expect(remedy, code).toMatch(/backup_status|import_plan|import_apply|import_archive|import_unlock/);
+    }
+    // The old fixed text is gone for a blocker: it now names the blocker.
+    expect(remedyFor(Object.assign(new Error("the restore is blocked: too_new"), { code: "too_new" }))).toContain(
+      "too_new",
+    );
+    expect(remedyFor(new Error("import_not_previewed"))).toMatch(/preview has not finished/);
+    // A discarded or applied import is not told to wait for a preview.
+    const cancelled = Object.assign(new Error("import not previewed: cancelled"), { code: "not_previewed" });
+    expect(remedyFor(cancelled)).toMatch(/cancelled/);
+    expect(remedyFor(cancelled)).not.toMatch(/preview has not finished/);
+  });
+});
+
+describe("an agent organises an import on arrival", () => {
+  const P1 = "0f1e2d3c-0000-4000-8000-000000000001";
+  const P2 = "0f1e2d3c-0000-4000-8000-000000000002";
+  const P3 = "0f1e2d3c-0000-4000-8000-000000000003";
+  const refusalOf = (run: () => unknown): AgentImportRefusal | undefined => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof AgentImportRefusal ? error : undefined;
+    }
+    return undefined;
+  };
+  const asyncRefusalOf = async (run: () => Promise<unknown>): Promise<AgentImportRefusal | undefined> => {
+    try {
+      await run();
+    } catch (error) {
+      return error instanceof AgentImportRefusal ? error : undefined;
+    }
+    return undefined;
+  };
+  const inUsePlan = (importId: string, input: Parameters<typeof planWithLiveDependencies>[1]) =>
+    planWithLiveDependencies(importId, input, { freshSources: world({ inUse: true }) });
+
+  it("takes a rule per kind over the default, and keeps every chat", async () => {
+    const id = await previewed({ inUse: true });
+    const planned = await inUsePlan(id, {
+      collisions: "skip",
+      collisionsByType: { " ScheduledTask": "overwrite" },
+    });
+    expect(planned.resolution.collisionExceptions).toEqual({ "scheduledTask:task-1": "overwrite" });
+    expect(planned.organisation.clash).toEqual({ byDefault: "skip", byKind: { scheduledTask: "overwrite" } });
+  });
+
+  it("refuses a rule that would replace a chat, names the instance part or a kind the backup lacks", async () => {
+    const id = await previewed({ inUse: true });
+    for (const kind of ["chat", " Chat", "CHAT"]) {
+      // The fixture holds no chat, yet the rule is refused before the kind is looked up.
+      expect(
+        (await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { [kind]: "overwrite" } })))?.code,
+        kind,
+      ).toBe("invalid_choice");
+    }
+    expect((await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { Instance: "skip" } })))?.code).toBe(
+      "instance_not_applied",
+    );
+    expect((await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { widget: "skip" } })))?.code).toBe(
+      "invalid_choice",
+    );
+    expect((await asyncRefusalOf(() => inUsePlan(id, { collisionsByType: { scheduledTask: "replace" } })))?.code).toBe(
+      "invalid_choice",
+    );
+  });
+
+  it("names a new project only for one the backup holds, with a printable name no project here or new one has", async () => {
+    const id = await previewed({
+      inUse: true,
+      projects: [
+        { sourceId: P1, name: "Old work" },
+        { sourceId: P2, name: "Side" },
+      ],
+    });
+    const refused = async (projectNames: Record<string, string>, projectIdMap?: Record<string, string>) =>
+      (await asyncRefusalOf(() => inUsePlan(id, { projectNames, ...(projectIdMap ? { projectIdMap } : {}) })))?.code;
+    expect(await refused({ nope: "Work" })).toBe("invalid_choice");
+    expect(await refused({ [P1]: "Work" }, { [P1]: DEFAULT_PROJECT_ID })).toBe("invalid_choice");
+    for (const name of ["", "  ", "Two\nlines", "bidi\u202Ename", "***", "x".repeat(81)]) {
+      expect(await refused({ [P1]: name }), JSON.stringify(name)).toBe("invalid_choice");
+    }
+    expect(await refused({ [P1]: DEFAULT_PROJECT_NAME.toUpperCase() })).toBe("invalid_choice");
+    // Full-width letters read the same on the card, so they clash too.
+    expect(await refused({ [P1]: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
+    expect(await refused({ [P1]: "Same", [P2]: "same" })).toBe("invalid_choice");
+    const planned = await inUsePlan(id, { projectNames: { [P1]: "  Work from host.example.com " } });
+    expect(planned.resolution.projectCreateNames).toEqual({ [P1]: "Work from host.example.com" });
+  });
+
+  it("gives a new digest for any changed choice, so a card answered on the old plan is refused at apply", async () => {
+    const id = await previewed({ inUse: true, projects: [{ sourceId: P1, name: "Old work" }] });
+    const digests = (
+      await Promise.all([
+        inUsePlan(id, {}),
+        inUsePlan(id, { collisionsByType: { scheduledTask: "overwrite" } }),
+        inUsePlan(id, { projectNames: { [P1]: "New name" } }),
+        inUsePlan(id, { collisions: "overwrite" }),
+        inUsePlan(id, { exceptKinds: ["cron"] }),
+      ])
+    ).map((planned) => planned.plan.planDigest);
+    expect(new Set(digests).size).toBe(5);
+  });
+
+  it("reads where projects go from the plan's outcome, a match by name included", () => {
+    getOrchestrationDb()
+      .prepare("INSERT INTO workspaces (id, slug, name, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)")
+      .run("w1", "w1", "Renamed here", "2026-12-07T00:00:00Z", "2026-12-07T00:00:00Z");
+    const organisation = organisationOf({
+      planned: {
+        response: {} as never,
+        operations: [
+          { sourceKey: "chat:c1", operation: "create", targetId: "c1" },
+          { sourceKey: "workspace:w1", operation: "overwrite", targetId: "w1" },
+        ],
+        projects: [
+          { sourceProjectId: P1, targetProjectId: DEFAULT_PROJECT_ID, create: false },
+          { sourceProjectId: P2, targetProjectId: P2, create: true },
+          { sourceProjectId: P3, targetProjectId: P3, create: true },
+        ],
+        fullRestore: false,
+        flowScheduleCount: 0,
+        activeJobCount: 0,
+      },
+      resolution: { ...everything, projectCreateNames: { [P3]: "Chosen" } },
+      diff: [
+        { type: "chat", id: "c1", name: "Chat", action: "new" },
+        { type: "workspace", id: "w1", name: "Old name", action: "collision" },
+        { type: "instance", id: "instance", name: "This instance", action: "new" },
+      ] as Parameters<typeof organisationOf>[0]["diff"],
+      projects: new Map([
+        [P1, "Default project"],
+        [P2, "Side"],
+        [P3, "Third"],
+      ]),
+      byKind: {},
+    });
+    expect(organisation.projects).toEqual([
+      { from: "Default project", to: DEFAULT_PROJECT_NAME, isNew: false },
+      { from: "Side", to: "Side", isNew: true },
+      { from: "Third", to: "Chosen", isNew: true },
+    ]);
+    expect(organisation.kindsLeftOut).toEqual(["instance"]);
+    // The workspace lost is the one here, by the name it has here.
+    expect(organisation.replaced).toEqual([{ kind: "workspace", name: "Renamed here", incoming: "Old name" }]);
+  });
+
+  it("names chats as not brought unless the kind filter's own line already counts them", () => {
+    const leftOut = (excludedChatKinds: Record<string, number> | undefined) =>
+      organisationOf({
+        planned: {
+          response: { excludedChatKinds } as never,
+          operations: [{ sourceKey: "scheduledTask:task-1", operation: "create", targetId: "task-1" }],
+          projects: [],
+          fullRestore: false,
+          flowScheduleCount: 0,
+          activeJobCount: 0,
+        },
+        resolution: { ...everything, exceptChatKinds: ["cron"] },
+        diff: [
+          { type: "chat", id: "c1", name: "Chat", action: "new" },
+          { type: "scheduledTask", id: "task-1", name: "Task", action: "new" },
+        ] as Parameters<typeof organisationOf>[0]["diff"],
+        projects: new Map(),
+        byKind: {},
+      }).kindsLeftOut;
+    // The filter asked for, but it left nothing out: the chats are still named.
+    expect(leftOut(undefined)).toEqual(["chat"]);
+    expect(leftOut({ cron: 0 })).toEqual(["chat"]);
+    // The filter's line counts them: not named twice.
+    expect(leftOut({ cron: 3 })).toEqual([]);
+  });
+
+  it("refuses two new projects of one name, chosen or the backup's own, or one named like a project here", () => {
+    const projects = new Map([
+      [P1, "Work"],
+      [P2, "Side"],
+    ]);
+    const created = [
+      { sourceProjectId: P1, create: true },
+      { sourceProjectId: P2, create: true },
+    ];
+    const refusal = (names: Record<string, string>) =>
+      refusalOf(() => checkNewProjectNames(created, { ...everything, projectCreateNames: names }, projects))?.code;
+    expect(refusal({ [P2]: "work" })).toBe("invalid_choice");
+    expect(refusal({ [P2]: "\uFF37ork" })).toBe("invalid_choice");
+    expect(refusal({ [P1]: DEFAULT_PROJECT_NAME })).toBe("invalid_choice");
+    expect(refusal({ [P2]: "Other" })).toBeUndefined();
+  });
+
+  it("refuses a new name for the backup's Default Project, which the plan puts into this one by its built-in id", () => {
+    const projects = new Map([
+      [DEFAULT_PROJECT_ID, "Default Project"],
+      [P2, "G1 Infrastructure"],
+    ]);
+    const planned = [
+      { sourceProjectId: DEFAULT_PROJECT_ID, create: false },
+      { sourceProjectId: P2, create: true },
+    ];
+    const refusal = refusalOf(() =>
+      checkNewProjectNames(
+        planned,
+        { ...everything, projectCreateNames: { [DEFAULT_PROJECT_ID]: "host.example.com import gate A" } },
+        projects,
+      ),
+    );
+    expect(refusal?.code).toBe("invalid_choice");
+    expect(refusal?.message).toContain("projectIdMap");
+    expect(refusal?.message).toContain("“host.example.com import gate A”");
+    expect(remedyFor(refusal)).toMatch(/import_plan again/);
+    // The project the plan does make keeps its chosen name.
+    expect(
+      refusalOf(() =>
+        checkNewProjectNames(
+          planned,
+          { ...everything, projectCreateNames: { [P2]: "host.example.com import gate A G1" } },
+          projects,
+        ),
+      ),
+    ).toBeUndefined();
+  });
+  it("matches a backup project whose name matches exactly one project here, unless projectIdMap or projectNames overrides it", async () => {
+    const liveWork = createProject({ name: "Work" });
+    const liveOther = createProject({ name: "Other" });
+    const id = await previewed({
+      inUse: true,
+      projects: [{ sourceId: P1, name: " work " }],
+      memberships: [{ sourceProjectId: P1, entityType: "scheduled_task", sourceEntityId: "task-1" }],
+    });
+
+    // Without projectIdMap or projectNames, the single same-name project here is matched automatically.
+    const matched = await planWithLiveDependencies(id, {}, { freshSources: world({ inUse: true }) });
+    expect(matched.plan.warnings).toEqual([]);
+    expect(matched.plan.createdProjects).toEqual([]);
+    expect(matched.organisation.projects).toEqual([
+      { from: " work ", to: liveWork.name, isNew: false, matchedByName: true },
+    ]);
+
+    // Explicit projectIdMap always wins (even over a same-name match), and produces its own digest.
+    const explicitSame = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: liveWork.id } },
+      { freshSources: world({ inUse: true }) },
+    );
+    expect(explicitSame.plan.warnings).toEqual([]);
+    expect(explicitSame.organisation.projects).toEqual([{ from: " work ", to: liveWork.name, isNew: false }]);
+    expect(explicitSame.plan.planDigest).not.toBe(matched.plan.planDigest);
+
+    const explicitTarget = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: liveOther.id } },
+      { freshSources: world({ inUse: true }) },
+    );
+    expect(explicitTarget.plan.warnings).toEqual([]);
+    expect(explicitTarget.plan.createdProjects).toEqual([]);
+    expect(explicitTarget.organisation.projects).toEqual([{ from: " work ", to: liveOther.name, isNew: false }]);
+
+    // Explicit projectNames creates a new project under the chosen name instead of matching by name.
+    const created = await planWithLiveDependencies(
+      id,
+      { projectNames: { [P1]: "Work from host.example.com" } },
+      { freshSources: world({ inUse: true }) },
+    );
+    expect(created.plan.warnings).toEqual([]);
+    expect(created.plan.createdProjects).toEqual([P1]);
+    expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from host.example.com", isNew: true }]);
+
+    // The confirm card lists the same-name mapping in the tool's words, covered by the plan digest.
+    const applyTool = createImportApplyTool(
+      {
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        platformVersion: VERSION,
+      },
+      { freshSources: world({ inUse: true }) },
+    );
+    const cardResult = (await applyTool.execute("call-same-name", { importId: id })).details as {
+      status?: string;
+      card?: { summary?: string; data?: { planDigest?: string } };
+    };
+    expect(cardResult.status).toBe("needs_confirmation");
+    expect(cardResult.card?.summary).toContain("Projects: \u201Cwork\u201D \u2192 \u201CWork\u201D (same name).");
+    expect(cardResult.card?.data?.planDigest).toBe(matched.plan.planDigest);
+  });
+
+  it("leaves a backup project unmapped with a warning naming the candidates when two or more projects here share its name", async () => {
+    const first = createProject({ name: "Work" });
+    const secondId = "0f1e2d3c-0000-4000-8000-000000000099";
+    const now = new Date().toISOString();
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, allowed_pools_json, default_pool_id, created_at, updated_at)
+         VALUES (?, ?, NULL, 'default', NULL, NULL, NULL, ?, ?)`,
+      )
+      .run(secondId, "work", now, now);
+
+    const id = await previewed({
+      inUse: true,
+      projects: [{ sourceId: P1, name: "Work" }],
+      memberships: [{ sourceProjectId: P1, entityType: "scheduled_task", sourceEntityId: "task-1" }],
+    });
+
+    const ambiguous = await planWithLiveDependencies(id, {}, { freshSources: world({ inUse: true }) });
+    expect(ambiguous.plan.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "unmapped_project",
+          sourceProjectId: P1,
+          sourceName: "Work",
+          blocking: true,
+          candidateProjects: expect.arrayContaining([
+            { id: first.id, name: "Work" },
+            { id: secondId, name: "work" },
+          ]),
+        }),
+      ]),
+    );
+
+    // An explicit choice resolves the ambiguous match either way.
+    const resolvedMap = await planWithLiveDependencies(
+      id,
+      { projectIdMap: { [P1]: first.id } },
+      { freshSources: world({ inUse: true }) },
+    );
+    expect(resolvedMap.plan.warnings).toEqual([]);
+    expect(resolvedMap.organisation.projects).toEqual([{ from: "Work", to: "Work", isNew: false }]);
+
+    const resolvedCreate = await planWithLiveDependencies(
+      id,
+      { projectNames: { [P1]: "Work (host.example.com)" } },
+      { freshSources: world({ inUse: true }) },
+    );
+    expect(resolvedCreate.plan.warnings).toEqual([]);
+    expect(resolvedCreate.plan.createdProjects).toEqual([P1]);
+    expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (host.example.com)", isNew: true }]);
+  });
+});
+
+describe("Import chosen items on the page leaves out every instance entity", () => {
+  it("plans a hand-made instance:x as nothing, chosen whole or named as a dependency", async () => {
+    const id = await previewed({ inUse: true, instanceId: "x", taskDeps: ["instance:x"] });
+    for (const selection of [
+      { mode: "all" as const, except: [INSTANCE_ENTITY_KEY] },
+      { mode: "all" as const, except: [] },
+      { mode: "some" as const, ids: ["scheduledTask:task-1"] },
+      { mode: "some" as const, ids: ["scheduledTask:task-1", "instance:x"] },
+    ]) {
+      const { response, operations } = planImportV7WithOperations(id, { ...everything, selection });
+      expect(response.counts.create, JSON.stringify(selection)).toBe(1);
+      expect(operations.filter((entity) => entity.sourceKey.startsWith("instance:"))).toEqual([]);
+    }
+  });
+
+  it("keeps the instance part itself in a full restore's selection and leaves any other instance entity out", () => {
+    const diff = [
+      { type: "instance", id: "instance", name: "This instance", action: "new" },
+      { type: "instance", id: "x", name: "Other", action: "new" },
+      { type: "scheduledTask", id: "task-1", name: "Morning summary", action: "new" },
+    ] as Parameters<typeof resolveV7Resolution>[1];
+    const resolved = resolveV7Resolution(everything, diff);
+    expect(resolved.selectedEntityKeys).toEqual([INSTANCE_ENTITY_KEY, "scheduledTask:task-1"]);
+    const chosen = resolveV7Resolution(
+      { ...everything, selection: { mode: "some", ids: ["instance:x", "scheduledTask:task-1"] } },
+      diff,
+    );
+    expect(chosen.selectedEntityKeys).toEqual(["scheduledTask:task-1"]);
+  });
+});
+
+describe("discarding an import", () => {
+  const cancelTool = () =>
+    createImportCancelTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: "test" });
+  const runCancel = async (importId: string) =>
+    (await cancelTool().execute("call-1", { importId })).details as Record<string, unknown>;
+
+  it("deletes the staged parts for an agent with no card, keeps the record as cancelled, and audits the agent and its chat", async () => {
+    const id = await previewed({ inUse: true });
+    expect(existsSync(importStagingPath(id))).toBe(true);
+    const result = await runCancel(id);
+    expect(result).toMatchObject({ status: "cancelled", importId: id });
+    expect(existsSync(importStagingPath(id))).toBe(false);
+    expect(getImport(id)?.status).toBe("cancelled");
+    expect(forgotten).toContain(id);
+    const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
+    expect(row).toMatchObject({ actor: "agent:main" });
+    expect(JSON.stringify(row)).toContain("agent:main:main");
+    // A cancelled import is not applied after all: the apply refuses it cleanly.
+    await expect(
+      applyPlanned({
+        importId: id,
+        resolution: everything,
+        planDigest: "x",
+        includesSecrets: false, // secret-scan-ok: a flag name, not a credential
+        actor: "agent:main",
+      }),
+    ).rejects.toThrow("import_not_previewed");
+  });
+
+  it("refuses an agent while the import is checked, applied, held or fed by a pull, and deletes nothing", async () => {
+    const checking = await previewed({ inUse: true });
+    updateImportStatus(checking, "previewing");
+    const applying = await previewed({ inUse: true });
+    updateImportStatus(applying, "applying");
+    const pulled = await previewed({ inUse: true });
+    putPull({
+      importId: pulled,
+      createdAt: Date.now(),
+      createdBy: "operator",
+      origin: "https://old.example",
+      sourcePeerId: "peer-1",
+      exportId: "exp1",
+      keyId: "key-1",
+      signingKey: "00",
+      claim: "claim-1",
+      state: "pulling",
+    });
+    for (const [id, refusal] of [
+      [checking, "import_busy"],
+      [applying, "import_busy"],
+      [pulled, "pull_running"],
+    ] as const) {
+      const outcome = await discardImport({ importId: id, actor: "agent:main", onlyWhenIdle: true });
+      expect(outcome, id).toMatchObject({ ok: false, refusal });
+      expect(existsSync(importStagingPath(id)), id).toBe(true);
+      expect(listAudit(10, 0, { action: "import.cancel", targetId: id })).toEqual([]);
+    }
+    const result = await runCancel(pulled);
+    expect(result).toMatchObject({ status: "error" });
+    expect(String((result.errorContext as { remedy?: string }).remedy)).toMatch(/backup_status/);
+  });
+
+  it("words a held restore's refusal for the agent with no page button in it", async () => {
+    const rec = createImportRecord("operator");
+    updateImportStatus(rec.id, "needs_attention");
+    patchRestoreState(rec.id, {
+      hold: {
+        importId: rec.id,
+        createdAt: "2026-09-30T12:00:00.000Z",
+        releasedAt: null,
+        items: [{ kind: "scheduledTask", id: "task-1" }],
+      },
+    });
+    const result = await runCancel(rec.id);
+    expect(result).toMatchObject({ status: "error" });
+    expect(JSON.stringify(result)).not.toMatch(/Go live|page/);
+    expect(getImport(rec.id)?.status).toBe("needs_attention");
+  });
+
+  it("refuses an id that is no import, a path above all, and touches nothing", async () => {
+    for (const importId of ["../../state", "nope", ""]) {
+      expect(await discardImport({ importId, actor: "agent:main" })).toMatchObject({ ok: false, refusal: "not_found" });
+    }
+  });
+
+  it("names a token caller of backup.import.cancel by its declared client, labelled, never as a user", async () => {
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const id = await previewed({ inUse: true });
+    const respond = vi.fn();
+    await handlers.get("backup.import.cancel")!({
+      params: { importId: id },
+      respond,
+      client: { connect: { client: { id: "player-one-control-ui" } } },
+    });
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
+    expect(row?.actor).toBe("client:player-one-control-ui");
+  });
+});
+
+describe("leaving out chats by kind", () => {
+  const USER = "agent:main:aa:user-1";
+  const USER_CHILD = "agent:main:subagent:user-child-1";
+  const USER_GRANDCHILD = "agent:main:subagent:user-child-1:subagent:grandchild-2";
+  const CRON_RUN = "agent:main:cron:nightly:run:r1";
+  const CRON_CHILD = "agent:main:subagent:cron-child-1";
+  const CRON_JOB = "agent:main:cron:hourly";
+  const SOLO_HELPER = "agent:main:subagent:solo-helper";
+
+  const CHATS = [
+    { sessionKey: USER, name: "Launch notes", deps: [`chat:${USER_CHILD}`] },
+    { sessionKey: USER_CHILD, name: "Research worker", deps: [`chat:${USER_GRANDCHILD}`] },
+    { sessionKey: USER_GRANDCHILD, name: "Nested helper" },
+    { sessionKey: CRON_RUN, name: "Nightly run", deps: [`chat:${CRON_CHILD}`] },
+    { sessionKey: CRON_CHILD, name: "Nightly helper" },
+    { sessionKey: CRON_JOB, name: "Hourly cron" },
+    { sessionKey: SOLO_HELPER, name: "Solo helper" },
+  ];
+
+  const planTool = () => createImportPlanTool();
+  const applyTool = () =>
+    createImportApplyTool({ agentId: "main", sessionKey: "agent:main:main", platformVersion: VERSION });
+
+  it("fills chatKind on preview diff rows and exposes chatKindCounts and excludeChatKinds filtering", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.chatKindCounts).toEqual({ cron: 2, helper: 4, user: 1 });
+
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: VERSION },
+    );
+    const callItems = async (filter?: Record<string, unknown>) => {
+      const respond = vi.fn();
+      await handlers.get("backup.import.items")!({ params: { importId: id, ...(filter ? { filter } : {}) }, respond });
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      return respond.mock.calls[0]?.[1] as {
+        items: Array<{ type: string; id: string; chatKind?: string }>;
+        total: number;
+      };
+    };
+
+    const all = await callItems();
+    expect(all.items.find((item) => item.type === "scheduledTask")?.chatKind).toBeUndefined();
+    expect(all.items.find((item) => item.id === USER)?.chatKind).toBe("user");
+    expect(all.items.find((item) => item.id === USER_GRANDCHILD)?.chatKind).toBe("helper");
+    expect(all.items.find((item) => item.id === CRON_RUN)?.chatKind).toBe("cron");
+
+    const withoutCron = await callItems({ excludeChatKinds: ["cron"] });
+    expect(withoutCron.total).toBe(6);
+    expect(withoutCron.items.some((item) => item.chatKind === "cron")).toBe(false);
+    expect(withoutCron.items.some((item) => item.type === "scheduledTask")).toBe(true);
+  });
+
+  it("extracts chat titles and projects for backup_status brings.chats without leaking content, transcripts or Vault titles, and keys work in except", async () => {
+    const workProjectId = "20000000-0000-4000-8000-000000000002";
+    const titledKey = "agent:main:aa:budget-q4";
+    const untitledKey = "agent:main:aa:untitled-secret";
+    const cronWorkKey = "agent:main:cron:work-digest:run:r1";
+    const id = await previewed({
+      withInstance: true,
+      projects: [
+        { sourceId: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME },
+        { sourceId: workProjectId, name: "Work" },
+      ],
+      chats: [
+        {
+          sessionKey: titledKey,
+          name: "Budget Q4",
+          title: "Budget Q4",
+          projectId: workProjectId,
+          firstText: "CANARY_FIRST_TEXT_TITLED",
+          transcriptLine: "CANARY_TRANSCRIPT_TITLED",
+        },
+        {
+          sessionKey: untitledKey,
+          name: "CANARY_FIRST_TEXT_UNTITLED",
+          title: null,
+          projectId: DEFAULT_PROJECT_ID,
+          firstText: "CANARY_FIRST_TEXT_UNTITLED",
+          transcriptLine: "CANARY_TRANSCRIPT_UNTITLED",
+        },
+        {
+          sessionKey: cronWorkKey,
+          name: "Nightly work digest",
+          title: "Nightly work digest",
+          projectId: workProjectId,
+        },
+      ],
+    });
+
+    const tool = createBackupStatusTool();
+    const allRes = (await tool.execute("call-all", { importId: id })) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    const allRaw = allRes.content.map((part) => part.text ?? "").join("\n");
+    for (const canary of [
+      "CANARY_FIRST_TEXT_TITLED",
+      "CANARY_TRANSCRIPT_TITLED",
+      "CANARY_FIRST_TEXT_UNTITLED",
+      "CANARY_TRANSCRIPT_UNTITLED",
+    ]) {
+      expect(allRaw, canary).not.toContain(canary);
+    }
+    const allOut = JSON.parse(allRaw) as BackupStatusToolOutput;
+    expect(allOut.imports[0].brings?.chats).toEqual({
+      items: [
+        {
+          key: `chat:${titledKey}`,
+          title: "Budget Q4",
+          kind: "user",
+          projectId: workProjectId,
+          projectName: "Work",
+        },
+        {
+          key: `chat:${untitledKey}`,
+          title: null,
+          kind: "user",
+          projectId: DEFAULT_PROJECT_ID,
+          projectName: DEFAULT_PROJECT_NAME,
+        },
+        {
+          key: `chat:${cronWorkKey}`,
+          title: "Nightly work digest",
+          kind: "cron",
+          projectId: workProjectId,
+          projectName: "Work",
+        },
+      ],
+      nextCursor: null,
+      total: 3,
+    });
+    // The archive's Vault item ("Stripe key" in omitted.vaultItems) never appears as a chat title.
+    expect(allOut.imports[0].brings?.chats.items.some((chat) => chat.title === "Stripe key")).toBe(false);
+
+    // Filter by kind + project name, then pass the returned key straight into import_plan except.
+    const filteredRes = (await tool.execute("call-filter", {
+      importId: id,
+      chatKind: "user",
+      chatProject: "Work",
+    })) as { content: Array<{ type: string; text?: string }> };
+    const filteredOut = JSON.parse(
+      filteredRes.content.map((part) => part.text ?? "").join("\n"),
+    ) as BackupStatusToolOutput;
+    expect(filteredOut.imports[0].brings?.chats.items).toHaveLength(1);
+    const budgetChat = filteredOut.imports[0].brings!.chats.items[0];
+    expect(budgetChat.title).toBe("Budget Q4");
+
+    const planned = await planWithLiveDependencies(id, { except: ["instance:instance", budgetChat.key] });
+    expect(planned.plan.warnings).toEqual([]);
+    expect(planned.leftOutByKind.chat).toBe(1);
+  });
+
+  it("drops left-out cron chats together with their child chats and reports counts by kind", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const planned = await planWithLiveDependencies(id, { exceptKinds: ["cron"] });
+    expect(planned.plan.counts.create).toBe(5);
+    expect(planned.plan.excludedChatKinds).toEqual({ cron: 2, helper: 1 });
+    expect(planned.plan.warnings).toEqual([]);
+
+    const result = (await planTool().execute("call-1", { importId: id, exceptKinds: ["cron"] })).details as Record<
+      string,
+      unknown
+    >;
+    expect(result.excludedChatKinds).toEqual({ cron: 2, helper: 1 });
+    expect(result.leftOutSummary).toBe("Leaves out 2 cron runs and 1 helper chat.");
+  });
+
+  it("drops helper chats without pulling them back in through a kept user parent's deps", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const planned = await planWithLiveDependencies(id, { exceptKinds: ["helper"] });
+    // Kept: task-1, USER, CRON_RUN, CRON_JOB (4). All 4 helper chats left out cleanly.
+    expect(planned.plan.counts.create).toBe(4);
+    expect(planned.plan.excludedChatKinds).toEqual({ helper: 4 });
+    expect(planned.plan.warnings).toEqual([]);
+  });
+
+  it("drops a left-out user chat's nested child chats (subagent of a subagent)", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const planned = await planWithLiveDependencies(id, { exceptKinds: ["user"] });
+    // Kept: task-1, CRON_RUN, CRON_CHILD, CRON_JOB, SOLO_HELPER (5).
+    // Left out: USER + USER_CHILD + USER_GRANDCHILD.
+    expect(planned.plan.counts.create).toBe(5);
+    expect(planned.plan.excludedChatKinds).toEqual({ helper: 2, user: 1 });
+    expect(planned.plan.warnings).toEqual([]);
+  });
+
+  it("writes the left-out chat counts into the confirm card summary and refuses unknown kinds cleanly", async () => {
+    const id = await previewed({ withInstance: false, chats: CHATS });
+    const applyResult = (await applyTool().execute("call-2", { importId: id, exceptKinds: ["cron", "helper"] }))
+      .details as { status?: string; card?: { summary?: string } };
+    expect(applyResult.status).toBe("needs_confirmation");
+    expect(applyResult.card?.summary).toContain("Leaves out 2 cron runs and 4 helper chats.");
+
+    const bad = (await planTool().execute("call-3", { importId: id, exceptKinds: ["bogus"] })).details as {
+      status?: string;
+      errorContext?: { remedy?: string };
+    };
+    expect(bad.status).toBe("error");
+    expect(bad.errorContext?.remedy).toContain("exceptKinds");
+    expect(bad.errorContext?.remedy).not.toMatch(/page|\/|http/i);
+  });
+});
+
+describe("reading the instance bundle by its singleton key (T-1207-full-restore-reads-wrong-instance-bundle)", () => {
+  it("reads preview, integrity checks and leftBehind from instance:instance when a hand-made instance:x is listed first", async () => {
+    const decoyBundle: InstanceBundle = {
+      bundleVersion: 1,
+      sourceRuntimeVersion: VERSION,
+      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
+      includesSecrets: false,
+      configKeys: [],
+      files: [
+        {
+          censusKey: "path:state:not-in-census",
+          root: "state",
+          path: "not-in-census/evil.txt",
+          archivePath: "instance/files/state/not-in-census/evil.txt",
+          bytes: 4,
+          sha256: sha("evil"),
+          mode: null,
+          secret: false,
+        },
+      ],
+      databases: [],
+      rows: [],
+      vault: null,
+      omitted: { vaultItems: [], secretStores: [] },
+      unclassified: ["decoy-left-behind"],
+      sourceA2aOrigin: null,
+    };
+    const decoyJson = JSON.stringify(decoyBundle);
+    const id = await previewed({
+      prependEntities: [
+        {
+          entity: {
+            type: "instance",
+            id: "x",
+            name: "Decoy instance",
+            path: "instance/decoy.json",
+            sha256: sha(decoyJson),
+            bytes: decoyJson.length,
+            deps: [],
+            partNumber: 1,
+          },
+          files: [["instance/decoy.json", decoyJson]],
+        },
+      ],
+      editBundle: (bundle) => {
+        bundle.unclassified = ["real-left-behind"];
+      },
+    });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.fullRestore).toBe(true);
+    expect(status.preview?.summary.hasInstanceEntity).toBe(true);
+    expect(status.preview?.leftBehind).toEqual(["real-left-behind"]);
+    expect(status.preview?.blockers).toEqual([]);
+  });
+
+  it("treats an archive with only instance:x (no instance:instance) as a non-full restore with no not_fresh or integrity blockers", async () => {
+    const decoyJson = JSON.stringify({ bundleVersion: 999, bogus: true });
+    const id = await previewed({
+      inUse: true,
+      withInstance: false,
+      prependEntities: [
+        {
+          entity: {
+            type: "instance",
+            id: "x",
+            name: "Decoy instance",
+            path: "instance/decoy.json",
+            sha256: sha(decoyJson),
+            bytes: decoyJson.length,
+            deps: [],
+            partNumber: 1,
+          },
+          files: [["instance/decoy.json", decoyJson]],
+        },
+      ],
+      manifestSummary: {
+        sourceRuntimeVersion: VERSION,
+        sourceInstanceLabel: "Forged",
+        counts: { instance: 1, scheduledTask: 1 },
+        restoredBytes: 100,
+        hasInstanceEntity: true,
+        includesSecrets: false, // secret-scan-ok: a flag field, not a credential
+        encrypted: false,
+      },
+    });
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.preview?.fullRestore).toBe(false);
+    expect(status.preview?.summary.hasInstanceEntity).toBe(false);
+    expect(status.preview?.fresh).toBeNull();
+    expect(status.preview?.blockers).toEqual([]);
+  });
+
+  it("refuses in instanceApplier when the entity id is not the instance singleton", async () => {
+    await expect(
+      instanceApplier.apply(
+        {
+          type: "instance",
+          id: "x",
+          name: "Decoy",
+          path: "instance/decoy.json",
+          sha256: sha("{}"),
+          bytes: 2,
+          deps: [],
+          partNumber: 1,
+        },
+        {
+          stagingDir: tmp,
+          resolution: "overwrite",
+          includeSecrets: false, // secret-scan-ok: a flag field, not a credential
+          importId: "imp-decoy",
+          hold: new RestoreHoldCollector(),
+        },
+      ),
+    ).rejects.toThrow(/unexpected entity id/i);
+  });
+});
+
+describe("agentAppliesInstance and fresh-Arc full restore choices", () => {
+  const P1 = "0f1e2d3c-0000-4000-8000-000000000011";
+
+  it("returns true only on a fresh Arc with instance:instance, never on in-use, instance:x-only, or explicit merge", async () => {
+    const fullFresh = await previewed({ inUse: false });
+    expect(await agentAppliesInstance(fullFresh, { freshSources: world({ inUse: false }) })).toBe(true);
+    // Live freshness check (never cached preview.fresh): once in use, predicate flips to false immediately.
+    expect(await agentAppliesInstance(fullFresh, { freshSources: world({ inUse: true }) })).toBe(false);
+    // Explicit merge excludes instance:instance, so predicate returns false even on a fresh Arc.
+    expect(
+      await agentAppliesInstance(fullFresh, {
+        freshSources: world({ inUse: false }),
+        except: [INSTANCE_ENTITY_KEY],
+      }),
+    ).toBe(false);
+
+    // Archive without instance:instance (including one with only instance:x) is always false even when fresh.
+    const noInstance = await previewed({ inUse: false, withInstance: false });
+    expect(await agentAppliesInstance(noInstance, { freshSources: world({ inUse: false }) })).toBe(false);
+    const onlyX = await previewed({ inUse: false, instanceId: "x" });
+    expect(await agentAppliesInstance(onlyX, { freshSources: world({ inUse: false }) })).toBe(false);
+  });
+
+  it("exempts only the asking chat and this import's recorded unlock Vault item through agentOwnTraces", async () => {
+    const id = await previewed({ inUse: false });
+    patchRestoreState(id, { unlockVaultItemId: "v-unlock-own" });
+    expect(agentOwnTraces(id, "agent:main:main")).toEqual({
+      chatSessionKey: "agent:main:main",
+      unlockVaultItemId: "v-unlock-own",
+      allowSetupTraces: true,
+    });
+    // agentOwnTraces is the single source of allowSetupTraces and always sets it true (never false or omitted).
+    expect(agentOwnTraces(id)).toEqual({ unlockVaultItemId: "v-unlock-own", allowSetupTraces: true });
+    expect(agentOwnTraces("missing-import-id")).toEqual({ allowSetupTraces: true });
+    const freshWithOwnTraces: Partial<FreshCheckSources> = {
+      ...world({ inUse: false }),
+      listCandidates: async (type) => (type === "chat" ? [{ id: "agent:main:main", name: "Asking chat" }] : []),
+      vaultItems: async () => [
+        {
+          id: "v-unlock-own",
+          title: "Unlock code",
+          metadata: { title: "Unlock code", kind: "secret-text", tags: [], aliases: [] },
+        },
+      ],
+    };
+    // Without ownTraces (e.g. Backups page or no sessionKey): not fresh -> plan merges.
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: freshWithOwnTraces, ownTraces: {} })).fullRestore,
+    ).toBe(false);
+    // With ownTraces from trusted sessionKey + recorded unlockVaultItemId: fresh -> full restore
+    // even when the cached preview recorded not_fresh without ownTraces for the page.
+    const previewedStrict = await previewed({ inUse: true });
+    patchRestoreState(previewedStrict, { unlockVaultItemId: "v-unlock-own" });
+    expect(
+      (
+        await planWithLiveDependencies(
+          previewedStrict,
+          {},
+          { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" },
+        )
+      ).fullRestore,
+    ).toBe(true);
+    // A second Vault item or second chat immediately flips planWithLiveDependencies to merge.
+    const withExtraVault: Partial<FreshCheckSources> = {
+      ...freshWithOwnTraces,
+      vaultItems: async () => [
+        {
+          id: "v-unlock-own",
+          title: "Unlock code",
+          metadata: { title: "Unlock code", kind: "secret-text", tags: [], aliases: [] },
+        },
+        {
+          id: "v-other",
+          title: "Another key",
+          metadata: { title: "Another key", kind: "secret-text", tags: [], aliases: [] },
+        },
+      ],
+    };
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: withExtraVault, sessionKey: "agent:main:main" }))
+        .fullRestore,
+    ).toBe(false);
+    const withSecondChat: Partial<FreshCheckSources> = {
+      ...freshWithOwnTraces,
+      listCandidates: async (type) =>
+        type === "chat"
+          ? [
+              { id: "agent:main:main", name: "Asking chat" },
+              { id: "agent:main:aa:other", name: "Second chat" },
+            ]
+          : [],
+    };
+    expect(
+      (await planWithLiveDependencies(id, {}, { freshSources: withSecondChat, sessionKey: "agent:main:main" }))
+        .fullRestore,
+    ).toBe(false);
+    // Page unlock (no unlockVaultItemId recorded) exempts no Vault item -> plan merges.
+    const pageUnlocked = await previewed({ inUse: false });
+    expect(
+      (
+        await planWithLiveDependencies(
+          pageUnlocked,
+          {},
+          { freshSources: freshWithOwnTraces, sessionKey: "agent:main:main" },
+        )
+      ).fullRestore,
+    ).toBe(false);
+  });
+
+  it("restores whole with no choices on a fresh Arc, refuses partial choices without instance:instance in except, and merges when except includes instance:instance", async () => {
+    const id = await previewed({ inUse: false, projects: [{ sourceId: P1, name: "Work" }] });
+    const freshOpts = { freshSources: world({ inUse: false }) };
+
+    // 1. Fresh Arc + full backup + no choices -> full restore.
+    const full = await planWithLiveDependencies(id, {}, freshOpts);
+    expect(full.fullRestore).toBe(true);
+    expect(full.resolution.selection).toEqual({ mode: "all", except: [] });
+    expect(full.plan.counts.create).toBe(2); // scheduledTask:task-1 + instance:instance
+
+    // 2. Fresh Arc + full backup + any choice without instance:instance in except -> refused with invalid_choice.
+    const refusedChoices: Array<Parameters<typeof planWithLiveDependencies>[1]> = [
+      { select: ["scheduledTask:task-1"] },
+      { except: ["scheduledTask:task-1"] },
+      { exceptKinds: ["cron"] },
+      { projectNames: { [P1]: "Renamed" } },
+      { collisionsByType: { scheduledTask: "overwrite" } },
+      { collisions: "overwrite" },
+    ];
+    for (const choice of refusedChoices) {
+      let caught: unknown;
+      try {
+        await planWithLiveDependencies(id, choice, freshOpts);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, JSON.stringify(choice)).toBeInstanceOf(AgentImportRefusal);
+      expect((caught as AgentImportRefusal).code, JSON.stringify(choice)).toBe("invalid_choice");
+      expect((caught as Error).message, JSON.stringify(choice)).toBe(FRESH_FULL_RESTORE_CHOICES_REFUSAL);
+    }
+
+    // Naming instance:* in select/maps on the full path is still refused as instance_not_applied.
+    let namedInstance: unknown;
+    try {
+      await planWithLiveDependencies(id, { select: [INSTANCE_ENTITY_KEY] }, freshOpts);
+    } catch (error) {
+      namedInstance = error;
+    }
+    expect(namedInstance).toBeInstanceOf(AgentImportRefusal);
+    expect((namedInstance as AgentImportRefusal).code).toBe("instance_not_applied");
+
+    // 3. Explicit merge (except includes instance:instance): merges cleanly, instance:instance never applied, different planDigest.
+    const explicitMerge = await planWithLiveDependencies(
+      id,
+      { except: [INSTANCE_ENTITY_KEY], projectNames: { [P1]: "Renamed" } },
+      freshOpts,
+    );
+    expect(explicitMerge.fullRestore).toBe(false);
+    expect(explicitMerge.plan.counts.create).toBe(1);
+    expect(explicitMerge.plan.planDigest).not.toBe(full.plan.planDigest);
+    expect(explicitMerge.resolution.selection).toEqual({ mode: "all", except: [INSTANCE_ENTITY_KEY] });
   });
 });

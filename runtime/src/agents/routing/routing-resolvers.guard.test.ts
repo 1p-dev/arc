@@ -71,8 +71,6 @@ const VERDICTS =
 const ORDERING: Allowed = new Map([
   ["src/agents/routing/router.ts", "resolver: resolveRoute, chat's resolver"],
   ["src/catalog/curated-models.ts", "resolver: the catalogue's default orders, which the two resolvers read"],
-  ["src/canon/provider-preference.ts", "resolver: the subscription step, the canon's order that resolveRoute takes"],
-  ["src/agents/model-fallback.ts", "resolver: the walk takes resolveRoute's own same-model step again for a pin"],
   [
     "src/agents/auto-model/run.ts",
     "resolver: Auto's candidates in resolveRoute's provider order, each asked of the rule",
@@ -115,6 +113,10 @@ const PICKING: Allowed = new Map([
   ["src/agents/model-auth.ts", "not a choice: whether a provider has any usable credential at all"],
   ["src/agents/claude-cli-provision.ts", "resolver: Claude Code's sign-in, judged for chat on the order it reads"],
   ["src/agents/model-auth-label.ts", "not a choice: the label of the account a model would use, for display"],
+  [
+    "src/agents/pi-auth-credentials.ts",
+    "resolver: pi's one key per provider, in the account order with every unusable account left out (T-1207); a turn's chosen key is set over it",
+  ],
   ["src/agents/session-model-authority.ts", "not a choice: whether a provider has any account at all"],
   ["src/auto-reply/reply/directive-handling.auth.ts", "not a choice: /model's status lists a provider's accounts"],
   ["src/commands/auth-choice.apply.api-key-providers.ts", "not a choice: the CLI's setup finds the account it set up"],
@@ -124,7 +126,6 @@ const PICKING: Allowed = new Map([
   ["src/infra/provider-usage.auth.ts", "not a choice: the usage meters read each account's usage"],
   ["src/vault/migration/auth-profiles.ts", "not a choice: the Vault's migration walks every account"],
   ["src/vault/migration/provider-credentials.ts", "not a choice: the Vault's migration walks every account"],
-  ["src/agents/providers/discovery-cache.ts", "on purpose: a custom connection's own model list, on its own account"],
   ["src/commands/models/scan.ts", "on purpose: the CLI's OpenRouter scan, on the OpenRouter connection"],
   ["src/gateway/server-methods/voice.ts", "on purpose: the ElevenLabs voice check, on the connection the page names"],
   ["src/voice/provider-voices.ts", "on purpose: a provider's voice list, on the connection that names it"],
@@ -136,9 +137,17 @@ const PICKING: Allowed = new Map([
 
 const JUDGING: Allowed = new Map([
   ["src/agents/routing/store.ts", "resolver: the store the switches live in"],
+  [
+    "src/agents/availability/evaluate.ts",
+    "resolver: unified availability evaluator hands switches to canon/availability-verdict",
+  ],
   ["src/agents/routing/router.ts", "resolver: resolveRoute reads the switches once and hands them to the canon"],
   ["src/agents/routing/chat-row-routability.ts", "resolver: chat's one judge, which hands the canon its facts"],
   ["src/agents/routing/kept-out-providers.ts", "resolver: the account level for chat, through the one reader"],
+  [
+    "src/agents/auth-profiles/routability.ts",
+    "resolver: the account level's one reader; onlyWhenPickedRefusal (T-1207) asks it of every placed account",
+  ],
   ["src/agents/routing/kind-sources.ts", "resolver: a kind's stored lists, handed to the kind resolver"],
   ["src/judge/service.ts", "resolver: decision models' stored lists, handed to the kind resolver"],
   ["src/web-search/search-kind.ts", "resolver: web search's stored lists, handed to the kind resolver"],

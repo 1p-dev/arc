@@ -246,6 +246,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "orchestration.",
   "pins.",
   "platform.",
+  "pools.",
   "prompt-config.",
   "provider.",
   "providers.",

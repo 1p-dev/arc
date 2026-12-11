@@ -35,15 +35,18 @@ const google: ConnectionManifest = {
         id: "options",
         stage: "options",
         form: {
-          title: "Connect Google Workspace",
+          title: "Connect your Google account",
           fields: [
             {
               type: "choice",
               id: "administrator",
-              label: "Google Cloud setup",
+              label: "Who does the Google page",
               required: true,
               chatOnly: true,
-              options: [{ value: "self", label: "I can do this" }, { value: "another", label: "Another administrator" }],
+              options: [
+                { value: "self", label: "I can do this" },
+                { value: "another", label: "Someone else, such as your admin" },
+              ],
             },
             {
               type: "multi-choice",
@@ -67,7 +70,7 @@ const google: ConnectionManifest = {
             {
               type: "confirm",
               id: "gmailMailbox",
-              label: "Use this account as an email inbox",
+              label: "Let agents read this inbox",
               showWhen: { field: "services", includes: "gmail" },
             },
           ],
@@ -77,13 +80,13 @@ const google: ConnectionManifest = {
         id: "credentials",
         stage: "credentials",
         form: {
-          title: "Make your Google key",
+          title: "Add the file from Google",
           submitLabel: "Save and connect",
           fields: [
             {
               type: "secret",
               id: "credentialRef",
-              label: "Google Web OAuth client JSON",
+              label: "The file from Google",
               required: true,
               variant: "longText",
               persist: { name: "google-workspace-client", kind: "credential-bundle" },
@@ -137,7 +140,7 @@ describe("the guided connect dialog", () => {
     expect(within(dialog).getByRole("checkbox", { name: /Calendar/ })).toBeInTheDocument();
     // "Google Calendar" on a tile already wearing Google's marks reads as "Calendar".
     expect(within(dialog).queryByText("Google Calendar")).toBeNull();
-    expect(within(dialog).queryByText("Google Cloud setup")).toBeNull();
+    expect(within(dialog).queryByText("Who does the Google page")).toBeNull();
     // Workspace admin waits behind More options.
     expect(within(dialog).queryByRole("checkbox", { name: /Workspace admin/ })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "More options" }));
@@ -146,13 +149,13 @@ describe("the guided connect dialog", () => {
 
   it("offers the email inbox only with Gmail chosen, and sends no hidden answer", async () => {
     const dialog = open();
-    expect(within(dialog).queryByText("Use this account as an email inbox")).toBeNull();
+    expect(within(dialog).queryByText("Let agents read this inbox")).toBeNull();
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Gmail/ }));
-    fireEvent.click(within(dialog).getByLabelText("Use this account as an email inbox"));
+    fireEvent.click(within(dialog).getByLabelText("Let agents read this inbox"));
     // Gmail unticked again: the inbox goes, and so does its answer.
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Calendar/ }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Gmail/ }));
-    expect(within(dialog).queryByText("Use this account as an email inbox")).toBeNull();
+    expect(within(dialog).queryByText("Let agents read this inbox")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
     await within(dialog).findByText("Turn on the APIs");
     expect(request).toHaveBeenCalledWith("connections.requirements", {
@@ -180,7 +183,7 @@ describe("the guided connect dialog", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Gmail/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
     fireEvent.click(await within(dialog).findByRole("button", { name: "Paste it instead" }));
-    fireEvent.change(within(dialog).getByLabelText("Google Web OAuth client JSON"), {
+    fireEvent.change(within(dialog).getByLabelText("The file from Google"), {
       target: { value: '{"installed":{"client_id":"x"}}' },
     });
     expect(within(dialog).getByText(/for a desktop app/)).toBeInTheDocument();

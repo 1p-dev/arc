@@ -67,6 +67,8 @@ export type FollowupRun = {
    * what the sender sent.
    */
   inboundSystemEntries?: InboundSystemEntry[];
+  /** Exact door-verified attachment paths for this message (e.g. web uploads). */
+  inboundAttachmentPaths?: readonly string[];
   /** Provider message ID, when available (for deduplication). */
   messageId?: string;
   summaryLine?: string;
@@ -134,10 +136,12 @@ export type FollowupRun = {
     model: string;
     authProfileId?: string;
     authProfileIdSource?: "auto" | "user";
-    /** The row the chat's pin was picked as, when it moved to a plan: the walk tries it next (sessions/moved-pin-fallbacks.ts). */
-    pickedRow?: string;
     /** The run is on the chat's own pick: the walk tries it on every account that serves it first (T-15b94974f8f3). */
     pickedModel?: boolean;
+    /** Optional hard payer-affinity allowlist for the primary candidate (`@profileId` pin or route). */
+    primaryAllowedProfileIds?: readonly string[];
+    /** Active account pool ID (D-1203) to fence account selection, rotation, and compaction strictly to the pool. */
+    poolId?: string;
     thinkLevel?: ThinkLevel;
     /**
      * The inputs each fallback candidate resolves its own level from

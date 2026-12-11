@@ -89,7 +89,8 @@ RUN pnpm build:docker
 # runtime assets into the final image.
 FROM build AS runtime-assets
 RUN CI=true pnpm prune --prod && \
-    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
+    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete && \
+    node -e 'import("@parcel/watcher").then((m) => { const api = m.default ?? m; if (typeof api.subscribe !== "function" || typeof api.getEventsSince !== "function" || typeof api.writeSnapshot !== "function") { console.error("parcel-watcher native binding missing"); process.exit(1); } console.log("parcel-watcher native ok"); })'
 
 # ── Runtime base images ─────────────────────────────────────────
 FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS base-default
@@ -110,7 +111,7 @@ ARG PLAYER_ONE_DOCKER_APT_UPGRADE
 # OCI base-image metadata for downstream image consumers.
 LABEL org.opencontainers.image.source="https://github.com/1p-dev/arc" \
   org.opencontainers.image.url="https://1p.dev" \
-  org.opencontainers.image.licenses="MIT" \
+  org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
   org.opencontainers.image.title="Player One" \
   org.opencontainers.image.description="Player One gateway and CLI runtime container image"
 

@@ -60,5 +60,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "modelstudio",
+      "provider": "modelstudio",
+      "title": "Alibaba Model Studio Coding Plan",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "modelstudio-api",
+      "provider": "modelstudio-api",
+      "title": "Alibaba Model Studio API",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "modelstudio": {
+      "displayName": "Alibaba Model Studio Coding Plan",
+      "logo": "modelstudio",
+      "familyId": "Alibaba Model Studio Coding Plan",
+      "headerChipMode": "none"
+    },
+    "modelstudio-api": {
+      "displayName": "Alibaba Model Studio API",
+      "logo": "modelstudio-api",
+      "familyId": "Alibaba Model Studio API",
+      "headerChipMode": "none"
+    }
   }
 }

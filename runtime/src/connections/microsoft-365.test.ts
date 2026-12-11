@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ConnectionClientRegistration } from "../plugins/types.js";
+import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
+import { BROKERED_CLIENT_TAG, serializeBrokeredConnectionBundle } from "./brokered/bundle.js";
+import { ConnectionFailure } from "./failures.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
 import {
   MICROSOFT_365_MAIL_SCOPES,
@@ -10,8 +14,10 @@ import {
   createMicrosoft365ConnectionAdapter,
   parseMicrosoft365ClientMaterial,
 } from "./microsoft-365.js";
+import { connectionOwnerAgentId } from "./owner-agent.js";
 import { createConnectionService } from "./service.js";
-import type { ConnectionOAuthIntent } from "./types.js";
+import type { ConnectionOAuthIntentStore } from "./store.js";
+import type { ConnectionDelivery, ConnectionOAuthIntent } from "./types.js";
 
 const CALLBACK = "https://tenant.example.test/oauth/microsoft-365/callback";
 const TENANT = "11111111-2222-3333-4444-555555555555";
@@ -265,6 +271,45 @@ describe("Microsoft 365 connection adapter", () => {
     ).rejects.toThrow("secure browser capture");
   });
 
+  it("rejects bad options or a missing callback URL on own-app start before any Vault call", async () => {
+    const store = vault(Buffer.from("app-client-secret"));
+    const { adapter } = adapterWith({ vault: store, fetch: vi.fn() });
+
+    await expect(
+      adapter.start({
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
+        options: { tenant: "not valid!" },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow("Microsoft 365 tenant must be");
+    await expect(
+      adapter.start({
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
+        options: { clientId: "   " },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow("clientId must be");
+
+    const noCallback = createMicrosoft365ConnectionAdapter({
+      env: {},
+      deliver: vi.fn() as unknown as ConnectionDelivery,
+      store: intentStore() as unknown as ConnectionOAuthIntentStore,
+      service: store.service as unknown as VaultService,
+    });
+    await expect(
+      noCallback.start({
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
+        options: { clientId: "app-client-id" },
+        caller: CALLER,
+      }),
+    ).rejects.toThrow(/https|callback|public/iu);
+
+    expect(store.service.checkItemAccess).not.toHaveBeenCalled();
+    expect(store.service.getManagedItem).not.toHaveBeenCalled();
+    expect(store.service.grantItem).not.toHaveBeenCalled();
+    expect(store.service.resolveForIntegration).not.toHaveBeenCalled();
+  });
+
   it("completes the callback: exchanges the code, stores the bundle, grants the runtime and tells the chat", async () => {
     const store = vault(Buffer.from("app-client-secret"));
     const fetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -472,6 +517,14 @@ describe("Microsoft 365 connection adapter", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(store.item.currentVersion).toBe(2);
 
+    // Microsoft 365 has no HTTPS Graph send path yet, so purpose "send" must be refused rather
+    // than answered with the Outlook IMAP/SMTP token.
+    await expect(service.runtime.mailboxAccessToken({ connectionRef, purpose: "send" })).rejects.toMatchObject({
+      name: "ConnectionFailure",
+      code: "missing_capability",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
     await expect(
       service.runtime.mailboxAccessToken({ connectionRef: { ...connectionRef, adapter: "google-workspace" } }),
     ).rejects.toThrow("Google Workspace connection needs to be reconnected");
@@ -563,5 +616,363 @@ describe("Microsoft 365 connection adapter", () => {
       ).rejects.toThrow("not projected through the Vault broker");
     }
     expect(MICROSOFT_365_CONNECTION_MANIFEST.capabilities[0].access).toEqual(["readwrite"]);
+  });
+
+  describe("own-app vs brokered connections use and request", () => {
+    const OWN_APP_REFUSAL_MESSAGE =
+      "Microsoft 365 mailbox connections are used by the email channel and are not projected through the Vault broker";
+    const M365_REF = {
+      source: "connection" as const,
+      provider: "player-one" as const,
+      adapter: "microsoft-365",
+      id: "m365-client-1",
+    };
+
+    function connectedM365Service(input: {
+      brokered?: boolean;
+      brokeredCapabilities?: Array<"email.send">;
+      registerBrokeredClient?: boolean;
+      alreadyGranted?: boolean;
+    }) {
+      const tags = input.brokered ? ["microsoft-365", BROKERED_CLIENT_TAG] : ["microsoft-365", "oauth", "email"];
+      const material = input.brokered
+        ? serializeBrokeredConnectionBundle({
+            provider: "microsoft-365",
+            clientId: "test-connect",
+            connection: "v1.eyJpIjoiaW5zdCJ9.aXZpdml2.Y3RjdGN0",
+            scopes: input.brokeredCapabilities?.includes("email.send") ? ["Mail.Send", "User.Read"] : ["User.Read"],
+            capabilities: input.brokeredCapabilities ?? [],
+            accountEmail: "ian@example.test", // pii-ok: reserved test domain
+          })
+        : serializeMicrosoft365OAuthBundle({
+            tenant: TENANT,
+            clientId: "app-client-id",
+            clientSecret: "app-client-secret", // secret-scan-ok: fixture
+            refreshToken: "refresh-1", // secret-scan-ok: fixture
+            scopes: [...MICROSOFT_365_MAIL_SCOPES],
+            accountEmail: "ian@example.test", // pii-ok: reserved test domain
+          });
+      const storedItem = {
+        id: "m365-client-1",
+        projectId: "project-1",
+        status: "active",
+        currentVersion: 1,
+        metadata: {
+          kind: "oauth-bundle",
+          tags,
+          provenance: { provider: "microsoft-365", accountHint: "ian@example.test" }, // pii-ok: reserved test domain
+        },
+      };
+      const itemView = {
+        id: storedItem.id,
+        projectId: storedItem.projectId,
+        status: storedItem.status,
+        kind: storedItem.metadata.kind,
+        tags: storedItem.metadata.tags,
+        currentVersion: storedItem.currentVersion,
+        provenance: storedItem.metadata.provenance,
+      };
+      let granted = input.alreadyGranted === true;
+      const grantItem = vi.fn(async () => {
+        granted = true;
+        return { id: "grant-1" };
+      });
+      const checkItemAccess = vi.fn(async () => {
+        if (!granted) {
+          throw new VaultAccessDeniedError();
+        }
+        return { allowed: true as const, item: itemView };
+      });
+      const getManagedItem = vi.fn(async () => storedItem);
+      const resolveForIntegration = vi.fn(async () => Buffer.from(material));
+      const requestUse = vi.fn(async () => ({ status: "already-granted" as const, binding: { id: "binding-m365" } }));
+      const fetch = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(JSON.stringify({ ok: true }), { status: 202 }),
+      );
+      const connectionClients: readonly ConnectionClientRegistration[] =
+        (input.registerBrokeredClient ?? Boolean(input.brokered))
+          ? [
+              {
+                id: "test-connect",
+                adapters: ["microsoft-365"],
+                capabilities: { "microsoft-365": ["email.send"] },
+                mayOffer: () => ({ offer: true }),
+                start: async () => ({ authorizationUrl: "https://connect.example.test/go/1", expiresAt: 60_000 }),
+                collect: async () => {
+                  throw new Error("not used");
+                },
+                accessToken: async () => ({
+                  accessToken: "graph-access-token", // secret-scan-ok: fixture
+                  expiresAt: 10_000_000,
+                }),
+                revoke: async () => undefined,
+              },
+            ]
+          : [];
+      const service = createConnectionService({
+        callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+        microsoft365CallbackUrl: CALLBACK,
+        deliver: vi.fn(),
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        now: () => 5_000,
+        store: intentStore() as unknown as ConnectionOAuthIntentStore,
+        connectionClients,
+        service: {
+          checkItemAccess,
+          getManagedItem,
+          grantItem,
+          resolveForIntegration,
+          requestUse,
+        } as unknown as VaultService,
+      });
+      return { service, grantItem, checkItemAccess, getManagedItem, resolveForIntegration, requestUse, fetch };
+    }
+
+    it("refuses own-app use and request for the owner without a grant, never calling grantItem or resolving material", async () => {
+      const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedM365Service({
+        brokered: false,
+        alreadyGranted: false,
+      });
+      const ownerCaller = {
+        agentId: connectionOwnerAgentId(),
+        projectId: "project-1",
+        sessionKey: "agent:main:test-chat",
+      };
+
+      const useError = await service.runtime
+        .prepareUse({ connectionRef: M365_REF, capability: "mail", caller: ownerCaller })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(useError).toBeInstanceOf(ConnectionFailure);
+      expect(useError).toMatchObject({
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: OWN_APP_REFUSAL_MESSAGE,
+      });
+
+      const requestError = await service.runtime
+        .request({
+          connectionRef: M365_REF,
+          capability: "mail",
+          method: "POST",
+          path: "/v1.0/me/sendMail",
+          body: "{}",
+          caller: ownerCaller,
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(requestError).toBeInstanceOf(ConnectionFailure);
+      expect(requestError).toMatchObject({
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: OWN_APP_REFUSAL_MESSAGE,
+      });
+
+      expect(grantItem).not.toHaveBeenCalled();
+      expect(resolveForIntegration).not.toHaveBeenCalled();
+      expect(requestUse).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("refuses own-app use and request for an owner who already has a grant, without resolving material", async () => {
+      const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedM365Service({
+        brokered: false,
+        alreadyGranted: true,
+      });
+      const ownerCaller = {
+        agentId: connectionOwnerAgentId(),
+        projectId: "project-1",
+        sessionKey: "agent:main:test-chat",
+      };
+
+      await expect(
+        service.runtime.prepareUse({ connectionRef: M365_REF, capability: "mail", caller: ownerCaller }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: OWN_APP_REFUSAL_MESSAGE,
+      });
+
+      await expect(
+        service.runtime.request({
+          connectionRef: M365_REF,
+          capability: "mail",
+          method: "POST",
+          path: "/v1.0/me/sendMail",
+          body: "{}",
+          caller: ownerCaller,
+        }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: OWN_APP_REFUSAL_MESSAGE,
+      });
+
+      expect(grantItem).not.toHaveBeenCalled();
+      expect(resolveForIntegration).not.toHaveBeenCalled();
+      expect(requestUse).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("returns VaultAccessDeniedError for a cross-project or non-owner caller without leaking item metadata", async () => {
+      const { service, grantItem, resolveForIntegration } = connectedM365Service({
+        brokered: false,
+        alreadyGranted: false,
+      });
+      const otherProjectOwner = {
+        agentId: connectionOwnerAgentId(),
+        projectId: "other-project",
+        sessionKey: "agent:main:test-chat",
+      };
+      const nonOwnerWorker = {
+        agentId: "worker",
+        projectId: "project-1",
+        sessionKey: "agent:worker:test-chat",
+      };
+
+      for (const caller of [otherProjectOwner, nonOwnerWorker]) {
+        await expect(
+          service.runtime.prepareUse({ connectionRef: M365_REF, capability: "mail", caller }),
+        ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+        await expect(
+          service.runtime.request({
+            connectionRef: M365_REF,
+            capability: "mail",
+            method: "POST",
+            path: "/v1.0/me/sendMail",
+            body: "{}",
+            caller,
+          }),
+        ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+      }
+      expect(grantItem).not.toHaveBeenCalled();
+      expect(resolveForIntegration).not.toHaveBeenCalled();
+    });
+
+    it("keeps the brokered mail path unchanged, enforcing email.send and Graph send policy", async () => {
+      const ownerCaller = {
+        agentId: connectionOwnerAgentId(),
+        projectId: "project-1",
+        sessionKey: "agent:main:test-chat",
+      };
+
+      const withoutSend = connectedM365Service({
+        brokered: true,
+        brokeredCapabilities: [],
+        alreadyGranted: false,
+      });
+      await expect(
+        withoutSend.service.runtime.prepareUse({ connectionRef: M365_REF, capability: "mail", caller: ownerCaller }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: "Outlook mail send was not granted to this Microsoft 365 connection.",
+      });
+      await expect(
+        withoutSend.service.runtime.request({
+          connectionRef: M365_REF,
+          capability: "mail",
+          method: "POST",
+          path: "/v1.0/me/sendMail",
+          body: "{}",
+          caller: ownerCaller,
+        }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: "Outlook mail send was not granted to this Microsoft 365 connection.",
+      });
+      expect(withoutSend.resolveForIntegration).toHaveBeenCalled();
+
+      const withSend = connectedM365Service({
+        brokered: true,
+        brokeredCapabilities: ["email.send"],
+        alreadyGranted: false,
+      });
+      await expect(
+        withSend.service.runtime.prepareUse({ connectionRef: M365_REF, capability: "mail", caller: ownerCaller }),
+      ).resolves.toMatchObject({
+        status: "ready",
+        bindingId: "binding-m365",
+        consumer: "microsoft-365",
+      });
+      expect(withSend.grantItem).toHaveBeenCalledTimes(1);
+      expect(withSend.requestUse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          policy: expect.objectContaining({
+            host: "graph.microsoft.com",
+            methods: ["POST"],
+            pathPrefixes: ["/v1.0/me/sendMail"],
+          }),
+        }),
+      );
+      const response = await withSend.service.runtime.request({
+        connectionRef: M365_REF,
+        capability: "mail",
+        method: "POST",
+        path: "/v1.0/me/sendMail",
+        body: "{}",
+        caller: ownerCaller,
+      });
+      expect(response.status).toBe(202);
+      expect(withSend.fetch).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = withSend.fetch.mock.calls[0];
+      const calledHref =
+        calledUrl instanceof URL ? calledUrl.href : typeof calledUrl === "string" ? calledUrl : calledUrl.url;
+      expect(calledHref).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
+      expect(calledInit?.method).toBe("POST");
+      expect(new Headers(calledInit?.headers).get("authorization")).toBe("Bearer graph-access-token"); // secret-scan-ok: fixture
+    });
+
+    it("refuses own-app mailboxAccessToken(purpose: send) before any Vault call when no brokered client is registered, and before secret resolution when one is", async () => {
+      const noClient = connectedM365Service({ brokered: false, registerBrokeredClient: false });
+      await expect(
+        noClient.service.runtime.mailboxAccessToken({ connectionRef: M365_REF, purpose: "send" }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: "Microsoft 365 connections do not support HTTPS API mail sending yet",
+      });
+      expect(noClient.getManagedItem).not.toHaveBeenCalled();
+      expect(noClient.resolveForIntegration).not.toHaveBeenCalled();
+      expect(noClient.grantItem).not.toHaveBeenCalled();
+      expect(noClient.fetch).not.toHaveBeenCalled();
+
+      const withClientOwnApp = connectedM365Service({ brokered: false, registerBrokeredClient: true });
+      await expect(
+        withClientOwnApp.service.runtime.mailboxAccessToken({ connectionRef: M365_REF, purpose: "send" }),
+      ).rejects.toMatchObject({
+        name: "ConnectionFailure",
+        code: "missing_capability",
+        adapter: "microsoft-365",
+        message: "Microsoft 365 connections do not support HTTPS API mail sending yet",
+      });
+      expect(withClientOwnApp.getManagedItem).toHaveBeenCalledTimes(1);
+      expect(withClientOwnApp.resolveForIntegration).not.toHaveBeenCalled();
+      expect(withClientOwnApp.grantItem).not.toHaveBeenCalled();
+      expect(withClientOwnApp.fetch).not.toHaveBeenCalled();
+
+      const brokered = connectedM365Service({
+        brokered: true,
+        brokeredCapabilities: ["email.send"],
+        registerBrokeredClient: true,
+      });
+      await expect(
+        brokered.service.runtime.mailboxAccessToken({ connectionRef: M365_REF, purpose: "send" }),
+      ).resolves.toMatchObject({
+        accessToken: "graph-access-token", // secret-scan-ok: fixture
+        scopes: ["Mail.Send", "User.Read"],
+      });
+    });
   });
 });

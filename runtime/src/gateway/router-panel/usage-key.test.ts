@@ -130,64 +130,99 @@ describe("the management key leaves core only for the panel proxy and the two ma
     ]);
   });
 
-  it("only the usage auth resolver, the declaration read and the naming run read the key, and only they hand it on", () => {
+  it("only the usage auth resolver, adapter sync/migration/naming, and the declaration read read the key, and only they hand it on", () => {
     const users = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /resolveRouterManagementUsageKey\b/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(users).toEqual([
-      "src/agents/providers/router-account-naming.ts",
-      "src/agents/providers/router-management-read.ts",
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/auth-profiles/adapter-sync.ts",
+      "src/agents/auth-profiles/migrate-virtual-accounts.ts",
       "src/gateway/router-panel/usage-key.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
-    const handers = sourceFiles(path.join(runtimeRoot, "src"))
-      .filter((file) => /routerRoot: router\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
-      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
-    expect(handers).toEqual(["src/infra/provider-usage.load.ts"]);
-    // The usage auth, the declaration read and the naming run (A-1201-12) pass the key's root on; the declaration read
-    // and the naming run only to the bundled owner's own hooks.
+    const virtualRootHanders = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /managementRoot: virtual\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    // account-pause.ts: the operator's account-window pause only (Use in Arc 03 row 15). It also holds the router
+    // account management connection builder, moved there unchanged from cooldowns.ts, which cooldowns.clear still uses
+    // with the reach it had; no other file gains the key.
+    expect(virtualRootHanders).toEqual([
+      "src/gateway/router-panel/account-pause.ts",
+      "src/infra/provider-usage.load.ts",
+    ]);
+    const managementTokenHanders = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /\bmanagementToken:/u.test(fs.readFileSync(file, "utf8"))) // secret-scan-ok: regex
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(managementTokenHanders).toEqual([
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/auth-profiles/adapter-sync.ts",
+      "src/agents/auth-profiles/migrate-virtual-accounts.ts",
+      "src/gateway/router-panel/account-pause.ts",
+      "src/infra/provider-usage.load.ts",
+    ]);
     const rootHanders = sourceFiles(path.join(runtimeRoot, "src"))
-      .filter((file) => /routerRoot: key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
+      .filter((file) => /(?:routerRoot|managementRoot): key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(rootHanders).toEqual([
-      "src/agents/providers/router-account-naming.ts",
-      "src/agents/providers/router-management-read.ts",
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/auth-profiles/adapter-sync.ts",
+      "src/agents/auth-profiles/migrate-virtual-accounts.ts",
       "src/infra/provider-usage.auth.ts",
     ]);
     const readHookCallers = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /\.readRouterManagement\?\.\(/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
     expect(readHookCallers).toEqual(["src/plugins/provider-runtime.ts"]);
-    // The one management write (A-1201-12): only provider-runtime calls the bundled owner's naming hook, and only the
-    // naming run asks it to; extensions included, with or without `?.` (review-773 P3-3).
-    const writeHookCallers = [
-      ...sourceFiles(path.join(runtimeRoot, "src")),
-      ...sourceFiles(path.join(runtimeRoot, "extensions")),
-    ]
-      .filter((file) => /\.assignRouterAccountPrefixes(?:\?\.)?\(/u.test(fs.readFileSync(file, "utf8")))
-      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
-    expect(writeHookCallers).toEqual(["src/plugins/provider-runtime.ts"]);
-    const writeCallers = sourceFiles(path.join(runtimeRoot, "src"))
-      .filter((file) => /assignRouterAccountPrefixesWithPlugin\b/u.test(fs.readFileSync(file, "utf8")))
+    // All naming writes now go through `VirtualAccountAdapter.nameAccounts`; only adapter-naming.ts invokes it.
+    const adapterNamingCallers = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /\.nameAccounts\s*\(/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
-    expect(writeCallers).toEqual(["src/agents/providers/router-account-naming.ts", "src/plugins/provider-runtime.ts"]);
-    // And only the three confirmed triggers start a naming run: connect_router, name_router_accounts and the
-    // operator's routers.panel.nameAccounts (through the lazy runtime wrapper).
+    expect(adapterNamingCallers).toEqual(["src/agents/auth-profiles/adapter-naming.ts"]);
+    // Only the three confirmed triggers and the consent-checked adapter Name job start a naming run.
     const runStarters = [
       ...sourceFiles(path.join(runtimeRoot, "src")),
       ...sourceFiles(path.join(runtimeRoot, "extensions")),
     ]
-      .filter((file) => /\bnameRouterAccounts\b/u.test(fs.readFileSync(file, "utf8")))
+      .filter((file) => /\bnameAdapterAccounts\b/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(runStarters).toEqual([
-      "src/agents/providers/router-account-naming.runtime.ts",
-      "src/agents/providers/router-account-naming.ts",
+      "src/agents/auth-profiles/adapter-naming.ts",
       "src/agents/tools/providers-connect-router.ts",
-      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/agents/tools/providers-name-adapter-accounts.ts",
+      "src/gateway/router-panel/rpc.ts",
+    ]);
+    // Automatic naming runs ONLY after discovery's router management read — never on page load or panel status.
+    const autoNameCallers = [
+      ...sourceFiles(path.join(runtimeRoot, "src")),
+      ...sourceFiles(path.join(runtimeRoot, "extensions")),
+    ]
+      .filter((file) => /\bautoNameAdapterAccountsAfterRead\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(autoNameCallers).toEqual([
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/providers/discovery-cache.ts",
+    ]);
+    // Only confirmed operator triggers grant naming consent — never discovery, auto-naming, or unconfirmed key linking.
+    const consentGranters = [
+      ...sourceFiles(path.join(runtimeRoot, "src")),
+      ...sourceFiles(path.join(runtimeRoot, "extensions")),
+    ]
+      .filter((file) => /\b(?:grantConsent|grantNamingConsent)\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(consentGranters).toEqual([
+      "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/tools/providers-connect-router.ts",
+      "src/agents/tools/providers-name-adapter-accounts.ts",
+      "src/gateway/router-panel/link.ts",
       "src/gateway/router-panel/rpc.ts",
     ]);
   });

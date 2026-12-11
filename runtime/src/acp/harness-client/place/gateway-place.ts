@@ -92,6 +92,11 @@ export class GatewayPlace implements HarnessPlace {
     return harnessAdapterCommand(definition);
   }
 
+  /** Local launches build their environment in `harnessAdapterLaunch`, so the gateway place adds nothing here. */
+  async launchEnv(): Promise<Readonly<Record<string, string>>> {
+    return {};
+  }
+
   /** Here the launch resolves the CLI itself (`launch.ts`), by its install or by name. */
   async findCli(_definition: HarnessDefinition): Promise<string | undefined> {
     return undefined;

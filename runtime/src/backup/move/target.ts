@@ -36,7 +36,6 @@
 
 import { a2aDownloadCaps } from "../../a2a/files/transfer-contract.js";
 import { A2aOutboundBlockedError, createA2aGuardedFetch, type A2aOutboundCaps } from "../../a2a/outbound-fetch.js";
-import { comparePlayerOneVersions } from "../../config/version.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import {
   LIMITS,
@@ -53,6 +52,7 @@ import {
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { VERSION } from "../../version.js";
 import {
+  INSTANCE_ENTITY_TYPE,
   MOVE_LISTING_ROUTE_PREFIX,
   decodeMoveCode,
   moveTargetSidePeerId,
@@ -72,8 +72,11 @@ import {
   type PullState,
   type PullStatusResponse,
 } from "../full-contracts.js";
+import { emitImportEvent } from "../job-events.js";
+import { notifyBackupJobEnded } from "../job-notice.js";
 import { MAX_BACKUP_PARTS, isManifestSummary } from "../manifest.js";
 import { getImport, updateImportStatus } from "../registry.js";
+import { isBackupSourceNewer } from "../version-gate.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import type { BackupMoveDeps } from "./deps.js";
 import { parsePullDestination, pullDestination } from "./handles.js";
@@ -256,6 +259,28 @@ function validListing(
   };
 }
 
+export type PullPreflightOptions = {
+  /**
+   * When true (agent pull / merge by pull, D-1207), `not_fresh` is refused
+   * only if the archive is instance-only (carries `instance` and no mergeable
+   * entities). Page pulls leave this false so the page's restore flow is unchanged.
+   */
+  allowMerge?: boolean;
+};
+
+/**
+ * True when the listing's summary carries the `instance` entity and zero
+ * mergeable entities besides it (nothing to merge into an Arc in use).
+ */
+export function isInstanceOnlySummary(summary: ManifestSummaryV7): boolean {
+  if (!summary.hasInstanceEntity) {
+    return false;
+  }
+  return !Object.entries(summary.counts).some(
+    ([type, count]) => type !== INSTANCE_ENTITY_TYPE && typeof count === "number" && count > 0,
+  );
+}
+
 export class MovePullError extends Error {
   constructor(
     readonly code: string,
@@ -397,13 +422,28 @@ export class MovePuller {
     if (!reauth.ok) {
       throw new MovePullError(reauth.code, reauth.message);
     }
-    const actor = reauth.userId;
+    const code = typeof request.code === "string" ? request.code : "";
+    return await this.startForActor({ code, actor: reauth.userId });
+  }
+
+  /**
+   * Claims a move code and creates a pull import in `awaitingConfirmation`
+   * without checking a browser reauth proof. Callers must enforce their own
+   * gate first (`start` verifies `ReauthProof`; `import_pull` enforces the
+   * owner + inside-turn gate). Refusals before the listing succeeds create no
+   * import record and no staging directory.
+   */
+  async startForActor(params: {
+    code: string;
+    actor: string;
+    startedBySessionKey?: string | null;
+  }): Promise<PullStartResponse> {
+    const deps = this.ctx.deps();
     const shared = this.ctx.shared();
     if (!shared) {
       throw new MovePullError("unavailable", "Pulling is not available yet: this instance is still starting.");
     }
-    const code = typeof request.code === "string" ? request.code : "";
-    const decoded = decodeMoveCode(code, { allowLoopbackHttp: shared.allowLoopbackHttp });
+    const decoded = decodeMoveCode(params.code, { allowLoopbackHttp: shared.allowLoopbackHttp });
     if (!decoded.ok) {
       throw new MovePullError("invalid_code", "That is not a move code, or part of it is missing.");
     }
@@ -416,7 +456,7 @@ export class MovePuller {
     const provisional: PullRecord = {
       importId: "pending",
       createdAt: now,
-      createdBy: actor,
+      createdBy: params.actor,
       origin: fields.origin,
       sourcePeerId: fields.sourcePeerId,
       exportId: fields.exportId,
@@ -436,11 +476,15 @@ export class MovePuller {
     if (!answer.ok) {
       throw new MovePullError(answer.refusal, refusalMessage(answer.refusal), answer.detail);
     }
-    const { importId } = await deps.staging.createPullImport(actor, {
-      exportId: fields.exportId,
-      encrypted: answer.listing.encrypted,
-    });
-    // Nothing moves yet: the operator sees the summary and the checks first (`confirm`).
+    const { importId } = await deps.staging.createPullImport(
+      params.actor,
+      {
+        exportId: fields.exportId,
+        encrypted: answer.listing.encrypted,
+      },
+      params.startedBySessionKey ? { startedBySessionKey: params.startedBySessionKey } : undefined,
+    );
+    // Nothing moves yet: the operator (or agent preflight) sees the summary and the checks first (`confirm`).
     putPull({ ...provisional, importId, state: "awaitingConfirmation" });
     updatePull(importId, { listing: answer.listing }, now);
     return {
@@ -458,7 +502,7 @@ export class MovePuller {
    * would then refuse the restore. Confirming a pull that is already moving
    * changes nothing.
    */
-  async confirm(importId: string): Promise<{ confirmed: true }> {
+  async confirm(importId: string, options: PullPreflightOptions = {}): Promise<{ confirmed: true }> {
     const pull = getPull(importId);
     if (!pull) {
       throw new MovePullError("not_found", "There is no pull for that import.");
@@ -473,7 +517,7 @@ export class MovePuller {
       this.end(pull, { state: "failed" });
       throw new MovePullError("cancelled", "This restore was cancelled.");
     }
-    const preflight = await this.preflight(pull);
+    const preflight = await this.preflight(pull, options);
     if (preflight.blockers.length > 0) {
       const [first] = preflight.blockers;
       throw new MovePullError(first.code, blockerMessage(first.code), null, preflight.blockers);
@@ -490,12 +534,15 @@ export class MovePuller {
 
   /**
    * The checks a pull runs on the listing's summary and first `age` header
-   * before any part moves: version, space, fresh (for a full restore) and
-   * passphrase (for an encrypted backup). Also what `backup.import.status`
-   * shows as the import's preview while the pull awaits confirmation
-   * (`pullPreview`).
+   * before any part moves: version, space, fresh (for a full restore, or for
+   * an instance-only archive when `allowMerge` is set) and passphrase (for an
+   * encrypted backup). Also what `backup.import.status` shows as the import's
+   * preview while the pull awaits confirmation (`pullPreview`).
    */
-  async preflight(pull: PullRecord): Promise<{ fresh: FreshCheckResult | null; blockers: PreviewBlocker[] }> {
+  async preflight(
+    pull: PullRecord,
+    options: PullPreflightOptions = {},
+  ): Promise<{ fresh: FreshCheckResult | null; blockers: PreviewBlocker[] }> {
     const listing = pull.listing;
     if (!listing) {
       return { fresh: null, blockers: [] };
@@ -503,7 +550,7 @@ export class MovePuller {
     const deps = this.ctx.deps();
     const { summary } = listing;
     const blockers: PreviewBlocker[] = [];
-    if ((comparePlayerOneVersions(summary.sourceRuntimeVersion, VERSION) ?? 0) > 0) {
+    if (isBackupSourceNewer(summary.sourceRuntimeVersion, VERSION)) {
       blockers.push({
         code: "too_new",
         detail: { sourceRuntimeVersion: summary.sourceRuntimeVersion, runtimeVersion: VERSION },
@@ -532,8 +579,13 @@ export class MovePuller {
         blockers.push({ code: "wont_fit", detail: { neededBytes, freeBytes: await deps.staging.stagingFreeBytes() } });
       }
     });
-    const fresh = summary.hasInstanceEntity ? await checked("fresh", async () => await deps.freshCheck()) : null;
-    if (fresh && !fresh.fresh) {
+    const requiresFresh = summary.hasInstanceEntity && (!options.allowMerge || isInstanceOnlySummary(summary));
+    const fresh = requiresFresh
+      ? await checked("fresh", async () => await deps.freshCheck())
+      : summary.hasInstanceEntity
+        ? await deps.freshCheck().catch(() => null)
+        : null;
+    if (requiresFresh && fresh && !fresh.fresh) {
       blockers.push({ code: "not_fresh", detail: { findings: fresh.findings } });
     }
     if (listing.encrypted) {
@@ -793,6 +845,12 @@ export class MovePuller {
     }
     if (state !== pull.state) {
       updatePull(pull.importId, { state }, now);
+      if (state === "pulled") {
+        const rec = getImport(pull.importId);
+        if (rec?.status === "staged" && rec.createdBy.startsWith("agent:")) {
+          this.ctx.deps().staging.onPullStaged?.(pull.importId);
+        }
+      }
     }
   }
 
@@ -812,9 +870,10 @@ export class MovePuller {
     }
     const record = getImport(pull.importId);
     if (record?.status === "uploading") {
-      updateImportStatus(pull.importId, "failed", {
-        error: outcome.state === "refused" ? `pull refused: ${outcome.refusal}` : "pull failed",
-      });
+      const error = outcome.state === "refused" ? `pull refused: ${outcome.refusal}` : "pull failed";
+      updateImportStatus(pull.importId, "failed", { error });
+      emitImportEvent({ kind: "settled", importId: pull.importId, status: "failed", phase: "done" });
+      void notifyBackupJobEnded({ kind: "import", id: pull.importId, outcome: "failed", error });
       // A failed import needs its passphrase no longer. Loaded on use: the
       // unlock reads staged parts through the zip reader, which the gateway's
       // eager graph must not carry (gateway/gateway-eager-graph.test.ts).

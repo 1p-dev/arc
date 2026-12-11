@@ -1,6 +1,15 @@
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
+import { virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
-import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
+import {
+  handleOnboardAuthRemove,
+  readProviderConfigEntries,
+  removeProviderConfigEntries,
+} from "../../agents/auth-profiles/auth-remove.js";
+import {
+  configEntriesRemoveConfirmError,
+  matchesConfirmedConfigEntries,
+} from "../../agents/auth-profiles/config-profile-references.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
 import { oauthConnectFailure } from "../../agents/auth-profiles/oauth-connect-common.js";
 import {
@@ -9,21 +18,38 @@ import {
 } from "../../agents/auth-profiles/oauth-connect-last-attempt.js";
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
-import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import {
+  checkOnboardStatus,
+  type OnboardAccountTraining,
+  type OnboardStatus,
+} from "../../agents/auth-profiles/onboard-status.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
-import { forgetProviderDiscovery } from "../../agents/providers/discovery-cache.js";
+import { removeProviderFromModelsJson } from "../../agents/models-config.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
+import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
-import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
+import {
+  matchesConfirmedPools,
+  poolDisconnectConfirmError,
+  poolsContainingProfiles,
+} from "../../agents/routing/pool-membership.js";
+import { removeProfilesFromAccountPools } from "../../agents/routing/pools-store.js";
+import {
+  cleanRoutingAfterProviderRemoved,
+  upstreamProvidersOfVirtualProfiles,
+} from "../../agents/routing/removed-account-entries.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   isPlayerOnePlanAccount,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  isPlayerOnePlanProvider,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
 } from "../../canon/player-one-plans.js";
@@ -31,22 +57,62 @@ import {
   curatedProviderAccount,
   curatedProviderBillingFacts,
   curatedProviderPageLinks,
+  isCuratedProvider,
 } from "../../catalog/curated-models.js";
-import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
+import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
+import { buildVirtualAccountUpstreams } from "../router-panel/accounts.js";
 import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
+import { withAccountUses } from "./onboard-account-use.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
+
+/**
+ * The row's training facts (`training`), from its catalogue file's `account.training`, chosen by the account's kind
+ * (Use in Arc plan 02, "Training is chosen by account kind"): an API key reads `apiKey`, a subscription or sign-in
+ * `subscription`. A router copy is a row of its upstream provider, so it reads the upstream's entry for its own kind
+ * (a Pro/Max copy: `subscription`). Every kind is covered (Mai, 7 Dec 2026 06:53): a sign-in held on a computer
+ * (Antigravity on the PC) is the person's own sign-in, so it reads `subscription`; an included account reads the
+ * entry for the credential it holds, `apiKey` for a key and `subscription` for a sign-in or token. Only a kind the file
+ * has no entry for gets none, so the window says "Not known": never a guess.
+ */
+export function trainingOfRow(
+  row: OnboardStatus["providers"][number],
+  account: ReturnType<typeof curatedProviderAccount>,
+): OnboardAccountTraining | undefined {
+  if (row.source !== "profile" || !account?.training) {
+    return undefined;
+  }
+  const signIn = row.type === "oauth" || row.type === "token" || row.type === "machine";
+  const byHeldType = row.type === "api_key" ? "api" : signIn ? "subscription" : undefined;
+  // An included account's kind says who pays, not which terms apply, and a computer's sign-in is the person's own
+  // subscription: both read the entry for the credential they hold.
+  const kind = row.accountKind === "included" || row.type === "machine" ? byHeldType : (row.accountKind ?? byHeldType);
+  const entry =
+    kind === "api" ? account.training.apiKey : kind === "subscription" ? account.training.subscription : undefined;
+  if (!entry) {
+    return undefined;
+  }
+  return {
+    trains: entry.trains,
+    ...(entry.setting ? { setting: entry.setting } : {}),
+    ...(entry.steps && entry.steps.length > 0 ? { steps: [...entry.steps] } : {}),
+    ...(entry.link ? { link: entry.link } : {}),
+    ...(account.termsCheckedAt ? { checkedAt: account.termsCheckedAt } : {}),
+  };
+}
 
 /**
  * Each row with the account notes, the page links, the kinds of model and the
@@ -71,28 +137,47 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
   return {
     ...status,
     providers: status.providers.map((row) => {
+      if (row.routerAccount) {
+        const upstream = routerAccountCatalogueProviderId(row.routerAccount.type);
+        if (!upstream) {
+          return row;
+        }
+        const account = curatedProviderAccount(upstream);
+        const links = curatedProviderPageLinks(upstream);
+        const termsNote = account?.termsNote;
+        if (!termsNote && !links) {
+          return row;
+        }
+        // Display only: attach upstream links and termsNote, never billing, included, plan, or offered kinds.
+        return {
+          ...row,
+          ...(termsNote ? { catalogueAccount: { termsNote } } : {}),
+          ...(links ? { catalogueLinks: links } : {}),
+        };
+      }
       const provider = row.canonicalProvider ?? row.provider;
       const account = curatedProviderAccount(provider);
       const links = curatedProviderPageLinks(provider);
       const facts = curatedProviderBillingFacts(provider);
       // What the provider offers, from its catalogue file: the card lists it.
       const kinds = curatedProviderOffers(provider);
-      if (!account && !links && !facts && kinds.length === 0) {
-        return row;
-      }
       // A Player One AI plan account comes with the plan: its row says Included, as the runtime's own kind for it
       // does (`account-plan-predicate.ts`), while an operator's own key of the provider keeps the file's answer.
+      // Asked before the early return: Player One Trial has no catalogue file of its own while no plan holds a model.
       const isPlanAccountRow =
-        row.source === "profile" &&
-        provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
-        isPlayerOnePlanAccount(row.id);
+        row.source === "profile" && isPlayerOnePlanProvider(provider) && isPlayerOnePlanAccount(row.id);
+      if (!account && !links && !facts && kinds.length === 0) {
+        return isPlanAccountRow ? { ...row, catalogueIncluded: true as const } : row;
+      }
       // On a provider whose accounts are on a plan unless declined, an account
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =
         account?.planUnlessDeclined === true && row.source === "profile" && row.accountPlanDeclined !== true;
+      const training = trainingOfRow(row, account);
       return {
         ...row,
         ...(account ? { catalogueAccount: account } : {}),
+        ...(training ? { training } : {}),
         ...(links ? { catalogueLinks: links } : {}),
         ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
@@ -116,20 +201,21 @@ export function withUsageMetadata(
   status: OnboardStatus,
   deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
 ): OnboardStatus {
-  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
+  const readUpstreams = deps.getUpstreams ?? buildVirtualAccountUpstreams;
   return {
     ...status,
     providers: status.providers.map((row) => {
       const provider = row.canonicalProvider ?? row.provider;
       const meta = resolveProviderUsageMetadataFromManifests({ provider });
       const usageKind = meta?.usageKind;
-      if (!usageKind) {
+      const isLinkedRouter = meta?.authMode === "router-management" && row.routerKeyLinked === true;
+      if (!usageKind && !isLinkedRouter) {
         return row;
       }
-      if (meta.authMode === "router-management" && !row.routerKeyLinked) {
+      if (meta?.authMode === "router-management" && !row.routerKeyLinked) {
         return row;
       }
-      const rawUpstreams = usageKind === "router-accounts" ? readUpstreams(provider) : undefined;
+      const rawUpstreams = isLinkedRouter ? readUpstreams(provider) : undefined;
       const routerUpstreams =
         rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
           ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
@@ -142,9 +228,57 @@ export function withUsageMetadata(
           : undefined;
       return {
         ...row,
-        usageKind,
+        ...(usageKind ? { usageKind } : {}),
         usageLabel: resolveUsageProviderLabel(provider),
         ...(routerUpstreams ? { routerUpstreams } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * Attach any in-memory observed plan tier from `ProviderUsageOrchestrator` onto virtual
+ * account rows that have not yet persisted a `planLabel` in `auth-profiles.json`.
+ * Never starts a network read and never fabricates a tier.
+ */
+export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekProviderUsageSnapshots()): OnboardStatus {
+  if (snapshots.length === 0) {
+    return status;
+  }
+  const planByProfile = new Map<string, { plan: string; viaRef: string }>();
+  for (const snap of snapshots) {
+    if (!snap.profileId || !snap.plan || !snap.viaRef || snap.stale || snap.error) {
+      continue;
+    }
+    const formatted = formatVirtualAccountPlanLabel(snap.provider, snap.plan);
+    if (formatted) {
+      planByProfile.set(snap.profileId, { plan: formatted, viaRef: snap.viaRef });
+    }
+  }
+  if (planByProfile.size === 0) {
+    return status;
+  }
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      if (!row.via || row.accountKind === "api" || row.account?.planLabel) {
+        return row;
+      }
+      const observed = planByProfile.get(row.id);
+      if (!observed || observed.viaRef !== row.via.ref) {
+        return row;
+      }
+      return {
+        ...row,
+        account: {
+          ...(row.account ?? {
+            provider: row.provider,
+            profileSource: "oauth" as const,
+            fetchedAt: 0,
+          }),
+          plan: row.account?.plan ?? observed.plan,
+          planLabel: observed.plan,
+        },
       };
     }),
   };
@@ -219,15 +353,16 @@ export const onboardHandlers: GatewayRequestHandlers = {
             removeDerivedCount?: unknown;
             acknowledgeReferences?: unknown;
             confirmPlayerOnePlanRemove?: unknown;
+            confirmPoolIds?: unknown;
+            confirmConfigEntries?: unknown;
           }
         | undefined;
+      const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
       const planProfileId =
-        typeof input?.profileId === "string" && isPlayerOnePlanAccount(input.profileId.trim())
-          ? input.profileId.trim()
-          : undefined;
+        requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
-      const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
+      const last = requestedProfileId ? lastAccountProvider(requestedProfileId) : undefined;
       if (last) {
         const gate = await disconnectGate(last, input?.acknowledgeReferences);
         if (!gate.go) {
@@ -245,6 +380,53 @@ export const onboardHandlers: GatewayRequestHandlers = {
         });
         return;
       }
+      // Server guard (D-1207 / T-1208 P2-2 & P3-1): read live pools right before removal (after every async ask) for
+      // both the account itself and any router-derived copies that disconnecting a router connection removes with it.
+      let derivedProfiles: string[] = [];
+      let preAuthProfiles: Record<string, unknown> | undefined;
+      if (requestedProfileId) {
+        try {
+          const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+          preAuthProfiles = authStore.profiles;
+          derivedProfiles = virtualAccountProfilesOf(authStore, requestedProfileId);
+        } catch {
+          derivedProfiles = [];
+        }
+        const livePools = poolsContainingProfiles([requestedProfileId, ...derivedProfiles]);
+        if (livePools.length > 0 && !matchesConfirmedPools(livePools, input?.confirmPoolIds)) {
+          respond(false, undefined, poolDisconnectConfirmError(livePools));
+          return;
+        }
+      }
+      let confirmedConfigEntries: string[] | undefined;
+      if (last) {
+        const normalizedLast = normalizeProviderIdForAuth(last);
+        const normalizedProviderLast = normalizeProviderId(last);
+        const currentProvider =
+          getProvider(last) ?? (normalizedProviderLast !== last ? getProvider(normalizedProviderLast) : undefined);
+        const targetId = currentProvider?.id;
+        const linkedRouterAllowed =
+          !currentProvider || !isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client);
+        const isPlanMarker =
+          isPlayerOnePlanProvider(normalizedLast) ||
+          (targetId !== undefined && isPlayerOnePlanProvider(normalizeProviderIdForAuth(targetId)));
+        if (linkedRouterAllowed && !isPlanMarker) {
+          const configScan = await readProviderConfigEntries({
+            providerIds: [last, normalizedProviderLast, ...(targetId ? [targetId] : [])],
+            profileIds: [requestedProfileId, ...derivedProfiles],
+            includeProviderWide: true,
+            ...(preAuthProfiles ? { storedProfiles: preAuthProfiles as never } : {}),
+          });
+          if (
+            configScan.entries.length > 0 &&
+            !matchesConfirmedConfigEntries(configScan.entries, input?.confirmConfigEntries)
+          ) {
+            respond(false, undefined, configEntriesRemoveConfirmError(last, configScan.entries));
+            return;
+          }
+          confirmedConfigEntries = configScan.entries;
+        }
+      }
       const result = await handleOnboardAuthRemove({
         profileId: input?.profileId,
         removeDerivedCount: input?.removeDerivedCount,
@@ -256,37 +438,158 @@ export const onboardHandlers: GatewayRequestHandlers = {
           // The removal holds: no later check adds the plan back by itself (the card offers it again).
           recordRemovedPlayerOnePlan(planProfileId);
         }
-        // Removing a router's own last account disconnects the whole router row too (no leftover empty
-        // `<provider>:config` row still pointing at the old address). Re-check synchronously right before
-        // deleting: a connect that landed during the awaits keeps its row (P3-2), a linked router's row is
-        // dropped only for an authoritative operator so account removal matches main (P3-1), and a row
-        // cleanup error never fails an already-completed account removal or skips the broadcast (P3-3).
+        let removedConfigEntries: string[] = [];
+        let skippedConfigEntries: string[] = [];
+        let configCleanupFailed = result.configCleanupFailed === true;
+        // Removing a provider's last account disconnects its providers.db row, 1p.json entries, and models.json block
+        // so no leftover `<provider>:config` row or config declaration comes back on the next status read, pool
+        // reconcile, or models.json rebuild (D-1207 / T-1208 / T-1209). Re-check synchronously right before deleting:
+        // a connect that landed during the awaits keeps its row (P3-2), a linked router's row is dropped only for an
+        // authoritative operator so account removal matches main (P3-1), Player One plan rows keep their removal marker
+        // (`player-one-plans.ts`), and a row cleanup error never fails an already-completed account removal or skips
+        // the broadcast (P3-3).
         if (last) {
           try {
             const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
-            const currentRouter = getProvider(last);
-            const canDropRouterRow =
+            const normalizedLast = normalizeProviderIdForAuth(last);
+            const normalizedProviderLast = normalizeProviderId(last);
+            const currentProvider =
+              getProvider(last) ?? (normalizedProviderLast !== last ? getProvider(normalizedProviderLast) : undefined);
+            const targetId = currentProvider?.id;
+            const hasNoStoredProfile =
               !getAuthStoreLoadError() &&
-              isCliProxyProviderRecord(currentRouter) &&
-              (!isLinkedRouterProvider(currentRouter) || isAuthoritativeRouterOperator(client)) &&
-              listProfilesForProvider(authStore, last).length === 0;
-            if (canDropRouterRow) {
-              deleteProvider(last);
-              forgetProviderDiscovery(last);
-              forgetRouterPanelSessions(last);
+              listProfilesForProvider(authStore, last).length === 0 &&
+              (!targetId || targetId === last || listProfilesForProvider(authStore, targetId).length === 0);
+            const linkedRouterAllowed =
+              !currentProvider || !isLinkedRouterProvider(currentProvider) || isAuthoritativeRouterOperator(client);
+            const isPlanMarker =
+              isPlayerOnePlanProvider(normalizedLast) ||
+              (targetId !== undefined && isPlayerOnePlanProvider(normalizeProviderIdForAuth(targetId)));
+            const isCurated =
+              isCuratedProvider(last) ||
+              isCuratedProvider(normalizedLast) ||
+              isCuratedProvider(normalizedProviderLast) ||
+              (targetId !== undefined &&
+                (isCuratedProvider(targetId) ||
+                  isCuratedProvider(normalizeProviderIdForAuth(targetId)) ||
+                  isCuratedProvider(normalizeProviderId(targetId))));
+            const providerIds = [last, normalizedProviderLast, ...(targetId ? [targetId] : [])];
+            const canDropProviderRow =
+              currentProvider !== undefined && !isPlanMarker && linkedRouterAllowed && hasNoStoredProfile;
+            let droppedAny = false;
+            if (canDropProviderRow) {
+              const rowId = currentProvider.id;
+              deleteProvider(rowId);
+              forgetProviderDiscovery(rowId);
+              if (isCliProxyProviderRecord(currentProvider)) {
+                forgetRouterPanelSessions(rowId);
+              }
+              try {
+                removeProfilesFromAccountPools([`${rowId}:config`, `${normalizedLast}:config`]);
+              } catch {
+                // best-effort pool cleanup; routing.db may be unavailable in unit tests
+              }
+              droppedAny = true;
+            }
+            let removedModelsProvider = false;
+            if (!isPlanMarker && linkedRouterAllowed && hasNoStoredProfile) {
+              const cleaned = await removeProviderConfigEntries({
+                providerIds,
+                profileIds: [requestedProfileId, ...derivedProfiles],
+                removeProviderWide: true,
+                storedProfiles: authStore.profiles,
+                ...(confirmedConfigEntries !== undefined ? { allowedEntries: confirmedConfigEntries } : {}),
+                stateDir: resolvePlayerOneStateDir(),
+                log: context.logGateway,
+              });
+              removedConfigEntries = cleaned.removedEntries;
+              skippedConfigEntries = cleaned.skippedEntries;
+              removedModelsProvider = cleaned.removedModelsProvider;
+              if (cleaned.failed) {
+                configCleanupFailed = true;
+              }
+              if (removedConfigEntries.length > 0) {
+                droppedAny = true;
+              }
+            }
+            // Remove from models.json AFTER 1p.json has been cleaned and refreshed so a rebuild cannot resurrect it.
+            const canDropModelsJsonBlock =
+              !isPlanMarker && (!isCurated || removedModelsProvider) && linkedRouterAllowed && hasNoStoredProfile;
+            if (canDropModelsJsonBlock) {
+              const { removedFrom } = await removeProviderFromModelsJson({
+                providerIds,
+                stateDir: resolvePlayerOneStateDir(),
+              });
+              if (removedFrom.length > 0) {
+                droppedAny = true;
+              }
+            }
+            // Remove bare `<provider>/*` routing rows, per-model switches, and stale migration redirects
+            // once the provider's last account is gone (T-1207-provider-delete-leaves-model-rows, T-1209),
+            // including Player One providers whose providers.db marker row stays.
+            if (hasNoStoredProfile && linkedRouterAllowed) {
+              const removedProviderIds = [last, ...(targetId && targetId !== last ? [targetId] : [])];
+              const cleaned = await cleanRoutingAfterProviderRemoved(removedProviderIds, {
+                verifiedEmpty: true,
+                removedProfileIds: [requestedProfileId, ...derivedProfiles],
+              });
+              if (cleaned) {
+                droppedAny = true;
+              }
+              // Removing a router connection also removes its derived `:via:` accounts under upstream
+              // providers (e.g. `anthropic`, `openai-codex`). Clean bare `<upstream>/*` routing rows
+              // for any upstream left with zero accounts — without `verifiedEmpty` so a direct account
+              // or another router's `:via:` account fails closed and stays untouched.
+              const removedProviderSet = new Set(removedProviderIds.map((id) => normalizeProviderId(id)));
+              const derivedUpstreams = upstreamProvidersOfVirtualProfiles(derivedProfiles).filter(
+                (id) => !removedProviderSet.has(id),
+              );
+              if (derivedUpstreams.length > 0) {
+                const cleanedUpstreams = await cleanRoutingAfterProviderRemoved(derivedUpstreams);
+                if (cleanedUpstreams) {
+                  droppedAny = true;
+                }
+              }
+            }
+            if (droppedAny) {
               flushModelProviderCaches();
               emitCatalogChanged("providers.delete");
             }
           } catch (rowError) {
             context.logGateway.warn(
-              `onboard.auth.remove: router row cleanup failed for ${last}: ${
+              `onboard.auth.remove: provider row cleanup failed for ${last}: ${
                 rowError instanceof Error ? rowError.message : String(rowError)
               }`,
             );
           }
+        } else if (derivedProfiles.length > 0) {
+          const derivedUpstreams = upstreamProvidersOfVirtualProfiles(derivedProfiles);
+          if (derivedUpstreams.length > 0) {
+            try {
+              const cleanedUpstreams = await cleanRoutingAfterProviderRemoved(derivedUpstreams);
+              if (cleanedUpstreams) {
+                flushModelProviderCaches();
+                emitCatalogChanged("providers.delete");
+              }
+            } catch (upstreamError) {
+              context.logGateway.warn(
+                `onboard.auth.remove: derived upstream routing cleanup failed for ${requestedProfileId}: ${
+                  upstreamError instanceof Error ? upstreamError.message : String(upstreamError)
+                }`,
+              );
+            }
+          }
         }
         broadcastProviderAuthChanged(context);
-        respond(true, { ok: true });
+        respond(true, {
+          ok: true,
+          ...(result.routerClientKeyLeftovers?.length
+            ? { routerClientKeyLeftovers: result.routerClientKeyLeftovers }
+            : {}),
+          ...(removedConfigEntries.length > 0 ? { removedConfigEntries } : {}),
+          ...(skippedConfigEntries.length > 0 ? { skippedConfigEntries } : {}),
+          ...(configCleanupFailed ? { configCleanupFailed: true } : {}),
+        });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
         respond(false, undefined, {
@@ -367,6 +670,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
         broadcastProviderAuthChanged(context);
       }
       if (result.ok) {
+        // A new sign-in to an own AI removes Player One AI, in the background (never fails this sign-in). A sign-in has
+        // no stored place, so a new one is routable for chat; one signed in again was already.
+        afterChatUseMayHaveStarted({ profileId: result.profileId, wasRoutableForChat: !result.created });
         respond(true, { profileId: result.profileId, outcome: result.outcome });
       } else {
         respond(false, undefined, {
@@ -401,6 +707,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
       const provider = typeof input?.provider === "string" ? input.provider.trim() : "";
+      // No sign-in makes an account of a provider whose accounts only its own service makes (Player One Trial).
+      const managed = provider ? managedAccountsConnectionProblem({ id: provider }) : undefined;
+      if (managed) {
+        respond(false, undefined, { code: "managed_provider", message: managed });
+        return;
+      }
       let deviceSignIn: Awaited<ReturnType<typeof resolveProviderDeviceSignInWithPlugin>>;
       try {
         deviceSignIn = provider ? await resolveProviderDeviceSignInWithPlugin({ provider }) : undefined;
@@ -477,6 +789,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
   "onboard.status": async ({ respond, context }) => {
     const startedAt = Date.now();
     try {
+      // Fire-and-forget discovery nudge so opening Accounts refreshes stale router/custom
+      // discovery without waiting for an unrelated agent turn; respects the 5-minute TTL
+      // and single-flight dedupe inside discovery-cache.
+      maybeRefreshProviderDiscovery();
       const stateDir = resolvePlayerOneStateDir();
       const result = checkOnboardStatus(stateDir);
       await backfillAccountProfiles(stateDir, result, context.logGateway);
@@ -486,7 +802,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result)))));
+      respond(
+        true,
+        withUsageMetadata(
+          withAccountUses(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+        ),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

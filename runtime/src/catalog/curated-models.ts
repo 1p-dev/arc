@@ -364,12 +364,23 @@ export interface CuratedModelDefinition extends Omit<CuratedModelMeta, "grades">
  *   - `vision` is derived: no image input => "unsupported".
  * Row-level `capabilities` override both defaults.
  */
-function effectiveCapabilities(m: CuratedModel): Partial<Record<ModelRole, CapabilityGrade>> {
-  return {
+function readEffectiveCapabilities(m: CuratedModel): Readonly<Partial<Record<ModelRole, CapabilityGrade>>> {
+  const cache = derivedCache().capabilities;
+  const cached = cache.get(m);
+  if (cached) {
+    return cached;
+  }
+  const computed: Readonly<Partial<Record<ModelRole, CapabilityGrade>>> = {
     agentic: "native",
     ...(m.input.includes("image") ? {} : { vision: "unsupported" as const }),
     ...m.capabilities,
   };
+  cache.set(m, computed);
+  return computed;
+}
+
+function effectiveCapabilities(m: CuratedModel): Partial<Record<ModelRole, CapabilityGrade>> {
+  return { ...readEffectiveCapabilities(m) };
 }
 
 /**
@@ -378,7 +389,7 @@ function effectiveCapabilities(m: CuratedModel): Partial<Record<ModelRole, Capab
  * when there is nothing to send, keeping rows that declare neither unchanged.
  */
 function effectiveCompat(m: CuratedModel): ProjectedModelCompat | undefined {
-  if (!capabilitiesDeclareNoToolUse(effectiveCapabilities(m))) {
+  if (!capabilitiesDeclareNoToolUse(readEffectiveCapabilities(m))) {
     return m.compat;
   }
   return { ...m.compat, supportsTools: false };
@@ -433,7 +444,7 @@ function providerGradesOf(m: CuratedModel): ProviderGrades | undefined {
 /** The row `<provider>/<id>` names in the catalogue in hand, current or disabled. */
 function rowByRef(ref: string): CuratedModel | undefined {
   const slash = ref.indexOf("/");
-  const provider = currentCatalogue().providers.find((entry) => entry.id === ref.slice(0, slash));
+  const provider = view().providersById.get(ref.slice(0, slash));
   const id = ref.slice(slash + 1);
   return provider?.models.find((row) => row.id === id) ?? provider?.disabled.find((row) => row.id === id);
 }
@@ -649,15 +660,47 @@ const KNOWN_GROUP_KEYS: readonly CuratedGroupKey[] = [
   "typesafe",
 ];
 
+const EMPTY_CURATED_MODELS: readonly CuratedModel[] = [];
+const EMPTY_STRINGS: readonly string[] = [];
+const EMPTY_SUPERSEDED: ReadonlyArray<readonly [string, string]> = [];
+
+/**
+ * Pure catalogue-derived indexes memoized per immutable `CatalogueSnapshot` on
+ * `CatalogueView`. Contains only global catalogue metadata (never agent,
+ * session, credential, or sandbox state), and is dropped automatically whenever
+ * `currentCatalogue()` swaps snapshots. Exported getters always return fresh
+ * shallow copies so caller mutations cannot poison these caches.
+ */
+interface CuratedDerivedCache {
+  capabilities: Map<CuratedModel, Readonly<Partial<Record<ModelRole, CapabilityGrade>>>>;
+  mediaFallbackChain: Partial<Record<"image" | "document", readonly string[]>>;
+  modelsByRole: Map<ModelRole, readonly string[]>;
+  imageModelIdsByProvider?: ReadonlyMap<string, readonly string[]>;
+  judgementChain?: readonly string[];
+  judgementModelIdsByProvider?: ReadonlyMap<string, readonly string[]>;
+  judgementOptInRows?: readonly CuratedModel[];
+  judgementOptInRefs?: readonly string[];
+  judgementOptInIdsByProvider?: ReadonlyMap<string, readonly string[]>;
+  judgementFallbacks?: ReadonlyArray<{ readonly ref: string; readonly rank: number }>;
+  imageGenerationChain?: readonly string[];
+  supersededByProvider: Map<string, ReadonlyArray<readonly [string, string]>>;
+}
+
 interface CatalogueView {
   snapshot: CatalogueSnapshot;
   groups: Record<string, CuratedModel[]>;
   /** Current rows per provider, in provider order (the groups' values). */
   rowGroups: CuratedModel[][];
+  providersById: ReadonlyMap<string, LoadedProvider>;
+  providerIdsInOrder: readonly string[];
   disabled: CuratedModel[];
+  disabledExact: ReadonlySet<string>;
+  disabledIds: ReadonlySet<string>;
   providerIds: ReadonlySet<string>;
   /** Row lookups by provider, built on first use (rowIndex). */
   index?: CuratedRowIndex;
+  /** Pure derived chains and per-provider id lists, built lazily per snapshot. */
+  derived?: CuratedDerivedCache;
 }
 
 /**
@@ -672,6 +715,35 @@ interface CuratedRowIndex {
   byName: ReadonlyMap<string, CuratedModel>;
   /** A provider's rows in group order. */
   byProvider: ReadonlyMap<string, readonly CuratedModel[]>;
+  /** Alias as written in the catalogue -> `{ provider, id }`, first row in group order. */
+  byAlias: ReadonlyMap<string, { readonly provider: string; readonly id: string }>;
+}
+
+function derivedCache(): CuratedDerivedCache {
+  const current = view();
+  if (!current.derived) {
+    current.derived = {
+      capabilities: new Map(),
+      mediaFallbackChain: {},
+      modelsByRole: new Map(),
+      supersededByProvider: new Map(),
+    };
+  }
+  return current.derived;
+}
+
+function supersededEntries(provider: string): ReadonlyArray<readonly [string, string]> {
+  const cache = derivedCache().supersededByProvider;
+  const cached = cache.get(provider);
+  if (cached) {
+    return cached;
+  }
+  const raw = view().providersById.get(provider)?.superseded;
+  const entries: ReadonlyArray<readonly [string, string]> = raw
+    ? Object.entries(raw).map(([key, successor]) => [key.toLowerCase(), successor] as const)
+    : EMPTY_SUPERSEDED;
+  cache.set(provider, entries);
+  return entries;
 }
 
 function rowIndex(): CuratedRowIndex {
@@ -682,6 +754,7 @@ function rowIndex(): CuratedRowIndex {
   const byId = new Map<string, CuratedModel>();
   const byName = new Map<string, CuratedModel>();
   const byProvider = new Map<string, CuratedModel[]>();
+  const byAlias = new Map<string, { readonly provider: string; readonly id: string }>();
   for (const rows of current.rowGroups) {
     for (const row of rows) {
       const idKey = `${row.provider}\0${row.id}`;
@@ -694,6 +767,9 @@ function rowIndex(): CuratedRowIndex {
           byName.set(nameKey, row);
         }
       }
+      if (row.alias && !byAlias.has(row.alias)) {
+        byAlias.set(row.alias, { provider: row.provider, id: row.id });
+      }
       const list = byProvider.get(row.provider);
       if (list) {
         list.push(row);
@@ -702,7 +778,7 @@ function rowIndex(): CuratedRowIndex {
       }
     }
   }
-  current.index = { byId, byName, byProvider };
+  current.index = { byId, byName, byProvider, byAlias };
   return current.index;
 }
 
@@ -715,8 +791,22 @@ function view(): CatalogueView {
     return cachedView;
   }
   const groups: Record<string, CuratedModel[]> = {};
+  const providersById = new Map<string, LoadedProvider>();
+  const providerIdsInOrder: string[] = [];
+  const disabled: CuratedModel[] = [];
+  const disabledExact = new Set<string>();
+  const disabledIds = new Set<string>();
   for (const provider of snapshot.providers) {
     groups[GROUP_KEY_BY_PROVIDER[provider.id] ?? provider.id] = provider.models;
+    if (!providersById.has(provider.id)) {
+      providersById.set(provider.id, provider);
+    }
+    providerIdsInOrder.push(provider.id);
+    for (const row of provider.disabled) {
+      disabled.push(row);
+      disabledExact.add(`${row.provider}/${row.id}`);
+      disabledIds.add(row.id);
+    }
   }
   // A group the typed API names stays addressable (empty) even when a
   // catalogue carries no file for it.
@@ -724,12 +814,22 @@ function view(): CatalogueView {
     groups[key] ??= [];
   }
   const rowGroups = Object.values(groups);
+  const providerIds = new Set<string>();
+  for (const rows of rowGroups) {
+    for (const row of rows) {
+      providerIds.add(row.provider);
+    }
+  }
   cachedView = {
     snapshot,
     groups,
     rowGroups,
-    disabled: snapshot.providers.flatMap((provider) => provider.disabled),
-    providerIds: new Set(rowGroups.flat().map((row) => row.provider)),
+    providersById,
+    providerIdsInOrder,
+    disabled,
+    disabledExact,
+    disabledIds,
+    providerIds,
   };
   return cachedView;
 }
@@ -758,8 +858,7 @@ export const CURATED: CuratedGroups = new Proxy({} as CuratedGroups, {
 
 /** The current rows of one provider (by provider id, e.g. "openai-codex"), in file order. */
 export function curatedRowsForProvider(provider: string): readonly CuratedModel[] {
-  const id = provider.trim();
-  return currentCatalogue().providers.find((entry) => entry.id === id)?.models ?? [];
+  return view().providersById.get(provider.trim())?.models ?? EMPTY_CURATED_MODELS;
 }
 
 /**
@@ -815,11 +914,11 @@ export function curatedProviderPageLinks(provider: string): ProviderPageLinks | 
  * fold (see `curatedProviderAccount`).
  */
 function providerFilePart<T>(provider: string, part: (entry: LoadedProvider) => T | undefined): T | undefined {
-  const providers = currentCatalogue().providers;
+  const byId = view().providersById;
   const exact = provider.trim().toLowerCase();
   const normalized = normalizeProviderId(provider);
-  const found = providers.find((entry) => entry.id === exact);
-  const byNormalized = providers.find((entry) => entry.id === normalized);
+  const found = byId.get(exact);
+  const byNormalized = byId.get(normalized);
   return (found ? part(found) : undefined) ?? (byNormalized ? part(byNormalized) : undefined);
 }
 
@@ -842,7 +941,7 @@ export function curatedCatalogueRevision(): number {
  * (the order the media, image and capability chains lead with), chat or not.
  */
 export function curatedProviderIds(): string[] {
-  return currentCatalogue().providers.map((entry) => entry.id);
+  return [...view().providerIdsInOrder];
 }
 
 /**
@@ -1154,13 +1253,18 @@ export function cheapestCuratedChatModelForProvider(provider: string): string | 
  * yields an empty chain so the route falls through to the normal default.
  */
 export function curatedModelsForRole(role: ModelRole): string[] {
+  const cache = derivedCache().modelsByRole;
+  const cached = cache.get(role);
+  if (cached) {
+    return [...cached];
+  }
   const out: string[] = [];
   for (const rows of view().rowGroups) {
     const eligible = rows.filter((m) => {
       if (m.manualOnly === true) {
         return false;
       }
-      const caps = effectiveCapabilities(m);
+      const caps = readEffectiveCapabilities(m);
       const isAgentic = caps.agentic !== "limited" && caps.agentic !== "unsupported";
       return caps[role] === "native" && isAgentic;
     });
@@ -1177,7 +1281,8 @@ export function curatedModelsForRole(role: ModelRole): string[] {
       out.push(`${m.provider}/${m.id}`);
     }
   }
-  return out;
+  cache.set(role, out);
+  return [...out];
 }
 
 /**
@@ -1253,6 +1358,11 @@ export function curatedAutoModelRows(provider: string): AutoModelRow[] {
  * it from the rows (tags + capabilities), and grade the rows instead.
  */
 export function curatedMediaFallbackChain(kind: "image" | "document"): string[] {
+  const cache = derivedCache().mediaFallbackChain;
+  const cached = cache[kind];
+  if (cached) {
+    return [...cached];
+  }
   const rowGroups = view().rowGroups;
   const flagshipPerProvider = (accepts: (m: CuratedModel) => boolean): string[] => {
     const out: string[] = [];
@@ -1262,7 +1372,7 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
         if (!m.api || m.manualOnly === true || !accepts(m)) {
           return false;
         }
-        if (effectiveCapabilities(m).chat === "unsupported") {
+        if (readEffectiveCapabilities(m).chat === "unsupported") {
           return false;
         }
         return !isDisabledModel(`${m.provider}/${m.id}`);
@@ -1284,7 +1394,9 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
   };
 
   if (kind === "image") {
-    return flagshipPerProvider((m) => m.input.includes("image"));
+    const built = flagshipPerProvider((m) => m.input.includes("image"));
+    cache.image = built;
+    return [...built];
   }
   // document: providers with native PDF input lead; image-capable providers
   // follow (the pdf tool's extraction fallback renders PDF pages to images,
@@ -1294,7 +1406,31 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
   const extraction = flagshipPerProvider((m) => m.input.includes("image")).filter(
     (ref) => !nativeProviders.has(ref.slice(0, ref.indexOf("/"))),
   );
-  return [...native, ...extraction];
+  const built = [...native, ...extraction];
+  cache.document = built;
+  return [...built];
+}
+
+function imageModelIdsIndex(): ReadonlyMap<string, readonly string[]> {
+  const derived = derivedCache();
+  if (derived.imageModelIdsByProvider) {
+    return derived.imageModelIdsByProvider;
+  }
+  const byProvider = new Map<string, string[]>();
+  for (const rows of view().rowGroups) {
+    for (const m of rows) {
+      if (readEffectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`)) {
+        const list = byProvider.get(m.provider);
+        if (list) {
+          list.push(m.id);
+        } else {
+          byProvider.set(m.provider, [m.id]);
+        }
+      }
+    }
+  }
+  derived.imageModelIdsByProvider = byProvider;
+  return byProvider;
 }
 
 /**
@@ -1305,15 +1441,7 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
  * Images selector can never show two different lists for a curated provider.
  */
 export function curatedImageModelIdsForProvider(provider: string): string[] {
-  return view()
-    .rowGroups.flat()
-    .filter(
-      (m) =>
-        m.provider === provider &&
-        effectiveCapabilities(m).image === "native" &&
-        !isDisabledModel(`${m.provider}/${m.id}`),
-    )
-    .map((m) => m.id);
+  return [...(imageModelIdsIndex().get(provider) ?? EMPTY_STRINGS)];
 }
 
 /**
@@ -1330,13 +1458,17 @@ export function curatedImageModelIdsForProvider(provider: string): string[] {
  * dispatch runs through the judge adapters, not the chat registry).
  */
 export function curatedJudgementChain(): string[] {
+  const derived = derivedCache();
+  if (derived.judgementChain) {
+    return [...derived.judgementChain];
+  }
   const out: string[] = [];
   const seen = new Set<string>();
   for (const rows of view().rowGroups) {
     const eligible = rows.filter(
       (m) =>
         m.manualOnly !== true &&
-        effectiveCapabilities(m).judgement === "native" &&
+        readEffectiveCapabilities(m).judgement === "native" &&
         !isDisabledModel(`${m.provider}/${m.id}`),
     );
     eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
@@ -1348,20 +1480,35 @@ export function curatedJudgementChain(): string[] {
       out.push(`${m.provider}/${m.id}`);
     }
   }
-  return out;
+  derived.judgementChain = out;
+  return [...out];
+}
+
+function judgementModelIdsIndex(): ReadonlyMap<string, readonly string[]> {
+  const derived = derivedCache();
+  if (derived.judgementModelIdsByProvider) {
+    return derived.judgementModelIdsByProvider;
+  }
+  const byProvider = new Map<string, string[]>();
+  for (const rows of view().rowGroups) {
+    for (const m of rows) {
+      if (readEffectiveCapabilities(m).judgement === "native" && !isDisabledModel(`${m.provider}/${m.id}`)) {
+        const list = byProvider.get(m.provider);
+        if (list) {
+          list.push(m.id);
+        } else {
+          byProvider.set(m.provider, [m.id]);
+        }
+      }
+    }
+  }
+  derived.judgementModelIdsByProvider = byProvider;
+  return byProvider;
 }
 
 /** The judgment model ids the catalogue offers for one provider, in catalogue order. */
 export function curatedJudgementModelIdsForProvider(provider: string): string[] {
-  return view()
-    .rowGroups.flat()
-    .filter(
-      (m) =>
-        m.provider === provider &&
-        effectiveCapabilities(m).judgement === "native" &&
-        !isDisabledModel(`${m.provider}/${m.id}`),
-    )
-    .map((m) => m.id);
+  return [...(judgementModelIdsIndex().get(provider) ?? EMPTY_STRINGS)];
 }
 
 /**
@@ -1375,7 +1522,11 @@ export function curatedJudgementModelIdsForProvider(provider: string): string[] 
  * model from a chat model.
  */
 export function curatedJudgementOptInRefs(): string[] {
-  return judgementOptInRows().map((m) => `${m.provider}/${m.id}`);
+  const derived = derivedCache();
+  if (!derived.judgementOptInRefs) {
+    derived.judgementOptInRefs = judgementOptInRows().map((m) => `${m.provider}/${m.id}`);
+  }
+  return [...derived.judgementOptInRefs];
 }
 
 /**
@@ -1398,19 +1549,23 @@ export function curatedJudgementFallbackChain(): string[] {
  * (judge/judgement-providers.ts).
  */
 export function curatedJudgementFallbacks(): Array<{ ref: string; rank: number }> {
-  const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
-  const firstRows: CuratedModel[] = [];
-  for (const m of judgementOptInRows()) {
-    if (leading.has(m.provider)) {
-      continue;
+  const derived = derivedCache();
+  if (!derived.judgementFallbacks) {
+    const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
+    const firstRows: CuratedModel[] = [];
+    for (const m of judgementOptInRows()) {
+      if (leading.has(m.provider)) {
+        continue;
+      }
+      leading.add(m.provider);
+      firstRows.push(m);
     }
-    leading.add(m.provider);
-    firstRows.push(m);
+    // A stable sort: equal ranks keep the catalogue's provider order.
+    derived.judgementFallbacks = firstRows
+      .map((m) => ({ ref: `${m.provider}/${m.id}`, rank: m.judgementFallbackRank ?? 0 }))
+      .toSorted((a, b) => a.rank - b.rank);
   }
-  // A stable sort: equal ranks keep the catalogue's provider order.
-  return firstRows
-    .map((m) => ({ ref: `${m.provider}/${m.id}`, rank: m.judgementFallbackRank ?? 0 }))
-    .toSorted((a, b) => a.rank - b.rank);
+  return derived.judgementFallbacks.map((entry) => ({ ...entry }));
 }
 
 /**
@@ -1421,7 +1576,7 @@ export function curatedJudgementFallbacks(): Array<{ ref: string; rank: number }
  * (judge/wires.ts), so a provider on a known wire needs no code.
  */
 export function curatedJudgementWire(provider: string): { api: JudgementApi; path?: string } | undefined {
-  const entry = currentCatalogue().providers.find((candidate) => candidate.id === provider.trim());
+  const entry = view().providersById.get(provider.trim());
   if (!entry?.judgementApi) {
     return undefined;
   }
@@ -1439,23 +1594,40 @@ export function curatedJudgementLimits(provider: string, id: string): JudgementL
   return limits ? { ...limits } : undefined;
 }
 
-function judgementOptInRows() {
-  return view()
-    .rowGroups.flat()
-    .filter(
-      (m) =>
+function judgementOptInRows(): readonly CuratedModel[] {
+  const derived = derivedCache();
+  if (derived.judgementOptInRows) {
+    return derived.judgementOptInRows;
+  }
+  const rows: CuratedModel[] = [];
+  const byProvider = new Map<string, string[]>();
+  for (const group of view().rowGroups) {
+    for (const m of group) {
+      if (
         m.manualOnly !== true &&
-        effectiveCapabilities(m).judgement === "limited" &&
-        !isDisabledModel(`${m.provider}/${m.id}`),
-    );
+        readEffectiveCapabilities(m).judgement === "limited" &&
+        !isDisabledModel(`${m.provider}/${m.id}`)
+      ) {
+        rows.push(m);
+        const list = byProvider.get(m.provider);
+        if (list) {
+          list.push(m.id);
+        } else {
+          byProvider.set(m.provider, [m.id]);
+        }
+      }
+    }
+  }
+  derived.judgementOptInRows = rows;
+  derived.judgementOptInIdsByProvider = byProvider;
+  return rows;
 }
 
 /** The decision models one provider offers for choosing: the `native` rows, then the `limited` ones. */
 export function curatedJudgementOfferedModelIdsForProvider(provider: string): string[] {
-  const optIn = judgementOptInRows()
-    .filter((m) => m.provider === provider)
-    .map((m) => m.id);
-  return [...curatedJudgementModelIdsForProvider(provider), ...optIn];
+  judgementOptInRows();
+  const optIn = derivedCache().judgementOptInIdsByProvider?.get(provider) ?? EMPTY_STRINGS;
+  return [...(judgementModelIdsIndex().get(provider) ?? EMPTY_STRINGS), ...optIn];
 }
 
 /**
@@ -1488,13 +1660,17 @@ export function curatedJudgementOfferedModelIdsForProvider(provider: string): st
  * registry).
  */
 export function curatedImageGenerationChain(): string[] {
+  const derived = derivedCache();
+  if (derived.imageGenerationChain) {
+    return [...derived.imageGenerationChain];
+  }
   const out: string[] = [];
   const seen = new Set<string>();
   for (const rows of view().rowGroups) {
     const eligible = rows.filter(
       (m) =>
         m.manualOnly !== true &&
-        effectiveCapabilities(m).image === "native" &&
+        readEffectiveCapabilities(m).image === "native" &&
         !isDisabledModel(`${m.provider}/${m.id}`),
     );
     // Same flagship rule as curatedModelsForRole/flagshipForProvider: a
@@ -1508,7 +1684,8 @@ export function curatedImageGenerationChain(): string[] {
       out.push(`${m.provider}/${m.id}`);
     }
   }
-  return out;
+  derived.imageGenerationChain = out;
+  return [...out];
 }
 
 // ── Coding-harness model namespaces ──────────────────────────────────────────
@@ -1604,7 +1781,7 @@ export function curatedMakerPrefixedModelId(provider: string, name: string): str
   if (rows.length > 0) {
     return rows.length === 1 ? rows[0]?.id : undefined;
   }
-  const superseded = currentCatalogue().providers.find((entry) => entry.id === provider.trim())?.superseded ?? {};
+  const superseded = view().providersById.get(provider.trim())?.superseded ?? {};
   const keys = Object.keys(superseded).filter(endsWithName);
   return keys.length === 1 ? keys[0] : undefined;
 }
@@ -1632,13 +1809,8 @@ export function curatedAliasRef(alias: string): { provider: string; id: string }
   if (!name) {
     return undefined;
   }
-  for (const rows of view().rowGroups) {
-    const row = rows.find((candidate) => candidate.alias === name);
-    if (row) {
-      return { provider: row.provider, id: row.id };
-    }
-  }
-  return undefined;
+  const found = rowIndex().byAlias.get(name);
+  return found ? { provider: found.provider, id: found.id } : undefined;
 }
 
 /**
@@ -1672,8 +1844,7 @@ function defaultRowFor(provider: string, purpose: string): { id: string } | unde
 // These read them, at call time, from the catalogue in hand.
 
 function kindBlock<K extends ModelKind>(kind: K, provider: string): LoadedKindBlock<K> | undefined {
-  const id = provider.trim();
-  return currentCatalogue().providers.find((entry) => entry.id === id)?.kinds?.[kind];
+  return view().providersById.get(provider.trim())?.kinds?.[kind];
 }
 
 /** The current rows of `kind` on one provider (by provider id), in file order; empty when it has none. */
@@ -1848,7 +2019,8 @@ export const DISABLED_MODEL_IDS: readonly string[] = view().disabled.map((m) => 
 /** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a disabled model. */
 export function isDisabledModel(modelRef: string): boolean {
   const ref = modelRef.trim();
-  return view().disabled.some((m) => ref === `${m.provider}/${m.id}` || ref === m.id);
+  const current = view();
+  return current.disabledExact.has(ref) || current.disabledIds.has(ref);
 }
 
 // ── Curated id lists (flagship-first) ───────────────────────────────────────
@@ -1924,11 +2096,9 @@ function namesOf(row: CuratedModel): string[] {
  * catalogue names on its own is never a variant of a current row.
  */
 function namedAsSuperseded(provider: string, lower: string): boolean {
-  const superseded = currentCatalogue().providers.find((entry) => entry.id === provider)?.superseded;
-  return Object.keys(superseded ?? {}).some((key) => {
-    const base = key.toLowerCase();
-    return lower === base || (lower.startsWith(base) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(base.length)));
-  });
+  return supersededEntries(provider).some(
+    ([base]) => lower === base || (lower.startsWith(base) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(base.length))),
+  );
 }
 
 function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undefined {
@@ -2031,13 +2201,12 @@ export function curatedSuccessor(provider: string, id: string): string | undefin
   if (!p || !m || findCuratedRowFuzzy(p, m)) {
     return undefined;
   }
-  const superseded = currentCatalogue().providers.find((entry) => entry.id === p)?.superseded;
-  if (!superseded) {
+  const entries = supersededEntries(p);
+  if (entries.length === 0) {
     return undefined;
   }
   const lower = m.toLowerCase();
-  for (const [key, successor] of Object.entries(superseded)) {
-    const base = key.toLowerCase();
+  for (const [base, successor] of entries) {
     if (lower === base || (lower.startsWith(base) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(base.length)))) {
       return successor;
     }
@@ -2670,8 +2839,12 @@ export function sharesTokenizerFamily(
  * (never blocked); the operator picks those themselves.
  */
 export function isCuratedChatUnsupported(provider: string, id: string): boolean {
+  const row = findCuratedRow(provider, id);
+  if (row) {
+    return row.capabilities?.chat === "unsupported";
+  }
   // A superseded id is graded as its successor, so gpt-image-1 stays out of chat.
   const successor = curatedSuccessor(provider, id);
-  const row = findCuratedRow(provider, id) ?? (successor ? findCuratedRow(provider, successor) : undefined);
-  return row?.capabilities?.chat === "unsupported";
+  const replacement = successor ? findCuratedRow(provider, successor) : undefined;
+  return replacement?.capabilities?.chat === "unsupported";
 }

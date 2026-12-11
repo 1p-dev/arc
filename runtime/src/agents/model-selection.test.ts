@@ -23,6 +23,7 @@ import {
   resolveBareModelRef,
   resolveModelRefFromString,
 } from "./model-selection.js";
+import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { flushRouterCaches } from "./routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
 
@@ -34,8 +35,23 @@ function seedRoutingStore(table: ModelRoutingConfig): void {
   writeRoutingTable(table);
 }
 
+/**
+ * An auth profile for each of `providers`: real connection state, so the router
+ * keeps those providers' chain rows (it keeps only connected ones).
+ */
+function connectedAuth(...providers: string[]): NonNullable<PlayerOneConfig["auth"]> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-selection-providers-"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  for (const provider of providers) {
+    upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+  }
+  flushRouterCaches();
+  return {};
+}
+
 afterEach(() => {
   setRoutingDbPathForTests(null);
+  setProvidersDbPathForTests(null);
   flushRouterCaches();
 });
 
@@ -93,7 +109,11 @@ function createAgentFallbackConfig(params: { primary?: string; fallbacks?: strin
       : undefined,
     default: { models: [primary, ...(params.fallbacks ?? [])] },
   });
+  const chainProviders = [primary, ...(params.fallbacks ?? []), ...(params.agentFallbacks ?? [])].map(
+    (ref) => ref.split("/")[0],
+  );
   return {
+    auth: connectedAuth(...new Set(chainProviders)),
     agents: {
       defaults: {
         models: {
@@ -167,11 +187,7 @@ describe("model-selection", () => {
     const sharedProviders = sharedCandidates.map((candidate) => candidate.provider);
     const connectedTo = (...providers: string[]) =>
       ({
-        auth: {
-          profiles: Object.fromEntries(
-            providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" }]),
-          ),
-        },
+        auth: connectedAuth(...providers),
       }) as PlayerOneConfig;
 
     it("resolves a bare id one catalogue model answers to, with or without a config", () => {
@@ -866,7 +882,7 @@ describe("model-selection", () => {
         (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
       );
       seedRoutingStore({ default: { models: [unique.id] } });
-      expect(resolveConfiguredModelRef({ cfg: {} as PlayerOneConfig })).toEqual({
+      expect(resolveConfiguredModelRef({ cfg: { auth: connectedAuth(unique.provider) } })).toEqual({
         provider: unique.provider,
         model: unique.id,
       });
@@ -910,7 +926,7 @@ describe("model-selection", () => {
       // CONNECTED through an account for the provider (router.ts
       // isConnectedConfigProvider); a bare row is a catalogue echo and is
       // skipped, and a key on the row is retired and never counts.
-      cfg.auth = { profiles: { "openai-codex:default": { provider: "openai-codex", mode: "oauth" } } };
+      cfg.auth = connectedAuth("openai-codex");
       const result = resolveConfiguredRefForTest(cfg);
       expect(result).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
     });
@@ -957,7 +973,7 @@ describe("model-selection", () => {
             anthropic: { baseUrl: "https://anthropic.example.com", models: [anthropicModel] },
           },
         },
-        auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
+        auth: connectedAuth("anthropic"),
       } as Partial<PlayerOneConfig>;
       expect(resolveConfiguredRefForTest(both)).toEqual({
         provider: "anthropic",
@@ -985,7 +1001,7 @@ describe("model-selection", () => {
       ]);
       // Connected through an account: a keyless curated row alone is not a
       // connection, and there is no platform default to fall back on.
-      cfg.auth = { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } };
+      cfg.auth = connectedAuth("anthropic");
       const result = resolveConfiguredRefForTest(cfg);
       expect(result).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
     });
@@ -1016,11 +1032,12 @@ describe("model-selection", () => {
 
     it("fills a half the run left empty from the router's default", () => {
       seedRoutingStore({ default: { models: ["routed-provider/routed-model"] } });
-      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "  " })).toEqual({
+      const cfg: PlayerOneConfig = { auth: connectedAuth("routed-provider") };
+      expect(resolveRunModelRef({ cfg, provider: "  " })).toEqual({
         provider: "routed-provider",
         model: "routed-model",
       });
-      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "given" })).toEqual({
+      expect(resolveRunModelRef({ cfg, provider: "given" })).toEqual({
         provider: "given",
         model: "routed-model",
       });

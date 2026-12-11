@@ -144,16 +144,96 @@ describe("ProviderDetailModal unified layout", () => {
     expect(within(actionBar).getByRole("button", { name: "Turn off" })).toBeInTheDocument();
     expect(within(actionBar).getByRole("button", { name: "Remove" })).toBeInTheDocument();
 
-    // Left column has Used for + Agent access, and omits duplicate What it can do chips.
+    // Left column has Used for + Agent access, and omits Usage and duplicate What it can do chips.
     const left = dialog.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
-    expect(within(left).getByText("Used for")).toBeInTheDocument();
+    expect(within(left).getByText("Used automatically for")).toBeInTheDocument();
     expect(within(left).getByText("Agent access")).toBeInTheDocument();
+    expect(within(left).queryByText("Usage")).toBeNull();
     expect(within(left).queryByText("What it can do")).toBeNull();
 
-    // Right column carries Billing alongside Account facts for balanced columns.
+    // Right column leads with Usage above Billing and Account facts.
     const right = dialog.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(Array.from(right.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Billing", "Account"]);
     expect(within(right).getByText("Billing")).toBeInTheDocument();
     expect(within(right).getByText("Account")).toBeInTheDocument();
+  });
+
+  it("says the router covers off uses on a derived router account instead of Off", () => {
+    const routerUsedFor = {
+      profileId: "cliproxy:a1",
+      stepOpen: false,
+      rows: [
+        {
+          kind: "chat" as const,
+          place: "not_routable" as const,
+          routable: false,
+          phrase: "in_your_plan" as const,
+          canBill: false,
+          decidedBy: "account" as const,
+          why: "plan_covers" as const,
+          coveredBy: ["anthropic:frank", "openai-codex:sent"],
+        },
+        {
+          kind: "image-generation" as const,
+          place: "not_routable" as const,
+          routable: false,
+          phrase: "in_your_plan" as const,
+          canBill: false,
+          decidedBy: "account" as const,
+          why: "plan_covers" as const,
+          coveredBy: ["openai-codex:sent"],
+        },
+      ],
+    };
+
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
+        customName="Frank"
+        viaLabel="CLIProxyAPI"
+        accountKind="subscription"
+        uses={routerUsedFor.rows}
+        usedFor={{
+          answer: routerUsedFor,
+          accountName: "Frank",
+          biller: "Claude",
+          nameOf: (id) => (id === "anthropic:frank" ? "Frank" : id === "openai-codex:sent" ? "SENT" : undefined),
+          onSwitch: async () => {},
+        }}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument();
+    expect(within(dialog).getByText("Through")).toBeInTheDocument();
+    expect(within(dialog).getByText("CLIProxyAPI")).toBeInTheDocument();
+    expect(within(dialog).getByRole("switch", { name: /^Chat:/ })).not.toBeChecked();
+    expect(within(dialog).getByRole("switch", { name: /^Making images:/ })).not.toBeChecked();
+    expect(dialog.textContent).not.toContain("via:cliproxy:a1");
+    expect(within(dialog).queryByText("Management key")).toBeNull();
+  });
+
+  it("says beside Through that the router refused its management key, and that chat carries on (T-1209)", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a6"
+        title="Claude"
+        viaLabel="CLIProxyAPI"
+        accountKind="subscription"
+        routerManagementHeldUntil={Date.now() + 30 * 60 * 1000}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Management key")).toBeInTheDocument();
+    expect(dialog.textContent).toMatch(/refused the management key/);
+    expect(dialog.textContent).toMatch(/Chat through these accounts carries on/);
   });
 });
 
@@ -221,7 +301,7 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     );
 
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByText("Used for")).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByText("Used automatically for")).toBeInTheDocument());
     await waitFor(() => expect(within(dialog).getByText("Agent access")).toBeInTheDocument());
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Clear cooldown" }));
@@ -299,5 +379,90 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Turn off" })).toBeInTheDocument());
     expect(within(dialog).queryByText(/Off until/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Turn back on" })).not.toBeInTheDocument();
+  });
+
+  it("wires the parent router name into Used for on a derived router account modal", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                provider: "cliproxy",
+                profileId: "cliproxy:default",
+                type: "api_key",
+                source: "profile",
+                customName: "CLIProxyAPI",
+                accountKind: "subscription",
+                routerType: "cliproxy",
+              },
+              {
+                provider: "anthropic",
+                profileId: "anthropic:via:cliproxy:a1",
+                type: "oauth",
+                source: "profile",
+                customName: "Frank",
+                accountKind: "subscription",
+                via: {
+                  adapter: "cliproxy",
+                  connectionProfileId: "cliproxy:default",
+                  prefix: "a1",
+                  ref: "a1",
+                  label: "CLIProxyAPI",
+                },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId: "anthropic:via:cliproxy:a1",
+            stepOpen: false,
+            rows: [
+              {
+                kind: "chat",
+                place: "not_routable",
+                routable: false,
+                phrase: "in_your_plan",
+                canBill: false,
+                decidedBy: "account",
+                why: "plan_covers",
+                coveredBy: ["anthropic:frank"],
+              },
+              {
+                kind: "image-generation",
+                place: "not_routable",
+                routable: false,
+                phrase: "in_your_plan",
+                canBill: false,
+                decidedBy: "account",
+                why: "placed_off",
+              },
+            ],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument());
+    expect(within(dialog).getByText("Managed in CLIProxyAPI")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^Remove$/i })).toBeNull();
   });
 });

@@ -202,14 +202,23 @@ function isRacy(readAt: number, mtimeMs: number): boolean {
   return readAt - mtimeMs < RACY_WINDOW_MS;
 }
 
+const SKIPPED_FLOW_SUBDIRS = new Set(["scripts", "node_modules"]);
+
 /**
  * The FLOW.md files under `flowsDir`, in the order a fresh walk would give.
  * A folder is listed again only when its inode or mtime moved (an entry was
  * added, removed or renamed in it); otherwise its last listing stands.
+ * Yields to the event loop when a turn budget elapses so a cold walk over a
+ * large workspace never stalls the gateway.
  */
-function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, next: FlowsTreeCache): string[] {
+async function walkFlowFiles(
+  flowsDir: string,
+  previous: FlowsTreeCache | undefined,
+  next: FlowsTreeCache,
+): Promise<string[]> {
   const out: string[] = [];
-  function visit(dir: string) {
+  async function visit(dir: string): Promise<void> {
+    await yieldTurnIfDue();
     let stat: nodeFs.Stats | undefined;
     try {
       // Most workspaces have no flows/ folder: answering that without a thrown
@@ -247,7 +256,7 @@ function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, n
       for (const e of entries) {
         if (e.isFile() && e.name === "FLOW.md") {
           folder.hasFlowFile = true;
-        } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
+        } else if (e.isDirectory() && !e.name.startsWith(".") && !SKIPPED_FLOW_SUBDIRS.has(e.name)) {
           folder.subfolders.push(e.name);
         }
       }
@@ -257,10 +266,10 @@ function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, n
       out.push(nodePath.join(dir, "FLOW.md"));
     }
     for (const name of folder.subfolders) {
-      visit(nodePath.join(dir, name));
+      await visit(nodePath.join(dir, name));
     }
   }
-  visit(flowsDir);
+  await visit(flowsDir);
   return out;
 }
 
@@ -352,7 +361,7 @@ export async function listFlows(
     seenFlowsDirs.add(flowsDir);
     const previous = flowsTreeCache.get(flowsDir);
     const next: FlowsTreeCache = { folders: new Map(), files: new Map() };
-    const flowPaths = walkFlowFiles(flowsDir, previous, next);
+    const flowPaths = await walkFlowFiles(flowsDir, previous, next);
     if (next.folders.size === 0) {
       flowsTreeCache.delete(flowsDir);
       continue;

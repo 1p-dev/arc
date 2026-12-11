@@ -1,10 +1,15 @@
+import { applyModelCooldownUpdate, getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
+import { recordProfileModelCooldown } from "../agents/auth-profiles/usage.js";
+import { recordVirtualAccountFailureTrace } from "../agents/providers/outbound-transport.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PoolLimit } from "./harness-pool/answer.js";
 import { readAccountLimit, type Refusal } from "./harness-pool/limit-signal.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { restAccountAtLimit } from "./harness-pool/resting.js";
+import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import { shouldTryNextAccount, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
+import { isVirtualTransportNetworkRefusal } from "./protocol-proxy-virtual-transport.js";
 
 /**
  * One forwarded request tried on a provider's accounts until one serves it or none is left: the loop the model
@@ -57,6 +62,10 @@ export async function attemptAccounts<T>(params: {
    * would refuse the state. A limit that rests the account still moves on, as it must.
    */
   boundToAccount?: boolean;
+  /** Optional canonical model id for per-account/per-model cooldowns on `profile.via` accounts. */
+  modelId?: string;
+  /** Optional clock override for deterministic tests. */
+  now?: () => number;
   attempt: (account: AccountAttempt) => Promise<AttemptOutcome<T>>;
 }): Promise<AccountAttemptsResult<T>> {
   const { provider, cfg, pool, walk, modelCall } = params;
@@ -75,6 +84,9 @@ export async function attemptAccounts<T>(params: {
   for (;;) {
     const account = await walk.next();
     if (!account) {
+      if (refusal === undefined && walk.routerUnreachable?.()) {
+        return { refusal: routerUnreachableRefusal() };
+      }
       const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
       const end = pool.limitAtEnd(last, modelCall);
       // Only when the pool withheld its answer for a ready account that refused (the pool decides for whom): a
@@ -91,27 +103,141 @@ export async function attemptAccounts<T>(params: {
       }
       return { served: outcome.served, ...(account.profileId ? { profileId: account.profileId } : {}) };
     }
-    refusal = outcome.refusal;
-    const stated = readAccountLimit({ provider, refusal, cfg, now: Date.now() });
+    refusal = account.profileId ? { ...outcome.refusal, profileId: account.profileId } : outcome.refusal;
+    // Every refused send is logged where it is handled: status, where it went and the account, never the body or the
+    // key (T-1206: refused calls left no line, so a key sent to the wrong host could not be ruled in or out).
+    log.warn(
+      `proxy account attempt refused provider=${provider} model=${params.modelId ?? "-"} ` +
+        `profile=${account.profileId ?? "-"} status=${refusal.status} ` +
+        `destination=${refusal.destination ?? (refusal.routerUnreachable ? "router (unreachable)" : "-")}`,
+    );
+    if (account.virtualTransport) {
+      const now = params.now?.() ?? Date.now();
+      const networkError = isVirtualTransportNetworkRefusal(refusal);
+      const modelId = params.modelId ?? account.virtualTransport.modelId;
+      const classified = account.virtualTransport.classifyError({
+        ...(networkError ? { networkError: true } : { status: refusal.status }),
+        message: refusal.body,
+        headers: refusal.headers,
+        modelId,
+        profileId: account.profileId,
+        modelServedByAccount: true,
+        now,
+      });
+      recordVirtualAccountFailureTrace(classified.trace, {
+        secrets: [account.apiKey], // secret-scan-ok: runtime credential passed for redaction
+      });
+
+      if (classified.kind === "connection_unreachable") {
+        // Adapter already recorded the 20 s connectionHealth hold: fail over immediately
+        // to direct or other-router accounts without cooling sibling accounts on this router.
+        walk.skipRouterConnection?.(account.virtualTransport.via.connectionProfileId);
+        if (account.profileId) {
+          pool.accountRefused(account.profileId);
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        log.debug?.(
+          `virtual router ${account.virtualTransport.via.connectionProfileId} unreachable (${classified.reason}), skipping sibling accounts`,
+        );
+        continue;
+      }
+
+      if (classified.kind === "account_model_cooldown") {
+        if (modelCall && account.profileId) {
+          try {
+            await recordProfileModelCooldown({
+              store: walk.store,
+              profileId: account.profileId,
+              modelId,
+              until: classified.retryAt,
+              reason: classified.reason,
+              traceId: classified.trace.traceId,
+              upstreamError: classified.trace.upstreamError,
+              agentDir: walk.agentDir,
+              now,
+            });
+          } catch {
+            // Fall through to in-memory update below.
+          }
+          if (!getActiveModelCooldown(walk.store, account.profileId, modelId, now)) {
+            const updatedStats = applyModelCooldownUpdate(walk.store.usageStats?.[account.profileId], {
+              modelId,
+              until: classified.retryAt,
+              reason: classified.reason,
+              traceId: classified.trace.traceId,
+              upstreamError: classified.trace.upstreamError,
+              now,
+            });
+            if (updatedStats) {
+              walk.store.usageStats = { ...walk.store.usageStats, [account.profileId]: updatedStats };
+            }
+          }
+        }
+        lastWasLimit = true;
+        const stay = account.profileId
+          ? pool.limitMet(account.profileId, { until: classified.retryAt, reason: classified.reason })
+          : undefined;
+        if (stay) {
+          return await answer(stay.answer);
+        }
+        walk.liftRestriction();
+        log.debug?.(
+          `virtual account ${account.profileId ?? "unknown"} model-cooled for ${modelId} (${classified.reason}), trying next`,
+        );
+        continue;
+      }
+
+      // A suspended account refuses like a dead sign-in here: skip it and try the next one.
+      if (classified.kind === "auth_expired" || classified.kind === "account_suspended") {
+        if (account.profileId) {
+          pool.accountRefused(account.profileId);
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        continue;
+      }
+
+      if (classified.kind === "model_not_found") {
+        return { refusal };
+      }
+
+      if (classified.retryable || shouldTryNextAccount(refusal.status, refusal.body)) {
+        if (account.profileId) {
+          pool.accountRefused(account.profileId);
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        continue;
+      }
+      return { refusal };
+    }
+    const now = params.now?.() ?? Date.now();
+    const limitProvider = account.provider ?? provider;
+    const stated = readAccountLimit({ provider: limitProvider, refusal, cfg, now });
     lastWasLimit = stated.kind !== "none";
     const rests = modelCall && (pool.caller !== undefined || stated.kind === "account");
     const rest =
       account.profileId && rests
         ? await restAccountAtLimit({
             limit: stated,
-            provider,
+            provider: limitProvider,
             profileId: account.profileId,
             store: walk.store,
             agentDir: walk.agentDir,
             cfg,
-            now: Date.now(),
+            now,
           })
         : undefined;
     const stay = account.profileId && lastWasLimit ? pool.limitMet(account.profileId, rest) : undefined;
     if (stay) {
       return await answer(stay.answer);
     }
-    if (!shouldTryNextAccount(refusal.status, refusal.body) || (params.boundToAccount && lastWasLimit && !rest)) {
+    const rotate = shouldTryNextAccount(refusal.status, refusal.body);
+    if (!rotate || (params.boundToAccount && lastWasLimit && !rest)) {
       return { refusal };
     }
     if (account.profileId && !lastWasLimit) {

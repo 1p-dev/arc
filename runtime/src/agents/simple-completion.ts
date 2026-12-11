@@ -39,8 +39,6 @@ import {
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
-import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
@@ -69,6 +67,12 @@ export type SimpleCompletionParams = {
   attended?: boolean;
   /** The auth profile to run on, with `modelRef` (a caller that resolved its own chain). */
   profileId?: string;
+  /** Optional hard payer-affinity allowlist, with `modelRef`. */
+  allowedProfileIds?: readonly string[];
+  /** Optional active Account Pool ID fencing route selection and credential resolution. */
+  poolId?: string;
+  /** Optional project ID for pool hierarchy resolution when `poolId` is not pinned explicitly. */
+  projectId?: string;
   maxTokens: number;
   /** Left out, none is sent: some models refuse the whole request over it. */
   temperature?: number;
@@ -107,22 +111,35 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
  */
 export async function completeSimpleText(params: SimpleCompletionParams): Promise<string | null> {
   const { message, cfg, agentId, agentDir, maxTokens, temperature, timeoutMs, logLabel } = params;
-  const job: { ref?: ModelRef; thinking?: ThinkLevel; profileId?: string; refused?: string } | undefined =
-    params.modelRef
-      ? { ref: params.modelRef, ...(params.profileId ? { profileId: params.profileId } : {}) }
-      : params.routingScope || params.need
-        ? resolveModelForJob({
-            cfg,
-            agentId,
-            scope: params.routingScope,
-            need: params.need,
-            ...(params.account ? { account: params.account } : {}),
-            ...(params.attended !== undefined ? { attended: params.attended } : {}),
-          })
-        : (() => {
-            const ref = resolveDefaultModelForAgent({ cfg, agentId });
-            return ref ? { ref } : undefined;
-          })();
+  const job:
+    | {
+        ref?: ModelRef;
+        thinking?: ThinkLevel;
+        profileId?: string;
+        allowedProfileIds?: readonly string[];
+        refused?: string;
+      }
+    | undefined = params.modelRef
+    ? {
+        ref: params.modelRef,
+        ...(params.profileId ? { profileId: params.profileId } : {}),
+        ...(params.allowedProfileIds ? { allowedProfileIds: params.allowedProfileIds } : {}),
+      }
+    : params.routingScope || params.need
+      ? resolveModelForJob({
+          cfg,
+          agentId,
+          scope: params.routingScope,
+          need: params.need,
+          ...(params.account ? { account: params.account } : {}),
+          ...(params.attended !== undefined ? { attended: params.attended } : {}),
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(params.projectId ? { projectId: params.projectId } : {}),
+        })
+      : (() => {
+          const ref = resolveDefaultModelForAgent({ cfg, agentId });
+          return ref ? { ref } : undefined;
+        })();
   if (job?.refused) {
     // A job no person watches, on an account whose terms rule out background
     // use: it must not run, and it never moves to another account.
@@ -150,8 +167,14 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     model: completionModel,
     cfg,
     agentDir,
-    // The job's chat's own credential, when its account pins one.
-    ...(job?.profileId ? { profileId: job.profileId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    // The job's chat's own credential, when its account pins one (or hard payer-affinity allowlist).
+    ...(job?.allowedProfileIds ? { allowedProfiles: job.allowedProfileIds } : {}),
+    ...(job?.profileId && (!job?.allowedProfileIds || job.allowedProfileIds.length <= 1)
+      ? { profileId: job.profileId }
+      : job?.profileId && job?.allowedProfileIds?.includes(job.profileId)
+        ? { preferredProfile: job.profileId }
+        : {}),
     // A background call on the chat's model chooses its account by itself.
     routableFor: "chat",
   });
@@ -165,14 +188,6 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     agentDir,
   });
 
-  // A derived router account (cliproxy:a1) is called on its own account: the one Arc books the call to, by the profile
-  // it resolved, is the one that serves it (full-integration S5). Any other account sends the plain id.
-  const routerAccount = resolveRouterAccountRouteForAgent({
-    provider: completionModel.provider,
-    profileId: resolvedAuth.profileId,
-    modelId: completionModel.id,
-    agentDir,
-  });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let result: Awaited<ReturnType<typeof completeSimple>>;
@@ -195,7 +210,6 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
           ...(temperature !== undefined ? { temperature } : {}),
           ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
           signal: controller.signal,
-          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
         },
         resolvedAuth.profileId,
       ),

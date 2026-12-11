@@ -208,6 +208,10 @@ export type SubagentWaitResult = {
   error?: string;
   /** True only when this wait slice expired without a terminal run result. */
   waitExpired?: boolean;
+  /** On an error: why every model failed, when that is how the run ended (a `FailoverReason` code). */
+  failoverReason?: string;
+  /** On a cooldown-only error: epoch ms when the first cooling account resets. */
+  cooldownResetAt?: number;
   /** On a timeout, a run still waiting in a lane to start: where, and behind how many. */
   queued?: QueuedRunState;
 };

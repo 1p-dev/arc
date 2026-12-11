@@ -1,6 +1,8 @@
 import { resolveProviderFamily } from "@/components/modelProviders";
-import { ALL_PROVIDER_DEFS, setupIdForProvider } from "@/components/setup/provider-defs";
+import { setupIdForProvider } from "@/components/setup/provider-defs";
 import type { AddAccountOpening } from "@/components/add-account/AddAccountDialog";
+import type { ConnectableProvider } from "@/lib/providerConnectCards";
+import { providerDefs } from "@/components/setup/provider-defs";
 
 /**
  * Whether a provider has an account on this instance (connected, signed out, cooling or switched off all count: the
@@ -13,10 +15,18 @@ export function providerHasAccount(provider: string, rows: ReadonlyArray<{ provi
   return rows.some((row) => resolveProviderFamily(row.provider).id === family);
 }
 
-/** Where "Connect" opens Add an account: the provider's own connect step, or the chooser for a provider with no card. */
-export function connectOpeningFor(provider: string): AddAccountOpening {
+/** Where "Connect" opens Add an account: the provider's own connect step when installed, or the chooser otherwise. */
+export function connectOpeningFor(
+  provider: string,
+  availableRows?: readonly ConnectableProvider[],
+): AddAccountOpening {
+  if (availableRows && availableRows.length > 0) {
+    const defs = providerDefs(availableRows);
+    const setupId = setupIdForProvider({ provider }, defs);
+    return defs.some((def) => def.id === setupId)
+      ? { step: "connect", providerId: setupId }
+      : { step: "choose" };
+  }
   const setupId = setupIdForProvider({ provider });
-  return ALL_PROVIDER_DEFS.some((def) => def.id === setupId)
-    ? { step: "connect", providerId: setupId }
-    : { step: "choose" };
+  return setupId ? { step: "connect", providerId: setupId } : { step: "choose" };
 }

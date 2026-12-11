@@ -65,5 +65,6 @@ export function getMediaUnderstandingProvider(
   id: string,
   registry: Map<string, MediaUnderstandingProvider>,
 ): MediaUnderstandingProvider | undefined {
-  return registry.get(normalizeMediaProviderId(id));
+  const normalized = normalizeMediaProviderId(id);
+  return registry.get(normalized);
 }

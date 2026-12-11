@@ -14,11 +14,11 @@
  * `harness`). An agent only with the operator's yes on a card, through the
  * `instructions` tool, since the file tools refuse it (Frank, 22 Nov 2026;
  * `instructions/locations.ts`); the review's L8 had accepted any agent's edit
- * the day before. An agent's `exec` is refused a write to it in every mode
- * (`infra/exec-permission-files.ts`). Known limit: a harness's own shell where
- * no sandbox runs, and the `1p` CLI on the host, can still write it. It is read
- * through one held handle, so a link put at its name is refused, never
- * followed.
+ * the day before. An agent's `exec` asks to confirm once on a plain direct
+ * write to it in every mode (`infra/exec-permission-files.ts`). Known limit: a
+ * harness's own shell where no sandbox runs, and the `1p` CLI on the host, can
+ * still write it. It is read through one held handle, so a link put at its
+ * name is refused, never followed.
  */
 
 export const DEFAULT_HARNESS_PRACTICES = [

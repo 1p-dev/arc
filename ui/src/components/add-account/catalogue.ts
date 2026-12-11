@@ -1,9 +1,16 @@
-import { catalogueIdOf, providerDefs, setupIdForProvider } from "@/components/setup/provider-defs";
+import {
+  catalogueIdOf,
+  fallbackProviderDefById,
+  providerDefs,
+  setupIdForProvider,
+  type ProviderDef,
+} from "@/components/setup/provider-defs";
 import type { MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { groupsServing, type ProviderGroupId } from "@/lib/provider-groups";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import type { ConnectableProvider } from "@/lib/providerConnectCards";
+import { isPlayerOnePlanProvider } from "./playerOnePlans";
 
 /**
  * The providers the Add an account dialog offers, one card each: the
@@ -22,6 +29,28 @@ export type ConnectMethod = "sign-in" | "key" | "endpoint" | "assistant";
 
 /** The custom endpoint's card id, which the connect step opens on its address form. */
 export const CUSTOM_CHOICE_ID = "custom";
+
+/** Bundled manifest cards whose cardId differs from their stored provider and which have no copy enrichment row. */
+const BUNDLED_CARD_STORED_PROVIDER: Readonly<Record<string, string>> = {
+  "github-copilot-token": "github-copilot",
+};
+
+/**
+ * The provider an account added from this card is stored under, when the card alone says so (D-1207 review R2-1,
+ * T-1208): resolves through active `defs` (covering bundled and extension `connectCards[]`), then the known card
+ * enrichments and aliases (`claude-code` -> `anthropic`, `codex` -> `openai-codex`, `anthropic-api` -> `anthropic`,
+ * `openai-api` -> `openai`, `google-api` -> `google`, `xai-api` -> `xai`, `github-copilot-token` -> `github-copilot`).
+ * The custom endpoint returns undefined because the person names its provider in the form; unknown means any new account.
+ */
+export function storedProviderOfChoice(cardId: string, defs?: readonly ProviderDef[]): string | undefined {
+  const norm = cardId.trim().toLowerCase();
+  if (!norm || norm === CUSTOM_CHOICE_ID || norm.startsWith("memory:")) return undefined;
+  const active = defs?.find((def) => def.id.toLowerCase() === norm);
+  if (active) return catalogueIdOf(active);
+  const fallback = fallbackProviderDefById(norm);
+  if (fallback) return catalogueIdOf(fallback);
+  return BUNDLED_CARD_STORED_PROVIDER[norm] ?? norm;
+}
 
 export interface ProviderChoice {
   /** The card's id, which the connect step opens (`ProviderSetupScreen`'s `initialProviderId`). */
@@ -56,7 +85,15 @@ export function providerChoices(
 ): ProviderChoice[] {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
   const includeHidden = opts?.includeHidden === true;
-  const cards = providerDefs(rows)
+  const defs = providerDefs(rows);
+  // Google Antigravity is a machine-held vendor-CLI sign-in set up in a chat
+  // (`assistant-setup`, plan A-1126-42); `providers.available` intentionally
+  // strips machine sign-ins (never API-key/OAuth cards), so surface its
+  // assistant-setup card here alongside the custom endpoint when not supplied.
+  const assistantSetupDef = defs.some((def) => def.id === "google-antigravity")
+    ? undefined
+    : fallbackProviderDefById("google-antigravity");
+  const cards = (assistantSetupDef ? [...defs, assistantSetupDef] : defs)
     .filter((def) => includeHidden || !def.hiddenFromAdd)
     .map((def): ProviderChoice => {
     const method: ConnectMethod =
@@ -71,7 +108,9 @@ export function providerChoices(
     const serves = preview?.serves ?? [];
     // A self-hosted router (baseUrlField) may be free, plan-covered, or pay-per-use, like a custom endpoint.
     // A card the catalogue has no row for says how it bills itself (Google Antigravity: in the plan).
-    const phrase = def.baseUrlField ? undefined : (preview?.phrase ?? def.phrase);
+    // Player One plans come with the plan (A-1201-11, T-1207): "Included" says how they bill, with no second chip.
+    const included = isPlayerOnePlanProvider(def.id);
+    const phrase = def.baseUrlField || included ? undefined : (preview?.phrase ?? def.phrase);
     return {
       id: def.id,
       name: def.name,
@@ -80,6 +119,7 @@ export function providerChoices(
       method,
       // A card that leads with a sign-in says so, though its key is the fallback (GitHub Copilot).
       ...(def.deviceSignIn ? { connectLabel: CONNECT_METHOD_LABELS["sign-in"] } : {}),
+      ...(included ? { connectLabel: INCLUDED_LABEL } : {}),
       serves,
       ...(phrase ? { phrase } : {}),
       ...(def.connectDescription ? { connectDescription: def.connectDescription } : {}),
@@ -123,10 +163,14 @@ export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]
 }
 
 /** How many stored accounts came from each card, by the card an account reopens (`setupIdForProvider`). */
-export function connectedByChoice(accounts: readonly ConnectedAccount[]): Map<string, number> {
+export function connectedByChoice(
+  accounts: readonly ConnectedAccount[],
+  availableRows?: readonly ConnectableProvider[],
+): Map<string, number> {
+  const defs = availableRows ? providerDefs(availableRows) : undefined;
   const counts = new Map<string, number>();
   for (const account of accounts) {
-    const id = setupIdForProvider(account);
+    const id = setupIdForProvider(account, defs);
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;
@@ -136,6 +180,9 @@ export function connectedByChoice(accounts: readonly ConnectedAccount[]): Map<st
 export function connectLabelOf(choice: ProviderChoice): string {
   return choice.connectLabel ?? CONNECT_METHOD_LABELS[choice.method];
 }
+
+/** What Player One Provider's card says in place of how it connects: it comes with the Player One plan. */
+export const INCLUDED_LABEL = "Included";
 
 /** The words for each way of connecting. */
 export const CONNECT_METHOD_LABELS: Readonly<Record<ConnectMethod, string>> = {

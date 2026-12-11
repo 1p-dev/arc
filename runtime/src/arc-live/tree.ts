@@ -1,6 +1,7 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
+import type { TurnPauseReason } from "../process/turn-budget.js";
 import {
-  humaniseDivisionId,
+  divisionDisplayName,
   placeRows,
   summariseDivisions,
   type ArcDivisionView,
@@ -28,8 +29,10 @@ export type ArcTreeSession = {
   description: string | null;
   /** The first line of its first message, trimmed and capped (FIRST_LINE_CHARS); null before it spoke. */
   firstLine: string | null;
-  /** Its run's state (`running`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
+  /** Its run's state (`running`, `paused`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
   state: string | null;
+  /** Why a queued turn is paused (`disk` or `operator`); null when not paused. */
+  pauseReason: TurnPauseReason | null;
   /** A manager's stop halted it. */
   halted: boolean;
   /** Its role as stored, free text ("manager", "worker", ...); null when it has none. */
@@ -85,6 +88,7 @@ export function divisionRowOf(row: SessionTeamRow): DivisionRow {
 export function buildArcTree(params: {
   tree: { rootKey: string; rows: SessionTeamRow[]; truncated: boolean };
   latest: ReadonlyMap<string, ArcLatestEntry>;
+  divisionNames?: ReadonlyMap<string, string>;
 }): ArcTree {
   const { tree } = params;
   const divisionRows = tree.rows.map(divisionRowOf);
@@ -101,10 +105,11 @@ export function buildArcTree(params: {
       description: row.description?.trim() || null,
       firstLine: firstLineOf(row.firstText),
       state: row.status ?? null,
+      pauseReason: row.pauseReason ?? null,
       halted: typeof row.haltedAt === "number",
       role: row.sessionRole ?? null,
       divisionId,
-      divisionName: divisionId ? humaniseDivisionId(divisionId) : null,
+      divisionName: divisionId ? divisionDisplayName(divisionId, params.divisionNames) : null,
       leads: row.arcTeamsLed ?? [],
       statusLine: row.statusLine ?? null,
       lastActiveAt: row.lastActiveAt,
@@ -114,7 +119,7 @@ export function buildArcTree(params: {
   return {
     rootKey: tree.rootKey,
     sessions,
-    divisions: summariseDivisions(divisionRows, placed),
+    divisions: summariseDivisions(divisionRows, placed, params.divisionNames),
     truncated: tree.truncated,
   };
 }

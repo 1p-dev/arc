@@ -83,4 +83,40 @@ describe("auto-compaction plugin isolation", () => {
       expect(hookMocks.runner.runAfterCompaction).toHaveBeenCalledOnce();
     });
   });
+
+  it("writes the compaction report row with startedBy on auto-compaction end", async () => {
+    const { getCompactionReport } = await import("../gateway/compaction-reports-store.js");
+    const ctx = createContext("main");
+    const entry = {
+      type: "compaction",
+      id: "auto-cmp-entry-1",
+      timestamp: "2026-12-02T09:10:23.000Z",
+      summary: "Native auto-compaction summary.",
+      details: { operationId: "auto-op-1" },
+    };
+    Object.assign(ctx.params, {
+      sessionManager: {
+        getBranch: () => [entry],
+        appendCustomMessageEntry: vi.fn(),
+      },
+    });
+
+    handleAutoCompactionStart(ctx as never, { reason: "overflow" });
+    handleAutoCompactionEnd(
+      ctx as never,
+      {
+        type: "auto_compaction_end",
+        result: { summary: entry.summary },
+        willRetry: false,
+      } as never,
+    );
+
+    expect(getCompactionReport("agent:main:session-1", "auto-op-1")).toMatchObject({
+      sessionKey: "agent:main:session-1",
+      operationId: "auto-op-1",
+      compactionEntryId: "auto-cmp-entry-1",
+      report: entry.summary,
+      startedBy: "overflow",
+    });
+  });
 });

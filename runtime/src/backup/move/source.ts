@@ -44,6 +44,7 @@ import {
   type TransferSource,
 } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { VERSION } from "../../version.js";
 import {
   MOVE_CODE_TTL_MS,
   encodeMoveCode,
@@ -312,6 +313,7 @@ export class MoveSource {
     }
     const actor = reauth.userId;
     let exportId = request.exportId;
+    let freshlyPrepared = false;
     if (exportId === undefined) {
       try {
         ({ exportId } = await deps.preparedSet.prepareFullBackup({
@@ -320,15 +322,59 @@ export class MoveSource {
           ...(request.passphrase !== undefined ? { passphrase: request.passphrase } : {}),
           reauth: request.reauth,
         }));
+        freshlyPrepared = true;
       } catch (error) {
         throw error instanceof BackupMoveUnavailableError
           ? new MoveSourceError("unavailable", "Preparing a backup to move is not available on this instance yet.")
           : error;
       }
     }
+    return await this.issueCode({ exportId, actor, allowPreparingWithoutSummary: freshlyPrepared });
+  }
+
+  /**
+   * Issues a move code for an existing prepared export without checking a
+   * browser reauth proof. Callers must enforce their own gate first (the page's
+   * `issue` verifies `ReauthProof`; agent tools enforce owner + inside-turn and
+   * store the code straight into the operator's Vault; the host CLI RPC stores
+   * the code straight into the operator's Vault and never returns it over WS).
+   */
+  async issueForActor(params: { exportId: string; actor: string }): Promise<MoveIssueResponse> {
+    return await this.issueCode({ ...params, allowPreparingWithoutSummary: false });
+  }
+
+  private async issueCode(params: {
+    exportId: string;
+    actor: string;
+    allowPreparingWithoutSummary: boolean;
+  }): Promise<MoveIssueResponse> {
+    const deps = this.ctx.deps();
+    const shared = this.ctx.shared();
+    if (!shared) {
+      throw new MoveSourceError("unavailable", "Moving is not available yet: this instance is still starting.");
+    }
+    const origin = shared.publicBaseUrl();
+    if (!origin || !isValidMoveOrigin(origin, shared.allowLoopbackHttp)) {
+      throw new MoveSourceError(
+        "no_public_address",
+        "This instance has no public address, so another instance cannot pull from it. Download the backup instead.",
+      );
+    }
+    const { exportId, actor, allowPreparingWithoutSummary } = params;
     const status = await deps.preparedSet.preparedSetStatus(exportId);
     if (!status || status.phase === "failed") {
       throw new MoveSourceError("not_found", "That backup is not ready to move.");
+    }
+    // A set packed on another build (an upgrade since) is in that build's shape;
+    // one with no recorded build cannot be told apart, so it counts as different,
+    // except a fresh export `issue` just started preparing here before sizing writes its summary.
+    const summary = deps.preparedSet.preparedSetSummary(exportId);
+    const builtOnThisVersion =
+      summary !== null
+        ? summary.sourceRuntimeVersion === VERSION
+        : allowPreparingWithoutSummary && status.phase === "preparing";
+    if (!builtOnThisVersion) {
+      throw new MoveSourceError("built_on_other_version", "This backup was made before the update; make a new one.");
     }
     const oversize = oversizePart(status);
     if (oversize) {

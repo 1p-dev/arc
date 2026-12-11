@@ -16,7 +16,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import { runWithModelFallback } from "./model-fallback.js";
@@ -106,11 +106,56 @@ const installRunEmbeddedMocks = () => {
 };
 
 let runEmbeddedPiAgent: typeof import("./pi-embedded-runner/run.js").runEmbeddedPiAgent;
+let routingDir: string | undefined;
+let prevTestRoutingDb: string | undefined;
+const routingCleanups: Array<() => void> = [];
 
 beforeAll(async () => {
+  // Seed the declared primary -> fallback chain in a temp routing DB shared
+  // across both module graphs (pre- and post-resetModules): resolveRoute reads
+  // the SQLite routing store rather than legacy agents.defaults.model, and
+  // live-discovered providers like groq are not guessed by implicitDefaultChain.
+  routingDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-model-fallback-routing-"));
+  prevTestRoutingDb = process.env.PLAYER_ONE_TEST_ROUTING_DB;
+  process.env.PLAYER_ONE_TEST_ROUTING_DB = path.join(routingDir, "routing.db");
+
+  const preStore = await import("./routing/store.js");
+  const preRouter = await import("./routing/router.js");
+  preStore.closeRoutingStore();
+  preRouter.flushRouterCaches();
+  preStore.writeRoutingTable({
+    default: { models: ["openai/mock-1", "groq/mock-2"] },
+  });
+  routingCleanups.push(() => {
+    preStore.closeRoutingStore();
+    preRouter.flushRouterCaches();
+  });
+
   vi.resetModules();
   installRunEmbeddedMocks();
+  const postStore = await import("./routing/store.js");
+  const postRouter = await import("./routing/router.js");
+  routingCleanups.push(() => {
+    postStore.closeRoutingStore();
+    postRouter.flushRouterCaches();
+  });
   ({ runEmbeddedPiAgent } = await import("./pi-embedded-runner/run.js"));
+});
+
+afterAll(async () => {
+  if (prevTestRoutingDb === undefined) {
+    delete process.env.PLAYER_ONE_TEST_ROUTING_DB;
+  } else {
+    process.env.PLAYER_ONE_TEST_ROUTING_DB = prevTestRoutingDb;
+  }
+  for (const cleanup of routingCleanups) {
+    cleanup();
+  }
+  routingCleanups.length = 0;
+  if (routingDir) {
+    await fs.rm(routingDir, { recursive: true, force: true });
+    routingDir = undefined;
+  }
 });
 
 beforeEach(() => {
@@ -227,9 +272,16 @@ async function withAgentWorkspace<T>(fn: (ctx: { agentDir: string; workspaceDir:
   const workspaceDir = path.join(root, "workspace");
   await fs.mkdir(agentDir, { recursive: true });
   await fs.mkdir(workspaceDir, { recursive: true });
+  const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+  process.env.PLAYER_ONE_AGENT_DIR = agentDir;
   try {
     return await fn({ agentDir, workspaceDir });
   } finally {
+    if (prevAgentDir === undefined) {
+      delete process.env.PLAYER_ONE_AGENT_DIR;
+    } else {
+      process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+    }
     await fs.rm(root, { recursive: true, force: true });
   }
 }

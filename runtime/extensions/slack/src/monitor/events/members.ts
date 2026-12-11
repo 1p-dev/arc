@@ -37,6 +37,7 @@ export function registerSlackMemberEvents(params: { ctx: SlackMonitorContext; tr
       enqueueSystemEvent(`Slack: ${userLabel} ${params.verb} ${ingressContext.channelLabel}.`, {
         sessionKey: ingressContext.sessionKey,
         contextKey: `slack:member:${params.verb}:${channelId ?? "unknown"}:${payload.user ?? "unknown"}`,
+        origin: ingressContext.origin,
       });
     } catch (err) {
       ctx.runtime.error?.(danger(`slack ${params.verb} handler failed: ${String(err)}`));

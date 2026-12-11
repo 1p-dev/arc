@@ -87,6 +87,7 @@ Lists page in as they scroll and search on the server; select all selects everyt
 - **Every part is still needed**, even to import a few items.
 - **Import hands the work to Arc and shows it running at once.** The button says "Importing…" until the review gives way to the Restoring screen with its progress, then Done; the operator never waits on a blank review for the next poll.
 - **An archive from before projects asks for one target project**, and places all its project-linked items there.
+- **Leaving out chats by kind.** When a backup holds chats, three checkboxes beside the Type filter (**User chats**, **Helper chats**, **Cron runs**) let the operator leave out any kind (and its child chats) before reviewing the exact plan.
 
 ## Coverage
 

@@ -96,22 +96,83 @@ function normalizePluginManifest(raw) {
     return null;
   }
 
+  const providers = normalizeStringList(raw.providers);
+  const providerAttachments = normalizeStringList(raw.providerAttachments);
+  const providerReplaces = normalizeStringList(raw.providerReplaces);
+  const singleProvider =
+    providers && providers.length === 1
+      ? providers[0]
+      : !providers && providerAttachments && providerAttachments.length === 1
+        ? providerAttachments[0]
+        : undefined;
+  const rawUiMeta = normalizeObject(raw.uiMeta);
+  const uiMetaKeys = rawUiMeta ? Object.keys(rawUiMeta) : [];
+  const singleUiMetaKeys = new Set(["displayName", "logo", "familyId", "headerChipMode"]);
+  const normalizedUiMeta =
+    rawUiMeta && uiMetaKeys.length > 0
+      ? uiMetaKeys.every((key) => singleUiMetaKeys.has(key) && typeof rawUiMeta[key] !== "object")
+        ? singleProvider
+          ? { [singleProvider]: rawUiMeta }
+          : undefined
+        : rawUiMeta
+      : undefined;
+  const normalizeHttpsUrl = (value) => {
+    if (typeof value !== "string") {
+      return undefined;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    try {
+      return new URL(trimmed).protocol === "https:" ? trimmed : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const normalizedConnectCards = Array.isArray(raw.connectCards)
+    ? raw.connectCards
+        .filter((entry) => entry && typeof entry === "object" && !Array.isArray(entry))
+        .map((entry) => {
+          const next = !entry.provider && singleProvider ? { ...entry, provider: singleProvider } : { ...entry };
+          for (const key of ["deviceVerifyUrl", "docsUrl", "termsUrl"]) {
+            if (key in next) {
+              const safe = normalizeHttpsUrl(next[key]);
+              if (safe) {
+                next[key] = safe;
+              } else {
+                delete next[key];
+              }
+            }
+          }
+          return next;
+        })
+    : undefined;
+
   return {
     id: raw.id.trim(),
     configSchema: raw.configSchema,
     ...(raw.enabledByDefault === true ? { enabledByDefault: true } : {}),
     ...(typeof raw.kind === "string" ? { kind: raw.kind.trim() } : {}),
     ...(normalizeStringList(raw.channels) ? { channels: normalizeStringList(raw.channels) } : {}),
-    ...(normalizeStringList(raw.providers) ? { providers: normalizeStringList(raw.providers) } : {}),
+    ...(providers ? { providers } : {}),
+    ...(providerAttachments ? { providerAttachments } : {}),
+    ...(providerReplaces ? { providerReplaces } : {}),
     ...(normalizeObject(raw.providerAuthEnvVars) ? { providerAuthEnvVars: raw.providerAuthEnvVars } : {}),
     ...(raw.providerCatalogWithoutAuth === true ? { providerCatalogWithoutAuth: true } : {}),
     ...(raw.providerMessagesForward === true ? { providerMessagesForward: true } : {}),
+    ...(raw.providerResponsesForward === true ? { providerResponsesForward: true } : {}),
+    ...(raw.providerMissingAuthMessage === true ? { providerMissingAuthMessage: true } : {}),
+    ...(raw.providerConnectChecks === true ? { providerConnectChecks: true } : {}),
     ...(normalizeObject(raw.providerLabels) ? { providerLabels: raw.providerLabels } : {}),
     ...(normalizeObject(raw.providerUsage) ? { providerUsage: raw.providerUsage } : {}),
     ...(normalizeObject(raw.providerSignIn) ? { providerSignIn: raw.providerSignIn } : {}),
     ...(normalizeObject(raw.providerAgentUse) ? { providerAgentUse: raw.providerAgentUse } : {}),
+    ...(normalizeObject(raw.providerAccounts) ? { providerAccounts: raw.providerAccounts } : {}),
     ...(normalizeObject(raw.providerRouter) ? { providerRouter: raw.providerRouter } : {}),
     ...(Array.isArray(raw.providerAuthChoices) ? { providerAuthChoices: raw.providerAuthChoices } : {}),
+    ...(normalizedConnectCards?.length ? { connectCards: normalizedConnectCards } : {}),
+    ...(normalizedUiMeta ? { uiMeta: normalizedUiMeta } : {}),
     ...(normalizeStringList(raw.skills) ? { skills: normalizeStringList(raw.skills) } : {}),
     ...(typeof raw.name === "string" ? { name: raw.name.trim() } : {}),
     ...(typeof raw.description === "string" ? { description: raw.description.trim() } : {}),

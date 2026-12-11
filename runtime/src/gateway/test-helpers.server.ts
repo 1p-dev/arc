@@ -542,25 +542,55 @@ export function onceMessage<T extends GatewayTestMessage = GatewayTestMessage>(
   filter: (obj: T) => boolean,
   // Full-suite runs can saturate the event loop (581+ files). Keep this high
   // enough to avoid flaky RPC timeouts, but still fail fast when a response
-  // never arrives.
+  // never arrives. Pass Number.POSITIVE_INFINITY for event-driven waits that
+  // settle on the matching message or socket close.
   timeoutMs = 10_000,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
-    const closeHandler = (code: number, reason: Buffer) => {
-      clearTimeout(timer);
+    if (ws.readyState === WebSocket.CLOSED) {
+      reject(new Error("closed: socket already closed"));
+      return;
+    }
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
       ws.off("message", handler);
+      ws.off("close", closeHandler);
+    };
+    const closeHandler = (code: number, reason: Buffer) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
       reject(new Error(`closed ${code}: ${reason.toString()}`));
     };
     const handler = (data: WebSocket.RawData) => {
+      if (settled) {
+        return;
+      }
       const obj = JSON.parse(rawDataToString(data)) as T;
       if (filter(obj)) {
-        clearTimeout(timer);
-        ws.off("message", handler);
-        ws.off("close", closeHandler);
+        settled = true;
+        cleanup();
         resolve(obj);
       }
     };
+    if (Number.isFinite(timeoutMs)) {
+      timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        reject(new Error("timeout"));
+      }, timeoutMs);
+      timer.unref?.();
+    }
     ws.on("message", handler);
     ws.once("close", closeHandler);
   });

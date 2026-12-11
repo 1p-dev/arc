@@ -1,3 +1,5 @@
+import { isProviderExtensionInstalled } from "./provider-extension-installed.js";
+
 /**
  * Canon fact: the kinds of use Player One chooses a model, a provider or an
  * account for by itself, and what the pages call each (routing experience,
@@ -12,7 +14,7 @@
  * The ids are the ones the kind resolver and its stores already use:
  *
  *   - `chat` is the one resolver of its own (`resolveRoute`);
- *   - `judgement` is Decisions, `embedding` is Embeddings, `live-voice` is
+ *   - `judgement` is Decisions, `embedding` is Memory search, `live-voice` is
  *     Live calls;
  *   - `spoken-replies` is named for the use, since `speech` is the voice model
  *     each provider speaks with;
@@ -63,8 +65,32 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   "live-voice": "Live calls",
   "call-listening": "Listening on calls",
   realtime: "Realtime",
-  embedding: "Embeddings",
+  embedding: "Memory search",
 };
+
+/**
+ * What an outsider loses on an account whose "Other people's use" is off, as one phrase ("chat, decisions or web
+ * search"): the kinds given, in the canon's order, each in its own label (`ROUTING_KIND_LABELS`) lowercased at the
+ * start, so the caption and the notice say exactly what the Used for rows show. Frank, 7 Dec 2026 08:43, "enforce it
+ * fully", and the lead's 11:51 rule: name the kinds the account serves, never a fixed list.
+ * A call's listening and realtime are its Live calls use (`accountUseOf`), so they read as Live calls.
+ * Unknown kinds are dropped (the list may come from a stored record). Undefined when none is left.
+ */
+export function outsideLossWords(kinds: readonly string[]): string | undefined {
+  const given = new Set(kinds.map((kind) => (isRoutingKind(kind) ? accountUseOf(kind) : kind)));
+  const words: string[] = [];
+  for (const kind of ROUTING_KINDS) {
+    const label = ROUTING_KIND_LABELS[kind];
+    const word = label.charAt(0).toLowerCase() + label.slice(1);
+    if (given.has(kind) && !words.includes(word)) {
+      words.push(word);
+    }
+  }
+  if (words.length <= 1) {
+    return words[0];
+  }
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
 
 /**
  * The kind whose use an account keeps for a kind's rows: its own, or, for a call's lists, Live calls. An account has
@@ -94,13 +120,27 @@ export const ACCOUNT_USE_KINDS: readonly RoutingKind[] = ROUTING_KINDS.filter((k
  */
 export const SIGN_IN_KINDS: readonly RoutingKind[] = ["chat", "image-description", "pdf-reading"];
 
-/**
- * The providers whose sign-in makes images (ChatGPT's Codex adapter,
+/** The providers whose sign-in makes images (ChatGPT's Codex adapter,
  * `extensions/openai/codex-image-generation-provider.ts`, `auth: "sign-in"`).
  * A sign-in of any other provider does not serve image generation.
  */
 export const SIGN_IN_IMAGE_GENERATION_PROVIDERS: readonly string[] = ["openai-codex"];
 
 export function signInServesImageGeneration(provider: string): boolean {
-  return SIGN_IN_IMAGE_GENERATION_PROVIDERS.includes(provider.trim().toLowerCase());
+  const normalized = provider.trim().toLowerCase();
+  return SIGN_IN_IMAGE_GENERATION_PROVIDERS.includes(normalized) && isProviderExtensionInstalled(normalized, "oauth");
+}
+
+/**
+ * Built-in providers whose chat models are not curated in `catalog/models/*.jsonc`
+ * (`curated: false` in `agents/providers/known-providers.ts`, pinned equal by
+ * `known-providers.test.ts`): their chat models come from live `/models` discovery
+ * while their catalogue file may still carry curated non-chat blocks (e.g. Groq's
+ * transcription block).
+ */
+export const LIVE_DISCOVERED_CHAT_PROVIDER_IDS: ReadonlySet<string> = new Set(["groq"]);
+
+export function isLiveDiscoveredChatProvider(provider: string): boolean {
+  const normalized = provider.trim().toLowerCase();
+  return normalized.length > 0 && LIVE_DISCOVERED_CHAT_PROVIDER_IDS.has(normalized);
 }

@@ -3,7 +3,21 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const remove = vi.hoisted(() => ({ handleOnboardAuthRemove: vi.fn(async () => ({ ok: true as const })) }));
+const remove = vi.hoisted(() => ({
+  handleOnboardAuthRemove: vi.fn(async () => ({ ok: true as const })),
+  readProviderConfigEntries: vi.fn(async () => ({
+    entries: [] as string[],
+    modelsProviderKeys: [] as string[],
+    authProfileKeys: [] as string[],
+    authOrderKeys: [] as string[],
+  })),
+  removeProviderConfigEntries: vi.fn(async () => ({
+    removedEntries: [] as string[],
+    skippedEntries: [] as string[],
+    removedModelsProvider: false,
+    failed: false,
+  })),
+}));
 const refs = vi.hoisted(() => ({
   lastAccountProvider: vi.fn((_profileId: string): string | undefined => undefined),
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
@@ -18,7 +32,7 @@ const { onboardHandlers } = await import("./onboard.js");
 
 const PLAN = "player-one-provider:plan-trial";
 const CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 async function removeAccount(params: Record<string, unknown>) {
   const respond = vi.fn();

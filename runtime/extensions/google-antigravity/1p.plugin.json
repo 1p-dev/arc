@@ -1,5 +1,7 @@
 {
   "id": "google-antigravity",
+  "version": "2026.3.22",
+  "gateway": ">=4.0.51 <5.0.0",
   "providers": ["google-antigravity"],
   "providerLabels": {
     "google-antigravity": "Google Antigravity"
@@ -18,5 +20,13 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "uiMeta": {
+    "google-antigravity": {
+      "displayName": "Google Antigravity",
+      "logo": "google-antigravity",
+      "familyId": "Antigravity",
+      "headerChipMode": "sign-in"
+    }
   }
 }

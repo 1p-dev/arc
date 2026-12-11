@@ -24,6 +24,11 @@ import {
   writeFileWithUndo,
 } from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import {
+  disableImportedJobForMerge,
+  isOutsideArchiveOrigin,
+  resolveImportedAutomationOrigin,
+} from "./import-origin.js";
 import { restoreRedacted } from "./redact.js";
 import { heldWorkspacePluginDir, holdWorkspacePlugins } from "./restore-hold.js";
 import { resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
@@ -151,6 +156,20 @@ export const jobApplier: EntityApplier = {
       job.workspaces = restoredJobWorkspaces(job.workspaces, ctx);
     }
     job.createdByAgent = mappedId(ctx, "agent", job.createdByAgent);
+    // Owner origin from the approving turn; never widen a recorded outside
+    // origin or a legacy `operatorDeviceDenial` (`jobs/store/job-origin.ts`).
+    const hasLegacyDenial = typeof job.operatorDeviceDenial === "string" && job.operatorDeviceDenial.trim().length > 0;
+    if (hasLegacyDenial) {
+      job.origin = isOutsideArchiveOrigin(job.origin) ? job.origin : null;
+    } else {
+      job.origin = resolveImportedAutomationOrigin(job.origin, ctx.approvingTurn) ?? null;
+    }
+    // On a merge, active jobs arrive cancelled (and notified) so the
+    // orchestrator sweep does not auto-resume them; the operator can resume.
+    // Full restore keeps job states as they were.
+    if (!ctx.hold) {
+      disableImportedJobForMerge(job, new Date().toISOString());
+    }
     upsertRow("jobs", job);
     // Clear dependents then reinsert to match the exported state exactly.
     db.prepare(`DELETE FROM runs WHERE jobId = ?`).run(...sqlParams(targetId));

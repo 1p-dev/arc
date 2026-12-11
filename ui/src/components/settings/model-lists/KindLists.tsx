@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { AlertCircle, RefreshCw, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { AddProviderButton } from "@/components/add-account/AddProviderButton";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
@@ -7,6 +9,8 @@ import { purposeInSentence } from "@/components/routing-list/copy";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { DEFAULT_POOL_ID, useAccountPools } from "@/gateway/accountPools";
 import { useGateway } from "@/gateway/hooks";
 import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
@@ -39,6 +43,8 @@ type Props = {
   lists: PurposeLists | undefined;
   /** True until the runtime has answered: the list holds its space, then a skeleton after 300 ms. */
   loading?: boolean;
+  /** Optional probe/load error to show with a Retry button. */
+  error?: string | null;
   /** Ask `models.purposes` again, as after a write. */
   refresh: () => Promise<void>;
   /** What the rows are, for the toast on a failed save: "the decision models". */
@@ -67,12 +73,25 @@ type Asking = { row: PurposeListRow; resolve: (yes: boolean) => void };
 export function KindLists(props: Props) {
   const { kind, lists, refresh, what } = props;
   const gateway = useGateway();
+  const { pools, defaultPoolId } = useAccountPools();
+  const activePool = useMemo(
+    () => pools.find((pool) => pool.id === defaultPoolId || pool.isDefault || pool.id === DEFAULT_POOL_ID) ?? pools[0],
+    [pools, defaultPoolId],
+  );
+  const poolDisabled = activePool?.disabledKinds?.[kind] === true;
   // The rows as the operator left them, held until the runtime's answer has caught up.
   const [pending, setPending] = useState<RoutingRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<Asking | null>(null);
 
   const shown = useMemo(() => shownListRows(lists), [lists]);
+  const routableWithAccount = useMemo(() => (lists?.routable ?? []).filter(hasAccount), [lists]);
+  const serving = useMemo(() => servingRows(lists), [lists]);
+  const allAccountsCooling =
+    !poolDisabled &&
+    serving.length === 0 &&
+    routableWithAccount.length > 0 &&
+    routableWithAccount.every((row) => !row.usable && row.reason === "unavailable");
   const byKey = useMemo(() => new Map(shown.map((entry) => [entry.row.key, entry.row] as const)), [shown]);
   // A row held for the operator's OK offers Allow, which asks once and writes its account's place for the kind.
   const rows = useMemo(
@@ -182,10 +201,41 @@ export function KindLists(props: Props) {
 
   const asked = asking?.row;
   const askedPhrase = asked ? rowBilling(asked) : undefined;
+  const effectiveRightNowEmpty = poolDisabled
+    ? `Nothing answers right now — ${props.use.toLowerCase()} is switched off for ${activePool?.name ?? "Default Pool"}. Re-enable it in Accounts & Pools.`
+    : allAccountsCooling
+      ? "Nothing answers right now — all accounts for these models are cooling or temporarily unavailable."
+      : props.rightNowEmpty;
   return (
     <div className="space-y-6" data-kind-lists={kind}>
+      {props.error ? (
+        <Notice role="alert" tone="danger" accent data-kind-error>
+          <AlertCircle aria-hidden="true" />
+          <NoticeText>{props.error}</NoticeText>
+          <NoticeEnd>
+            <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Try again
+            </Button>
+          </NoticeEnd>
+        </Notice>
+      ) : null}
+      {poolDisabled ? (
+        <Notice role="status" tone="warning" accent data-kind-pool-disabled>
+          <ShieldOff aria-hidden="true" />
+          <NoticeText>
+            {props.use} is switched off for {activePool?.name ?? "Default Pool"}. Models here will not run
+            automatically until it is turned back on.
+          </NoticeText>
+          <NoticeEnd>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/admin/accounts">Open Accounts &amp; Pools</Link>
+            </Button>
+          </NoticeEnd>
+        </Notice>
+      ) : null}
       {props.rightNow === false || props.loading ? null : (
-        <RightNow serving={servingRows(lists)} empty={props.rightNowEmpty}>
+        <RightNow serving={poolDisabled ? [] : serving} empty={effectiveRightNowEmpty}>
           {props.rightNowExtra}
         </RightNow>
       )}

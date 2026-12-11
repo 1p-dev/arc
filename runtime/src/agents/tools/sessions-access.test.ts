@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import {
   a2aDeniedMessage,
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
+  isOutsideSessionToolTurn,
   resolveEffectiveSessionToolsVisibility,
   resolveSandboxSessionToolsVisibility,
   resolveSandboxedSessionToolContext,
@@ -13,6 +15,7 @@ import { __testing as resolutionTesting } from "./sessions-resolution.js";
 
 afterEach(() => {
   resolutionTesting.setDepsForTest();
+  resetRunTurnOriginsForTest();
 });
 
 describe("resolveSessionToolsVisibility", () => {
@@ -49,6 +52,35 @@ describe("resolveEffectiveSessionToolsVisibility", () => {
       agents: { defaults: { sandbox: { sessionToolsVisibility: "all" } } },
     } as unknown as PlayerOneConfig;
     expect(resolveEffectiveSessionToolsVisibility({ cfg, sandboxed: true })).toBe("all");
+  });
+
+  it("clamps outside turns to tree (or self) even when sandbox visibility is all", () => {
+    const cfgAll = {
+      tools: { sessions: { visibility: "all" } },
+      agents: { defaults: { sandbox: { sessionToolsVisibility: "all" } } },
+    } as unknown as PlayerOneConfig;
+    expect(resolveEffectiveSessionToolsVisibility({ cfg: cfgAll, sandboxed: false, outsideTurn: true })).toBe("tree");
+    expect(resolveEffectiveSessionToolsVisibility({ cfg: cfgAll, sandboxed: true, outsideTurn: true })).toBe("tree");
+
+    const cfgSelf = {
+      tools: { sessions: { visibility: "self" } },
+    } as unknown as PlayerOneConfig;
+    expect(resolveEffectiveSessionToolsVisibility({ cfg: cfgSelf, sandboxed: false, outsideTurn: true })).toBe("self");
+
+    const policy = createAgentToAgentPolicy(cfgAll, { outsideTurn: true });
+    expect(policy.isAllowed("support", "main")).toBe(false);
+    expect(policy.isAllowed("support", "support")).toBe(true);
+  });
+});
+
+describe("isOutsideSessionToolTurn", () => {
+  it("returns true for outside or unknown held runs and false for operator runs or missing runId", () => {
+    expect(isOutsideSessionToolTurn(undefined)).toBe(false);
+    holdRunTurnOrigin("run-op", { origin: "operator", passedOn: false });
+    holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: false });
+    expect(isOutsideSessionToolTurn("run-op")).toBe(false);
+    expect(isOutsideSessionToolTurn("run-contact")).toBe(true);
+    expect(isOutsideSessionToolTurn("run-missing")).toBe(true);
   });
 });
 

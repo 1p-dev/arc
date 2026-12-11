@@ -104,6 +104,8 @@ export const ALLOWED_MANAGEMENT_KEY_SOURCE_TYPES: ReadonlySet<string> = new Set(
   "router-panel-ui-capture",
   "operator-ui",
   "manual",
+  // An item an operator extension made for its own router (`vault/operator-secrets.ts`, T-992c9b4b8aec).
+  "operator-extension",
 ]);
 
 function routerPanelOperatorContext(purpose: string): VaultAuthorizationContext {

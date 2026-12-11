@@ -72,5 +72,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "minimax",
+      "provider": "minimax",
+      "title": "MiniMax API",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "minimax-portal",
+      "provider": "minimax-portal",
+      "title": "MiniMax Token Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "minimax": {
+      "displayName": "MiniMax API",
+      "logo": "minimax",
+      "familyId": "MiniMax API",
+      "headerChipMode": "usage"
+    },
+    "minimax-portal": {
+      "displayName": "MiniMax Token Plan",
+      "logo": "minimax-portal",
+      "familyId": "MiniMax Token Plan",
+      "headerChipMode": "none"
+    }
   }
 }

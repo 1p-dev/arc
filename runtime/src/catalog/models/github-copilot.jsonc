@@ -116,6 +116,21 @@
     "plan": "always",
     // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
     "agentUseDefault": "on",
+    // Read 2026-12-06: https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements
+    // and https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#j-ai-features-training-and-your-data.
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "github.com › Profile picture › Copilot settings › Allow GitHub to use my data for AI model training",
+        "steps": [
+          "On GitHub, click your profile picture in the upper-right corner and select Copilot settings (or go to https://github.com/settings/copilot).",
+          "Open the Allow GitHub to use my data for AI model training dropdown menu.",
+          "Select Disabled (this setting is hidden on Copilot Business and Copilot Enterprise seats, where training is off under GitHub's Data Protection Agreement).",
+        ],
+        "link": "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements",
+      },
+    },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).

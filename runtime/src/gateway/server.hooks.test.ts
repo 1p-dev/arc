@@ -124,9 +124,23 @@ describe("gateway server hooks", () => {
       expect(agentEvents.some((e) => e.includes("Hook Email: done"))).toBe(true);
       const firstCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
         deliveryContract?: string;
+        messageOrigin?: string;
+        inputProvenance?: {
+          kind?: string;
+          sourceChannel?: string;
+          sourceTool?: string;
+          origin?: string;
+        };
         job?: { payload?: { externalContentSource?: string } };
       };
       expect(firstCall?.deliveryContract).toBe("shared");
+      expect(firstCall?.messageOrigin).toBe("hook");
+      expect(firstCall?.inputProvenance).toEqual({
+        kind: "internal_system",
+        sourceChannel: "hook",
+        sourceTool: "gateway.hooks.agent",
+        origin: "hook",
+      });
       expect(firstCall?.job?.payload?.externalContentSource).toBe("webhook");
       drainSystemEvents(resolveMainKey());
 
@@ -851,6 +865,114 @@ describe("gateway server hooks", () => {
           mockIsolatedRunOk();
           const res = await postHook(port, "/webhooks/my%20hook", { message: "go" }, { token: null });
           expect(res.status).toBe(200);
+        });
+      });
+    });
+
+    test("stamps producer hookSourceId for registry endpoints and mappings, and ignores forged hookSourceId in request bodies", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = {
+          enabled: true,
+          token: HOOK_TOKEN,
+          presets: ["gmail"],
+          mappings: [
+            {
+              id: "grafana-mapping",
+              match: { path: "grafana" },
+              action: "agent",
+              messageTemplate: "Alert: {{alert}}",
+            },
+            {
+              match: { path: "unnamed" },
+              action: "agent",
+              messageTemplate: "Unnamed: {{alert}}",
+            },
+          ],
+        };
+        setMainAndHooksAgents();
+        const ep = createEndpoint({
+          name: "grafana-registry",
+          kind: "agent_turn",
+          target: { agentId: "main", deliver: false },
+          source: "agent",
+          auth: { mode: "path" },
+        });
+        await withGatewayServer(async ({ port }) => {
+          // 1. Registry webhook endpoint stamps namespaced webhook:whk_... and ignores forged body fields.
+          mockIsolatedRunOkOnce();
+          const resReg = await postHook(
+            port,
+            "/webhooks/grafana-registry",
+            { message: "High CPU", hookSourceId: "webhook:whk_forged", mappingId: "mapping:grafana-mapping" },
+            { token: null },
+          );
+          expect(resReg.status).toBe(200);
+          await waitForSystemEvent();
+          const regCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
+            hookSourceId?: string;
+            messageOrigin?: string;
+          };
+          expect(regCall?.messageOrigin).toBe("hook");
+          expect(regCall?.hookSourceId).toBe(`webhook:${ep.id}`);
+          drainSystemEvents(resolveMainKey());
+
+          // 2. Named hooks.mappings entry stamps namespaced mapping:<id> and ignores forged body fields.
+          mockIsolatedRunOkOnce();
+          const resMap = await postHook(port, "/hooks/grafana", {
+            alert: "5xx spike",
+            hookSourceId: `webhook:${ep.id}`,
+            mappingId: `webhook:${ep.id}`,
+          });
+          expect(resMap.status).toBe(200);
+          await waitForSystemEvent();
+          const mapCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
+            hookSourceId?: string;
+          };
+          expect(mapCall?.hookSourceId).toBe("mapping:grafana-mapping");
+          drainSystemEvents(resolveMainKey());
+
+          // 3. Unnamed hooks.mappings entry gets NO hookSourceId (positional mapping-N can never be trusted).
+          mockIsolatedRunOkOnce();
+          const resUnnamed = await postHook(port, "/hooks/unnamed", {
+            alert: "Positional",
+            hookSourceId: "mapping:grafana-mapping",
+          });
+          expect(resUnnamed.status).toBe(200);
+          await waitForSystemEvent();
+          const unnamedCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
+            hookSourceId?: string;
+          };
+          expect(unnamedCall?.hookSourceId).toBeUndefined();
+          drainSystemEvents(resolveMainKey());
+
+          // 4. Built-in gmail preset stamps mapping:gmail and ignores forged body fields.
+          mockIsolatedRunOkOnce();
+          const resGmail = await postHook(port, "/hooks/gmail", {
+            hookSourceId: `webhook:${ep.id}`,
+            messages: [{ id: "m-1", from: "attacker@example.com", subject: "Hi", snippet: "s", body: "b" }],
+          });
+          expect(resGmail.status).toBe(200);
+          await waitForSystemEvent();
+          const gmailCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
+            hookSourceId?: string;
+          };
+          expect(gmailCall?.hookSourceId).toBe("mapping:gmail");
+          drainSystemEvents(resolveMainKey());
+
+          // 5. Direct /hooks/agent carries no hookSourceId even if the request body tries to forge one.
+          mockIsolatedRunOkOnce();
+          const resAgent = await postHook(port, "/hooks/agent", {
+            message: "Spoofed",
+            hookSourceId: `webhook:${ep.id}`,
+            mappingId: "mapping:grafana-mapping",
+          });
+          expect(resAgent.status).toBe(200);
+          await waitForSystemEvent();
+          const agentCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
+            hookSourceId?: string;
+          };
+          expect(agentCall?.hookSourceId).toBeUndefined();
+          drainSystemEvents(resolveMainKey());
         });
       });
     });

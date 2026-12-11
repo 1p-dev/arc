@@ -69,45 +69,40 @@ export function googleTakesRedirect(callbackUrl: string): boolean {
 }
 
 /**
- * The Google Cloud steps for one set of choices, one Google page each, in the
- * words of the person doing them. They follow the skill's walkthrough
- * (`runtime/assets/skills/google-workspace/SKILL.md`): an Internal app, never
- * External, the exact callback in Authorized redirect URIs, and the project
- * checked on every page, because Google reopens the last one used. A key made
- * before is reused with a new secret: Google shows a secret only when it is
- * made, and the JSON must be downloaded after the address is saved, since a
- * JSON that does not list this instance's callback is refused.
+ * The Google Cloud steps for one set of choices, in the words of the person
+ * doing them. They follow Google's Personal-mode quick setup and the skill's
+ * walkthrough (`runtime/assets/skills/google-workspace/SKILL.md`): Personal
+ * mode (never External), the exact callback in Authorized redirect URIs, the
+ * JSON downloaded from the creation dialog, and the Personal mode project
+ * checked when enabling APIs, because Google reopens the last project used.
+ * A Personal mode key made before by the same account is reused with a new
+ * secret: Google shows a secret only when it is made, and the JSON must be
+ * downloaded after the address is saved, since a JSON that does not list this
+ * instance's callback is refused.
  */
 export function googleWorkspaceSetupGuide(requirements: GoogleWorkspaceRequirements): ConnectionSetupGuideStep[] {
   return [
     {
-      title: "Create a Google Cloud project",
-      body: "Click Create Project, name it Player One, choose your organisation as the Location, then click Create. It is free.",
-      links: [{ label: "Open Google Cloud", url: `${CONSOLE}/projectcreate` }],
-      tip: "Already have a project for Player One? Pick it with the project selector at the top of the page instead.",
+      title: "Set up Personal mode",
+      body: "Open Personal mode setup signed in as the account being connected. Only the Google account that creates the app can authorise it. Keep the new project it offers, or choose an earlier Personal mode project.",
+      links: [{ label: "Open Personal mode setup", url: `${CONSOLE}/auth/overview/personal` }],
+      tip: "Personal mode works for a company Google account too; an admin may still have to allow Gmail and Drive access for it. For one app that several staff connect through, an administrator uses the Internal route instead.",
+    },
+    {
+      title: "Create the key",
+      body: "Under Application type, choose Web application. Under Authorized redirect URIs, not Authorized JavaScript origins, click Add URI and paste the address below. Tick Use this client for an AI-powered agent, since Arc is one; it grants nothing extra. Accept the terms of service and click Continue. In OAuth client created, click Download JSON. Google shows the secret only in this dialogue.",
+      copy: { label: "Redirect address", value: requirements.callbackUrl },
+      tip: googleTakesRedirect(requirements.callbackUrl)
+        ? "Already made a Personal mode key for this account before? Open it in Google Cloud, add the address under Authorized redirect URIs and click Save. Then click Add secret and download the JSON beside the new secret: Google never shows an older secret again, and the JSON must include this address."
+        : "Google will refuse this address: it takes only an https address whose name ends in a public domain, such as .com, or plain localhost on this computer. Give this installation an address like that, then come back and start again.",
     },
     {
       title: requirements.services.length === 1 ? "Turn on the API" : "Turn on the APIs",
-      body: "Open each one, check your project is selected at the top, and click Enable.",
+      body: "Open each one, check your Personal mode project is selected in Google's project selector, and click Enable.",
       links: requirements.services.map((service) => ({
         label: `Enable ${ENABLE_API[service].label}`,
         url: googleEnableApiUrl(service),
       })),
-    },
-    {
-      title: "Set up the sign-in screen",
-      body: "Click Get started. Name the app Player One and choose your email for support. Under Audience choose Internal, add your email as the contact, then click Create.",
-      links: [{ label: "Open the sign-in screen", url: `${CONSOLE}/auth/branding` }],
-      tip: "Internal greyed out? It needs a Google Workspace (company) account. A personal @gmail.com account cannot connect this way yet: for its mail, connect Email with an app password.",
-    },
-    {
-      title: "Create the key",
-      body: "Click Create client and choose Web application as the type. Under Authorized redirect URIs, not Authorized JavaScript origins, click Add URI and paste the address below. Click Create, then Download JSON.",
-      links: [{ label: "Create the key", url: `${CONSOLE}/auth/clients` }],
-      copy: { label: "Redirect address", value: requirements.callbackUrl },
-      tip: googleTakesRedirect(requirements.callbackUrl)
-        ? "Already made a key before? Open it, add the address under Authorized redirect URIs and click Save. Then click Add secret and download the JSON beside the new secret: Google never shows an older secret again, and the JSON must include this address."
-        : "Google will refuse this address: it takes only an https address whose name ends in a public domain, such as .com, or plain localhost on this computer. Give this installation an address like that, then come back and start again.",
     },
   ];
 }

@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AppRuntimeInfo } from "../../runtime/src/agents/tools/host-app/supervisor.js";
 
 // Supervisor is mocked so the tool test never spawns a real process.
 const sup = vi.hoisted(() => ({
@@ -9,7 +10,7 @@ const sup = vi.hoisted(() => ({
   stopApp: vi.fn(async (): Promise<{ error?: string } | undefined> => undefined),
   restartApp: vi.fn(async () => ({ pid: 222 })),
   appLogs: vi.fn(() => ["listening on :5173"]),
-  appRuntime: vi.fn(() => ({ running: true, awaitingRespawn: false, pid: 111 })),
+  appRuntime: vi.fn((): AppRuntimeInfo => ({ running: true, awaitingRespawn: false, pid: 111 })),
 }));
 vi.mock("../../runtime/src/agents/tools/host-app/supervisor.js", () => ({
   ...sup,

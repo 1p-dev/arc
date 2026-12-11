@@ -11,7 +11,7 @@
 //
 // Keep this pure (no React, no runtime) so the rules stay testable.
 
-import type { ActiveAgentConversation, TurnQueueWaiter } from "@/hooks/useActiveAgentConversations";
+import type { ActiveAgentConversation, TurnQueueHold, TurnQueueWaiter } from "@/hooks/useActiveAgentConversations";
 import type { AutomationCard, AutomationKind, AutomationProgress } from "@/lib/automations";
 import { formatRuntime } from "@/lib/automations";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
@@ -158,8 +158,30 @@ export function liveRunFromConversation(conversation: ActiveAgentConversation): 
   };
 }
 
-export function queuedRunFromWaiter(waiter: TurnQueueWaiter): LiveRun | null {
+export function queuedRunFromWaiter(
+  waiter: TurnQueueWaiter,
+  holds?: readonly TurnQueueHold[],
+): LiveRun | null {
   if (!waiter.sessionKey || !isDashboardAgentSession(waiter.sessionKey)) return null;
+  const activeHold =
+    waiter.class === "background" && !waiter.priority && !waiter.operator && holds && holds.length > 0
+      ? (holds.find((h) => h.key === "disk-safeguard") ?? holds.find((h) => h.key === "disk-critical") ?? holds[0])
+      : undefined;
+  if (activeHold) {
+    const isDisk = activeHold.key === "disk-critical" || activeHold.key === "disk-safeguard";
+    return {
+      id: `queued:${waiter.runId ?? waiter.sessionKey}:${waiter.position}`,
+      kind: "agent",
+      title: "Waiting to start",
+      agentId: agentIdFromSessionKey(waiter.sessionKey),
+      href: chatPathForSessionKey(waiter.sessionKey),
+      phase: "paused",
+      phaseLabel: isDisk ? "Paused: disk" : "Paused",
+      startedAtMs: waiter.enqueuedAtMs,
+      queuePosition: waiter.position,
+      progress: { current: activeHold.reason },
+    };
+  }
   return {
     id: `queued:${waiter.runId ?? waiter.sessionKey}:${waiter.position}`,
     kind: "agent",

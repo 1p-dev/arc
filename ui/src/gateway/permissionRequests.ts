@@ -64,6 +64,28 @@ export type PermissionRequestChange =
       kind: "share";
       action: string;
       [field: string]: unknown;
+    }
+  | {
+      /**
+       * Per-agent `outsideRelayTargets` (runtime canon/permission-requests-outside-relay.ts):
+       * canonical `agent:<id>:subagent:<id>` sessions that outside turns on the target agent
+       * may message across the outside team-chat fence, or `null` to clear the override.
+       */
+      kind: "outside-relay-targets";
+      targets: string[] | null;
+      expectedPrevious: string[] | null;
+      inheritedDefaults?: string[];
+    }
+  | {
+      /**
+       * Per-agent `trustedRelayHooks` (runtime canon/permission-requests-outside-relay.ts):
+       * webhook endpoint IDs (`whk_...`) or `hooks.mappings` IDs whose relays wake an
+       * approved operator relay target with its own rights, or `null` to clear.
+       */
+      kind: "trusted-relay-hooks";
+      hooks: string[] | null;
+      expectedPrevious: string[] | null;
+      hookLabels?: Record<string, string>;
     };
 
 /**
@@ -76,7 +98,7 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   "video-description": "Video understanding",
   transcription: "Transcription",
   "web-search": "Web search",
-  embedding: "Embeddings",
+  embedding: "Memory search",
   speech: "Speech",
   narration: "Narration",
   "realtime-transcription": "Live-call transcription",

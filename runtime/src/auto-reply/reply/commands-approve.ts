@@ -4,9 +4,10 @@ import {
 } from "../../../extensions/telegram/api.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
+import { isOperatorChannelConfigSender } from "../../infra/exec-approval-chat-approver.js";
 import { resolveChannelExecApprovalsEnabled } from "../../infra/exec-approval-chat.js";
 import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
-import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../utils/message-channel.js";
+import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES, isInternalMessageChannel } from "../../utils/message-channel.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
 
@@ -84,6 +85,42 @@ function parseApproveCommand(raw: string): ParsedApproveCommand | null {
   return { ok: false, error: USAGE };
 }
 
+/** One line for every sender who is not the operator, whether or not the id names a card. */
+export const NOT_OPERATOR_REPLY = "❌ Only the operator can answer approval cards. Answer it in the app.";
+
+/**
+ * The operator on this channel: the owner verdict `command-auth.ts` gave this
+ * message (`commands.ownerAllowFrom`, or the app's own session authority), or
+ * the operator's own address for the channel on their contact card. The same
+ * two sources the channel's approval buttons accept
+ * (`isExecApprovalChatOperatorSender`). A sender whose identity the channel
+ * could not verify matches neither.
+ */
+function isApprovalOperator(params: Parameters<CommandHandler>[0]): boolean {
+  // Inbound email never counts as the operator (D-1211). Decide from ingress
+  // (`Provider`/`Surface`), never `OriginatingChannel`, so a webchat/CLI turn
+  // delivering into an email-scoped chat still carries operator authority.
+  if (
+    params.ctx.Provider?.trim().toLowerCase() === "email" ||
+    params.ctx.Surface?.trim().toLowerCase() === "email" ||
+    (!params.ctx.Provider && !params.ctx.Surface && params.command.channel.trim().toLowerCase() === "email")
+  ) {
+    return false;
+  }
+  if (params.command.senderIsOwner) {
+    return true;
+  }
+  const senderId = params.ctx.SenderId?.trim();
+  if (!senderId || params.ctx.SenderIdentityUnverified === true) {
+    return false;
+  }
+  return isOperatorChannelConfigSender({
+    channel: params.command.channel,
+    accountId: params.ctx.AccountId,
+    senderId,
+  });
+}
+
 function buildResolvedByLabel(params: Parameters<CommandHandler>[0]): string {
   const channel = params.command.channel;
   const sender = params.command.senderId ?? "unknown";
@@ -104,23 +141,26 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
     return { shouldContinue: false };
   }
 
+  // Answering an approval card is the operator's alone (T-1207). On a
+  // messaging channel that means the operator by identity, by the rule the
+  // channel's approval buttons already use; an explicit Telegram
+  // `execApprovals` block keeps its own approver list, and the app's own
+  // channel goes by the client's scopes below, as the web card does. This
+  // comes before the usage check and any id lookup, so a contact learns
+  // nothing about which cards exist.
+  const telegramExplicit =
+    params.command.channel === "telegram" &&
+    resolveChannelExecApprovalsEnabled(params.cfg, "telegram", params.ctx.AccountId) !== undefined;
+  if (!isInternalMessageChannel(params.command.channel) && !telegramExplicit && !isApprovalOperator(params)) {
+    logVerbose(`Ignoring /approve from a sender who is not the operator: ${params.command.senderId || "<unknown>"}`);
+    return { shouldContinue: false, reply: { text: NOT_OPERATOR_REPLY } };
+  }
+
   if (!parsed.ok) {
     return { shouldContinue: false, reply: { text: parsed.error } };
   }
 
-  // With no explicit `execApprovals` for the account, the operator answers
-  // from their own chat (infra/exec-approval-chat.ts), so the owner may type
-  // /approve there too; an explicit block keeps its own approver list.
-  const telegramDefault =
-    params.command.channel === "telegram" &&
-    resolveChannelExecApprovalsEnabled(params.cfg, "telegram", params.ctx.AccountId) === undefined;
-  if (telegramDefault && !params.command.senderIsOwner) {
-    return {
-      shouldContinue: false,
-      reply: { text: "❌ You are not authorized to approve exec requests on Telegram." },
-    };
-  }
-  if (params.command.channel === "telegram" && !telegramDefault) {
+  if (telegramExplicit) {
     if (!isTelegramExecApprovalClientEnabled({ cfg: params.cfg, accountId: params.ctx.AccountId })) {
       return {
         shouldContinue: false,

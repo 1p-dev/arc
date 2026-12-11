@@ -150,10 +150,12 @@ describe("plugin contract registry", () => {
     const ids = imageGenerationProviderContractRegistry.map((entry) => entry.provider.id);
     expect(ids).toEqual([...new Set(ids)]);
   });
-  it("keeps multi-provider plugin ownership explicit", () => {
-    expect(findProviderIdsForPlugin("google")).toEqual(["google", "google-gemini-cli"]);
+  it("keeps multi-provider and split-provider plugin ownership explicit", () => {
+    expect(findProviderIdsForPlugin("google")).toEqual(["google"]);
+    expect(findProviderIdsForPlugin("google-gemini-cli")).toEqual(["google-gemini-cli"]);
     expect(findProviderIdsForPlugin("minimax")).toEqual(["minimax", "minimax-portal"]);
-    expect(findProviderIdsForPlugin("openai")).toEqual(["openai", "openai-codex"]);
+    expect(findProviderIdsForPlugin("openai")).toEqual(["openai"]);
+    expect(findProviderIdsForPlugin("openai-codex")).toEqual(["openai-codex"]);
   });
 
   it("keeps bundled web search ownership explicit", () => {
@@ -184,17 +186,16 @@ describe("plugin contract registry", () => {
     expect(findMediaUnderstandingProviderIdsForPlugin("minimax")).toEqual(["minimax", "minimax-portal"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("mistral")).toEqual(["mistral"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("moonshot")).toEqual(["moonshot"]);
-    expect(findMediaUnderstandingProviderIdsForPlugin("openai")).toEqual(["openai", "openai-codex"]);
+    expect(findMediaUnderstandingProviderIdsForPlugin("openai")).toEqual(["openai"]);
+    expect(findMediaUnderstandingProviderIdsForPlugin("openai-codex")).toEqual(["openai-codex"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("zai")).toEqual(["zai"]);
   });
 
   it("keeps bundled image-generation ownership explicit", () => {
     expect(findImageGenerationProviderIdsForPlugin("fal")).toEqual(["fal"]);
     expect(findImageGenerationProviderIdsForPlugin("google")).toEqual(["google"]);
-    // 5ef04d6b1 registered gpt-image-2 under openai-codex, so the openai plugin
-    // deliberately owns two image-generation provider ids: the API-key one and
-    // the ChatGPT-subscription one.
-    expect(findImageGenerationProviderIdsForPlugin("openai")).toEqual(["openai", "openai-codex"]);
+    expect(findImageGenerationProviderIdsForPlugin("openai")).toEqual(["openai"]);
+    expect(findImageGenerationProviderIdsForPlugin("openai-codex")).toEqual(["openai-codex"]);
   });
 
   it("keeps bundled provider and web search tool ownership explicit", () => {
@@ -233,17 +234,29 @@ describe("plugin contract registry", () => {
       webSearchProviderIds: [],
     });
     expect(findRegistrationForPlugin("google")).toMatchObject({
-      providerIds: ["google", "google-gemini-cli"],
+      providerIds: ["google"],
       speechProviderIds: [],
       mediaUnderstandingProviderIds: ["google"],
       imageGenerationProviderIds: ["google"],
       webSearchProviderIds: ["gemini"],
     });
+    expect(findRegistrationForPlugin("google-gemini-cli")).toMatchObject({
+      providerIds: ["google-gemini-cli"],
+      speechProviderIds: [],
+      mediaUnderstandingProviderIds: [],
+      imageGenerationProviderIds: [],
+    });
     expect(findRegistrationForPlugin("openai")).toMatchObject({
-      providerIds: ["openai", "openai-codex"],
+      providerIds: ["openai"],
       speechProviderIds: ["openai"],
-      mediaUnderstandingProviderIds: ["openai", "openai-codex"],
-      imageGenerationProviderIds: ["openai", "openai-codex"],
+      mediaUnderstandingProviderIds: ["openai"],
+      imageGenerationProviderIds: ["openai"],
+    });
+    expect(findRegistrationForPlugin("openai-codex")).toMatchObject({
+      providerIds: ["openai-codex"],
+      speechProviderIds: [],
+      mediaUnderstandingProviderIds: ["openai-codex"],
+      imageGenerationProviderIds: ["openai-codex"],
     });
     expect(findRegistrationForPlugin("elevenlabs")).toMatchObject({
       providerIds: [],

@@ -237,6 +237,7 @@ async function canRevealReadinessDetails(params: {
     req: params.req,
     trustedProxies: params.trustedProxies,
     allowRealIpFallback: params.allowRealIpFallback,
+    allowPlatformCaller: false,
   });
   return authResult.ok;
 }
@@ -1029,6 +1030,7 @@ export function createHooksRequestHandler(
               payload: payload as Record<string, unknown>,
               sessionKey: sessionKey.value,
             }),
+            ...(mapped.mappingId ? { hookSourceId: mapped.mappingId } : {}),
           });
           rememberHookRunId(replayKey, runId, now);
           recordEndpointFireByName(subPath, { ok: true });

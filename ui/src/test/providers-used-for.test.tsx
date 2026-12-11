@@ -245,7 +245,7 @@ describe("the Used for section in the account window", () => {
     const claudePanel = await openAccount("anthropic:max");
     fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
     const keyPanel = await openAccount("openai:default");
-    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Embeddings:/ }));
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Memory search:/ }));
     await waitFor(() =>
       expect(calls("providers.setAccountPlace")).toEqual([
         { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" },
@@ -302,9 +302,9 @@ describe("why a use is where it is", () => {
     const keyPanel = await openAccount("openai:default");
     const note = (kind: string) =>
       keyPanel.querySelector(`[data-used-for-kind="${kind}"] [data-used-for-note]`)?.textContent;
-    expect(note("chat")).toBe("Off: Claude and ChatGPT cover Chat.");
-    expect(note("image-generation")).toBe("Off: ChatGPT covers Making images.");
-    expect(note("transcription")).toBe("Off: only when you pick it.");
+    expect(note("chat")).toBe("Only when you pick it. Claude and ChatGPT cover Chat automatically.");
+    expect(note("image-generation")).toBe("Only when you pick it. ChatGPT covers Making images automatically.");
+    expect(note("transcription")).toBe("Only when you pick it.");
     expect(note("spoken-replies")).toBe("First choice.");
     expect(note("judgement")).toBe("Second choice.");
     expect(note("embedding")).toBe("First choice.");
@@ -327,7 +327,7 @@ describe("the top line", () => {
     });
     expect(line.textContent).toContain("2 uses can add to a bill");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
-    expect(line.textContent).not.toContain("Spoken replies and Embeddings, on OpenAI.");
+    expect(line.textContent).not.toContain("Spoken replies and Memory search, on OpenAI.");
     expect(within(line).queryByRole("button", { name: "Show OpenAI" })).toBeNull();
   });
 
@@ -337,7 +337,7 @@ describe("the top line", () => {
     fireEvent.click(toggle());
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(line.textContent).toContain("Spoken replies and Embeddings, on OpenAI.");
+    expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI.");
     // No modal open until Show opens it.
     expect(kindsIn("openai:default")).toEqual([]);
     fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
@@ -410,7 +410,7 @@ describe("the top line", () => {
       },
     };
     await renderPage();
-    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Embeddings"));
+    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Memory search"));
     // Spoken replies still has the free voice used automatically: not named.
     expect(document.querySelector("[data-quiet-kinds]")?.textContent).not.toContain("Spoken replies");
   });
@@ -431,7 +431,10 @@ describe("an account whose last step was closed early", () => {
     await renderPage([CLAUDE, CHATGPT, { ...KEY, placeStepOpen: true }]);
     expect(document.querySelector('[data-step-offered-chip="openai:default"]')).toHaveTextContent("Finish setup");
     await openAccount("openai:default");
-    fireEvent.click(screen.getByRole("button", { name: "Choose what it is used for" }));
+    expect(document.querySelector('[data-step-offered="openai:default"]')).toHaveTextContent(
+      "Waiting for your OK: chat won't use this connection until you click Allow.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("OpenAI is connected")).toBeInTheDocument();
     // The held use starts where the default proposes it; nothing is written yet.

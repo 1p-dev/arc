@@ -48,9 +48,11 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 
-import AdminVoice from "@/pages/admin/AdminVoice";
+import AdminRouting from "@/pages/admin/AdminRouting";
 import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
+import { ROUTING_VOICE_SUB_TABS } from "@/components/settings/routing-tabs";
 import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
+import { adminRouteForLegacyPath } from "@/lib/legacy-routes";
 import { voiceUseLabels } from "@/components/settings/model-lists/voice-uses";
 import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 import { expectOpensOnGroup } from "@/test/helpers/add-account";
@@ -155,14 +157,14 @@ function Where() {
   );
 }
 
-/** The page at an address, routed as App.tsx routes it. */
+/** The page at an address, routed as App.tsx routes it (with legacy /admin/voice* mapped onto /admin/routing/other/voice*). */
 function renderAt(path: string) {
+  const mapped = adminRouteForLegacyPath(path) ?? path;
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[mapped]}>
       <Routes>
-        {VOICE_SUB_TABS.map((tab) => (
-          <Route key={tab.key} path={tab.path} element={<AdminVoice />} />
-        ))}
+        <Route path="/admin/routing/other/voice" element={<AdminRouting />} />
+        <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
       </Routes>
       <Where />
     </MemoryRouter>,
@@ -187,15 +189,19 @@ describe("Admin > Voice Models: a tab for each kind, each its own address", () =
     expect(voiceSubTabFromPath("/admin/voice/unknown")).toBe("speech");
   });
 
-  it("is routed in App, titled in Layout, and named by the skills", () => {
+  it("is routed in App, titled in Layout, and redirects every legacy /admin/voice route", () => {
     const app = readFileSync("src/App.tsx", "utf8");
     const layout = readFileSync("src/components/Layout.tsx", "utf8");
+    expect(app).toContain('<Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />');
+    for (const tab of ROUTING_VOICE_SUB_TABS) {
+      expect(layout).toContain(`"${tab.path}": { title: "Routing & Models"`);
+    }
     for (const tab of VOICE_SUB_TABS) {
-      expect(app).toContain(`<Route path="${tab.path}" element={<AdminVoice />} />`);
-      expect(layout).toContain(`"${tab.path}": { title: "Voice Models"`);
+      const target = ROUTING_VOICE_SUB_TABS.find((t) => t.key === tab.key)!.path;
+      expect(adminRouteForLegacyPath(tab.path)).toBe(target);
     }
     const skill = readFileSync("../runtime/assets/skill-data/ui-voice/SKILL.md", "utf8");
-    for (const tab of VOICE_SUB_TABS) expect(skill).toContain(`\`${tab.path}\``);
+    for (const tab of ROUTING_VOICE_SUB_TABS) expect(skill).toContain(`\`${tab.path}\``);
   });
 
   it("lands an old link to /admin/voice on Speech, its list on the page", async () => {
@@ -210,15 +216,15 @@ describe("Admin > Voice Models: a tab for each kind, each its own address", () =
     await waitFor(() => expect(screen.getByRole("link", { name: "Transcription" }).getAttribute("aria-current")).toBe("page"));
     await waitFor(() => upperList());
     fireEvent.click(screen.getByRole("link", { name: "Calls" }));
-    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice/calls"));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/routing/other/voice/calls"));
     await waitFor(() => expect(keysIn(upperList())).toEqual(["player-one-fixture-l6"]));
     fireEvent.click(screen.getByRole("link", { name: "Speech" }));
-    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice"));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/routing/other/voice"));
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice/calls"));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/routing/other/voice/calls"));
     expect(screen.getByRole("link", { name: "Calls" }).getAttribute("aria-current")).toBe("page");
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice/transcription"));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/routing/other/voice/transcription"));
   });
 });
 
@@ -328,10 +334,13 @@ describe("Admin > Voice Models > Transcription", () => {
     expect(within(lowerList()).getByText("Fixture Transcribe B")).toBeTruthy();
   });
 
-  it("puts Listening on calls under Transcription: what a chained call listens with", async () => {
+  it("puts Listening on calls under Transcription: what a chained call and live dictation listen with", async () => {
     renderAt("/admin/voice/transcription");
-    const section = await waitFor(() => screen.getByRole("region", { name: "Listening on calls" }));
+    const section = await waitFor(() =>
+      screen.getByRole("region", { name: "Listening on calls and live dictation" }),
+    );
     expect(within(section).getByText(/What a chained call listens with/)).toBeTruthy();
+    expect(within(section).getByText(/what live dictation in the chat box listens with/)).toBeTruthy();
   });
 
   it("says a transcriber installed on the machine and phone lines do not follow the list", async () => {
@@ -780,7 +789,7 @@ describe("Admin > Voice Models: what a list is for, and who it does not decide f
     });
     expect(scope.textContent).toContain("the calls of an agent with no voice of its own");
     expect(scope.textContent).toContain("the free Microsoft voice speaks replies only");
-    expect(within(scope).getByRole("link", { name: "Calls" }).getAttribute("href")).toBe("/admin/voice/calls");
+    expect(within(scope).getByRole("link", { name: "Calls" }).getAttribute("href")).toBe("/admin/routing/other/voice/calls");
   });
 
   it("names on Speech only the agents whose own voice bypasses it, each linking to its voice settings", async () => {

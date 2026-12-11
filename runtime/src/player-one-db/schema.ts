@@ -21,6 +21,7 @@ import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { ensureAgentHarnessSchema } from "./agent-harness-schema.js";
 import { ensureAgentMcpServersSchema } from "./agent-mcp-servers-schema.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
+import { ensureArcDivisionsSchema } from "./arc-divisions-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
 import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
@@ -31,6 +32,7 @@ import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
+import { ensureSkillNoteWritersSchema } from "./skill-note-writers-schema.js";
 import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
@@ -258,7 +260,41 @@ const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION + 1;
  * Chained after agent MCP servers, never a literal.
  */
 const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION;
+/**
+ * Compaction report attribution (T-8c41f6a3e0b9): adds the nullable
+ * `startedBy` column (`operator`, `agent`, `trigger`, `idle`, `overflow`) to
+ * `compaction_reports` in `ensureCompactionReportColumns`. Additive column only
+ * with no boot backfill; the version moves so `1p.db` is copied before the
+ * migration on first boot (D-687ad6f74548). Chained after memory accounts vault
+ * index, never a literal.
+ */
+const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION + 1;
+/**
+ * Per-(target session, sender session) latest-delivered watermark for queued
+ * inter-session messages (T-7e2c9a14b5f3): adds `session_input_sender_watermarks`
+ * so delayed queued messages overtaken by a newer delivery from the same sender
+ * can be flagged `"superseded by <time> message"` in O(1) without scanning
+ * receipts or transcripts. Additive table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * compaction report attribution, never a literal.
+ */
+const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION + 1;
+/**
+ * Skill note writers (T-1207, the fresh check of a full restore): the
+ * `skill_note_writers` table, owned by `ensureSkillNoteWritersSchema` in
+ * `skill-note-writers-schema.ts`. A new table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * the session input sender watermarks, never a literal.
+ */
+const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION + 1;
+/**
+ * Arc division display names (T-1210): the `arc_divisions` table, owned by
+ * `ensureArcDivisionsSchema` in `arc-divisions-schema.ts`. A new table only;
+ * the version moves so `1p.db` is copied before the migration on first boot
+ * (D-687ad6f74548). Chained after `skill_note_writers`, never a literal.
+ */
+const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1038,6 +1074,16 @@ function ensureProjectDefaultWorkspaceColumn(db: DatabaseSync): void {
   }
 }
 
+function ensureProjectPoolColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "allowed_pools_json")) {
+    db.exec("ALTER TABLE projects ADD COLUMN allowed_pools_json TEXT");
+  }
+  if (!columns.some((column) => column.name === "default_pool_id")) {
+    db.exec("ALTER TABLE projects ADD COLUMN default_pool_id TEXT");
+  }
+}
+
 function ensureProjectLinkAccessColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(project_links)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "access")) {
@@ -1114,6 +1160,13 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
       ON session_locator_state(sessionKey) WHERE reportState = 'pruning'
   `);
+}
+
+function ensureCompactionReportColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(compaction_reports)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "startedBy")) {
+    db.exec("ALTER TABLE compaction_reports ADD COLUMN startedBy TEXT");
+  }
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1686,6 +1739,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       avatar_value TEXT,
       is_pinned   INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
       default_workspace_id TEXT,
+      allowed_pools_json TEXT,
+      default_pool_id TEXT,
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -2233,6 +2288,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       toTs              INTEGER,
       report            TEXT,
       createdAt         TEXT,
+      startedBy         TEXT,
       PRIMARY KEY (sessionKey, operationId)
     );
 
@@ -2272,6 +2328,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
       ON session_input_receipts(completed_at);
+
+    CREATE TABLE IF NOT EXISTS session_input_sender_watermarks (
+      session_key TEXT NOT NULL,
+      source_session_key TEXT NOT NULL,
+      latest_created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (session_key, source_session_key)
+    );
 
     CREATE TABLE IF NOT EXISTS media_audio_transcript_checkpoints (
       delivery_id        TEXT NOT NULL,
@@ -2779,6 +2843,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
+  ensureProjectPoolColumns(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
@@ -2790,8 +2855,11 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureSeatKeysSchema(db);
   ensureMemoryAccountsSchema(db);
   ensureMemoryCopiesSchema(db);
+  ensureSkillNoteWritersSchema(db);
+  ensureArcDivisionsSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
+  ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
   rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);

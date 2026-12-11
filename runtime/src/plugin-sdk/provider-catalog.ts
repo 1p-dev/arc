@@ -20,7 +20,7 @@ export { buildMinimaxPortalProvider, buildMinimaxProvider } from "../../extensio
 export { buildModelStudioProvider } from "../../extensions/modelstudio/provider-catalog.js";
 export { buildMoonshotProvider } from "../../extensions/moonshot/provider-catalog.js";
 export { buildNvidiaProvider } from "../../extensions/nvidia/provider-catalog.js";
-export { buildOpenAICodexProvider } from "../../extensions/openai/openai-codex-catalog.js";
+export { buildOpenAICodexProvider } from "../../extensions/openai-codex/openai-codex-catalog.js";
 export { buildOpenrouterProvider } from "../../extensions/openrouter/provider-catalog.js";
 export { QIANFAN_BASE_URL, buildQianfanProvider } from "../../extensions/qianfan/provider-catalog.js";
 export { buildSyntheticProvider } from "../../extensions/synthetic/provider-catalog.js";

@@ -43,8 +43,10 @@ import { curatedCatalogueRevision, curatedDefaultFor, curatedKindModels } from "
  */
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
 import { voiceCallStarterOrigin } from "../../voice/call-starter-origin.js";
+import { stricterTurnUseContext, voiceCallTurnContext } from "../../voice/call-turn-context.js";
 import {
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
@@ -84,6 +86,7 @@ import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { resolveCallerTurnUseContext, resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 const logVoice = createSubsystemLogger("voice");
 
@@ -177,9 +180,12 @@ export function voiceModelCatalogue(): {
  * The voice resolver's answer for every voice function of an agent, for `voice.config.get` with `route`; undefined
  * when it cannot be read, so the agent's voice settings still answer (the pages draw no route then).
  */
-async function readVoiceRoute(agentId: string, config: AgentVoiceConfig) {
+async function readVoiceRoute(agentId: string, config: AgentVoiceConfig, turnContext: TurnUseContext) {
   try {
-    return (await import("../../voice/resolver/explain.js")).explainAgentVoice(agentId, { agentVoice: config });
+    return (await import("../../voice/resolver/explain.js")).explainAgentVoice(agentId, {
+      agentVoice: config,
+      turnContext,
+    });
   } catch (error) {
     logVoice.warn(
       `voice.config.get: no route for agent=${agentId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -193,9 +199,14 @@ async function readVoiceRoute(agentId: string, config: AgentVoiceConfig) {
  * and the one this agent's call would speak with (the voice resolver's `realtimeWithOptions`); undefined when they
  * cannot be read, so the voice settings still answer.
  */
-function readRealtimeWithOptions(agentVoice: AgentVoiceConfig) {
+function readRealtimeWithOptions(agentVoice: AgentVoiceConfig, turnContext: TurnUseContext) {
   try {
-    return realtimeWithOptions(loadConfig(), agentVoice, connectedVoiceProviders(), connectedVoiceBotSupports);
+    return realtimeWithOptions(
+      loadConfig(),
+      agentVoice,
+      connectedVoiceProviders({ turnContext }),
+      connectedVoiceBotSupports,
+    );
   } catch (error) {
     logVoice.warn(
       `voice.config.get: no Realtime with options: ${error instanceof Error ? error.message : String(error)}`,
@@ -212,20 +223,27 @@ function readRealtimeWithOptions(agentVoice: AgentVoiceConfig) {
  */
 async function readAgentVoicePlan(
   config: AgentVoiceConfig,
+  turnContext: TurnUseContext,
 ): Promise<{ refused: false } | { refused: true; voiceId: string; message: string } | undefined> {
   try {
     const voiceId = config.ttsVoiceId?.trim();
-    const provider = chainedCallProvider(config, connectedVoiceProviders());
+    const provider = chainedCallProvider(config, connectedVoiceProviders({ turnContext }));
     // A call that runs realtime speaks with the Realtime voice; one whose mode is realtime with no row that can serve
     // runs chained on this voice, so its plan is checked.
     if (
       provider !== "elevenlabs" ||
       !voiceId ||
-      realtimeCallChoice(loadConfig(), config, connectedVoiceProviders(), undefined, connectedVoiceBotSupports)
+      realtimeCallChoice(
+        loadConfig(),
+        config,
+        connectedVoiceProviders({ turnContext }),
+        undefined,
+        connectedVoiceBotSupports,
+      )
     ) {
       return undefined;
     }
-    const connection = await resolveVoiceConnection(provider);
+    const connection = await resolveVoiceConnection(provider, { turnContext });
     const plan = await checkElevenLabsVoicePlan({
       apiKey: connection.apiKey, // secret-scan-ok: the connection's key passed through, not a literal
       baseUrl: connection.baseUrl,
@@ -413,6 +431,16 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
       const preexistingCall = requestedSessionKey ? getVoiceSession({ sessionKey: requestedSessionKey }) : undefined;
       const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
+      // The turn the call is, for the accounts it may use (T-1207): this connection's, in the chat it names, the
+      // chat-path reader dictation uses (#1033); a reconnect never widens the registered call's (`voiceCallTurnContext`).
+      const callerTurn = resolveDictationTurnUseContext({
+        client,
+        sessionKey: requestedSessionKey,
+        agentId: requestAgentId,
+      });
+      const callTurn = preexistingCall
+        ? stricterTurnUseContext(callerTurn, voiceCallTurnContext(preexistingCall))
+        : callerTurn;
       // Helper: use request value, fall back to agent config, then undefined.
       const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
         requestVal || configVal || undefined;
@@ -423,7 +451,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         voiceLanguageTag(agentVoice?.sttLanguage),
       );
       // The voice providers whose connection can serve voice now.
-      const connected = connectedVoiceProviders();
+      // An account the call's turn may not use is not connected for it, so the lists pass to the next provider.
+      const connected = connectedVoiceProviders({ turnContext: callTurn });
       // Fast voice: the agent's own switch, while OpenAI is connected. The
       // whole call then runs on OpenAI Realtime, so both speech directions are
       // OpenAI whatever the agent's usual voice is.
@@ -519,6 +548,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ttsUse: route.ttsUse,
         sttCredentialId: route.sttCredentialId,
         ttsCredentialId: route.ttsCredentialId,
+        turnContext: callTurn,
       });
 
       // The resolver's voice; a fast-voice call's own cues speak in the Realtime voice.
@@ -970,9 +1000,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
    * sentence naming the Accounts page. A provider is connected there, once, for
    * every kind of model it offers.
    */
-  "voice.connections": async ({ respond }) => {
+  "voice.connections": async ({ respond, client }) => {
     try {
-      respond(true, { providers: voiceConnectionStatuses() });
+      // What this connection's turn may use (T-1207): the operator's own page sees its accounts as they serve it.
+      respond(true, {
+        providers: voiceConnectionStatuses({ turnContext: resolveDictationTurnUseContext({ client }) }),
+      });
     } catch (error) {
       respond(false, undefined, {
         code: "voice_connections_error",
@@ -981,9 +1014,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "voice.provider.listVoices": async ({ params, respond }) => {
+  "voice.provider.listVoices": async ({ params, respond, client }) => {
     try {
-      const voices = await listProviderVoices({ provider: params?.provider });
+      const voices = await listProviderVoices({
+        provider: params?.provider,
+        turnContext: resolveDictationTurnUseContext({ client }),
+      });
       respond(true, { voices });
     } catch (error) {
       respond(false, undefined, {
@@ -997,21 +1033,29 @@ export const voiceHandlers: GatewayRequestHandlers = {
     respond(true, voiceModelCatalogue());
   },
 
-  "voice.config.get": async ({ params, respond }) => {
+  "voice.config.get": async ({ params, respond, client }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
     const stateDir = resolvePlayerOneStateDir();
     const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
     const config = getAgentVoiceConfig(agentId, stateDir) || {};
+    // What this connection's turn may use (T-1207).
+    // An in-process call (the `models` tool's `voice` read) names its calling session and live run; only an owner connection may.
+    const pageTurn = resolveCallerTurnUseContext({
+      client,
+      callerSessionKey: params?.callerSessionKey,
+      callerRunId: params?.callerRunId,
+      agentId,
+    });
     // The Voice pages ask (`checkPlan`) whether the account's plan lets this
     // voice speak; nothing else pays for the two provider reads.
-    const voicePlan = params?.checkPlan === true ? await readAgentVoicePlan(config) : undefined;
+    const voicePlan = params?.checkPlan === true ? await readAgentVoicePlan(config, pageTurn) : undefined;
     // `route` asks the voice resolver what each voice function takes for this agent and the level that decides it
     // (the Voice Models tabs name the agents that bypass a list; the agent's voice page; the `models` tool's `voice`
     // read).
-    const route = params?.route === true ? await readVoiceRoute(agentId, config) : undefined;
+    const route = params?.route === true ? await readVoiceRoute(agentId, config, pageTurn) : undefined;
     // `realtimeWith` asks what the agent's Realtime with can name now (its control on the agent's voice page).
-    const realtimeWith = params?.realtimeWith === true ? readRealtimeWithOptions(config) : undefined;
+    const realtimeWith = params?.realtimeWith === true ? readRealtimeWithOptions(config, pageTurn) : undefined;
     respond(true, {
       agentId,
       config,
@@ -1054,7 +1098,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "voice.config.set": async ({ params, respond }) => {
+  "voice.config.set": async ({ params, respond, client }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
     const stateDir = resolvePlayerOneStateDir();
@@ -1071,7 +1115,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
               ...staleOnProviderChange(
                 stored,
                 patch,
-                inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
+                inferredOwnSpeechProvider(stored, () =>
+                  connectedVoiceProviders({ turnContext: resolveDictationTurnUseContext({ client, agentId }) }),
+                ),
               ),
               // The call mode takes the place of the older Fast voice switch: a file written with it keeps one of them.
               ...(patch.callMode && stored?.realtimeMode !== undefined ? (["realtimeMode"] as const) : []),

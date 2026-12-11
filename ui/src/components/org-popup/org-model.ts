@@ -76,6 +76,7 @@ function labelName(label: string | null | undefined, divisionNames?: ReadonlyMap
 export function stateOf(session: OrgSession): OrgState {
   if (session.state === "running" && !session.halted) return "running";
   if (session.state && FAILED_RUNS.has(session.state)) return "failed";
+  if (session.state === "paused") return "waiting";
   if (session.latestEntry && WAITING_STATUSES.has(session.latestEntry.status)) return "waiting";
   return "idle";
 }

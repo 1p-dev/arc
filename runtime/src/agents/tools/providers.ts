@@ -16,11 +16,12 @@ import {
   isOwnerBillingMode,
   ownerBillingSetByWords,
 } from "../../canon/owner-billing.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
-import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { issueSharedRouterClearApproval } from "../../gateway/server-methods/shared-router-clear-approval.js";
 import {
   DECISIONS_API_META_KEY,
   DECISIONS_ENDPOINT_TYPE,
@@ -34,25 +35,37 @@ import {
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
+import { managedAccountsConnectionProblem } from "../providers/connect-checks.js";
 import { getKnownProvider, isUserAddressProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { liveRetargetStores } from "../providers/retarget/stores.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY } from "./policy/take-on-card.js";
+import { executeAccountUse } from "./providers-account-use.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 import { executeConnectRouter } from "./providers-connect-router.js";
 import { executeDisconnect } from "./providers-disconnect.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
-import { executeNameRouterAccounts } from "./providers-name-router-accounts.js";
+import { executeNameAdapterAccounts as executeNameRouterAccounts } from "./providers-name-adapter-accounts.js";
 import { executeRetarget } from "./providers-retarget.js";
-import { routerAccountsForAgent } from "./providers-router-accounts.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
 import { withoutAccountEmails } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
+import { executeUsePlan } from "./providers-use-plan.js";
+import {
+  type AccountUsedFor,
+  askUsedFor,
+  connectedUsesNote,
+  PROVIDERS_PAGE,
+  readUsedFor,
+} from "./providers-used-for.js";
 import { CALL_CONFIRM_PROPERTIES } from "./registry/tool-schemas.js";
+
+export type { AccountUsedFor };
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -263,106 +276,6 @@ export function withBillingWords(row: Record<string, unknown>): Record<string, u
   return out;
 }
 
-/** Where the operator finishes adding an account and switches a use on: the Accounts page, each account's Used for. */
-const PROVIDERS_PAGE = "/admin/accounts";
-
-/** One row of `providers.usedFor`, as the runtime answers it. */
-type UsedForRow = {
-  kind: string;
-  place: string;
-  routable: boolean;
-  phrase: string;
-  canBill: boolean;
-  proposed?: string;
-  held?: true;
-  reason?: string;
-  /** The models of this provider the operator turned off for the kind, on the kind's page: they serve nothing there. */
-  turnedOff?: string[];
-  /** Why a use is off: held by the last step, needs_ok (it bills and waits for the operator's yes), plan_covers, placed_off. */
-  why?: string;
-  /** The operator's yes to this use, when recorded: who, when (ms), from where and how it billed then. */
-  allowed?: { by: string; at: number; via: string; phrase: string };
-};
-
-/** An account's Used for answer, as the Accounts page draws it. */
-export type AccountUsedFor = {
-  profileId: string;
-  /** The last step of adding the account is open: its uses that can bill are held off until the operator confirms them. */
-  stepOpen: boolean;
-  rows: Array<Omit<UsedForRow, "allowed"> & { label: string; billing: string; allowed?: AllowedAnswer }>;
-};
-
-/** The operator's yes as an agent reads it: who said it, on which day, and from where. */
-type AllowedAnswer = { by: string; on: string; via: string };
-
-function allowedAnswer(allowed: UsedForRow["allowed"]): AllowedAnswer | undefined {
-  return allowed && Number.isFinite(allowed.at)
-    ? { by: allowed.by, on: new Date(allowed.at).toISOString(), via: allowed.via }
-    : undefined;
-}
-
-/**
- * What an account is used for, kind by kind: the runtime's own rows
- * (`providers.usedFor`, the answer the Accounts page draws), each with the
- * page's words for its kind and for how it bills. Nothing is derived here.
- * `failed` carries the runtime's refusal or error, word for word.
- */
-async function askUsedFor(
-  client: LoopbackGatewayClient,
-  profileId: string,
-): Promise<AccountUsedFor | { failed: string }> {
-  try {
-    const answer = await client.request<{ stepOpen?: boolean; rows?: UsedForRow[] }>("providers.usedFor", {
-      profileId,
-    });
-    return {
-      profileId,
-      stepOpen: answer?.stepOpen === true,
-      rows: (answer?.rows ?? []).map(({ allowed, ...row }) => {
-        const yes = allowedAnswer(allowed);
-        return {
-          ...row,
-          label: isRoutingKind(row.kind) ? ROUTING_KIND_LABELS[row.kind] : row.kind,
-          billing: isBillingPhrase(row.phrase) ? BILLING_PHRASE_LABELS[row.phrase] : row.phrase,
-          ...(yes ? { allowed: yes } : {}),
-        };
-      }),
-    };
-  } catch (error) {
-    return { failed: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** The same, for an answer that reads well without it (a list, a connect): undefined when the runtime could not say. */
-async function readUsedFor(client: LoopbackGatewayClient, profileId: string): Promise<AccountUsedFor | undefined> {
-  const answer = await askUsedFor(client, profileId);
-  return "failed" in answer ? undefined : answer;
-}
-
-/** One line on what a just-connected account does now, from its Used for rows. */
-function connectedUsesNote(usedFor: AccountUsedFor | undefined): string {
-  if (!usedFor) {
-    return `What it is used for could not be read just now: ask providers(action=used_for) before telling the operator. A new account's uses that can bill start off until the operator says yes, on the card providers(action=use_for) raises in this chat or in the last step on its row on the Accounts page (${PROVIDERS_PAGE}).`;
-  }
-  const named = (rows: AccountUsedFor["rows"]) => rows.map((row) => `${row.label} (${row.billing})`).join(", ");
-  const on = usedFor.rows.filter((row) => row.routable);
-  const held = usedFor.rows.filter((row) => !row.routable && row.held === true);
-  const off = usedFor.rows.filter((row) => !row.routable && row.held !== true);
-  const parts = [on.length > 0 ? `Used automatically now: ${named(on)}.` : "Nothing of it is used automatically yet."];
-  if (held.length > 0) {
-    parts.push(`Held off until the operator confirms them, because they can bill: ${named(held)}.`);
-  }
-  if (off.length > 0) {
-    parts.push(`Only when picked: ${named(off)}.`);
-  }
-  if (held.length > 0 || off.length > 0) {
-    parts.push(
-      `When the operator wants it used for these, call providers(action=use_for, profileId, kinds): a use that cannot bill is switched on at once, and one that can bill raises a card in this chat with its terms, Allow and Not now. Offer that rather than sending them to the Accounts page (${PROVIDERS_PAGE}), where the same last step is offered on the account's row. Never switch on a use that can bill any other way.`,
-    );
-  }
-  return parts.join(" ");
-}
-
 /**
  * Connect a decisions endpoint (judge/decisions-endpoints.ts): a provider of
  * the decisions type, with its model ids, its wire and its rank in meta and the
@@ -472,7 +385,7 @@ export function createProvidersTool(ctx?: {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
+      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `use_plan` (`planId`) brings Player One AI back on a plan the operator removed (one `discover` lists with `account: 'removed'`); asks to confirm first. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch: turning on asks the operator on a card. `account_use` (`profileId`, `allowed`, `use` arc|unattended|others, arc by default) sets an account's \"Use in Arc\" or other use switch: off at once; turning on asks the operator on a card that shows the provider's terms; an account off in Arc is never used, picked or not. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. Pass `rotate: true` to replace an existing Arc-minted client key in place on the same router without resetting places or billing. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
     parameters: {
       type: "object",
       properties: {
@@ -494,11 +407,13 @@ export function createProvidersTool(ctx?: {
             "sign_in",
             "sign_in_status",
             "agent_use",
+            "account_use",
             "retarget",
             "link_router_key",
             "connect_router",
             "name_router_accounts",
             "set_billing",
+            "use_plan",
           ],
           description: "What to do. Defaults to 'list'.",
         },
@@ -517,12 +432,17 @@ export function createProvidersTool(ctx?: {
           type: "string",
           enum: [...ACCOUNT_USE_KINDS],
           description:
-            "set_place: the kind the place is for (chat when left out): chat, judgement (Decisions), web-search, image-generation (Making images), image-description (Describing images), video-description, pdf-reading, transcription, spoken-replies, live-voice (Live calls) or embedding (Embeddings).",
+            "set_place: the kind the place is for (chat when left out): chat, judgement (Decisions), web-search, image-generation (Making images), image-description (Describing images), video-description, pdf-reading, transcription, spoken-replies, live-voice (Live calls) or embedding (Memory search).",
         },
         grant: {
           type: "string",
           description:
             "set_place with place='routable' and kind chat: the one-time grant from the first message of the chat the 'Make them routable' notice opened. No grant covers another kind; never invent or repeat one.",
+        },
+        planId: {
+          type: "string",
+          description:
+            "use_plan: the id of the Player One AI plan to bring back, as discover with provider 'player-one-provider' lists it.",
         },
         reason: {
           type: "string",
@@ -540,7 +460,15 @@ export function createProvidersTool(ctx?: {
           description:
             "set_place / used_for / use_for: the account ('<provider>:<label>', from action=list). clear_cooldown: the exact account to lift, as returned by action=cooldowns (e.g. 'openai-codex:1a2b...'). Clears only that account's cooldown, leaving sibling accounts' backoff intact. test: the account to test, an id from action=list (or a memory account's id). sign_in: a GitHub Copilot account to sign back in ('github-copilot:<label>'); left out, the sign-in adds an account.",
         },
-        allowed: { type: "boolean", description: "agent_use: true lets agents use the account." },
+        allowed: {
+          type: "boolean",
+          description: "agent_use: true lets agents use the account. account_use: true turns the switch on.",
+        },
+        use: {
+          type: "string",
+          enum: ["arc", "agents", "unattended", "others"],
+          description: "account_use: which switch (arc, Use in Arc, when left out).",
+        },
         billing: {
           type: "string",
           enum: ["pay_per_use", "flat_rate", "free", "not_set"],
@@ -558,6 +486,11 @@ export function createProvidersTool(ctx?: {
           ...NativeVaultRefSchema,
           description:
             "connect_router: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
+        },
+        rotate: {
+          type: "boolean",
+          description:
+            "connect_router (optional): replace an existing Arc-minted client key in place on the same router without disconnecting or resetting places/billing.",
         },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,
@@ -697,7 +630,6 @@ export function createProvidersTool(ctx?: {
                 ),
                 usage: usageOf(account),
               })),
-              ...routerAccountsForAgent(result.providers, { sandboxed: ctx?.sandboxed === true }),
               note: "`providers` = connected provider rows, each carrying `enabled`. `enabled: false` means the operator switched the WHOLE provider off in Admin → Accounts: nothing routes to it and none of its models can be chosen to run. Its models stay LISTED so the operator can see what is off, so presence in a catalogue or picker is not evidence it is usable -- never report such a provider as live or available. Like an account disable it is deliberate operator intent: not a fault, nothing to repair, and not yours to change -- say it is switched off and point at Admin → Accounts. `accounts` = individual credentials, id '<provider>:<label>', each saying what kind of account it is in `account`: API (an API key, billed per token by the provider), Subscription (a plan or sign-in, not a pay-per-token key) or Included (provided with Player One, at no cost to you). An account the operator has switched OFF carries `disabled` ({until, setAt, note?}); `until: null` means off until they turn it back on, a number means it comes back by itself then. Nothing routes to a disabled account, and that is deliberate operator intent -- not a fault, nothing to repair, and not yours to lift: switching accounts on and off is done by the operator in Admin → Accounts. Report it as off rather than as broken. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order. Each account says how it bills in `billing` and, in `usedFor`, what it is used for: a row for each kind it serves, with how that use bills, whether it is used automatically (`routable`) or only when picked, and, while `stepOpen`, which uses are `held` off until the operator confirms the last step of adding it. A row's `turnedOff` names the provider's models the operator turned off for that kind on the kind's page: the account still serves the kind, those models serve nothing there, named or not, and turning one back on is the operator's, under Turned off on that page. Answer what an account is used for from those rows. A Google Antigravity account (`google-antigravity:<computer>`) is the user's own sign-in in their own Antigravity CLI on one computer, which Arc sends instructions to: its `signIn` line says the computer, the plan, the status (signed in, needs verifying, signed out), that it is used for Antigravity only, and the email, marked when the person told it and nothing checked it. Its `usedFor` is empty, since nothing else in Arc uses it. Its top-level `routable`, `notRoutableReason` and `place` are chat's. Move a kind down with action=set_place. Each account's `usage` is every usage value Arc holds for it: `windows` (each limit, such as 5h or Week, with `usedPercent`, `resetAt` and `resetsIn`, `accountWide` false for a model or feature meter that does not block the account, `full` at 100%), `limitsReached` (limits the provider itself says are used up, with their reset), `extraUsage`, `balance`, `plan`, `readAt`/`age`/`stale`/`freshness` (say the age when stale), `error` and `refreshIssue` (the latest failed read, kept beside the last good figures), and `cooldown`. 'not reported' means the provider gives no such value: never read it as 0. `reported: false` says why there is no reading (no meter for that provider, or none held yet).",
             });
           }
@@ -719,7 +651,7 @@ export function createProvidersTool(ctx?: {
             // install has and brings their accounts in line (`providers.plans.check`). No address is needed, and one
             // given changes nothing: its models come from the catalogue, and a live `/models` list there would show a
             // plan's real model ids (trust review of #774, P1-1).
-            if (normalizeConnection(params).id === PLAYER_ONE_PLAN_PROVIDER_ID) {
+            if (isPlayerOnePlanProvider(normalizeConnection(params).id)) {
               const result = await withLoopbackGateway(async (client) =>
                 client.request<Record<string, unknown>>("providers.plans.check", {}),
               );
@@ -800,6 +732,14 @@ export function createProvidersTool(ctx?: {
                 "invalid_credential_ref",
                 "connect needs credentialRef: the native ref of an API-key item in the Vault (a secret field's capture, or oc_vault search).",
               );
+            }
+            // A provider whose accounts only its own service makes (Player One Trial's come with a plan) is never
+            // connected by hand: refused before anything is asked, whatever the id or the endpoint's type.
+            const managed =
+              managedAccountsConnectionProblem({ id: textFromUnknown(params.provider ?? "") }) ??
+              managedAccountsConnectionProblem(normalizeConnection(params));
+            if (managed) {
+              return err("managed_provider", managed);
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
             const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
@@ -1081,11 +1021,19 @@ export function createProvidersTool(ctx?: {
               agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
               operatorDeviceTurn: ctx?.operatorDeviceTurn,
             });
+          case "account_use":
+            return await executeAccountUse(params, {
+              sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+              runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+              agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              ...(ctx?.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+            });
           case "agent_use":
             return await executeAgentUse(params, {
               sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
               runId: ctx?.operatorDeviceTurn?.runId ?? "",
               agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              ...(ctx?.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
             });
           case "retarget":
             return await executeRetarget(
@@ -1221,6 +1169,22 @@ export function createProvidersTool(ctx?: {
                   client,
                 ),
             );
+          case "use_plan":
+            if (ctx?.sandboxed === true) {
+              return err("sandboxed", "providers action=use_plan is not available to a sandboxed session.");
+            }
+            return await withLoopbackGateway(
+              async (client) =>
+                await executeUsePlan(
+                  params,
+                  {
+                    sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+                    runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+                    sandboxed: ctx?.sandboxed === true,
+                  },
+                  client,
+                ),
+            );
           case "cooldowns": {
             const cooldowns = await withLoopbackGateway(async (client) => {
               const payload = await client.request<{ cooldowns?: unknown[] }>("cooldowns.list", {});
@@ -1228,7 +1192,7 @@ export function createProvidersTool(ctx?: {
             });
             return ok({
               cooldowns,
-              note: "Accounts currently on cooldown (over their usage limit, or rate-limited too often). The router routes around them until each `until` passes; lift one early with action=clear_cooldown + that row's profileId.",
+              note: "Active cooldowns: `scope=account` means routing is skipping the whole account until `until`; `scope=model` means only the listed `models` are cooling on that account while its other models remain routable. Lift one early with action=clear_cooldown + that row's profileId.",
             });
           }
           case "clear_cooldown": {
@@ -1250,17 +1214,85 @@ export function createProvidersTool(ctx?: {
                 `'${providerId}' looks like an account id, not a provider id. Pass it as profileId to lift that one account; \`provider\` takes a bare provider id and lifts every account of it.`,
               );
             }
-            if (profileId) {
-              await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { profileId }));
-              return ok({
-                profileId,
-                note: "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
-              });
+            // Never trust or forward an agent-supplied `confirmSharedRouter` boolean over loopback:
+            // remote/shared router cooldown resets require a real operator approval card redeemed
+            // via a scoped, server-verified one-shot token.
+            type CooldownClearHold = {
+              profileId: string;
+              routerStillHolding: boolean;
+              retryAt?: number;
+              note?: string;
+              requiresConfirm?: boolean;
+              upstreamNotChecked?: boolean;
+            };
+            type CooldownClearResponse = {
+              ok?: boolean;
+              cleared?: string[];
+              routerHolds?: CooldownClearHold[];
+            };
+            const baseClearPayload = profileId ? { profileId } : { provider: providerId };
+            let cleared = await withLoopbackGateway(async (client) =>
+              client.request<CooldownClearResponse>("cooldowns.clear", baseClearPayload),
+            );
+            let routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+            const confirmProfileIds = routerHolds
+              .filter((hold) => hold.requiresConfirm === true)
+              .map((hold) => hold.profileId);
+            let approvalOutcome: "yes" | "no" | "expired" | "busy" | "unavailable" | undefined;
+            if (confirmProfileIds.length > 0) {
+              const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey.trim() : "";
+              if (!sessionKey) {
+                approvalOutcome = "unavailable";
+              } else {
+                const accountList = confirmProfileIds.join(", ");
+                approvalOutcome = await raiseTakeOnApprovalCard({
+                  line: `Clear cooldown on upstream router for ${accountList} (briefly disables and re-enables the account on the router)?`,
+                  turn: ctx?.operatorDeviceTurn ?? { sessionKey, ...(requestedBy ? { agentId: requestedBy } : {}) },
+                  ...(requestedBy ? { agentId: requestedBy } : {}),
+                });
+                if (approvalOutcome === "yes") {
+                  const { token } = issueSharedRouterClearApproval({ profileIds: confirmProfileIds });
+                  cleared = await withLoopbackGateway(async (client) =>
+                    client.request<CooldownClearResponse>("cooldowns.clear", {
+                      ...baseClearPayload,
+                      sharedRouterApprovalToken: token,
+                    }),
+                  );
+                  routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+                }
+              }
             }
-            await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { provider: providerId }));
+            const stillHolding = routerHolds.some((hold) => hold.routerStillHolding === true);
+            const stillNeedsConfirm = routerHolds.some((hold) => hold.requiresConfirm === true);
+            const upstreamNotChecked = routerHolds.some((hold) => hold.upstreamNotChecked === true);
+            const scopeWords = profileId ? "that account" : "every account of that provider";
+            let note: string;
+            if (stillNeedsConfirm) {
+              if (approvalOutcome === "busy") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but its upstream router still holds it. ${TAKE_ON_CARD_BUSY}`;
+              } else if (approvalOutcome === "no") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator declined resetting the upstream router hold (see routerHolds).`;
+              } else if (approvalOutcome === "expired") {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but the operator approval card for resetting the upstream router hold expired (see routerHolds).`;
+              } else {
+                note = `Arc cleared its own cooldowns for ${scopeWords}, but resetting the upstream router hold requires direct operator approval (use Admin -> Accounts or retry from an operator chat).`;
+              }
+            } else if (stillHolding) {
+              note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router is still holding it (see routerHolds).`;
+            } else if (upstreamNotChecked) {
+              note = `Arc cleared its own cooldowns for ${scopeWords}, but the upstream router adapter has no cooldown-clear hook so upstream router state was not checked (see routerHolds).`;
+            } else if (profileId) {
+              note =
+                "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.";
+            } else {
+              note =
+                "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.";
+            }
             return ok({
-              provider: providerId,
-              note: "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",
+              ...(profileId ? { profileId } : { provider: providerId }),
+              ...(routerHolds.length > 0 ? { routerHolds } : {}),
+              ...(approvalOutcome && approvalOutcome !== "yes" ? { approvalRequired: true, approvalOutcome } : {}),
+              note,
             });
           }
           case "test": {

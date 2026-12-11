@@ -175,11 +175,23 @@ export const TOOLS_TEAMS = ["team_list"];
 
 export const TOOLS_TEAM_ADMIN = ["team_admin"];
 
-// The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
-// the Backups page's import for any active agent, ruled 2026-11-10. Owner-only in-tool, and every apply waits for
-// the operator's press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent
-// never writes the instance's chats.
-export const TOOLS_IMPORT_EXPORT = ["import_conversations", "import_archive", "import_plan", "import_apply"];
+// The import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md,
+// D-1208-backup-status-for-every-importing-agent): the Backups page's import tools and read-only
+// `backup_status` for every active agent. Owner-only in-tool, and every apply waits for the operator's
+// press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent never
+// reads or writes the instance's backups or chats.
+export const TOOLS_IMPORT_EXPORT = [
+  "import_conversations",
+  "import_archive",
+  "import_pull",
+  "import_plan",
+  "import_apply",
+  "import_cancel",
+  "import_unlock",
+  "backup_export",
+  "backup_export_discard",
+  "backup_status",
+];
 
 export const TOOLS_MANAGEMENT = [
   "search_index_status",
@@ -193,11 +205,6 @@ export const TOOLS_MANAGEMENT = [
   // Requests signed with this instance's identity, to destinations only the
   // operator approves (signed-requests/). Owner-only in the tool itself.
   "signed_request",
-  // Backups, restores and moves between instances, read-only with deep links
-  // (private-repo/1p/plans/backup-restore/sections/03-full-export-import.md, decision 9). Owner-only in
-  // the tool itself. Starting a backup, issuing a move code, entering a
-  // passphrase, restoring and Go live stay in the operator's UI.
-  "backup_status",
   ...TOOLS_PROJECT_ADMIN,
 ];
 
@@ -576,6 +583,11 @@ export const TOOLS_ANY_ACTIVE = [
   // holder is the run's own session; break is refused in-tool to a turn without the operator's
   // authority. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn.
   "lock",
+  // Stored display names for arc divisions (T-1210): loadable by every active
+  // agent through the `arc` toolset, never force-loaded or hinted. NOT in
+  // SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed,
+  // outside, or cross-instance turn.
+  "division_rename",
   // A one-use URL a run on another machine posts its result to, which reaches the run's own session as a notice
   // (run-notice/): loadable by every active agent by name or search, never force-loaded or hinted. NOT in
   // SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn, as lock is.
@@ -585,6 +597,13 @@ export const TOOLS_ANY_ACTIVE = [
   // or SANDBOX_BUILTINS; refused in-tool to a sandboxed, passthrough or remote-peer turn and open to
   // every other turn, with no owner gate.
   "machines",
+  // Prompt a sandboxed agent to take one delivered turn in an existing peer
+  // channel chat (T-1210), e.g. to send a follow-up answer found on the
+  // owner's side. Loadable by every active role (main, coordinator, worker)
+  // on owner-flagged turns only (`outside-turn-gate` + in-tool check). NOT in
+  // SUPPORT_TOOLS, SANDBOX_BUILTINS, or OUTSIDE_TURN_ALLOWLIST, and kept in
+  // RESERVED_SANDBOX_TOOL_NAMES.
+  "sandbox_nudge",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

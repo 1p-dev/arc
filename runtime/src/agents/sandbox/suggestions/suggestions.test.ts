@@ -14,6 +14,7 @@ import { isWithinJailCeiling } from "../jail-floor.js";
 import { createAgentSuggestionsTool } from "../tools/agent-suggestions.js";
 import {
   forgetSandboxSuggestions,
+  getSandboxSuggestion,
   listSandboxSuggestions,
   SUGGESTIONS_PENDING_PER_AGENT_MAX,
   SUGGESTIONS_PER_SESSION_MAX,
@@ -246,5 +247,24 @@ describe("a deleted agent", () => {
     await record("A note from an agent about to be deleted.");
     forgetSandboxSuggestions(AGENT);
     expect(listSandboxSuggestions({ agentId: AGENT, limit: 10 }).total).toBe(0);
+  });
+});
+
+describe("getSandboxSuggestion", () => {
+  it("returns one agent's row by id and hides rows belonging to another agent", async () => {
+    await record("Nina asked whether delivery covers Gozo on Saturdays.", CHAT, AGENT);
+    const created = listSandboxSuggestions({ agentId: AGENT, limit: 1 }).suggestions[0];
+    expect(created).toBeDefined();
+    if (!created) {
+      return;
+    }
+    expect(getSandboxSuggestion({ agentId: AGENT, id: created.id })).toMatchObject({
+      id: created.id,
+      agentId: AGENT,
+      sessionKey: CHAT,
+      status: "new",
+    });
+    expect(getSandboxSuggestion({ agentId: "other-agent", id: created.id })).toBeNull();
+    expect(getSandboxSuggestion({ agentId: AGENT, id: "missing-id" })).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import {
   ownImportKeyLink,
   type ProviderCredentialDestination,
   providerCredentialDestinationProblem,
+  routerMintedEndpoint,
 } from "./provider-credential-destination.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
@@ -580,6 +581,18 @@ export async function routerMintedClientKeyExists(
   return Boolean(await service.findImportedItem(context, routerMintedVaultSourceId(provider, normalizeLabel(label))));
 }
 
+/** The ref of the client key the gateway made for this router account, without reading its value; undefined if none. */
+export async function findRouterMintedClientKeyRef(
+  provider: string,
+  label: string,
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<VaultRef | undefined> {
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext();
+  const item = await service.findImportedItem(context, routerMintedVaultSourceId(provider, normalizeLabel(label)));
+  return item ? { source: "vault", provider: "player-one", id: item.id } : undefined;
+}
+
 /**
  * Store a router client key the gateway made itself (`providers` action=connect_router, T-ed83194ae649) as a new item
  * bound to one provider and one endpoint (`router-minted`, `boundEndpoint`). It is granted to the provider integration
@@ -641,6 +654,147 @@ export async function storeRouterMintedClientKey(
     await service.deleteItem(context, item.id).catch(() => {});
     throw error;
   }
+  return { sourceId, ref: { source: "vault", provider: "player-one", id: item.id }, item };
+}
+
+function normalizeEndpointForMatch(url: string): string {
+  return url.trim().replace(/\/+$/u, "").toLowerCase();
+}
+
+export type RouterMintedClientKeyReadResult =
+  | {
+      ok: true;
+      sourceId: string;
+      ref: VaultRef;
+      item: VaultStoredItem;
+      boundEndpoint: string;
+      value: string;
+    }
+  | { ok: false; reason: "not_found" | "endpoint_mismatch" | "unavailable"; message: string };
+
+/**
+ * Read an Arc-minted router client key server-side (for disconnect cleanup or in-place rotation, T-ca59d142d96f).
+ * Wipes the decrypted buffer in `finally` and never logs the value. Returns `not_found` when no minted item exists
+ * for `<provider>:<label>` (e.g. an operator-supplied key).
+ */
+export async function readRouterMintedClientKey(
+  input: { provider: string; label: string; expectedEndpoint?: string },
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<RouterMintedClientKeyReadResult> {
+  const provider = input.provider.trim().toLowerCase();
+  const label = normalizeLabel(input.label);
+  if (!provider) {
+    return { ok: false, reason: "not_found", message: "missing provider id" };
+  }
+  const sourceId = routerMintedVaultSourceId(provider, label);
+  try {
+    const service = dependencies.service ?? (await getVaultService());
+    const context = dependencies.context ?? operatorContext();
+    const existing = await service.findImportedItem(context, sourceId);
+    if (!existing) {
+      return { ok: false, reason: "not_found", message: `Arc has no minted client key for ${provider}:${label}` };
+    }
+    const boundEndpoint = routerMintedEndpoint(existing);
+    if (!boundEndpoint) {
+      return {
+        ok: false,
+        reason: "unavailable",
+        message: `the stored Vault item for ${provider}:${label} is not bound to a router endpoint`,
+      };
+    }
+    if (
+      input.expectedEndpoint?.trim() &&
+      normalizeEndpointForMatch(boundEndpoint) !== normalizeEndpointForMatch(input.expectedEndpoint)
+    ) {
+      return {
+        ok: false,
+        reason: "endpoint_mismatch",
+        message: `the client key Arc made for ${provider}:${label} is bound to ${boundEndpoint}, not ${input.expectedEndpoint.trim()}`,
+      };
+    }
+    const material = await service.readManagedMaterialForValidation(context, existing.id);
+    try {
+      const value = material.toString("utf8").trim();
+      if (!value) {
+        return {
+          ok: false,
+          reason: "unavailable",
+          message: `the stored client key for ${provider}:${label} was empty`,
+        };
+      }
+      return {
+        ok: true,
+        sourceId,
+        ref: { source: "vault", provider: "player-one", id: existing.id },
+        item: existing,
+        boundEndpoint,
+        value,
+      };
+    } finally {
+      material.fill(0);
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/**
+ * Rotate an existing Arc-minted router client key in place on the SAME Vault item (`service.replaceItem`,
+ * T-ca59d142d96f), keeping the auth-profile binding, `Used for` places, `accountOrder`, and `ownerBilling` intact.
+ * Refuses to retarget a minted key to a different `boundEndpoint`.
+ */
+export async function replaceRouterMintedClientKey(
+  input: { provider: string; label: string; value: string; boundEndpoint: string; projectId?: string },
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<StoredProviderVaultCredential> {
+  const provider = input.provider.trim().toLowerCase();
+  const label = normalizeLabel(input.label);
+  const value = input.value.trim();
+  const boundEndpoint = input.boundEndpoint.trim();
+  if (!provider || !value || !boundEndpoint) {
+    throw new Error("rotating a router client key needs a provider, a value and the endpoint it is bound to");
+  }
+  const sourceId = routerMintedVaultSourceId(provider, label);
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  const existing = await service.findImportedItem(context, sourceId);
+  if (!existing || existing.metadata.provenance?.sourceType?.trim() !== ROUTER_MINTED_SOURCE_TYPE) {
+    throw new ProviderVaultCredentialInputError(
+      `Arc has no minted client key for ${provider}:${label} to rotate; run connect_router without rotate to make one`,
+    );
+  }
+  const existingEndpoint = routerMintedEndpoint(existing);
+  if (!existingEndpoint || normalizeEndpointForMatch(existingEndpoint) !== normalizeEndpointForMatch(boundEndpoint)) {
+    throw new ProviderVaultCredentialInputError(
+      `the client key Arc made for ${provider}:${label} is bound to ${existingEndpoint ?? "another endpoint"}, not ${boundEndpoint}`,
+    );
+  }
+  const metadata: VaultItemMetadata = {
+    ...existing.metadata,
+    provenance: {
+      ...existing.metadata.provenance,
+      sourceType: ROUTER_MINTED_SOURCE_TYPE,
+      sourceId,
+      sourceName: `${provider}:${label}`,
+      provider,
+      accountHint: label,
+      boundEndpoint: existing.metadata.provenance.boundEndpoint ?? boundEndpoint,
+      consumers: unique([...(existing.metadata.provenance.consumers ?? []), `provider:${provider}`]),
+      importedAt: existing.metadata.provenance.importedAt ?? Date.now(),
+    },
+  };
+  const material = Buffer.from(value, "utf8");
+  let item: VaultStoredItem;
+  try {
+    item = await service.replaceItem(context, existing.id, { metadata, material });
+  } finally {
+    material.fill(0);
+  }
+  await ensureProviderIntegrationGrant({ service, context, itemId: item.id, provider });
   return { sourceId, ref: { source: "vault", provider: "player-one", id: item.id }, item };
 }
 

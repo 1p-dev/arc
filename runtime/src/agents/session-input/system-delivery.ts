@@ -1,6 +1,11 @@
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./types.js";
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+  SessionInputDeliveryStatusParams,
+  SessionInputDeliveryStatusResult,
+} from "./types.js";
 
 let sessionInputRuntime: PluginRuntime["sessionInput"] | undefined;
 
@@ -19,6 +24,16 @@ export async function deliverGatewaySessionInput(
   params: DeliverSessionInputParams,
 ): Promise<DeliverSessionInputResult> {
   return await getSessionInputRuntime().deliver(params);
+}
+
+/**
+ * Inspect whether a specific queued session input is pending, processing,
+ * processed, dropped, or absent from the gateway's durable queue.
+ */
+export async function getSystemSessionInputDeliveryStatus(
+  params: SessionInputDeliveryStatusParams,
+): Promise<SessionInputDeliveryStatusResult> {
+  return await getSessionInputRuntime().deliveryStatus(params);
 }
 
 /**

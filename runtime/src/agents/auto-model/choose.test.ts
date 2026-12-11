@@ -364,4 +364,41 @@ describe("chooseAutoModel, with the operator's note and routes for kinds of work
     expect(outcome).toMatchObject({ kind: "chosen", key: "opus" });
     expect(outcome).not.toHaveProperty("route");
   });
+
+  it("preserves payer-affinity profileId from a pinned work route and from routeProfiles", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.2, flash: 0.8 }, { high: 1 }, { coding: 0.9, none: 0.1 }),
+    );
+    const pinnedVia: AutoWorkChoice = {
+      scope: "coding",
+      ruleId: "code",
+      serve: {
+        pin: { provider: "openai", model: "gpt-6-sol", profileId: "openai:via:openrouter:acct" },
+      },
+    };
+    const pinnedOutcome = await chooseAutoModel(
+      { ...base, choices: [opus, flash], workRoutes: [pinnedVia] },
+      { judge },
+    );
+    expect(pinnedOutcome).toMatchObject({
+      kind: "chosen",
+      provider: "openai",
+      model: "gpt-6-sol",
+      profileId: "openai:via:openrouter:acct",
+    });
+
+    const normalOutcome = await chooseAutoModel(
+      {
+        ...base,
+        choices: [opus, flash],
+        routeProfiles: { "zai/glm-5.3-flash": "zai:via:openrouter:acct" },
+      },
+      { judge },
+    );
+    expect(normalOutcome).toMatchObject({
+      kind: "chosen",
+      key: "flash",
+      profileId: "zai:via:openrouter:acct",
+    });
+  });
 });

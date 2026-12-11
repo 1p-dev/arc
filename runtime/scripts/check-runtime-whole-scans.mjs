@@ -759,7 +759,7 @@ export const ALLOWLISTED_SCAN_SITES = [
     bound: "bounded to short fallback chain (typically 1-3 models) and callers pass `ctx.config`",
   },
   {
-    file: "extensions/google/oauth.credentials.ts",
+    file: "extensions/google-gemini-cli/oauth.credentials.ts",
     rule: "recursive-or-loop-readdir",
     why: "locates Google OAuth CLI credential cache file in local config dir",
     bound: "bounded to small OAuth credential directory on auth refresh",
@@ -911,6 +911,12 @@ export const REGISTERED_PERIODIC_JOBS = [
     file: "src/run-notice/expiry-job.ts",
     name: "run-notice-expiry",
     bound: "indexed expiry sweep over active run notices",
+  },
+  {
+    file: "src/gateway/stale-wait-sweep.ts",
+    name: "stale-wait-sweep",
+    bound:
+      "two bounded B-tree range seeks on idx_journal_entries_status (waiting/blocked, 4h-7d, LIMIT 200) plus O(1) session lookups per matched wait",
   },
   {
     file: "src/sessions/passthrough-reaper.ts",

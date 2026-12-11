@@ -129,6 +129,8 @@ export type MsgContext = {
   MediaType?: string;
   MediaDir?: string;
   MediaPaths?: string[];
+  /** Door-verified attachment paths for web uploads (never parsed from untrusted text). */
+  InboundAttachmentPaths?: string[];
   MediaUrls?: string[];
   MediaTypes?: string[];
   /** Telegram sticker metadata (emoji, set name, file IDs, cached description). */
@@ -224,6 +226,12 @@ export type MsgContext = {
    * the owner's, whatever `commands.ownerAllowFrom` says, and never a command.
    */
   SenderIsApp?: boolean;
+  /**
+   * The message came from an external software caller authenticated via the platform-caller seam
+   * (`client.internal.platformCaller`, D-1126). Server-side, set only by `chat.send` through
+   * `platformCallerSenderFields`. Never the owner, never a command, and never steers into a running turn.
+   */
+  SenderIsSoftware?: boolean;
   /**
    * The ingress could not verify that the sender is who the message claims:
    * an email whose From failed its account's sender-trust check (DMARC, read

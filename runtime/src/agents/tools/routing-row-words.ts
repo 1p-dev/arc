@@ -59,6 +59,8 @@ export const DROP_REASON_LEVEL: ReadonlyMap<string, DecidingLevel> = new Map<str
   ["model_not_routable", "blocked"],
   ["operator_ignored", "off"],
   ["provider_disabled", "off"],
+  // An account off in Arc serves nothing, picked or not: the level before the rule, as a provider switched off is.
+  ["not_used_in_arc", "off"],
 ]);
 
 /** A compact row's flag for the level that decided it: none for a row that follows its account, or one that is off. */
@@ -103,9 +105,16 @@ export const OUTSIDE_ROUTING_INSTRUCTION_PARAM =
  * or it asked on a card: it bills per token, it is not to be done unasked, and
  * where the switch stands.
  */
-export function outsideRoutingWarning(params: { subject: string; agentsMayAsk: boolean; toldBy?: string }): string {
+export function outsideRoutingWarning(params: {
+  subject: string;
+  agentsMayAsk: boolean;
+  toldBy?: string;
+  /** When explicitly false (in-plan/included/free account), omit any "may bill per use" billing language. */
+  canBill?: boolean;
+}): string {
+  const billingClause = params.canBill === false ? "" : ", and it may bill per use";
   return [
-    `${params.subject} is used only when picked: Arc does not use it by itself (its account's switch for the kind is off on Accounts, or the operator switched the model off), and it may bill per use.`,
+    `${params.subject} is used only when picked: Arc does not use it by itself (its account's switch for the kind is off on Accounts, or the operator switched the model off)${billingClause}.`,
     "Do not choose a model like this unless the operator asked for it.",
     params.toldBy ? `You chose it because ${params.toldBy} names it.` : undefined,
     params.agentsMayAsk
@@ -116,10 +125,23 @@ export function outsideRoutingWarning(params: { subject: string; agentsMayAsk: b
     .join(" ");
 }
 
-/** The refusal while the switch is off: no card, and where the operator picks it. */
-export function outsideRoutingSwitchOffRefusal(subject: string): string {
+/**
+ * The refusal while the switch is off: no card, and where the operator chooses
+ * or enables the model. Only mentions billing when `canBill !== false`. Pass
+ * `page` for non-chat kinds (which have no chat model picker) so the message
+ * points at the kind's Admin routing page instead.
+ */
+export function outsideRoutingSwitchOffRefusal(subject: string, opts?: { canBill?: boolean; page?: string }): string {
+  const billingPhrase = opts?.canBill === false ? "" : " and may bill per use";
+  if (opts?.page) {
+    return (
+      `${subject} is used only when picked${billingPhrase}, and the operator has not allowed agents ` +
+      `to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so no agent can choose it and no card can ask. ` +
+      `The operator can enable it on ${opts.page} (Admin). Nothing was asked.`
+    );
+  }
   return (
-    `Not changed: ${subject} is used only when picked and may bill per use, and the operator has not allowed agents ` +
+    `Not changed: ${subject} is used only when picked${billingPhrase}, and the operator has not allowed agents ` +
     `to ask for it ("${AGENTS_MAY_ASK_SWITCH_NAME}" is off), so no agent can choose it and no card can ask. ` +
     "The operator can pick it in the model picker. Nothing was asked."
   );

@@ -10,7 +10,11 @@
  * first usable account, as before.
  */
 
-import { placeSessionAccount } from "../../agents/auth-profiles/place-session-account.js";
+import {
+  liveDeps,
+  placeSessionAccount,
+  type SessionPlacementDeps,
+} from "../../agents/auth-profiles/place-session-account.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -23,11 +27,15 @@ export type HarnessPlacement = {
   cfg?: PlayerOneConfig;
   /** The harness's own list of this provider's accounts, in the operator's order: the only candidates. */
   listed: readonly string[];
+  /** Bound Account Pool id, when the harness runs on a pool (so per-pool placement override applies). */
+  poolId?: string;
   now: number;
   /** The session's role in its arc, for a strategy that keeps room for managers. */
   role?: string;
   /** The session placed, for the placer's own log. */
   sessionKey: string;
+  /** Optional placement dependency overrides for deterministic tests. */
+  deps?: Partial<SessionPlacementDeps>;
 };
 
 export type HarnessPlacer = (params: HarnessPlacement) => string | undefined;
@@ -39,8 +47,10 @@ const defaultPlacer: HarnessPlacer = (params) =>
     provider: params.provider,
     ...(params.cfg ? { cfg: params.cfg } : {}),
     listed: params.listed,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     now: params.now,
     mayUseReserved: params.role === "manager",
+    ...(params.deps ? { deps: { ...liveDeps(params.cfg), ...params.deps } } : {}),
   });
 
 let placer: HarnessPlacer = defaultPlacer;

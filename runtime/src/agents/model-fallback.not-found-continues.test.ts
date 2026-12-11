@@ -67,7 +67,7 @@ const CODEX_NOT_FOUND = "Not Found";
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let resolveRoute: RouterModule["resolveRoute"];
 let readUnavailableModelKeys: StoreModule["readUnavailableModelKeys"];
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
 beforeEach(async () => {
@@ -82,7 +82,7 @@ beforeEach(async () => {
   runWithModelFallback = modelFallbackModule.runWithModelFallback;
   resolveRoute = routerModule.resolveRoute;
   readUnavailableModelKeys = storeModule.readUnavailableModelKeys;
-  makeCfg = fixtureModule.makeModelFallbackCfg;
+  makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
   resetFixture = fixtureModule.resetModelFallbackFixture;
   vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue({
     version: 1,
@@ -185,6 +185,14 @@ describe("a chain entry the account does not have is unavailable, and the walk s
     const chain = [`${PRIMARY.provider}/${PRIMARY.model}`, CODEX_KEY];
     const cfg = makeCfg({
       agents: { defaults: { model: { primary: chain[0], fallbacks: [chain[1]] } } },
+      // Both providers connected (an auth profile each): the router keeps only
+      // connected providers' rows, so the restore is about quarantine alone.
+      auth: {
+        profiles: {
+          "anthropic:default": { provider: PRIMARY.provider, mode: "api_key" },
+          "openai-codex:default": { provider: CODEX.provider, mode: "oauth" },
+        },
+      },
     } as Partial<PlayerOneConfig>);
 
     await walk({

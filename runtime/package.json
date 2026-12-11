@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "Player One platform gateway and CLI runtime",
   "keywords": [],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "",
   "bin": {
     "1p": "1p.mjs"
@@ -21,6 +21,7 @@
     "dist/",
     "patches/@earendil-works__pi-ai@0.82.0.patch",
     "patches/@earendil-works__pi-coding-agent@0.82.0.patch",
+    "patches/jiti@2.7.0.patch",
     "scripts/apply-pi-coding-agent-patch.mjs",
     "scripts/patch-pi-ai-oauth-urls.mjs"
   ],
@@ -476,6 +477,10 @@
       "types": "./dist/plugin-sdk/resource-monitor.d.ts",
       "default": "./dist/plugin-sdk/resource-monitor.js"
     },
+    "./plugin-sdk/router-model-map": {
+      "types": "./dist/plugin-sdk/router-model-map.d.ts",
+      "default": "./dist/plugin-sdk/router-model-map.js"
+    },
     "./plugin-sdk/router-provider": {
       "types": "./dist/plugin-sdk/router-provider.d.ts",
       "default": "./dist/plugin-sdk/router-provider.js"
@@ -631,6 +636,10 @@
     "./plugin-sdk/vault": {
       "types": "./dist/plugin-sdk/vault.d.ts",
       "default": "./dist/plugin-sdk/vault.js"
+    },
+    "./plugin-sdk/virtual-account-adapter": {
+      "types": "./dist/plugin-sdk/virtual-account-adapter.d.ts",
+      "default": "./dist/plugin-sdk/virtual-account-adapter.js"
     },
     "./plugin-sdk/voice-call": {
       "types": "./dist/plugin-sdk/voice-call.d.ts",
@@ -830,6 +839,7 @@
     "@lydell/node-pty": "1.2.0-beta.3",
     "@modelcontextprotocol/sdk": "1.27.1",
     "@mozilla/readability": "^0.6.0",
+    "@parcel/watcher": "2.6.0",
     "@sinclair/typebox": "0.34.48",
     "ajv": "^8.20.0",
     "archiver": "^7.0.1",
@@ -846,7 +856,7 @@
     "hono": "4.12.25",
     "http-message-signatures": "1.0.6",
     "ipaddr.js": "^2.4.0",
-    "jiti": "^2.7.0",
+    "jiti": "2.7.0",
     "jose": "6.2.12",
     "json5": "^2.2.3",
     "jszip": "^3.10.1",
@@ -943,6 +953,7 @@
     ],
     "ignoredBuiltDependencies": [
       "@discordjs/opus",
+      "@parcel/watcher",
       "koffi"
     ],
     "packageExtensions": {
@@ -955,7 +966,8 @@
     "patchedDependencies": {
       "@whiskeysockets/baileys@7.0.0-rc14": "patches/@whiskeysockets__baileys@7.0.0-rc14.patch",
       "@earendil-works/pi-coding-agent@0.82.0": "patches/@earendil-works__pi-coding-agent@0.82.0.patch",
-      "@earendil-works/pi-ai@0.82.0": "patches/@earendil-works__pi-ai@0.82.0.patch"
+      "@earendil-works/pi-ai@0.82.0": "patches/@earendil-works__pi-ai@0.82.0.patch",
+      "jiti@2.7.0": "patches/jiti@2.7.0.patch"
     }
   }
 }

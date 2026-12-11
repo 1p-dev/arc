@@ -1,7 +1,12 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import { createAnthropicSystemRoleMessagesWrapper } from "../../../extensions/anthropic/stream.js";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { formatModelSwitchEvent } from "../../sessions/settings-change.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { validateAnthropicTurns } from "../pi-embedded-helpers/turns.js";
@@ -9,12 +14,18 @@ import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import {
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
-  createAnthropicSystemRoleMessagesWrapper,
   resolveCacheRetention,
 } from "./anthropic-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./run/attempt.js";
 import { buildAgentTurnContextEntry, withNewAgentTurnContextMarkedEphemeral } from "./trailing-model-context.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, cliproxyPlugin]);
 
 /**
  * The Anthropic message cache across the consecutive provider requests of ONE

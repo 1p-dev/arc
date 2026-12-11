@@ -1,3 +1,9 @@
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
+import {
+  A2A_CAPTURE_CHAT_OWNER_REFUSAL,
+  a2aHostedCrossing,
+  isA2aHostedSessionKeyShape,
+} from "../../a2a/conversation/hosted-turn.js";
 /**
  * `chat.appendMessage`, `chat.deliveryStatus` and `chat.deliveryCancel`.
  *
@@ -17,12 +23,7 @@
  * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
  * 30 KiB rejection envelope and its reader.
  */
-import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
-import {
-  A2A_CAPTURE_CHAT_OWNER_REFUSAL,
-  a2aHostedCrossing,
-  isA2aHostedSessionKeyShape,
-} from "../../a2a/conversation/hosted-turn.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
@@ -44,6 +45,7 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
@@ -58,6 +60,7 @@ import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { withdrawChatSendMessage } from "./chat-withdraw.js";
 import { resolveChatAbortRequester } from "./chat.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 /**
  * The durable session-input queue, resolved late. The proxy reads the process
@@ -301,12 +304,17 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             const hasAudioAttachment = extracted.attachments.some((attachment) =>
               attachment.mimeType.startsWith("audio/"),
             );
-            const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
-              config: loadConfig(),
-              agentId,
-              sessionKey,
-              logger: context.logGateway,
-            });
+            // The recording's turn, by the dictation door's rule: the connection's owner authority and the chat (T-1207).
+            const transcripts = await runInTurnUseScope(
+              resolveDictationTurnUseContext({ client, sessionKey, agentId }),
+              () =>
+                transcribeAudioAttachmentRefs(extracted.attachments, {
+                  config: loadConfig(),
+                  agentId,
+                  sessionKey,
+                  logger: context.logGateway,
+                }),
+            );
             if (hasAudioAttachment && transcripts.length === 0) {
               respond(false, {
                 error: "transcription_failed",
@@ -342,7 +350,8 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         // The owner's block is what the hosted-chat guard in the `agent` method
         // admits the turn on, so it is written through its own door and never
         // by a caller's say-so.
-        const hostedOwner = isA2aHostedChat(sessionKey);
+        const isSoftwareCaller = isPlatformCallerClient(client);
+        const hostedOwner = !isSoftwareCaller && isA2aHostedChat(sessionKey);
         if (hostedOwner && a2aHostedCrossing(sessionKey) === "capture") {
           // THE DOOR IS SHUT WHERE THE ANSWER WOULD CROSS. A jailed agent's chat
           // still reaches the other side by the agent's reply, so its answer to
@@ -360,6 +369,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
             ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
             ...appSenderFields(client).queuedInput,
+            ...platformCallerSenderFields(client).queuedInput,
             ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),

@@ -7,7 +7,6 @@ import {
   type TraceStep,
 } from "../canon/displacement.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
-import { orderSameModelRows } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -22,6 +21,7 @@ import {
   MODEL_FIT_ESTIMATE_ERROR_BAND,
 } from "../sessions/model-fit-check.js";
 import { resolveThreadSize, type ThreadMeasurement } from "../sessions/thread-size.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -30,22 +30,35 @@ import {
   ensureAuthProfileStore,
   everyProfileInsideProbeFloor,
   everyProfileUnderProviderStatedUsageWindow,
-  formatUsageCooldownMessage,
   getSoonestCooldownExpiry,
   getSoonestProbeFloor,
   isProfileInCooldown,
-  listActiveUsageCooldowns,
-  listReconnectNeededAccounts,
+  listProfilesForProvider,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
 import {
+  accountUseRefusalMessage,
+  everyAccountOffInArc,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
+import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
-import { AccountKeptOutError } from "./auth-profiles/routability.js";
+import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
+import { isProfileUnavailableForModel, isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
+import {
+  parsePinnedModelOverride,
+  payerAffinityGroupKey,
+  resolvePayerAffinityProfilesForSet,
+} from "./auth-profiles/payer-affinity.js";
+import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
+import { usageAccountLabel } from "./auth-profiles/usage.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -64,6 +77,7 @@ import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
+  resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
@@ -78,17 +92,18 @@ import {
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
-  sameModelRotationFor,
-  subscriptionAlternativeFor,
 } from "./model-selection.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
+import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import { isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -96,6 +111,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -111,6 +127,7 @@ const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
   "billing",
   "auth",
   "auth_permanent",
+  "suspended",
   // The most durable failure of all: the model cannot serve this account at
   // all (unknown id, or a region/account gate like xAI's grok 403). Region
   // 403s classified as "auth" (sticky) until 2026-07-10; the reclassification
@@ -227,11 +244,18 @@ export type ModelFallbackRunOptions = {
    * candidate at it instead of the level they resolved when the turn began.
    */
   thinkLevel?: ThinkLevel;
+  /**
+   * Hard payer-affinity allowlist for this candidate (from `@profileId` chain entries
+   * or migrated router pins). Forwarded to the embedded runner as `allowedProfileIds`.
+   */
+  allowedProfileIds?: readonly string[];
 };
 
 export type BeforeUndersizedCandidateParams = {
   provider: string;
   model: string;
+  /** Optional hard payer-affinity allowlist for this candidate, forwarded to pre-turn compaction. */
+  allowedProfileIds?: readonly string[];
   projectedInputTokens: number;
   contextWindowTokens: number;
 };
@@ -347,27 +371,86 @@ function shouldRethrowAbort(err: unknown): boolean {
   return isFallbackAbortError(err) && !isTimeoutError(err);
 }
 
-function createModelCandidateCollector(allowlist: Set<string> | null | undefined): {
+function createModelCandidateCollector(
+  allowlist: Set<string> | null | undefined,
+  getStore?: () => AuthProfileStore | null,
+): {
   candidates: ModelCandidate[];
   addExplicitCandidate: (candidate: ModelCandidate) => void;
   addAllowlistedCandidate: (candidate: ModelCandidate) => void;
 } {
-  const seen = new Set<string>();
+  const seenUnpinned = new Set<string>();
+  const seenPinned = new Set<string>();
   const candidates: ModelCandidate[] = [];
+  let cachedStore: AuthProfileStore | null | undefined;
+  const readStore = (): AuthProfileStore | null => {
+    if (cachedStore === undefined) {
+      cachedStore = getStore ? getStore() : null;
+    }
+    return cachedStore;
+  };
+  const sharedRouterGroup = (ids: readonly string[]): string | undefined => {
+    const store = readStore();
+    let group: string | undefined;
+    for (const id of ids) {
+      const nextGroup = payerAffinityGroupKey(id, store);
+      if (!nextGroup) {
+        return undefined;
+      }
+      if (group === undefined) {
+        group = nextGroup;
+      } else if (group !== nextGroup) {
+        return undefined;
+      }
+    }
+    return group;
+  };
 
   const addCandidate = (candidate: ModelCandidate, enforceAllowlist: boolean) => {
     if (!candidate.provider || !candidate.model) {
       return;
     }
     const key = modelKey(candidate.provider, candidate.model);
-    if (seen.has(key)) {
-      return;
-    }
     if (enforceAllowlist && allowlist && !allowlist.has(key)) {
       return;
     }
-    seen.add(key);
-    candidates.push(candidate);
+    const allowed = candidate.allowedProfileIds?.map((id) => id.trim()).filter(Boolean);
+    if (allowed && allowed.length > 0) {
+      if (seenUnpinned.has(key)) {
+        return;
+      }
+      const uniqueAllowed = [...new Set(allowed)];
+      const prev = candidates[candidates.length - 1];
+      if (prev?.allowedProfileIds && prev.allowedProfileIds.length > 0 && modelKey(prev.provider, prev.model) === key) {
+        const prevGroup = sharedRouterGroup(prev.allowedProfileIds);
+        const nextGroup = sharedRouterGroup(uniqueAllowed);
+        if (prevGroup && nextGroup && prevGroup === nextGroup) {
+          for (const id of uniqueAllowed) {
+            if (!prev.allowedProfileIds.includes(id)) {
+              prev.allowedProfileIds.push(id);
+            }
+          }
+          seenPinned.add(`${key}\0${[...prev.allowedProfileIds].toSorted().join(",")}`);
+          return;
+        }
+      }
+      const pinnedSig = `${key}\0${[...uniqueAllowed].toSorted().join(",")}`;
+      if (seenPinned.has(pinnedSig)) {
+        return;
+      }
+      seenPinned.add(pinnedSig);
+      candidates.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        allowedProfileIds: uniqueAllowed,
+      });
+      return;
+    }
+    if (seenUnpinned.has(key)) {
+      return;
+    }
+    seenUnpinned.add(key);
+    candidates.push({ provider: candidate.provider, model: candidate.model });
   };
 
   const addExplicitCandidate = (candidate: ModelCandidate) => {
@@ -722,8 +805,9 @@ function resolveImageFallbackCandidates(params: {
   const { candidates, addExplicitCandidate, addAllowlistedCandidate } = createModelCandidateCollector(allowlist);
 
   const addRaw = (raw: string, opts?: { allowlist?: boolean }) => {
+    const parsed = parsePinnedModelOverride(raw ?? "");
     const resolved = resolveModelRefFromString({
-      raw: raw ?? "",
+      raw: parsed.model,
       defaultProvider: params.defaultProvider,
       cfg: params.cfg,
       aliasIndex,
@@ -731,11 +815,14 @@ function resolveImageFallbackCandidates(params: {
     if (!resolved) {
       return;
     }
+    const candidate: ModelCandidate = parsed.profileId
+      ? { ...resolved.ref, allowedProfileIds: [parsed.profileId] }
+      : resolved.ref;
     if (opts?.allowlist) {
-      addAllowlistedCandidate(resolved.ref);
+      addAllowlistedCandidate(candidate);
       return;
     }
-    addExplicitCandidate(resolved.ref);
+    addExplicitCandidate(candidate);
   };
 
   if (params.modelOverride?.trim()) {
@@ -774,12 +861,16 @@ function resolveFallbackCandidates(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
+  /** Optional payer-affinity allowlist for the primary candidate (from `@profileId` pin or route). */
+  primaryAllowedProfileIds?: readonly string[];
   /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
   fallbacksOverride?: string[];
   /** The one rule for a chat row, for the subscription step. */
   judge?: ChatRowJudge;
   /** The requested model is the chat's pick (a pin), not a route's row: it rotates through every account first. */
   pickedModel?: boolean;
+  /** Optional agentDir for resolving virtual account router connections when merging adjacent siblings. */
+  agentDir?: string;
 }): ModelCandidate[] {
   // The router's default fills a half the caller left empty. With no route
   // either (no provider connected) there is no model to try, and the walk
@@ -787,12 +878,23 @@ function resolveFallbackCandidates(params: {
   const primary = params.cfg ? resolveConfiguredModelRef({ cfg: params.cfg }) : undefined;
   // A bare fallback is read against the route's provider; with no route, through the catalogue.
   const defaultProvider = primary?.provider;
+  const parsedPrimaryInput = parsePinnedModelOverride(params.model ?? "");
   const providerRaw = (params.provider ?? "").trim() || primary?.provider;
-  const modelRaw = (params.model ?? "").trim() || primary?.model;
+  const modelRaw = parsedPrimaryInput.model || primary?.model;
   if (!providerRaw || !modelRaw) {
     throw noModelToRunOnFailure(params.cfg);
   }
   const normalizedPrimary = normalizeModelRef(providerRaw, modelRaw);
+  const primaryAllowed = [
+    ...(params.primaryAllowedProfileIds ?? []),
+    ...(parsedPrimaryInput.profileId ? [parsedPrimaryInput.profileId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const primaryCandidate: ModelCandidate =
+    primaryAllowed.length > 0
+      ? { ...normalizedPrimary, allowedProfileIds: [...new Set(primaryAllowed)] }
+      : normalizedPrimary;
   const configuredPrimary = primary ? normalizeModelRef(primary.provider, primary.model) : normalizedPrimary;
   const aliasIndex = buildModelAliasIndex({
     cfg: params.cfg ?? {},
@@ -802,9 +904,15 @@ function resolveFallbackCandidates(params: {
     cfg: params.cfg,
     defaultProvider,
   });
-  const { candidates, addExplicitCandidate } = createModelCandidateCollector(allowlist);
+  const { candidates, addExplicitCandidate } = createModelCandidateCollector(allowlist, () => {
+    try {
+      return ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+    } catch {
+      return null;
+    }
+  });
 
-  addExplicitCandidate(normalizedPrimary);
+  addExplicitCandidate(primaryCandidate);
 
   const modelFallbacks = (() => {
     if (params.fallbacksOverride !== undefined) {
@@ -818,8 +926,9 @@ function resolveFallbackCandidates(params: {
     // if the current model is already in that chain (e.g. session on first fallback).
     if (normalizedPrimary.provider !== configuredPrimary.provider) {
       const isConfiguredFallback = configuredFallbacks.some((raw) => {
+        const parsed = parsePinnedModelOverride(raw ?? "");
         const resolved = resolveModelRefFromString({
-          raw: raw ?? "",
+          raw: parsed.model,
           defaultProvider,
           cfg: params.cfg,
           aliasIndex,
@@ -833,8 +942,9 @@ function resolveFallbackCandidates(params: {
   })();
 
   for (const raw of modelFallbacks) {
+    const parsed = parsePinnedModelOverride(raw ?? "");
     const resolved = resolveModelRefFromString({
-      raw: raw ?? "",
+      raw: parsed.model,
       defaultProvider,
       cfg: params.cfg,
       aliasIndex,
@@ -845,36 +955,23 @@ function resolveFallbackCandidates(params: {
     }
     // Fallbacks are explicit user intent; do not silently filter them by the
     // model allowlist.
-    addExplicitCandidate(resolved.ref);
+    addExplicitCandidate(parsed.profileId ? { ...resolved.ref, allowedProfileIds: [parsed.profileId] } : resolved.ref);
   }
 
   if (params.fallbacksOverride === undefined && primary?.provider && primary.model) {
-    addExplicitCandidate({ provider: primary.provider, model: primary.model });
+    const defaultRoute = params.cfg ? resolveRoute({ cfg: params.cfg, context: {} }) : undefined;
+    const defaultPrimaryProfile =
+      defaultRoute && defaultRoute.source !== "none" ? defaultRoute.primaryProfileId : undefined;
+    addExplicitCandidate(
+      defaultPrimaryProfile
+        ? { provider: primary.provider, model: primary.model, allowedProfileIds: [defaultPrimaryProfile] }
+        : { provider: primary.provider, model: primary.model },
+    );
   }
 
-  // No per-token key is tried before a subscription that serves the same model
-  // and that the operator's provider order puts first; the key stays in the
-  // walk after it (canon/provider-preference.ts). The router took the same step
-  // for the route's chain, so this changes only a pin, which no chain carried.
-  // A picked model (a chat's pin) is more: it is tried on every account row
-  // that serves it, in the one Accounts order, before any other model (D-1201;
-  // Frank 1 Dec 13:29; T-15b94974f8f3). A route's own chain keeps its order.
-  const toCandidate = (ref: { provider: string; model: string }): ModelCandidate => ({
-    provider: ref.provider,
-    model: ref.model,
-  });
-  return orderSameModelRows(candidates, {
-    key: (candidate) => modelKey(candidate.provider, candidate.model),
-    rowsFor: (candidate) => {
-      const facts = params.judge ? { judge: params.judge } : {};
-      if (params.pickedModel && sameModelCandidate(candidate, normalizedPrimary)) {
-        const { ahead, behind } = sameModelRotationFor(candidate, params.cfg, facts);
-        return { ahead: ahead.map(toCandidate), behind: behind.map(toCandidate) };
-      }
-      const alternative = subscriptionAlternativeFor(candidate, params.cfg, facts);
-      return { ahead: alternative ? [toCandidate(alternative)] : [], behind: [] };
-    },
-  });
+  // No cross-provider model folding (D-1203): direct and `via` accounts of the same
+  // canonical service rotate within the provider's active pool account order.
+  return candidates;
 }
 
 const lastProbeAttempt = new Map<string, number>();
@@ -933,6 +1030,7 @@ function shouldProbePrimaryDuringCooldown(params: {
   throttleKey: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
+  modelId?: string;
 }): boolean {
   if (!params.isPrimary || !params.hasFallbackCandidates) {
     return false;
@@ -942,7 +1040,7 @@ function shouldProbePrimaryDuringCooldown(params: {
     return false;
   }
 
-  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
+  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds, params.modelId, params.now);
   if (soonest === null || !Number.isFinite(soonest)) {
     return true;
   }
@@ -952,28 +1050,39 @@ function shouldProbePrimaryDuringCooldown(params: {
 }
 
 /**
- * Milliseconds until the soonest cooldown among the profiles this run touched
- * expires, for the `Retry-After` a terminal failure hands its transport.
+ * Milliseconds until the EARLIEST moment any candidate of the chain can be tried again, for the `Retry-After` a
+ * terminal failure hands its transport (T-1208).
  *
- * Returns undefined when nothing is cooled or every recorded window has already
- * passed: the failure was then something other than a capacity ceiling, and
- * inventing a wait would tell a client to sit out an outage it could retry
- * through. Callers must treat undefined as "no honest hint", not "retry now".
+ * Each candidate has its own horizon: the soonest of its accounts, each read for that candidate's model. The chain's
+ * answer is the earliest of those. A candidate with no active window (it failed on a short rate limit nothing
+ * recorded, or on something that is not a cooldown at all) has no stated horizon, and an unknown one may be back at
+ * once: the chain then has no honest hint, so the answer is undefined, never the longest window of another candidate
+ * (a weekly cap on one model made a whole chain tell its caller to wait a day while another model was one retry away).
+ *
+ * Returns undefined when nothing is cooled or any candidate has no active window. Callers must treat undefined as
+ * "no honest hint", not "retry now".
  */
 function resolveTerminalRetryAfterMs(params: {
   authStore: ReturnType<typeof ensureAuthProfileStore> | null;
-  profileIds: string[];
+  candidates: ReadonlyArray<{ model: string; profileIds: readonly string[] }>;
   now?: number;
 }): number | undefined {
-  if (!params.authStore || params.profileIds.length === 0) {
+  if (!params.authStore || params.candidates.length === 0) {
     return undefined;
   }
-  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
-  if (soonest === null || !Number.isFinite(soonest)) {
-    return undefined;
+  const now = params.now ?? Date.now();
+  let earliest: number | undefined;
+  for (const candidate of params.candidates) {
+    const soonest =
+      candidate.profileIds.length === 0
+        ? null
+        : getSoonestCooldownExpiry(params.authStore, [...candidate.profileIds], candidate.model, now);
+    if (soonest === null || !Number.isFinite(soonest) || soonest <= now) {
+      return undefined;
+    }
+    earliest = earliest === undefined ? soonest : Math.min(earliest, soonest);
   }
-  const remaining = soonest - (params.now ?? Date.now());
-  return remaining > 0 ? remaining : undefined;
+  return earliest === undefined ? undefined : earliest - now;
 }
 
 /** @internal – exposed for unit tests only */
@@ -994,12 +1103,56 @@ type CooldownDecision =
       type: "skip";
       reason: FailoverReason;
       error: string;
+      /** Routers that refused Arc's own key for these accounts (`FallbackAttempt.keyRejectedBy`). */
+      keyRejectedBy?: string[];
     }
   | {
       type: "attempt";
       reason: FailoverReason;
       markProbe: boolean;
     };
+
+function keyRejectedField(routers: string[]): { keyRejectedBy?: string[] } {
+  return routers.length > 0 ? { keyRejectedBy: routers } : {};
+}
+
+function rateLimitAttemptMeta(params: {
+  authStore: AuthProfileStore | null;
+  profileIds: readonly string[];
+  modelId: string;
+  now: number;
+  turnContext?: TurnUseContext;
+}): { limitScope?: "model" | "account"; accountLabel?: string } {
+  const { authStore, profileIds, modelId, now } = params;
+  if (!authStore || profileIds.length === 0) {
+    return {};
+  }
+  const allModelScopedOnly = profileIds.every(
+    (id) => isProfileModelInCooldown(authStore, id, modelId, now) && !isProfileInCooldown(authStore, id, now),
+  );
+  if (!allModelScopedOnly) {
+    return {};
+  }
+  const showAccount = !effectiveTurnUseContext(params.turnContext).outside;
+  if (!showAccount) {
+    return { limitScope: "model" };
+  }
+  let soonestProfileId = profileIds[0];
+  let soonestUntil = getSoonestCooldownExpiry(authStore, [soonestProfileId], modelId, now) ?? Number.POSITIVE_INFINITY;
+  for (let idx = 1; idx < profileIds.length; idx += 1) {
+    const candidateId = profileIds[idx];
+    const until = getSoonestCooldownExpiry(authStore, [candidateId], modelId, now) ?? Number.POSITIVE_INFINITY;
+    if (until < soonestUntil) {
+      soonestUntil = until;
+      soonestProfileId = candidateId;
+    }
+  }
+  const label = usageAccountLabel(authStore, soonestProfileId);
+  return {
+    limitScope: "model",
+    ...(label ? { accountLabel: label } : {}),
+  };
+}
 
 function resolveCooldownDecision(params: {
   candidate: ModelCandidate;
@@ -1010,6 +1163,8 @@ function resolveCooldownDecision(params: {
   probeThrottleKey: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
+  /** The walk's turn: the account sentences are the operator's only (T-1207). */
+  turnContext?: TurnUseContext;
 }): CooldownDecision {
   // The provider's own floor, ahead of every other consideration that could
   // authorise a live request while all accounts are cooled.
@@ -1035,12 +1190,15 @@ function resolveCooldownDecision(params: {
     // leaves must name WHO is limited and WHEN they return -- otherwise a walk
     // where every candidate declined would aggregate into a terminal error that
     // mentions no account at all, which is worse copy than the one we replaced.
-    const usageDetail = formatUsageCooldownMessage({
+    const unavailable = describeUnavailableAccounts({
+      store: params.authStore,
+      profileIds: params.profileIds,
       providerLabel: providerDisplayName(params.candidate.provider),
-      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+      modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
+    const usageDetail = unavailable.message;
     const floorPhrase =
       `Provider ${params.candidate.provider} asked us not to retry before ` +
       (until !== null ? new Date(until).toISOString() : "its stated retry time");
@@ -1048,6 +1206,7 @@ function resolveCooldownDecision(params: {
       type: "skip",
       reason,
       error: usageDetail ? `${floorPhrase}: ${usageDetail}` : floorPhrase,
+      ...keyRejectedField(unavailable.keyRejectedRouters),
     };
   };
 
@@ -1058,12 +1217,14 @@ function resolveCooldownDecision(params: {
     throttleKey: params.probeThrottleKey,
     authStore: params.authStore,
     profileIds: params.profileIds,
+    modelId: params.candidate.model,
   });
 
   const inferredReason =
     resolveProfilesUnavailableReason({
       store: params.authStore,
       profileIds: params.profileIds,
+      modelId: params.candidate.model,
       now: params.now,
     }) ?? "unknown";
   // Canon fact 2: "skip the provider's whole model family" is the
@@ -1116,7 +1277,13 @@ function resolveCooldownDecision(params: {
   // 213.7 s of provider calls before failing with the message the primary had
   // already produced in 195 ms.
   const siblingCannotEscapeAccountWideCeiling =
-    !params.isPrimary && everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now);
+    !params.isPrimary &&
+    (everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now) ||
+      params.profileIds.every(
+        (id) =>
+          isProfileModelInCooldown(params.authStore, id, params.candidate.model, params.now) ||
+          isVirtualConnectionUnreachable(params.authStore, id, params.now).unreachable,
+      ));
   const shouldAttemptDespiteCooldown =
     (params.isPrimary && (!params.requestedModel || shouldProbe)) ||
     (!params.isPrimary &&
@@ -1126,18 +1293,22 @@ function resolveCooldownDecision(params: {
     // Name the usage-limited account(s) and the reset time in the attempt
     // record -- "in cooldown (all profiles unavailable)" told a user with one
     // subscription account nothing about what happened or when it recovers.
-    const usageDetail = formatUsageCooldownMessage({
+    const unavailable = describeUnavailableAccounts({
+      store: params.authStore,
+      profileIds: params.profileIds,
       providerLabel: providerDisplayName(params.candidate.provider),
-      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+      modelId: params.candidate.model,
       now: params.now,
+      turn: params.turnContext,
     });
+    const usageDetail = unavailable.message;
     return {
       type: "skip",
       reason: inferredReason,
       error: usageDetail
         ? `Provider ${params.candidate.provider} is in cooldown: ${usageDetail}`
         : `Provider ${params.candidate.provider} is in cooldown (all profiles unavailable)`,
+      ...keyRejectedField(unavailable.keyRejectedRouters),
     };
   }
 
@@ -1230,6 +1401,19 @@ export async function runWithModelFallback<T>(params: {
    * a choice on purpose: it serves even when it is not routable.
    */
   namedProfileId?: string;
+  /**
+   * Hard payer-affinity profile allowlist for the primary candidate (from a
+   * `@profileId` route entry or migrated router pin). Never widens onto direct
+   * or other-router accounts.
+   */
+  primaryAllowedProfileIds?: readonly string[];
+  /** Active account pool id for pool-ordered same-model failover (D-1203). */
+  poolId?: string;
+  /**
+   * The turn the walk runs (`agents/turn-use-context-of-run.ts`): a candidate's accounts its switches keep from such a
+   * turn are not counted, as the run itself leaves them out (T-1206).
+   */
+  turnContext?: TurnUseContext;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1250,9 +1434,11 @@ export async function runWithModelFallback<T>(params: {
         cfg: params.cfg,
         provider: params.provider,
         model: params.model,
+        ...(params.primaryAllowedProfileIds ? { primaryAllowedProfileIds: params.primaryAllowedProfileIds } : {}),
         fallbacksOverride: params.fallbacksOverride,
         judge,
         ...(params.pickedModel ? { pickedModel: true } : {}),
+        ...(params.agentDir ? { agentDir: params.agentDir } : {}),
       }),
       judge,
       requested: requestedCandidate(params.provider, params.model),
@@ -1269,11 +1455,10 @@ export async function runWithModelFallback<T>(params: {
   let lastError: unknown;
   let fallbackTransitionAttempt = 0;
   const cooldownProbeUsedProviders = new Set<string>();
-  // Every auth profile this run considered, across all candidate providers.
-  // If the run ends terminally we take the soonest cooldown expiry over this
-  // union as the honest "come back at" hint -- the first moment ANY account in
-  // the chain can serve a turn again.
-  const consideredProfileIds = new Set<string>();
+  // Every auth profile this run considered, grouped by the candidate that could use it. If the run ends terminally the
+  // honest "come back at" hint is the earliest any ONE candidate can be tried again, which a flat union of accounts
+  // cannot say (T-1208).
+  const consideredCandidates: Array<{ model: string; profileIds: string[] }> = [];
   // The requested primary was deferred on context fit: the one displacement
   // that produces no attempt and no decision line, so nothing else records it.
   let requestedPrimaryDeferredOnFit = false;
@@ -1477,22 +1662,214 @@ export async function runWithModelFallback<T>(params: {
     let runOptions: ModelFallbackRunOptions | undefined;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
+    let activeCandidateProfileIds: string[] = [];
+    const candidateAllowedProfiles =
+      candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0
+        ? authStore
+          ? resolvePayerAffinityProfilesForSet({
+              store: authStore,
+              profileIds: candidate.allowedProfileIds,
+              provider: candidate.provider,
+              modelId: candidate.model,
+              // A `:via:` account's limit cools only that account; failover still walks healthy
+              // same-router siblings serving this model (plans/router-accounts/plan.md, D-1201).
+              // `resolvePayerAffinityProfiles` keeps direct accounts, other routers, disabled/off
+              // accounts, and `noAccountRotation` vendors (D-1126) strictly excluded.
+              includeSameConnectionSiblings: true,
+            })
+          : [...candidate.allowedProfileIds]
+        : undefined;
+    if (candidateAllowedProfiles && candidateAllowedProfiles.length > 0) {
+      runOptions = { allowedProfileIds: candidateAllowedProfiles };
+    }
     if (authStore) {
-      const profileIds = resolveAuthProfileOrder({
-        cfg: params.cfg,
-        store: authStore,
-        provider: candidate.provider,
-        routableFor: "chat",
-        ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
-      });
-      for (const id of profileIds) {
-        consideredProfileIds.add(id);
+      const nowCheck = Date.now();
+      const hasHardPoolFence = isHardPoolFenceId(params.poolId);
+      const namedProfile =
+        params.namedProfileId &&
+        (candidateAllowedProfiles === undefined || candidateAllowedProfiles.includes(params.namedProfileId))
+          ? [params.namedProfileId]
+          : undefined;
+      let profileIds: string[];
+      let poolFenced = false;
+      let onlyWhenPicked: OnlyWhenPickedRefusal | undefined;
+      if (hasHardPoolFence) {
+        const fenced = resolveAuthProfileOrderForUse({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        });
+        profileIds = fenced.order;
+        poolFenced = fenced.poolFenced === true;
+        onlyWhenPicked = fenced.onlyWhenPicked;
+      } else {
+        profileIds = resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        });
+        if (profileIds.length === 0 && authStore.profiles && Object.keys(authStore.profiles).length > 0) {
+          // Why the order is empty: a pool's fence, or "only when you pick it" (T-1207), asked once.
+          const why = resolveAuthProfileOrderForUse({
+            cfg: params.cfg,
+            store: authStore,
+            provider: candidate.provider,
+            modelId: candidate.model,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+            routableFor: "chat",
+            ...(namedProfile ? { named: namedProfile } : {}),
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+          });
+          poolFenced = why.poolFenced === true;
+          onlyWhenPicked = why.onlyWhenPicked;
+        }
       }
-      const isAnyProfileAvailable = profileIds.some((id) => !isProfileInCooldown(authStore, id));
+      // "Only when you pick it" is never a fallback (T-1207): the account placed for chat can't serve, and the ones left
+      // serve only their own pick. Passed over before any attempt and before any key is resolved, saying why.
+      if (profileIds.length === 0 && onlyWhenPicked) {
+        const error = onlyWhenPickedMessage(authStore, onlyWhenPicked, params.turnContext);
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: onlyWhenPicked.code,
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
+      }
+      // Use in Arc (T-1206): a provider whose every account is off in Arc is passed over before any attempt and before
+      // any key is resolved, whatever fence or payer set applies, with its own reason.
+      if (
+        profileIds.length === 0 &&
+        everyAccountOffInArc(authStore, listProfilesForProvider(authStore, candidate.provider))
+      ) {
+        const offAccount = listProfilesForProvider(authStore, candidate.provider)[0] ?? candidate.provider;
+        // Worded for whoever reads it: an outsider's turn (or one with no context) is told the reason only (T-1207).
+        const error = accountUseRefusalMessage(authStore, offAccount, "not_used_in_arc", params.turnContext);
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "no_usable_account",
+          code: "not_used_in_arc",
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "no_usable_account",
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
+      }
+      // Every account that could take it is switched off for this kind of turn (unattended, from outside): the run
+      // would find none, so the walk passes it over and says why (T-1206).
+      const offForTurn =
+        profileIds.length === 0 &&
+        params.turnContext !== undefined &&
+        resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          modelId: candidate.model,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
+          routableFor: "chat",
+          ...(namedProfile ? { named: namedProfile } : {}),
+        }).length > 0;
+      if (
+        (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
+        profileIds.length === 0
+      ) {
+        // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
+        // can serve (as Use in Arc off is), never as an auth failure.
+        const turnRefusal = offForTurn
+          ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
+          : undefined;
+        const error = turnRefusal
+          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, params.turnContext)
+          : params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+            ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+            : hasHardPoolFence || poolFenced
+              ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
+              : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
+        const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: skipReason,
+          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: skipReason,
+          error,
+          nextCandidate: candidates[i + 1],
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        continue;
+      }
+      activeCandidateProfileIds = [...profileIds];
+      consideredCandidates.push({ model: candidate.model, profileIds: [...profileIds] });
+      const isAnyProfileAvailable = profileIds.some(
+        (id) =>
+          !isProfileInCooldown(authStore, id) &&
+          !isProfileModelInCooldown(authStore, id, candidate.model, nowCheck) &&
+          !isVirtualConnectionUnreachable(authStore, id, nowCheck).unreachable,
+      );
 
       if (profileIds.length > 0 && !isAnyProfileAvailable) {
-        // All profiles for this provider are in cooldown.
-        const now = Date.now();
+        // All eligible accounts for this model are in cooldown (account-wide, per-model Retry-After,
+        // or shared router connection unreachable). Switch model only now.
+        const now = nowCheck;
         const probeThrottleKey = resolveProbeThrottleKey(candidate.provider, params.agentDir);
         const decision = resolveCooldownDecision({
           candidate,
@@ -1503,16 +1880,46 @@ export async function runWithModelFallback<T>(params: {
           probeThrottleKey,
           authStore,
           profileIds,
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
 
         if (decision.type === "skip") {
-          const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+          const soonest = getSoonestCooldownExpiry(authStore, profileIds, candidate.model, now);
+          // A Player One AI plan resting on its used-up window: the walk ends with the used-up card (A3).
+          const planUsedUp = playerOnePlanUsedUpWhileResting({
+            store: authStore,
+            profileIds,
+            model: candidate.model,
+            now,
+          });
+          if (planUsedUp) {
+            lastError = planUsedUp;
+          }
+          const attemptUntil =
+            planUsedUp && planUsedUp.retryAfterMs !== undefined
+              ? now + planUsedUp.retryAfterMs
+              : soonest !== null && Number.isFinite(soonest)
+                ? soonest
+                : undefined;
+          const limitMeta =
+            decision.reason === "rate_limit"
+              ? rateLimitAttemptMeta({
+                  authStore,
+                  profileIds,
+                  modelId: candidate.model,
+                  now,
+                  turnContext: params.turnContext,
+                })
+              : {};
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
-            error: decision.error,
+            error: planUsedUp ? planUsedUp.message : decision.error,
             reason: decision.reason,
-            ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
+            ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
+            ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
+            ...(decision.keyRejectedBy ? { keyRejectedBy: decision.keyRejectedBy } : {}),
+            ...limitMeta,
           });
           logModelFallbackDecision({
             decision: "skip_candidate",
@@ -1543,13 +1950,24 @@ export async function runWithModelFallback<T>(params: {
           const isTransientCooldownReason = shouldUseTransientCooldownProbeSlot(decision.reason);
           if (isTransientCooldownReason && cooldownProbeUsedProviders.has(candidate.provider)) {
             const error = `Provider ${candidate.provider} is in cooldown (probe already attempted this run)`;
-            const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+            const soonest = getSoonestCooldownExpiry(authStore, profileIds, candidate.model, now);
+            const limitMeta =
+              decision.reason === "rate_limit"
+                ? rateLimitAttemptMeta({
+                    authStore,
+                    profileIds,
+                    modelId: candidate.model,
+                    now,
+                    turnContext: params.turnContext,
+                  })
+                : {};
             attempts.push({
               provider: candidate.provider,
               model: candidate.model,
               error,
               reason: decision.reason,
               ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
+              ...limitMeta,
             });
             logModelFallbackDecision({
               decision: "skip_candidate",
@@ -1569,7 +1987,7 @@ export async function runWithModelFallback<T>(params: {
             });
             continue;
           }
-          runOptions = { allowTransientCooldownProbe: true };
+          runOptions = { ...runOptions, allowTransientCooldownProbe: true };
           if (isTransientCooldownReason) {
             transientProbeProviderForAttempt = candidate.provider;
           }
@@ -1605,6 +2023,7 @@ export async function runWithModelFallback<T>(params: {
           const compaction = await params.beforeUndersizedCandidate({
             provider: candidate.provider,
             model: candidate.model,
+            ...(candidate.allowedProfileIds ? { allowedProfileIds: candidate.allowedProfileIds } : {}),
             projectedInputTokens: requiredTokens,
             contextWindowTokens: candidateContextWindow,
           });
@@ -1956,6 +2375,50 @@ export async function runWithModelFallback<T>(params: {
           );
         }
       }
+      // Refresh volatile usageStats written during this attempt (e.g. a per-model or
+      // account cooldown recorded by the runner) so both the attempt metadata and later
+      // candidates in this walk see the latest cooldown horizon.
+      if (authStore && params.agentDir) {
+        try {
+          // whole-scan: allowed because refresh runs only after a failed candidate; N is bounded by the fallback chain length
+          const fresh = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+          if (fresh?.usageStats) {
+            authStore.usageStats = fresh.usageStats;
+          }
+        } catch {
+          // Fail-open: keep the existing snapshot.
+        }
+      }
+      const failedNow = Date.now();
+      const failedUntil = (() => {
+        if (described.reason !== "rate_limit" && described.reason !== "overloaded") {
+          return undefined;
+        }
+        if (
+          typeof described.retryAfterMs === "number" &&
+          Number.isFinite(described.retryAfterMs) &&
+          described.retryAfterMs > 0
+        ) {
+          return failedNow + described.retryAfterMs;
+        }
+        if (authStore && activeCandidateProfileIds.length > 0) {
+          const soonest = getSoonestCooldownExpiry(authStore, activeCandidateProfileIds, candidate.model, failedNow);
+          if (soonest !== null && Number.isFinite(soonest) && soonest > failedNow) {
+            return soonest;
+          }
+        }
+        return undefined;
+      })();
+      const failedLimitMeta =
+        described.reason === "rate_limit"
+          ? rateLimitAttemptMeta({
+              authStore,
+              profileIds: activeCandidateProfileIds,
+              modelId: candidate.model,
+              now: failedNow,
+              turnContext: params.turnContext,
+            })
+          : {};
       const failedAttempt: FallbackAttempt = {
         provider: candidate.provider,
         model: candidate.model,
@@ -1964,6 +2427,8 @@ export async function runWithModelFallback<T>(params: {
         status: described.status,
         code: described.code,
         dispatched: true,
+        ...(failedUntil !== undefined ? { until: failedUntil } : {}),
+        ...failedLimitMeta,
       };
       attempts.push(failedAttempt);
       lastDispatchedAttempt = failedAttempt;
@@ -2014,7 +2479,11 @@ export async function runWithModelFallback<T>(params: {
     fallbackConfigured: hasFallbackCandidates || notRoutableCandidates.length > 0,
     requestedRef: `${params.provider}/${params.model}`,
     priorTrace: [...priorTrace, ...deferredTraceRows()],
-    keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }),
+    // Keys kept out of automatic use name the operator's accounts, a /model pick and the Used for panel: the operator's
+    // to act on. An outsider's turn (or an unknown one) gets the plain failure only (T-1207 Done Gate).
+    ...(effectiveTurnUseContext(params.turnContext).outside
+      ? {}
+      : { keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }) }),
     // A provider passed over as not routable is named by the key sentence, not offered as "outside the chain".
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
@@ -2022,20 +2491,23 @@ export async function runWithModelFallback<T>(params: {
     }),
     retryAfterMs: resolveTerminalRetryAfterMs({
       authStore,
-      profileIds: [...consideredProfileIds],
+      candidates: consideredCandidates,
     }),
     lastError,
   });
   if (params.runId) {
+    const nowEnded = Date.now();
+    const cooldownResetAt = resolveCooldownWaitResetAt(terminalFailure, nowEnded);
     emitAgentEvent({
       runId: params.runId,
       stream: "lifecycle",
       data: {
         phase: "error",
-        endedAt: Date.now(),
+        endedAt: nowEnded,
         error: formatTerminalModelFailureForUser(terminalFailure),
         rawError,
         modelFailure: serializeTerminalModelFailure(terminalFailure),
+        ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
       },
     });
   }
@@ -2049,24 +2521,30 @@ export async function runWithModelFallback<T>(params: {
  */
 function describeUnavailableMediaProvider(params: {
   provider: string;
+  modelId?: string;
   authStore: ReturnType<typeof ensureAuthProfileStore>;
   profileIds: string[];
   now: number;
 }): { reason: FailoverReason; error: string; until?: number } {
   const reason =
-    resolveProfilesUnavailableReason({ store: params.authStore, profileIds: params.profileIds, now: params.now }) ??
-    "unknown";
-  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
+    resolveProfilesUnavailableReason({
+      store: params.authStore,
+      profileIds: params.profileIds,
+      modelId: params.modelId,
+      now: params.now,
+    }) ?? "unknown";
+  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds, params.modelId, params.now);
   const until = soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {};
   if (isPersistentProviderAuthReason(reason)) {
     return { reason, error: `Provider ${params.provider} has ${reason} issue (skipping all models)`, ...until };
   }
-  const usageDetail = formatUsageCooldownMessage({
+  const usageDetail = describeUnavailableAccounts({
+    store: params.authStore,
+    profileIds: params.profileIds,
     providerLabel: providerDisplayName(params.provider),
-    cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
-    reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     now: params.now,
-  });
+  }).message;
   return {
     reason,
     error: usageDetail
@@ -2147,6 +2625,7 @@ export async function runWithImageModelFallback<T>(params: {
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
+          modelId: candidate.model,
           routableFor: params.kind,
           use: onPurpose ? "on-purpose" : allowed ? "allowed" : "automatic",
         })
@@ -2161,10 +2640,13 @@ export async function runWithImageModelFallback<T>(params: {
       continue;
     }
     const profileIds = ordered.order;
-    const availableProfileIds = authStore ? profileIds.filter((id) => !isProfileInCooldown(authStore, id)) : [];
+    const availableProfileIds = authStore
+      ? profileIds.filter((id) => !isProfileUnavailableForModel(authStore, id, candidate.model))
+      : [];
     if (authStore && profileIds.length > 0 && availableProfileIds.length === 0 && i < candidates.length - 1) {
       const unavailable = describeUnavailableMediaProvider({
         provider: candidate.provider,
+        modelId: candidate.model,
         authStore,
         profileIds,
         now: Date.now(),

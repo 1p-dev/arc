@@ -64,8 +64,11 @@ export function credentialDrawsPaidExtra(
   credential: { provider?: string; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
 ): boolean {
   const answer = credential?.metadata?.[PAID_EXTRA_METADATA_KEY];
-  if (answer === "on" || answer === "off") {
-    return answer === "on";
+  if (answer === "on" || answer === true) {
+    return true;
+  }
+  if (answer === "off" || answer === false) {
+    return false;
   }
   return PAID_EXTRA_PROVIDERS.includes((credential?.provider ?? "").trim().toLowerCase());
 }
@@ -90,11 +93,15 @@ export function billingPhraseOfRow(facts: {
   /** Explicit operator billing mode on a router or custom connection (`canon/owner-billing.ts`). */
   ownerBilling?: OwnerBillingMode;
 }): BillingPhrase {
+  // D-1204 precedence: for sign-ins (or any plan row drawing paid extra usage), `chargedApart`
+  // ALWAYS wins over both `Flat rate` and `Free` so an operator override never hides
+  // vendor-reported paid-extra billing. Applicable API accounts (`chargedApart` false/omitted)
+  // keep their explicit `Free` override.
   if (facts.ownerBilling === "flat_rate") {
-    return "in_your_plan";
+    return facts.chargedApart === true ? "plan_can_cost_extra" : "in_your_plan";
   }
   if (facts.ownerBilling === "free") {
-    return "free";
+    return facts.chargedApart === true ? "plan_can_cost_extra" : "free";
   }
   if (facts.ownerBilling === "pay_per_use") {
     return "pay_per_use";

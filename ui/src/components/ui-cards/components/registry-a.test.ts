@@ -32,6 +32,9 @@ const NAMES = [
   "Table",
   // DECISIONS 92 (lane cards-chart)
   "Chart",
+  // T-1204 / D-1204 (five visualisations)
+  "OrgChart",
+  "Meter",
 ];
 
 describe("registry-a", () => {

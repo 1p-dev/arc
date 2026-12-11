@@ -1,6 +1,6 @@
 import fs from "node:fs";
+import { warmTranscriptSeedFromWatermarkOrScan } from "../agents/session-file-repair.js";
 import { openTranscript } from "../sessions/transcript-file.js";
-import { seedSessionTranscriptSeqAsync } from "../sessions/transcript-seq.js";
 
 /**
  * How much of the transcript is read per asynchronous chunk. One megabyte
@@ -67,7 +67,7 @@ export async function warmTranscriptForSynchronousRead(transcriptPath: string): 
  * take the full `SessionManager` path, and at least its read half is paid.
  */
 export async function prepareTranscriptForSystemEntryAppend(transcriptPath: string): Promise<void> {
-  if (await seedSessionTranscriptSeqAsync(transcriptPath)) {
+  if (await warmTranscriptSeedFromWatermarkOrScan(transcriptPath)) {
     return;
   }
   await warmTranscriptForSynchronousRead(transcriptPath);

@@ -18,7 +18,11 @@ import {
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
-import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
+import {
+  liftSessionHalt,
+  resolveTurnSenderSession,
+  sessionKeyWaitsForReset,
+} from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
@@ -46,7 +50,12 @@ import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
+import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
+import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
+import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
+import { senderNoticeFor } from "./sender-notice.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
@@ -387,12 +396,25 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   sessionKey: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
+  onHarnessRefused?: (outcome: string) => void;
+  nowMs?: number;
+  processStartedAtMs?: number;
+  supersededByAtMs?: number;
+  logger?: Logger;
 }): boolean {
   const { item, callbacks } = params;
   const input = item.payload.input;
   if (input.kind !== "user" || input.attachments?.length || item.payload.origin || !callbacks.onArmed) {
     return false;
   }
+  const queued = applyQueuedMessageLateness({
+    input,
+    queuedAtMs: item.createdAt,
+    nowMs: params.nowMs ?? Date.now(),
+    processStartedAtMs: params.processStartedAtMs ?? PROCESS_STARTED_AT,
+    ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
+  });
+  const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
   const fallBack = callbacks.onExpired ?? (() => callbacks.onLost("ended"));
   callbacks.onArmed();
   // Armed: a turn about to start (the next queued one, or one the manager holds) takes it when it starts.
@@ -400,7 +422,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
     {
       cfg: params.cfg,
       sessionKey: params.sessionKey,
-      text: input.text,
+      text: deliveredText,
       clientMessageId: item.idempotencyKey,
       ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat } : {}),
@@ -412,8 +434,19 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   )
     .then((outcome) => {
       if (outcome !== "injected") {
+        if (outcome !== "no-turn") {
+          params.onHarnessRefused?.(outcome);
+        }
         fallBack();
         return;
+      }
+      if (queued.late) {
+        logQueuedMessageLate({
+          deliveryId: item.deliveryId,
+          sessionKey: params.sessionKey,
+          late: queued.late,
+          logger: params.logger,
+        });
       }
       liftHaltForSteeredInput(params.sessionKey, input);
       callbacks.onDrained();
@@ -428,9 +461,20 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
   onSteerRejected?: (reason: string) => void;
+  nowMs?: number;
+  processStartedAtMs?: number;
+  supersededByAtMs?: number;
+  logger?: Logger;
 }): boolean {
   const { sessionId, item, callbacks } = params;
   const input = item.payload.input;
+  const onRejected =
+    callbacks.onRefused || params.onSteerRejected
+      ? (reason: string) => {
+          callbacks.onRefused?.(reason);
+          params.onSteerRejected?.(reason);
+        }
+      : undefined;
   // Only a caller that can handle an armed steer gets one. The FIFO drain
   // supplies onArmed/onExpired; the interrupt worker keeps its retry budget
   // and its own fallback, so it passes neither and behaves exactly as before.
@@ -442,6 +486,14 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       }
     : undefined;
   if (input.kind === "user") {
+    const queued = applyQueuedMessageLateness({
+      input,
+      queuedAtMs: item.createdAt,
+      nowMs: params.nowMs ?? Date.now(),
+      processStartedAtMs: params.processStartedAtMs ?? PROCESS_STARTED_AT,
+      ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
+    });
+    const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
     // A user_prompt answer it cannot verify is noted after it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).
     const userPromptNote = checkQueuedSteerUserPromptAnswer({
       input,
@@ -449,7 +501,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       transcriptPath: () => resolveTranscriptPath(params.sessionKey),
       sessionKey: params.sessionKey,
     });
-    const steered = steerIntoActiveRun(sessionId, input.text, {
+    const steered = steerIntoActiveRun(sessionId, deliveredText, {
       // Three sources, from the one vocabulary that already says where an input
       // came from. Mapping anything-but-inter_session to "user" is what made a
       // peer's words reach the model as the local operator's.
@@ -465,7 +517,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
-      displayText: input.text,
+      displayText: deliveredText,
       ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
@@ -476,6 +528,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
           }
         : {}),
       ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
+      ...(onRejected ? { onRejected } : {}),
       onDrained: callbacks.onDrained,
       onLost: callbacks.onLost,
       ...(item.payload.origin ? { origin: item.payload.origin } : {}),
@@ -483,12 +536,20 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       ...(userPromptNote ? { notes: [userPromptNote] } : {}),
     });
     if (steered) {
+      if (queued.late) {
+        logQueuedMessageLate({
+          deliveryId: item.deliveryId,
+          sessionKey: params.sessionKey,
+          late: queued.late,
+          logger: params.logger,
+        });
+      }
       liftHaltForSteeredInput(params.sessionKey, input);
     }
     return steered;
   }
   // A timer callback that reaches its chat late says so (T-aadc9215833d).
-  const timed = applyTimerCallbackLateness(input, Date.now());
+  const timed = applyTimerCallbackLateness(input, params.nowMs ?? Date.now());
   const steered = steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(timed.input, item.idempotencyKey), {
     steerId: item.deliveryId,
     sessionKey: params.sessionKey,
@@ -496,7 +557,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
-    ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
+    ...(onRejected ? { onRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
     // Its own origin, which the steer check reads (`steerSystemEntryIntoActiveRun`).
     ...(input.origin ? { messageOrigin: input.origin } : {}),
@@ -531,11 +592,15 @@ export function createGatewaySessionInputDeliveryService(params: {
   runFromStoredAuthority: RunSessionInputTurnFromStoredAuthority;
   logger: Logger;
   store?: SessionInputQueueStore;
+  now?: () => number;
+  processStartedAt?: number;
   beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
   prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
 }) {
+  const now = params.now ?? Date.now;
+  const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
   // Every statement of this store is synchronous on the loop, outside the
   // write slot (queues.md section 4e): each is a named loop holder, so a block
   // one of them causes says which.
@@ -545,14 +610,20 @@ export function createGatewaySessionInputDeliveryService(params: {
       "enqueue",
       "claimReadyHeads",
       "countReadyHeads",
+      "claimExpiredLeases",
       "claimForInterrupt",
       "releaseClaim",
       "extendLease",
       "recordFailure",
       "finish",
       "cancel",
+      "latestDeliveredFromSender",
       "countQueued",
     ]);
+  const readSupersededByAt = (item: QueuedSessionInput): number | undefined => {
+    const senderKey = queuedMessageSenderKey(item.payload.input);
+    return senderKey ? store.latestDeliveredFromSender?.(item.sessionKey, senderKey) : undefined;
+  };
   const engramAdmissions = new Map<string, object>();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.
@@ -565,13 +636,16 @@ export function createGatewaySessionInputDeliveryService(params: {
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
+    now,
     // As wide as the one turn limit, read at every drain; 2 under "lanes".
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
-      const persisted = transcriptPath ? await hasOrRepairPersistedSessionInput({ item, transcriptPath }) : false;
+      const persisted = transcriptPath
+        ? await hasOrRepairPersistedSessionInput({ item, transcriptPath, processStartedAt })
+        : false;
       if (persisted) {
         releaseEngramAdmission(item.deliveryId);
       }
@@ -579,6 +653,15 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     trySteer: (item, callbacks) => {
       if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
+        return false;
+      }
+      // An owner nudge carrying explicit channel delivery (`sandbox_nudge`) must run
+      // as its own single turn with `deliver: true`, never merged into an active run.
+      if (
+        item.payload.delivery?.deliver === true &&
+        item.payload.input.kind === "user" &&
+        item.payload.input.inputProvenance?.localAuthor?.kind === "owner"
+      ) {
         return false;
       }
       const loaded = loadSessionEntry(item.sessionKey);
@@ -605,6 +688,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (!sessionId) {
         return false;
       }
+      const supersededByAtMs = readSupersededByAt(item);
+      const nowMs = now();
       // A coding harness has no embedded run to steer: its running turn takes the message over ACP instead
       // (`acp/harness-steer.ts`), never cut. Held as an armed steer while the harness answers, so it stays cancellable
       // and dispatches nothing; anything but `injected` falls back exactly as a refused steer does.
@@ -615,6 +700,24 @@ export function createGatewaySessionInputDeliveryService(params: {
           sessionKey: loaded.canonicalKey,
           item,
           callbacks,
+          nowMs,
+          processStartedAtMs: processStartedAt,
+          ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+          logger: params.logger,
+          onHarnessRefused: (outcome) => {
+            const line =
+              `evt=harness-steer-refused deliveryId=${item.deliveryId} ` +
+              `sessionKey=${loaded.canonicalKey} reason=${outcome}`;
+            if (steerRefusalsLogged.get(item.deliveryId) === outcome) {
+              params.logger.debug?.(line);
+              return;
+            }
+            if (steerRefusalsLogged.size > 1_000) {
+              steerRefusalsLogged.clear();
+            }
+            steerRefusalsLogged.set(item.deliveryId, outcome);
+            params.logger.info?.(line);
+          },
         });
       }
       const guardedCallbacks = admission
@@ -635,6 +738,10 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: loaded.canonicalKey,
         item,
         callbacks: guardedCallbacks,
+        nowMs,
+        processStartedAtMs: processStartedAt,
+        ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+        logger: params.logger,
         // An Engram health check that cannot reach its run is the whole of
         // old tracker #627, and it used to leave no trace above debug level.
         // One info line, with the reason and the queue id, makes the next
@@ -692,11 +799,29 @@ export function createGatewaySessionInputDeliveryService(params: {
         throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
       }
       // A timer callback that reaches its chat late says so (T-aadc9215833d).
-      const timed = applyTimerCallbackLateness(item.payload.input, Date.now());
+      const nowMs = now();
+      const timed = applyTimerCallbackLateness(item.payload.input, nowMs);
       if (timed.late) {
         logTimerCallbackLate(item.sessionKey, timed.late);
       }
-      const input = timed.input;
+      // A delayed or overtaken queued inter-session message says so (T-7e2c9a14b5f3).
+      const supersededByAtMs = readSupersededByAt(item);
+      const queued = applyQueuedMessageLateness({
+        input: timed.input,
+        queuedAtMs: item.createdAt,
+        nowMs,
+        processStartedAtMs: processStartedAt,
+        ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+      });
+      if (queued.late) {
+        logQueuedMessageLate({
+          deliveryId: item.deliveryId,
+          sessionKey: loaded.canonicalKey,
+          late: queued.late,
+          logger: params.logger,
+        });
+      }
+      const input = queued.input;
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
@@ -709,16 +834,28 @@ export function createGatewaySessionInputDeliveryService(params: {
         if (requiredTeamChatGuidanceKey(item) && input.kind === "user") {
           await giveTeamChatReplyTool(input.teamChat?.record);
         }
+        // Its recordings are transcribed before its run, in the turn that run will read, from the facts a steer of this
+        // delivery is judged by (T-1207).
         const prepared =
           input.kind === "user" && input.attachments?.length
-            ? await (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
-                deliveryId: item.deliveryId,
-                sessionKey: item.sessionKey,
-                message: input.text,
-                attachments: input.attachments,
-                cfg: loaded.cfg,
-                signal,
-              })
+            ? await runInTurnUseScope(
+                readTurnUseContextOfRun({
+                  sessionKey: item.sessionKey,
+                  ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+                  senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+                  ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+                  trigger: "user",
+                }),
+                () =>
+                  (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+                    deliveryId: item.deliveryId,
+                    sessionKey: item.sessionKey,
+                    message: input.text,
+                    attachments: input.attachments ?? [],
+                    cfg: loaded.cfg,
+                    signal,
+                  }),
+              )
             : undefined;
         const runDispatchId = resolveSessionInputRunDispatchId(item);
         const turnLane = resolveSessionInputTurnLane({
@@ -832,7 +969,14 @@ export function createGatewaySessionInputDeliveryService(params: {
             continue;
           }
           if (result.status === "error") {
-            throw new Error(result.error || "queued session input turn failed");
+            // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206),
+            // and a known cooldown reset puts the session into `waiting` until reset (T-1210).
+            throw new SessionInputTurnFailedError(
+              result.error || "queued session input turn failed",
+              result.failoverReason,
+              // Held to the reset only for a session that waits for it (one with a lead, #1211 review P2-2).
+              sessionKeyWaitsForReset(item.sessionKey) ? result.cooldownResetAt : undefined,
+            );
           }
           return;
         }
@@ -841,6 +985,17 @@ export function createGatewaySessionInputDeliveryService(params: {
         releasePendingTurn?.();
         finishRunRegistration?.();
       }
+    },
+    notifySender: async (item, attempts) => {
+      const notice = senderNoticeFor(item, attempts);
+      if (!notice) {
+        return;
+      }
+      const queued = await deliver(notice);
+      params.logger.info?.(
+        `evt=session-input-sender-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+          `sender=${notice.sessionKey} status=${queued.status}`,
+      );
     },
     appendFailureNotice: async (item, attempts) => {
       try {

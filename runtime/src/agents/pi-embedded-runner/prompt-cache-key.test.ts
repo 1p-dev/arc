@@ -4,6 +4,8 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createOpenRouterWrapper } from "../../../extensions/openrouter/stream.js";
+import { createXaiPromptCacheAffinityWrapper } from "../../../extensions/xai/stream.js";
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { loadOrCreateDeviceIdentity, readDeviceIdentityId } from "../../infra/device-identity.js";
 import { withEnvAsync } from "../../test-utils/env.js";
@@ -17,8 +19,6 @@ import {
   promptCacheRoutingKey,
   resolvePromptCacheScope,
 } from "./prompt-cache-key.js";
-import { createOpenRouterWrapper } from "./proxy-stream-wrappers.js";
-import { createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
 
 /**
  * One prompt cache key per instance, agent, provider and model (#849). The

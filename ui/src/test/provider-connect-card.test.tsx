@@ -441,7 +441,7 @@ describe("what each card says it is for", () => {
       const list = screen.getByRole("button", { name }).querySelector("[data-provider-capabilities]");
       return list ? [...list.querySelectorAll("[data-capability]")].map((chip) => chip.textContent).join(", ") : null;
     };
-    await waitFor(() => expect(groupsOf(/Fixture Notes/)).toBe("Chat, Embeddings"));
+    await waitFor(() => expect(groupsOf(/Fixture Notes/)).toBe("Chat, Memory search"));
     // The ChatGPT card is the sign-in: what a sign-in serves, never what a key would.
     expect(groupsOf(/ChatGPT Subscription/)).toBe("Chat, Images");
     expect(screen.getByRole("button", { name: /ChatGPT Subscription/ }).querySelector("[data-billing]")).toHaveAttribute(
@@ -496,7 +496,8 @@ describe("the provider panel", () => {
   const panel = (props: {
     catalogueAccount?: ReturnType<typeof parseAccountNotes>;
     onPlan?: boolean;
-    uses?: Array<{ kind: "chat"; phrase: "pay_per_use" }>;
+    accountKind?: "api" | "subscription" | "included";
+    uses?: Array<{ kind: "chat"; phrase: "pay_per_use" | "included" }>;
   }) =>
     render(
       <ProviderDetailModal
@@ -531,6 +532,18 @@ describe("the provider panel", () => {
 
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(notes)), onPlan: false });
     expect(screen.getByText(notesAccount.termsNote)).toBeInTheDocument();
+    expect(screen.queryByText(/On a plan/)).not.toBeInTheDocument();
+  });
+
+  it("omits On a plan on an included plan account even when the provider asks for operator keys", () => {
+    panel({
+      catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)),
+      accountKind: "included",
+      onPlan: false,
+      uses: [{ kind: "chat", phrase: "included" }],
+    });
+    const card = document.querySelector("[data-provider-billing]") as HTMLElement;
+    expect(card.querySelector('[data-billing="included"]')?.textContent).toBe("Included");
     expect(screen.queryByText(/On a plan/)).not.toBeInTheDocument();
   });
 

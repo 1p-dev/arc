@@ -13,6 +13,7 @@ import {
 import {
   formatTerminalModelFailureForUser,
   isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
 } from "../../agents/model-fallback-failure.js";
 import {
@@ -39,6 +40,7 @@ import {
 } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
   deleteSessionStoreEntries,
@@ -212,6 +214,14 @@ async function runAgentTurnWithFallbackUnchecked(
         ...embeddedContext,
         ...senderContext,
         ...runBaseParams,
+        ...(candidate.allowedProfileIds !== undefined
+          ? {
+              allowedProfileIds: candidate.allowedProfileIds,
+              ...(runBaseParams.authProfileId && !candidate.allowedProfileIds.includes(runBaseParams.authProfileId)
+                ? { authProfileId: undefined }
+                : {}),
+            }
+          : {}),
         groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
         groupChannel: params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
         groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
@@ -232,12 +242,14 @@ async function runAgentTurnWithFallbackUnchecked(
     const emittedDeferredError = terminalError.flush();
     if (!emittedDeferredError && !lifecycleEnded) {
       const modelFailure = isModelFallbackFailureError(error) ? error : undefined;
+      const nowEnded = Date.now();
+      const cooldownResetAt = modelFailure ? resolveCooldownWaitResetAt(modelFailure, nowEnded) : undefined;
       emitAgentEvent({
         runId,
         stream: "lifecycle",
         data: {
           phase: "error",
-          endedAt: Date.now(),
+          endedAt: nowEnded,
           error: modelFailure
             ? formatTerminalModelFailureForUser(modelFailure)
             : error instanceof Error
@@ -247,6 +259,7 @@ async function runAgentTurnWithFallbackUnchecked(
             ? {
                 rawError: modelFailure.message,
                 modelFailure: serializeTerminalModelFailure(modelFailure),
+                ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
               }
             : {}),
         },
@@ -331,8 +344,27 @@ async function runAgentTurnWithFallbackUnchecked(
       // Non-primary attempts must not re-apply hook model overrides
       // (before_model_resolve) -- see isFallbackRetry in the runner.
       let fallbackAttemptIndex = 0;
+      // What the turn is for the accounts it may use (T-1206), read from the facts each attempt's run reads, so the
+      // walk passes over a model whose accounts are all switched off for it.
+      const turnFacts = buildEmbeddedRunExecutionParams({
+        run: params.followupRun.run,
+        sessionCtx: params.sessionCtx,
+        hasRepliedRef: params.opts?.hasRepliedRef,
+        provider: params.followupRun.run.provider,
+        model: params.followupRun.run.model,
+        runId,
+      });
+      const turnContext = readTurnUseContextOfRun({
+        ...turnFacts.embeddedContext,
+        ...turnFacts.senderContext,
+        ...turnFacts.runBaseParams,
+        trigger: params.isSentry ? "heartbeat" : "user",
+      });
+      // The dispatch speaks the reply after the run returns, by this same turn (T-1207).
+      params.opts?.onTurnUseContext?.(turnContext);
       const fallbackResult = await runWithModelFallback({
         ...resolveModelFallbackOptions(params.followupRun.run),
+        turnContext,
         runId,
         includeFallbackTransition: true,
         // The image travels with the persisted user turn, so a continuation
@@ -497,6 +529,16 @@ async function runAgentTurnWithFallbackUnchecked(
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
+                ...(runOptions?.allowedProfileIds !== undefined
+                  ? {
+                      allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedProfileIds.length > 0 &&
+                      (!runBaseParams.authProfileId ||
+                        !runOptions.allowedProfileIds.includes(runBaseParams.authProfileId))
+                        ? { authProfileId: runOptions.allowedProfileIds[0], authProfileIdSource: "auto" as const }
+                        : {}),
+                    }
+                  : {}),
                 // The effort an agent's mid-turn switch set, over the turn's own.
                 ...(runOptions?.thinkLevel ? { thinkLevel: runOptions.thinkLevel } : {}),
                 prompt: attemptPrompt,
@@ -504,6 +546,9 @@ async function runAgentTurnWithFallbackUnchecked(
                 // the clean turn and stays out of the visible prompt body.
                 inboundSystemContext: params.followupRun.inboundSystemContext,
                 inboundSystemEntries: params.followupRun.inboundSystemEntries,
+                ...(params.followupRun.inboundAttachmentPaths?.length
+                  ? { inboundAttachmentPaths: params.followupRun.inboundAttachmentPaths }
+                  : {}),
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
                   const channel = resolveMessageChannel(params.sessionCtx.Surface, params.sessionCtx.Provider);

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import type { Model } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -90,6 +91,12 @@ vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
     }
     return world.list;
   },
+  readHarnessPoolValueStrict: () => {
+    if (world.list === "unreadable") {
+      return { status: "unavailable" as const, error: "routing store fault" };
+    }
+    return world.list === undefined ? { status: "absent" as const } : { status: "present" as const, value: world.list };
+  },
 }));
 vi.mock("./limit-option.js", () => ({ readHarnessOnLimit: () => world.onLimit }));
 vi.mock("./waiting.js", () => ({
@@ -140,7 +147,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin]);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin]);
 vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../plugins/provider-runtime.js")>()),
   // Claude sign-ins are Claude Code's family, as the Anthropic plugin says (pinned in plugins/contracts).
@@ -761,7 +768,7 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it("holds a harness's key to its family's plan accounts when its list cannot be read, never a key that bills", async () => {
+  it("fails closed with zero upstream attempts when the harness pool binding cannot be read (P1)", async () => {
     world.store = makeStore({
       profiles: {
         ...makeStore().profiles,
@@ -773,9 +780,10 @@ describe("a harness's pool on the strict endpoint", () => {
     world.list = "unreadable";
     const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR), "anthropic-b": planLimit(3 * HOUR) });
 
-    await call();
+    const res = await call();
 
-    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(upstream.accounts).toEqual([]);
   });
 });
 

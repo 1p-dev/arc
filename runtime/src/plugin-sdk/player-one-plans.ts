@@ -16,6 +16,17 @@
  */
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
+export {
+  isApprovedPlayerOneWireUrl,
+  normalizePlayerOneApprovedRootUrl,
+  normalizePlayerOneApprovedWireUrl,
+  PLAYER_ONE_APPROVED_PROXY_HOSTS,
+  PLAYER_ONE_APPROVED_PROXY_ORIGINS,
+  PLAYER_ONE_DEFAULT_PROXY_HOST,
+  PLAYER_ONE_PROVIDER_BASE_URL,
+  resolvePlayerOneApprovedSubscriptionUrl,
+} from "../agents/providers/player-one-proxy-hosts.js";
+
 /** The real model behind a plan, as the platform names it. Arc shows it as Player One AI only. */
 export type PlayerOnePlanModel = {
   /** A catalogue reference (`<maker>/<model>`) or the provider's own id. */
@@ -30,10 +41,15 @@ export type PlayerOnePlanModel = {
   effort?: string;
 };
 
+/** Whether a Player One AI plan is the free trial or a paid plan. Unknown values count as absent. */
+export type PlayerOnePlanTier = "free-trial" | "paid";
+
 export type PlayerOnePlan = {
   id: string;
   /** Shown on the card and in the account name ("Player One · <name>"). */
   name: string;
+  /** Optional plan tier (`"free-trial"` or `"paid"`). Omitted or unknown values default to free-trial wording. */
+  tier?: PlayerOnePlanTier;
   /** The model's shown name (default "Player One AI"). */
   displayName?: string;
   status?: "active" | "exhausted" | "suspended";

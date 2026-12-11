@@ -15,6 +15,7 @@ import { getSessionProjectId } from "../projects/store.js";
 import { createPushOutbox } from "../push/outbox.js";
 import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { normalizeSessionKey } from "../sessions/session-key-utils.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { hasDynamicSurface } from "../sessions/surface-presence.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
@@ -52,17 +53,30 @@ export type GatewayReplyAlertsParams = {
   messageSubscribersOf: (sessionKey: string) => ReadonlySet<string>;
 };
 
-/** The chat clients that have this chat open, with the person signed in on each where a browser session says. */
-export function listChatViewers(params: GatewayReplyAlertsParams, sessionKey: string): ChatViewer[] {
-  const subscribed = params.messageSubscribersOf(sessionKey);
-  if (subscribed.size === 0) {
+/** The chat clients that have this chat open or are actively running this turn, with the person signed in on each where a browser session says. */
+export function listChatViewers(
+  params: GatewayReplyAlertsParams,
+  sessionKey: string,
+  opts?: { readonly initiatorConnId?: string },
+): ChatViewer[] {
+  const rawSubscribed = params.messageSubscribersOf(sessionKey);
+  const normalizedKey = normalizeSessionKey(sessionKey);
+  const subscribed =
+    rawSubscribed.size > 0 || !normalizedKey || normalizedKey === sessionKey
+      ? rawSubscribed
+      : params.messageSubscribersOf(normalizedKey);
+  const initiatorConnId = opts?.initiatorConnId?.trim() || undefined;
+  if (subscribed.size === 0 && !initiatorConnId) {
     return [];
   }
   const auth = peekProcessPlayerOneAuthService();
   const viewers: ChatViewer[] = [];
   for (const connection of params.connections()) {
     // A person reading: the web UI or a phone app. The runtime's own connection and a CLI are not.
-    if (!subscribed.has(connection.connId) || !isChatUiClient(connection.connect.client)) {
+    if (
+      (!subscribed.has(connection.connId) && connection.connId !== initiatorConnId) ||
+      !isChatUiClient(connection.connect.client)
+    ) {
       continue;
     }
     const deviceId = connection.connect.device?.id?.trim() || null;
@@ -119,7 +133,7 @@ export function startGatewayReplyAlerts(params: GatewayReplyAlertsParams): Reply
   return createReplyAlertService({
     outbox: createPushOutbox({ log, gateKey: "reply-alert-outbox" }),
     chatFacts: readReplyChatFacts,
-    chatViewers: (sessionKey) => listChatViewers(params, sessionKey),
+    chatViewers: (sessionKey, opts) => listChatViewers(params, sessionKey, opts),
     enabled: () => loadConfig().gateway?.notifications?.replyAlerts?.enabled !== false,
     now: Date.now,
     log,

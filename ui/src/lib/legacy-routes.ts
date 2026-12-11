@@ -19,13 +19,27 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // skills, agent tool answers and links already written into chats. The
   // query (`?account=`) and hash ride along.
   ["/admin/providers", "/admin/accounts"],
-  // Memory Models became Embedding Models (operator, 2026-09-25): the setting
-  // is the installation's embedding model, and drives no memory search.
-  ["/admin/memory-models", "/admin/embedding-models"],
-  // Judgement Models became Decision Models (operator, 2026-11-08): TypeSafe
-  // and the field call them decision models. The old address is in shipped
-  // skills and in links agents have already written.
-  ["/admin/judgement-models", "/admin/decision-models"],
+  // LLM Endpoints moved into Harnesses as its second tab (P3-2, unified routing & pools).
+  ["/admin/endpoints", "/admin/harnesses?tab=endpoints"],
+  // Routing & Models consolidation (P5-1, unified routing & pools): every former model/kind
+  // route and Profiles route redirects directly to its exact tab under /admin/routing.
+  // Specific sub-paths come before their parent prefix so deep links never double-hop.
+  ["/admin/models/effort", "/admin/routing/effort"],
+  ["/admin/models/routing", "/admin/routing?section=rules"],
+  ["/admin/models/simulate", "/admin/routing?section=simulate"],
+  ["/admin/models/web-search", "/admin/routing/other/web-search"],
+  ["/admin/models", "/admin/routing"],
+  ["/admin/images/vision", "/admin/routing/other/vision"],
+  ["/admin/images", "/admin/routing/other/images"],
+  ["/admin/embedding-models", "/admin/routing/other/embeddings"],
+  ["/admin/memory-models", "/admin/routing/other/embeddings"],
+  ["/admin/voice/transcription", "/admin/routing/other/voice/transcription"],
+  ["/admin/voice/calls", "/admin/routing/other/voice/calls"],
+  ["/admin/voice/health", "/admin/routing/other/voice/health"],
+  ["/admin/voice", "/admin/routing/other/voice"],
+  ["/admin/decision-models", "/admin/routing/other/decisions"],
+  ["/admin/judgement-models", "/admin/routing/other/decisions"],
+  ["/admin/harnesses/profiles", "/admin/routing/profiles"],
   // The Backups Import tab folded into Restore (2026-09-30): a selective
   // backup dropped on Restore goes to the same merge review, now called Import
   // chosen items. Both of the tab's old slugs are in shipped skills and in
@@ -40,10 +54,18 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   ["/settings/appearance", "/admin/branding"],
   ["/settings/providers", "/admin/accounts"],
   ["/settings/gateway", "/admin/gateway"],
-  ["/settings/images", "/admin/images"],
-  ["/settings/models", "/admin/models"],
+  ["/settings/images/vision", "/admin/routing/other/vision"],
+  ["/settings/images", "/admin/routing/other/images"],
+  ["/settings/models/effort", "/admin/routing/effort"],
+  ["/settings/models/routing", "/admin/routing?section=rules"],
+  ["/settings/models/simulate", "/admin/routing?section=simulate"],
+  ["/settings/models/web-search", "/admin/routing/other/web-search"],
+  ["/settings/models", "/admin/routing"],
   ["/settings/search", "/admin/search"],
-  ["/settings/voice", "/admin/voice"],
+  ["/settings/voice/transcription", "/admin/routing/other/voice/transcription"],
+  ["/settings/voice/calls", "/admin/routing/other/voice/calls"],
+  ["/settings/voice/health", "/admin/routing/other/voice/health"],
+  ["/settings/voice", "/admin/routing/other/voice"],
   ["/settings/vault", "/admin/vault"],
   ["/settings/fold", "/admin/fold"],
   ["/settings/site", "/admin/branding"],
@@ -53,7 +75,7 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // Messaging folded into Connections (2026-11-09): every messaging app is a row on the one page
   // that connects everything. Its old address is in shipped skills and links agents have written.
   ["/admin/channels", "/admin/connections"],
-  ["/manage/endpoints", "/admin/endpoints"],
+  ["/manage/endpoints", "/admin/harnesses?tab=endpoints"],
   ["/manage/webhooks", "/admin/webhooks"],
   ["/manage/observe", "/admin/observe"],
   ["/manage/engram", "/admin/engram"],

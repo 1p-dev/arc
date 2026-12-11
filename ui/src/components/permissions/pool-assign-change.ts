@@ -1,0 +1,107 @@
+/**
+ * A `pool-assign` permission request's change, as the card reads it off the wire: an agent asks to use or assign an
+ * account pool outside its project's allowed pools, bind an agent's default pool, or set a project's pools
+ * (`runtime/src/canon/permission-requests-pool-assign.ts`). The card draws it in `PoolAssignTerms`, with the same facts
+ * block the operator's own cross-payer dialog uses.
+ */
+
+import { appliesToWords } from "@/components/pools/pool-chooser-model";
+import { parseAccountPoolPlacement, type AccountPoolPlacement } from "@/gateway/accountPools";
+import { summarizePoolPlacement } from "@/lib/accountPoolDisplay";
+
+export interface PoolAssignChange {
+  kind: "pool-assign";
+  poolId: string;
+  poolName: string;
+  /** Who pays, one line, as the runtime wrote it. */
+  payerSummary: string;
+  targetKind: "session" | "agent" | "project" | "placement";
+  targetId: string;
+  /** Whether approval covers the task's delegated children too. */
+  coversChildren: boolean;
+  /** Placement scope only: target placement strategy (`null` clears to inherit install setting). */
+  placement?: AccountPoolPlacement | null;
+  projectName?: string;
+  /** Project scope only: the pools the project allowed before this change, by name where the ask named them. */
+  previousAllowedPools?: string[];
+  allowedPoolNames?: Record<string, string>;
+}
+
+const line = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+function readNames(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, name] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof name === "string" && name.trim()) out[id] = name.trim();
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** A `pool-assign` change off the wire, or undefined when it is not one this build can draw. */
+export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignChange | undefined {
+  const poolId = line(raw.poolId);
+  const poolName = line(raw.poolName);
+  const payerSummary = line(raw.payerSummary);
+  const targetId = line(raw.targetId);
+  const targetKind =
+    raw.targetKind === "session" ||
+    raw.targetKind === "agent" ||
+    raw.targetKind === "project" ||
+    raw.targetKind === "placement"
+      ? raw.targetKind
+      : undefined;
+  if (!poolId || !poolName || !payerSummary || !targetId || !targetKind || typeof raw.coversChildren !== "boolean") {
+    return undefined;
+  }
+  let placement: AccountPoolPlacement | null | undefined;
+  if (targetKind === "placement") {
+    if (raw.placement === null) {
+      placement = null;
+    } else {
+      const parsed = parseAccountPoolPlacement(raw.placement);
+      if (!parsed) return undefined;
+      placement = parsed;
+    }
+  }
+  const projectName = line(raw.projectName) || undefined;
+  const previous = Array.isArray(raw.previousAllowedPools)
+    ? raw.previousAllowedPools.filter((id): id is string => typeof id === "string" && id.trim() !== "")
+    : undefined;
+  const allowedPoolNames = readNames(raw.allowedPoolNames);
+  return {
+    kind: "pool-assign",
+    poolId,
+    poolName,
+    payerSummary,
+    targetKind,
+    targetId,
+    coversChildren: raw.coversChildren,
+    ...(placement !== undefined ? { placement } : {}),
+    ...(projectName ? { projectName } : {}),
+    ...(previous && previous.length > 0 ? { previousAllowedPools: previous } : {}),
+    ...(allowedPoolNames ? { allowedPoolNames } : {}),
+  };
+}
+
+/** What the approval covers, as the card's "Applies to" row (the runtime's own scope words). */
+export function poolAssignAppliesTo(change: PoolAssignChange): string {
+  if (change.targetKind === "placement") {
+    return `Account placement for ${change.poolName}: ${summarizePoolPlacement(change.placement ?? undefined)}`;
+  }
+  if (change.targetKind === "project") return projectScope(change);
+  if (change.targetKind === "agent") {
+    return `Agent ${change.targetId}${change.coversChildren ? " and its tasks" : ""}`;
+  }
+  // The words the operator's own dialog uses for the same scope.
+  return appliesToWords(change.coversChildren);
+}
+
+function projectScope(change: PoolAssignChange): string {
+  return change.projectName ? `Project ${change.projectName}` : `Project ${change.targetId}`;
+}
+
+/** The pools the project allowed before, by name, when the ask carried them. */
+export function poolAssignAllowedNames(change: PoolAssignChange): string[] {
+  return (change.previousAllowedPools ?? []).map((id) => change.allowedPoolNames?.[id] ?? id);
+}

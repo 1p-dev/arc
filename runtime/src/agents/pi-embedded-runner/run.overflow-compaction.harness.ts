@@ -281,7 +281,9 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     prepareProviderRuntimeAuth: mockedPrepareProviderRuntimeAuth,
     prepareProviderExtraParams: vi.fn(() => undefined),
     resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
+    resolveProviderMessagesForward: vi.fn(() => undefined),
     wrapProviderStreamFn: vi.fn(() => undefined),
+    readProviderPlacementProfileWithPlugin: vi.fn(() => undefined),
   }));
 
   vi.doMock("../auth-profiles.js", async (importOriginal) => ({
@@ -299,7 +301,8 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     selectAuthProfile: vi.fn(() => ({ profileId: undefined, allInCooldown: false })),
   }));
 
-  vi.doMock("../usage.js", () => ({
+  vi.doMock("../usage.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../usage.js")>()),
     normalizeUsage: vi.fn((usage?: unknown) => (usage && typeof usage === "object" ? usage : undefined)),
     derivePromptTokens: vi.fn((usage?: { input?: number; cacheRead?: number; cacheWrite?: number }) =>
       usage
@@ -429,7 +432,15 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
   // `providerRefusalCode` (the v0.3.282 shakedown's organisation refusal).
   vi.doMock("../failover-error.js", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../failover-error.js")>()),
-    FailoverError: class extends Error {},
+    FailoverError: class extends Error {
+      readonly reason?: string;
+      readonly retryAfterMs?: number;
+      constructor(message: string, opts?: { reason?: string; retryAfterMs?: number }) {
+        super(message);
+        this.reason = opts?.reason;
+        this.retryAfterMs = opts?.retryAfterMs;
+      }
+    },
     // run.ts raises the no-provider refusal through model-fallback-failure,
     // which reads this; none of these suites runs without a model.
     isFailoverError: vi.fn(() => false),

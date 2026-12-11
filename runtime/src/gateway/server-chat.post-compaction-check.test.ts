@@ -162,6 +162,77 @@ describe("post-compaction-check lifecycle isolation (P2-1)", () => {
     expect(scheduleAutoTitleMock).not.toHaveBeenCalled();
   });
 
+  it("persists nothing, wakes no lead, and emits no frames for a pre-compaction-check sub-run", async () => {
+    const broadcast = vi.fn();
+    const broadcastToConnIds = vi.fn();
+    const nodeSendToSession = vi.fn();
+    const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+    sessionEventSubscribers.subscribe("conn-operator");
+
+    const handler = createAgentEventHandler({
+      broadcast,
+      broadcastToConnIds,
+      nodeSendToSession,
+      agentRunSeq: new Map<string, number>(),
+      chatRunState: createChatRunState(),
+      resolveSessionKeyForRun: () => undefined,
+      clearAgentRunContext: vi.fn(),
+      toolEventRecipients: createToolEventRecipientRegistry(),
+      sessionEventSubscribers,
+    });
+
+    const checkRunId = "pre-compaction-check-cmp-1";
+    registerAgentRunContext(checkRunId, {
+      sessionKey: WORKER_KEY,
+      isControlUiVisible: false,
+      inputSystemEntry: {
+        type: "pre-compaction-check",
+        text: "Run pre-compaction pinned saves.",
+        idempotencyKey: "pre-compaction-check:cmp-1",
+      },
+    });
+
+    handler({
+      runId: checkRunId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: WORKER_KEY,
+      data: { phase: "start" },
+    });
+    handler({
+      runId: checkRunId,
+      seq: 2,
+      stream: "tool",
+      ts: Date.now(),
+      sessionKey: WORKER_KEY,
+      data: { phase: "start", name: "oc_subagents" },
+    });
+    handler({
+      runId: checkRunId,
+      seq: 3,
+      stream: "assistant",
+      ts: Date.now(),
+      sessionKey: WORKER_KEY,
+      data: { text: "Saved.", delta: "Saved." },
+    });
+    handler({
+      runId: checkRunId,
+      seq: 4,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: WORKER_KEY,
+      data: { phase: "end" },
+    });
+    await flushImmediate();
+
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(broadcastToConnIds).not.toHaveBeenCalled();
+    expect(nodeSendToSession).not.toHaveBeenCalled();
+    expect(persistGatewaySessionLifecycleEventMock).not.toHaveBeenCalled();
+    expect(scheduleAutoTitleMock).not.toHaveBeenCalled();
+  });
+
   it("suppresses global lifecycle emissions when suppressLifecycleEvents is true", () => {
     const busEvents: unknown[] = [];
     const unsubscribe = onAgentEvent((evt) => {

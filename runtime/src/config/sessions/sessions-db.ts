@@ -7,6 +7,7 @@ import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { resolveStateDir } from "../paths.js";
 import { migrateSessionEntryInPlace } from "./store-migrations.js";
 import type { SessionEntry, SessionTitleSource } from "./types.js";
@@ -109,12 +110,152 @@ let openFailed = false;
 let openFailureCode: string | undefined;
 let dbPathOverride: string | null = null;
 
+const SESSIONS_DB_WRITE_REVISION_KEY = Symbol.for("player-one.config.sessions-db-write-revision");
+const MAX_GROUP_FINGERPRINT_ENTRIES = 8_192;
+
+type SessionsDbRevisionState = {
+  revision: number;
+  groupRevision: number;
+  groupFingerprints: Map<string, string>;
+};
+
+const writeRevisionState = resolveGlobalSingleton<SessionsDbRevisionState>(SESSIONS_DB_WRITE_REVISION_KEY, () => ({
+  revision: 0,
+  groupRevision: 0,
+  groupFingerprints: new Map<string, string>(),
+}));
+
+function ensureGroupRevisionState(): SessionsDbRevisionState {
+  if (typeof writeRevisionState.groupRevision !== "number") {
+    writeRevisionState.groupRevision = writeRevisionState.revision;
+  }
+  if (!(writeRevisionState.groupFingerprints instanceof Map)) {
+    writeRevisionState.groupFingerprints = new Map<string, string>();
+  }
+  return writeRevisionState;
+}
+
+/**
+ * Deterministic fingerprint of every `SessionEntry` field that `session_group.get`
+ * (`traverseSessionGroup` + `buildSessionGroupMember`) reads. Non-structural per-turn
+ * updates (`updatedAt`, token counts, model/compaction/delivery metadata, title column)
+ * keep the same fingerprint and leave `getSessionsDbGroupRevision()` unchanged.
+ */
+function sessionGroupStructuralFingerprint(entry: SessionEntry): string {
+  const acp = entry.acp;
+  const hs = entry.harnessSubagent;
+  return JSON.stringify([
+    entry.sessionId ?? null,
+    entry.reportsTo ?? null,
+    entry.spawnedBy ?? null,
+    entry.parentSessionKey ?? null,
+    Array.isArray(entry.childSessionKeys) ? entry.childSessionKeys : null,
+    entry.label ?? null,
+    entry.displayName ?? null,
+    entry.description ?? null,
+    entry.statusLine ?? null,
+    typeof entry.haltedAt === "number" ? entry.haltedAt : null,
+    entry.haltedBy ?? null,
+    entry.arcTeam ?? null,
+    entry.role ?? null,
+    Array.isArray(entry.arcTeamsLed) && entry.arcTeamsLed.length > 0 ? entry.arcTeamsLed : null,
+    typeof entry.arcApprovedAt === "number" ? entry.arcApprovedAt : null,
+    entry.status ?? null,
+    entry.startedAt ?? null,
+    entry.endedAt ?? null,
+    entry.runtimeMs ?? null,
+    hs ? [hs.harness, hs.parentSessionKey] : null,
+    acp
+      ? [
+          acp.agent,
+          acp.mode,
+          acp.state,
+          acp.runtimeOptions?.cwd?.trim() || acp.cwd?.trim() || null,
+          acp.currentModel ?? null,
+        ]
+      : null,
+  ]);
+}
+
+function setBoundedGroupFingerprint(map: Map<string, string>, key: string, fingerprint: string): void {
+  if (map.has(key)) {
+    map.set(key, fingerprint);
+    return;
+  }
+  while (map.size >= MAX_GROUP_FINGERPRINT_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    map.delete(oldest);
+  }
+  map.set(key, fingerprint);
+}
+
+function observeSessionGroupFingerprint(ns: string, sessionKey: string, entry: SessionEntry): void {
+  const rev = ensureGroupRevisionState();
+  const fpKey = `${ns}\0${sessionKey}`;
+  const fp = sessionGroupStructuralFingerprint(entry);
+  const prev = rev.groupFingerprints.get(fpKey);
+  if (prev === undefined) {
+    setBoundedGroupFingerprint(rev.groupFingerprints, fpKey, fp);
+  } else if (prev !== fp) {
+    rev.groupFingerprints.set(fpKey, fp);
+    rev.groupRevision += 1;
+  }
+}
+
+function noteSessionGroupUpsert(ns: string, sessionKey: string, entry: SessionEntry): void {
+  const rev = ensureGroupRevisionState();
+  const fpKey = `${ns}\0${sessionKey}`;
+  const fp = sessionGroupStructuralFingerprint(entry);
+  const prev = rev.groupFingerprints.get(fpKey);
+  if (prev === fp) {
+    return;
+  }
+  setBoundedGroupFingerprint(rev.groupFingerprints, fpKey, fp);
+  rev.groupRevision += 1;
+}
+
+function bumpSessionsDbGroupRevision(clearFingerprints = false): void {
+  const rev = ensureGroupRevisionState();
+  if (clearFingerprints) {
+    rev.groupFingerprints.clear();
+  }
+  rev.groupRevision += 1;
+}
+
+/**
+ * Process-wide monotonic revision bumped on every `sessions.db` mutation,
+ * close, or path switch. Held on a `Symbol.for` slot so core and plugin-sdk
+ * module graphs share the same counter.
+ */
+export function getSessionsDbWriteRevision(): number {
+  return writeRevisionState.revision;
+}
+
+/**
+ * Monotonic revision bumped only when a `sessions.db` write can affect
+ * `session_group.get` (row insert/delete, structural/member field change,
+ * whole-store replace, close, or path switch). Per-turn non-structural updates
+ * (`updatedAt`, token counts, title updates) do not bump this counter.
+ */
+export function getSessionsDbGroupRevision(): number {
+  return ensureGroupRevisionState().groupRevision;
+}
+
+function bumpSessionsDbWriteRevision(): void {
+  writeRevisionState.revision += 1;
+}
+
 /** Test hook: point the store at a temp file or :memory: (null = default). */
 export function setSessionsDbPathForTests(p: string | null): void {
   closeSessionsDb();
   dbPathOverride = p;
   openFailed = false;
   openFailureCode = undefined;
+  bumpSessionsDbWriteRevision();
+  bumpSessionsDbGroupRevision(true);
 }
 
 export function closeSessionsDb(): void {
@@ -124,6 +265,8 @@ export function closeSessionsDb(): void {
     // already closed
   }
   state = null;
+  bumpSessionsDbWriteRevision();
+  bumpSessionsDbGroupRevision(true);
 }
 
 function sessionsDbPath(): string {
@@ -166,6 +309,8 @@ export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
   openFailed = false;
   openFailureCode = undefined;
   dbPathOverride = requestedPath;
+  bumpSessionsDbWriteRevision();
+  bumpSessionsDbGroupRevision(true);
   try {
     return callback();
   } finally {
@@ -174,6 +319,8 @@ export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
     openFailed = previous.openFailed;
     openFailureCode = previous.openFailureCode;
     dbPathOverride = previous.dbPathOverride;
+    bumpSessionsDbWriteRevision();
+    bumpSessionsDbGroupRevision(true);
   }
 }
 
@@ -1472,7 +1619,11 @@ export function dbReadEntry(storePath: string, sessionKey: string): SessionEntry
     `SELECT data_json, title, titleSource, titleUpdatedAt
        FROM sessions WHERE agent_id = ? AND session_key = ?`,
   ).get(ns, sessionKey) as RawSessionDataRow | undefined;
-  return row ? deserializeSessionRow(row) : undefined;
+  const entry = row ? deserializeSessionRow(row) : undefined;
+  if (entry) {
+    observeSessionGroupFingerprint(ns, sessionKey, entry);
+  }
+  return entry;
 }
 
 /**
@@ -1496,6 +1647,9 @@ export function dbReadEntryStrict(storePath: string, sessionKey: string): Sessio
       return { state: "missing" };
     }
     const entry = deserializeSessionRow(row);
+    if (entry) {
+      observeSessionGroupFingerprint(ns, sessionKey, entry);
+    }
     return entry
       ? { state: "found", entry }
       : {
@@ -1712,6 +1866,77 @@ export function dbReadEntriesByParent(
   return out;
 }
 
+export type SessionDbParentChildRow = SessionDbNamespacedRow & {
+  /** The stored lead (LEAD_SQL's value), NOT canonicalised. */
+  parentKey: string;
+};
+
+/**
+ * Read every persisted child reporting to any of `parentSessionKeys` (LEAD_SQL),
+ * restricted to the supplied store namespaces, in chunked `IN (...)` queries
+ * backed by `idx_sessions_lead`. A depth-batched BFS issues one query per tree
+ * level instead of one per node.
+ */
+export function dbReadEntriesByParents(
+  storePaths: readonly string[],
+  parentSessionKeys: readonly string[],
+): SessionDbParentChildRow[] {
+  const s = open();
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || parents.length === 0 || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const out: SessionDbParentChildRow[] = [];
+  const seen = new Set<string>();
+  const parentChunkSize = 400;
+  const namespaceChunkSize = 500;
+  for (let pOffset = 0; pOffset < parents.length; pOffset += parentChunkSize) {
+    const parentChunk = parents.slice(pOffset, pOffset + parentChunkSize);
+    const parentPlaceholders = parentChunk.map(() => "?").join(", ");
+    for (let nsOffset = 0; nsOffset < namespaces.length; nsOffset += namespaceChunkSize) {
+      const nsChunk = namespaces.slice(nsOffset, nsOffset + namespaceChunkSize);
+      const nsPlaceholders = nsChunk.map(() => "?").join(", ");
+      // Prepare directly rather than caching in `s.statements` so variable-arity
+      // `IN (...)` placeholder counts never grow the statement map unboundedly.
+      const rows = s.db
+        .prepare(
+          `SELECT agent_id, session_key, ${LEAD_SQL} AS parent_key, data_json, title, titleSource, titleUpdatedAt
+             FROM sessions INDEXED BY idx_sessions_lead
+            WHERE ${LEAD_SQL} IN (${parentPlaceholders})
+              AND agent_id IN (${nsPlaceholders})`,
+        )
+        .all(...parentChunk, ...nsChunk) as Array<
+        RawSessionDataRow & { agent_id: string; session_key: string; parent_key: string }
+      >;
+      for (const row of rows) {
+        const identity = `${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
+        if (seen.has(identity)) {
+          continue;
+        }
+        seen.add(identity);
+        const entry = deserializeSessionRow(row);
+        if (entry) {
+          observeSessionGroupFingerprint(row.agent_id, row.session_key, entry);
+          out.push({
+            namespace: row.agent_id,
+            sessionKey: row.session_key,
+            parentKey: row.parent_key,
+            entry,
+          });
+        }
+      }
+    }
+  }
+  out.sort(
+    (left, right) =>
+      left.parentKey.localeCompare(right.parentKey) ||
+      left.namespace.localeCompare(right.namespace) ||
+      left.sessionKey.localeCompare(right.sessionKey),
+  );
+  return out;
+}
+
 /**
  * Whether any OTHER entry for this agent already carries `label` (an indexed-ish
  * existence check, never a whole-map materialise). `exceptKey` excludes the row
@@ -1804,6 +2029,7 @@ export function dbSetTitle(params: {
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
+  bumpSessionsDbWriteRevision();
   return {
     state: "changed",
     previous,
@@ -1823,7 +2049,11 @@ export function dbRestoreTitle(storePath: string, sessionKey: string, snapshot: 
         SET title = ?, titleSource = ?, titleUpdatedAt = ?
       WHERE agent_id = ? AND session_key = ?`,
   ).run(snapshot.title, snapshot.titleSource, snapshot.titleUpdatedAt, sessionStoreNamespace(storePath), sessionKey);
-  return Number(result.changes ?? 0) > 0;
+  const changed = Number(result.changes ?? 0) > 0;
+  if (changed) {
+    bumpSessionsDbWriteRevision();
+  }
+  return changed;
 }
 
 /**
@@ -1863,6 +2093,7 @@ export function dbImportTitleIfUntouched(params: {
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
+  bumpSessionsDbWriteRevision();
   return {
     state: "changed",
     previous,
@@ -1950,6 +2181,8 @@ export function dbUpsertEntry(storePath: string, sessionKey: string, entry: Sess
   }
   const ns = sessionStoreNamespace(storePath);
   stmt(s, UPSERT_SQL).run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
+  bumpSessionsDbWriteRevision();
+  noteSessionGroupUpsert(ns, sessionKey, entry);
   noteNamespaceWrite(ns);
   return true;
 }
@@ -1975,6 +2208,14 @@ export function dbDeleteKeys(storePath: string, keys: readonly string[]): number
       // ignore
     }
     throw err;
+  }
+  if (changed > 0) {
+    bumpSessionsDbWriteRevision();
+    const rev = ensureGroupRevisionState();
+    for (const key of keys) {
+      rev.groupFingerprints.delete(`${ns}\0${key}`);
+    }
+    bumpSessionsDbGroupRevision();
   }
   return changed;
 }
@@ -2018,7 +2259,13 @@ export function dbDeleteCorruptEntryExact(params: {
         WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?
           AND (? = 0 OR titleSource IS NOT 'user')`,
     ).run(ns, params.sessionKey, params.updatedAt, row.data_json, keepUserTitle ? 1 : 0);
-    return Number(removed.changes ?? 0) === 1 ? "deleted" : "conflict";
+    if (Number(removed.changes ?? 0) === 1) {
+      bumpSessionsDbWriteRevision();
+      ensureGroupRevisionState().groupFingerprints.delete(`${ns}\0${params.sessionKey}`);
+      bumpSessionsDbGroupRevision();
+      return "deleted";
+    }
+    return "conflict";
   } catch {
     return "unavailable";
   }
@@ -2059,6 +2306,18 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
       }
     }
     s.db.exec("COMMIT");
+    bumpSessionsDbWriteRevision();
+    bumpSessionsDbGroupRevision(true);
+    const rev = ensureGroupRevisionState();
+    for (const [sessionKey, entry] of Object.entries(store)) {
+      if (!entry) {
+        continue;
+      }
+      if (rev.groupFingerprints.size >= MAX_GROUP_FINGERPRINT_ENTRIES) {
+        break;
+      }
+      rev.groupFingerprints.set(`${ns}\0${sessionKey}`, sessionGroupStructuralFingerprint(entry));
+    }
     noteNamespaceWrite(ns);
   } catch (err) {
     try {

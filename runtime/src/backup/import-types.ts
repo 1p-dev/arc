@@ -3,7 +3,7 @@
 // What a preview reports and what an apply is told to do.
 
 import type { CollisionResolution } from "./apply.js";
-import type { PreviewItemProblem } from "./full-contracts.js";
+import type { ImportChatKind, PreviewItemProblem } from "./full-contracts.js";
 import type { EntityType, ManifestProject } from "./manifest.js";
 import type { ImportPlan, ProjectMappingProposal } from "./planner.js";
 
@@ -13,8 +13,21 @@ export interface EntityDiff {
   name: string;
   action: "new" | "collision" | "missing_dep";
   missing?: string[]; // for missing_dep
+  /** Soft dependencies on deleted/unregistered agents absent from both archive and target. */
+  orphanAgents?: string[];
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
+  chatKind?: ImportChatKind;
+  /** Explicit chat title read from `chat.json` at preview (`null` when untitled; never `firstText` or transcript lines). */
+  chatTitle?: string | null;
+  /** Source project id read from `chat.json` at preview. */
+  projectId?: string;
+  /** Declared schedule triggers in a flow's `FLOW.md` (`parseFlow`), counted at preview. */
+  flowScheduleCount?: number;
+  /** True when a job's bundle has `status === "active"` (switched off on a merge). */
+  activeJob?: boolean;
+  /** Explicit external delivery channel of a scheduled task (when announce delivery names a channel other than "last"). */
+  deliveryChannel?: string;
 }
 
 export interface ImportDiff {
@@ -38,6 +51,10 @@ export interface ImportResolution {
   missingDeps: "abort" | "skip";
   /** Optional logical subset. Dependencies are closure-added by the planner. */
   selectedEntityKeys?: string[];
+  /** Entity keys explicitly left out by `selection: { mode: "all", except }`. */
+  exceptEntityKeys?: string[];
+  /** Chat kinds to leave out (`cron`, `helper`, `user`); a left-out chat's child chats go with it. */
+  exceptChatKinds?: ImportChatKind[];
   /** Confirmed source-project to target-project mappings. */
   projectIdMap?: Record<string, string>;
   projectCreateNames?: Record<string, string>;

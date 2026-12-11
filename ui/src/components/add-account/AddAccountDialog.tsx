@@ -9,6 +9,8 @@ import { MemoryAccountForm } from "@/components/memory-providers/MemoryAccountFo
 import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
+import { PlayerOnePlansCard } from "./PlayerOnePlansCard";
+import { isPlayerOneTrialProvider, PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
 import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
@@ -73,6 +75,11 @@ export interface AddAccountDialogProps {
   firstKinds?: readonly RoutingKind[];
   /** Names an account the runtime says covers a kind ("Claude"), in the last step. */
   nameOf?: (profileId: string) => string | undefined;
+  /**
+   * A connect for a new account started (a card picked, or the dialog opened on one): the Accounts page sets the pool
+   * open there as the pool the new account joins (D-1207). Not called for a sign in again.
+   */
+  onConnectStart?: (providerId: string) => void;
 }
 
 /** The frame's close: the band's 32px round button, with the floating row's touch reach on a touch screen. */
@@ -114,8 +121,22 @@ function CloseButton({ disabled }: { disabled?: boolean }) {
  * its sign-in at once, a form holds a typed key, and a phone has room for one
  * thing at a time; the chooser keeps its groups and search one click away.
  */
-export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded, firstKinds, nameOf }: AddAccountDialogProps) {
+function isMemoryOpening(opensOn: AddAccountOpening): boolean {
+  return opensOn.step === "memory-used-for" || (opensOn.step === "choose" && opensOn.group === "memory");
+}
+
+export function AddAccountDialog({
+  open,
+  opensOn,
+  onClose,
+  onConnected,
+  onAdded,
+  firstKinds,
+  nameOf,
+  onConnectStart,
+}: AddAccountDialogProps) {
   const wide = useSurface().desktop;
+  const memoryOnly = isMemoryOpening(opensOn);
   // A sign-in's finishing call is in flight: the dialog refuses to close, or its answer would reach nobody.
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -168,11 +189,12 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
           if (busyRef.current) event.preventDefault();
         }}
         onOpenAutoFocus={(event) => {
-          // The search on a desktop's chooser; on a phone, and on the last step, the dialog itself, so no keyboard
-          // rises unasked and no control wears a ring it was not given. A connect step's field takes the caret itself.
+          // The search on a desktop's AI chooser; on a phone, in the Memory chooser, and on the last step,
+          // the dialog itself, so no keyboard rises unasked and no control wears a ring it was not given.
+          // A connect step's field takes the caret itself.
           if (opensOn.step === "connect") return;
           event.preventDefault();
-          if (wide && opensOn.step === "choose") searchRef.current?.focus();
+          if (wide && opensOn.step === "choose" && !memoryOnly) searchRef.current?.focus();
           else contentRef.current?.focus();
         }}
         onCloseAutoFocus={(event) => {
@@ -186,6 +208,7 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
         <AddAccountSteps
           wide={wide}
           opensOn={opensOn}
+          onConnectStart={onConnectStart}
           firstKinds={firstKinds}
           nameOf={nameOf}
           searchRef={searchRef}
@@ -212,7 +235,16 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
 type Step =
   | { step: "choose" }
   | { step: "memory-spaces"; account: MemoryAccount; spaces: AccountSpace[] }
-  | { step: "connect"; providerId: string; profileId?: string; notice?: string; address?: AddressChange; fromChooser: boolean }
+  /** `keyForm`: Player One Provider's key form, which its plans card hands over to ("Connect with a key"). */
+  | {
+      step: "connect";
+      providerId: string;
+      profileId?: string;
+      notice?: string;
+      address?: AddressChange;
+      fromChooser: boolean;
+      keyForm?: boolean;
+    }
   | { step: "used-for"; profileId: string; accountName: string }
   /** `afterSave`: straight from the connect step, with nothing shown since the save. */
   | { step: "memory-used-for"; account: MemoryAccount; afterSave?: boolean };
@@ -231,6 +263,7 @@ function firstStep(opensOn: AddAccountOpening): Step {
 function AddAccountSteps({
   wide,
   opensOn,
+  onConnectStart,
   firstKinds,
   nameOf,
   searchRef,
@@ -241,6 +274,7 @@ function AddAccountSteps({
 }: {
   wide: boolean;
   opensOn: AddAccountOpening;
+  onConnectStart?: (providerId: string) => void;
   firstKinds?: readonly RoutingKind[];
   nameOf?: (profileId: string) => string | undefined;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -251,12 +285,22 @@ function AddAccountSteps({
   onDone: () => void;
 }) {
   const gateway = useGateway();
+  const memoryOnly = isMemoryOpening(opensOn);
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
+  const connectStartRef = useRef(onConnectStart);
+  connectStartRef.current = onConnectStart;
+  // Mounted only while open (see above), so a connect step here is a live one. Memory cards do not create AI pool accounts.
+  const connectingTo =
+    step.step === "connect" && !step.profileId && !step.providerId.startsWith("memory:") ? step.providerId : undefined;
+  useEffect(() => {
+    if (connectingTo) connectStartRef.current?.(connectingTo);
+  }, [connectingTo]);
   const [group, setGroup] = useState<ProviderGroupView>(opensOn.step === "choose" ? (opensOn.group ?? ALL_PROVIDERS) : ALL_PROVIDERS);
   const [query, setQuery] = useState("");
-  const { rows, loaded } = useConnectableProviders();
-  const accounts = useConnectedAccounts();
-  const memory = useMemoryProviderCatalogue();
+  const { rows, loaded: aiLoaded } = useConnectableProviders(!memoryOnly);
+  const accounts = useConnectedAccounts(!memoryOnly);
+  const memory = useMemoryProviderCatalogue(memoryOnly);
+  const loaded = memoryOnly ? memory.loaded : aiLoaded;
   // The memories the add's key did not reach, and those connected again since: held here, so the spaces step
   // and the last step show one notice.
   const [left, setLeft] = useState<MemoryLeftOnOldKey[]>([]);
@@ -273,28 +317,31 @@ function AddAccountSteps({
       />
     ) : undefined;
   const choices = useMemo(
-    () => [...providerChoices(rows), ...memoryProviderChoices(memory.providers)],
-    [rows, memory.providers],
+    () => (memoryOnly ? memoryProviderChoices(memory.providers) : providerChoices(rows)),
+    [memoryOnly, rows, memory.providers],
   );
-  // Hidden cards (e.g. CLIProxyAPI) stay out of the Add an account chooser, while
+  // Hidden cards (a card with hiddenFromAdd) stay out of the Add an account chooser, while
   // existing accounts of that provider still resolve their header when reconnecting.
   const allChoices = useMemo(
-    () => [...providerChoices(rows, { includeHidden: true }), ...memoryProviderChoices(memory.providers)],
-    [rows, memory.providers],
+    () => (memoryOnly ? memoryProviderChoices(memory.providers) : providerChoices(rows, { includeHidden: true })),
+    [memoryOnly, rows, memory.providers],
   );
   const connected = useMemo(() => {
-    const counts = connectedByChoice(accounts);
-    for (const account of memory.accounts) {
-      if (!account.own) counts.set(`memory:${account.provider}`, (counts.get(`memory:${account.provider}`) ?? 0) + 1);
+    if (memoryOnly) {
+      const counts = new Map<string, number>();
+      for (const account of memory.accounts) {
+        if (!account.own) counts.set(`memory:${account.provider}`, (counts.get(`memory:${account.provider}`) ?? 0) + 1);
+      }
+      return counts;
     }
-    return counts;
-  }, [accounts, memory.accounts]);
+    return connectedByChoice(accounts, rows);
+  }, [memoryOnly, accounts, rows, memory.accounts]);
 
-  // Back on the chooser from a card, the search takes the caret again on a desktop.
+  // Back on the chooser from a card, the search takes the caret again on a desktop AI chooser.
   const backedRef = useRef(false);
   useEffect(() => {
-    if (step.step === "choose" && backedRef.current && wide) searchRef.current?.focus();
-  }, [step.step, wide, searchRef]);
+    if (step.step === "choose" && backedRef.current && wide && !memoryOnly) searchRef.current?.focus();
+  }, [step.step, wide, memoryOnly, searchRef]);
 
   const toChooser = () => {
     backedRef.current = true;
@@ -303,7 +350,7 @@ function AddAccountSteps({
 
   if (step.step === "choose") {
     return (
-      <div className="contents" data-assist-surface="Add an account › Choose a provider">
+      <div className="contents" data-assist-surface={memoryOnly ? "Add a memory account › Choose a provider" : "Add an account › Choose a provider"}>
         <AddAccountChooser
           wide={wide}
           close={<CloseButton />}
@@ -316,6 +363,7 @@ function AddAccountSteps({
           onQueryChange={setQuery}
           onPick={(choice) => setStep({ step: "connect", providerId: choice.id, fromChooser: true })}
           searchRef={searchRef}
+          memoryOnly={memoryOnly}
         />
       </div>
     );
@@ -401,7 +449,7 @@ function AddAccountSteps({
               className="-ml-2 inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
             >
               <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-              {step.fromChooser ? groupViewWords(group).label : "All providers"}
+              {step.fromChooser ? (memoryOnly ? "Memory providers" : groupViewWords(group).label) : "All providers"}
             </button>
           )}
           <CloseButton disabled={busy} />
@@ -427,6 +475,14 @@ function AddAccountSteps({
               );
             }}
           />
+        ) : isPlayerOneTrialProvider(step.providerId) ? (
+          // Player One Trial is managed centrally and comes only with a plan (T-1207): reconnecting it opens the
+          // plans card with no key form.
+          <PlayerOnePlansCard onDone={onDone} />
+        ) : step.providerId === PLAYER_ONE_PROVIDER_ID && !reconnecting && !step.keyForm ? (
+          // A new Player One Provider account comes with a plan: its card checks for one first (A-1201-11). A
+          // reconnect of a key account opens the key form, as before.
+          <PlayerOnePlansCard onDone={onDone} onUseKey={() => setStep({ ...step, keyForm: true })} />
         ) : (
         <ProviderSetupScreen
           key={`${step.providerId} ${step.profileId ?? ""}`}
@@ -471,7 +527,7 @@ function ConnectHeader({
   reconnecting: boolean;
   address?: AddressChange;
 }) {
-  const name = choice?.name ?? providerId;
+  const name = choice?.name ?? providerDisplayName(providerId);
   const facts: ReactNode[] = [];
   if (choice) facts.push(<span key="method" className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{connectLabelOf(choice)}</span>);
   if (choice?.phrase) facts.push(<BillingChip key="bills" phrase={choice.phrase} />);
@@ -490,7 +546,9 @@ function ConnectHeader({
           {address
             ? `${address.current ? "Change" : "Set"} ${name}'s address`
             : reconnecting
-              ? `Sign in to ${name} again`
+              ? isPlayerOneTrialProvider(providerId)
+                ? "Check your Player One plan"
+                : `Sign in to ${name} again`
               : `Connect ${name}`}
         </DialogTitle>
         <DialogDescription asChild>

@@ -258,3 +258,42 @@ describe("the answered button's Done (shell check, fault 6)", () => {
     for (const [name, { colour }] of THEMES) expect(contrast(colour(ink)!, colour(pressed)!), name).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("the five-slot chart series palette (T-1204 / D-1204)", () => {
+  const SLOTS = [1, 2, 3, 4, 5] as const;
+
+  it("defines all five series fill and ink tokens under .ui-card and overrides dark contrast pairs", () => {
+    const light = block(tokens, LIGHT);
+    const dark = block(tokens, DARK);
+    for (const slot of SLOTS) {
+      expect(light.has(`--uc-series-${slot}`), `light --uc-series-${slot}`).toBe(true);
+      expect(light.has(`--uc-series-${slot}-fg`), `light --uc-series-${slot}-fg`).toBe(true);
+      expect(dark.has(`--uc-series-${slot}-fg`), `dark --uc-series-${slot}-fg`).toBe(true);
+    }
+  });
+
+  it("clears WCAG 1.4.11 (>= 3:1) against both the card surface and page in light and dark", () => {
+    for (const [name, { named }] of THEMES) {
+      const surface = named("--uc-surface");
+      const page = named("--uc-bg");
+      for (const slot of SLOTS) {
+        const fill = named(`--uc-series-${slot}`);
+        const onSurface = contrast(fill, surface);
+        const onPage = contrast(fill, page);
+        expect(onSurface, `${name} --uc-series-${slot} on surface (${fmt(onSurface)})`).toBeGreaterThanOrEqual(3);
+        expect(onPage, `${name} --uc-series-${slot} on page (${fmt(onPage)})`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("reads each stacked segment's paired -fg ink at WCAG AA (>= 4.5:1) on its fill in light and dark", () => {
+    for (const [name, { named }] of THEMES) {
+      for (const slot of SLOTS) {
+        const fill = named(`--uc-series-${slot}`);
+        const ink = named(`--uc-series-${slot}-fg`);
+        const ratio = contrast(ink, fill);
+        expect(ratio, `${name} --uc-series-${slot}-fg on --uc-series-${slot} (${fmt(ratio)})`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});

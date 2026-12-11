@@ -1,14 +1,17 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
-import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import { catalogGrades, type ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet } from "../../agents/model-selection.js";
 import { checkProviderAddress } from "../../agents/providers/account-test/address.js";
 import { accountProviderFamily, testChatAccount } from "../../agents/providers/account-test/chat.js";
 import { ACCOUNT_TEST_DEADLINE_MS, type AccountTestResult } from "../../agents/providers/account-test/contract.js";
 import { findProviderOwnTest } from "../../agents/providers/account-test/own-tests.js";
 import { runAccountTest } from "../../agents/providers/account-test/run.js";
+import { splitCanonicalRef } from "../../agents/providers/discovered-model-metadata.js";
 import { getKnownProvider, officialProviderEndpoints } from "../../agents/providers/known-providers.js";
+import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
 import {
   providerAccessStatus,
   providerEndpoint,
@@ -17,8 +20,15 @@ import {
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
-import { selectProviderTestModel } from "../../canon/test-model.js";
-import { curatedProviderFileId } from "../../catalog/curated-models.js";
+import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
+import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
+import type { CuratedModel } from "../../catalog/catalogue-format.js";
+import {
+  curatedProviderFileId,
+  curatedRowIdForSpelling,
+  curatedRowsForProvider,
+  gradesOf,
+} from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -50,12 +60,107 @@ function chatModelFor(catalog: ModelCatalogEntry[], provider: string): { provide
   const family = accountProviderFamily(provider);
   const ids = family === "google-ai-studio" ? [provider, "google", "gemini"] : [provider];
   for (const id of ids) {
-    const pick = selectProviderTestModel(catalog, id);
+    const pick = selectCatalogTestModel(catalog, id);
     if (pick) {
       return { provider: pick.provider, model: pick.id };
     }
   }
   return undefined;
+}
+
+/** Resolve a router catalog entry's canonicalRef to an active curated model row (Display/Test only). */
+function canonicalCuratedRowFor(entry: ModelCatalogEntry): CuratedModel | undefined {
+  if (!entry.canonicalRef) {
+    return undefined;
+  }
+  const parsed = splitCanonicalRef(entry.canonicalRef);
+  if (!parsed) {
+    return undefined;
+  }
+  const rows = curatedRowsForProvider(parsed.provider);
+  if (rows.length === 0) {
+    return undefined;
+  }
+  const canonicalId = curatedRowIdForSpelling(parsed.provider, parsed.modelId) ?? parsed.modelId;
+  const target = canonicalId.trim().toLowerCase();
+  return rows.find((row) => row.id.toLowerCase() === target);
+}
+
+/**
+ * Pick one test model for a provider from catalog entries: when any row maps via `canonicalRef` to a current curated
+ * canonical model, prefer those active curated rows (supplying the canonical model's known cost and grades for ranking
+ * only, never mutating catalog rows) so retired unmapped router rows like `claude-3-5-haiku-20241022` never beat
+ * active cheapest models such as `claude-haiku-5-5` or `gpt-6-luna`. Falls back to all rows for the provider when
+ * nothing maps to the curated catalogue (direct providers and local-only routers).
+ */
+function selectCatalogTestModel<T extends ModelCatalogEntry>(entries: readonly T[], provider: string): T | undefined {
+  const wanted = provider.trim().toLowerCase();
+  const providerEntries = entries.filter((entry) => entry.provider.toLowerCase() === wanted);
+  if (providerEntries.length === 0) {
+    return undefined;
+  }
+  const curatedCandidates: Array<TestModelCandidate & { readonly original: T }> = [];
+  for (const entry of providerEntries) {
+    const curated = canonicalCuratedRowFor(entry);
+    if (!curated) {
+      continue;
+    }
+    const canonicalGrades = catalogGrades(gradesOf(curated));
+    curatedCandidates.push({
+      ...entry,
+      ...((entry.costUnknown || !entry.cost) && curated.cost ? { cost: curated.cost, costUnknown: false } : {}),
+      ...(entry.grades?.provider?.cost === undefined && canonicalGrades
+        ? {
+            grades: {
+              ...entry.grades,
+              ...(canonicalGrades.provider
+                ? { provider: { ...entry.grades?.provider, ...canonicalGrades.provider } }
+                : {}),
+              ...(!entry.grades?.global && canonicalGrades.global ? { global: canonicalGrades.global } : {}),
+            },
+          }
+        : {}),
+      original: entry,
+    });
+  }
+  if (curatedCandidates.length > 0) {
+    const pick = selectProviderTestModel(curatedCandidates, provider);
+    if (pick) {
+      return pick.original;
+    }
+  }
+  return selectProviderTestModel(providerEntries, provider);
+}
+
+/** Pick one test model from a derived router account's own served entries. */
+function selectDerivedRouterTestModel(
+  entries: ModelCatalogEntry[],
+  served: ReadonlySet<string>,
+  provider: string,
+): { provider: string; model: string } | undefined {
+  const servedEntries = entries.filter((entry) => served.has(entry.id));
+  const pick = selectCatalogTestModel(servedEntries, provider);
+  return pick ? { provider: pick.provider, model: pick.id } : undefined;
+}
+
+/**
+ * The cheapest chat row served by one virtual account (`<provider>:via:<adapter>:<prefix>`),
+ * filtered strictly to `servedModels` so the test always targets a model this account serves.
+ */
+function chatModelForVirtualAccount(params: {
+  listed: ModelCatalogEntry[];
+  catalog: ModelCatalogEntry[];
+  provider: string;
+  servedModels: readonly string[];
+}): { provider: string; model: string } | undefined {
+  if (params.servedModels.length === 0) {
+    return undefined;
+  }
+  const served = new Set(params.servedModels);
+  return (
+    selectDerivedRouterTestModel(params.listed, served, params.provider) ??
+    selectDerivedRouterTestModel(params.catalog, served, params.provider)
+  );
 }
 
 /** One line per test, for the journal: never a key, never the provider's words. */
@@ -125,88 +230,119 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       // account the provider access seam would hand a call now, else the provider's first stored account (a sign-in,
       // one switched off), so a test is always pinned to one account whose secrets it strikes out. Only a provider
       // with no stored account at all (a local endpoint that runs with no key) is tested unpinned.
-      const serving = account ? undefined : providerAccessStatus({ provider, cfg, agentDir });
+      // Test is the operator's, for no turn (T-1207).
+      const serving = account
+        ? undefined
+        : providerAccessStatus({ provider, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN });
       const tested = account ?? (serving?.ok ? serving.profileId : listProfilesForProvider(store, provider).at(0));
       const credential = tested ? store.profiles[tested] : undefined;
       const catalog = await context.loadGatewayModelCatalog();
       // The rows the page lists (models.list), so the test talks to a model the operator can see.
       const { allowedCatalog } = buildAllowedModelSet({ cfg, catalog });
       const listed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+      const isVirtual = isVirtualAccountCredential(credential);
+      const derivedChatModel =
+        isVirtual && tested
+          ? chatModelForVirtualAccount({
+              listed,
+              catalog,
+              provider,
+              servedModels: credential.servedModels,
+            })
+          : undefined;
+      if (isVirtual && tested && !derivedChatModel) {
+        const result: AccountTestResult = {
+          ok: false,
+          provider,
+          account: tested,
+          via: "chat",
+          method: `Tested this ${connectionProviderName(provider)} account`,
+          latencyMs: 0,
+          reason: "unavailable",
+          message: "This account lists no models on the router.",
+        };
+        logResult(result);
+        respond(true, { result }, undefined);
+        return;
+      }
       const result = await runAccountTest(
         { provider, ...(tested ? { account: tested } : {}) },
         {
-          chatModel: (id) => chatModelFor(listed, id),
+          chatModel: (id) => (isVirtual ? derivedChatModel : chatModelFor(listed, id)),
           chatTest: ({ provider: modelProvider, model }) =>
             testChatAccount({ provider, modelProvider, model, profileId: tested, credential }),
           ownTest: (id) => findProviderOwnTest(id, cfg),
           connection: (id, profileId) => resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
           address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),
-          routerProbe: async (id, accountId) => {
-            const baseUrl = providerEndpoint(id);
-            if (!baseUrl) {
-              return undefined;
-            }
-            // Core decides ownership before resolving any account key so a curated
-            // or bundled provider's apiKey can never reach a non-bundled hook.
-            const probeScope = resolveRouterPluginScopeForCapability({
-              provider: id,
-              capability: "probeRouterCapabilities",
-              config: cfg,
-            });
-            if (!probeScope || probeScope.pluginIds.length === 0) {
-              return undefined;
-            }
-            if (
-              (probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) &&
-              probeScope.bundledIds.length === 0
-            ) {
-              return undefined;
-            }
-            const access = accountId
-              ? await resolveAccountConnection({ provider: id, profileId: accountId, cfg, agentDir })
-              : undefined;
-            const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
-            const known = getKnownProvider(id);
-            const anchorBaseUrl = known?.fixedOrigin ? known.baseUrl : resolvedBaseUrl;
-            if (known?.fixedOrigin) {
-              const allowed = new Set(
-                officialProviderEndpoints(known.id)
-                  .map((url) => fixedOriginUrlKey(url))
-                  .filter((entry): entry is string => entry !== undefined),
-              );
-              const resolvedKey = fixedOriginUrlKey(resolvedBaseUrl.trim());
-              if (!resolvedKey || !allowed.has(resolvedKey)) {
-                return undefined;
-              }
-            }
-            const wireBaseUrls = filterSameOriginWireBaseUrls(
-              anchorBaseUrl,
-              resolveProviderWireBaseUrls({
-                provider: id,
-                baseUrl: resolvedBaseUrl,
-                config: cfg,
+          ...(isVirtual
+            ? {}
+            : {
+                routerProbe: async (id, accountId) => {
+                  const baseUrl = providerEndpoint(id);
+                  if (!baseUrl) {
+                    return undefined;
+                  }
+                  // Core decides ownership before resolving any account key so a curated
+                  // or bundled provider's apiKey can never reach a non-bundled hook.
+                  const probeScope = resolveRouterPluginScopeForCapability({
+                    provider: id,
+                    capability: "probeRouterCapabilities",
+                    config: cfg,
+                  });
+                  if (!probeScope || probeScope.pluginIds.length === 0) {
+                    return undefined;
+                  }
+                  if (
+                    (probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) &&
+                    probeScope.bundledIds.length === 0
+                  ) {
+                    return undefined;
+                  }
+                  const access = accountId
+                    ? await resolveAccountConnection({ provider: id, profileId: accountId, cfg, agentDir })
+                    : undefined;
+                  const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
+                  const known = getKnownProvider(id);
+                  if (known?.fixedOrigin) {
+                    const allowed = new Set(
+                      officialProviderEndpoints(known.id)
+                        .map((url) => fixedOriginUrlKey(url))
+                        .filter((entry): entry is string => entry !== undefined),
+                    );
+                    const resolvedKey = fixedOriginUrlKey(resolvedBaseUrl.trim());
+                    if (!resolvedKey || !allowed.has(resolvedKey)) {
+                      return undefined;
+                    }
+                  }
+                  const wireBaseUrls = filterSameOriginWireBaseUrls(
+                    resolvedBaseUrl,
+                    resolveProviderWireBaseUrls({
+                      provider: id,
+                      baseUrl: resolvedBaseUrl,
+                      config: cfg,
+                    }),
+                  );
+                  if (known?.fixedOrigin && (!wireBaseUrls || Object.keys(wireBaseUrls).length === 0)) {
+                    return undefined;
+                  }
+                  const report = await probeProviderRouterCapabilities({
+                    provider: id,
+                    config: cfg,
+                    context: {
+                      provider: id,
+                      baseUrl: resolvedBaseUrl,
+                      ...(access?.ok ? { apiKey: access.apiKey } : {}), // secret-scan-ok: resolved account key passed to router probe
+                      ...(accountId ? { accountId } : {}),
+                      ...(wireBaseUrls ? { wireBaseUrls } : {}),
+                      timeoutMs: ACCOUNT_TEST_DEADLINE_MS,
+                    },
+                  });
+                  if (report) {
+                    setCachedRouterCapabilities(id, report, accountId);
+                  }
+                  return report;
+                },
               }),
-            );
-            if (known?.fixedOrigin && (!wireBaseUrls || Object.keys(wireBaseUrls).length === 0)) {
-              return undefined;
-            }
-            const report = await probeProviderRouterCapabilities({
-              provider: id,
-              config: cfg,
-              context: {
-                provider: id,
-                baseUrl: resolvedBaseUrl,
-                ...(access?.ok ? { apiKey: access.apiKey } : {}), // secret-scan-ok: resolved account key passed to router probe
-                ...(accountId ? { accountId } : {}),
-                ...(wireBaseUrls ? { wireBaseUrls } : {}),
-                timeoutMs: ACCOUNT_TEST_DEADLINE_MS,
-              },
-            });
-            if (report) {
-              setCachedRouterCapabilities(id, report, accountId);
-            }
-            return report;
-          },
           now: () => Date.now(),
           deadlineMs: ACCOUNT_TEST_DEADLINE_MS,
         },

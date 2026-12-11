@@ -236,7 +236,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     label: "Import and export",
     description:
       "Bring chats in from ChatGPT, Claude or another assistant, or a backup the Backups page exported, and apply it once the operator confirms.",
-    tools: [...TOOLS_IMPORT_EXPORT, "backup_status"],
+    tools: [...TOOLS_IMPORT_EXPORT],
   },
 
   // ── Web ──────────────────────────────────────────────────────────────
@@ -419,8 +419,8 @@ const TOOLSET_LIST: readonly Toolset[] = [
     id: "arc",
     label: "Arc",
     description:
-      "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, pin files, notes, skills and tools to yourself (pins), and locks (lock).",
-    tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME, "lock"],
+      "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, pin files, notes, skills and tools to yourself (pins), locks (lock), and division display names (division_rename).",
+    tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME, "lock", "division_rename"],
   },
   // The places work can run (private-repo/1p/plans/machines/PLAN.md), and the lock a seat on
   // one is. `machines` is first so the set is found by it; `lock` is also the arc toolset's last

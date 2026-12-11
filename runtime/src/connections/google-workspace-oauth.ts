@@ -1,4 +1,7 @@
+import type { ConnectionClientRegistration } from "../plugins/types.js";
 import type { VaultAuthorizationContext, VaultUseBinding, VaultUseSession } from "../vault/types.js";
+import { isBrokeredConnectionBundle, parseBrokeredConnectionBundle } from "./brokered/bundle.js";
+import { BrokeredAccessTokenProjector, type BrokeredBlobWriteBack } from "./brokered/projector.js";
 import { ConnectionFailure } from "./failures.js";
 
 export type GoogleWorkspaceMaterialProjectionInput = {
@@ -51,6 +54,10 @@ type GoogleWorkspaceAccessTokenProjectorOptions = {
   now?: () => number;
   refreshSkewMs?: number;
   requestTimeoutMs?: number;
+  connectionClients?: readonly ConnectionClientRegistration[];
+  writeBack?: BrokeredBlobWriteBack;
+  brokeredProjector?: BrokeredAccessTokenProjector;
+  logger?: { warn(message: string): void };
 };
 
 type GoogleWorkspaceProjectedAccessToken = {
@@ -275,6 +282,7 @@ export class GoogleWorkspaceAccessTokenProjector {
   readonly #now: () => number;
   readonly #refreshSkewMs: number;
   readonly #requestTimeoutMs: number;
+  readonly #brokered: BrokeredAccessTokenProjector;
   readonly #cache = new Map<string, CachedAccessToken>();
   readonly #pending = new Map<string, Promise<CachedAccessToken>>();
 
@@ -283,6 +291,20 @@ export class GoogleWorkspaceAccessTokenProjector {
     this.#now = options.now ?? Date.now;
     this.#refreshSkewMs = options.refreshSkewMs ?? DEFAULT_REFRESH_SKEW_MS;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.#brokered =
+      options.brokeredProjector ??
+      new BrokeredAccessTokenProjector({
+        clients: options.connectionClients,
+        now: this.#now,
+        refreshSkewMs: this.#refreshSkewMs,
+        requestTimeoutMs: this.#requestTimeoutMs,
+        logger: options.logger,
+        writeBack: options.writeBack ?? (async () => {}),
+      });
+  }
+
+  get brokeredProjector(): BrokeredAccessTokenProjector {
+    return this.#brokered;
   }
 
   async project(input: GoogleWorkspaceMaterialProjectionInput): Promise<Buffer> {
@@ -291,6 +313,14 @@ export class GoogleWorkspaceAccessTokenProjector {
       // Agents retain a `use` grant so they can request tightly-bound Google
       // proxy sessions, but a mismatched consumer must not be able to project
       // the durable client secret and refresh token into a process.
+      if (isBrokeredConnectionBundle(input.material)) {
+        try {
+          parseBrokeredConnectionBundle(input.material, GOOGLE_WORKSPACE_BROKER_CONSUMER);
+        } catch {
+          return input.material;
+        }
+        throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
+      }
       try {
         parseGoogleWorkspaceOAuthBundle(input.material);
       } catch {
@@ -315,6 +345,18 @@ export class GoogleWorkspaceAccessTokenProjector {
     itemVersion: number;
     forceRefresh?: boolean;
   }): Promise<GoogleWorkspaceProjectedAccessToken> {
+    if (isBrokeredConnectionBundle(input.material)) {
+      const projected = await this.#brokered.project({
+        itemId: input.itemId,
+        expectedProvider: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+        load: async () => Buffer.from(input.material),
+        ...(input.forceRefresh ? { forceRefresh: true } : {}),
+      });
+      return {
+        token: Buffer.from(projected.accessToken, "utf8"), // secret-scan-ok -- short-lived projected token
+        expiresAt: projected.expiresAt,
+      };
+    }
     this.#prune(input.itemId, input.itemVersion);
     const key = cacheKey(input.itemId, input.itemVersion);
     const cached = this.#cache.get(key);
@@ -348,6 +390,7 @@ export class GoogleWorkspaceAccessTokenProjector {
       this.#discard(cached);
     }
     this.#cache.clear();
+    this.#brokered.clear();
   }
 
   #discard(cached: CachedAccessToken): void {
@@ -447,10 +490,16 @@ export class GoogleWorkspaceAccessTokenProjector {
   }
 }
 
-const googleWorkspaceAccessTokenProjector = new GoogleWorkspaceAccessTokenProjector();
+const defaultGoogleWorkspaceAccessTokenProjector = new GoogleWorkspaceAccessTokenProjector();
+let activeGoogleWorkspaceAccessTokenProjector: GoogleWorkspaceAccessTokenProjector =
+  defaultGoogleWorkspaceAccessTokenProjector;
+
+export function setActiveGoogleWorkspaceBrokerProjector(projector?: GoogleWorkspaceAccessTokenProjector): void {
+  activeGoogleWorkspaceAccessTokenProjector = projector ?? defaultGoogleWorkspaceAccessTokenProjector;
+}
 
 export async function projectGoogleWorkspaceBrokerMaterial(
   input: GoogleWorkspaceMaterialProjectionInput,
 ): Promise<Buffer> {
-  return await googleWorkspaceAccessTokenProjector.project(input);
+  return await activeGoogleWorkspaceAccessTokenProjector.project(input);
 }

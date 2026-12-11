@@ -88,11 +88,25 @@ export const KEY_CREATE_ASSIST_DEF = defineAssist({
   title: "Create API key",
   coverage: {
     level: "info",
-    notes: "Creating the key is an operator-only security action in this dialog.",
+    notes: "Creating the key and setting its Owner switch are operator-only security actions in this dialog.",
   },
   summary:
     "This dialog creates an access key for an external app calling models through the LLM endpoints. Give it a " +
-    "recognisable name and the shortest useful expiry. The full key is shown once after creation.",
+    "recognisable name and the shortest useful expiry. Owner is off by default; turning it on lets calls with this " +
+    "key count as the operator's own, including accounts kept off for other people. The full key is shown once after creation.",
+  skills: ["ui-endpoints"],
+});
+
+export const KEY_SETTINGS_ASSIST_DEF = defineAssist({
+  id: "api-keys-settings",
+  title: "API key settings",
+  coverage: {
+    level: "info",
+    notes: "Turning a key's Owner switch on or off is an operator-only security action in this dialog.",
+  },
+  summary:
+    "Controls whether calls made with this live LLM-endpoint key count as the operator's own. Owner is off by default " +
+    "so external apps cannot use accounts kept off for other people; turning it off takes effect on the next call.",
   skills: ["ui-endpoints"],
 });
 

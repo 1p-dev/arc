@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import {
   KNOWN_PROVIDERS,
@@ -30,13 +32,27 @@ import { connectCardFields, providersHandlers } from "./providers.js";
  */
 
 const state = vi.hoisted(() => ({
-  plugins: [] as Array<{ id: string; label: string; description?: string; authKinds: string[]; fromExtension?: true }>,
+  plugins: [] as Array<{
+    id: string;
+    label: string;
+    description?: string;
+    authKinds: string[];
+    fromExtension?: true;
+    connectCards?: Array<Record<string, unknown>>;
+    uiMeta?: Record<string, unknown>;
+  }>,
   upserts: [] as Array<{ profileId: string; credential: { metadata?: Record<string, string> } }>,
   linked: [] as unknown[],
   discovered: [] as Array<{ target: unknown; apiKey?: string }>,
 }));
 
-vi.mock("../../plugins/providers.runtime.js", () => ({ resolveAvailableProviders: () => state.plugins }));
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) => ({
+  ...(await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+  resolveAvailableProviders: () => state.plugins,
+}));
+useBundledProviderPlugins([amazonBedrockPlugin]);
 vi.mock("../../agents/providers/discover.js", () => ({
   discoverProviderModels: async (target: unknown, opts: { apiKey?: string }) => {
     state.discovered.push({ target, apiKey: opts.apiKey });
@@ -120,6 +136,7 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
     api: "openai-completions",
     baseUrl: "https://notes.fixture.invalid/v1",
     curated: true,
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "The fixture's provider with account notes",
@@ -141,6 +158,7 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
     api: "openai-completions",
     baseUrl: "https://links.fixture.invalid/v1",
     curated: true,
+    runtimeNative: true,
     card: {
       auth: "api_key",
       description: "The fixture's provider with page links",
@@ -253,13 +271,12 @@ describe("what a connectable row adds for the connect card", () => {
     expect(KNOWN_PROVIDERS[plan].card?.keyHelp?.url).toBe("https://plan.fixture.invalid/keys");
   });
 
-  it("exposes connect cards for cliproxy (hidden from Add an account, with baseUrlField) and player-one-provider", () => {
+  it("exposes connect cards for cliproxy (offered in Add an account, with baseUrlField) and player-one-provider", () => {
     const cliproxy = connectCardFields("cliproxy");
     expect(cliproxy.card).toMatchObject({
       auth: "api_key",
       keyPlaceholder: expect.any(String),
       logo: "cliproxy.png",
-      hiddenFromAdd: true,
       baseUrlField: {
         label: expect.any(String),
         placeholder: expect.any(String),
@@ -270,6 +287,7 @@ describe("what a connectable row adds for the connect card", () => {
       cliproxy.card.baseUrlField.placeholder = "changed";
     }
     expect(connectCardFields("cliproxy").card?.baseUrlField?.placeholder).not.toBe("changed");
+    expect(cliproxy.card?.hiddenFromAdd).toBeUndefined();
 
     const p1 = connectCardFields("player-one-provider");
     expect(p1.card).toMatchObject({
@@ -285,7 +303,7 @@ describe("what a connectable row adds for the connect card", () => {
 });
 
 describe("providers.available, the connectable list", () => {
-  it("lists a card-bearing provider no plugin registered, as connectable by API key", () => {
+  it("lists only runtimeNative providers no plugin registered, and excludes plugin-owned card entries", () => {
     const rows = knownProvidersWithoutPlugin(new Set([plan]));
     expect(rows.find((row) => row.id === notes)).toEqual({
       id: notes,
@@ -296,6 +314,10 @@ describe("providers.available, the connectable list", () => {
     });
     // A plugin already listed it: the plugin's auth methods win.
     expect(rows.find((row) => row.id === plan)).toBeUndefined();
+    // A card-bearing provider that is NOT runtimeNative stays hidden unless its plugin is mounted.
+    const rowsWithoutPlanSeen = knownProvidersWithoutPlugin(new Set());
+    expect(rowsWithoutPlanSeen.find((row) => row.id === plan)).toBeUndefined();
+    expect(rowsWithoutPlanSeen.find((row) => row.id === notes)).toBeDefined();
   });
 
   it("carries each row's card and account, and leaves a row without them unchanged", async () => {
@@ -359,6 +381,64 @@ describe("providers.available, the connectable list", () => {
     });
     expect(byId.get(plan)).not.toHaveProperty("fromExtension");
     expect(byId.get(plan)).not.toHaveProperty("description");
+  });
+
+  it("forwards connectCards and uiMeta on providers.available rows when supplied", async () => {
+    const connectCards = [
+      {
+        cardId: "api-key",
+        auth: "api_key",
+        label: "Fixture API Key",
+        keyPlaceholder: "fix-...",
+      },
+    ];
+    const uiMeta = {
+      logoKey: "fixture-api",
+      category: "frontier",
+      headerChipMode: "api_only",
+      defaultSortOrder: 15,
+    };
+    state.plugins = [
+      {
+        id: api,
+        label: "Fixture API",
+        authKinds: ["api_key"],
+        connectCards,
+        uiMeta,
+      },
+      { id: plan, label: "Fixture Plan", authKinds: ["api_key"] },
+    ];
+    const [okay, payload] = await call("providers.available", {});
+    expect(okay).toBe(true);
+    const rows = (payload as { providers: Array<Record<string, unknown>> }).providers;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    expect(byId.get(api)).toMatchObject({
+      connectCards,
+      uiMeta,
+    });
+    expect(byId.get(plan)).not.toHaveProperty("connectCards");
+    expect(byId.get(plan)).not.toHaveProperty("uiMeta");
+  });
+
+  it("uses Player One Provider as the chooser/connect label while letting extension overrides win", async () => {
+    state.plugins = [{ id: "player-one-provider", label: "Player One", authKinds: ["api_key"] }];
+    const [okBundled, payloadBundled] = await call("providers.available", {});
+    expect(okBundled).toBe(true);
+    const bundledRow = (payloadBundled as { providers: Array<Record<string, unknown>> }).providers.find(
+      (row) => row.id === "player-one-provider",
+    );
+    expect(bundledRow?.label).toBe("Player One Provider");
+
+    state.plugins = [
+      { id: "player-one-provider", label: "Custom P1 (ext)", authKinds: ["api_key"], fromExtension: true },
+    ];
+    const [okExt, payloadExt] = await call("providers.available", {});
+    expect(okExt).toBe(true);
+    const extRow = (payloadExt as { providers: Array<Record<string, unknown>> }).providers.find(
+      (row) => row.id === "player-one-provider",
+    );
+    expect(extRow?.label).toBe("Custom P1 (ext)");
   });
 });
 

@@ -31,28 +31,40 @@
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
 import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { harnessConversationOf, type HarnessRequestView } from "./conversation.js";
+import {
+  accountConsentedForHarnessPool,
+  type HarnessPoolScope,
+  resolveEffectiveHarnessPool,
+} from "./effective-pool.js";
+import { unheldKeyTurnContext } from "./key-turn-context.js";
 import { readHarnessOnLimit } from "./limit-option.js";
-import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
-import { harnessPoolList, usableListedAccounts } from "./list.js";
+import { readHarnessPoolList } from "./list-store.js";
+import { usableListedAccounts } from "./list.js";
 import { placeHarnessAccount } from "./place.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
+import { pinnedAccountsOfKey } from "./session-serving.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { admitConversation, forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
+const UNREADABLE_HARNESS_POOL_ID = "__unreadable__";
 
 /** What the account walk takes from the pool. */
 export type PoolWalkOptions = {
@@ -67,6 +79,13 @@ export type PoolWalkOptions = {
   probeStatedRest: boolean;
   /** A harness session's own list: the only accounts the walk offers, in its order (`protocol-proxy-account-walk.ts`). */
   listed?: readonly string[];
+  /** Bound Account Pool ID for `evaluateAvailability` candidate filtering (Mode 1 endpoint-routed harnesses). */
+  poolId?: string;
+  /**
+   * The session's current turn, for the accounts it may use (`sessions/turn-use-context.ts`): the walk never offers
+   * one its switches keep from such a turn (`accountUseRefusal`; Use in Arc, T-1206).
+   */
+  turnContext?: TurnUseContext;
 };
 
 /** How the pool ends a walk that found no account to serve. */
@@ -143,23 +162,72 @@ export function openHarnessPool(params: {
    * (`harness-turn-origin.ts`) when left out.
    */
   personsOwnChat?: boolean;
+  /**
+   * What the session's current turn is for the accounts it may use (`sessions/turn-use-context.ts`); what its
+   * delivering door held for it when left out, and when no turn is held, what the key's own caller is
+   * (`unheldKeyTurnContext`).
+   */
+  turnContext?: TurnUseContext;
 }): HarnessPool {
   const caller = params.caller ?? resolveHarnessCaller(params.apiKeyId);
   if (!caller) {
-    return INACTIVE;
+    // Any other key on the endpoint has no pool, but its walk still knows what the request is for the accounts it may
+    // use: an operator's own harness key (`mcp.owner`) is inside, any other key is from outside (T-1206).
+    const keyId = params.apiKeyId?.trim();
+    return keyId
+      ? {
+          ...INACTIVE,
+          walkOptions: { ...INACTIVE.walkOptions, turnContext: params.turnContext ?? unheldKeyTurnContext(keyId) },
+        }
+      : INACTIVE;
   }
   const { provider, cfg } = params;
   try {
     const store = params.store ? params.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
-    // A harness session's pool is its harness's own list, read once for the request. For any turn but a person's own
-    // chat, without the accounts whose "Let my agents use it" switch is off (A-1127-11): between turns too, since a
-    // session with no turn held is judged outside.
-    const ownChat = params.personsOwnChat ?? readHarnessTurnOrigin(caller.sessionKey).personsOwnChat === true;
-    const listed = caller.harness
-      ? readListed(caller.harness, store, provider, cfg).filter(
-          (profileId) => ownChat || agentsMayUseAccount(store, profileId),
-        )
-      : undefined;
+    // A harness session's pool is its bound Account Pool (when `poolId` is configured) or its legacy harness list
+    // (when no `poolId` is stored). Distinguish an absent binding from an unreadable binding: any fault reading the
+    // harness binding or bound pool fails closed (`listed: []`) so payer boundaries are never bypassed.
+    const heldTurn =
+      params.personsOwnChat === undefined || params.turnContext === undefined
+        ? readHarnessTurnOrigin(caller.sessionKey)
+        : undefined;
+    const ownChat = params.personsOwnChat ?? heldTurn?.personsOwnChat === true;
+    const turnContext = params.turnContext ?? heldTurn?.useContext ?? unheldKeyTurnContext(caller.keyId, caller);
+    const pinnedAccounts = pinnedAccountsOfKey(caller.keyId, provider);
+    let listed: string[] | undefined;
+    let boundPoolId: string | undefined;
+    if (caller.harness) {
+      const scope: HarnessPoolScope = {
+        ...(caller.sessionPoolId ? { sessionPoolId: caller.sessionPoolId } : {}),
+        ...(caller.sessionPoolAssignedBy ? { sessionPoolAssignedBy: caller.sessionPoolAssignedBy } : {}),
+        ...(caller.projectId ? { projectId: caller.projectId } : {}),
+        agentId: caller.agentId?.trim() || resolveAgentIdFromSessionKey(caller.sessionKey),
+      };
+      const resolvedBinding = readHarnessListedAndPool({
+        harness: caller.harness,
+        scope,
+        store,
+        provider,
+        cfg,
+        ownChat,
+        turnContext,
+        pinnedAccounts,
+      });
+      if (resolvedBinding.unreadable) {
+        return {
+          ...INACTIVE,
+          caller,
+          store,
+          walkOptions: {
+            probeStatedRest: false,
+            listed: [],
+            poolId: resolvedBinding.poolId ?? UNREADABLE_HARNESS_POOL_ID,
+          },
+        };
+      }
+      listed = resolvedBinding.listed;
+      boundPoolId = resolvedBinding.poolId;
+    }
     const standing = (): PoolStanding | undefined => {
       try {
         return readPoolStanding({ store, provider, cfg, now: Date.now(), ...(listed ? { listed } : {}) });
@@ -190,6 +258,13 @@ export function openHarnessPool(params: {
         ? caller.accounts?.[key]
         : undefined;
     let sticky = stickyAccountOf(caller.keyId, provider, conversation) ?? pinned;
+    // The session's own account, switched off for this kind of turn (unattended, from outside): this request does not
+    // use it, and it stays the session's, so its next turn of another kind is back on it (T-1206). Nothing is placed in
+    // its stead: the walk takes the next account the list offers, for this request only.
+    const stickyOffForTurn = sticky !== undefined && accountUseRefusal(store, sticky, turnContext) !== undefined;
+    if (stickyOffForTurn) {
+      sticky = undefined;
+    }
     // The session is on this account: the key keeps it in memory, and the row says so when it changed.
     const stayOn = (profileId: string) => {
       rememberStickyAccount(caller.keyId, provider, profileId, conversation);
@@ -218,7 +293,7 @@ export function openHarnessPool(params: {
     const inPool = sticky ? standing()?.accounts.some((account) => account.profileId === sticky) : undefined;
     // Whether this conversation has an account to keep. With none, or one that left the pool, it is placed below; a
     // standing that cannot be read places nothing, as it moves nothing.
-    const unplaced = !sticky || inPool === false;
+    const unplaced = !stickyOffForTurn && (!sticky || inPool === false);
     if (sticky && inPool !== true) {
       if (inPool === false) {
         leave(sticky);
@@ -235,6 +310,7 @@ export function openHarnessPool(params: {
         provider,
         ...(cfg ? { cfg } : {}),
         listed,
+        ...(boundPoolId ? { poolId: boundPoolId } : {}),
         now: Date.now(),
         ...(caller.position?.role ? { role: caller.position.role } : {}),
         sessionKey: caller.sessionKey,
@@ -254,6 +330,8 @@ export function openHarnessPool(params: {
         probeStatedRest: false,
         // Its list is the whole pool, in the order the operator set: a key that bills is in it only with their yes.
         ...(listed ? { listed } : {}),
+        ...(boundPoolId ? { poolId: boundPoolId } : {}),
+        turnContext,
       },
       limitMet: (profileId, rest) => {
         if (!waits) {
@@ -328,27 +406,107 @@ function harnessDeclaresConversation(harness: string | undefined): boolean {
   return (harnessDefinitionOf(harness)?.endpoint?.sessionId?.length ?? 0) > 0;
 }
 
-/** The harness's list's accounts of this provider; a list that cannot be read is its family's plan accounts alone. */
-function readListed(
-  harness: string,
-  store: AuthProfileStore,
-  provider: string,
-  cfg: PlayerOneConfig | undefined,
-): string[] {
+/**
+ * Resolve a harness's ordered eligible account list and bound pool ID for `provider`.
+ * Resolution order: session pool -> project pool -> agent pool -> install-wide harness binding/list (T-1210).
+ * - Unreadable binding or pool read fault -> `{ unreadable: true }` (caller fails closed).
+ * - Bound Account Pool (from session, project, agent, or `record.poolId`) -> membership & order come directly
+ *   from the bound pool's `accountOrder` (empty if deleted/missing or `disabledKinds.chat`), filtered independently
+ *   by provider, billing consent, and the agent-use switch.
+ * - Absent binding -> legacy harness list filtered by consent (`usableListedAccounts`) and the agent-use switch;
+ *   read faults fail closed rather than falling back to family-plan accounts.
+ */
+function readHarnessListedAndPool(params: {
+  harness: string;
+  scope?: HarnessPoolScope;
+  store: AuthProfileStore;
+  provider: string;
+  cfg: PlayerOneConfig | undefined;
+  ownChat: boolean;
+  /** The session's current turn (`sessions/turn-use-context.ts`): an account switched off for it leaves the list. */
+  turnContext: TurnUseContext;
+  pinnedAccounts: readonly string[] | undefined;
+}): { unreadable: true; poolId?: string } | { unreadable: false; listed: string[]; poolId?: string } {
+  const { harness, scope, store, provider, cfg, ownChat, turnContext, pinnedAccounts } = params;
+  let offForTurn = 0;
+  const servesTurn = (profileId: string): boolean => {
+    if (accountUseRefusal(store, profileId, turnContext) === undefined) {
+      return true;
+    }
+    offForTurn += 1;
+    return false;
+  };
+  const loggedOffForTurn = <T>(result: T): T => {
+    if (offForTurn > 0) {
+      log.info(`evt=harness-pool-account-off-for-turn harness=${harness} provider=${provider} count=${offForTurn}`);
+    }
+    return result;
+  };
+  const effective = resolveEffectiveHarnessPool({
+    harness,
+    ...(scope ? { scope } : {}),
+    store,
+    ...(cfg ? { cfg } : {}),
+  });
+  if (effective.unreadable) {
+    return { unreadable: true, ...(effective.poolId ? { poolId: effective.poolId } : {}) };
+  }
+  if (effective.source !== "legacy") {
+    const { pool, poolId, record } = effective;
+    if (pool.disabledKinds?.chat === true) {
+      return { unreadable: false, listed: [], poolId };
+    }
+    const targetProvider = normalizeProviderIdForAuth(provider);
+    const seen = new Set<string>();
+    const listed: string[] = [];
+    for (const profileId of pool.accountOrder) {
+      if (seen.has(profileId)) {
+        continue;
+      }
+      seen.add(profileId);
+      const cred = store.profiles[profileId];
+      if (!cred || cred.type === "machine") {
+        continue;
+      }
+      // An account off in Arc is never served, pinned or not (Use in Arc, T-1206).
+      if (accountUseRefusal(store, profileId)) {
+        continue;
+      }
+      if (normalizeProviderIdForAuth(cred.provider) !== targetProvider) {
+        continue;
+      }
+      if (!accountConsentedForHarnessPool({ store, profileId, record })) {
+        continue;
+      }
+      if (!(ownChat || agentsMayUseAccount(store, profileId))) {
+        continue;
+      }
+      if (!servesTurn(profileId)) {
+        continue;
+      }
+      if (pinnedAccounts && !pinnedAccounts.includes(profileId)) {
+        continue;
+      }
+      listed.push(profileId);
+    }
+    return loggedOffForTurn({ unreadable: false as const, listed, poolId });
+  }
+
   try {
-    return usableListedAccounts(readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }), provider);
+    const listed = usableListedAccounts(
+      readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}), record: effective.record ?? null }),
+      provider,
+      store,
+    ).filter(
+      (profileId) =>
+        !accountUseRefusal(store, profileId) &&
+        (ownChat || agentsMayUseAccount(store, profileId)) &&
+        (!pinnedAccounts || pinnedAccounts.includes(profileId)) &&
+        servesTurn(profileId),
+    );
+    return loggedOffForTurn({ unreadable: false as const, listed });
   } catch (error) {
     log.warn(`evt=harness-pool-list-unread harness=${harness} error=${String(error)}`);
-    const defaults = harnessPoolList({
-      harness,
-      record: undefined,
-      store,
-      ...(cfg ? { cfg } : {}),
-      familyHarnessesOf: pluginFamilyReader(cfg),
-    });
-    return usableListedAccounts(
-      defaults.filter((account) => !account.canBill),
-      provider,
-    );
+    return { unreadable: true };
   }
 }

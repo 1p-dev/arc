@@ -1,0 +1,463 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
+import type { GatewayClient } from "./client";
+import { useGateway, useGatewayStatus } from "./hooks";
+import { subscribeModelCatalogRevision } from "./modelCatalogRevision";
+
+/**
+ * Unified Account Pools gateway client (`pools.*`).
+ *
+ * Consumes the P3-1 wire contract with graceful degradation when talking to a
+ * runtime or test double that has not registered `pools.*` yet: reads fall back
+ * to a single synthetic Default Pool and report `supported: false` so callers
+ * can still render the flat account list and fall back on legacy ordering writes.
+ */
+
+export const DEFAULT_POOL_ID = "default";
+export const DEFAULT_POOL_NAME = "Default Pool";
+
+export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve"] as const;
+export type AccountPoolPlacement = (typeof ACCOUNT_POOL_PLACEMENTS)[number];
+
+export type AccountPoolStrategy =
+  | { kind: "inherit" }
+  | { kind: "profile"; profileId: string }
+  | { kind: "auto"; models?: string[] };
+
+export type AccountPool = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  accountOrder: string[];
+  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  strategy: AccountPoolStrategy;
+  /** Optional per-pool account placement strategy; undefined inherits install-wide placement. */
+  placement?: AccountPoolPlacement;
+  readyCount?: number;
+  accountCount: number;
+  /**
+   * Who pays for this pool, in the runtime's own words (`describePoolPayer`): the one line the agent's `assign_pool`
+   * card shows too, so the operator's dialog and the agent's card read the same. Absent from an older runtime.
+   */
+  payerSummary?: string;
+};
+
+export type AccountPoolsListResult = {
+  pools: AccountPool[];
+  defaultPoolId: string;
+  /** Each agent's own default pool, by agent id (`agent_pools`); an agent with none is not in the map. */
+  agentPools: Record<string, string>;
+  supported: boolean;
+};
+
+export type CreateAccountPoolInput = {
+  name?: string;
+  accountOrder?: string[];
+  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  strategy?: AccountPoolStrategy;
+  placement?: AccountPoolPlacement | null;
+};
+
+export type UpdateAccountPoolInput = {
+  id: string;
+  name?: string;
+  accountOrder?: string[];
+  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  strategy?: AccountPoolStrategy;
+  placement?: AccountPoolPlacement | null;
+};
+
+export type AssignProjectAccountPoolsInput = {
+  projectId: string;
+  defaultPoolId?: string | null;
+  allowedPools?: string[] | null;
+};
+
+export type AssignAgentAccountPoolInput = {
+  agentId: string;
+  /** `null` clears the agent's own pool, so its chats follow the project's, then the Default Pool. */
+  poolId: string | null;
+};
+
+export function createFallbackDefaultPool(accountOrder: readonly string[] = []): AccountPool {
+  return {
+    id: DEFAULT_POOL_ID,
+    name: DEFAULT_POOL_NAME,
+    isDefault: true,
+    accountOrder: [...accountOrder],
+    strategy: { kind: "inherit" },
+    accountCount: accountOrder.length,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseAccountPoolStrategy(raw: unknown): AccountPoolStrategy {
+  if (!isRecord(raw) || typeof raw.kind !== "string") {
+    return { kind: "inherit" };
+  }
+  if (raw.kind === "profile" && typeof raw.profileId === "string" && raw.profileId.trim()) {
+    return { kind: "profile", profileId: raw.profileId.trim() };
+  }
+  if (raw.kind === "auto") {
+    const models = Array.isArray(raw.models)
+      ? raw.models.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : undefined;
+    return models && models.length > 0 ? { kind: "auto", models } : { kind: "auto" };
+  }
+  return { kind: "inherit" };
+}
+
+export function parseDisabledKinds(raw: unknown): Partial<Record<RoutingKind, true>> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Partial<Record<RoutingKind, true>> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === true && isRoutingKind(key)) {
+      out[key] = true;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+export function parseAccountPoolPlacement(raw: unknown): AccountPoolPlacement | undefined {
+  if (typeof raw !== "string") return undefined;
+  const normalized = raw.trim().toLowerCase();
+  return (ACCOUNT_POOL_PLACEMENTS as readonly string[]).includes(normalized)
+    ? (normalized as AccountPoolPlacement)
+    : undefined;
+}
+
+export function parseAccountPool(raw: unknown): AccountPool | null {
+  if (!isRecord(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id) return null;
+  const isDefault = raw.isDefault === true || id === DEFAULT_POOL_ID;
+  const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : isDefault ? DEFAULT_POOL_NAME : id;
+  const accountOrder = Array.isArray(raw.accountOrder)
+    ? raw.accountOrder.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+    : [];
+  const disabledKinds = parseDisabledKinds(raw.disabledKinds);
+  const strategy = parseAccountPoolStrategy(raw.strategy);
+  const placement = parseAccountPoolPlacement(raw.placement);
+  const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
+  const accountCount =
+    typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
+  const payerSummary = typeof raw.payerSummary === "string" && raw.payerSummary.trim() ? raw.payerSummary.trim() : undefined;
+  return {
+    id,
+    name,
+    isDefault,
+    accountOrder,
+    ...(disabledKinds ? { disabledKinds } : {}),
+    strategy,
+    ...(placement ? { placement } : {}),
+    ...(readyCount !== undefined ? { readyCount } : {}),
+    accountCount,
+    ...(payerSummary ? { payerSummary } : {}),
+  };
+}
+
+/** `agentPools` from `pools.list`: agent id to pool id, keeping only well-formed pairs. */
+export function parseAgentPools(raw: unknown): Record<string, string> {
+  if (!isRecord(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [agentId, poolId] of Object.entries(raw)) {
+    if (typeof poolId === "string" && poolId.trim()) out[agentId] = poolId.trim();
+  }
+  return out;
+}
+
+function isUnsupportedRpc(message: string | undefined): boolean {
+  if (!message) return false;
+  return /unknown method|not found|not implemented|unhandled method/i.test(message);
+}
+
+type PoolsGateway = Pick<GatewayClient, "request">;
+
+export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsListResult> {
+  try {
+    const res = await gw.request("pools.list", {});
+    if (!res?.ok) {
+      const msg = (res?.error as { message?: string } | undefined)?.message;
+      if (!res || isUnsupportedRpc(msg)) {
+        return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
+      }
+      throw new Error(msg ?? "pools.list failed");
+    }
+    const payload = res.payload as { pools?: unknown; defaultPoolId?: unknown; agentPools?: unknown } | undefined;
+    if (!payload || !Array.isArray(payload.pools)) {
+      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
+    }
+    const pools = payload.pools
+      .map((entry) => parseAccountPool(entry))
+      .filter((entry): entry is AccountPool => entry !== null);
+    const defaultPoolId =
+      typeof payload.defaultPoolId === "string" && payload.defaultPoolId.trim()
+        ? payload.defaultPoolId.trim()
+        : DEFAULT_POOL_ID;
+    if (pools.length === 0) {
+      pools.push(createFallbackDefaultPool());
+    }
+    // Keep Default Pool first so selector tabs always lead with it.
+    pools.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
+    return { pools, defaultPoolId, agentPools: parseAgentPools(payload.agentPools), supported: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (isUnsupportedRpc(msg)) {
+      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
+    }
+    throw err;
+  }
+}
+
+export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPoolInput): Promise<AccountPool> {
+  const res = await gw.request("pools.create", {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.accountOrder !== undefined ? { accountOrder: input.accountOrder } : {}),
+    ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
+    ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+    ...(input.placement !== undefined ? { placement: input.placement } : {}),
+  });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not create pool.");
+  }
+  const pool = parseAccountPool((res.payload as { pool?: unknown } | undefined)?.pool);
+  if (!pool) {
+    throw new Error("Gateway returned an invalid pool.");
+  }
+  return pool;
+}
+
+/** A pool reference returned by server refusals (`pool_remove_last_pool`, `pool_disconnect_confirm`). */
+export type AccountPoolRef = { id: string; name: string };
+
+/** An account a pool change would leave in no pool (`pool_remove_last_pool`, D-1207). */
+export type PoolOrphan = { id: string; routerCopy?: true };
+
+function parsePoolRefList(raw: unknown): AccountPoolRef[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AccountPoolRef[] = [];
+  for (const item of raw) {
+    const rec = (item ?? {}) as { id?: unknown; name?: unknown };
+    if (typeof rec.id === "string" && rec.id.trim()) {
+      const id = rec.id.trim();
+      const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : id;
+      out.push({ id, name });
+    }
+  }
+  return out;
+}
+
+/**
+ * The runtime refused a pool change because it would leave these accounts in no pool. Removing an account from its
+ * last pool disconnects it, so the page asks once and disconnects them first (or, on a delete, moves them to Default).
+ */
+export class PoolOrphansError extends Error {
+  readonly accounts: PoolOrphan[];
+  readonly poolsByAccount?: Readonly<Record<string, AccountPoolRef[]>>;
+  constructor(
+    message: string,
+    accounts: PoolOrphan[],
+    poolsByAccount?: Readonly<Record<string, AccountPoolRef[]>>,
+  ) {
+    super(message);
+    this.name = "PoolOrphansError";
+    this.accounts = accounts;
+    this.poolsByAccount = poolsByAccount;
+  }
+}
+
+/** Read a `pool_disconnect_confirm` refusal from `onboard.auth.remove` or `providers.delete`. */
+export function poolDisconnectConfirmOf(
+  res: { ok?: boolean; error?: unknown } | undefined,
+): { pools: AccountPoolRef[]; message: string } | undefined {
+  const error = res?.error as { code?: string; message?: string; details?: { pools?: unknown } } | undefined;
+  if (res?.ok || error?.code !== "pool_disconnect_confirm") return undefined;
+  const pools = parsePoolRefList(error.details?.pools);
+  if (pools.length === 0) return undefined;
+  return {
+    pools,
+    message: error.message ?? "Confirm disconnecting this account from its pools.",
+  };
+}
+
+/** Throw `PoolOrphansError` for a `pool_remove_last_pool` refusal; otherwise return. */
+function throwIfOrphans(res: { ok?: boolean; error?: unknown } | undefined): void {
+  const error = res?.error as
+    | { code?: string; message?: string; details?: { accounts?: unknown; poolsByAccount?: unknown } }
+    | undefined;
+  if (res?.ok || error?.code !== "pool_remove_last_pool") return;
+  const accounts = (Array.isArray(error.details?.accounts) ? error.details.accounts : [])
+    .map((a: unknown) => {
+      const rec = (a ?? {}) as { id?: unknown; routerCopy?: unknown };
+      return typeof rec.id === "string" ? { id: rec.id, ...(rec.routerCopy === true ? { routerCopy: true as const } : {}) } : null;
+    })
+    .filter((a): a is PoolOrphan => a !== null);
+  let poolsByAccount: Record<string, AccountPoolRef[]> | undefined;
+  if (isRecord(error.details?.poolsByAccount)) {
+    poolsByAccount = {};
+    for (const [accountId, rawPools] of Object.entries(error.details.poolsByAccount)) {
+      poolsByAccount[accountId] = parsePoolRefList(rawPools);
+    }
+  }
+  throw new PoolOrphansError(error.message ?? "That would leave accounts in no pool.", accounts, poolsByAccount);
+}
+
+export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPoolInput): Promise<AccountPool> {
+  const res = await gw.request("pools.update", {
+    id: input.id,
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.accountOrder !== undefined ? { accountOrder: input.accountOrder } : {}),
+    ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
+    ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+    ...(input.placement !== undefined ? { placement: input.placement } : {}),
+  });
+  throwIfOrphans(res);
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update pool.");
+  }
+  const pool = parseAccountPool((res.payload as { pool?: unknown } | undefined)?.pool);
+  if (!pool) {
+    throw new Error("Gateway returned an invalid pool.");
+  }
+  return pool;
+}
+
+export async function deleteAccountPool(
+  gw: PoolsGateway,
+  id: string,
+  opts: { moveOrphansToDefault?: boolean } = {},
+): Promise<void> {
+  const res = await gw.request("pools.delete", { id, ...(opts.moveOrphansToDefault ? { moveOrphansTo: DEFAULT_POOL_ID } : {}) });
+  throwIfOrphans(res);
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not delete pool.");
+  }
+}
+
+export async function assignProjectAccountPools(
+  gw: PoolsGateway,
+  input: AssignProjectAccountPoolsInput,
+): Promise<void> {
+  const res = await gw.request("pools.assignProject", {
+    projectId: input.projectId,
+    ...(input.defaultPoolId !== undefined ? { defaultPoolId: input.defaultPoolId } : {}),
+    ...(input.allowedPools !== undefined ? { allowedPools: input.allowedPools } : {}),
+  });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update project pools.");
+  }
+}
+
+/** Set or clear an agent's own default pool (`agent_pools`); every chat of the agent follows it until the chat has its own. */
+export async function assignAgentAccountPool(gw: PoolsGateway, input: AssignAgentAccountPoolInput): Promise<void> {
+  const res = await gw.request("pools.assignAgent", { agentId: input.agentId, poolId: input.poolId });
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update the agent's pool.");
+  }
+}
+
+/** Take an account out of one pool (and optionally others); refuses its last pool with `PoolOrphansError`. */
+export async function removeAccountFromPool(
+  gw: PoolsGateway,
+  input: { profileId: string; poolId: string; alsoFromPoolIds?: readonly string[] },
+): Promise<string[]> {
+  const res = await gw.request("pools.removeAccount", {
+    profileId: input.profileId,
+    poolId: input.poolId,
+    ...(input.alsoFromPoolIds && input.alsoFromPoolIds.length > 0 ? { alsoFromPoolIds: [...input.alsoFromPoolIds] } : {}),
+  });
+  throwIfOrphans(res);
+  if (!res?.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not remove it from the pool.");
+  }
+  const removedFrom = (res.payload as { removedFrom?: unknown } | undefined)?.removedFrom;
+  return Array.isArray(removedFrom) ? removedFrom.filter((p): p is string => typeof p === "string") : [];
+}
+
+/**
+ * The pool the next new account of `providerId` joins (the pool open when a connect starts in Add an account).
+ * Returns an error to show when the runtime refused or failed, since the account would then land in Default; an older
+ * runtime without the method returns nothing (the account lands in Default there, as it always did).
+ */
+export async function setAccountAddTarget(
+  gw: PoolsGateway,
+  poolId: string | null,
+  providerId?: string,
+): Promise<string | undefined> {
+  try {
+    const res = await gw.request("pools.setAddTarget", { poolId, ...(providerId ? { providerId } : {}) });
+    if (res?.ok) return undefined;
+    const message = (res?.error as { message?: string } | undefined)?.message ?? "";
+    return isUnsupportedRpc(message) ? undefined : message || "Arc could not note the pool for this account.";
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return isUnsupportedRpc(message) ? undefined : message;
+  }
+}
+
+export type UseAccountPoolsState = {
+  pools: AccountPool[];
+  defaultPoolId: string;
+  /** Each agent's own default pool, by agent id. */
+  agentPools: Record<string, string>;
+  supported: boolean;
+  loading: boolean;
+  error: string | null;
+  reload: () => Promise<AccountPoolsListResult | null>;
+  setPools: React.Dispatch<React.SetStateAction<AccountPool[]>>;
+};
+
+export function useAccountPools(): UseAccountPoolsState {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const connected = status === "connected";
+  const [pools, setPools] = useState<AccountPool[]>(() => [createFallbackDefaultPool()]);
+  const [defaultPoolId, setDefaultPoolId] = useState<string>(DEFAULT_POOL_ID);
+  const [agentPools, setAgentPools] = useState<Record<string, string>>({});
+  const [supported, setSupported] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const genRef = useRef(0);
+
+  const reload = useCallback(async (): Promise<AccountPoolsListResult | null> => {
+    if (!connected) return null;
+    const gen = ++genRef.current;
+    try {
+      const result = await listAccountPools(gw);
+      if (gen !== genRef.current) return result;
+      setPools(result.pools);
+      setDefaultPoolId(result.defaultPoolId);
+      setAgentPools(result.agentPools);
+      setSupported(result.supported);
+      setError(null);
+      return result;
+    } catch (err) {
+      if (gen !== genRef.current) return null;
+      setError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      if (gen === genRef.current) setLoading(false);
+    }
+  }, [gw, connected]);
+
+  useEffect(() => {
+    if (!connected) return;
+    void reload();
+    const unsubConfig = gw.on("config.changed", () => void reload());
+    // A pool write (an agent's or a project's pool) is announced as a routing table change. It moves the model-choice
+    // revision, which gathers a burst of events into one bump: the lists follow it, not the raw event, so a busy
+    // instance is not asked for pools.list once per event per mounted list.
+    const unsubRouting = subscribeModelCatalogRevision(() => void reload());
+    return () => {
+      unsubConfig();
+      unsubRouting();
+    };
+  }, [connected, gw, reload]);
+
+  return { pools, defaultPoolId, agentPools, supported, loading, error, reload, setPools };
+}

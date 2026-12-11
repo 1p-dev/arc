@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
@@ -516,7 +518,16 @@ describe("unclassified provider failures read as a consumer sentence (tenant 5e6
     expect(card).toContain("error we could not read");
     expect(card).toMatch(/openai/i);
     expect(card).toContain("paused briefly");
-    expect(card).toContain("Settings → Models");
+    expect(card).toContain("Admin → Routing & Models");
+  });
+
+  it("omits the /model clause when a connectable key carries no model ref", () => {
+    const presented = presentTerminalModelFailure({
+      attempts: [{ provider: "openai-codex", model: "gpt-6.2-sol", error: "rate limit", reason: "rate_limit" }],
+      keysThatCouldServe: [{ provider: "openai", profileId: "openai:default", subject: "OpenAI", ref: "   " }],
+    });
+    expect(presented.message).not.toContain("pick it with /model");
+    expect(presented.message).toContain("To let Arc use it automatically");
   });
 
   it("does NOT tell the customer their models are misconfigured", () => {
@@ -556,17 +567,49 @@ describe("UI parity for the unclassified-failure headline", () => {
 });
 
 describe("noConnectedProviderFailure", () => {
-  it("is the auth arm, with no attempt and no provider named", () => {
-    const failure = noConnectedProviderFailure();
+  it("is the auth arm in its own words, with no attempt and no provider named", () => {
+    // A home with no cloud credentials, so the host running the test can't add the hint.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "no-provider-plain-"));
+    const failure = noConnectedProviderFailure({ HOME: home });
 
     expect(failure.attempts).toEqual([]);
     expect(failure.presentation.reason).toBe("auth");
     expect(failure.presentation.provider).toBeUndefined();
-    expect(failure.presentation.title).toBe("Provider connections need attention");
-    expect(failure.presentation.message).toBe("Reconnect your provider under Admin → Accounts.");
-    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/accounts" });
+    // An install that never had an account has nothing to reconnect.
+    expect(failure.presentation.title).toBe("No model provider is connected");
+    expect(failure.presentation.message).toBe("Connect a model provider on the Accounts page.");
+    expect(failure.presentation.action).toEqual({ label: "Open Accounts", path: "/admin/accounts" });
     expect(formatTerminalModelFailureForUser(failure)).toBe(
-      "⚠️ Provider connections need attention. Reconnect your provider under Admin → Accounts.",
+      "⚠️ No model provider is connected. Connect a model provider on the Accounts page.",
+    );
+    expect(formatTerminalModelFailureForUser(failure)).not.toMatch(/reconnect/i);
+  });
+
+  it("names the account to add when the host holds AWS or Google credentials, which routing does not count", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "no-provider-hint-"));
+    const none = noConnectedProviderFailure({ HOME: home });
+    expect(none.message).toBe("No model to run on: no model provider is connected");
+
+    const aws = noConnectedProviderFailure({ HOME: home, AWS_PROFILE: "work" });
+    expect(aws.message).toBe(
+      "No model to run on: no model provider is connected. Add Amazon Bedrock as an account on the Accounts page.",
+    );
+    expect(formatTerminalModelFailureForUser(aws)).toBe(
+      "⚠️ No model provider is connected. Add Amazon Bedrock as an account on the Accounts page.",
+    );
+    expect(aws.presentation.action).toEqual({ label: "Open Accounts", path: "/admin/accounts" });
+    expect(aws.attempts).toEqual([]);
+
+    // The default credential files count by existing alone; their contents are never read.
+    fs.mkdirSync(path.join(home, ".config", "gcloud"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".config", "gcloud", "application_default_credentials.json"), "not json");
+    expect(noConnectedProviderFailure({ HOME: home }).presentation.message).toBe(
+      "Add Google Vertex as an account on the Accounts page.",
+    );
+    fs.mkdirSync(path.join(home, ".aws"));
+    fs.writeFileSync(path.join(home, ".aws", "credentials"), "");
+    expect(noConnectedProviderFailure({ HOME: home }).presentation.message).toBe(
+      "Add Amazon Bedrock or Google Vertex as an account on the Accounts page.",
     );
   });
 

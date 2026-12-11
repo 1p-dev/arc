@@ -10,8 +10,12 @@
 
 import { curatedJudgementModelIdsForProvider } from "../../catalog/curated-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions.js";
+import { resolveStorePath } from "../../config/sessions/paths.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { RoutingPredicate } from "../../config/types.model-routing.js";
 import { resolveJudgementTarget } from "../../judge/service.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { accountAllowsJob } from "../model-picks.js";
 import {
   type JobAccount,
@@ -20,6 +24,7 @@ import {
   type JobModelEntry,
   resolveModelForJob,
 } from "../model-selection.js";
+import { resolveActivePoolForContext } from "./active-pool.js";
 import { chooseHelperModel, type HelperChoice, type HelperEntry, type RoutedChain } from "./helper-model.js";
 import { readRoutingTable } from "./store.js";
 
@@ -28,6 +33,10 @@ export type HelperModelContext = {
   sessionKey?: string;
   config?: PlayerOneConfig;
   agentDir?: string;
+  /** Optional explicit Account Pool ID fencing helper model routing and credentials. */
+  poolId?: string;
+  /** Optional project ID for pool hierarchy resolution when `poolId` is unset. */
+  projectId?: string;
   /** The provider and model serving the calling agent's current turn. */
   modelProvider?: string;
   modelId?: string;
@@ -35,6 +44,37 @@ export type HelperModelContext = {
    *  unless a caller fixes it. */
   now?: () => number;
 };
+
+/** Resolve the active Account Pool scope for a helper job from explicit ctx, session row, agent pool, or project pool. */
+export function resolveHelperPoolScope(ctx: HelperModelContext): { poolId?: string; projectId?: string } {
+  const projectId = ctx.projectId ?? (ctx.sessionKey ? readSessionProjectId(ctx.sessionKey) : undefined);
+  let sessionPoolId = ctx.poolId?.trim() || undefined;
+  let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "operator" : undefined;
+  if (!sessionPoolId && ctx.sessionKey) {
+    try {
+      const cfg = ctx.config ?? loadConfig();
+      const storePath = resolveStorePath(cfg.session?.store, { agentId: ctx.agentId });
+      const entry = SessionStore.get(storePath, ctx.sessionKey);
+      if (entry?.poolId) {
+        sessionPoolId = entry.poolId;
+        sessionPoolAssignedBy = entry.poolAssignedBy;
+      }
+    } catch {
+      // Session store unavailable (e.g. unit tests with minimal config): continue with agent/project pool resolution.
+    }
+  }
+  const resolved = resolveActivePoolForContext({
+    ...(sessionPoolId ? { sessionPoolId } : {}),
+    ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
+    agentId: ctx.agentId,
+    ...(projectId ? { projectId } : {}),
+  });
+  const poolId = resolved.source === "default" ? undefined : resolved.poolId;
+  return {
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
+  };
+}
 
 /**
  * The job: its routing scope, and its name in a sentence an operator reads.
@@ -63,10 +103,12 @@ export function ruleTargetsScope(when: readonly RoutingPredicate[] | undefined, 
 
 /** A job's model and the rest of its chain, as helper entries. */
 function chainOf(job: JobModel): RoutedChain {
-  const entry = ({ ref, thinking }: JobModelEntry): HelperEntry => ({
+  const entry = ({ ref, thinking, profileId, allowedProfileIds }: JobModelEntry): HelperEntry => ({
     provider: ref.provider,
     model: ref.model,
     ...(thinking ? { level: thinking } : {}),
+    ...(profileId ? { profileId } : {}),
+    ...(allowedProfileIds ? { allowedProfileIds } : {}),
   });
   const next = (job.fallbacks ?? []).map(entry);
   return { ...entry(job), ...(next.length > 0 ? { next } : {}) };
@@ -80,14 +122,18 @@ export type HelperModelChooser = {
 
 export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob): HelperModelChooser {
   const cfg = () => ctx.config ?? loadConfig();
+  const poolScope = () => resolveHelperPoolScope(ctx);
   /** The job's account (`jobAccount`): the model the calling turn runs on,
    *  attended; with no turn behind the call (the operator's tools invoke),
    *  the model a turn of this agent would run on, unattended. */
   const account = (): JobAccount | undefined => {
     try {
+      const scope = poolScope();
       return jobAccount({
         cfg: cfg(),
         agentId: ctx.agentId,
+        ...(scope.poolId ? { poolId: scope.poolId } : {}),
+        ...(scope.projectId ? { projectId: scope.projectId } : {}),
         ...(ctx.modelProvider?.trim() && ctx.modelId?.trim()
           ? { turn: { provider: ctx.modelProvider.trim(), model: ctx.modelId.trim() } }
           : {}),
@@ -108,6 +154,10 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
       refusedReason = `the account this agent runs on (${found.account.provider}) has terms that don't allow background use, so ${job.label} has no model. Add a routing rule for ${job.label} to choose one`;
       return null;
     }
+    if (!accountAllowsJob(found.account.provider, found.attended, found.account.profileId)) {
+      refusedReason = `the account this agent runs on (${found.account.provider}) has its "Unattended work" switch off, so ${job.label} has no model. Add a routing rule for ${job.label} to choose one`;
+      return null;
+    }
     return { provider: found.account.provider, model: found.account.model };
   };
   return {
@@ -118,7 +168,15 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
         // when the rule that chose it names the job's scope.
         ruleModel: () => {
           try {
-            const routed = resolveModelForJob({ cfg: cfg(), agentId: ctx.agentId, scope: job.scope, need: "fast" });
+            const scope = poolScope();
+            const routed = resolveModelForJob({
+              cfg: cfg(),
+              agentId: ctx.agentId,
+              scope: job.scope,
+              need: "fast",
+              ...(scope.poolId ? { poolId: scope.poolId } : {}),
+              ...(scope.projectId ? { projectId: scope.projectId } : {}),
+            });
             if (!routed?.ref || !routed.ruleId) {
               return null;
             }
@@ -151,6 +209,7 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
             return null;
           }
           try {
+            const scope = poolScope();
             const pick = resolveModelForJob({
               cfg: cfg(),
               agentId: ctx.agentId,
@@ -159,6 +218,8 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
               account: found.account,
               attended: found.attended,
               pickOnly: true,
+              ...(scope.poolId ? { poolId: scope.poolId } : {}),
+              ...(scope.projectId ? { projectId: scope.projectId } : {}),
             });
             return pick?.ref && pick.needSource !== "session-model" ? chainOf(pick) : null;
           } catch {

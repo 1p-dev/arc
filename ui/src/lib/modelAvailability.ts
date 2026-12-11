@@ -26,21 +26,45 @@
  * deliberate off is respected, not second-guessed.
  */
 
+import type { BillingPhrase } from "@/lib/billingPhrase";
+import { SERVING_REFUSAL_CHIP, type ModelServingRefusalInfo } from "@/lib/modelServedBy";
+import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import { splitEntryProfile } from "@/lib/providerAccountKind";
+
 /** UI mirror of the runtime's ModelAvailabilityAnnotation (additive wire
  * field; absent = usable-as-today, including on older runtimes). */
 export interface ModelAvailabilityInfo {
   state: "available" | "cooled" | "unavailable";
   level?: "model" | "account" | "provider";
   reason?:
+    | "not_used_in_arc"
     | "model_ignored"
     | "model_unavailable"
     | "account_disabled"
     | "provider_disabled"
-    | "cooled";
+    | "cooled"
+    | "extension_not_installed";
   source?: "operator" | "automatic";
   /** Earliest recovery when derivable. `until <= now` means NOT blocked --
    * the read-side derivation rule; no expiry event exists. */
   until?: number;
+}
+
+/**
+ * Additive unified availability verdict stamped on `models.list` entries by
+ * `evaluateAvailability` (Unified Routing Phase 2). When absent (older
+ * runtime), surfaces fall back cleanly to `ModelAvailabilityInfo` + legacy
+ * `notRoutable` + `billing`.
+ */
+export interface ModelAvailabilityVerdict {
+  automatic: boolean;
+  pickable: boolean;
+  enabled: boolean;
+  canBill: boolean;
+  billingPhrase: BillingPhrase;
+  reason: string;
+  explanation: string;
+  retryAt?: number;
 }
 
 /** intent = the operator chose this; automatic = something broke or is
@@ -154,6 +178,16 @@ function standing(a: ModelAvailabilityInfo, now: number): boolean {
   return true;
 }
 
+export const NOT_USED_IN_ARC_CHIP = "Not used in Arc";
+
+/** True when a model's verdict or availability annotation says its account is not used in Arc. */
+export function isModelNotUsedInArc(model: {
+  verdict?: ModelAvailabilityVerdict;
+  availability?: ModelAvailabilityInfo;
+}): boolean {
+  return model.verdict?.reason === "not_used_in_arc" || model.availability?.reason === "not_used_in_arc";
+}
+
 export function availabilityPresentation(
   a: ModelAvailabilityInfo | undefined,
   now: number,
@@ -175,7 +209,14 @@ export function availabilityPresentation(
   let chip: AvailabilityChip;
   let unusable = false;
 
-  if (a.reason === "provider_disabled") {
+  if (a.reason === "not_used_in_arc") {
+    chip = {
+      text: NOT_USED_IN_ARC_CHIP,
+      tone: "intent",
+      title: "This account is not used in Arc. Turn it on in its account window.",
+    };
+    unusable = true;
+  } else if (a.reason === "provider_disabled") {
     // Top of the ladder: the broadest deliberate switch is the governing fact.
     chip = {
       text: "Off",
@@ -184,12 +225,20 @@ export function availabilityPresentation(
         "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts.",
     };
     unusable = true;
+  } else if (a.reason === "extension_not_installed") {
+    chip = {
+      text: "Extension not installed",
+      tone: "automatic",
+      title:
+        "This provider's extension is not installed. Reinstall the extension to use its models.",
+    };
+    unusable = true;
   } else if (a.reason === "model_ignored") {
     chip = {
       text: "Ignored",
       tone: "intent",
       title:
-        "You ignored this model. Routing skips it and it can't be picked here. Unignore it in model information.",
+        "You've ignored this model. Routing skips it and it can't be picked here. Unignore it in model information.",
     };
     unusable = true;
   } else if (a.reason === "account_disabled" && a.source === "operator") {
@@ -272,7 +321,9 @@ export function routingFlagChip(
 export interface AvailabilityModelRow {
   provider: string;
   id: string;
+  foldedIds?: string[];
   availability?: ModelAvailabilityInfo;
+  verdict?: ModelAvailabilityVerdict;
 }
 
 export interface RoutingFlagRow {
@@ -292,6 +343,8 @@ export interface ChainEntryState {
   blocked: boolean;
   /** Recovering on its own; it will serve again without anyone acting. */
   cooling: boolean;
+  /** True when the model's account is switched off for Use in Arc. */
+  notUsedInArc?: boolean;
   /** One-word grouping key for a summary line. */
   summary?: "ignored" | "unavailable" | "off" | "locked" | "cooling";
 }
@@ -315,8 +368,11 @@ export function resolveChainEntryState(params: {
   flags?: readonly RoutingFlagRow[];
   now: number;
 }): ChainEntryState {
-  const { ref, models, flags, now } = params;
-  const model = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
+  const { ref: rawRef, models, flags, now } = params;
+  const ref = splitEntryProfile(splitTrailingThinkingLevel(rawRef).ref).model;
+  const model =
+    models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref) ??
+    models.find((m) => Boolean(m.foldedIds?.some((fid) => `${m.provider}/${fid}` === ref || fid === ref)));
 
   // A bare-id entry is flagged under the runtime's normalized "provider/id"
   // key, so bare rows also match a flag by its model segment.
@@ -332,6 +388,7 @@ export function resolveChainEntryState(params: {
   let summary: ChainEntryState["summary"];
   let blocked = false;
   let cooling = false;
+  let notUsedInArc = false;
 
   if (flagged) {
     chips.push(routingFlagChip(flagged.reason));
@@ -340,19 +397,31 @@ export function resolveChainEntryState(params: {
   }
 
   const annotation = model?.availability;
-  const presentation = availabilityPresentation(annotation, now);
-  if (presentation?.chip && annotation?.level !== "model") {
-    chips.push(presentation.chip);
-    if (annotation?.state === "cooled") {
-      cooling = true;
-      summary ??= "cooling";
-    } else {
-      blocked = true;
-      summary ??= annotation?.source === "operator" ? "off" : "locked";
+  const verdict = model?.verdict;
+  if (verdict?.reason === "not_used_in_arc" || annotation?.reason === "not_used_in_arc") {
+    chips.push({
+      text: NOT_USED_IN_ARC_CHIP,
+      tone: "intent",
+      title: verdict?.explanation || "This account is not used in Arc. Turn it on in its account window.",
+    });
+    blocked = true;
+    notUsedInArc = true;
+    summary ??= "off";
+  } else {
+    const presentation = availabilityPresentation(annotation, now);
+    if (presentation?.chip && annotation?.level !== "model") {
+      chips.push(presentation.chip);
+      if (annotation?.state === "cooled") {
+        cooling = true;
+        summary ??= "cooling";
+      } else {
+        blocked = true;
+        summary ??= annotation?.source === "operator" ? "off" : "locked";
+      }
     }
   }
 
-  return { chips, unavailable: blocked || cooling, blocked, cooling, summary };
+  return { chips, unavailable: blocked || cooling, blocked, cooling, ...(notUsedInArc ? { notUsedInArc: true } : {}), summary };
 }
 
 /** Earliest future recovery deadline across a set of rows, for the caller's
@@ -366,6 +435,175 @@ export function nearestAvailabilityDeadline(
     const until = a?.until;
     if (typeof until === "number" && until > now && (nearest === null || until < nearest)) {
       nearest = until;
+    }
+  }
+  return nearest;
+}
+
+const COOLING_VERDICT_REASONS = new Set([
+  "cooldown_account_model",
+  "cooldown_account",
+  "connection_unreachable",
+]);
+
+/**
+ * True when a model is switched off in configuration (`off === true` or
+ * `verdict?.enabled === false`) and belongs under the collapsed "Switched off"
+ * disclosure rather than the live runnable list.
+ */
+export function isModelSwitchedOff(model: {
+  off?: boolean;
+  verdict?: ModelAvailabilityVerdict;
+}): boolean {
+  return model.off === true || model.verdict?.enabled === false;
+}
+
+/**
+ * Presentation rules preferring the unified `verdict` when present, falling
+ * back cleanly to legacy `availability` for older runtimes.
+ */
+export function modelAvailabilityPresentation(
+  model: {
+    off?: boolean;
+    verdict?: ModelAvailabilityVerdict;
+    availability?: ModelAvailabilityInfo;
+    servingRefusal?: ModelServingRefusalInfo;
+  },
+  now: number,
+): AvailabilityPresentation | null {
+  const verdict = model.verdict;
+  if (verdict) {
+    if (verdict.reason === "not_used_in_arc") {
+      return {
+        chip: {
+          text: NOT_USED_IN_ARC_CHIP,
+          tone: "intent",
+          title:
+            verdict.explanation ||
+            "This account is not used in Arc. Turn it on in its account window.",
+        },
+        unusable: true,
+      };
+    }
+    if (verdict.reason === "extension_not_installed") {
+      return {
+        chip: {
+          text: "Extension not installed",
+          tone: "automatic",
+          title:
+            verdict.explanation ||
+            "This provider's extension is not installed. Reinstall the extension to use its models.",
+        },
+        unusable: true,
+      };
+    }
+    if (!verdict.enabled) {
+      const isIgnored = verdict.reason === "model_ignored" || verdict.reason.includes("ignored");
+      const text = isIgnored ? "Ignored" : "Off";
+      return {
+        chip: {
+          text,
+          tone: "intent",
+          title:
+            verdict.explanation ||
+            (isIgnored
+              ? "You've ignored this model. Unignore it in model information."
+              : "Switched off for chat."),
+        },
+        unusable: !verdict.pickable,
+      };
+    }
+    if (model.servingRefusal) {
+      return {
+        chip: {
+          text: SERVING_REFUSAL_CHIP,
+          tone: "intent",
+          title: model.servingRefusal.message,
+        },
+        unusable: true,
+      };
+    }
+    if (COOLING_VERDICT_REASONS.has(verdict.reason)) {
+      const retryAt = verdict.retryAt;
+      if (typeof retryAt === "number" && retryAt <= now) return null;
+      const untilText = typeof retryAt === "number" ? ` until ${formatAvailabilityUntil(retryAt)}` : "";
+      return {
+        chip: {
+          text: `Cooling${untilText}`,
+          tone: "automatic",
+          title:
+            verdict.explanation ||
+            `Accounts for this model are cooling down${untilText}. Picking this model now may fail over.`,
+        },
+        unusable: !verdict.pickable,
+      };
+    }
+    if (verdict.reason === "auth_expired" || verdict.reason === "billing_hold") {
+      return {
+        chip: {
+          text: verdict.reason === "auth_expired" ? "Sign-in expired" : "Billing hold",
+          tone: "automatic",
+          title: verdict.explanation || "Account cannot serve right now.",
+        },
+        unusable: !verdict.pickable,
+      };
+    }
+    if (!verdict.pickable) {
+      return {
+        chip: {
+          text: "Unavailable",
+          tone: "automatic",
+          title: verdict.explanation || "Unavailable right now.",
+        },
+        unusable: true,
+      };
+    }
+    return null;
+  }
+  if (model.servingRefusal) {
+    return {
+      chip: {
+        text: SERVING_REFUSAL_CHIP,
+        tone: "intent",
+        title: model.servingRefusal.message,
+      },
+      unusable: true,
+    };
+  }
+  const legacy = availabilityPresentation(model.availability, now);
+  if (legacy) return legacy;
+  if (model.off === true) {
+    return {
+      chip: {
+        text: "Off",
+        tone: "intent",
+        title: "Switched off for chat.",
+      },
+      unusable: true,
+    };
+  }
+  return null;
+}
+
+/**
+ * Earliest future recovery deadline across both legacy `availability.until`
+ * and unified `verdict.retryAt`, for the picker's single re-render timer.
+ */
+export function nearestModelAvailabilityDeadline(
+  models: Iterable<{ availability?: ModelAvailabilityInfo; verdict?: ModelAvailabilityVerdict }>,
+  now: number,
+): number | null {
+  let nearest: number | null = null;
+  for (const model of models) {
+    for (const candidate of [model.verdict?.retryAt, model.availability?.until]) {
+      if (
+        typeof candidate === "number" &&
+        Number.isFinite(candidate) &&
+        candidate > now &&
+        (nearest === null || candidate < nearest)
+      ) {
+        nearest = candidate;
+      }
     }
   }
   return nearest;

@@ -27,5 +27,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "synthetic",
+      "provider": "synthetic",
+      "title": "Synthetic",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "synthetic": {
+      "displayName": "Synthetic",
+      "logo": "synthetic",
+      "familyId": "Synthetic",
+      "headerChipMode": "none"
+    }
   }
 }

@@ -25,6 +25,12 @@
 export type FailoverReason =
   | "auth"
   | "auth_permanent"
+  /** THE VENDOR suspended this account (Google's 403 `TOS_VIOLATION` on an
+   * Antigravity sign-in, 6 Dec 2026). The sign-in works; the vendor refuses the
+   * service until the owner wins an appeal. Routing treats it exactly as
+   * `auth_permanent` (rotate, bench, skip the provider for the walk); it is a
+   * reason of its own so no surface tells the operator to reconnect. */
+  | "suspended"
   | "format"
   | "rate_limit"
   | "overloaded"
@@ -120,6 +126,17 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     stopsWalk: false,
   },
   auth_permanent: {
+    rotationWorthy: true,
+    benchesProfile: true,
+    persistentProviderSkip: true,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+    oauthRefreshRescue: false,
+    stopsWalk: false,
+  },
+  // The same row as auth_permanent on purpose: the account cannot serve until
+  // a person acts. Only the words differ (appeal, not reconnect).
+  suspended: {
     rotationWorthy: true,
     benchesProfile: true,
     persistentProviderSkip: true,

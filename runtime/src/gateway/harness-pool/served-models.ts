@@ -18,6 +18,8 @@
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { resolvePayerAffinityProfilesForSet } from "../../agents/auth-profiles/payer-affinity.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessRunsOnPlan, routableHarnessRef } from "../../agents/harness-model.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
@@ -28,7 +30,13 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessEndpointModel, HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { surfaceForModel } from "../protocol-proxy-endpoints.js";
-import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
+import {
+  type HarnessPoolScope,
+  readEffectiveHarnessListedAccounts,
+  resolveHarnessScopeForSession,
+} from "./effective-pool.js";
+import { pluginFamilyReader } from "./list-store.js";
+import { type HarnessFamilyReader, type HarnessListedAccount } from "./list.js";
 import { harnessListServes } from "./plan-account.js";
 import { readHarnessPoolProviders } from "./providers.js";
 import {
@@ -95,27 +103,84 @@ type ListedModel = {
   };
 };
 
+type PoolLookup = {
+  ready: (provider: string) => boolean;
+};
+
 /**
- * Whether the harness's list can serve a provider now (`ready`), so its model can be the session's. Accounts that
- * cannot be read are no reason to move along the profile: the session starts on the first model, as before profiles.
+ * Lazy reader of the harness's pool standing. Accounts that cannot be read are no
+ * reason to move along the profile: the session starts on the first model, as before profiles.
  */
-function readyReader(harness: string, cfg: PlayerOneConfig | undefined): (provider: string) => boolean {
-  let read: ((provider: string) => boolean) | undefined;
-  return (provider) => {
-    try {
-      if (!read) {
-        const store = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
-        const list = readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) });
-        const familyHarnessesOf = pluginFamilyReader(cfg);
-        const now = Date.now();
-        read = (name) =>
-          harnessListServes({ harness, provider: name, list, store, cfg, now, familyHarnessesOf }) === "ready";
+function createPoolLookup(params: {
+  harness: string;
+  cfg: PlayerOneConfig | undefined;
+  poolScope?: HarnessPoolScope;
+  store?: AuthProfileStore;
+  readList?: (harness: string, store: AuthProfileStore, cfg: PlayerOneConfig | undefined) => HarnessListedAccount[];
+  familyHarnessesOf?: HarnessFamilyReader;
+}): PoolLookup {
+  let state:
+    | {
+        store: AuthProfileStore;
+        list: HarnessListedAccount[];
+        familyHarnessesOf: HarnessFamilyReader;
+        now: number;
       }
-      return read(provider);
-    } catch (error) {
-      log.warn(`evt=harness-profile-standing-unread harness=${harness} error=${String(error)}`);
-      return false;
+    | null
+    | undefined;
+  const standingCache = new Map<string, "ready" | "resting" | "none">();
+  const load = () => {
+    if (state !== undefined) {
+      return state;
     }
+    try {
+      const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+      const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
+      const list = params.readList
+        ? params.readList(params.harness, store, params.cfg)
+        : readEffectiveHarnessListedAccounts({
+            harness: params.harness,
+            ...(params.poolScope ? { scope: params.poolScope } : {}),
+            store,
+            ...(params.cfg ? { cfg: params.cfg } : {}),
+            familyHarnessesOf,
+          });
+      state = { store, list, familyHarnessesOf, now: Date.now() };
+      return state;
+    } catch (error) {
+      log.warn(`evt=harness-profile-standing-unread harness=${params.harness} error=${String(error)}`);
+      state = null;
+      return null;
+    }
+  };
+  const standing = (provider: string): "ready" | "resting" | "none" => {
+    const cached = standingCache.get(provider);
+    if (cached) {
+      return cached;
+    }
+    const loaded = load();
+    if (!loaded) {
+      return "none";
+    }
+    try {
+      const result = harnessListServes({
+        harness: params.harness,
+        provider,
+        list: loaded.list,
+        store: loaded.store,
+        cfg: params.cfg,
+        now: loaded.now,
+        familyHarnessesOf: loaded.familyHarnessesOf,
+      });
+      standingCache.set(provider, result);
+      return result;
+    } catch (error) {
+      log.warn(`evt=harness-profile-standing-unread harness=${params.harness} error=${String(error)}`);
+      return "none";
+    }
+  };
+  return {
+    ready: (provider) => standing(provider) === "ready",
   };
 }
 
@@ -132,6 +197,9 @@ export async function readHarnessEndpointModels(params: {
   pinned?: string;
   /** The routing profile its agent names; none for its harness's built-in one. */
   profile?: string | null;
+  /** Session key or explicit pool scope (`session -> project -> agent -> harness`, T-1210). */
+  sessionKey?: string;
+  poolScope?: HarnessPoolScope;
   /** The endpoint's model list (`listProtocolProxyModels`); the registered source by default. */
   listServed?: (cfg?: PlayerOneConfig) => Promise<ListedModel[]>;
   /** The session's candidates (`session-profile.ts`); read from the routing store by default. */
@@ -143,6 +211,10 @@ export async function readHarnessEndpointModels(params: {
   }) => HarnessSessionCandidates;
   /** Whether the harness's list can serve a provider now; read from its accounts by default. */
   ready?: (provider: string) => boolean;
+  /** Optional auth store / pool list overrides for tests. */
+  store?: AuthProfileStore;
+  readList?: (harness: string, store: AuthProfileStore, cfg: PlayerOneConfig | undefined) => HarnessListedAccount[];
+  familyHarnessesOf?: HarnessFamilyReader;
 }): Promise<HarnessEndpointModels> {
   const candidates = (params.readCandidates ?? readHarnessSessionCandidates)({
     harness: params.harness,
@@ -155,6 +227,17 @@ export async function readHarnessEndpointModels(params: {
     return { served: [], ...profile };
   }
   const listed = await (params.listServed ?? requireProtocolProxyModelSource())(params.cfg);
+  const poolScope =
+    params.poolScope ??
+    (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
+  const pool = createPoolLookup({
+    harness: params.harness,
+    cfg: params.cfg,
+    ...(poolScope ? { poolScope } : {}),
+    ...(params.store ? { store: params.store } : {}),
+    ...(params.readList ? { readList: params.readList } : {}),
+    ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
+  });
   // One row per provider and id, the first the endpoint lists (its order is the one `/models` answers in).
   const byKey = new Map<string, ListedModel["model"]>();
   for (const entry of listed) {
@@ -184,7 +267,7 @@ export async function readHarnessEndpointModels(params: {
     return row !== undefined && (own === undefined || surfaceForModel(own, row) !== undefined);
   };
   const reachable = candidates.models.filter(reaches);
-  const ready = params.ready ?? readyReader(params.harness, params.cfg);
+  const ready = params.ready ?? pool.ready;
   // The pin is the only candidate when there is one; otherwise the profile is fallen along at the start.
   let main = candidates.pinned
     ? reachable[0]
@@ -224,12 +307,45 @@ export async function readHarnessEndpointModels(params: {
     candidates.pinned || !reachable.includes(main)
       ? []
       : reachable.map((candidate) => `${candidate.provider}/${candidate.id}`);
+  const profilePins = (() => {
+    const out: Record<string, string[]> = {};
+    const storeForPins =
+      params.store ??
+      (() => {
+        try {
+          return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        } catch {
+          return null;
+        }
+      })();
+    for (const provider of candidates.providers) {
+      const relevant = candidates.pinned
+        ? candidates.pinned.provider === provider
+          ? [candidates.pinned]
+          : []
+        : reachable.filter((candidate) => candidate.provider === provider);
+      if (relevant.length === 0 || relevant.some((candidate) => !candidate.profileId)) {
+        continue;
+      }
+      const allowed = resolvePayerAffinityProfilesForSet({
+        store: storeForPins,
+        profileIds: relevant.map((candidate) => candidate.profileId!),
+        provider,
+        includeSameConnectionSiblings: true,
+      });
+      if (allowed.length > 0) {
+        out[provider] = allowed;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  })();
   return {
     main: main.id,
     provider: main.provider,
     ...(main.thinking ? { thinking: main.thinking } : {}),
     served,
     ...profile,
+    ...(profilePins ? { profilePins } : {}),
     ...(surface && surface !== own ? { surface } : {}),
     ...(chain.length > 1 ? { chain } : {}),
   };

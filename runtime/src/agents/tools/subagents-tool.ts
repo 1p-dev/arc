@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-utils.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { type AgentCompactionOffer, offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
 import {
@@ -10,6 +11,7 @@ import {
   readPreCompactionPinsForSession,
 } from "../pins/pre-compaction-pins.js";
 import { optionalStringEnum } from "../schema/typebox.js";
+import { formatQueueSummaryPhrase, readSessionInputQueue } from "../session-input/queue-view.js";
 import { parseStatusLine, writeSessionStatusLine } from "../session-status-line.js";
 import {
   buildSubagentList,
@@ -35,7 +37,7 @@ import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, textResult } from "./common.js";
 import { buildSubagentTreeView, renderSubagentTreeView } from "./subagents-tree-view.js";
 
-const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status", "compact", "release"] as const;
+const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status", "compact", "release", "queue"] as const;
 type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 const SubagentsToolSchema = Type.Object({
@@ -176,7 +178,7 @@ export function createSubagentsTool(opts?: {
     label: "Subagents",
     name: "subagents",
     description:
-      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration. Two actions act on this session itself: status sets its status line, and compact compacts its own context at the next safe point, after which the turn continues from the summary. release lifts a session below you out of the restart-loop pause: give its target and, in message, why.",
+      "List, kill, steer, or inspect the waiting input queue of spawned sub-agents for this requester session. Use this for sub-agent orchestration. Two actions act on this session itself: status sets its status line, and compact compacts its own context at the next safe point, after which the turn continues from the summary. queue shows waiting input count, age, and origin for a session below you (or your own when target is omitted). release lifts a session below you out of the restart-loop pause: give its target and, in message, why.",
     parameters: SubagentsToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -410,6 +412,44 @@ export function createSubagentsTool(opts?: {
           label: "label" in result ? result.label : undefined,
           error: "error" in result ? result.error : undefined,
           text: result.text,
+        });
+      }
+
+      if (action === "queue") {
+        const target = readStringParam(params, "target");
+        let targetSessionKey = controller.callerSessionKey;
+        let label: string | undefined;
+        if (target) {
+          const resolved = resolveTarget(target);
+          if (!resolved.entry) {
+            return jsonResult({
+              status: "error",
+              action: "queue",
+              target,
+              error: resolved.error ?? "Unknown subagent target.",
+            });
+          }
+          targetSessionKey = resolved.entry.childSessionKey;
+          label = resolved.entry.label;
+        }
+        const detail = readSessionInputQueue(getPlayerOneDb(), targetSessionKey);
+        const text =
+          detail.count === 0
+            ? `${targetSessionKey}: queue is empty.`
+            : `${targetSessionKey}: ${formatQueueSummaryPhrase({
+                count: detail.count,
+                waitingCount: detail.waitingCount,
+                oldestAgeMs: detail.oldestAgeMs ?? 0,
+                oldestAge: detail.oldestAge ?? "<1 s",
+                oldestSentAt: detail.oldestSentAt ?? "",
+                origins: detail.origins,
+              })}.`;
+        return jsonResult({
+          status: "ok",
+          action: "queue",
+          ...(label ? { label } : {}),
+          ...detail,
+          text,
         });
       }
 

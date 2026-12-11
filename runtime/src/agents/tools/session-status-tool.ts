@@ -9,6 +9,7 @@ import { findSessionEntriesBySessionId } from "../../config/sessions.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveGatewaySessionStoreTargets } from "../../gateway/session-utils.js";
 import { canonicalizeSessionKeyForAgent } from "../../gateway/session-utils.lookup.js";
+import { isMeteredVirtualAccountCredential } from "../../infra/provider-usage.auth.js";
 import {
   formatUsageWindowSummary,
   loadProviderUsageSummary,
@@ -22,9 +23,10 @@ import {
 } from "../../routing/session-key.js";
 import { resolvePreferredSessionKeyForSessionIdMatches } from "../../sessions/session-id-resolution.js";
 import { resolveAgentDir } from "../agent-scope.js";
+import { ensureAuthProfileStore } from "../auth-profiles.js";
 import { formatUserTime, resolveUserTimeFormat } from "../date-time.js";
 import { resolveModelAuthLabel } from "../model-auth-label.js";
-import { resolveDefaultModelForAgent } from "../model-selection.js";
+import { normalizeProviderId, resolveDefaultModelForAgent } from "../model-selection.js";
 import { operatorTimeZoneForTurn } from "../prompt/operator-section.js";
 import type { AnyAgentTool } from "./common.js";
 import { readStringParam } from "./common.js";
@@ -32,6 +34,7 @@ import {
   createSessionVisibilityGuard,
   shouldResolveSessionIdInput,
   createAgentToAgentPolicy,
+  isOutsideSessionToolTurn,
   resolveEffectiveSessionToolsVisibility,
   resolveInternalSessionKey,
   resolveSandboxedSessionToolContext,
@@ -144,6 +147,7 @@ export function createSessionStatusTool(opts?: {
   agentSessionKey?: string;
   config?: PlayerOneConfig;
   sandboxed?: boolean;
+  runId?: string;
 }): AnyAgentTool {
   return {
     label: "Session Status",
@@ -159,8 +163,10 @@ export function createSessionStatusTool(opts?: {
         agentSessionKey: opts?.agentSessionKey,
         sandboxed: opts?.sandboxed,
       });
+      const outsideTurn = isOutsideSessionToolTurn(opts?.runId);
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
+        outsideTurn,
       });
       const requesterAgentId = resolveAgentIdFromSessionKey(opts?.agentSessionKey ?? effectiveRequesterKey);
       const visibilityRequesterKey = effectiveRequesterKey.trim();
@@ -201,17 +207,18 @@ export function createSessionStatusTool(opts?: {
         return trimmed;
       };
       const visibilityGuard =
-        opts?.sandboxed === true
+        opts?.sandboxed === true || outsideTurn
           ? await createSessionVisibilityGuard({
               action: "status",
               requesterSessionKey: visibilityRequesterKey,
               // Old stores record children under the bare legacy spelling.
               requesterKeyAliases: isLegacyMainVisibilityKey(opts?.agentSessionKey ?? "")
-                ? [opts.agentSessionKey!.trim(), mainKey, "main"]
+                ? [(opts?.agentSessionKey ?? "").trim(), mainKey, "main"]
                 : undefined,
               visibility: resolveEffectiveSessionToolsVisibility({
                 cfg,
-                sandboxed: true,
+                sandboxed: opts?.sandboxed === true,
+                outsideTurn,
               }),
               a2aPolicy,
             })
@@ -383,7 +390,27 @@ export function createSessionStatusTool(opts?: {
         }) ?? "UTC";
       const agentDir = resolveAgentDir(cfg, agentId);
       const providerForCard = resolved.entry.providerOverride?.trim() || configured?.provider;
-      const usageProvider = providerForCard ? resolveUsageProviderId(providerForCard) : undefined;
+      const profileOverride = resolved.entry.authProfileOverride?.trim() || undefined;
+      let usageProvider = providerForCard ? resolveUsageProviderId(providerForCard) : undefined;
+      if (!usageProvider && providerForCard) {
+        try {
+          const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+          const targetProvider = normalizeProviderId(providerForCard);
+          const candidateCreds = profileOverride
+            ? [store.profiles[profileOverride]]
+            : Object.values(store.profiles ?? {});
+          const hasMeteredVia = candidateCreds.some(
+            (cred) =>
+              isMeteredVirtualAccountCredential(cred, { config: cfg }) &&
+              normalizeProviderId(cred.provider) === targetProvider,
+          );
+          if (hasMeteredVia) {
+            usageProvider = targetProvider;
+          }
+        } catch {
+          // ignore store read issues
+        }
+      }
       let usageLine: string | undefined;
       if (usageProvider) {
         try {
@@ -392,7 +419,10 @@ export function createSessionStatusTool(opts?: {
             providers: [usageProvider],
             agentDir,
           });
-          const snapshot = usageSummary.providers.find((entry) => entry.provider === usageProvider);
+          const snapshot =
+            (profileOverride
+              ? usageSummary.providers.find((entry) => entry.profileId === profileOverride)
+              : undefined) ?? usageSummary.providers.find((entry) => entry.provider === usageProvider);
           if (snapshot) {
             const formatted = formatUsageWindowSummary(snapshot, {
               now: Date.now(),

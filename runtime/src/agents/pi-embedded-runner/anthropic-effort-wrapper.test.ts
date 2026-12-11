@@ -1,8 +1,15 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../../test/helpers/models.js";
-import { curatedEffortSpec, curatedRequestShape, toModelDefinition } from "../../catalog/curated-models.js";
+import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import {
+  curatedEffortSpec,
+  curatedRequestShape,
+  curatedRowsForProvider,
+  toModelDefinition,
+} from "../../catalog/curated-models.js";
+import { applyPlayerOnePlanModel } from "../providers/player-one-plan-models.js";
 import { bindsThinkingToPrefixStopgap, createAnthropicEffortWrapper } from "./anthropic-stream-wrappers.js";
 
 /**
@@ -272,6 +279,172 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
         payload: legacyBudgetPayload(),
       });
       expect(payload).toEqual(legacyBudgetPayload());
+    });
+
+    it("keeps every shipped catalogue row's adaptive flag paired with an adaptive level so the gate stays scoped to fixed plan rows", () => {
+      for (const handle of realCatalogue.all()) {
+        const spec = curatedEffortSpec(handle.provider, handle.id);
+        if (spec?.adaptive === true) {
+          expect(spec.levels, handle.ref).toContain("adaptive");
+        }
+      }
+    });
+  });
+
+  // T-1202-plan-model-effort-dropped: D-1201 + 05-model-and-mask.md keep the user's picker to one fixed level
+  // (no user effort control), and Arc must still apply that fixed effort, thinkingOff, block_binding,
+  // refusedParams, refusedToolTypes and forcedToolChoice on the outgoing Anthropic Messages wire.
+  describe("Player One AI masked plan row (fixed effort on adaptive models)", () => {
+    const P1 = PLAYER_ONE_TRIAL_PROVIDER_ID;
+
+    function patchWithHeaders(params: { thinkingLevel?: string; payload: Record<string, unknown> }) {
+      let headers: Record<string, string | null> | undefined;
+      const underlying: StreamFn = (model, _context, options) => {
+        headers = options?.headers;
+        options?.onPayload?.(params.payload, model);
+        return {} as ReturnType<StreamFn>;
+      };
+      const wrapped = createAnthropicEffortWrapper(underlying, params.thinkingLevel);
+      void wrapped(
+        {
+          api: "anthropic-messages",
+          provider: P1,
+          id: PLAYER_ONE_AI_MODEL_ID,
+        } as Model<"anthropic-messages">,
+        { messages: [] } as Context,
+        {},
+      );
+      return { payload: params.payload, headers };
+    }
+
+    afterEach(() => {
+      applyPlayerOnePlanModel(undefined);
+    });
+
+    it("applies the plan's fixed effort, refusedParams, refusedToolTypes and forcedToolChoice on the masked row without leaking the real model name", () => {
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-sonnet-5-5", effort: "low", tools: [] },
+      });
+
+      const row = curatedRowsForProvider(P1)[0];
+      expect(row?.id).toBe(PLAYER_ONE_AI_MODEL_ID);
+      expect(row?.effort?.levels).toEqual(["low"]);
+      expect(JSON.stringify(row)).not.toMatch(/sonnet|claude-|Claude/iu);
+
+      const { payload } = patchWithHeaders({
+        thinkingLevel: "max", // clamped to the plan's fixed level ("low")
+        payload: {
+          ...legacyBudgetPayload(),
+          tool_choice: { type: "any" },
+          tools: [
+            { name: "read", input_schema: { type: "object" } },
+            { type: "web_search_20250305", name: "web_search" },
+          ],
+        },
+      });
+      expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(payload.output_config).toEqual({ effort: "low" });
+      expect(payload.temperature).toBeUndefined();
+      expect(payload.tool_choice).toEqual({ type: "auto" });
+      expect(payload.tools).toEqual([{ name: "read", input_schema: { type: "object" } }]);
+    });
+
+    it("uses native effort by default on a masked row, honors explicit effort:high, and sends block_binding + beta where the model takes them", () => {
+      // With no effort from the plan, the model uses its native "adaptive" (no output_config.effort override),
+      // avoiding raising spend above the maker's own default; an explicit effort:"high" still applies.
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-opus-5-5", tools: [] },
+      });
+      const opusNative = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(opusNative.payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(opusNative.payload.output_config).toBeUndefined();
+      expect(opusNative.payload.temperature).toBeUndefined();
+
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-opus-5-5", effort: "high", tools: [] },
+      });
+      const opusHigh = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(opusHigh.payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(opusHigh.payload.output_config).toEqual({ effort: "high" });
+
+      // Opus 4.6's native level is "off" -> sends thinking:disabled when the plan names no effort.
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-opus-4-6", tools: [] },
+      });
+      const opus46Native = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(opus46Native.payload.thinking).toEqual({ type: "disabled" });
+      expect(opus46Native.payload.output_config).toBeUndefined();
+
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-haiku-5-5", effort: "medium", tools: [] },
+      });
+      const haiku = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(haiku.payload.thinking).toEqual({
+        type: "adaptive",
+        display: "summarized",
+        block_binding: { prefix_mismatch_behavior: "drop_block" },
+      });
+      expect(haiku.payload.output_config).toEqual({ effort: "medium" });
+      expect(haiku.payload.temperature).toBeUndefined();
+      const betaHeader = Object.entries(haiku.headers ?? {}).find(([k]) => k.toLowerCase() === "anthropic-beta")?.[1];
+      expect(betaHeader).toContain("thinking-binding-controls-2026-08-01");
+    });
+
+    it("sends thinking disabled on a masked row when the plan sets reasoning:false or effort:off", () => {
+      for (const model of [
+        { ref: "anthropic/claude-haiku-5-5", reasoning: false, tools: [] },
+        { ref: "anthropic/claude-haiku-5-5", effort: "off" as const, tools: [] },
+      ]) {
+        applyPlayerOnePlanModel({ planId: "trial", displayName: "Player One AI", model });
+        const { payload, headers } = patchWithHeaders({
+          payload: {
+            ...legacyBudgetPayload(),
+            tools: [
+              { name: "read", input_schema: { type: "object" } },
+              { type: "web_search_20250305", name: "web_search" },
+            ],
+          },
+        });
+        expect(payload.thinking).toEqual({ type: "disabled" });
+        expect(payload.output_config).toBeUndefined();
+        expect(payload.temperature).toBeUndefined();
+        expect(payload.tools).toEqual([{ name: "read", input_schema: { type: "object" } }]);
+        const betaHeader = Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === "anthropic-beta")?.[1];
+        expect(betaHeader ?? "").not.toContain("thinking-binding-controls-2026-08-01");
+      }
+    });
+
+    it("never sends 400-rejected thinking:disabled on an always-on model when the plan sets reasoning:false, while still enforcing refusals", () => {
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-sonnet-5-5", reasoning: false, tools: [] },
+      });
+      const { payload } = patchWithHeaders({
+        payload: {
+          ...legacyBudgetPayload(),
+          tool_choice: { type: "any" },
+          tools: [
+            { name: "read", input_schema: { type: "object" } },
+            { type: "web_search_20250305", name: "web_search" },
+          ],
+        },
+      });
+      expect(payload.thinking).toBeUndefined();
+      expect(payload.output_config).toBeUndefined();
+      expect(payload.temperature).toBeUndefined();
+      expect(payload.tool_choice).toEqual({ type: "auto" });
+      expect(payload.tools).toEqual([{ name: "read", input_schema: { type: "object" } }]);
     });
   });
 });

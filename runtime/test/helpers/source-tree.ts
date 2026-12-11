@@ -39,10 +39,17 @@ export function isScannedSourceName(name: string): boolean {
 export function sourceFilesIn(dir: string): string[] {
   const files: string[] = [];
   const walk = (relative: string) => {
-    for (const entry of fs.readdirSync(path.join(RUNTIME_ROOT, relative), { withFileTypes: true })) {
+    for (const entry of fs.readdirSync(path.join(RUNTIME_ROOT, relative), {
+      withFileTypes: true,
+    })) {
       const child = path.join(relative, entry.name).split(path.sep).join("/");
       if (entry.isDirectory()) {
-        if (entry.name !== "node_modules" && entry.name !== "test-utils" && entry.name !== "__fixtures__") {
+        if (
+          entry.name !== "node_modules" &&
+          entry.name !== "dist" &&
+          entry.name !== "test-utils" &&
+          entry.name !== "__fixtures__"
+        ) {
           walk(child);
         }
       } else if (entry.isFile() && isScannedSourceName(entry.name)) {

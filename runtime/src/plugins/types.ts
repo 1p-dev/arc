@@ -482,7 +482,7 @@ export type ProviderUsageMetadata = {
    * timeout, thrown-read, unsupported-provider and orchestrator placeholder snapshots) and projected
    * on `onboard.status` rows so the UI keeps a placeholder tile before `usage.status` answers.
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
+  usageKind?: "cpa-key-billing";
 };
 
 /**
@@ -522,6 +522,18 @@ export type ProviderFetchUsageSnapshotContext = {
    * or undefined. While it holds, `fetchFn` answers the router's last refusal without sending the key.
    */
   routerManagementHeldUntil?: () => number | undefined;
+  /**
+   * `"router-management"` per-account usage only: one derived sign-in account behind the router (`cliproxy:aN`), read
+   * on its own profile schedule through the router's `requests/api-call` with the router's management key.
+   */
+  routerAccount?: {
+    ref: string;
+    type: "claude" | "codex" | "antigravity" | "kimi" | "xai";
+    prefix: string;
+    plan?: string;
+  };
+  /** Optional clock override for deterministic tests and orchestrated time-aligned reads. */
+  now?: () => number;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
@@ -548,11 +560,19 @@ export type ProviderAccountLimitContext = {
  *   is the cooldown store's name for the window (`5h-limit`, `weekly-limit`, `usage-limit`).
  * - `model`: the window is one model's, so the account still serves its other models and is not rested.
  * - `unstated`: a usage limit on the account whose reset the refusal does not give; the runtime's burst rule decides.
+ * - `throttle`: a passing refusal, not the account's usage (too many requests at once): nothing rests, a short retry
+ *   on the same account serves.
+ * - `recheck`: the key no longer serves this request as it was given (the model was refused under the key's rules, or
+ *   the key itself was refused): whoever gave the key is worth asking again, once. Only an account whose key comes
+ *   from a source the runtime can ask again acts on it (Player One AI plan accounts, `agents/providers/
+ *   player-one-plan-refusal.ts`); for every other caller it is no limit at all.
  */
 export type ProviderAccountLimit =
   | { kind: "account"; until: number; reason: string }
   | { kind: "model" }
-  | { kind: "unstated" };
+  | { kind: "unstated" }
+  | { kind: "throttle" }
+  | { kind: "recheck"; cause: "model-refused" | "key-refused" };
 
 /**
  * What the placer is told about one of the provider's accounts (account placement, part 4): the plan facts the auth
@@ -730,6 +750,18 @@ export type ProviderMessagesBodyContext = {
   body: Readonly<Record<string, unknown>>;
 };
 
+export type ProviderMessagesBodyPreviewContext = {
+  model: ProviderRuntimeModel;
+  /** The account's credential for this attempt. Never logged. */
+  credential: string;
+  route: ProviderMessagesForwardRoute;
+  /**
+   * Lightweight top-level body preview scanned without parsing the full request payload
+   * (`system` is either its preview value, or for an array, a 1-element array containing only `system[0]`).
+   */
+  bodyPreview: Readonly<{ system?: unknown }>;
+};
+
 export type ProviderMessagesHeadersContext = {
   model: ProviderRuntimeModel;
   /** The account's credential for this attempt. Never logged. */
@@ -774,6 +806,12 @@ export type ProviderMessagesForward = {
    * differs from the row's `baseUrl` origin: the credential goes there and nowhere else.
    */
   upstreamUrl?: (ctx: ProviderMessagesForwardContext) => string;
+  /**
+   * Optional pre-check before `prepareBody`. Return `false` only when `prepareBody` is guaranteed
+   * to return `undefined` so the gateway can forward the caller's raw bytes without parsing the
+   * full request body. When omitted, `prepareBody` always receives the full parsed body.
+   */
+  mayPrepareBody?: (ctx: ProviderMessagesBodyPreviewContext) => boolean;
   /**
    * Optional per-attempt body edit (for example, prepending a subscription system preamble).
    * Return undefined when nothing needs changing so the caller's bytes go upstream untouched.
@@ -1554,6 +1592,20 @@ export type ProviderPlugin = {
    */
   buildMissingAuthMessage?: (ctx: ProviderBuildMissingAuthMessageContext) => string | null | undefined;
   /**
+   * Provider-owned connection write validation (`providers.connect` /
+   * `providers.upsert`). Return a plain-word problem string to refuse the write,
+   * or `undefined`/`null` when acceptable.
+   */
+  validateConnectionWrite?: (write: ProviderConnectionWriteValidationInput) => string | null | undefined;
+  /**
+   * Provider-owned credential proof before linking a key/token. Resolves when
+   * the provider accepts the credential (optionally returning metadata to store
+   * on the profile) and throws when refused or unreachable.
+   */
+  validateCredential?: (
+    params: ProviderCredentialValidationInput,
+  ) => Promise<void | ProviderCredentialValidationResult>;
+  /**
    * Provider-owned built-in model suppression.
    *
    * Return `{ suppress: true }` to hide a stale upstream row. Include
@@ -1602,6 +1654,11 @@ export type ProviderPlugin = {
    * answer per provider with discovery; the picker, usage and Accounts read it.
    */
   describeUpstreams?: (ctx: ProviderDescribeUpstreamsContext) => RouterUpstream[] | null | undefined;
+  /**
+   * The router answers `/v1/models` per client key, so core discovers once per account with that account's own key
+   * and routes a model only to the accounts whose list carries it (`ProviderRouterCapabilities.perKeyModels`).
+   */
+  perKeyModels?: true;
   /**
    * Reads what a router's management API reports about the accounts behind it (plan-v2 B-2), with the management key
    * core resolved from the router panel's link. Called only on the bundled plugin that owns the provider's
@@ -1745,6 +1802,60 @@ export type ProviderPlugin = {
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 
+export type ProviderConnectCardAuth = "api_key" | "oauth" | "device_code" | "token" | "keyless" | "assistant_setup";
+
+export type ProviderConnectCardMeta = {
+  /** Stable card identifier (e.g. `"claude-code"`, `"anthropic-api"`, `"codex"`). */
+  cardId: string;
+  /** Optional provider id when a manifest owns multiple providers. */
+  provider?: string;
+  /** Human-readable card title (e.g. `"Claude Subscription"`, `"Anthropic API key"`). */
+  title: string;
+  subtitle?: string;
+  auth: ProviderConnectCardAuth;
+  /** Surfaces in the Quick Add strip on Admin > Accounts. */
+  quickAdd?: boolean;
+  quickAddOrder?: number;
+  /** Human label for the OAuth flow (e.g. `"Claude"`, `"ChatGPT"`, `"SuperGrok"`). */
+  oauthProviderLabel?: string;
+  /** Verification URL for device-code flows (e.g. `"https://github.com/login/device"`). */
+  deviceVerifyUrl?: string;
+  docsUrl?: string;
+  termsUrl?: string;
+  /** Never listed in Add an account (a provider whose accounts only its own service makes, such as Player One Trial). */
+  hiddenFromAdd?: true;
+  /** The customer's data terms for this provider are the platform's own, accepted at sign-up, so the third-party data-terms box isn't shown. */
+  coveredByPlatformTerms?: true;
+};
+
+export type ProviderHeaderChipMode = "usage" | "token-count" | "sign-in" | "none";
+
+export type ProviderUiMeta = {
+  displayName?: string;
+  /** Built-in icon token or relative SVG/PNG asset. */
+  logo?: string;
+  /** Service grouping key. */
+  familyId?: string;
+  headerChipMode?: ProviderHeaderChipMode;
+};
+
+export type ProviderConnectionWriteValidationInput = {
+  id: string;
+  type?: string;
+  baseUrl?: string;
+  api?: string;
+  meta?: Record<string, unknown>;
+};
+
+export type ProviderCredentialValidationInput = {
+  apiKey: string;
+  baseUrl?: string;
+};
+
+export type ProviderCredentialValidationResult = {
+  metadata?: Record<string, string>;
+};
+
 /** Options for `api.registerProvider`. */
 export type ProviderRegistrationOptions = {
   /**
@@ -1777,6 +1888,8 @@ export type ProviderConnectionAttachment = Pick<
   | "resolveUsageAuth"
   | "fetchUsageSnapshot"
   | "buildMissingAuthMessage"
+  | "validateConnectionWrite"
+  | "validateCredential"
   | "formatApiKey"
   | "webOAuth"
   | "deviceSignIn"
@@ -1796,6 +1909,129 @@ export type ProviderConnectionAttachment = Pick<
   auth?: ProviderAuthMethod[];
 };
 
+/** Built-in connection adapters that an operator extension may supply a managed OAuth client for. */
+export type ConnectionClientAdapterId = "google-workspace" | "microsoft-365" | "onedrive" | "dropbox";
+
+/** Neutral capability vocabulary shared across plugin-provided connection clients. */
+export type ConnectionClientCapability = "email.send" | "calendar" | "drive.picked" | "storage";
+
+export type ConnectionClientOfferResult = { offer: true } | { offer: false; reason: string };
+
+export type ConnectionClientMayOfferInput = {
+  adapter: ConnectionClientAdapterId;
+  projectId?: string;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientStartInput = {
+  adapter: ConnectionClientAdapterId;
+  /** Non-empty subset of the client's declared capabilities for this adapter. */
+  capabilities: readonly ConnectionClientCapability[];
+  /** PKCE S256 code challenge (43-char base64url) created by the runtime. */
+  pkceChallenge: string;
+  /** Public host (no scheme/path; port only if non-default) for `/oauth/brokered/callback`. */
+  returnHost: string;
+  /** Runtime's opaque intent id (`[A-Za-z0-9_-]{32,128}`), returned on `/oauth/brokered/callback?intent=...`. */
+  intentId: string;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientStartResult = {
+  authorizationUrl: string;
+  /** Epoch milliseconds when the remote authorization state expires. */
+  expiresAt: number;
+};
+
+export type ConnectionClientCollectInput = {
+  adapter: ConnectionClientAdapterId;
+  /** One-time pickup handle from `/oauth/brokered/callback?handle=...`. */
+  handle: string;
+  /** PKCE verifier created by the runtime at start and stored on the intent row. */
+  pkceVerifier: string;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientAccount = {
+  email?: string;
+  id?: string;
+};
+
+export type ConnectionClientCollectResult = {
+  /** Opaque sealed credential blob stored verbatim in Vault; never logged or inspected by the runtime. */
+  connection: string;
+  /** Short-lived access token; never persisted or logged. */
+  accessToken: string; // secret-scan-ok: type definition only
+  /** Access token expiry in epoch milliseconds. */
+  expiresAt: number;
+  /** Full provider scope strings as granted by the provider. */
+  scopes: string[];
+  /** Neutral capability names satisfied by the granted scopes; the runtime decides features from this. */
+  capabilities: ConnectionClientCapability[];
+  account: ConnectionClientAccount;
+};
+
+export type ConnectionClientAccessTokenInput = {
+  adapter: ConnectionClientAdapterId;
+  /** Opaque credential blob read from Vault. */
+  connection: string;
+  forceRefresh?: boolean;
+  signal?: AbortSignal;
+};
+
+export type ConnectionClientAccessTokenResult = {
+  /** Short-lived access token; never persisted or logged. */
+  accessToken: string; // secret-scan-ok: type definition only
+  /** Access token expiry in epoch milliseconds. */
+  expiresAt: number;
+  /** Present when rotated or re-sealed; the runtime writes back to Vault in place. */
+  connection?: string;
+};
+
+export type ConnectionClientRevokeInput = {
+  adapter: ConnectionClientAdapterId;
+  /** Opaque credential blob read from Vault. */
+  connection: string;
+  signal?: AbortSignal;
+};
+
+/**
+ * Structured error codes a registered connection client may attach to a thrown Error
+ * as `(err as { code?: ConnectionClientErrorCode }).code`.
+ */
+export type ConnectionClientErrorCode =
+  | "reconnect_required"
+  | "invalid_connection"
+  | "wrong_instance"
+  | "instance_disabled"
+  | "unauthenticated"
+  | "host_not_verified"
+  | "invalid_handle"
+  | "invalid_request"
+  | "rate_limited"
+  | "provider_unavailable"
+  | "unavailable";
+
+/**
+ * External OAuth client contributed by an operator extension for built-in connection adapters.
+ * Operator extensions only; `id` must be listed in manifest `connectionClients` in `1p.plugin.json`.
+ */
+export type ConnectionClientRegistration = {
+  /** Stable client id matching an entry in manifest `connectionClients` (persisted in Vault bundles). */
+  id: string;
+  /** Connection adapters covered by this client. */
+  adapters: readonly ConnectionClientAdapterId[];
+  /** Capabilities this client supports per covered adapter. */
+  capabilities: Readonly<Partial<Record<ConnectionClientAdapterId, readonly ConnectionClientCapability[]>>>;
+  /** Asked whenever the Connections page or a Connect card is drawn; sync or async. */
+  mayOffer: (
+    input: ConnectionClientMayOfferInput,
+  ) => ConnectionClientOfferResult | Promise<ConnectionClientOfferResult>;
+  start: (input: ConnectionClientStartInput) => Promise<ConnectionClientStartResult>;
+  collect: (input: ConnectionClientCollectInput) => Promise<ConnectionClientCollectResult>;
+  accessToken: (input: ConnectionClientAccessTokenInput) => Promise<ConnectionClientAccessTokenResult>;
+  revoke: (input: ConnectionClientRevokeInput) => Promise<void>;
+};
+
 export type WebSearchProviderId = string;
 
 /**
@@ -1804,7 +2040,12 @@ export type WebSearchProviderId = string;
  * access seam just before the call. Never a key from the environment or the
  * config (plan one-provider-connection, phase 4).
  */
-export type WebSearchConnection = { apiKey: string; baseUrl?: string };
+export type WebSearchConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 export type WebSearchProviderToolDefinition = {
   description: string;
@@ -2350,6 +2591,11 @@ export type PlayerOnePluginApi = {
    * (operator extensions only; `providerId` must be listed in manifest `providerAttachments`).
    */
   registerProviderAttachment: (attachment: ProviderConnectionAttachment) => void;
+  /**
+   * Register a managed OAuth connection client for built-in connection adapters
+   * (operator extensions only; `client.id` must be listed in manifest `connectionClients`).
+   */
+  registerConnectionClient: (client: ConnectionClientRegistration) => void;
   /** Register a speech synthesis provider (speech capability). */
   registerSpeechProvider: (provider: SpeechProviderPlugin) => void;
   /** Register a media understanding provider (media understanding capability). */
@@ -2499,6 +2745,12 @@ export type PluginHookAgentContext = {
    * surface a helper's turn is on from it (`routing/turn-surface.ts`).
    */
   inputProvenanceKind?: string;
+  /**
+   * The typed system entry starting this turn (`sessions/system-entry.ts`),
+   * present only when a turn is started by `inputSystemEntry` (for example
+   * `"onboarding-kickoff"`). Absent on operator and normal turns.
+   */
+  inputSystemEntryType?: string;
 };
 
 // before_model_resolve hook

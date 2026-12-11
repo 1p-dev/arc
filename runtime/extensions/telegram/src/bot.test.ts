@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,13 +73,33 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
  */
 const routingDbDir = mkdtempSync(join(tmpdir(), "telegram-bot-routing-"));
 process.env.PLAYER_ONE_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 function seedRoutingDefault(models: string[]): () => void {
+  const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+  process.env.PLAYER_ONE_AGENT_DIR = routingDbDir;
+  const providers = [...new Set(models.map((ref) => ref.split("/")[0]).filter((p): p is string => Boolean(p)))];
+  writeFileSync(
+    join(routingDbDir, "auth-profiles.json"),
+    JSON.stringify({
+      version: 1,
+      profiles: Object.fromEntries(
+        providers.map((provider) => [`${provider}:default`, { type: "api_key", provider, key: "test-key" }]), // secret-scan-ok
+      ),
+    }),
+    "utf8",
+  );
   closeRoutingStore();
   flushRouterCaches();
   writeRoutingTable({ lists: {}, rules: [], default: { models } } as never);
   flushRouterCaches();
   return () => {
+    if (prevAgentDir === undefined) {
+      delete process.env.PLAYER_ONE_AGENT_DIR;
+    } else {
+      process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+    }
+    rmSync(join(routingDbDir, "auth-profiles.json"), { force: true });
     writeRoutingTable({ lists: {}, rules: [] } as never);
     closeRoutingStore();
     flushRouterCaches();
@@ -616,6 +636,8 @@ describe("createTelegramBot", () => {
           model: `bedrock/${modelId}`,
         },
       },
+      // The provider it routes to is connected: the router keeps only connected providers' rows.
+      auth: { profiles: { "bedrock:default": { provider: "bedrock", mode: "api_key" } } },
       channels: {
         telegram: {
           dmPolicy: "open",
@@ -688,27 +710,33 @@ describe("createTelegramBot", () => {
 
     await rm(storePath, { force: true });
     try {
-      createTelegramBot({
-        token: "tok",
-        config: {
-          agents: {
-            defaults: {
-              models: {
-                [defaultRef]: {},
-              },
+      const config = {
+        agents: {
+          defaults: {
+            models: {
+              [defaultRef]: {},
             },
-          },
-          channels: {
-            telegram: {
-              dmPolicy: "open",
-              allowFrom: ["*"],
-            },
-          },
-          session: {
-            store: storePath,
           },
         },
-      });
+        // The provider it routes to is connected: the router keeps only connected providers' rows.
+        auth: {
+          profiles: {
+            [`${defaultRef.split("/")[0]}:default`]: { provider: defaultRef.split("/")[0], mode: "api_key" },
+          },
+        },
+        channels: {
+          telegram: {
+            dmPolicy: "open",
+            allowFrom: ["*"],
+          },
+        },
+        session: {
+          store: storePath,
+        },
+      } satisfies NonNullable<Parameters<typeof createTelegramBot>[0]["config"]>;
+      // The callback reads the live config: this test's own, not one an earlier test left on the mock.
+      loadConfig.mockReturnValue(config);
+      createTelegramBot({ token: "tok", config });
       const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
         ctx: Record<string, unknown>,
       ) => Promise<void>;

@@ -1,4 +1,5 @@
 import { displayModelName } from "@/components/modelProviders";
+import { parseChainEntryRef, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
 
 /**
  * A harness agent's model as the pages say it: the catalogue's name for a
@@ -8,11 +9,12 @@ import { displayModelName } from "@/components/modelProviders";
  */
 export function harnessModelLabel(
   ref: string,
-  catalogue: ReadonlyArray<{ id: string; name?: string; provider: string }>,
+  catalogue: ReadonlyArray<{ id: string; name?: string; provider: string; foldedIds?: string[] }>,
 ): string {
-  const slash = ref.indexOf("/");
-  const provider = slash > 0 ? ref.slice(0, slash) : undefined;
-  const id = slash > 0 ? ref.slice(slash + 1) : ref;
-  const listed = catalogue.find((model) => model.id === id && (provider === undefined || model.provider === provider));
-  return displayModelName(listed ?? { id });
+  const { modelRef } = parseChainEntryRef(ref);
+  const slash = modelRef.indexOf("/");
+  const provider = slash > 0 ? modelRef.slice(0, slash) : undefined;
+  const id = slash > 0 ? modelRef.slice(slash + 1) : modelRef;
+  const listed = resolveChainEntryModel(ref, catalogue);
+  return displayModelName(listed ?? { id, provider });
 }

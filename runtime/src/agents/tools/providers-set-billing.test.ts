@@ -44,7 +44,7 @@ vi.mock("../model-picks.js", () => picks);
 vi.mock("../../gateway/server-methods/kind-positions.js", () => positions);
 vi.mock("../confirm/record.js", () => record);
 
-const { executeSetBilling } = await import("./providers-set-billing.js");
+const { executeSetBilling, formatSetBillingAccountName } = await import("./providers-set-billing.js");
 type SetBillingToolContext = import("./providers-set-billing.js").SetBillingToolContext;
 
 /** The change the n-th card asked for. */
@@ -339,5 +339,20 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
     const refused = await run({ profileId: "cliproxy:default", billing: "free" }, deps(PAYING));
     expect(refused.error).toBe("ask_refused");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
+  });
+
+  it("formats :via: profiles with human display name + via label and never raw via:cliproxy:a1", () => {
+    expect(
+      formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic", {
+        accountName: "Claude 1",
+        viaLabel: "CLIProxyAPI",
+      }),
+    ).toBe("Claude 1 · via CLIProxyAPI");
+    expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).toBe("Claude (a1) · via CLIProxyAPI");
+    expect(formatSetBillingAccountName("google-antigravity:via:cliproxy:a8", "google-antigravity")).toBe(
+      "Google Antigravity (a8) · via CLIProxyAPI",
+    );
+    expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).not.toContain("via:cliproxy:a1");
+    expect(formatSetBillingAccountName("cliproxy:default", "cliproxy")).toBe("Cliproxy");
   });
 });

@@ -1,0 +1,403 @@
+/**
+ * Mode 1 (`endpoint-routed`) harness pool binding & automatic legacy migration,
+ * plus Mode 2 (`machine-signed-in`) default machine binding (D-1203; plan
+ * 03-pools-and-harnesses.md §3).
+ *
+ * Upgrade migration (idempotent, on first read/upgrade):
+ * - An endpoint-routed harness whose legacy `harnessPool:<name>` record was NOT
+ *   customized by the operator binds directly to `"default"` (`Default Pool`).
+ * - An endpoint-routed harness whose legacy `harnessPool:<name>` record WAS
+ *   customized (explicit `out` exclusions, explicitly added billing/non-family
+ *   accounts, or customized account order) gets an auto-created named pool
+ *   (e.g. `"Claude Code Pool"`, slug `"claude-code-pool"`) containing its exact
+ *   legacy account list, and binds `poolId` to that pool.
+ */
+
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  warnRoutingDbDegraded,
+} from "../../agents/routing/pool-fence-seen.js";
+import {
+  type AccountPool,
+  buildDefaultPoolAccountOrder,
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  listAccountPools,
+  normalizeAccountPoolId,
+  readAccountPool,
+  seedDefaultAccountPoolFromLegacy,
+  writeAccountPool,
+} from "../../agents/routing/pools-store.js";
+import { readRoutingTable } from "../../agents/routing/store.js";
+import { harnessDisplayName, isEndpointRoutedHarness } from "../../canon/harnesses/index.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { generateUniquePoolId } from "../server-methods/pools.js";
+import {
+  pluginFamilyReader,
+  readHarnessPoolRecord,
+  readHarnessPoolRecordStrict,
+  writeHarnessPoolRecord,
+  type HarnessPoolRecordReadResult,
+} from "./list-store.js";
+import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord } from "./list.js";
+
+const log = createSubsystemLogger("gateway/harness-pool-binding");
+const UNREADABLE_HARNESS_POOL_ID = "__unreadable__";
+
+export type HarnessBoundPoolResult = {
+  poolId: string;
+  poolName: string;
+  pool: AccountPool;
+  migrated: boolean;
+  routingProfile?: string;
+};
+
+export type HarnessBoundPoolDeps = {
+  readRecord?: typeof readHarnessPoolRecord;
+  readRecordStrict?: typeof readHarnessPoolRecordStrict;
+  writeRecord?: typeof writeHarnessPoolRecord;
+  readPool?: typeof readAccountPool;
+  listPools?: typeof listAccountPools;
+  writePool?: typeof writeAccountPool;
+  seedDefaultPool?: typeof seedDefaultAccountPoolFromLegacy;
+  familyHarnessesOf?: HarnessFamilyReader;
+  now?: () => number;
+};
+
+function nonMachineProfileIds(store: AuthProfileStore | undefined): string[] {
+  if (!store?.profiles) {
+    return [];
+  }
+  return Object.entries(store.profiles)
+    .filter(([, cred]) => cred.type !== "machine")
+    .map(([id]) => id);
+}
+
+function fallbackDefaultPool(store: AuthProfileStore | undefined): AccountPool {
+  if (!isRoutingStoreAvailable()) {
+    if (isPoolFenceSeen()) {
+      return emptyDefaultFailClosedPool();
+    }
+    warnRoutingDbDegraded();
+  }
+  let providerOrder: string[] = [];
+  try {
+    providerOrder = readRoutingTable().providerOrder ?? [];
+  } catch {
+    providerOrder = [];
+  }
+  return {
+    id: DEFAULT_ACCOUNT_POOL_ID,
+    name: DEFAULT_ACCOUNT_POOL_NAME,
+    isDefault: true,
+    accountOrder: buildDefaultPoolAccountOrder({
+      providerOrder,
+      accountOrderByProvider: store?.order,
+      allProfileIds: nonMachineProfileIds(store),
+      resolveProvider: (id) => store?.profiles?.[id]?.provider,
+    }),
+    strategy: { kind: "inherit" },
+  };
+}
+
+/**
+ * Pure check: whether a legacy `harnessPool:<name>` record reflects operator
+ * customization rather than an untouched default family list.
+ */
+export function isLegacyHarnessListCustomized(params: {
+  harness: string;
+  record: HarnessPoolRecord | undefined;
+  store?: AuthProfileStore;
+  cfg?: PlayerOneConfig;
+  familyHarnessesOf?: HarnessFamilyReader;
+}): boolean {
+  const { record } = params;
+  if (!record) {
+    return false;
+  }
+  if (record.out && record.out.length > 0) {
+    return true;
+  }
+  if (record.accounts.length === 0) {
+    return false;
+  }
+  if (record.accounts.some((entry) => entry.yes !== undefined)) {
+    return true;
+  }
+  if (!params.store) {
+    return record.accounts.length > 0;
+  }
+  const defaultFamilyIds = harnessPoolList({
+    harness: params.harness,
+    record: undefined,
+    store: params.store,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    familyHarnessesOf: params.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
+  }).map((account) => account.profileId);
+  const storedIds = record.accounts
+    .map((entry) => entry.profileId)
+    .filter((id) => Object.hasOwn(params.store!.profiles, id));
+  if (storedIds.length !== defaultFamilyIds.length) {
+    return true;
+  }
+  return storedIds.some((id, index) => id !== defaultFamilyIds[index]);
+}
+
+/**
+ * Resolve the Account Pool bound to an endpoint-routed harness, performing
+ * one-time idempotent migration from legacy `harnessPool:<name>` when `poolId`
+ * is not yet stored.
+ */
+export function resolveHarnessBoundPool(
+  params: {
+    harness: string;
+    store?: AuthProfileStore;
+    cfg?: PlayerOneConfig;
+    /** When false, compute the migrated pool without writing to SQLite (e.g. dry reads when store unavailable). */
+    migrate?: boolean;
+  },
+  deps: HarnessBoundPoolDeps = {},
+): HarnessBoundPoolResult {
+  const writeRecord = deps.writeRecord ?? writeHarnessPoolRecord;
+  const readPool = deps.readPool ?? readAccountPool;
+  const listPools = deps.listPools ?? listAccountPools;
+  const writePool = deps.writePool ?? writeAccountPool;
+  const seedDefault = deps.seedDefaultPool ?? seedDefaultAccountPoolFromLegacy;
+
+  let record: HarnessPoolRecord | undefined;
+  if (deps.readRecordStrict || !deps.readRecord) {
+    const strict: HarnessPoolRecordReadResult = (deps.readRecordStrict ?? readHarnessPoolRecordStrict)(params.harness);
+    if (strict.status === "unavailable" || strict.status === "malformed") {
+      log.warn(
+        `evt=harness-pool-binding-unread harness=${params.harness} status=${strict.status}${strict.error ? ` error=${strict.error}` : ""}`,
+      );
+      const unreadablePool: AccountPool = {
+        id: UNREADABLE_HARNESS_POOL_ID,
+        name: "Unavailable",
+        isDefault: false,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
+      };
+      return {
+        poolId: unreadablePool.id,
+        poolName: unreadablePool.name,
+        pool: unreadablePool,
+        migrated: false,
+      };
+    }
+    record = strict.status === "present" ? strict.record : undefined;
+  } else {
+    record = deps.readRecord(params.harness);
+  }
+  const routingProfile = record?.routingProfile;
+
+  // Already bound to a pool: return it directly (default fallback only when bound to "default").
+  if (record?.poolId) {
+    const boundId = record.poolId.trim().toLowerCase();
+    const existing = readPool(boundId);
+    if (existing) {
+      return {
+        poolId: existing.id,
+        poolName: existing.name,
+        pool: existing,
+        migrated: false,
+        ...(routingProfile ? { routingProfile } : {}),
+      };
+    }
+    if (boundId === DEFAULT_ACCOUNT_POOL_ID) {
+      const def = fallbackDefaultPool(params.store);
+      return {
+        poolId: def.id,
+        poolName: def.name,
+        pool: def,
+        migrated: false,
+        ...(routingProfile ? { routingProfile } : {}),
+      };
+    }
+    // Bound non-default pool was deleted or is missing: fail closed with an empty
+    // non-default pool rather than silently falling open to Default Pool (cross-payer invariant).
+    const emptyMissingPool: AccountPool = {
+      id: boundId,
+      name: boundId,
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    };
+    return {
+      poolId: boundId,
+      poolName: boundId,
+      pool: emptyMissingPool,
+      migrated: false,
+      ...(routingProfile ? { routingProfile } : {}),
+    };
+  }
+
+  // First read / upgrade for an endpoint-routed harness without `poolId`.
+  const customized =
+    isEndpointRoutedHarness(params.harness) &&
+    isLegacyHarnessListCustomized({
+      harness: params.harness,
+      record,
+      store: params.store,
+      cfg: params.cfg,
+      familyHarnessesOf: deps.familyHarnessesOf,
+    });
+
+  if (!customized) {
+    const def = readPool(DEFAULT_ACCOUNT_POOL_ID) ?? fallbackDefaultPool(params.store);
+    const shouldMigrate =
+      params.migrate !== false && isEndpointRoutedHarness(params.harness) && !isRoutingStorePoolsLost();
+    if (shouldMigrate) {
+      try {
+        writeRecord(params.harness, {
+          accounts: record?.accounts ?? [],
+          ...(record?.out ? { out: record.out } : {}),
+          ...(record?.reporting ? { reporting: record.reporting } : {}),
+          ...(record?.connectors ? { connectors: record.connectors } : {}),
+          ...(record?.routingProfile ? { routingProfile: record.routingProfile } : {}),
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+        });
+      } catch (err) {
+        log.warn(`evt=harness-pool-migrate-default-failed harness=${params.harness} error=${String(err)}`);
+      }
+    }
+    return {
+      poolId: def.id,
+      poolName: def.name,
+      pool: def,
+      migrated: shouldMigrate,
+      ...(routingProfile ? { routingProfile } : {}),
+    };
+  }
+
+  // Customized legacy list -> create a named pool (e.g. "Claude Code Pool") with the exact legacy order.
+  const poolName = `${harnessDisplayName(params.harness)} Pool`;
+  const accountOrder = params.store
+    ? harnessPoolList({
+        harness: params.harness,
+        record,
+        store: params.store,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+        familyHarnessesOf: deps.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
+      })
+        .filter((account) => !account.needsOk)
+        .map((account) => account.profileId)
+    : (record?.accounts ?? []).map((entry) => entry.profileId);
+
+  const existingPools = listPools();
+  const existingIds = new Set(existingPools.map((pool) => pool.id));
+  const poolId = generateUniquePoolId(poolName, existingIds);
+  const migratedPool: AccountPool = {
+    id: poolId,
+    name: poolName,
+    isDefault: false,
+    accountOrder,
+    strategy: { kind: "inherit" },
+  };
+
+  if (params.migrate !== false) {
+    try {
+      if (!readPool(DEFAULT_ACCOUNT_POOL_ID)) {
+        seedDefault({
+          accountOrderByProvider: params.store?.order,
+          allProfileIds: nonMachineProfileIds(params.store),
+          resolveProvider: (id) => params.store?.profiles?.[id]?.provider,
+          ...(deps.now ? { now: deps.now() } : {}),
+        });
+      }
+      const persisted = writePool(migratedPool, deps.now ? { now: deps.now() } : undefined);
+      writeRecord(params.harness, {
+        accounts: record?.accounts ?? [],
+        ...(record?.out ? { out: record.out } : {}),
+        ...(record?.reporting ? { reporting: record.reporting } : {}),
+        ...(record?.connectors ? { connectors: record.connectors } : {}),
+        ...(record?.routingProfile ? { routingProfile: record.routingProfile } : {}),
+        poolId: persisted.id,
+      });
+      log.info(
+        `evt=harness-pool-migrated-custom harness=${params.harness} poolId=${persisted.id} accounts=${persisted.accountOrder.length}`,
+      );
+      return {
+        poolId: persisted.id,
+        poolName: persisted.name,
+        pool: persisted,
+        migrated: true,
+        ...(routingProfile ? { routingProfile } : {}),
+      };
+    } catch (err) {
+      log.warn(`evt=harness-pool-migrate-custom-failed harness=${params.harness} error=${String(err)}`);
+    }
+  }
+
+  return {
+    poolId: migratedPool.id,
+    poolName: migratedPool.name,
+    pool: migratedPool,
+    migrated: false,
+    ...(routingProfile ? { routingProfile } : {}),
+  };
+}
+
+/** Update a harness's Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`defaultMachineId`) binding. */
+export function writeHarnessBinding(
+  harness: string,
+  patch: {
+    poolId?: string | null;
+    routingProfile?: string | null;
+    defaultMachineId?: string | null;
+  },
+  deps: Pick<HarnessBoundPoolDeps, "readRecord" | "readRecordStrict" | "writeRecord"> = {},
+): HarnessPoolRecord {
+  const writeRecord = deps.writeRecord ?? writeHarnessPoolRecord;
+  let current: HarnessPoolRecord | undefined;
+  if (deps.readRecordStrict || !deps.readRecord) {
+    const strict = (deps.readRecordStrict ?? readHarnessPoolRecordStrict)(harness);
+    if (strict.status === "unavailable" || strict.status === "malformed") {
+      throw new Error(
+        `Cannot update ${harness}'s binding: stored record is ${strict.status}${strict.error ? ` (${strict.error})` : ""}.`,
+      );
+    }
+    current = strict.status === "present" ? strict.record : undefined;
+  } else {
+    current = deps.readRecord(harness);
+  }
+  const next: HarnessPoolRecord = {
+    accounts: current?.accounts ?? [],
+    ...(current?.out ? { out: current.out } : {}),
+    ...(current?.reporting ? { reporting: current.reporting } : {}),
+    ...(current?.connectors ? { connectors: current.connectors } : {}),
+    ...(current?.poolId ? { poolId: current.poolId } : {}),
+    ...(current?.routingProfile ? { routingProfile: current.routingProfile } : {}),
+    ...(current?.defaultMachineId ? { defaultMachineId: current.defaultMachineId } : {}),
+  };
+
+  if ("poolId" in patch) {
+    if (patch.poolId === null || patch.poolId === "") {
+      next.poolId = DEFAULT_ACCOUNT_POOL_ID;
+    } else if (patch.poolId !== undefined) {
+      next.poolId = normalizeAccountPoolId(patch.poolId);
+    }
+  }
+  if ("routingProfile" in patch) {
+    if (patch.routingProfile === null || patch.routingProfile === "") {
+      delete next.routingProfile;
+    } else if (patch.routingProfile !== undefined) {
+      next.routingProfile = patch.routingProfile.trim();
+    }
+  }
+  if ("defaultMachineId" in patch) {
+    if (patch.defaultMachineId === null || patch.defaultMachineId === "") {
+      delete next.defaultMachineId;
+    } else if (patch.defaultMachineId !== undefined) {
+      next.defaultMachineId = patch.defaultMachineId.trim();
+    }
+  }
+
+  writeRecord(harness, next);
+  return next;
+}

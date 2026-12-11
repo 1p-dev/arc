@@ -1,0 +1,499 @@
+/**
+ * Effective Account Pool resolution for endpoint-routed coding harnesses (T-1210).
+ *
+ * Resolution order (highest first):
+ *   1. Session pool (`sessionEntry.poolId`, explicit or inherited parent pool)
+ *   2. Project pool (`ProjectRecord.defaultPoolId` for the session's project)
+ *   3. Agent pool (`agent_pools[agentId]` in `routing.db`)
+ *   4. Install-wide harness binding (`harnessPool:<harness>` in `routing.db`, or legacy harness list)
+ *
+ * Putting project pool ahead of agent pool ensures a shared harness agent (such as `claude`)
+ * running inside a pool-fenced project (such as Example Org -> `g1`) can never be pulled out of
+ * its project's pool by a global `agent_pools` binding, while dedicated harness agents in
+ * projects without a `defaultPoolId` still take separate `agent_pools` bindings.
+ *
+ * Fail-closed invariant (review-956 P1-3): when tier 1, 2, or 3 resolves a pool ID that is
+ * missing, deleted, disabled for chat, or unreadable, this NEVER falls through to lower tiers,
+ * `harnessPool:<name>`, Default Pool, or ambient/env credentials.
+ */
+
+import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
+import {
+  billingPhraseOfStoredProfile,
+  isPlaceStepOpen,
+  readAccountPlace,
+} from "../../agents/auth-profiles/routability.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { harnessProviderOf } from "../../agents/harness-model.js";
+import { effectiveAllowedPoolsForProject, emptyFailClosedPool } from "../../agents/routing/active-pool.js";
+import { isPoolFenceSeen, isRoutingStoreAvailable } from "../../agents/routing/pool-fence-seen.js";
+import {
+  type AccountPool,
+  type AgentPoolReadResult,
+  DEFAULT_ACCOUNT_POOL_ID,
+  normalizeAccountPoolId,
+  readAccountPool,
+  readAgentPoolStrict,
+} from "../../agents/routing/pools-store.js";
+import { phraseCanBill } from "../../canon/billing-phrase.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  type ProjectPoolPolicyReadResult,
+  type ProjectPoolReadResult,
+  readProjectPoolPolicyStrict,
+  readSessionProjectId,
+} from "../../projects/pool-read.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
+import { credentialIdentity } from "./credential-identity.js";
+import { readHarnessPoolList, readHarnessPoolRecordStrict } from "./list-store.js";
+import type { HarnessFamilyReader, HarnessListedAccount, HarnessPoolRecord } from "./list.js";
+import { resolveHarnessBoundPool } from "./pool-binding.js";
+
+const log = createSubsystemLogger("gateway/harness-pool");
+
+export type HarnessPoolScope = {
+  sessionPoolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  projectId?: string;
+  agentId?: string;
+};
+
+export type EffectiveHarnessPoolSource = "session" | "project" | "agent" | "harness" | "legacy";
+
+export type EffectiveHarnessPoolResult =
+  | {
+      unreadable: true;
+      source: Exclude<EffectiveHarnessPoolSource, "legacy">;
+      poolId?: string;
+    }
+  | {
+      unreadable: false;
+      source: "session" | "project" | "agent" | "harness";
+      poolId: string;
+      pool: AccountPool;
+      record?: HarnessPoolRecord;
+    }
+  | {
+      unreadable: false;
+      source: "legacy";
+      record?: HarnessPoolRecord;
+    };
+
+export type EffectiveHarnessPoolDeps = {
+  readPool?: typeof readAccountPool;
+  readAgentPoolStrict?: (agentId: string) => AgentPoolReadResult;
+  readProjectDefaultPoolStrict?: (projectId: string) => ProjectPoolReadResult;
+  readProjectPoolPolicyStrict?: (projectId: string) => ProjectPoolPolicyReadResult;
+  readHarnessRecordStrict?: typeof readHarnessPoolRecordStrict;
+  readHarnessRecord?: (harness: string) => HarnessPoolRecord | undefined;
+  isPoolFenceSeen?: typeof isPoolFenceSeen;
+  isRoutingStoreAvailable?: typeof isRoutingStoreAvailable;
+};
+
+function normalizePoolRef(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim().toLowerCase();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    return normalizeAccountPoolId(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Whether an account in a harness's bound Account Pool has operator consent to bill.
+ * Plan/free accounts that cannot bill always pass; billable accounts require either
+ * an explicit chat-routable placement (`readAccountPlace` + not awaiting step finish)
+ * or a still-valid harness-list `yes` matching the current billing phrase and credential fingerprint.
+ */
+export function accountConsentedForHarnessPool(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  record: HarnessPoolRecord | undefined;
+}): boolean {
+  const { store, profileId, record } = params;
+  const phrase = billingPhraseOfStoredProfile(store, profileId);
+  if (!phraseCanBill(phrase)) {
+    return true;
+  }
+  const chatPlace = readAccountPlace(store, profileId, "chat");
+  if (!isPlaceStepOpen(store, profileId) && chatPlace === "routable") {
+    return true;
+  }
+  const entry = record?.accounts.find((item) => item.profileId === profileId);
+  if (entry?.yes) {
+    const fingerprint = credentialIdentity(store, profileId);
+    if (entry.yes.phrase === phrase && entry.yes.fingerprint === fingerprint) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Best-effort read of the harness's own record for legacy billing `yes` entries when an explicit pool applies. */
+function bestEffortHarnessRecord(harness: string, deps: EffectiveHarnessPoolDeps): HarnessPoolRecord | undefined {
+  try {
+    if (deps.readHarnessRecord) {
+      return deps.readHarnessRecord(harness);
+    }
+    const res = (deps.readHarnessRecordStrict ?? readHarnessPoolRecordStrict)(harness);
+    return res.status === "present" ? res.record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Look up a specific pool ID strictly for tier 1/2/3.
+ * Never falls through to lower tiers or Default Pool on a missing/unreadable pool (review-956 P1-3).
+ */
+function resolveExplicitPoolById(params: {
+  harness: string;
+  poolId: string;
+  source: "session" | "project" | "agent";
+  store?: AuthProfileStore;
+  cfg?: PlayerOneConfig;
+  deps: EffectiveHarnessPoolDeps;
+}): EffectiveHarnessPoolResult {
+  const { harness, poolId, source, deps } = params;
+  const readPool = deps.readPool ?? readAccountPool;
+  let existing: AccountPool | undefined;
+  try {
+    existing = readPool(poolId);
+  } catch (error) {
+    log.warn(
+      `evt=harness-pool-binding-unread harness=${harness} source=${source} pool=${poolId} error=${String(error)}`,
+    );
+    return { unreadable: true, source, poolId };
+  }
+  const record = bestEffortHarnessRecord(harness, deps);
+  if (existing) {
+    return { unreadable: false, source, poolId: existing.id, pool: existing, ...(record ? { record } : {}) };
+  }
+  if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
+    const storeAvailable = deps.isRoutingStoreAvailable ? deps.isRoutingStoreAvailable() : isRoutingStoreAvailable();
+    if (!storeAvailable && (deps.isPoolFenceSeen ?? isPoolFenceSeen)()) {
+      return { unreadable: true, source, poolId };
+    }
+    // Unseeded Default Pool: delegate to `resolveHarnessBoundPool` with an explicit `"default"` record
+    // so it uses the exact same fallbackDefaultPool logic without mutating SQLite.
+    const bound = resolveHarnessBoundPool(
+      { harness, store: params.store, cfg: params.cfg, migrate: false },
+      {
+        readRecord: () => ({ ...(record ?? { accounts: [] }), poolId: DEFAULT_ACCOUNT_POOL_ID }),
+        readPool,
+      },
+    );
+    return {
+      unreadable: false,
+      source,
+      poolId: bound.poolId,
+      pool: bound.pool,
+      ...(record ? { record } : {}),
+    };
+  }
+  // Bound non-default pool was deleted or does not exist: fail closed with empty non-default pool.
+  return {
+    unreadable: false,
+    source,
+    poolId,
+    pool: emptyFailClosedPool(poolId),
+    ...(record ? { record } : {}),
+  };
+}
+
+/**
+ * Resolve the effective Account Pool for a harness request/session:
+ *   session pool -> project pool -> agent pool -> install-wide harness binding/legacy list.
+ */
+export function resolveEffectiveHarnessPool(
+  params: {
+    harness: string;
+    scope?: HarnessPoolScope;
+    store?: AuthProfileStore;
+    cfg?: PlayerOneConfig;
+  },
+  deps: EffectiveHarnessPoolDeps = {},
+): EffectiveHarnessPoolResult {
+  const { harness, scope, store, cfg } = params;
+
+  const projectId = scope?.projectId?.trim();
+  let projectPolicyCache: ProjectPoolPolicyReadResult | undefined;
+  const readProjectPolicy = (): ProjectPoolPolicyReadResult => {
+    if (projectPolicyCache) {
+      return projectPolicyCache;
+    }
+    if (!projectId) {
+      projectPolicyCache = { status: "absent" };
+      return projectPolicyCache;
+    }
+    if (deps.readProjectPoolPolicyStrict) {
+      projectPolicyCache = deps.readProjectPoolPolicyStrict(projectId);
+      return projectPolicyCache;
+    }
+    if (deps.readProjectDefaultPoolStrict) {
+      const legacy = deps.readProjectDefaultPoolStrict(projectId);
+      projectPolicyCache =
+        legacy.status === "present"
+          ? { status: "present", defaultPoolId: legacy.poolId }
+          : legacy.status === "unavailable"
+            ? { status: "unavailable", error: legacy.error }
+            : { status: "absent" };
+      return projectPolicyCache;
+    }
+    projectPolicyCache = readProjectPoolPolicyStrict(projectId);
+    return projectPolicyCache;
+  };
+
+  // Tier 1: session pool.
+  // Explicit operator session picks always hold. Inherited, agent-assigned, or unattributed
+  // session pools are honoured only when inside the session project's effective allowed pools
+  // (review-956 P1-1), so a parent session's pool can never silently pull a child harness
+  // session across payers without an operator confirmation card.
+  const sessionPoolId = normalizePoolRef(scope?.sessionPoolId);
+  if (sessionPoolId) {
+    if (scope?.sessionPoolAssignedBy === "operator" || !projectId) {
+      return resolveExplicitPoolById({ harness, poolId: sessionPoolId, source: "session", store, cfg, deps });
+    }
+    const policy = readProjectPolicy();
+    if (policy.status === "unavailable") {
+      log.warn(
+        `evt=harness-pool-project-unread harness=${harness} project=${projectId}${policy.error ? ` error=${policy.error}` : ""}`,
+      );
+      return { unreadable: true, source: "project" };
+    }
+    const allowedPools = effectiveAllowedPoolsForProject(
+      policy.status === "present"
+        ? { defaultPoolId: policy.defaultPoolId, allowedPools: policy.allowedPools }
+        : undefined,
+    );
+    if (allowedPools.includes(sessionPoolId)) {
+      return resolveExplicitPoolById({ harness, poolId: sessionPoolId, source: "session", store, cfg, deps });
+    }
+    log.warn(
+      `evt=harness-pool-session-pool-outside-project harness=${harness} project=${projectId} sessionPool=${sessionPoolId} assignedBy=${scope?.sessionPoolAssignedBy ?? "unknown"} allowed=${allowedPools.join(",")}`,
+    );
+  }
+
+  // Tier 2: project default pool (`ProjectRecord.defaultPoolId`).
+  // Placed ahead of `agent_pools` for harnesses so a shared harness agent inside a pool-fenced
+  // project (e.g. Example Org -> `g1`) can never be pulled out of its project's pool.
+  if (projectId) {
+    const policy = readProjectPolicy();
+    if (policy.status === "unavailable") {
+      log.warn(
+        `evt=harness-pool-project-unread harness=${harness} project=${projectId}${policy.error ? ` error=${policy.error}` : ""}`,
+      );
+      return { unreadable: true, source: "project" };
+    }
+    const projectPoolId = policy.status === "present" ? normalizePoolRef(policy.defaultPoolId) : undefined;
+    if (projectPoolId) {
+      return resolveExplicitPoolById({ harness, poolId: projectPoolId, source: "project", store, cfg, deps });
+    }
+  }
+
+  // Tier 3: agent's assigned pool (`agent_pools[agentId]`).
+  const agentId = scope?.agentId?.trim();
+  if (agentId) {
+    const strict = (deps.readAgentPoolStrict ?? readAgentPoolStrict)(agentId);
+    if (strict.status === "unavailable") {
+      if ((deps.isPoolFenceSeen ?? isPoolFenceSeen)()) {
+        log.warn(
+          `evt=harness-pool-agent-unread harness=${harness} agent=${agentId}${strict.error ? ` error=${strict.error}` : ""}`,
+        );
+        return { unreadable: true, source: "agent" };
+      }
+    } else if (strict.status === "present") {
+      const agentPoolId = normalizePoolRef(strict.poolId);
+      if (agentPoolId) {
+        return resolveExplicitPoolById({ harness, poolId: agentPoolId, source: "agent", store, cfg, deps });
+      }
+    }
+  }
+
+  // Tier 4: install-wide harness binding (`harnessPool:<harness>`) or legacy harness list.
+  const recordRead = (deps.readHarnessRecordStrict ?? readHarnessPoolRecordStrict)(harness);
+  if (recordRead.status === "unavailable" || recordRead.status === "malformed") {
+    log.warn(
+      `evt=harness-pool-binding-unread harness=${harness} status=${recordRead.status}${recordRead.error ? ` error=${recordRead.error}` : ""}`,
+    );
+    return { unreadable: true, source: "harness" };
+  }
+  const record = recordRead.status === "present" ? recordRead.record : undefined;
+  const rawBoundId = record?.poolId?.trim().toLowerCase() || undefined;
+  if (rawBoundId) {
+    try {
+      const bound = resolveHarnessBoundPool(
+        { harness, store, cfg, migrate: false },
+        {
+          readRecord: () => record,
+          ...(deps.readPool ? { readPool: deps.readPool } : {}),
+        },
+      );
+      return {
+        unreadable: false,
+        source: "harness",
+        poolId: bound.poolId,
+        pool: bound.pool,
+        ...(record ? { record } : {}),
+      };
+    } catch (error) {
+      log.warn(`evt=harness-pool-binding-unread harness=${harness} pool=${rawBoundId} error=${String(error)}`);
+      return { unreadable: true, source: "harness", poolId: rawBoundId };
+    }
+  }
+  return { unreadable: false, source: "legacy", ...(record ? { record } : {}) };
+}
+
+/** Derive `HarnessPoolScope` from a session key (and optional explicit overrides). */
+export function resolveHarnessScopeForSession(params: {
+  sessionKey?: string;
+  agentId?: string;
+  projectId?: string;
+  sessionPoolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+}): HarnessPoolScope | undefined {
+  const sessionKey = params.sessionKey?.trim();
+  let sessionPoolId = params.sessionPoolId?.trim() || undefined;
+  let sessionPoolAssignedBy = params.sessionPoolAssignedBy;
+  let projectId = params.projectId?.trim() || undefined;
+  let agentId = params.agentId?.trim() || undefined;
+
+  if (sessionKey) {
+    if (!agentId) {
+      agentId = resolveAgentIdFromSessionKey(sessionKey);
+    }
+    if (!sessionPoolId) {
+      try {
+        const entry = loadSessionEntry(sessionKey).entry;
+        if (entry?.poolId?.trim()) {
+          sessionPoolId = entry.poolId.trim();
+          sessionPoolAssignedBy = entry.poolAssignedBy;
+        }
+      } catch {
+        // Leave unset; session may not be persisted yet at initial route check.
+      }
+    }
+    if (!projectId) {
+      projectId = readSessionProjectId(sessionKey);
+    }
+  }
+
+  if (!sessionPoolId && !projectId && !agentId) {
+    return undefined;
+  }
+  return {
+    ...(sessionPoolId ? { sessionPoolId } : {}),
+    ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(agentId ? { agentId } : {}),
+  };
+}
+
+/**
+ * Project a resolved `AccountPool` into `HarnessListedAccount[]` for model-list and readiness
+ * helpers (`plan-account.ts`, `served-models.ts`, `default-model.ts`). Respects `disabledKinds.chat`,
+ * skips machine credentials, and marks unconsented billable accounts `needsOk: true`.
+ */
+export function listedAccountsFromPool(params: {
+  pool: AccountPool;
+  harness: string;
+  store: AuthProfileStore;
+  cfg?: PlayerOneConfig;
+  record?: HarnessPoolRecord;
+  familyHarnessesOf?: HarnessFamilyReader;
+}): HarnessListedAccount[] {
+  const { pool, harness, store, record } = params;
+  if (pool.disabledKinds?.chat === true) {
+    return [];
+  }
+  const familyOf: HarnessFamilyReader = params.familyHarnessesOf ?? (() => []);
+  const keepsOwnLogin = harnessDefinitionOf(harness)?.login.kind !== "none";
+  const seen = new Set<string>();
+  const listed: HarnessListedAccount[] = [];
+  for (const profileId of pool.accountOrder) {
+    if (seen.has(profileId)) {
+      continue;
+    }
+    seen.add(profileId);
+    const cred = store.profiles[profileId];
+    if (!cred || cred.type === "machine") {
+      continue;
+    }
+    if (accountUseRefusal(store, profileId)) {
+      continue;
+    }
+    const phrase = billingPhraseOfStoredProfile(store, profileId);
+    const canBill = phraseCanBill(phrase);
+    const consented = accountConsentedForHarnessPool({ store, profileId, record });
+    const family =
+      !canBill &&
+      keepsOwnLogin &&
+      (harnessProviderOf(harness) === cred.provider || familyOf(cred.provider).includes(harness));
+    const entry = record?.accounts.find((item) => item.profileId === profileId);
+    listed.push({
+      profileId,
+      provider: cred.provider,
+      phrase,
+      canBill,
+      family,
+      ...(entry?.yes ? { yes: entry.yes } : {}),
+      ...(!consented ? { needsOk: true as const } : {}),
+      ...(canBill ? { fingerprint: credentialIdentity(store, profileId) } : {}),
+    });
+  }
+  return listed;
+}
+
+/**
+ * Read the effective `HarnessListedAccount[]` for a harness under `scope` (`session -> project -> agent -> harness`),
+ * throwing when the pool/binding store is unreadable so callers fail closed.
+ */
+export function readEffectiveHarnessListedAccounts(
+  params: {
+    harness: string;
+    scope?: HarnessPoolScope;
+    store: AuthProfileStore;
+    cfg?: PlayerOneConfig;
+    familyHarnessesOf?: HarnessFamilyReader;
+  },
+  deps?: EffectiveHarnessPoolDeps,
+): HarnessListedAccount[] {
+  const effective = resolveEffectiveHarnessPool(
+    {
+      harness: params.harness,
+      ...(params.scope ? { scope: params.scope } : {}),
+      store: params.store,
+      ...(params.cfg ? { cfg: params.cfg } : {}),
+    },
+    deps,
+  );
+  if (effective.unreadable) {
+    throw new Error(
+      `Harness pool binding unreadable (harness=${params.harness}, source=${effective.source}${effective.poolId ? `, pool=${effective.poolId}` : ""})`,
+    );
+  }
+  if (effective.source === "legacy") {
+    return readHarnessPoolList({
+      harness: params.harness,
+      store: params.store,
+      ...(params.cfg ? { cfg: params.cfg } : {}),
+      ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
+      record: effective.record ?? null,
+    });
+  }
+  return listedAccountsFromPool({
+    pool: effective.pool,
+    harness: params.harness,
+    store: params.store,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    ...(effective.record ? { record: effective.record } : {}),
+    ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
+  });
+}

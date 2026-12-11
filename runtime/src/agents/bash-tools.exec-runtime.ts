@@ -23,8 +23,16 @@ import { logWarn } from "../logger.js";
 import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
-import { addSession, appendOutput, createSessionSlug, markExited, tail } from "./bash-process-registry.js";
+import {
+  addSession,
+  appendOutput,
+  createSessionSlug,
+  flushPendingOutput,
+  markExited,
+  tail,
+} from "./bash-process-registry.js";
 import {
   createExecWakeSend,
   EXEC_COMPLETION_OWN_WORK_NOTE,
@@ -448,6 +456,7 @@ export function registerExecCompletionCallback(opts: {
         wake: {
           type: "exec-event",
           text: summary,
+          ...(session.origin ? { origin: session.origin } : {}),
           severity: outcome.status === "completed" ? "info" : "warn",
           summaryLine: `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`,
           rollupKey: `exec:${session.id}`,
@@ -539,6 +548,7 @@ export function emitExecSystemEvent(
   opts: {
     sessionKey?: string;
     contextKey?: string;
+    origin?: MessageOrigin;
     deliver?: typeof deliverSystemSessionInput;
   },
 ) {
@@ -556,6 +566,7 @@ export function emitExecSystemEvent(
       kind: "system",
       type: "exec-event",
       text,
+      ...(opts.origin ? { origin: opts.origin } : {}),
       rollupKey: contextKey,
       modelContextLimit: 1,
       data: {
@@ -749,6 +760,7 @@ export async function runExecProcess(opts: {
   notifyOnExitEmptySuccess?: boolean;
   scopeKey?: string;
   sessionKey?: string;
+  origin?: MessageOrigin;
   timeoutSec: number | null;
   memoryBudget?: ExecMemoryBudget | null;
   /** The resolved class, so a memory kill can say which ceiling stopped it. */
@@ -794,6 +806,7 @@ export async function runExecProcess(opts: {
     command: opts.command,
     scopeKey: opts.scopeKey,
     sessionKey: opts.sessionKey,
+    ...(opts.origin ? { origin: opts.origin } : {}),
     notifyOnExit: opts.notifyOnExit,
     notifyOnExitEmptySuccess: opts.notifyOnExitEmptySuccess === true,
     completionCallbackRegistered: false,
@@ -1024,6 +1037,7 @@ export async function runExecProcess(opts: {
     .wait()
     .then(async (exit): Promise<ExecProcessOutcome> => {
       await settleOutputFile();
+      flushPendingOutput(session);
       const durationMs = Date.now() - startedAt;
       const outcome = buildExecExitOutcome({
         exit,

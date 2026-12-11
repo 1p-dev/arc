@@ -17,7 +17,8 @@ import { resolveJudgementTarget } from "../../judge/service.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { autoProvidersInRoutingOrder } from "../routing/router.js";
 import { readOperatorIgnoredModelKeys } from "../routing/store.js";
-import { autoModelChoices } from "./candidates.js";
+import { runOutsideAnyTurn } from "../turn-use-scope.js";
+import { autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
 
 export const AUTO_NEEDS_DECISION_MODEL =
   "Auto needs a decision model connected (Admin, Decision Models), and none can answer now: start the chat without auto, or name a model.";
@@ -27,26 +28,47 @@ export const AUTO_NEEDS_ROUTABLE_MODEL =
 
 /**
  * Whether Auto has any chat model to choose: the instance's whole choice, asked of the one rule as Auto asks it
- * (`autoProvidersInRoutingOrder`'s `routable`, the operator's ignored models left out). An Auto pick's listed models
- * narrow this further at choice time.
+ * (`autoProvidersInRoutingOrder`'s `routable`, the operator's ignored models left out). Uses structural availability
+ * so temporary cooldowns do not hide Auto from the picker with a misleading "kept out" message while live Auto
+ * selection still excludes cooling accounts at choice time.
  */
-export function autoHasRoutableChoice(cfg: PlayerOneConfig): boolean {
-  const auto = autoProvidersInRoutingOrder(cfg);
+export function autoHasRoutableChoice(
+  cfg: PlayerOneConfig,
+  opts?: { poolId?: string; agentId?: string; projectId?: string },
+): boolean {
+  const auto = autoProvidersInRoutingOrder(cfg, { ...opts, availability: "structural" });
   return (
     autoModelChoices({
       providers: auto.providers,
       routable: auto.routable,
       ignored: readOperatorIgnoredModelKeys(),
       kindOf: () => undefined,
+      rowsOf: (provider) => autoModelRowsForProvider(provider),
     }).length > 0
   );
 }
 
 /** Why a chat of this agent cannot start on Auto now, or undefined when it can. */
-export function autoModelUnavailable(params: { cfg: PlayerOneConfig; agentId: string }): string | undefined {
-  if (!autoHasRoutableChoice(params.cfg)) {
+export function autoModelUnavailable(params: {
+  cfg: PlayerOneConfig;
+  agentId: string;
+  poolId?: string;
+  projectId?: string;
+}): string | undefined {
+  if (
+    !autoHasRoutableChoice(params.cfg, {
+      agentId: params.agentId,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+    })
+  ) {
     return AUTO_NEEDS_ROUTABLE_MODEL;
   }
-  const target = resolveJudgementTarget({ cfg: params.cfg, agentDir: resolveAgentDir(params.cfg, params.agentId) });
+  // Whether the install has a decision model at all, for no turn (T-1207): a status, no key, asked when a chat is put on
+  // Auto (an agent's start through sessions.patch, a worker's spawn), which reaches here with no turn of its own. Each
+  // turn's own ask is judged by that turn (`askAutoBeforeTurn`), and keeps routing's model when it is refused.
+  const target = runOutsideAnyTurn(() =>
+    resolveJudgementTarget({ cfg: params.cfg, agentDir: resolveAgentDir(params.cfg, params.agentId) }),
+  );
   return target ? undefined : AUTO_NEEDS_DECISION_MODEL;
 }

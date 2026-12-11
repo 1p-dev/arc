@@ -17,12 +17,15 @@
  * - Billing never changes an account's place: no use is switched on or off by it (D-1130).
  */
 
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   OWNER_BILLING_MODE_LABELS,
   type OwnerBillingEntry,
   type OwnerBillingMode,
   isOwnerBillingMode,
 } from "../../canon/owner-billing.js";
+import { formatInheritingRouterAccountsNote } from "../../canon/permission-requests-billing.js";
+import { formatToolAccountName, providerFromProfileId } from "../../canon/provider-account-subject.js";
 import {
   applyConnectionBilling,
   applyModelBilling,
@@ -31,6 +34,7 @@ import {
   ownerBillingChangeNeedsOperator,
   ownerBillingDigest,
 } from "../../gateway/owner-billing/apply.js";
+import { storedAccountIdentityForProfile } from "../auth-profiles/accounts.js";
 import { accountOwnerBillingView } from "../auth-profiles/owner-billing.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
@@ -59,11 +63,32 @@ export type SetBillingDeps = OwnerBillingApplyDeps & {
   ask?: typeof askForAccess;
 };
 
-/** The account's name as Accounts names an API key: its provider, and the label when it is not the default. */
-function accountName(profileId: string, provider: string): string {
-  const name = resolveProviderDisplay(provider).name;
-  const tag = profileId.slice(profileId.indexOf(":") + 1);
-  return tag && tag !== "default" && tag !== profileId ? `${name} (${tag})` : name;
+function readViaLabel(credential: unknown): string | undefined {
+  if (!credential || typeof credential !== "object") {
+    return undefined;
+  }
+  const via = (credential as { via?: unknown }).via;
+  if (!via || typeof via !== "object" || Array.isArray(via)) {
+    return undefined;
+  }
+  const label = (via as { label?: unknown }).label;
+  return typeof label === "string" && label.trim() ? label.trim() : undefined;
+}
+
+/** The account's display label for approval cards: human display name + `via <label>` for `:via:` profiles. */
+export function formatSetBillingAccountName(
+  profileId: string,
+  provider: string,
+  display?: { accountName?: string; email?: string; viaLabel?: string },
+): string {
+  return formatToolAccountName({
+    profileId,
+    provider,
+    providerDisplayName: resolveProviderDisplay(provider).name,
+    accountName: display?.accountName,
+    email: display?.email,
+    viaLabel: display?.viaLabel,
+  });
 }
 
 function err(code: string, message: string) {
@@ -135,6 +160,7 @@ export async function executeSetBilling(
 
   const store = (deps.read ?? loadAuthProfileStore)();
   const view = accountOwnerBillingView(store, profileId);
+  const ownView = accountOwnerBillingView(store, profileId, { inherit: false });
   if (!view) {
     // The same refusals the page's path gives, before a confirm is spent on them.
     const known = Boolean(store.profiles[profileId]);
@@ -167,10 +193,17 @@ export async function executeSetBilling(
     ...(modelId ? { modelId } : {}),
     ...(clearModelOverrides ? { clearModelOverrides: true } : {}),
   };
+  const inheritingAccounts: string[] = [];
   // Every read of the setting by the token or the card: the whole account's billing as shown.
   const digest = ownerBillingDigest(profileId, view);
-  if (ownerBillingChangeNeedsOperator(view, change)) {
+  // Check both effective and own-only views so an inherited Flat rate never lets an agent write an own Free or
+  // per-model Flat rate onto a derived account without the operator's approval card (review-813 P2-1).
+  if (
+    ownerBillingChangeNeedsOperator(view, change) ||
+    (ownView ? ownerBillingChangeNeedsOperator(ownView, change) : false)
+  ) {
     const effectiveBefore = modeOf(settingNow ?? (modelId ? view.default : undefined));
+    const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only
     return await askOperator(params, ctx, deps, {
       profileId,
       modelId,
@@ -181,6 +214,10 @@ export async function executeSetBilling(
       overrides,
       digest,
       scope,
+      inheritingAccounts,
+      accountName: authProfileDisplayName(credential),
+      email: storedAccountIdentityForProfile(store, profileId)?.email,
+      viaLabel: readViaLabel(credential),
     });
   }
   const changes: string[] = [];
@@ -192,7 +229,8 @@ export async function executeSetBilling(
       `drop its ${overrides.length} per-model setting${overrides.length === 1 ? "" : "s"} (${overrides.join(", ")}), so those models bill as the connection does`,
     );
   }
-  const what = changes.join(", and ");
+  const inheritingNote = formatInheritingRouterAccountsNote(inheritingAccounts);
+  const what = inheritingNote ? `${changes.join(", and ")}, ${inheritingNote}` : changes.join(", and ");
   const verdict = factsConfirm(
     {
       kind: PROVIDERS_SET_BILLING_CONFIRM_KIND,
@@ -212,6 +250,7 @@ export async function executeSetBilling(
         before: label(before),
         ...(wanted !== undefined ? { after: label(wanted) } : {}),
         ...(clearModelOverrides ? { clearedModelOverrides: overrides.length } : {}),
+        ...(inheritingAccounts.length > 0 ? { inheritingAccounts } : {}),
       },
     },
     (deps.now ?? Date.now)(),
@@ -220,7 +259,7 @@ export async function executeSetBilling(
     return err(verdict.error, verdict.message);
   }
   const setBy = { by: "agent" as const, session: ctx.sessionKey || `agent:${ctx.agentId}`, reason: verdict.reason };
-  const applyDeps = { ...deps, readView: () => view };
+  const applyDeps = { ...deps, readView: () => view, readOwnView: () => ownView };
   const applied = modelId
     ? await applyModelBilling({ profileId, modelId, mode: mode ?? null }, setBy, applyDeps)
     : await applyConnectionBilling(
@@ -268,10 +307,18 @@ async function askOperator(
     overrides: string[];
     digest: string;
     scope: string;
+    inheritingAccounts: string[];
+    accountName?: string;
+    email?: string;
+    viaLabel?: string;
   },
 ) {
-  const provider = facts.profileId.slice(0, Math.max(0, facts.profileId.indexOf(":"))) || facts.profileId;
-  const name = accountName(facts.profileId, provider);
+  const provider = providerFromProfileId(facts.profileId) ?? facts.profileId;
+  const name = formatSetBillingAccountName(facts.profileId, provider, {
+    accountName: facts.accountName,
+    email: facts.email,
+    viaLabel: facts.viaLabel,
+  });
   const reason =
     typeof params.reason === "string" && params.reason.trim()
       ? params.reason.trim()
@@ -290,6 +337,7 @@ async function askOperator(
         : {}),
       before: facts.effectiveBefore,
       digest: facts.digest,
+      ...(facts.inheritingAccounts.length > 0 ? { inheritingAccounts: facts.inheritingAccounts } : {}),
     },
     reason,
     sessionKey: ctx.sessionKey,

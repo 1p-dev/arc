@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { ACCOUNT_YES_VIAS } from "../../../canon/account-routability.js";
 import { AGENT_EXECUTION_KINDS, type AgentExecutionKind } from "../../../canon/agent-execution-kind.js";
+import { AVAILABILITY_REASON_CODES, type AvailabilityReasonCode } from "../../../canon/availability-verdict.js";
 import { BILLING_PHRASES, type BillingPhrase } from "../../../canon/billing-phrase.js";
 import { DECIDING_LEVELS, type DecidingLevel } from "../../../canon/model-routability.js";
 import { ROUTING_KINDS, type RoutingKind } from "../../../canon/routing-kinds.js";
@@ -33,6 +34,39 @@ export const DecidingLevelSchema = Type.Unsafe<DecidingLevel>(
   Type.Union(DECIDING_LEVELS.map((level) => Type.Literal(level))),
 );
 export const AccountPlaceSchema = Type.Union([Type.Literal("routable"), Type.Literal("not_routable")]);
+export const AvailabilityReasonCodeSchema = Type.Unsafe<AvailabilityReasonCode>(
+  Type.Union(AVAILABILITY_REASON_CODES.map((code) => Type.Literal(code))),
+);
+export const ModelChoiceVerdictSchema = Type.Object(
+  {
+    automatic: Type.Boolean(),
+    pickable: Type.Boolean(),
+    enabled: Type.Boolean(),
+    canBill: Type.Boolean(),
+    billingPhrase: BillingPhraseSchema,
+    reason: AvailabilityReasonCodeSchema,
+    explanation: Type.String(),
+    retryAt: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+export const ModelChoiceServedBySchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    label: NonEmptyString,
+    billing: BillingPhraseSchema,
+  },
+  { additionalProperties: false },
+);
+export const ModelChoiceServingRefusalSchema = Type.Object(
+  {
+    code: Type.Literal("only_when_picked"),
+    message: NonEmptyString,
+    placedLabel: Type.Optional(NonEmptyString),
+    keptOutLabel: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 /** One grade: a whole number from 0 to 10. */
 const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
@@ -146,6 +180,8 @@ export const ModelChoiceSchema = Type.Object(
     chatCapable: Type.Optional(Type.Boolean()),
     /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
     canonicalRef: Type.Optional(NonEmptyString),
+    /** Display-only canonical maker provider id for an unmapped router row (from `/v1/models` `owned_by`). */
+    maker: Type.Optional(NonEmptyString),
     /**
      * The "via" tag: the one service behind a router that serves this row, when the router names its plan and it
      * is not the maker's own company (Antigravity serving Claude). `kind` carries the upstream's id in `routers`.
@@ -155,6 +191,18 @@ export const ModelChoiceSchema = Type.Object(
     ),
     /** Ids of the router's upstreams that serve this row, into the reply's `routers` block. */
     upstreams: Type.Optional(Type.Array(NonEmptyString)),
+    /** Unified availability verdict from `evaluateAvailability` (D-1203 shared wire contract). */
+    verdict: Type.Optional(ModelChoiceVerdictSchema),
+    /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
+    off: Type.Optional(Type.Boolean()),
+    /** Which account will answer this model in this chat, from the #1049 order and partition (T-1207). */
+    servedBy: Type.Optional(ModelChoiceServedBySchema),
+    /** Refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+    servingRefusal: Type.Optional(ModelChoiceServingRefusalSchema),
+    /** Option A effort-to-id dispatch map when effort-suffixed variants fold into one row. */
+    effortVariants: Type.Optional(Type.Record(NonEmptyString, NonEmptyString)),
+    /** Underlying sibling model ids folded into this display row (includes `id`). */
+    foldedIds: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );
@@ -356,7 +404,12 @@ export const AgentsFilesSetResultSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const ModelsListParamsSchema = Type.Object({}, { additionalProperties: false });
+export const ModelsListParamsSchema = Type.Object(
+  {
+    poolId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 // ── Model Router (routing.*) ───────────────────────────────────────────────
 // Wire shapes stay permissive (Type.Unknown) for the routing table / chain
@@ -541,6 +594,17 @@ export const ProvidersDeleteParamsSchema = Type.Object(
      * `player_one_plan_remove_confirm` and removes nothing: Player One AI may be the only AI.
      */
     confirmPlayerOnePlanRemove: Type.Optional(Type.Boolean()),
+    /**
+     * Pool ids the caller confirms disconnecting this provider's accounts from (D-1207 / T-1208). Must match the live
+     * pools in `routing.db` at delete time, or the call refuses with `pool_disconnect_confirm`.
+     */
+    confirmPoolIds: Type.Optional(Type.Array(NonEmptyString)),
+    /**
+     * Exact `1p.json` entry paths (`models.providers.<id>`, `auth.profiles.*`, `auth.order.*`) the caller confirms
+     * removing with this disconnect (T-1209). Must match the live entries in `1p.json`, or the call refuses with
+     * `config_entries_remove_confirm`.
+     */
+    confirmConfigEntries: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );
@@ -645,7 +709,7 @@ export const AccountUsedForRowSchema = Type.Object(
     decidedBy: Type.Optional(DecidingLevelSchema),
     /**
      * Why a use is off: the last step holds it, it can bill and waits for the operator's OK (no recorded yes), a plan
-     * covers the kind, or it was placed off.
+     * covers the kind, it was placed off, or the account is switched off in Arc (used for nothing).
      */
     why: Type.Optional(
       Type.Union([
@@ -653,6 +717,7 @@ export const AccountUsedForRowSchema = Type.Object(
         Type.Literal("needs_ok"),
         Type.Literal("plan_covers"),
         Type.Literal("placed_off"),
+        Type.Literal("not_used_in_arc"),
       ]),
     ),
     /** The operator's yes to this use, when one is recorded (canon `AccountYes`). */
@@ -706,6 +771,32 @@ export const ProvidersSetAgentUseParamsSchema = Type.Object(
 );
 
 /**
+ * Sets one of an account's use switches from Accounts (Use in Arc, T-1206, canon `account-use.ts`): "Use in Arc"
+ * (`arc`), "Let my agents use it" (`agents`), "Unattended work" (`unattended`) or "Other people's use" (`others`). The
+ * operator's own connection alone, recorded as set by the operator.
+ */
+export const ProvidersSetAccountUseParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    kind: Type.Union([Type.Literal("arc"), Type.Literal("agents"), Type.Literal("unattended"), Type.Literal("others")]),
+    allowed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Pauses or resumes one router account in its router, for every app on that router (Use in Arc, T-1206, step 4). The
+ * operator's own connection alone, after a confirm.
+ */
+export const ProvidersPauseInRouterParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    paused: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
  * Moves every place that names one provider connection onto another (router plan B-7, `agents/providers/retarget/`).
  * Without `fingerprint` it is the dry run and changes nothing; with the fingerprint a dry run returned it applies
  * exactly that plan. `from` may name a connection that is already removed.
@@ -734,25 +825,6 @@ export const ProvidersSetBillingParamsSchema = Type.Object(
     profileId: NonEmptyString,
     mode: Type.Optional(Type.Union([OwnerBillingModeSchema, Type.Null()])),
     clearModelOverrides: Type.Optional(Type.Boolean()),
-  },
-  { additionalProperties: false },
-);
-
-/**
- * Sets the accounts behind one router to Flat rate at once, from the router's own
- * account window on Admin -> Accounts (router full integration S6). `shown` is
- * every derived account the confirm listed, each with the billing digest its row
- * carried; nothing is written when the router's derived accounts or any one's
- * billing changed since. Strictly operator-only.
- */
-export const ProvidersSetRouterBillingParamsSchema = Type.Object(
-  {
-    connectionProfileId: NonEmptyString,
-    shown: Type.Array(
-      Type.Object({ profileId: NonEmptyString, digest: NonEmptyString }, { additionalProperties: false }),
-      { minItems: 1, maxItems: 500 },
-    ),
-    set: Type.Array(NonEmptyString, { minItems: 1, maxItems: 500 }),
   },
   { additionalProperties: false },
 );

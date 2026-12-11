@@ -98,6 +98,24 @@ describe("selectDuePreCompactionPinsForCompletedNotice", () => {
     expect(due).toEqual([pinA, pinB]);
   });
 
+  it("excludes confirmed pre-compaction pins on a user-requested compaction and keeps unconfirmed ones", () => {
+    expect(
+      selectDuePreCompactionPinsForCompletedNotice({
+        pins: [pinA, pinB],
+        requestSource: "user",
+        confirmedPins: [pinA.id, pinB.id],
+      }),
+    ).toEqual([]);
+
+    expect(
+      selectDuePreCompactionPinsForCompletedNotice({
+        pins: [pinA, pinB],
+        requestSource: "user",
+        confirmedPins: [pinA.id],
+      }),
+    ).toEqual([pinB]);
+  });
+
   it("excludes pins already confirmed at the oc_subagents compact gate on an agent-requested compaction", () => {
     // All confirmed -> no reminder.
     expect(

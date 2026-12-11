@@ -6,7 +6,16 @@
 // "terms change all the time"). Revision 226.
 {
   "provider": "google-antigravity",
+  // Official Antigravity pages (verified 2026-12-05) and Google's AI status page (shared with google.jsonc).
+  "links": {
+    "pricing": "https://antigravity.google/pricing",
+    "changelog": "https://antigravity.google/changelog",
+    "docs": "https://antigravity.google/docs",
+    "status": "https://aistudio.google.com/status",
+    "terms": "https://antigravity.google/terms",
+  },
   "account": {
+    "termsNote": "Google's Antigravity terms cover interactive use of your Google account and AI plan in Antigravity itself; automated or third-party agent use may lead Google to suspend Antigravity access on this account.",
     // The Add an account card's own words (ui setup/provider-defs.ts). It is here too because every account block keeps
     // a field the oldest lenient runtime reads (checkAccountReadableByLenientRuntimes).
     "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
@@ -17,6 +26,33 @@
     "agentUseNoteLinks": {
       "label": "Google's answers",
       "urls": ["https://discuss.ai.google.dev/t/197826", "https://discuss.ai.google.dev/t/200697"],
+    },
+    // Use in Arc (T-1206, D-1126): https://antigravity.google/terms and https://antigravity.google/docs/faq (read
+    // 2026-12-06). Clause (a) forbids using Antigravity credentials (such as OAuth tokens) directly inside third-party
+    // software outside the official Antigravity runtime; violations may suspend Antigravity access (not the broader
+    // Google account). No sibling account rotation (D-1126).
+    "arcUseDefault": "off",
+    "arcUseWarning": "Google's terms forbid using Antigravity's sign-in inside third-party software outside Antigravity itself, and doing so may suspend Antigravity access on this account (not the whole Google account).",
+    "arcUseWarningLinks": {
+      "label": "Google's terms",
+      "urls": ["https://antigravity.google/terms", "https://antigravity.google/docs/faq"],
+    },
+    "noAccountRotation": true,
+    "termsCheckedAt": "2026-12",
+    // Training: https://antigravity.google/terms and https://antigravity.google/docs/settings (read 2026-12-06):
+    // Interactions are used to evaluate, develop and improve Google products and ML technologies unless Enable Telemetry
+    // is toggled off (saved with the Google account, not settings.json; always off for business accounts).
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "Settings › Account › Enable Telemetry (CLI: /config › Enable Telemetry)",
+        "steps": [
+          "On first run of agy, untick the pre-ticked data-sharing checkbox on the Terms of Service & Data Use screen.",
+          "In the Antigravity App: open Settings (left sidebar or Cmd+,), go to Account, and turn Enable Telemetry off.",
+          "In the Antigravity CLI (agy): run /config (or /settings), select Enable Telemetry, and set it to off (saved on your Google account; always off for business accounts).",
+        ],
+        "link": "https://antigravity.google/docs/settings",
+      },
     },
   },
   "models": [],

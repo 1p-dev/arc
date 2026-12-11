@@ -26,7 +26,6 @@ const view = (harness: string): HarnessPoolView => ({
   rule: null,
   onLimit: "fallover",
   list: [],
-  addable: [],
   pools: [],
   sessions: [],
   now: NOW,

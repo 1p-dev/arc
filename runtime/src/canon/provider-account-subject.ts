@@ -36,14 +36,17 @@ import { normalizeProviderId } from "../agents/provider-id.js";
  */
 export const PROVIDER_CONSUMER_LABELS: Record<string, string> = {
   anthropic: "Claude",
+  brave: "Brave Search",
   "cloud-ollama": "Ollama Cloud",
   cliproxy: "CLIProxyAPI",
   cohere: "Cohere",
   deepseek: "DeepSeek",
+  elevenlabs: "ElevenLabs",
   fal: "fal",
   gemini: "Google Gemini",
   "github-copilot": "Copilot",
   google: "Google",
+  "google-antigravity": "Google Antigravity",
   "google-gemini-cli": "Gemini",
   "google-vertex": "Google Vertex AI",
   groq: "Groq",
@@ -86,11 +89,49 @@ export function providerConsumerLabel(provider: string | undefined): string {
   return PROVIDER_CONSUMER_LABELS[normalizeProviderId(raw)] ?? raw;
 }
 
-/** The operator-facing half of a profile id: `xai:default` -> `default`. */
+export type ParsedVirtualAccountProfileId = {
+  /** Upstream provider id (e.g. `"anthropic"`, `"google-antigravity"`). */
+  provider: string;
+  /** Virtual-account adapter id (e.g. `"cliproxy"`). */
+  adapter: string;
+  /** Adapter-assigned routing prefix (e.g. `"a1"`, `"a8"`). */
+  prefix: string;
+};
+
+/**
+ * Parses a virtual-account profile id (`<upstreamProvider>:via:<adapter>:<prefix>`),
+ * returning undefined for direct and machine-held profile ids.
+ */
+export function parseVirtualAccountProfileId(profileId: string | undefined): ParsedVirtualAccountProfileId | undefined {
+  const raw = profileId?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  const parts = raw.split(":");
+  if (parts.length < 4 || parts[1]?.trim().toLowerCase() !== "via") {
+    return undefined;
+  }
+  const provider = parts[0]?.trim();
+  const adapter = parts[2]?.trim();
+  const prefix = parts.slice(3).join(":").trim();
+  if (!provider || !adapter || !prefix) {
+    return undefined;
+  }
+  return { provider, adapter, prefix };
+}
+
+/**
+ * The operator-facing half of a profile id: `xai:default` -> `default`,
+ * `anthropic:via:cliproxy:a1` -> `a1` (never raw `via:cliproxy:a1`).
+ */
 export function accountLabelFromProfileId(profileId: string | undefined): string | undefined {
   const raw = profileId?.trim();
   if (!raw) {
     return undefined;
+  }
+  const parsedVia = parseVirtualAccountProfileId(raw);
+  if (parsedVia) {
+    return parsedVia.prefix;
   }
   const separator = raw.indexOf(":");
   const tail = separator >= 0 ? raw.slice(separator + 1).trim() : raw;
@@ -111,45 +152,112 @@ export function providerFromProfileId(profileId: string | undefined): string | u
 export type ProviderAccountSubjectInput = {
   /** Provider id as stored on the credential or the providers-store row. */
   provider?: string;
-  /** Auth profile id, e.g. `xai:default`. */
+  /** Auth profile id, e.g. `xai:default` or `anthropic:via:cliproxy:a1`. */
   profileId?: string;
   /** Operator-authored account name (canon/account-name.ts). */
   accountName?: string;
   /** Sign-in email captured for the account. */
   email?: string;
+  /** Human label of the virtual-account adapter (e.g. `"CLIProxyAPI"`). */
+  viaLabel?: string;
 };
 
 export type DescribedProviderAccount = {
   /** "xAI" -- always present, never the bare profile id. */
   provider: string;
-  /** "d4@example.com", "FRANK", or the profile id's tail. Absent when unknown. */
+  /** Sign-in email, account name, or the profile id's tail (for `:via:`, its prefix). Absent when unknown. */
   account?: string;
-  /** "xAI (FRANK)", or "xAI" when the account cannot be named. */
+  /** Adapter label when routed via a virtual-account adapter (e.g. `"CLIProxyAPI"`). */
+  viaLabel?: string;
+  /** "xAI (FRANK)", "Claude 1 · via CLIProxyAPI", or "xAI" when the account cannot be named. */
   subject: string;
 };
+
+function accountNameIncludesProvider(accountName: string, providerLabel: string): boolean {
+  const lowerName = accountName.toLowerCase();
+  const lowerProvider = providerLabel.toLowerCase();
+  if (lowerName === lowerProvider) {
+    return true;
+  }
+  if (!lowerName.startsWith(lowerProvider)) {
+    return false;
+  }
+  const boundary = lowerName.charAt(lowerProvider.length);
+  return boundary === " " || boundary === "-" || boundary === "(" || boundary === "#";
+}
 
 /**
  * Name one provider account the way every operator notice must name it.
  *
  * Total on junk: an absent provider falls back to the profile id's head and
- * then to "Provider", and an account label that merely repeats the provider is
- * dropped rather than stuttered ("xAI (xai)").
+ * then to "Provider", an account label that merely repeats the provider is
+ * dropped rather than stuttered ("xAI (xai)"), and `:via:` virtual accounts
+ * format with their human display name + ` · via <label>` (never raw `"via:cliproxy:a1"`).
  */
 export function describeProviderAccount(input: ProviderAccountSubjectInput): DescribedProviderAccount {
-  const providerId = input.provider?.trim() || providerFromProfileId(input.profileId);
+  const parsedVia = parseVirtualAccountProfileId(input.profileId);
+  const providerId = input.provider?.trim() || parsedVia?.provider || providerFromProfileId(input.profileId);
   const provider = providerConsumerLabel(providerId);
-  const account = input.accountName?.trim() || input.email?.trim() || accountLabelFromProfileId(input.profileId);
+  const viaLabel = input.viaLabel?.trim() || (parsedVia ? providerConsumerLabel(parsedVia.adapter) : undefined);
+  const accountName = input.accountName?.trim();
+  const account = accountName || input.email?.trim() || accountLabelFromProfileId(input.profileId);
+  const viaSuffix = viaLabel ? ` · via ${viaLabel}` : "";
   if (
     !account ||
     account.toLowerCase() === provider.toLowerCase() ||
     (providerId && account.toLowerCase() === providerId.toLowerCase())
   ) {
-    return { provider, subject: provider };
+    return {
+      provider,
+      ...(viaLabel ? { viaLabel } : {}),
+      subject: `${provider}${viaSuffix}`,
+    };
   }
-  return { provider, account, subject: `${provider} (${account})` };
+  const baseSubject =
+    viaLabel && accountName && accountNameIncludesProvider(accountName, provider)
+      ? accountName
+      : `${provider} (${account})`;
+  return {
+    provider,
+    account,
+    ...(viaLabel ? { viaLabel } : {}),
+    subject: `${baseSubject}${viaSuffix}`,
+  };
 }
 
 /** The subject alone, for the many callers that only interpolate it. */
 export function providerAccountSubject(input: ProviderAccountSubjectInput): string {
   return describeProviderAccount(input).subject;
+}
+
+/**
+ * Formats an account's display label for provider-tool approval cards (`use_for`, `set_billing`):
+ * - `:via:` virtual accounts format with their human display name + ` · via <label>` (never raw `"via:cliproxy:a1"`).
+ * - Direct accounts keep `<providerDisplayName>` for `:default` and `<providerDisplayName> (<tag>)` otherwise.
+ */
+export function formatToolAccountName(params: {
+  profileId: string;
+  provider: string;
+  providerDisplayName?: string;
+  accountName?: string;
+  email?: string;
+  viaLabel?: string;
+}): string {
+  const parsedVia = parseVirtualAccountProfileId(params.profileId);
+  if (parsedVia || params.viaLabel?.trim()) {
+    return describeProviderAccount({
+      provider: params.provider,
+      profileId: params.profileId,
+      accountName: params.accountName,
+      email: params.email,
+      viaLabel: params.viaLabel,
+    }).subject;
+  }
+  const name = params.providerDisplayName?.trim() || providerConsumerLabel(params.provider);
+  const explicitName = params.accountName?.trim();
+  if (explicitName) {
+    return `${name} (${explicitName})`;
+  }
+  const tag = accountLabelFromProfileId(params.profileId);
+  return tag && tag !== "default" && tag !== params.profileId ? `${name} (${tag})` : name;
 }

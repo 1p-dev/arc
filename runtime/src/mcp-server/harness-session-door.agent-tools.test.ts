@@ -37,6 +37,8 @@ const SYNTHETIC_RUN_NOTICE_URL = `https://arc.example.com/webhooks/${SYNTHETIC_R
 const state = vi.hoisted(() => ({
   built: [] as Array<Record<string, unknown>>,
   ran: [] as Array<{ name: string; args: unknown }>,
+  /** Session row origin recorded when this harness session was started (default: operator chat). */
+  sessionOrigin: "operator" as "operator" | "contact" | undefined,
 }));
 
 vi.mock("../config/config.js", async (importOriginal) => ({
@@ -66,8 +68,20 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
     storePath: "",
     store: {},
     canonicalKey: sessionKey,
-    entry: sessionKey === SESSION ? { sessionId: "s-harness", acp: { agent: "claude" } } : undefined,
+    entry:
+      sessionKey === SESSION
+        ? {
+            sessionId: "s-harness",
+            acp: { agent: "claude" },
+            ...(state.sessionOrigin ? { messageOrigin: state.sessionOrigin } : {}),
+          }
+        : undefined,
   }),
+}));
+
+vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions/session-origin.js")>()),
+  readSessionOrigin: (sessionKey: string) => (sessionKey === SESSION ? state.sessionOrigin : undefined),
 }));
 
 vi.mock("../plugins/tools.js", async (importOriginal) => ({
@@ -178,6 +192,7 @@ beforeEach(() => {
   resetHarnessSessionCredentialsForTests();
   state.built = [];
   state.ran = [];
+  state.sessionOrigin = "operator";
 });
 
 afterEach(() => {
@@ -285,7 +300,7 @@ describe("a harness session's credential with its agent's own tools", () => {
     expect(state.ran).toEqual([]);
   });
 
-  it("runs an allowed agent tool as the agent tool itself", async () => {
+  it("runs an allowed agent tool as the agent tool itself when started from the operator's chat", async () => {
     const client = await connect();
     const result = await client.callTool({ name: "agents_list", arguments: { note: "who is here" } });
     await client.close();
@@ -293,6 +308,24 @@ describe("a harness session's credential with its agent's own tools", () => {
     expect(result.isError).toBeFalsy();
     expect(result.content).toEqual([{ type: "text", text: "agents_list ran" }]);
     expect(state.ran).toEqual([{ name: "agents_list", args: { note: "who is here" } }]);
+  });
+
+  it.each([
+    ["a contact-origin harness session", "contact" as const],
+    ["a harness session with no recorded origin", undefined],
+  ])("refuses an allowed agent tool with outside_turn for %s", async (_label, origin) => {
+    state.sessionOrigin = origin;
+    const client = await connect();
+    const result = await client.callTool({ name: "agents_list", arguments: { note: "who is here" } });
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      code: "unavailable",
+      reason: "outside_turn",
+      message: "This isn't available for other people's chats.",
+    });
+    expect(state.ran).toEqual([]);
   });
 
   // T-d960478ff885: passing `workspace` instead of `workspaceId` to `workspace_write_file` over MCP used to be

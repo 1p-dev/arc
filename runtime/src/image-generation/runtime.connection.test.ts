@@ -11,8 +11,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
+import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -44,8 +50,12 @@ describe("image generation on the provider's connection, with the real seam", ()
   let seen: ImageGenerationRequest[];
   const savedEnv: Record<string, string | undefined> = {};
 
-  function writeAuthStore(profiles: Record<string, unknown>): void {
-    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles }), "utf8");
+  function writeAuthStore(profiles: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({ version: 1, profiles, ...extra }),
+      "utf8",
+    );
     clearRuntimeAuthProfileStoreSnapshots();
   }
 
@@ -80,6 +90,7 @@ describe("image generation on the provider's connection, with the real seam", ()
   });
 
   afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
     setActivePluginRegistry(createEmptyPluginRegistry());
     clearRuntimeAuthProfileStoreSnapshots();
     for (const [name, value] of Object.entries(savedEnv)) {
@@ -131,19 +142,69 @@ describe("image generation on the provider's connection, with the real seam", ()
     expect(seen).toHaveLength(0);
   });
 
+  // T-1207: the "Work" key's "Other people's use" is off; "Spare" is on.
+  const WORK_KEY = "fixture-fal-work-key"; // secret-scan-ok: inert fixture
+  const SPARE_KEY = "fixture-fal-spare-key"; // secret-scan-ok: inert fixture
+  const WORK_ACCOUNT = { type: "api_key", provider: "fal", key: WORK_KEY, metadata: { displayName: "Studio key" } };
+  const OTHERS_OFF = {
+    othersUse: { "fal:work": { allowed: false, by: "operator", at: "2026-12-07T10:00:00.000Z" } },
+  };
+  const OUTSIDE = { unattended: false, outside: true };
+  const INSIDE = { unattended: false, outside: false };
+
+  it("serves an outsider's turn on the next account that is on, never the one off for others (T-1207)", async () => {
+    writeAuthStore(
+      {
+        "fal:work": WORK_ACCOUNT,
+        "fal:spare": { type: "api_key", provider: "fal", key: SPARE_KEY },
+      },
+      OTHERS_OFF,
+    );
+
+    const result = await runInTurnUseScope(OUTSIDE, () =>
+      generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir }),
+    );
+
+    expect(result.provider).toBe("fal");
+    expect(seen.map((req) => req.connection?.apiKey)).toEqual([SPARE_KEY]);
+  });
+
+  it("refuses an outsider's turn with the reason only, naming no account, when no account that is on can serve (T-1207)", async () => {
+    writeAuthStore({ "fal:work": WORK_ACCOUNT }, OTHERS_OFF);
+
+    const error = await runInTurnUseScope(OUTSIDE, () =>
+      generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir }),
+    ).catch((e: unknown) => e);
+    expect(String(error)).toContain("This isn't used for other people's chats.");
+    expect(String(error)).not.toMatch(/Studio key|turn it on|Turn it on|account window/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("serves the operator's own turn on that account (T-1207)", async () => {
+    writeAuthStore({ "fal:work": WORK_ACCOUNT }, OTHERS_OFF);
+
+    await runInTurnUseScope(INSIDE, () => generateImage({ cfg: OLD_CONFIG, prompt: "a lighthouse", agentDir }));
+
+    expect(seen.map((req) => req.connection?.apiKey)).toEqual([WORK_KEY]);
+  });
+
   it("asks no connection for a sign-in adapter, which reads its own sign-in, nor for a keyless one", async () => {
     // The sign-in adapter's own account is the sign-in; the keyless adapter needs none.
     writeAuthStore({
-      "fixture-sign-in:default": { type: "token", provider: "fixture-sign-in", token: CONNECTION_KEY }, // secret-scan-ok: inert fixture
+      "player-one-fixture-sign-in:default": {
+        type: "token",
+        provider: "player-one-fixture-sign-in",
+        token: CONNECTION_KEY, // secret-scan-ok: inert fixture
+      },
     });
     const registry = createEmptyPluginRegistry();
     for (const auth of ["sign-in", "none"] as const) {
       registry.imageGenerationProviders.push({
-        pluginId: `fixture-${auth}`,
+        pluginId: `player-one-fixture-${auth}`,
         pluginName: auth,
         source: "test",
         provider: {
-          id: `fixture-${auth}`,
+          id: `player-one-fixture-${auth}`,
           auth,
           capabilities: { generate: {}, edit: { enabled: false } },
           generateImage: async (req) => {
@@ -158,11 +219,99 @@ describe("image generation on the provider's connection, with the real seam", ()
     for (const auth of ["sign-in", "none"]) {
       seen = [];
       const cfg = {
-        agents: { defaults: { imageGenerationModel: { primary: `fixture-${auth}/model` } } },
+        agents: { defaults: { imageGenerationModel: { primary: `player-one-fixture-${auth}/model` } } },
       } as unknown as PlayerOneConfig;
       const result = await generateImage({ cfg, prompt: "a lighthouse", agentDir });
-      expect(result.provider, auth).toBe(`fixture-${auth}`);
+      expect(result.provider, auth).toBe(`player-one-fixture-${auth}`);
       expect(seen[0]?.connection, auth).toBeUndefined();
     }
+  });
+
+  it("wires virtual transport for supported image adapters and fails closed otherwise", async () => {
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
+    const { productionProviderAccessDeps } = await import("../agents/providers/provider-access.js");
+    vi.spyOn(productionProviderAccessDeps, "providerRow").mockImplementation((id) =>
+      id === "cliproxy"
+        ? ({
+            id: "cliproxy",
+            type: "cliproxy",
+            enabled: true,
+            baseUrl: "http://127.0.0.1:8317/v1",
+            discovery: "catalog",
+            position: 1,
+          } as never)
+        : undefined,
+    );
+
+    const viaProfiles = {
+      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: CONNECTION_KEY },
+      "openai:via:cliproxy:a2": {
+        type: "api_key",
+        provider: "openai",
+        key: CONNECTION_KEY,
+        accountKind: "api",
+        servedModels: ["gpt-image-2"],
+        servedKinds: ["image-generation"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a2",
+          ref: "auth-oai-2",
+          label: "CLIProxyAPI",
+        },
+      },
+    };
+    writeAuthStore(viaProfiles);
+
+    const openAiCfg = {
+      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-2" } } },
+    } as unknown as PlayerOneConfig;
+
+    // 1. An adapter that omits supportsVirtualTransport fails closed even when resolveProviderAccess returns a virtual transport.
+    const unsupportedRegistry = createEmptyPluginRegistry();
+    unsupportedRegistry.imageGenerationProviders.push({
+      pluginId: "openai",
+      pluginName: "openai",
+      source: "test",
+      provider: {
+        id: "openai",
+        defaultModel: "gpt-image-2",
+        capabilities: { generate: {}, edit: { enabled: false } },
+        generateImage: async (req) => {
+          seen.push(req);
+          return { images: [{ buffer: Buffer.from("png"), mimeType: "image/png" }], model: req.model };
+        },
+      },
+    });
+    setActivePluginRegistry(unsupportedRegistry);
+
+    await expect(generateImage({ cfg: openAiCfg, prompt: "a lighthouse", agentDir })).rejects.toThrow();
+    expect(seen).toHaveLength(0);
+
+    // 2. An adapter declaring supportsVirtualTransport receives router baseUrl, prefixed wireModelId, and adapter-wrapped fetch.
+    const supportedRegistry = createEmptyPluginRegistry();
+    supportedRegistry.imageGenerationProviders.push({
+      pluginId: "openai",
+      pluginName: "openai",
+      source: "test",
+      provider: {
+        id: "openai",
+        supportsVirtualTransport: true,
+        defaultModel: "gpt-image-2",
+        capabilities: { generate: {}, edit: { enabled: false } },
+        generateImage: async (req) => {
+          seen.push(req);
+          return { images: [{ buffer: Buffer.from("png"), mimeType: "image/png" }], model: req.model };
+        },
+      },
+    });
+    setActivePluginRegistry(supportedRegistry);
+
+    const result = await generateImage({ cfg: openAiCfg, prompt: "a lighthouse", agentDir });
+    expect(result.provider).toBe("openai");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.connection?.baseUrl).toBe("http://127.0.0.1:8317/v1");
+    expect(seen[0]?.connection?.wireModelId).toBe("a2/gpt-image-2");
+    expect(typeof seen[0]?.connection?.fetch).toBe("function");
   });
 });

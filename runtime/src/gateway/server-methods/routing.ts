@@ -1,5 +1,6 @@
 import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { modelKey } from "../../agents/model-key.js";
+import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
@@ -8,7 +9,13 @@ import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
-import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
+import { buildRouteDecisionFromRoute } from "../../agents/routing/route-decision.js";
+import {
+  formatRoutePrimaryEntry,
+  primeRouterCatalog,
+  resolveProviderFlagships,
+  resolveRoute,
+} from "../../agents/routing/router.js";
 import {
   activateRoute,
   deactivateRoute,
@@ -26,10 +33,13 @@ import {
 } from "../../agents/routing/store.js";
 import { commitRoutingTable } from "../../agents/routing/table-commit.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isPlatformCallerOwnedSessionKey } from "../platform-caller-session.js";
+import { PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE, platformCallerManageWsError } from "../platform-caller.js";
 import {
   ErrorCodes,
   errorShape,
@@ -49,6 +59,7 @@ import {
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { describeRoutingTestPools, withNamedProject, withSimulatedAgentProject } from "./routing-pool-context.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Model Router control plane. Routing data lives in the runtime-owned SQLite
@@ -71,6 +82,8 @@ export function sanitizeContext(raw: Record<string, unknown> | undefined): Routi
     flowId: str(raw?.flowId),
     messageChannel: str(raw?.messageChannel),
     scope: str(raw?.scope),
+    // The project the caller asks about, for a chat the runtime cannot read it from (a blank new chat has none yet).
+    projectId: str(raw?.projectId),
     // A job's need (`fast` or `cheap`), so a simulation answers what that job gets.
     ...(raw?.need === "fast" || raw?.need === "cheap" ? { need: raw.need } : {}),
     // The account the job runs on, and whether a person is using its chat
@@ -358,7 +371,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.test": async ({ params, respond, context }) => {
+  "routing.test": async ({ params, respond, context, client }) => {
     if (!validateRoutingTestParams(params)) {
       respond(
         false,
@@ -369,6 +382,20 @@ export const routingHandlers: GatewayRequestHandlers = {
         ),
       );
       return;
+    }
+    const softwareCaller = client?.internal?.platformCaller;
+    if (softwareCaller) {
+      const rawContext = (params as { context?: Record<string, unknown> }).context;
+      const checkKey = (raw: unknown): boolean => {
+        if (raw === undefined) {
+          return true;
+        }
+        return typeof raw === "string" && isPlatformCallerOwnedSessionKey(softwareCaller.actor, raw);
+      };
+      if (!checkKey(rawContext?.chatSessionKey) || !checkKey(rawContext?.sessionId)) {
+        respond(false, undefined, platformCallerManageWsError(PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE));
+        return;
+      }
     }
     try {
       const cfg = loadConfig();
@@ -381,13 +408,21 @@ export const routingHandlers: GatewayRequestHandlers = {
       const chatSessionKey = typeof rawContext?.chatSessionKey === "string" ? rawContext.chatSessionKey.trim() : "";
       // The canonical key, as the turn reads it; its agent is the chat's, whatever the caller names.
       const chat = chatSessionKey ? loadSessionEntry(chatSessionKey) : undefined;
-      const routingContext = chat
+      const simulated = sanitizeContext(rawContext);
+      // The chat's own project wins; the project the caller names serves only a chat with no stored row (a blank
+      // new chat), which the runtime cannot read a project from.
+      const chatContext = chat
         ? chatRoutingContext({ sessionKey: chat.canonicalKey ?? chatSessionKey, entry: chat.entry })
-        : jobSimulationContext({
-            cfg,
-            context: sanitizeContext(rawContext),
-            readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
-          });
+        : undefined;
+      const routingContext = chatContext
+        ? withNamedProject(chatContext, { chatStored: chat?.entry !== undefined, projectId: simulated.projectId })
+        : withSimulatedAgentProject(
+            jobSimulationContext({
+              cfg,
+              context: simulated,
+              readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
+            }),
+          );
       const route = resolveRoute({ cfg, context: routingContext });
       // The effective thinking level of every chain entry, primary first,
       // from the same ladder every attempt runs (agents/thinking-resolution.ts)
@@ -395,32 +430,32 @@ export const routingHandlers: GatewayRequestHandlers = {
       // Simulation therefore proves effort, not only the chain.
       const catalog = await context?.loadGatewayModelCatalog?.();
       // One accounts store for every row's effort, however long the chain (whole-scan audit, row 3).
+      const primaryEntry = formatRoutePrimaryEntry(route);
       const effort = withAuthProfileStoreReadScope(() =>
-        [...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []), ...route.fallbacks].flatMap(
-          (raw) => {
-            const ref = parseModelRef(raw, undefined, cfg);
-            if (!ref) {
-              return [];
-            }
-            const resolved = resolveAttemptThinking({
-              cfg,
-              provider: ref.provider,
-              model: ref.model,
-              catalog,
-              route,
-              agentId: routingContext.agentId,
-            });
-            return [
-              {
-                model: raw,
-                level: resolved.level,
-                source: resolved.source,
-                ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
-                ...(resolved.requested ? { requested: resolved.requested } : {}),
-              },
-            ];
-          },
-        ),
+        [...(primaryEntry ? [primaryEntry] : []), ...route.fallbacks].flatMap((raw) => {
+          const bareRaw = splitTrailingAuthProfile(splitTrailingThinkingLevel(raw).ref).model;
+          const ref = parseModelRef(bareRaw, undefined, cfg);
+          if (!ref) {
+            return [];
+          }
+          const resolved = resolveAttemptThinking({
+            cfg,
+            provider: ref.provider,
+            model: ref.model,
+            catalog,
+            route,
+            agentId: routingContext.agentId,
+          });
+          return [
+            {
+              model: raw,
+              level: resolved.level,
+              source: resolved.source,
+              ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
+              ...(resolved.requested ? { requested: resolved.requested } : {}),
+            },
+          ];
+        }),
       );
       // What was passed over and why, in words: a row the router left out of
       // the chain (ignored, not connected, kept out of automatic use...), so a
@@ -430,12 +465,27 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: row.reason,
         why: describeTraceReason(row.reason),
       }));
+      const primaryEffort = effort[0]?.level;
+      const primaryCatalogLabel =
+        route.source !== "none"
+          ? catalog?.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
+          : undefined;
+      const routeDecision = buildRouteDecisionFromRoute({
+        route,
+        rules: readRoutingTable().rules,
+        modelLabel: primaryCatalogLabel,
+        effort: primaryEffort,
+      });
       respond(
         true,
         {
           route,
           // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
           chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
+          ...(routeDecision ? { routeDecision } : {}),
+          // The pool in force and why, the chat's own pool, and its project's policy, from the one resolution above
+          // (agents/routing/active-pool.ts) so the chooser never recomputes the hierarchy.
+          ...describeRoutingTestPools({ route, context: routingContext, chatEntry: chat?.entry }),
           effort,
           passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the

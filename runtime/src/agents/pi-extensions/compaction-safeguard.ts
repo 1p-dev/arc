@@ -17,6 +17,7 @@ import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
+import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
@@ -48,9 +49,10 @@ import {
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { describePiCredentialsLeftOut } from "../pi-auth-credentials.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
-import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
+import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
   canonicalizeAssistantContent,
@@ -59,11 +61,26 @@ import {
 } from "../session-transcript-repair.js";
 import { isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
+import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
 import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
+
+/** Each of `provider`'s accounts and why pi holds no key for it, or undefined (no account, or the store unreadable). */
+function describeCompactionAccountsLeftOut(provider: string, agentDir: string | undefined): string | undefined {
+  try {
+    const store = loadAuthProfileStoreForRuntime(agentDir, {
+      readOnly: true,
+      allowKeychainPrompt: false,
+      mode: "canonical-no-external-sync",
+    });
+    return describePiCredentialsLeftOut(store, provider);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The compactor's request headers, plus the test harness correlation headers
@@ -130,7 +147,6 @@ const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
 const compactionSafeguardDeps = {
   summarizeInStagesV2,
   persistSessionAccountMove,
-  resolveRouterAccountRoute: resolveRouterAccountRouteForAgent,
 };
 
 type ToolFailure = {
@@ -1233,9 +1249,18 @@ async function resolveConnectionAuth(
   provider: string,
   cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
   agentDir: string | undefined,
+  runId: string | undefined,
 ): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
   try {
-    return await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "chat" });
+    // The account is chosen for the turn this compaction is part of, unattended or from outside (T-1206).
+    const turnContext = readHeldRunTurnUseContext(runId);
+    return await resolveApiKeyForProvider({
+      provider,
+      cfg,
+      agentDir,
+      routableFor: "chat",
+      ...(turnContext ? { turnContext } : {}),
+    });
   } catch {
     return undefined;
   }
@@ -1355,11 +1380,17 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
     const registryKey = auth.ok ? auth.apiKey : undefined;
     if (!registryKey) {
-      log.warn("Compaction safeguard: no API key available; cancelling compaction to preserve history.");
+      // pi holds no key for a provider whose every account is off in Arc, turned off, suspended or cooling down
+      // (pi-auth-credentials.ts, T-1207): say which accounts and why, and keep the history.
+      const leftOut = describeCompactionAccountsLeftOut(model.provider, runtime?.agentDir);
+      log.warn(
+        `Compaction safeguard: no API key available; cancelling compaction to preserve history.` +
+          (leftOut ? ` provider=${model.provider} accounts=${leftOut}` : ""),
+      );
       recordCompactionRefusal({
         operationId: runtime?.activeOperationId,
         outcome: "skipped",
-        reason: "no API key for the compaction model",
+        reason: leftOut ? `no usable account for ${model.provider}: ${leftOut}` : "no API key for the compaction model",
       });
       return { cancel: true };
     }
@@ -1371,12 +1402,15 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     // the connection's key from chat's dispatch instead, and with no
     // connection it is refused. Bedrock on the host's AWS chain keeps pi's
     // ambient marker: the AWS SDK signs the call.
+    const authSource = registryAuthSource(ctx.modelRegistry, model.provider);
     let connectionKey: string | undefined;
     if (
-      registryAuthSource(ctx.modelRegistry, model.provider) === "environment" ||
+      authSource === "environment" ||
+      authSource === "models_json_key" ||
+      authSource === "models_json_command" ||
       isProviderKeyFromEnvironment(registryKey)
     ) {
-      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir);
+      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir, runtime?.runId);
       if (!connection) {
         log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
         recordCompactionRefusal({
@@ -1399,7 +1433,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         });
         return { cancel: true };
       }
-      if (connection.mode !== "aws-sdk" && connection.apiKey) {
+      if (connection.mode !== "aws-sdk") {
+        if (!connection.apiKey) {
+          log.warn("Compaction safeguard: the compaction model's provider has no usable key; cancelling compaction.");
+          recordCompactionRefusal({
+            operationId: runtime?.activeOperationId,
+            outcome: "skipped",
+            reason: "the compaction model's provider is not connected",
+          });
+          return { cancel: true };
+        }
         connectionKey = connection.apiKey;
       }
     }
@@ -1496,7 +1539,14 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         preferredProfileId: runtime?.authProfileId,
         chooseMove: (available: readonly string[], store: AuthProfileStore) =>
           placeMovingSession({ cfg: runtime?.cfg, store, provider: model.provider, among: available }),
-        fallback: { apiKey },
+        // The turn's key carries its account when that account is a router's, so a store with no account for the
+        // provider sends it through the router or refuses it, never untagged to the provider's own host (T-1206).
+        fallback: {
+          apiKey,
+          ...(runtime?.authProfileId && isVirtualAccountProfileId(runtime.authProfileId)
+            ? { profileId: runtime.authProfileId }
+            : {}),
+        },
         inheritedHeaders: auth.ok ? auth.headers : undefined,
         onEvent: (event) => {
           if (event.kind === "rotate") {
@@ -1536,16 +1586,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         },
         attempt: (binding) => {
           servedOn = binding.profileId;
-          // A derived router account (cliproxy:a1) compacts on the same account: the call names its prefix too, so
-          // the account Arc books it to (servedOn, the price below) is the one that served it (full-integration S5).
-          const routerAccount = compactionSafeguardDeps.resolveRouterAccountRoute({
-            provider: model.provider,
-            profileId: binding.profileId,
-            modelId: model.id,
-            agentDir: runtime?.agentDir,
-          });
           return compactionSafeguardDeps.summarizeInStagesV2({
-            ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
             ...(binding.profileId ? { authProfileId: binding.profileId } : {}),
             messages: summaryMessages,
             // Priced as THIS binding's account, from the listed price: a
@@ -1645,9 +1686,6 @@ export const __testing = {
   },
   setPersistSessionAccountMoveForTest(next?: typeof persistSessionAccountMove) {
     compactionSafeguardDeps.persistSessionAccountMove = next ?? persistSessionAccountMove;
-  },
-  setResolveRouterAccountRouteForTest(next?: typeof resolveRouterAccountRouteForAgent) {
-    compactionSafeguardDeps.resolveRouterAccountRoute = next ?? resolveRouterAccountRouteForAgent;
   },
   buildMarkedCompactionSource,
   buildRetainedTrailContinuityHint,

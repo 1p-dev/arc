@@ -1,6 +1,7 @@
-import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
+import { forwardRef, memo, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
 import { chosenByChipWords, chosenBySentence } from "@/lib/modelChosenByWords";
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
@@ -93,8 +94,14 @@ function ModelEffortPickerImpl({
               : `Choose which model ${harnessName} runs this chat on.`
           : state.fallback
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
+          : state.temporaryFallback?.active
+            ? `Pinned to ${state.temporaryFallback.pinnedLabel}; this turn ran on ${state.temporaryFallback.fallbackLabel}${state.temporaryFallback.reason ? ` (${state.temporaryFallback.reason})` : ""}${typeof state.temporaryFallback.retryAt === "number" ? ` until ${formatAvailabilityUntil(state.temporaryFallback.retryAt)}` : ""}. Your pin stays active.`
+          : state.modelRefusal
+            ? state.modelRefusal.message
           : state.pendingApply
             ? "Your change applies from the next turn."
+            : state.routeDecision && !state.needsSelection && !state.autoModel && (state.activeModel === null || state.routeDecision.source === "session_pin")
+              ? `${state.label} (${state.routeDecision.label}). Choose which model answers in this chat, and how much it thinks.`
             : state.chosenBy && !state.needsSelection
               ? `${chosenBySentence(state.chosenBy, state.label)} Choose which model answers in this chat, and how much it thinks.`
               : "Choose which model answers in this chat, and how much it thinks."
@@ -203,6 +210,35 @@ export const ModelEffortPicker = memo(ModelEffortPickerImpl);
  * of room, every portrait phone, it shows the model alone (B63; the room is
  * TRIGGER_ROOM in pickerStyles).
  */
+/** Minimum visible text width (px) a trailing segment needs before we drop it and its bullet instead of showing "• …". */
+const MIN_TRAILING_PART_PX = 40;
+
+/**
+ * When the composer leaves too little room for a trailing segment (effort, routing reason, billing) to show at least a
+ * few letters before the ellipsis, hide that segment and its bullet visually (`sr-only` keeps the accessible name) so
+ * the trigger never ends in a stray "• …".
+ */
+function clipTrailingModelParts(el: HTMLElement): void {
+  const parts = Array.from(el.querySelectorAll<HTMLElement>("[data-composer-model-part]"));
+  for (const part of parts) part.removeAttribute("data-part-clipped");
+  if (el.clientWidth <= 0 || el.scrollWidth <= el.clientWidth + 1) return;
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    if (el.scrollWidth <= el.clientWidth + 1) break;
+    const part = parts[i];
+    const text = part.querySelector<HTMLElement>("[data-composer-part-text]");
+    if (!text) continue;
+    const rect = text.getBoundingClientRect();
+    // Skip parts already hidden visually by the <200px container query (sr-only is 1px wide).
+    if (rect.width <= 1) continue;
+    const clipRight = el.getBoundingClientRect().right;
+    if (clipRight - rect.left < MIN_TRAILING_PART_PX) {
+      part.dataset.partClipped = "true";
+    } else {
+      break;
+    }
+  }
+}
+
 const PickerTrigger = forwardRef<
   HTMLButtonElement,
   {
@@ -211,11 +247,13 @@ const PickerTrigger = forwardRef<
     handoffEffortLabel: string | null;
   } & ButtonHTMLAttributes<HTMLButtonElement>
 >(function PickerTrigger({ state, handoffModelLabel, handoffEffortLabel, className, ...rest }, ref) {
+  const textRef = useRef<HTMLSpanElement | null>(null);
   const ready = state.ready;
   const visible = ready || handoffModelLabel != null;
   // Operator ruling 2026-09-11: during a fallback the trigger names the model
   // that is SERVING, in the warn tone with the alert glyph; the panel's notice
   // and the tooltip say which model was selected.
+  const temporaryFallback = state.temporaryFallback?.active ? state.temporaryFallback : null;
   const modelText = state.needsSelection
     ? "Select a model"
     : state.fallback
@@ -224,6 +262,46 @@ const PickerTrigger = forwardRef<
         ? state.label
         : handoffModelLabel ?? state.label;
   const effortText = ready ? state.effortText : handoffEffortLabel ?? state.effortText;
+  const decisionLabel =
+    !state.needsSelection && !state.fallback && !state.autoModel
+      ? state.routeDecision &&
+        state.routeDecision.source !== "auto" &&
+        (state.activeModel === null || state.routeDecision.source === "session_pin")
+        ? state.routeDecision.label
+        : state.chosenBy
+          ? chosenByChipWords(state.chosenBy)
+          : null
+      : null;
+
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const update = () => clipTrailingModelParts(el);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const trigger = el.closest<HTMLElement>("[data-composer-model-trigger]");
+    const room = trigger?.closest<HTMLElement>("[data-composer-model-controls]") ?? trigger?.parentElement ?? null;
+    if (!room) return;
+    // Observe the outer flex-1 room and non-model siblings (pool chip, gauge), never the model trigger itself,
+    // so clipping a trailing part cannot shrink the observed box and re-trigger measurement.
+    const observer = new ResizeObserver(update);
+    observer.observe(room);
+    for (const child of Array.from(room.children)) {
+      if (!trigger || !child.contains(trigger)) observer.observe(child);
+    }
+    return () => observer.disconnect();
+  }, [
+    modelText,
+    effortText,
+    decisionLabel,
+    temporaryFallback?.fallbackLabel,
+    state.servedBilling,
+    state.fast,
+    state.fallback,
+    state.pendingApply,
+    visible,
+  ]);
+
   return (
     <button
       ref={ref}
@@ -235,7 +313,7 @@ const PickerTrigger = forwardRef<
       className={cn(
         // The mock's 28px trigger on every surface, its letter spacing
         // inherited from the 14px body; a finger gets the touch reach below.
-        "relative inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
+        "relative inline-flex h-7 max-w-full min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
         "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
         state.fallback || state.needsSelection ? WARN_TEXT : "text-foreground",
         !visible && "invisible",
@@ -251,52 +329,87 @@ const PickerTrigger = forwardRef<
           <span className="sr-only">(applies from the next turn) </span>
         </>
       )}
-      <span data-composer-model-label className="min-w-0 truncate">
-        {modelText}
+      {/* One truncating inline run so model, effort and routing reason clip with an ellipsis inside the trigger
+          instead of overflowing onto sibling composer controls at narrow widths. */}
+      <span ref={textRef} data-composer-model-text className="min-w-0 truncate">
+        <span data-composer-model-label>
+          {modelText}
+        </span>
+        {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
+        {/* In a narrow room (B63) the dot goes and the word is hidden visually
+            only: the name still reads "<model>, <effort>" and the handoff
+            still finds the word. */}
+        {effortText && (
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span
+              data-composer-effort-label
+              data-composer-part-text
+              className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
+            >
+              {effortText}
+            </span>
+          </span>
+        )}
+        {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
+            hidden while Auto or a legacy fallback serves. */}
+        {decisionLabel && (
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span
+              data-composer-model-actor
+              data-composer-part-text
+              className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
+            >
+              {decisionLabel}
+            </span>
+          </span>
+        )}
+        {/* Per-turn temporary fallback: indicates the temporary fallback model
+            without erasing the session's pinned model label above. */}
+        {temporaryFallback && !state.fallback && (
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span
+              data-composer-temporary-fallback
+              data-composer-part-text
+              className={cn("inline-flex items-center gap-1 align-middle font-normal", WARN_TEXT)}
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
+            </span>
+          </span>
+        )}
+        {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
+        {state.servedBilling && !state.needsSelection && (
+          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
+            <span
+              aria-hidden
+              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+            />
+            <span className="sr-only">, </span>
+            <span
+              data-composer-model-billing
+              data-composer-part-text
+              className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}
+            >
+              {state.servedBilling}
+            </span>
+          </span>
+        )}
       </span>
-      {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
-      {/* In a narrow room (B63) the dot goes and the word is hidden visually
-          only: the name still reads "<model>, <effort>" and the handoff
-          still finds the word. */}
-      {effortText && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span data-composer-effort-label className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
-            {effortText}
-          </span>
-        </>
-      )}
-      {/* What chose the model (lib/modelChosenByWords.ts), not shown while a
-          fallback serves: the trigger then names another model. */}
-      {state.chosenBy && !state.needsSelection && !state.fallback && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span data-composer-model-actor className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
-            {chosenByChipWords(state.chosenBy)}
-          </span>
-        </>
-      )}
-      {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
-      {state.servedBilling && !state.needsSelection && (
-        <>
-          <span
-            aria-hidden
-            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-          />
-          <span className="sr-only">, </span>
-          <span data-composer-model-billing className={cn("shrink-0 font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}>
-            {state.servedBilling}
-          </span>
-        </>
-      )}
       {state.fast && (
         <>
           <Zap className={cn("h-4 w-4 shrink-0", WARN_TEXT)} aria-hidden />

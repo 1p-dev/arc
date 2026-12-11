@@ -9,6 +9,12 @@ import {
 import { isVoiceShortcut, type VoiceShortcut } from "@/lib/voice-shortcut";
 import { callVoicesFor, defaultVoiceFor } from "@/lib/voice-providers";
 
+export type ComposerMicMode = "dictate" | "voice-note";
+
+export function isComposerMicMode(value: unknown): value is ComposerMicMode {
+  return value === "dictate" || value === "voice-note";
+}
+
 export interface VoiceSettings {
   agentId: string;
   sttProvider: string;
@@ -19,23 +25,19 @@ export interface VoiceSettings {
   ttsVoiceId: string;
   ttsInstructions: string;
   ttsSpeed: number;
-  /** Chunked streaming mode for the chat mic: emits audio every N seconds without stop/restart UX. */
-  streamingEnabled: boolean;
-  /** Chunk duration in seconds when streaming is enabled. */
-  streamingChunkSec: number;
-  /** Drop chunks whose peak RMS is below the threshold (basic VAD). */
-  vadEnabled: boolean;
-  /** Peak-RMS threshold in 0..1 (normalised analyser amplitude). Below this, the chunk is treated as silence. */
-  vadThreshold: number;
-  /** Automatically submit a voice recording after a sustained pause. */
+  /** Default behaviour when tapping the composer mic or pressing the voice shortcut. */
+  composerMicMode: ComposerMicMode;
+  /** Automatically submit a dictation or voice recording after a sustained pause. */
   autoSubmitEnabled: boolean;
   /** How long Auto waits after speech before submitting. */
   autoSubmitSensitivity: AutoSubmitSensitivity;
-  /** Start a new recording after a fresh assistant voice reply finishes playing. */
+  /** Start listening again after a fresh assistant reply finishes. */
   continueListeningEnabled: boolean;
-  /** Preferred microphone for chat voice messages. Empty uses the browser default. */
+  /** Optional safety cap: pause Continue listening after 3 hands-free turns without deliberate input. */
+  pauseAfterHandsFreeTurns: boolean;
+  /** Preferred microphone for dictation, voice messages, and calls. Empty uses the browser default. */
   recordingInputDeviceId: string;
-  /** Desktop keyboard shortcut that starts and stops a voice note. Null is off. */
+  /** Desktop keyboard shortcut that starts and stops dictation or a voice note. Null is off. */
   voiceShortcut: VoiceShortcut | null;
 }
 
@@ -59,13 +61,11 @@ export const defaultVoiceSettings: VoiceSettings = {
   ttsVoiceId: defaultVoiceFor(FIRST_RUN_VOICE_PROVIDER) ?? "",
   ttsInstructions: "",
   ttsSpeed: 1.0,
-  streamingEnabled: false,
-  streamingChunkSec: 5,
-  vadEnabled: false,
-  vadThreshold: 0.05,
+  composerMicMode: "dictate",
   autoSubmitEnabled: false,
   autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
+  pauseAfterHandsFreeTurns: false,
   recordingInputDeviceId: "",
   voiceShortcut: null,
 };
@@ -102,19 +102,32 @@ function normaliseVoiceModels(patched: VoiceSettings, models: VoiceModelCatalogu
   }
 }
 
-function normaliseVoiceSettings(
+export function normaliseVoiceSettings(
   settings: VoiceSettings,
   models: VoiceModelCatalogue | null = getVoiceModels(),
 ): VoiceSettings {
   const patched = { ...settings } as VoiceSettings & {
     voiceModelProvider?: unknown;
     voiceModel?: unknown;
+    streamingEnabled?: unknown;
+    streamingChunkSec?: unknown;
+    vadEnabled?: unknown;
+    vadThreshold?: unknown;
   };
 
   // Voice used to persist a separate LLM selection in this browser store.
   // Model choice now belongs to the chat session and the Model Router.
   delete patched.voiceModelProvider;
   delete patched.voiceModel;
+
+  // Retire April 2026 experimental composer chunk/VAD switches (T-1206): live
+  // dictation supersedes manual chunking, and the Whisper fallback manages its
+  // own fixed chunking and VAD internally. Stripping these keys leaves existing
+  // saved configs loading cleanly with all unrelated settings preserved.
+  delete patched.streamingEnabled;
+  delete patched.streamingChunkSec;
+  delete patched.vadEnabled;
+  delete patched.vadThreshold;
 
   // Migrate: voice used to be pinned to the internal `passthrough` fast-lane
   // agent (stored as the default in this browser store). Voice now routes
@@ -148,12 +161,8 @@ function normaliseVoiceSettings(
     patched.ttsVoiceId = callVoices.has(current) ? current : (fallbackVoice ?? "");
   }
 
-  if (!Number.isFinite(patched.streamingChunkSec) || patched.streamingChunkSec < 1) {
-    patched.streamingChunkSec = defaultVoiceSettings.streamingChunkSec;
-  }
-
-  if (!Number.isFinite(patched.vadThreshold) || patched.vadThreshold < 0 || patched.vadThreshold > 1) {
-    patched.vadThreshold = defaultVoiceSettings.vadThreshold;
+  if (!isComposerMicMode(patched.composerMicMode)) {
+    patched.composerMicMode = defaultVoiceSettings.composerMicMode;
   }
 
   if (typeof patched.autoSubmitEnabled !== "boolean") {
@@ -166,6 +175,10 @@ function normaliseVoiceSettings(
 
   if (typeof patched.continueListeningEnabled !== "boolean") {
     patched.continueListeningEnabled = defaultVoiceSettings.continueListeningEnabled;
+  }
+
+  if (typeof patched.pauseAfterHandsFreeTurns !== "boolean") {
+    patched.pauseAfterHandsFreeTurns = defaultVoiceSettings.pauseAfterHandsFreeTurns;
   }
 
   if (typeof patched.recordingInputDeviceId !== "string") {

@@ -1,7 +1,8 @@
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
-import { parseAgentUseSetting } from "../../canon/agent-use.js";
+import { ACCOUNT_USE_STORE_KEY_LIST, type AccountUseSetting, parseAccountUseSetting } from "../../canon/account-use.js";
 import { isBillingPhrase, PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { parseOwnerBillingSetting } from "../../canon/owner-billing.js";
@@ -29,8 +30,10 @@ import {
   parseMachineSignInCredential,
   storedSecretRefOf,
 } from "./machine-sign-in-credential.js";
+import { pruneModelCooldowns } from "./model-cooldowns.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import { sanitizeCredentialVirtualAccountFields } from "./virtual-account-fields.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
 type CredentialRejectReason =
@@ -74,6 +77,10 @@ const GATEWAY_STORE_KEYS = new Set([
   "accountYes",
   "accountYesSince",
   "agentUse",
+  "arcUse",
+  "unattendedUse",
+  "othersUse",
+  "accountUseSince",
   "ownerBilling",
 ]);
 
@@ -167,6 +174,7 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
 export function replaceRuntimeAuthProfileStoreSnapshots(
   entries: Array<{ agentDir?: string; store: AuthProfileStore }>,
 ): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   for (const entry of entries) {
     runtimeAuthStoreSnapshots.set(resolveRuntimeStoreKey(entry.agentDir), cloneAuthProfileStore(entry.store));
@@ -188,7 +196,35 @@ export function getAuthProfileStoreGeneration(): number {
   return authProfileStoreGeneration.generation;
 }
 
+/**
+ * Stable file-change stamp for the on-disk auth-profiles file (inode, size,
+ * mtime, ctime, `"absent"` on ENOENT, or `undefined` when within the settle
+ * window or unreadable). Take before reading; skip caching when `undefined`.
+ */
+export function getAuthProfileStoreFileStamp(agentDir?: string, now?: number): string | undefined {
+  return fileChangeStamp(resolveAuthStorePath(agentDir), now);
+}
+
+const snapshotsClearedListeners = new Set<() => void>();
+
+/**
+ * Run `listener` after every `clearRuntimeAuthProfileStoreSnapshots`, which every write that adds, removes or replaces
+ * an account calls. Listeners must be cheap and must not throw; the pool-membership reconcile coalesces its own runs.
+ * Returns the unsubscribe.
+ */
+export function onAuthProfileStoreSnapshotsCleared(listener: () => void): () => void {
+  snapshotsClearedListeners.add(listener);
+  return () => snapshotsClearedListeners.delete(listener);
+}
+
 export function clearRuntimeAuthProfileStoreSnapshots(): void {
+  for (const listener of snapshotsClearedListeners) {
+    try {
+      listener();
+    } catch {
+      // An observer never turns a cache clear into a failed write.
+    }
+  }
   authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   loadedAuthStoreCache.clear();
@@ -283,6 +319,11 @@ export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
   loadMode?: AuthProfileStoreLoadMode;
   updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
+  /**
+   * The write sets an account's credential: drop the frozen runtime snapshots after it even when the stored profile
+   * reads the same, as a key rotated in place under the same Vault item does (the snapshot holds the old key).
+   */
+  accountWrite?: boolean;
   /** Runs synchronously after the atomic save, before the keyed mutation is released. */
   onSavedSync?: (store: AuthProfileStore) => void;
 }): Promise<AuthProfileStore | null> {
@@ -312,10 +353,22 @@ export async function updateAuthProfileStoreWithLock(params: {
           });
           return null;
         }
+        // The accounts as loaded, to tell whether this write adds, removes or replaces one (below).
+        const accountsBefore = structuredClone(store.profiles);
         const updaterChanged = await params.updater(store);
         if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
           saveAuthProfileStore(store, params.agentDir);
+          // A write that adds, removes or replaces an account drops the frozen runtime snapshots, as an OAuth sign-in
+          // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
+          // availability state and settings: without this, an account written while the gateway runs (a Player One
+          // plan from the platform's nudge, a managed key, a plugin's sign-in) stayed unseen until a restart, and a
+          // removed one kept serving. That covers a credential write that stores the same profile (a key rotated in
+          // place under its Vault item) and accounts the load itself brought in (a legacy file, a CLI sync, the main
+          // agent's), which are saved here too. A write that changes only usage, order or settings keeps the snapshots.
+          if (params.accountWrite || loaded.persistOnMutation || !isDeepStrictEqual(accountsBefore, store.profiles)) {
+            clearRuntimeAuthProfileStoreSnapshots();
+          }
           if (loaded.inheritedFromMain) {
             log.info("inherited auth-profiles from main agent", { agentDir: params.agentDir });
           }
@@ -436,6 +489,9 @@ function parseCredentialEntry(
   if (environmentReferenceOf(typed)) {
     return { ok: false, reason: "environment_reference" };
   }
+  if (typed.type === "api_key") {
+    sanitizeCredentialVirtualAccountFields(typed as Record<string, unknown>);
+  }
   return {
     ok: true,
     credential: {
@@ -549,18 +605,43 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     order,
     lastGood:
       record.lastGood && typeof record.lastGood === "object" ? (record.lastGood as Record<string, string>) : undefined,
-    usageStats:
-      record.usageStats && typeof record.usageStats === "object"
-        ? (record.usageStats as Record<string, ProfileUsageStats>)
-        : undefined,
+    usageStats: coerceUsageStats(record.usageStats),
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
     accountPlace: coerceAccountPlace(record.accountPlace),
     accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
     accountYes: coerceAccountYes(record.accountYes),
     accountYesSince: coerceAccountYesSince(record.accountYesSince),
     agentUse: coerceAgentUse(record.agentUse),
+    arcUse: coerceAccountUse(record.arcUse),
+    unattendedUse: coerceAccountUse(record.unattendedUse),
+    othersUse: coerceAccountUse(record.othersUse),
+    accountUseSince: coerceAccountYesSince(record.accountUseSince),
     ownerBilling: coerceOwnerBilling(record.ownerBilling),
   };
+}
+
+/** Prune expired per-model cooldowns from loaded or outgoing `usageStats` maps. */
+function coerceUsageStats(raw: unknown, now: number = Date.now()): AuthProfileStore["usageStats"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: Record<string, ProfileUsageStats> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const stats = { ...(value as ProfileUsageStats) };
+    if ("modelCooldowns" in stats) {
+      const pruned = pruneModelCooldowns(stats.modelCooldowns, now);
+      if (pruned) {
+        stats.modelCooldowns = pruned;
+      } else {
+        delete stats.modelCooldowns;
+      }
+    }
+    entries[profileId] = stats;
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 /** One well-formed yes, or undefined: a malformed record is no yes, so a use that bills waits for the operator. */
@@ -612,12 +693,23 @@ export function coerceAccountYesSince(raw: unknown): number | undefined {
 
 /** Keep only well-formed agent-use settings; a malformed one degrades to "never set" (the default), never a failed load. */
 export function coerceAgentUse(raw: unknown): AuthProfileStore["agentUse"] {
+  return coerceAccountUse(raw);
+}
+
+/**
+ * Keep only well-formed settings of one account-use switch (canon `account-use.ts`); a malformed one degrades to "never
+ * set" (the provider's default), never a failed load.
+ */
+export function coerceAccountUse(raw: unknown): Record<string, AccountUseSetting> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
-  const entries: NonNullable<AuthProfileStore["agentUse"]> = {};
+  const entries: Record<string, AccountUseSetting> = {};
   for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
-    const setting = parseAgentUseSetting(value);
+    if (profileId === "__proto__" || profileId === "constructor" || profileId === "prototype") {
+      continue;
+    }
+    const setting = parseAccountUseSetting(value);
     if (setting) {
       entries[profileId] = setting;
     }
@@ -745,8 +837,12 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.accountKindPlaces &&
     !override.accountYes &&
     !override.agentUse &&
+    !override.arcUse &&
+    !override.unattendedUse &&
+    !override.othersUse &&
     !override.ownerBilling &&
-    override.accountYesSince === undefined
+    override.accountYesSince === undefined &&
+    override.accountUseSince === undefined
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -764,11 +860,16 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
     accountYes: mergeRecord(base.accountYes, override.accountYes),
     agentUse: mergeRecord(base.agentUse, override.agentUse),
+    arcUse: mergeRecord(base.arcUse, override.arcUse),
+    unattendedUse: mergeRecord(base.unattendedUse, override.unattendedUse),
+    othersUse: mergeRecord(base.othersUse, override.othersUse),
     ownerBilling: mergeRecord(base.ownerBilling, override.ownerBilling),
     // The upgrade records the main store's uses. An agent's own store (the single store switched off) that holds
     // accounts of its own is kept by its own mark: one the upgrade never recorded keeps the places' answer, as
     // before, rather than holding its keys for want of a yes nobody was asked for.
     accountYesSince: mergedAccountYesSince(base, override),
+    // The switches' upgrade mark goes with the store whose switches it recorded, as the yes mark does.
+    accountUseSince: Object.keys(override.profiles ?? {}).length > 0 ? override.accountUseSince : base.accountUseSince,
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1274,6 +1375,9 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     // reader tracks live availability state; credentials still come from the
     // resolved snapshot. Neither key carries secrets, so this is safe.
     overlayFreshAvailabilityState(runtimeStore, agentDir, options);
+    // After the overlay, which takes the account-use maps from disk: an agent's own store not yet marked by the
+    // account-use upgrade answers this read with the upgrade's records, as a read from disk does.
+    overlayAgentStoreUpgrade(runtimeStore, agentDir, options);
     return runtimeStore;
   }
 
@@ -1284,10 +1388,73 @@ function loadEnsuredAuthProfileStore(agentDir?: string, options?: { allowKeychai
     return store;
   }
 
+  withAgentStoreUpgrade(agentDir, store);
   const mainStore = loadAuthProfileStoreForAgent(undefined, options);
   const merged = mergeAuthProfileStores(mainStore, store);
 
   return merged;
+}
+
+/**
+ * Called with an agent's own credential store (never the main one) when a read finds it without the account-use
+ * upgrade's mark (`accountUseSince`). Set once at boot by the gateway; absent, nothing is done. The hook may record in
+ * the store in hand, which is this read's copy, and persists through the locked writer itself.
+ */
+export type UnmarkedAgentStoreHook = (params: { agentDir: string; store: AuthProfileStore }) => void;
+
+let unmarkedAgentStoreHook: UnmarkedAgentStoreHook | undefined;
+
+export function setUnmarkedAgentStoreHook(hook?: UnmarkedAgentStoreHook): void {
+  unmarkedAgentStoreHook = hook;
+}
+
+/**
+ * On a store served from the secrets runtime's snapshot for an agent (per-agent stores only): when that agent's own file
+ * is not yet marked by the account-use upgrade, the hook records a copy of it and its records for the agent's own
+ * accounts are laid over the served store where nothing is set. A no-op without the hook or for the main store.
+ */
+function overlayAgentStoreUpgrade(
+  target: AuthProfileStore,
+  agentDir: string | undefined,
+  options?: { allowKeychainPrompt?: boolean },
+): void {
+  if (!agentDir || !unmarkedAgentStoreHook || resolveAuthStorePath(agentDir) === resolveAuthStorePath()) {
+    return;
+  }
+  try {
+    const own = loadAuthProfileStoreForAgent(agentDir, options);
+    if (own.accountUseSince !== undefined) {
+      return;
+    }
+    const copy = structuredClone(own);
+    withAgentStoreUpgrade(agentDir, copy);
+    for (const key of ACCOUNT_USE_STORE_KEY_LIST) {
+      for (const profileId of Object.keys(copy.profiles ?? {})) {
+        const setting = copy[key]?.[profileId];
+        if (setting && !target[key]?.[profileId]) {
+          target[key] = { ...target[key], [profileId]: setting };
+        }
+      }
+    }
+  } catch (err) {
+    log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+  }
+}
+
+/**
+ * An agent's own store (per-agent stores only) the account-use upgrade has not marked yet, read from disk or from the
+ * secrets runtime's frozen snapshot: the hook answers for this read's copy and records the file once
+ * (`account-use-upgrade.ts` `upgradeAgentStoreOnFirstRead`). Returns the store it was given.
+ */
+function withAgentStoreUpgrade(agentDir: string, store: AuthProfileStore): AuthProfileStore {
+  if (store.accountUseSince === undefined && unmarkedAgentStoreHook) {
+    try {
+      unmarkedAgentStoreHook({ agentDir, store });
+    } catch (err) {
+      log.warn("account-use upgrade of an agent store failed on read", { error: String(err) });
+    }
+  }
+  return store;
 }
 
 /**
@@ -1405,6 +1572,11 @@ function overlayFreshAvailabilityState(
     target.accountYesSince = fresh.accountYesSince;
     // The agent-use switch is changed from a page and a tool while the runtime runs, as the place is.
     target.agentUse = structuredClone(fresh.agentUse);
+    // "Use in Arc" and the other account-use switches, likewise: turning one off must stop the next turn.
+    target.arcUse = structuredClone(fresh.arcUse);
+    target.unattendedUse = structuredClone(fresh.unattendedUse);
+    target.othersUse = structuredClone(fresh.othersUse);
+    target.accountUseSince = fresh.accountUseSince;
     // Owner-set router/custom billing changes from Admin -> Accounts while the runtime runs.
     target.ownerBilling = structuredClone(fresh.ownerBilling);
     // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
@@ -1419,7 +1591,7 @@ function overlayFreshAvailabilityState(
       const facts = Object.fromEntries(
         REFRESHED_ACCOUNT_FACT_KEYS.flatMap((key) => {
           const value = freshCredential.metadata?.[key];
-          return typeof value === "string" ? [[key, value]] : [];
+          return typeof value === "string" || typeof value === "boolean" ? [[key, value]] : [];
         }),
       );
       if (Object.keys(facts).length > 0) {
@@ -1473,13 +1645,17 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     profiles,
     order: store.order ?? undefined,
     lastGood: store.lastGood ?? undefined,
-    usageStats: store.usageStats ?? undefined,
+    usageStats: coerceUsageStats(store.usageStats) ?? undefined,
     operatorDisabled: store.operatorDisabled ?? undefined,
     accountPlace: store.accountPlace ?? undefined,
     accountKindPlaces: store.accountKindPlaces ?? undefined,
     accountYes: store.accountYes ?? undefined,
     accountYesSince: store.accountYesSince ?? undefined,
     agentUse: store.agentUse ?? undefined,
+    arcUse: store.arcUse ?? undefined,
+    unattendedUse: store.unattendedUse ?? undefined,
+    othersUse: store.othersUse ?? undefined,
+    accountUseSince: store.accountUseSince ?? undefined,
     ownerBilling: store.ownerBilling ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);

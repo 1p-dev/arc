@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
@@ -11,6 +11,7 @@ const h = vi.hoisted(() => {
     captureVaultMaterial,
     gateway: {
       request,
+      onStatus: () => () => {},
       httpBaseUrl: "http://127.0.0.1:18789",
       token: "test-gateway-token", // secret-scan-ok -- fixture
     },
@@ -21,6 +22,10 @@ vi.mock("@/gateway/hooks", () => ({
   useGateway: () => h.gateway,
 }));
 
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: [] }, loading: false, refreshing: false, error: null, refetch: vi.fn() }),
+}));
+
 vi.mock("@/gateway/vaultApi", () => ({
   captureVaultMaterial: h.captureVaultMaterial,
 }));
@@ -29,12 +34,15 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+import { toast } from "sonner";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
-import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
+import { RouterPanelSection, namingToast } from "@/components/provider-detail/RouterPanelSection";
 
 beforeEach(() => {
   h.request.mockReset();
   h.captureVaultMaterial.mockReset();
+  vi.mocked(toast.success).mockReset();
+  vi.mocked(toast.error).mockReset();
 });
 
 afterEach(() => {
@@ -294,6 +302,81 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
       "/admin/routers/cliproxy",
     );
   });
+
+  it("never mounts RouterPanelSection or shows router address/key for a synced virtual account, showing only Through <router>", () => {
+    const onChange = vi.fn();
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
+        defaultName="claude-1"
+        showRouterPanelControls
+        routerType="cliproxy"
+        viaLabel="providers.1p.dev"
+        address={{ value: "https://providers.1p.dev/v1", onChange }}
+        credential={{ authType: "API key", keyPreview: "Vault key", source: "Saved profile" }}
+      />,
+    );
+
+    expect(h.request).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Router management panel/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Address")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Vault key")).not.toBeInTheDocument();
+    expect(screen.getByText("Through")).toBeInTheDocument();
+    expect(screen.getByText("providers.1p.dev")).toBeInTheDocument();
+  });
+
+  it("renders a synced virtual account modal subtitle with 'Through <Router>', never bare router id or raw via: id", () => {
+    const { rerender } = render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="google-antigravity"
+        profileId="google-antigravity:via:cliproxy:a2"
+        title="Antigravity"
+        defaultName="alice@example.com"
+        customName="D1"
+        viaLabel="CLIProxyAPI"
+        account={{
+          provider: "google-antigravity",
+          profileSource: "oauth",
+          email: "alice@example.com",
+          fetchedAt: 0,
+        }}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Antigravity")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("alice@example.com").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument();
+    expect(dialog.textContent).not.toContain("via:cliproxy:a2");
+
+    // Unnamed account titled by email: shows "<Service> · Through CLIProxyAPI".
+    rerender(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:via:cliproxy:a1"
+        title="Claude"
+        defaultName="bob@example.com"
+        viaLabel="CLIProxyAPI"
+        account={{
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "bob@example.com",
+          fetchedAt: 0,
+        }}
+      />,
+    );
+    expect(within(screen.getByRole("dialog")).getByText("Claude")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("Through CLIProxyAPI")).toBeInTheDocument();
+  });
 });
 
 // Router plan B-6 (Frank, 1 Dec 00:14-00:15): the CLIProxyAPI entry links to the router's own Management Center and
@@ -397,8 +480,8 @@ describe("RouterPanelSection: links that are not the router's own page", () => {
   });
 });
 
-describe("RouterPanelSection: accounts not named yet", () => {
-  const base = {
+describe("RouterPanelSection: one-time automatic naming prompt (option a)", () => {
+  const baseStatus = {
     instanceId: "cliproxy",
     supported: true,
     enabled: true,
@@ -408,184 +491,147 @@ describe("RouterPanelSection: accounts not named yet", () => {
     defaultPinnedSha256: [],
     ready: false,
   };
-  const accounts = (named: boolean) => ({
-    usageDays: 30,
-    upstreams: [
-      {
-        id: "claude",
-        company: "Anthropic",
-        kind: "sign-in",
-        label: "Claude",
-        source: "oauth",
-        modelCount: 3,
-        accounts: [
-          { ref: "1", label: "label-a1", status: "active", profileId: "cliproxy:a1" },
-          { ref: "2", label: "label-b2", status: "cooling", ...(named ? { profileId: "cliproxy:b2" } : {}) },
-        ],
-      },
-      {
-        id: "codex",
-        company: "OpenAI",
-        kind: "sign-in",
-        label: "Codex",
-        source: "oauth",
-        modelCount: 2,
-        accounts: [{ ref: "7", label: "label-c7", status: "needs-sign-in", ...(named ? { profileId: "cliproxy:c7" } : {}) }],
-      },
-    ],
-  });
 
-  it("lists only the accounts with no Arc account, with their service and status", async () => {
-    h.request.mockResolvedValue({ ok: true, payload: { ...base, accounts: accounts(false) } });
-    const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
-    expect(await screen.findByText("Not named yet")).toBeInTheDocument();
-    expect(screen.getByText(/only its pool reaches them/)).toBeInTheDocument();
-    const rows = Array.from(container.querySelectorAll("[data-router-unnamed-account]")).map((row) => row.textContent);
-    expect(rows).toEqual(["label-b2Claude · Cooling", "label-c7Codex · Needs sign-in"]);
-    expect(screen.queryByText("label-a1")).not.toBeInTheDocument();
-  });
-
-  it("shows nothing when every account is named, or the accounts are not read", async () => {
-    h.request.mockResolvedValue({ ok: true, payload: { ...base, accounts: accounts(true) } });
-    const named = render(<RouterPanelSection instanceId="cliproxy" />);
-    await screen.findByText(/Router management panel/i);
-    expect(named.container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
-    named.unmount();
-
-    h.request.mockResolvedValue({ ok: true, payload: base });
-    const absent = render(<RouterPanelSection instanceId="cliproxy" />);
-    await screen.findByText(/Router management panel/i);
-    expect(absent.container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
-  });
-});
-
-describe("RouterPanelSection: Name accounts (A-1201-12)", () => {
-  const status = (named: boolean) => ({
-    instanceId: "cliproxy",
-    supported: true,
-    enabled: true,
-    hasBaseUrl: true,
-    routerOriginConfigured: false,
-    managementKeyLinked: true,
-    defaultPinnedSha256: [],
-    ready: false,
-    accounts: {
-      usageDays: 30,
-      upstreams: [
-        {
-          id: "claude",
-          company: "Anthropic",
-          kind: "sign-in",
-          label: "Claude",
-          source: "management",
-          modelCount: 3,
-          accounts: named
-            ? [
-                { ref: "1", label: "label-a1", status: "active", profileId: "cliproxy:a1" },
-                { ref: "2", label: "label-a2", status: "active", profileId: "cliproxy:a2" },
-                { ref: "3", label: "label-x3", status: "disabled", nameState: "unknown" },
-              ]
-            : [
-                { ref: "1", label: "label-a1", status: "active", nameState: "unnamed" },
-                { ref: "2", label: "label-a2", status: "active", nameState: "unnamed" },
-                { ref: "3", label: "label-x3", status: "disabled", nameState: "unknown" },
-              ],
+  it.each([undefined, false])(
+    "renders no naming prompt when needsAutoNamingConsent is %s (even if status includes legacy unnamed accounts)",
+    async (needsAutoNamingConsent) => {
+      h.request.mockResolvedValue({
+        ok: true,
+        payload: {
+          ...baseStatus,
+          ...(needsAutoNamingConsent !== undefined ? { needsAutoNamingConsent } : {}),
+          accounts: {
+            usageDays: 30,
+            upstreams: [
+              {
+                id: "claude",
+                company: "Anthropic",
+                kind: "sign-in",
+                label: "Claude",
+                source: "management",
+                modelCount: 3,
+                accounts: [{ ref: "1", label: "label-a1", status: "active", nameState: "unnamed" }],
+              },
+            ],
+          },
         },
-      ],
+      });
+      const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
+      await screen.findByText(/Router management panel/i);
+      expect(screen.queryByText("Not named yet")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Name accounts" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Enable automatic naming" })).not.toBeInTheDocument();
+      expect(container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+      expect(container.querySelector("[data-router-auto-naming-consent]")).toBeNull();
     },
-  });
+  );
 
-  function route(onName: () => unknown) {
-    h.request.mockImplementation(async (method: string) => {
-      if (method === "routers.panel.nameAccounts") {
-        return onName();
-      }
-      return { ok: true, payload: status(false) };
-    });
-  }
-
-  it("offers to name the accounts it can, and writes nothing before the dialog's Name accounts", async () => {
-    route(() => ({
+  it("hides the one-time prompt when the management key is unlinked or locked even if needsAutoNamingConsent is true", async () => {
+    h.request.mockResolvedValue({
       ok: true,
       payload: {
-        naming: {
-          ok: true,
-          named: [
-            { ref: "1", prefix: "a1" },
-            { ref: "2", prefix: "a2" },
-          ],
-          unverified: [],
-          skipped: [],
-          unknown: ["3"],
-        },
-        status: status(true),
+        ...baseStatus,
+        managementKeyLinked: true,
+        reason: "vault_unavailable",
+        reasonDetail: "Vault is locked.",
+        needsAutoNamingConsent: true,
       },
-    }));
+    });
     const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
-    expect(
-      await screen.findByText(
-        /2 accounts have no name, so Arc can show them but not switch them on or off, pin them or hold their billing/,
-      ),
-    ).toBeInTheDocument();
-    expect(container.querySelector('[data-router-unnamed-account="claude:3"]')?.textContent).toContain(
-      "can't tell if named",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Name accounts" }));
-    expect(await screen.findByText("Name this router's accounts?")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Other apps that use this router will see these names too: its model list will also show/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Accounts that already have a name keep it. The router still decides their order./)).toBeInTheDocument();
-    expect(screen.getByText("2 accounts will be named.")).toBeInTheDocument();
-    expect(h.request.mock.calls.map(([method]) => method)).not.toContain("routers.panel.nameAccounts");
+    await screen.findByText(/Router management panel/i);
+    expect(container.querySelector("[data-router-auto-naming-consent]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enable automatic naming" })).not.toBeInTheDocument();
+  });
 
-    const dialog = document.querySelector("[data-router-name-accounts-dialog]") as HTMLElement;
-    fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent === "Name accounts")!);
+  it("shows a single one-time Enable automatic naming button when needsAutoNamingConsent is true, writes nothing before confirm, and disappears after confirm", async () => {
+    const initial = { ...baseStatus, needsAutoNamingConsent: true };
+    const afterConsent = { ...baseStatus, needsAutoNamingConsent: false };
+    h.request
+      .mockResolvedValueOnce({ ok: true, payload: initial })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          naming: {
+            ok: true,
+            named: [
+              { ref: "idx-claude-1", prefix: "a1" },
+              { ref: "idx-codex-1", prefix: "a2" },
+            ],
+            unverified: [],
+            skipped: [],
+            unknown: [],
+          },
+          status: afterConsent,
+        },
+      });
+
+    render(<RouterPanelSection instanceId="cliproxy" />);
+
+    const trigger = await screen.findByRole("button", { name: "Enable automatic naming" });
+    expect(screen.queryByText("Not named yet")).not.toBeInTheDocument();
+
+    // Opening the confirm dialog writes nothing yet; Cancel leaves state untouched.
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.querySelector("[data-router-auto-naming-shared]")).toHaveTextContent(/Other apps that use this router/i);
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    // Re-open and confirm -> calls routers.panel.nameAccounts once, toasts, and hides the one-time prompt.
+    fireEvent.click(screen.getByRole("button", { name: "Enable automatic naming" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    const confirmButton = Array.from(confirmDialog.querySelectorAll("button")).find(
+      (b) => b.textContent === "Enable automatic naming",
+    );
+    expect(confirmButton).toBeDefined();
+    fireEvent.click(confirmButton!);
+
     await waitFor(() =>
       expect(h.request).toHaveBeenCalledWith("routers.panel.nameAccounts", { instanceId: "cliproxy" }),
     );
-    // The window then shows the named accounts as Arc accounts; only the one it can't tell about is left.
-    await waitFor(() => expect(container.querySelector("[data-router-name-accounts-offer]")).toBeNull());
-    const rows = Array.from(container.querySelectorAll("[data-router-unnamed-account]")).map((row) => row.textContent);
-    expect(rows).toEqual(["label-x3Claude · Disabled"]);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Enable automatic naming" })).not.toBeInTheDocument(),
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      "Named 2 accounts: a1, a2. Each starts switched off for every use.",
+    );
   });
 
-  it("names nothing when the dialog is cancelled", async () => {
-    route(() => ({ ok: false, error: { message: "should not be called" } }));
-    render(<RouterPanelSection instanceId="cliproxy" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Name accounts" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByText("Name this router's accounts?")).not.toBeInTheDocument());
-    expect(h.request.mock.calls.map(([method]) => method)).not.toContain("routers.panel.nameAccounts");
-  });
-
-  it("shows the run's own words when naming fails, and leaves the offer in place", async () => {
-    route(() => ({
-      ok: true,
-      payload: {
-        naming: {
-          ok: false,
-          code: "write_failed",
-          message: "Naming stopped: Naming answered HTTP 500. No account was left named, so every account stays as it was.",
+  it("surfaces an error and keeps the button available if enabling automatic naming fails", async () => {
+    const initial = { ...baseStatus, needsAutoNamingConsent: true };
+    h.request
+      .mockResolvedValueOnce({ ok: true, payload: initial })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          naming: { ok: false, code: "read_failed", message: "cliproxy's accounts could not be read." },
+          status: initial,
         },
-        status: status(false),
-      },
-    }));
+      });
+
     render(<RouterPanelSection instanceId="cliproxy" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Name accounts" }));
-    const dialog = (await screen.findByText("Name this router's accounts?")).closest(
-      "[data-router-name-accounts-dialog]",
-    ) as HTMLElement;
-    fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent === "Name accounts")!);
-    expect(await screen.findByRole("alert")).toHaveTextContent("No account was left named");
-    expect(screen.getByRole("button", { name: "Name accounts" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Enable automatic naming" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    const confirmButton = Array.from(confirmDialog.querySelectorAll("button")).find(
+      (b) => b.textContent === "Enable automatic naming",
+    );
+    fireEvent.click(confirmButton!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("cliproxy's accounts could not be read.");
+    expect(screen.getByRole("button", { name: "Enable automatic naming" })).toBeInTheDocument();
   });
 
-  it("offers nothing without a linked key", async () => {
-    h.request.mockResolvedValue({ ok: true, payload: { ...status(false), managementKeyLinked: false } });
-    render(<RouterPanelSection instanceId="cliproxy" />);
-    expect(await screen.findByText(/only its pool reaches them/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Name accounts" })).not.toBeInTheDocument();
+  it("formats namingToast for single, empty, and error outcomes", () => {
+    expect(namingToast({ ok: true, named: [{ ref: "r1", prefix: "a1" }] })).toBe(
+      "Named 1 account: a1. Each starts switched off for every use.",
+    );
+    expect(namingToast({ ok: true, named: [], unverified: [] })).toBe(
+      "Automatic naming enabled. No account needed a name.",
+    );
+    expect(namingToast({ ok: false, message: "Router refused key." })).toBe("Router refused key.");
   });
 });
 

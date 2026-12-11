@@ -34,6 +34,7 @@ const DISPLAY: Record<string, Omit<ProviderDisplay, "provider">> = {
   google: { name: "Gemini", vendor: "Google", productTitle: "Google Gemini" },
   gemini: { name: "Gemini", vendor: "Google", productTitle: "Google Gemini" },
   "google-vertex": { name: "Gemini", vendor: "Google", productTitle: "Google Vertex" },
+  "google-antigravity": { name: "Google Antigravity", vendor: "Google", productTitle: "Google Antigravity" },
   xai: { name: "Grok", vendor: "xAI", productTitle: "Grok (xAI)" },
   ollama: { name: "Ollama", vendor: "Ollama" },
   "cloud-ollama": { name: "Ollama", vendor: "Ollama", productTitle: "Ollama Cloud" },

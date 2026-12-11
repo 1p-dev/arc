@@ -28,6 +28,9 @@
  * its page writes it, once the file is read again (`instructions/edit-request.ts`).
  */
 
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { agentNameFrom } from "../agents/agent-name.js";
 import { placeAccountForAllowedModel } from "../agents/auth-profiles/account-place.js";
 import { modelKey } from "../agents/model-key.js";
@@ -48,6 +51,7 @@ import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agent
 import { CHAT_ROUTE_SETTING, type PermissionRequestChange } from "../canon/permission-requests.js";
 import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
+import { resolveStateDir } from "../config/paths.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
 import { applyShareRequest, checkShareRequestChange } from "../sharing/files/share-request-apply.js";
@@ -57,19 +61,86 @@ import {
   type PermissionRequestAgent,
   type PermissionRequestCheckContext,
   type PermissionRequestHost,
+  type PermissionRequestPendingStore,
   type PermissionRequestRecord,
   PermissionRequestStaleError,
 } from "./registry.js";
 
-type Log = { info: (message: string) => void; warn: (message: string) => void };
+type Log = { info: (message: string) => void; warn: (message: string) => void; error?: (message: string) => void };
 
 export type PermissionRequestHostDeps = {
   /** `appendSystemEntryInSessionLane`: a passive transcript entry. */
   appendSystemEntry: (params: Parameters<PermissionRequestHost["appendPassive"]>[0]) => Promise<unknown>;
   /** `deliverSystemSessionInput`: a system turn into the chat. */
   deliverSystemSessionInput: (params: Parameters<PermissionRequestHost["deliverTurn"]>[0]) => Promise<unknown>;
+  /** Durable store for pending requests across gateway restarts (omitted in hermetic unit tests). */
+  store?: PermissionRequestPendingStore;
   log: Log;
 };
+
+const PENDING_STORE_VERSION = 1;
+const PENDING_STORE_FILENAME = "permission-requests-pending.json";
+
+export function resolvePermissionRequestsPendingPath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(resolveStateDir(env), PENDING_STORE_FILENAME);
+}
+
+/**
+ * File-backed store for pending permission requests. Uses atomic temp-file
+ * rename with 0600 permissions so a gateway restart never drops a live card or
+ * silences an expiry turn, and a corrupt file fails closed to empty.
+ */
+export function createFilePermissionRequestPendingStore(params?: {
+  filePath?: string;
+  log?: Pick<Log, "warn" | "error">;
+}): PermissionRequestPendingStore {
+  const filePath = params?.filePath ?? resolvePermissionRequestsPendingPath();
+  return {
+    load: () => {
+      try {
+        const raw = fs.readFileSync(filePath, "utf8");
+        const parsed = JSON.parse(raw) as { version?: unknown; pending?: unknown };
+        if (parsed?.version !== PENDING_STORE_VERSION || !Array.isArray(parsed.pending)) {
+          params?.log?.warn(`ignoring malformed pending permission-request store at ${path.basename(filePath)}`);
+          return [];
+        }
+        return parsed.pending as PermissionRequestRecord[];
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+          return [];
+        }
+        params?.log?.warn(`failed reading pending permission-request store: ${String(err)}`);
+        return [];
+      }
+    },
+    save: (pending) => {
+      const dir = path.dirname(filePath);
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+      const payload = `${JSON.stringify({ version: PENDING_STORE_VERSION, pending }, null, 2)}\n`;
+      try {
+        fs.writeFileSync(tmp, payload, { encoding: "utf8", mode: 0o600 });
+        fs.renameSync(tmp, filePath);
+      } catch (err) {
+        try {
+          fs.unlinkSync(tmp);
+        } catch {
+          // Best-effort cleanup of the failed temp file.
+        }
+        throw err;
+      }
+    },
+    clear: () => {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          throw err;
+        }
+      }
+    },
+  };
+}
 
 function bellKey(record: PermissionRequestRecord): string {
   return `${PERMISSION_REQUEST_ENTRY_TYPE}:${record.id}`;
@@ -187,6 +258,14 @@ async function checkChange(
       return `${modelKey(change.provider, change.model)} is used automatically for chat, so it needs no approval to pin`;
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
+  }
+  if (change.kind === "outside-relay-targets") {
+    const { checkOutsideRelayTargetsRequest } = await import("../agents/outside-relay-targets.js");
+    return checkOutsideRelayTargetsRequest(target.id, change);
+  }
+  if (change.kind === "trusted-relay-hooks") {
+    const { checkTrustedRelayHooksRequest } = await import("../agents/outside-relay-targets.js");
+    return checkTrustedRelayHooksRequest(target.id, change);
   }
   return null;
 }
@@ -324,6 +403,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           applyHarnessPoolRequest(change);
           return;
         }
+        case "harness-binding": {
+          // Global Mode 1 (poolId, routingProfile) or Mode 2 (defaultMachineId) binding approved on a card.
+          const { applyHarnessBindingRequest } = await import("../gateway/harness-pool/request.js");
+          applyHarnessBindingRequest(change);
+          return;
+        }
         case "trash-purge": {
           // Exactly what the card counted, or nothing when the Trash changed since; how it ended rides the answer.
           const { applyTrashPurgeRequest } = await import("../agents/tools/sessions/trash-purge.js");
@@ -353,6 +438,24 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           await applyInstructionsEditRequest(change);
           return;
         }
+        case "pool-assign": {
+          // Cross-payer pool assignment approved by the operator on the card (D-1203).
+          const { applyPoolAssignRequest } = await import("../agents/routing/pool-assign-request.js");
+          await applyPoolAssignRequest(change);
+          return;
+        }
+        case "outside-relay-targets": {
+          // Per-agent outside relay targets approved by the operator on the card (T-1210).
+          const { applyOutsideRelayTargetsRequest } = await import("../agents/outside-relay-targets.js");
+          await applyOutsideRelayTargetsRequest({ agentId: record.targetId, change });
+          return;
+        }
+        case "trusted-relay-hooks": {
+          // Per-agent trusted relay hooks approved by the operator on the card (T-1210).
+          const { applyTrustedRelayHooksRequest } = await import("../agents/outside-relay-targets.js");
+          await applyTrustedRelayHooksRequest({ agentId: record.targetId, change });
+          return;
+        }
         default: {
           // Every kind the canon knows has its apply here; a new kind without one fails to compile.
           const unhandled: never = change;
@@ -373,6 +476,7 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
       }),
     clearBell: async (record) =>
       await cancelOperatorRequestByDedupeKey({ dedupeKey: bellKey(record), reason: "answered on the card" }),
+    ...(deps.store ? { store: deps.store } : {}),
     log: deps.log,
   };
 }

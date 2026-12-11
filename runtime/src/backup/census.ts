@@ -287,6 +287,18 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "leave",
     "state",
+    "permission-requests-pending.json",
+    "In-flight permission approval cards awaiting an operator answer.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
+    "permission-requests-pending.json.*",
+    "The temp file of a pending permission-request save in flight.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
     "antigravity-quota.json*",
     // No build writes it since the rest moved onto the account's usage cooldown (A-1127); an older build's copy may remain.
     "An older build's Antigravity CLI quota file, no longer read or written: the account's own usage cooldown holds the rest.",
@@ -309,6 +321,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "state",
     "new-models-notice.json",
     "The catalogue models this instance's new-models notice already announced in its bell; the target's notice keeps its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "router-model-lists.json",
+    "Each account's last model list from a router that lists per key; the target's discovery reads its own accounts' lists.",
   ),
   pathOwner(
     "keepTarget",
@@ -357,7 +375,7 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", "usage.db-*", LIVE_DB_FILE),
   snapshot("state", "providers.db", "Provider connections and their order."),
   pathOwner("leave", "state", "providers.db-*", LIVE_DB_FILE),
-  snapshot("state", "routing.db", "The model router's lists, rules and settings."),
+  snapshot("state", "routing.db", "The model router's lists, rules, account pools, agent pools and settings."),
   pathOwner("leave", "state", "routing.db-*", LIVE_DB_FILE),
   snapshot("state", "team-chat.db", "Team chat threads and posts."),
   pathOwner("leave", "state", "team-chat.db-*", LIVE_DB_FILE),
@@ -782,6 +800,24 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
   table("1p.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
   table("1p.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
+  table(
+    "1p.db",
+    "session_input_sender_watermarks",
+    { owner: "leave" },
+    "Per-sender send watermarks for in-flight session input queue lateness.",
+  ),
+  table(
+    "1p.db",
+    "skill_note_writers",
+    { owner: "leave" },
+    "Which chat wrote each shared skill's NOTES.md (T-1207, the fresh check). The rows name the source's sessions, and session keys are not unique across Arcs, so they never travel and no importer writes them.",
+  ),
+  table(
+    "1p.db",
+    "arc_divisions",
+    { owner: "instance" },
+    "Stored display names for arc divisions, keyed by arc root chat and division id (T-1210); travels with the instance.",
+  ),
   table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
   table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
   table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),
@@ -1079,6 +1115,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "instance",
     "Live arc settings: which projects show a pretend arc; the ids are this instance's own.",
   ),
+  configKey("workspaces", "instance", "Workspace settings, such as watch-ignore rules."),
   configKey("skills", "instance", "Skill settings."),
   configKey("memory", "instance", "Memory settings."),
   configKey("mcp", "instance", "MCP servers; secret values redacted unless ticked."),
@@ -1100,6 +1137,9 @@ export const CENSUS: readonly CensusEntry[] = [
   configKey("diagnostics", "instance", "Diagnostics settings."),
   configKey("cli", "instance", "CLI settings."),
 ];
+
+/** Marker stored as the auto-created personal Notes workspace's description (`ui/src/lib/notes-api.ts`). */
+export const PERSONAL_NOTES_WORKSPACE_DESCRIPTION = "__personal_notes__";
 
 /**
  * What a new tenant boots with: the definition of fresh. A full restore goes
@@ -1154,6 +1194,12 @@ export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
     id: "memory-systems",
     reason: "The shared Memory Spaces workspace (`ensureMemorySystemsWorkspace`).",
   },
+  {
+    entityType: "workspace",
+    by: "description",
+    id: PERSONAL_NOTES_WORKSPACE_DESCRIPTION,
+    reason: "The empty personal Notes workspace the Web UI creates on first connect (`ensureNotesWorkspace`).",
+  },
   ...Object.values(CORE_PRIMARY_MEMORY_IDENTITIES).flatMap((identity): CensusBootDefault[] => [
     {
       entityType: "memorySystem",
@@ -1176,11 +1222,15 @@ export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
   },
 ];
 
-/** What a Workspace is matched by against the boot defaults, besides its id: its row's slug, owning agent and kind. */
+/** What a Workspace is matched by against the boot defaults, besides its id: its row's slug, owning agent, kind, marker description, manual flag, and emptiness on disk. */
 export interface WorkspaceFacts {
   slug: string | null;
   agentId: string | null;
   kind: string | null;
+  description?: string | null;
+  isManual?: boolean;
+  /** True only when the workspace's folder on disk holds no entries (checked by `fresh-check.ts` for `__personal_notes__`). */
+  isEmpty?: boolean;
 }
 
 function bootDefaultMatches(pattern: string, value: string | null | undefined): boolean {
@@ -1218,6 +1268,18 @@ export function bootDefaultKey(type: EntityType, id: string, workspace?: Workspa
         break;
       case "ownerAgent":
         value = type === "workspace" && workspace?.kind === "agent" ? workspace.agentId : null;
+        break;
+      case "description":
+        // Auto-created personal Notes workspace: exact marker description, non-manual, unowned standalone workspace.
+        // Never matched by name or slug; `fresh-check.ts` also requires `isEmpty === true` so user notes never pass.
+        value =
+          type === "workspace" &&
+          workspace != null &&
+          workspace.agentId == null &&
+          (workspace.kind == null || workspace.kind === "workspace") &&
+          workspace.isManual !== true
+            ? (workspace.description ?? null)
+            : null;
         break;
     }
     if (bootDefaultMatches(entry.id, value)) {

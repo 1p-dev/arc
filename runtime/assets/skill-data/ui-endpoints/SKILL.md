@@ -9,11 +9,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# LLM Endpoints (/admin/endpoints) and API keys (/admin/api-keys)
+# LLM Endpoints (`/admin/harnesses?tab=endpoints`) and API keys (`/admin/api-keys`)
 
-Two pages, because they are two different things. **LLM Endpoints** is the door: routes to the raw models connected to the Arc instance. Calls receive model streams, not Arc agents, project context, tools, memory or sandboxed sessions. **API keys** is the credential that opens it, and it lives under **Security** with the Vault and paired Devices, because that is what an operator is doing when they make or revoke one.
-
-The keys were a section on the endpoints page until 2026-08-18. Each page links to the other, so send an operator to **API keys** for anything about creating, expiring or revoking a key, and to **LLM Endpoints** for the URL and the quickstarts.
+Two surfaces, because they are two different things. **LLM Endpoints** lives as the second tab of **Admin → Harnesses** (`/admin/harnesses?tab=endpoints`; `/admin/endpoints` redirects here): it is the door to the raw models connected to the Arc instance. Calls receive model streams, not Arc agents, project context, tools, memory or sandboxed sessions. **API keys** (`/admin/api-keys`) is the credential that opens it, under **Security** with Vault and Devices. Each links to the other: send an operator to **API keys** to create, expire or revoke a key, and to **LLM Endpoints** for the URL and quickstarts.
 
 The page's title carries the endpoint count ("LLM Endpoints (3)"), an **Early access** notice heads it, and a line above the list links **API keys**. Each endpoint is a row: its name with its model count, one line on who it is for, then **Base URL** (with the environment variable it goes in), **Raw HTTP** (the route a plain HTTP call posts to) and **Model list**, each with **Copy**, and **Quickstart**, which opens **Coding agents**, SDK and **curl** snippets in place, each with **Copy**. One `ek_` key that can call models (the `completions` scope) opens all of them.
 
@@ -83,10 +81,9 @@ If the page says the runtime does not support endpoints, the instance needs a ne
 - Harness keys (API keys > MCP) -- `/admin/api-keys/mcp`
 - Connecting a coding harness (MCP) -- `/admin/mcp`
 - API call log -- `/admin/usage/calls`
-- LLM Endpoints -- `/admin/endpoints`
-- Accounts -- `/admin/accounts`
-- Agent Models, the default chain -- `/admin/models`
-- Advanced routing rules -- `/admin/models/routing`
+- LLM Endpoints (Harnesses tab) -- `/admin/harnesses?tab=endpoints`
+- Accounts & Pools -- `/admin/accounts`
+- Routing & Models (default strategy and rules) -- `/admin/routing`
 
 The `page.navigate` panel command can take the operator to these places when asked. The `web-ui-pages` skill is the authority for any route not listed here.
 

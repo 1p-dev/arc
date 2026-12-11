@@ -161,22 +161,19 @@ function KindSection({
         </div>
       ) : null}
       {notice}
-      {error && !purposes ? (
-        <p className="text-sm text-destructive">{error}</p>
-      ) : (
-        <KindLists
-          kind={kind}
-          lists={lists}
-          loading={loading && !purposes}
-          refresh={refresh}
-          what={what}
-          use={use}
-          label={label}
-          automaticHint={automaticHint}
-          renderControls={accountTests.controls}
-          renderStatus={accountTests.status}
-        />
-      )}
+      <KindLists
+        kind={kind}
+        lists={lists}
+        loading={loading && !purposes}
+        error={error}
+        refresh={refresh}
+        what={what}
+        use={use}
+        label={label}
+        automaticHint={automaticHint}
+        renderControls={accountTests.controls}
+        renderStatus={accountTests.status}
+      />
     </section>
   );
 }

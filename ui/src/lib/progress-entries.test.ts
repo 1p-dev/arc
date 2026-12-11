@@ -229,8 +229,99 @@ describe("buildProgressEntries", () => {
       { isRunning: false },
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ id: "tool:t1", label: "Loading tool · Job admin", status: "done" });
+    expect(entries[0]).toMatchObject({ id: "tool:t1", label: "Grabbing tool · Job admin", status: "done" });
     expect(entries[0].tool?.toolName).toBe("tools_load");
+  });
+
+  it("drops the duplicate Loaded tool step when tools_load succeeds, for single tools, multiple tools and toolsets", () => {
+    const single = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tl-1",
+        toolName: "tools_load",
+        args: { tools: ["job_create"] },
+        result: { status: "ok", loaded: ["job_create"], toolsets: [] },
+      }],
+      { isRunning: false },
+    );
+    expect(single).toHaveLength(1);
+    expect(single[0]).toMatchObject({
+      id: "tool:tl-1",
+      label: "Grabbing tool · Create job",
+      verb: "Grabbing tool",
+      hint: { text: "Create job", kind: "tool" },
+      status: "done",
+    });
+    expect(single[0].tool?.toolName).toBe("tools_load");
+
+    const multi = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tl-2",
+        toolName: "tools_load",
+        args: { tools: ["job_create", "job_list"] },
+        result: { status: "ok", loaded: ["job_create", "job_list"], toolsets: [] },
+      }],
+      { isRunning: false },
+    );
+    expect(multi.map((entry) => entry.label)).toEqual([
+      "Grabbing tool · Create job",
+      "Grabbing tool · List jobs",
+    ]);
+    expect(multi[0].tool).toBeUndefined();
+    expect(multi[1].tool?.toolName).toBe("tools_load");
+
+    const toolset = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tl-3",
+        toolName: "tools_load",
+        args: { toolsets: ["job-admin"] },
+        result: { status: "ok", loaded: ["job_create", "job_list"], toolsets: ["job-admin"] },
+      }],
+      { isRunning: false },
+    );
+    expect(toolset).toHaveLength(1);
+    expect(toolset[0]).toMatchObject({ id: "tool:tl-3", label: "Grabbing tool · Job admin", status: "done" });
+  });
+
+  it("still shows a failed or refused tools_load step", () => {
+    const failed = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tl-fail",
+        toolName: "tools_load",
+        args: { tools: ["oc_cron"] },
+        result: { status: "error", error: "owner_only", message: "Owner-only" },
+        isError: true,
+      }],
+      { isRunning: false },
+    );
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      id: "tool:tl-fail",
+      label: "Grabbing tool · Manage cron",
+      status: "failed",
+    });
+
+    const refused = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tl-refused",
+        toolName: "tools_load",
+        args: { tools: ["oc_cron"] },
+        result: { status: "error", error: "owner_only", message: "Owner-only" },
+        isError: false,
+      }],
+      { isRunning: false },
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({
+      id: "tool:tl-refused",
+      label: "Grabbing tool · Manage cron",
+      status: "failed",
+    });
+    expect(refused[0].tool?.result).toEqual({ status: "error", error: "owner_only", message: "Owner-only" });
   });
 
   it("flags a CLI console tool so the log does not repeat its panel", () => {
@@ -262,8 +353,8 @@ describe("labels", () => {
     expect(toolEntryLabel("harness_edit", {})).toBe("Edit");
     expect(toolEntryLabel("harness_tool", undefined)).toBe("Tool call");
     expect(toolEntryLabel("workspace_edit_file", { path: "/data/notes/todo.md" })).toBe("Editing file · todo.md");
-    expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Loading tool · Create job");
-    expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Loading tool · Browser");
+    expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Grabbing tool · Create job");
+    expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Grabbing tool · Browser");
     // Most save_memory calls read the memory guide rather than write, so the line says using (operator, 2026-10-08).
     expect(toolEntryLabel("save_memory", {})).toBe("Using memory");
     expect(friendlyToolName("save_memory")).toBe("Use Memory");
@@ -510,6 +601,18 @@ describe("tools that take an action: the step names the action", () => {
     expect(toolEntryLabel("teammate", {})).toBe("Talking to a teammate");
     expect(toolEntryLabel("providers", { action: "list" })).toBe("Checking providers");
     expect(toolEntryLabel("providers", { action: "connect", provider: "xai" })).toBe("Connecting provider");
+  });
+
+  it("says a use switch turned on waits for the operator's card, and names turning one off", () => {
+    for (const action of ["account_use", "agent_use"]) {
+      expect(toolEntryLabel("providers", { action, profileId: "anthropic:default", allowed: true })).toBe(
+        "Waiting for your answer on the card",
+      );
+      expect(toolEntryLabel("oc_providers", { action, profileId: "anthropic:default", allowed: false })).toBe(
+        "Turning an account off",
+      );
+      expect(toolEntryLabel("providers", { action, profileId: "anthropic:default" })).toBe("Checking providers");
+    }
   });
 
   it("does not read an inherited property as an action", () => {

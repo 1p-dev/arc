@@ -45,7 +45,7 @@ import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
 import { readShareRequestCard } from "@/components/sharing/share-request-data";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
-import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { formatAvailabilityUntil, isModelNotUsedInArc, isModelSwitchedOff } from "@/lib/modelAvailability";
 import { servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { PlayerOneGatewayOkHeader } from "@/components/chat/PlayerOneGatewayOkHeader";
@@ -514,10 +514,17 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
   const failedFamilies = new Set(
     failedProviders.map((provider) => resolveProviderFamily(provider).id),
   );
-  const enriched = models.filter(isModelFresh);
+  const enriched = models.filter(
+    (m) =>
+      isModelFresh(m) &&
+      !isModelNotUsedInArc(m) &&
+      !isModelSwitchedOff(m) &&
+      m.verdict?.pickable !== false,
+  );
   const out: ModelChoice[] = [];
   for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
-    if (failedFamilies.has(family.id)) continue;
+    const servingFamilyId = family.router ? resolveProviderFamily(family.router.provider).id : family.id;
+    if (failedFamilies.has(family.id) || failedFamilies.has(servingFamilyId)) continue;
     const top = [...famModels].sort(
       family.id === "ollama" ? compareOllamaModels : compareModelsByRelease,
     )[0];
@@ -662,11 +669,15 @@ const ErrorBubbleCard = ({
   const cleanMessage = stripLeadingWarningEmoji(message);
   const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
+  // A card with its own ways on (the Player One AI used-up card: Connect your own
+  // AI, Buy a plan) offers those instead of Continue, which would meet the same limit.
+  const failureLinks = modelFailure?.links ?? [];
   const canContinue =
     (isIncomplete ||
       isOverloaded ||
       modelFailure?.reason === "overloaded" ||
       modelFailure?.reason === "rate_limit") &&
+    failureLinks.length === 0 &&
     !!chatModel;
   // The runtime's own title wins whenever it sent one; this literal is the
   // fallback for a summary with no structured modelFailure. It is a UI COPY of
@@ -797,7 +808,38 @@ const ErrorBubbleCard = ({
                 : undefined
             }
           />
-          {modelFailure?.action.path === "/admin/models" && (
+          {modelFailure && failureLinks.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5" data-failure-links>
+              <Link
+                to={modelFailure.action.path}
+                className="inline-flex min-h-11 sm:min-h-0 items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {modelFailure.action.label}
+              </Link>
+              {failureLinks.map((link) =>
+                link.href.startsWith("/") ? (
+                  <Link
+                    key={link.href}
+                    to={link.href}
+                    className="inline-flex min-h-11 sm:min-h-0 items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    {link.label}
+                  </Link>
+                ) : (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 sm:min-h-0 items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    {link.label}
+                  </a>
+                ),
+              )}
+            </div>
+          )}
+          {modelFailure?.action.path === "/admin/models" && failureLinks.length === 0 && (
             <div className="mt-2">
               <Link
                 to={modelFailure.action.path}
@@ -1311,6 +1353,11 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   // Arc's memory nudge steered into a coding harness's running turn: the harness read it, so whoever reads its chat
   // sees what steered it (runtime/src/acp/harness-nudge/deliver.ts).
   if (source === "harness-nudge") {
+    return true;
+  }
+  // Operator-triggered compaction on a session with `pre-compaction` pins: tell the operator immediately that pinned
+  // saves run first (up to a minute), or why they were skipped (runtime/src/agents/pins/pre-compaction-check.ts).
+  if (source === "pre-compaction-check") {
     return true;
   }
   if (source === "voice") {
@@ -2503,9 +2550,19 @@ export function SystemNoticeCard(
   if (system.type === "model-fallback") {
     return <ModelFallbackNoticeCard system={system} text={text} />;
   }
+  // A user-pinned account hit a limit and a sibling in the same pool took over
+  // (runtime/src/agents/pi-embedded-runner/run.ts, runtime/src/gateway/server-chat.ts).
+  if (system.type === "account-failover") {
+    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+  }
   // The one line a coding harness's `/model` message gets in the chat
   // (runtime/src/gateway/server-methods/chat-send-harness-model.ts).
   if (system.type === "harness-model") {
+    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+  }
+  // A Player One AI plan is running low: one line per usage window cycle
+  // (runtime/src/agents/providers/player-one-plan-usage-notice.ts).
+  if (system.type === "usage-notice") {
     return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
   }
   // A coding harness's chat carried on in a new session with none of its earlier turns

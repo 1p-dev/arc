@@ -35,6 +35,8 @@ import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import { platformCallerReadRefusal } from "./platform-caller-session.js";
+import { platformCallerParamsRefusal } from "./platform-caller.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { createRouterPanelRpcHandlers } from "./router-panel/rpc.js";
@@ -98,10 +100,12 @@ import { onboardHandlers } from "./server-methods/onboard.js";
 import { operatorHandlers } from "./server-methods/operator.js";
 import { platformStatusHandlers } from "./server-methods/platform-status.js";
 import { platformUpgradeHandlers } from "./server-methods/platform-upgrade.js";
+import { poolsHandlers } from "./server-methods/pools.js";
 import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
+import { providerAccountUseHandlers } from "./server-methods/providers-account-use.js";
 import { providerAgentUseHandlers } from "./server-methods/providers-agent-use.js";
 import { providerBillingHandlers } from "./server-methods/providers-billing.js";
 import { providerPlacesHandlers } from "./server-methods/providers-places.js";
@@ -139,6 +143,7 @@ import type { GatewayRequestHandlers, GatewayRequestOptions } from "./server-met
 import { uiPrefsHandlers } from "./server-methods/ui-prefs.js";
 import { updateHandlers } from "./server-methods/update.js";
 import { usageHandlers } from "./server-methods/usage.js";
+import { voiceDictationHandlers } from "./server-methods/voice-dictation.js";
 import { voiceHandlers } from "./server-methods/voice.js";
 import { voicewakeHandlers } from "./server-methods/voicewake.js";
 import { webHandlers } from "./server-methods/web.js";
@@ -228,6 +233,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...connectHandlers,
   ...logsHandlers,
   ...voiceHandlers,
+  ...voiceDictationHandlers,
   ...workspaceHandlers,
   ...workspaceMountActionHandlers,
   ...projectSetupHandlers,
@@ -302,6 +308,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createRouterPanelRpcHandlers(),
   ...providerPlacesHandlers,
   ...providerAgentUseHandlers,
+  ...providerAccountUseHandlers,
   ...providersRetargetHandlers,
   ...providerBillingHandlers,
   ...providerHealthHandlers,
@@ -319,6 +326,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...skillsRpcHandlers,
   ...cooldownsHandlers,
   ...harnessesHandlers,
+  ...poolsHandlers,
   ...faultsHandlers,
   ...configHandlers,
   ...wizardHandlers,
@@ -362,8 +370,36 @@ export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
   const { respond: respondRaw, client, isWebchatConnect, context } = opts;
+  const auditRevealRefusalIfNeeded = async (code: string): Promise<void> => {
+    if (opts.req.method !== "backup.export.revealCode") {
+      return;
+    }
+    const rawItemId =
+      opts.req.params && typeof opts.req.params === "object"
+        ? (opts.req.params as Record<string, unknown>).itemId
+        : undefined;
+    try {
+      const { recordBackupCodeRevealRefusal } = await import("../backup/reveal-audit.js");
+      await recordBackupCodeRevealRefusal({ client, code, rawItemId });
+    } catch {
+      // Never let an audit write failure alter the refusal or throw out of dispatch.
+    }
+  };
+  // Software authenticated with an exchanged platform token (`gateway/platform-caller.ts`): re-check every
+  // method frame at its tier, refusing Manage (admin, approvals, pairing) and unclassified methods before the
+  // registered checker is ever called.
+  const platformCaller = client?.internal?.platformCaller;
+  if (platformCaller) {
+    const callerCheck = await platformCaller.checkMethod(opts.req.method);
+    if (!callerCheck.ok) {
+      await auditRevealRefusalIfNeeded(callerCheck.error.code);
+      respondRaw(false, undefined, callerCheck.error);
+      return;
+    }
+  }
   const authError = authorizeGatewayMethod(opts.req.method, client);
   if (authError) {
+    await auditRevealRefusalIfNeeded(authError.code);
     respondRaw(false, undefined, authError);
     return;
   }
@@ -371,7 +407,23 @@ export async function handleGatewayRequest(
   // its own app check (`apps/permissions/`). Each method keeps the answer it gave: a payload or a request error.
   const appRefusal = appParamsRefusal(opts.req.method, opts.req.params, client);
   if (appRefusal) {
+    await auditRevealRefusalIfNeeded(appRefusal.error?.code ?? "APP_PARAMS_REFUSED");
     respondRaw(false, appRefusal.payload, appRefusal.error);
+    return;
+  }
+  // Parameter gate for software platform callers (`gateway/platform-caller.ts`): applies APP_STAMPED_PARAMS and
+  // APP_REFUSED_PARAMS, refuses non-user chat.appendMessage roles, and refuses outbound delivery/target params.
+  const platformCallerParamRefusal = platformCallerParamsRefusal(opts.req.method, opts.req.params, client);
+  if (platformCallerParamRefusal) {
+    await auditRevealRefusalIfNeeded(platformCallerParamRefusal.error?.code ?? "INVALID_REQUEST");
+    respondRaw(false, platformCallerParamRefusal.payload, platformCallerParamRefusal.error);
+    return;
+  }
+  // Read-tier session isolation for software platform callers (D-1126): own conversations only on every READ path.
+  const platformCallerReadError = platformCallerReadRefusal(opts.req.method, opts.req.params, client);
+  if (platformCallerReadError) {
+    await auditRevealRefusalIfNeeded(platformCallerReadError.code);
+    respondRaw(false, undefined, platformCallerReadError);
     return;
   }
   // Project scope: an app reaches its own project only, and a read that would cover every project is pinned to it,
@@ -384,6 +436,7 @@ export async function handleGatewayRequest(
   };
   const appScope = appProjectScope(opts.req.method, opts.req.params, client, appLookup, call);
   if (!appScope.ok) {
+    await auditRevealRefusalIfNeeded(appScope.error.code);
     respondRaw(false, undefined, appScope.error);
     return;
   }

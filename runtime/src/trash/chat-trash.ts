@@ -17,7 +17,7 @@ import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import { leadLinkOf } from "../sessions/session-lineage.js";
 import { deleteNeverRunChatRows, isNeverRunChat } from "./never-run-chat.js";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
-import { getTrashItem, putTrashItem } from "./store.js";
+import { bumpTrashStoreRevision, getTrashItem, putTrashItem } from "./store.js";
 import type { TrashItemInput } from "./types.js";
 
 const getDb = getChatCatalogDb;
@@ -1082,6 +1082,7 @@ export function trashChatRestoreTree(sessionKeyValue: string): string[] {
       }
     }
     db.exec("COMMIT");
+    bumpTrashStoreRevision();
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -1334,6 +1335,7 @@ export function trashChatPurgeTreeResult(
       }
     }
     db.exec("COMMIT");
+    bumpTrashStoreRevision();
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;

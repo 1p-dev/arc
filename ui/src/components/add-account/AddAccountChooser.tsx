@@ -54,6 +54,7 @@ export function AddAccountChooser({
   onQueryChange,
   onPick,
   searchRef,
+  memoryOnly = false,
 }: {
   wide: boolean;
   /** The dialog's close button, drawn where this step's header puts it. */
@@ -68,6 +69,8 @@ export function AddAccountChooser({
   onQueryChange: (query: string) => void;
   onPick: (choice: ProviderChoice) => void;
   searchRef: RefObject<HTMLInputElement | null>;
+  /** Single-scope Memory Accounts chooser (Fold / Fold Community only, no AI group rail). */
+  memoryOnly?: boolean;
 }) {
   const counts = useMemo(() => groupCounts(choices, query), [choices, query]);
   const groups = useMemo(() => offeredGroups(choices, group), [choices, group]);
@@ -177,6 +180,32 @@ export function AddAccountChooser({
       )}
     </div>
   );
+
+  if (memoryOnly) {
+    return (
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        data-add-account-step="choose"
+        data-provider-group="memory"
+        data-add-account-pane
+      >
+        <div className={cn("shrink-0 pt-5", wide ? "pl-8 pr-6" : "px-4")}>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <DialogTitle className="text-xl font-semibold leading-8 text-foreground" data-add-account-pane-title>
+                Add a memory account
+              </DialogTitle>
+              <DialogDescription className="mt-0.5 text-sm text-muted-foreground">
+                Choose Fold or a Fold Community server, connect it, then choose its spaces and whether agents use it automatically.
+              </DialogDescription>
+            </div>
+            {close}
+          </div>
+        </div>
+        <div className={wide ? BODY_DESKTOP : BODY_PHONE}>{results}</div>
+      </div>
+    );
+  }
 
   return (
     <Tabs

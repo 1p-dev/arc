@@ -27,6 +27,7 @@ import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import { describeStoredProviderAccount } from "./account-subject.js";
+import { isRouterOwnedProfile } from "./accounts.js";
 import type { OAuthConnectFailureCode, OAuthConnectOutcome } from "./oauth-connect-codes.js";
 import { exchangeNetworkCode, OAUTH_EXCHANGE_TIMEOUT_MS } from "./oauth-error-code.js";
 import { deleteAuthProfile } from "./profiles.js";
@@ -102,6 +103,13 @@ export async function retireSupersededDeadOriginProfile(params: {
     const agentDir = getCanonicalAuthDir();
     const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
     if (!store.profiles[origin]) {
+      return;
+    }
+    if (isRouterOwnedProfile(store, origin)) {
+      // A router's account is the router's to remove (T-1206), whatever a direct sign-in did.
+      params.log.info(
+        `[oauth-reconnect] origin ${origin} is a router account; keeping it alongside ${params.chosenProfileId}`,
+      );
       return;
     }
     const stats = store.usageStats?.[origin] as OAuthRefreshFailureKindCarrier | undefined;
@@ -266,6 +274,15 @@ export async function settleOAuthConnect(params: {
     };
   }
   if (outcome === "replaced") {
+    // The new row takes the pools of the row it reconnects, before that row may be retired (D-1207 review P1-1).
+    try {
+      const { inheritAccountPools } = await import("../routing/pools-store.js");
+      inheritAccountPools(params.originProfileId!, profileId);
+    } catch (err) {
+      params.log.warn(
+        `[oauth-reconnect] could not carry ${params.originProfileId}'s pools to ${profileId}: ${textFromUnknown(err)}`,
+      );
+    }
     await retireSupersededDeadOriginProfile({
       originProfileId: params.originProfileId,
       chosenProfileId: profileId,

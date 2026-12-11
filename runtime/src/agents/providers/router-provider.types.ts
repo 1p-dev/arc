@@ -64,6 +64,12 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   baseUrl?: string;
   /** Canonical `<provider>/<modelId>` in the curated catalogue when matched. */
   canonicalRef?: string;
+  /**
+   * Display-only canonical maker provider id (e.g. `"anthropic"`, `"openai"`) derived from `/v1/models` `owned_by`
+   * when an unmapped router row has no curated `canonicalRef`. Used solely for picker grouping; capabilities, pricing,
+   * and effort remain gated strictly on `canonicalRef`.
+   */
+  maker?: string;
   /** How this router model was matched (or `"unmapped"` for local/custom models). */
   mappingStatus?: RouterModelMappingStatus;
   /** True only when the router or a matched catalogue row supplied a real context window. */
@@ -86,6 +92,8 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   effortCeiling?: EffortLevel;
   /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
   effortWithoutOff?: boolean;
+  /** Discrete effort levels explicitly declared by the router/channel for this id. */
+  routerEffortLevels?: EffortLevel[];
   /**
    * True when this router id is a variant of its canonical model rather than the model itself (an upstream channel's
    * `-tiered` or `-thinking` id): it keeps the maker's identity for its facts, but never stands in for a pick of the
@@ -143,7 +151,7 @@ export type ProviderEnrichDiscoveredModelsContext = {
   wireBaseUrls?: Partial<Record<ModelApi, string>>;
   routerCapabilities?: RouterCapabilityReport;
   /**
-   * The router's own names for its ids, checked by core (`router-model-names.ts`): each spells the id it names, so it
+   * Optional router-supplied names for discovered ids. A name brings no grades, price or effort.
    * can't pass for another model, and none reads like a key. From the management API when a key is linked, else from
    * the router's Claude-shaped model list (`claude-*` ids only). A name brings no grades, price or effort.
    */
@@ -178,6 +186,13 @@ export type ProviderRouterCapabilities = {
   enrichDiscoveredModels?: true;
   probeRouterCapabilities?: true;
   describeUpstreams?: true;
+  /**
+   * The router answers `/v1/models` per client key (each key lists only what its plan lets it call), so discovery
+   * reads the list once per account with that account's own key, keeps each account's last good list across restarts,
+   * and routes a model only to the accounts whose list carries it. Such a router is centrally managed: it is
+   * discovered whatever its stored discovery flag says.
+   */
+  perKeyModels?: true;
 };
 
 /** How a router's plan is paid for, as far as the router says: a sign-in plan, a pay-per-use key, included, or not known. */
@@ -291,12 +306,28 @@ export type RouterDerivedAccount = {
   prefix: string;
   /** The router's credential type, lower case (`claude`, `codex`, `antigravity`, `xai`). */
   type: string;
+  /** True when the upstream account behind the router is an OAuth sign-in rather than an API key. */
+  signIn?: boolean;
   /** Sign-ins only: the router's label for the account. Operator-only surfaces. */
   label?: string;
+  /** Sign-ins only: the account's email address from the router. Operator-only surfaces. */
+  email?: string;
   /** The plan the account is on, when the router says. */
   plan?: string;
+  /** When the management view that produced this account was observed (epoch ms). */
+  observedAt?: number;
   /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */
   disabledInRouter: boolean;
+  /** The router still lists this credential with zero models right now; nothing routes to it until models return. */
+  notServing?: true;
+  /** The router reports the account's sign-in has failed and needs re-auth in the router's own panel. */
+  requiresSignIn?: boolean;
+  /** The router reports the account is blocked on quota. */
+  quotaBlocked?: boolean;
+  /** The router reports the account is unavailable. */
+  unavailable?: boolean;
+  /** When the router will try the account again (epoch ms), when cooling or quota-blocked. */
+  nextRetryAt?: number;
   /** The account's own model ids, without the prefix. */
   models: string[];
 };
@@ -323,6 +354,8 @@ export type RouterManagementModelDefinition = {
 export type RouterManagementView = {
   observedAt: number;
   accounts: RouterManagementAccount[];
+  /** Prefixes held by two or more raw credentials in the read (dropped from `account.prefix`, never carried forward). */
+  sharedPrefixes?: string[];
   /** Per channel (an account `type`), the models it defines, when the router was asked (B-4: Antigravity only). */
   modelDefinitions?: Record<string, RouterManagementModelDefinition[]>;
 };
@@ -339,7 +372,12 @@ export type RouterManagementRead =
       /** Per channel, that channel's model definitions answer (B-4), when the plugin read it. */
       modelDefinitions?: Record<string, unknown>;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** Why the read failed, when the plugin can tell (T-1209): the router card says it in plain words. */
+      failure?: "key_refused" | "redirect_to_signin" | "unreachable";
+    };
 
 /**
  * `readRouterManagement` context: the management key the router panel linked, the root it was linked on, and a

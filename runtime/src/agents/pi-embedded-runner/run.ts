@@ -1,14 +1,18 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
+import { inboundAttachmentPaths } from "../../auto-reply/media-note.js";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
+import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
+import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
+import { restAccountAtLimit } from "../../gateway/harness-pool/resting.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import {
   clearAgentRunContext,
@@ -32,6 +36,7 @@ import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
 import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -39,24 +44,34 @@ import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
-  formatUsageCooldownMessage,
   isProfileInCooldown,
   isProfileInUsageCooldown,
-  listActiveUsageCooldowns,
-  listReconnectNeededAccounts,
+  isProfileModelInCooldown,
   markAuthProfileGood,
   markAuthProfileUsed,
+  resolveAuthProfileOrderForUse,
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
+import { formatMissingExtensionError, isAbsentDirectSubscriptionProfile } from "../auth-profiles/extension-ready.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
+import { formatPinYieldNotice } from "../auth-profiles/pin-yield-notice.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
-import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
+import {
+  getAuthStoreLoadError,
+  loadAuthProfileStoreForRuntime,
+  resolveAuthProfileStoreIdentityForProfile,
+} from "../auth-profiles/store.js";
+import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
+import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
+import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
@@ -98,7 +113,7 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
-import { resolveRunModelRef } from "../model-selection.js";
+import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
   describeOutputSpentOnThinking,
@@ -124,14 +139,33 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
+import { OutboundTransportError } from "../providers/outbound-transport.js";
+import {
+  createPlayerOnePlanRefusalHandler,
+  notePlayerOnePlanTurnServed,
+  playerOnePlanRefusalDeps,
+  readPlayerOnePlanRefusal,
+  reloadPlayerOnePlanAccount,
+} from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
-import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  isPoolListFenced,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../routing/pools-store.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
+import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
-import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
+import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
+import { runInTurnUseScope } from "../turn-use-scope.js";
+import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type NormalizedUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
@@ -373,6 +407,7 @@ function buildErrorAgentMeta(params: {
   model: string;
   usageAccumulator: UsageAccumulator;
   lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+  lastCallUsage?: NormalizedUsage;
   lastAssistant?: { usage?: unknown } | null;
   /** API-reported total from the most recent call, mirroring the success path correction. */
   lastTurnTotal?: number;
@@ -383,7 +418,8 @@ function buildErrorAgentMeta(params: {
   if (usage && params.lastTurnTotal && params.lastTurnTotal > 0) {
     usage.total = params.lastTurnTotal;
   }
-  const lastCallUsage = params.lastAssistant ? normalizeUsage(params.lastAssistant.usage as UsageLike) : undefined;
+  const lastAssistantUsage = params.lastAssistant ? normalizeUsage(params.lastAssistant.usage as UsageLike) : undefined;
+  const lastCallUsage = params.lastCallUsage ?? (hasNonzeroUsage(lastAssistantUsage) ? lastAssistantUsage : undefined);
   const promptTokens = derivePromptTokens(params.lastRunPromptUsage);
   return {
     sessionId: params.sessionId,
@@ -408,6 +444,7 @@ function buildCompactionImpossibleFitRunResult(params: {
   contextWindowTokens?: number;
   usageAccumulator: UsageAccumulator;
   lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+  lastCallUsage?: NormalizedUsage;
   lastAssistant?: { usage?: unknown } | null;
   lastTurnTotal?: number;
   systemPromptReport?: EmbeddedPiRunResult["meta"]["systemPromptReport"];
@@ -434,6 +471,7 @@ function buildCompactionImpossibleFitRunResult(params: {
         model: params.model,
         usageAccumulator: params.usageAccumulator,
         lastRunPromptUsage: params.lastRunPromptUsage,
+        lastCallUsage: params.lastCallUsage,
         lastAssistant: params.lastAssistant,
         lastTurnTotal: params.lastTurnTotal,
       }),
@@ -456,6 +494,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Marked when its session may not pass an inside origin on (a group, a contact's chat), so nothing it sends, starts
   // or schedules carries the operator's origin (`withSessionPassOnMark`; the #208 second look, item 1).
   const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
+  // And what it is for the accounts it may use: unattended, from outside (Use in Arc, T-1206). Read once, from the same
+  // origin, held with it for the fallbacks, compactions and harness walks of this run.
+  const turnContext = turnUseContext(turnOrigin, turnEntryFactsOfRun(input));
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
   // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
   const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
@@ -518,11 +559,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  const senderSessionKey =
+    params.teamChat?.record.fromSessionKey?.trim() ||
+    (params.inputProvenance?.kind === "inter_session" ? params.inputProvenance.sourceSessionKey?.trim() : undefined) ||
+    undefined;
   // The operator's own message goes first in this chat's lane and in the
   // turn limit's queue, behind only their messages already waiting (#224b).
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
-  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
+  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext);
+  let releaseInboundReadGrant: (() => void) | undefined;
+  // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
+  // the task, since a lane runs its tasks from its own drain and would drop a scope set before enqueueing.
+  const enqueueGlobalInTurn: typeof enqueueGlobal = (task, opts) =>
+    enqueueGlobal(() => runInTurnUseScope(turnContext, task), opts);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
@@ -534,7 +584,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // (process/command-queue.ts): ids only, never content.
   const laneSource = `${params.compactOnly ? "compaction" : "turn"}@${params.sessionKey ?? params.sessionId}#${params.runId.slice(0, 8)}`;
   const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
-    if (!params.compactOnly) {
+    if (!params.compactOnly && params.inputSystemEntry?.type !== "pre-compaction-check") {
       noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
     }
   };
@@ -543,12 +593,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSession(
     async () => {
-      const queuedResult = await enqueueGlobal(
+      const queuedResult = await enqueueGlobalInTurn(
         withTurnSlot(
           turnClass
             ? {
                 class: turnClass,
                 sessionKey: params.sessionKey,
+                ...(senderSessionKey ? { senderSessionKey } : {}),
                 lane: globalLane,
                 runId: params.runId,
                 operator,
@@ -564,6 +615,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             }
             const started = Date.now();
             markLaneAcquired(params.sessionKey);
+            params.onRunStarted?.();
             const workspaceResolution = resolveRunWorkspaceDir({
               workspaceDir: params.workspaceDir,
               sessionKey: params.sessionKey,
@@ -571,6 +623,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               config: params.config,
             });
             const resolvedWorkspace = workspaceResolution.workspaceDir;
+            const turnAttachmentPaths = [
+              ...inboundAttachmentPaths(params.inboundSystemEntries),
+              ...(params.inboundAttachmentPaths ?? []),
+            ];
+            releaseInboundReadGrant?.();
+            releaseInboundReadGrant = holdRunInboundAttachmentPaths(
+              params.runId,
+              resolvedWorkspace,
+              turnAttachmentPaths,
+            );
             const redactedSessionId = redactRunIdentifier(params.sessionId);
             const redactedSessionKey = redactRunIdentifier(params.sessionKey);
             const redactedWorkspace = redactRunIdentifier(resolvedWorkspace);
@@ -694,42 +756,42 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             }
 
-            const { model, error, authStorage, modelRegistry } = await resolveModelAsync(
-              provider,
-              modelId,
-              agentDir,
-              params.config,
-            );
-            if (!model) {
+            const initialResolved = await resolveModelAsync(provider, modelId, agentDir, params.config);
+            if (!initialResolved.model) {
               // code marks this as a RESOLUTION-time failure (no session activity
               // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
               // arrives without it, after the user turn persisted.
-              throw new FailoverError(error ?? `Unknown model: ${provider}/${modelId}`, {
+              throw new FailoverError(initialResolved.error ?? `Unknown model: ${provider}/${modelId}`, {
                 reason: "model_not_found",
                 code: MODEL_RESOLUTION_ERROR_CODE,
                 provider,
                 model: modelId,
               });
             }
+            let model = initialResolved.model;
+            let authStorage = initialResolved.authStorage;
+            let modelRegistry = initialResolved.modelRegistry;
             let runtimeModel = model;
 
-            const ctxInfo = resolveContextWindowInfo({
-              cfg: params.config,
-              provider,
-              modelId,
-              modelContextWindow: runtimeModel.contextWindow,
-              ...((runtimeModel as { contextWindowKnown?: boolean }).contextWindowKnown === false
-                ? { modelContextWindowKnown: false }
-                : {}),
-              defaultTokens: DEFAULT_CONTEXT_TOKENS,
-            });
+            const resolveModelContextWindow = (candidate: typeof model) =>
+              resolveContextWindowInfo({
+                cfg: params.config,
+                provider,
+                modelId,
+                modelContextWindow: candidate.contextWindow,
+                ...((candidate as { contextWindowKnown?: boolean }).contextWindowKnown === false
+                  ? { modelContextWindowKnown: false }
+                  : {}),
+                defaultTokens: DEFAULT_CONTEXT_TOKENS, // secret-scan-ok: token count constant
+              });
             // Apply the resolved context window to Pi's model so native compaction,
             // notices, and the provider output-allowance guard share the same effective
             // window (both when capped smaller and when overriding a discovery placeholder).
-            let effectiveModel =
-              ctxInfo.tokens !== runtimeModel.contextWindow
-                ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
-                : runtimeModel;
+            const toEffectiveModel = (candidate: typeof model, info: ReturnType<typeof resolveModelContextWindow>) =>
+              info.tokens !== candidate.contextWindow ? { ...candidate, contextWindow: info.tokens } : candidate;
+
+            let ctxInfo = resolveModelContextWindow(runtimeModel);
+            let effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
             const ctxGuard = evaluateContextWindowGuard({
               info: ctxInfo,
               warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -778,7 +840,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               throw new FailoverError(message, { reason: "unknown", provider, model: modelId });
             }
 
-            const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+            let authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+            const refreshAuthStore = (): void => {
+              try {
+                const fresh = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+                if (
+                  fresh?.profiles &&
+                  Object.keys(fresh.profiles).length > 0 &&
+                  !getAuthStoreLoadError(agentDir) &&
+                  !getAuthStoreLoadError(undefined)
+                ) {
+                  authStore = fresh;
+                }
+              } catch {
+                // Keep the current in-memory store if disk reload fails.
+              }
+            };
             const preferredProfileId = params.authProfileId?.trim() || undefined;
             // A pin (user or auto) is a PREFERENCE that yields to cooldown, never a
             // hard lock. `selectAuthProfile` owns the choice: it honours the preference
@@ -789,18 +866,102 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // The cooldown-aware candidate order (available first, cooled last). Used
             // for the retry-cap scale and the all-cooled failover reason; the per-pick
             // account choice goes through `selectAuthProfile` below.
-            const allProfileCandidates = resolveAuthProfileOrder({
-              cfg: params.config,
-              store: authStore,
-              provider,
-              // Chat picks an account by itself, so one kept out of automatic
-              // use leaves the order, unless the user named it for this chat.
-              routableFor: "chat",
-              ...(preferredProfileId && preferredSource === "user" ? { named: [preferredProfileId] } : {}),
-            });
-            const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
+            const activePoolId = params.poolId?.trim() || undefined;
+            const hasHardPoolFence = isHardPoolFenceId(activePoolId);
+            const allowedProfileIds = params.allowedProfileIds;
+            const namedPreferred =
+              preferredProfileId &&
+              preferredSource === "user" &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId))
+                ? [preferredProfileId]
+                : undefined;
+            const preferredInActivePool = (() => {
+              // Every pool's own list, Default's included once it exists (D-1207 review P2-5).
+              if (!preferredProfileId || !isPoolListFenced(activePoolId)) {
+                return true;
+              }
+              try {
+                const pool = readAccountPool(activePoolId || DEFAULT_ACCOUNT_POOL_ID);
+                return Boolean(pool?.accountOrder.includes(preferredProfileId));
+              } catch {
+                return false;
+              }
+            })();
+            const preferredAbsentDirectSubCred =
+              preferredProfileId &&
+              preferredInActivePool &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              isAbsentDirectSubscriptionProfile(
+                authStore.profiles?.[preferredProfileId],
+                normalizeProviderIdForAuth(provider),
+              )
+                ? authStore.profiles[preferredProfileId]
+                : undefined;
+            let allProfileCandidates: string[];
+            let poolFenced = false;
+            if (preferredAbsentDirectSubCred) {
+              allProfileCandidates = [];
+            } else if (hasHardPoolFence) {
+              const fenced = resolveAuthProfileOrderForUse({
+                cfg: params.config,
+                store: authStore,
+                provider,
+                modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                // Chat picks an account by itself, so one kept out of automatic
+                // use leaves the order, unless the user named it for this chat.
+                routableFor: "chat",
+                ...(namedPreferred ? { named: namedPreferred } : {}),
+                turnContext,
+              });
+              allProfileCandidates = fenced.order;
+              poolFenced = fenced.poolFenced === true;
+            } else {
+              allProfileCandidates = resolveAuthProfileOrder({
+                cfg: params.config,
+                store: authStore,
+                provider,
+                modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                // Chat picks an account by itself, so one kept out of automatic
+                // use leaves the order, unless the user named it for this chat.
+                routableFor: "chat",
+                ...(namedPreferred ? { named: namedPreferred } : {}),
+                turnContext,
+              });
+              if (
+                allProfileCandidates.length === 0 &&
+                authStore?.profiles &&
+                Object.keys(authStore.profiles).length > 0
+              ) {
+                poolFenced =
+                  resolveAuthProfileOrderForUse({
+                    cfg: params.config,
+                    store: authStore,
+                    provider,
+                    modelId,
+                    ...(activePoolId ? { poolId: activePoolId } : {}),
+                    ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                    routableFor: "chat",
+                    ...(namedPreferred ? { named: namedPreferred } : {}),
+                    turnContext,
+                  }).poolFenced === true;
+              }
+            }
+            const effectivePreferredProfileId =
+              preferredProfileId &&
+              (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
+              // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
+              accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
+              // Once a pool's list applies, Default's included (D-1207 review P2-5), a pick outside it is never used.
+              ((!isPoolListFenced(activePoolId) && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
+                ? preferredProfileId
+                : undefined;
+            const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && effectivePreferredProfileId);
             const profileCandidates = isIsolatedAuthProfileProbe
-              ? [preferredProfileId as string]
+              ? [effectivePreferredProfileId as string]
               : allProfileCandidates;
             const hasAuthProfiles = profileCandidates.length > 0;
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
@@ -809,23 +970,41 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Accounts this run saw a genuine limit on: the move off one is kept even before its usage cooldown is
             // written (T-b9d12684d84c).
             const limitedProfiles = new Set<string>();
+            // Accounts removed during this run (T-1211): only permanent absence (`virtual_account_missing`, or an id
+            // still missing after store refresh) re-places via `placeMovingSession` and moves the auto session row for
+            // good. Transient holds (`connection_unhealthy`) and model/wire mismatches rotate for this turn only.
+            const unavailableProfiles = new Set<string>();
+            const isRemovedAccountTransportError = (error: OutboundTransportError | undefined): boolean =>
+              error?.reason === "virtual_account_missing";
             const movesAtLimit = (profileId: string): boolean =>
-              limitedProfiles.has(profileId) || isProfileInUsageCooldown(authStore, profileId);
+              limitedProfiles.has(profileId) ||
+              isProfileInUsageCooldown(authStore, profileId) ||
+              isProfileModelInCooldown(authStore, profileId, modelId);
+            const movesForPlacement = (profileId: string): boolean =>
+              movesAtLimit(profileId) || unavailableProfiles.has(profileId) || !authStore.profiles?.[profileId];
             // The placed account the session's row names, as this run has written it. A move off it at a limit is
             // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
             // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
-            let rowAccount: string | undefined = preferredSource === "auto" ? preferredProfileId : undefined;
+            let rowAccount: string | undefined = preferredSource === "auto" ? effectivePreferredProfileId : undefined;
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
             // refused, the walk leaves the model rather than the provider.
             // A router's derived account serves only its own models (router full integration, S3).
-            const profilesRefusingThisModel = profilesPassedOverForModel({
-              provider,
-              modelId,
-              profileIds: profileCandidates,
-              storedProfiles: authStore.profiles as Record<string, unknown>,
-            });
+            const profilesRefusingThisModel = [
+              ...new Set([
+                ...profilesRefusingModel({
+                  provider,
+                  modelId,
+                  profileIds: profileCandidates,
+                }),
+                ...virtualProfilesNotServingModel({
+                  profiles: authStore.profiles,
+                  profileIds: profileCandidates,
+                  modelId,
+                }),
+              ]),
+            ];
             for (const refusing of profilesRefusingThisModel) {
               triedProfiles.add(refusing);
             }
@@ -994,6 +1173,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   resolveProfilesUnavailableReason({
                     store: authStore,
                     profileIds,
+                    modelId,
                   }) ?? "unknown"
                 );
               }
@@ -1028,34 +1208,60 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ) {
                   return `OAuth session for ${provider} can no longer be refreshed on any account. Reconnect this provider's accounts.`;
                 }
-                const usageMessage = formatUsageCooldownMessage({
+                const usageMessage = describeUnavailableAccounts({
+                  store: authStore,
+                  profileIds: candidateIds,
                   providerLabel: providerDisplayName(provider),
-                  cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
-                  reconnectNeeded: listReconnectNeededAccounts(authStore, candidateIds),
-                });
+                  modelId,
+                  turn: turnContext,
+                }).message;
                 if (!usageMessage) {
                   return generic;
                 }
-                // Every account usage-limited -> the sentence stands alone; a mix of
+                // Every account usage-limited or per-model cooled -> the sentence stands alone; a mix of
                 // usage and transient cooldowns keeps the generic lead-in as context.
-                const allUsageCooled = candidateIds.every((id) => isProfileInUsageCooldown(authStore, id));
-                return allUsageCooled ? usageMessage : `${generic} ${usageMessage}`;
+                const allUsageOrModelCooled = candidateIds.every(
+                  (id) => isProfileInUsageCooldown(authStore, id) || isProfileModelInCooldown(authStore, id, modelId),
+                );
+                return allUsageOrModelCooled ? usageMessage : `${generic} ${usageMessage}`;
               })();
               const message =
                 params.message?.trim() ||
                 (params.error ? describeUnknownError(params.error).trim() : "") ||
                 fallbackMessage;
+              // A3: every account is a Player One AI plan resting because its allowance is used up: the turn ends
+              // with the used-up card, as the refusal that rested it did.
+              const planUsedUp = params.allInCooldown
+                ? playerOnePlanUsedUpWhileResting({
+                    store: authStore,
+                    profileIds: profileCandidates,
+                    model: modelId,
+                    now: Date.now(),
+                  })
+                : undefined;
+              if (planUsedUp) {
+                throw planUsedUp;
+              }
               const reason = resolveAuthProfileFailoverReason({
                 allInCooldown: params.allInCooldown,
                 message,
                 profileIds: profileCandidates,
               });
               if (fallbackConfigured) {
+                const nowMs = Date.now();
+                const soonestCooldown = params.allInCooldown
+                  ? getSoonestCooldownExpiry(authStore, profileCandidates, modelId, nowMs)
+                  : null;
+                const retryAfterMs =
+                  soonestCooldown !== null && Number.isFinite(soonestCooldown) && soonestCooldown > nowMs
+                    ? soonestCooldown - nowMs
+                    : undefined;
                 throw new FailoverError(message, {
                   reason,
                   provider,
                   model: modelId,
                   status: resolveFailoverStatus(reason),
+                  ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
                   cause: params.error,
                 });
               }
@@ -1170,6 +1376,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 model: runtimeModel,
                 cfg: params.config,
                 profileId: candidate,
+                ...(candidate === undefined && (effectivePreferredProfileId ?? preferredProfileId)
+                  ? { preferredProfile: effectivePreferredProfileId ?? preferredProfileId }
+                  : {}),
+                ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                turnContext,
                 store: authStore,
                 agentDir,
               });
@@ -1241,11 +1454,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // transient reasons only, a deliberate usage cooldown is never probed away
             // here -- instead of hard-failing. Reason-gated + one-shot, as before.
             const allCandidatesCooled =
-              hasAuthProfiles && profileCandidates.every((id) => isProfileInCooldown(authStore, id));
+              hasAuthProfiles && profileCandidates.every((id) => isProfileUnavailableForModel(authStore, id, modelId));
             const unavailableReason = allCandidatesCooled
               ? (resolveProfilesUnavailableReason({
                   store: authStore,
                   profileIds: profileCandidates,
+                  modelId,
                 }) ?? "unknown")
               : null;
             let cooldownProbeAvailable =
@@ -1253,23 +1467,57 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (params.allowTransientCooldownProbe === true &&
                 allCandidatesCooled &&
                 shouldAllowCooldownProbeForReason(unavailableReason) &&
-                // A deliberate usage cooldown is never probed away (the promise the
-                // comment above makes): when EVERY candidate sits inside
-                // `usageCooldownUntil`, a probe is a guaranteed re-limit -- skip it so
-                // the run fails over to the next provider immediately. Recovery from a
-                // stale usage cooldown is the usage.status reconciler's job, not a
-                // burned in-run attempt. Mixed transient/usage cooldowns keep the
-                // probe (the transient account may have recovered).
-                !profileCandidates.every((id) => isProfileInUsageCooldown(authStore, id)));
+                // A deliberate usage cooldown or per-model cooldown with a future reset is never
+                // probed away (the promise the comment above makes): skip it so the run fails over
+                // to the next eligible model immediately.
+                !profileCandidates.every(
+                  (id) => isProfileInUsageCooldown(authStore, id) || isProfileModelInCooldown(authStore, id, modelId),
+                ));
 
             // Surface a one-line notice when a USER pin is passed over because it is
             // cooled (or rotated off mid-run) and a healthy sibling is used instead.
-            const notifyPinYield = (pinnedProfileId: string, servedProfileId: string | undefined) => {
+            const announcedPinYields = new Set<string>();
+            const notifyPinYield = (
+              pinnedProfileId: string,
+              servedProfileId: string | undefined,
+              opts?: { unavailable?: boolean },
+            ) => {
               log.warn(
                 `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
                   servedProfileId ?? "fallback"
                 }" until it recovers`,
               );
+              if (!servedProfileId || servedProfileId === pinnedProfileId) {
+                return;
+              }
+              const dedupeKey = `${pinnedProfileId}->${servedProfileId}`;
+              if (announcedPinYields.has(dedupeKey)) {
+                return;
+              }
+              announcedPinYields.add(dedupeKey);
+              const notice = formatPinYieldNotice({
+                store: authStore,
+                pinnedProfileId,
+                servedProfileId,
+                modelId,
+                inPool: isPoolListFenced(activePoolId),
+                ...(opts?.unavailable ? { unavailable: true } : {}),
+              });
+              emitAgentEvent({
+                runId: params.runId,
+                ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+                stream: "lifecycle",
+                data: {
+                  phase: "account_failover",
+                  fromProfileId: pinnedProfileId,
+                  toProfileId: servedProfileId,
+                  fromLabel: notice.fromLabel,
+                  toLabel: notice.toLabel,
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  ...(notice.resetUntil !== undefined ? { resetUntil: notice.resetUntil } : {}),
+                  text: notice.text,
+                },
+              });
             };
 
             // The single account picker for this run: choose via the seam, resolve the
@@ -1300,7 +1548,27 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             };
             const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
+              if (preferredAbsentDirectSubCred && preferredProfileId) {
+                throw new FailoverError(formatMissingExtensionError(preferredAbsentDirectSubCred, preferredProfileId), {
+                  reason: "auth_permanent",
+                  code: "extension_not_installed",
+                  provider,
+                  model: modelId,
+                  profileId: preferredProfileId,
+                });
+              }
               if (!hasAuthProfiles) {
+                if (allowedProfileIds !== undefined || hasHardPoolFence || poolFenced) {
+                  throwAuthProfileFailover({
+                    allInCooldown: false,
+                    message:
+                      activePoolId === UNREADABLE_ACCOUNT_POOL_ID
+                        ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+                        : hasHardPoolFence || poolFenced
+                          ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
+                          : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
+                  });
+                }
                 // Provider has no configured auth profiles -> env / inline key path.
                 // Funnel a resolution failure through throwAuthProfileFailover so it is
                 // classified (FailoverError) for the outer model-fallback loop, exactly
@@ -1315,23 +1583,23 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
                 return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
               }
-              if (isIsolatedAuthProfileProbe && preferredProfileId) {
-                if (triedProfiles.has(preferredProfileId)) {
+              if (isIsolatedAuthProfileProbe && effectivePreferredProfileId) {
+                if (triedProfiles.has(effectivePreferredProfileId)) {
                   return null;
                 }
                 try {
-                  await applyApiKeyInfo(preferredProfileId);
+                  await applyApiKeyInfo(effectivePreferredProfileId);
                   return {
-                    profileId: preferredProfileId,
-                    allInCooldown: isProfileInCooldown(authStore, preferredProfileId),
+                    profileId: effectivePreferredProfileId,
+                    allInCooldown: isProfileInCooldown(authStore, effectivePreferredProfileId),
                     isProbe: true,
-                    order: [preferredProfileId],
+                    order: [effectivePreferredProfileId],
                   };
                 } catch (err) {
                   if (err instanceof FailoverError) {
                     throw err;
                   }
-                  triedProfiles.add(preferredProfileId);
+                  triedProfiles.add(effectivePreferredProfileId);
                   lastSelectError = err;
                   return null;
                 }
@@ -1341,7 +1609,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   cfg: params.config,
                   store: authStore,
                   provider,
-                  preferredProfile: preferredProfileId,
+                  modelId,
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                  preferredProfile: effectivePreferredProfileId,
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
@@ -1351,8 +1622,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // only compacts and would refuse the move) takes the order's next, as before, and counts no
                   // placement.
                   chooseMove: (available) =>
-                    preferredProfileId && !params.compactOnly && movesAtLimit(preferredProfileId)
-                      ? placeMovingSession({ cfg: params.config, store: authStore, provider, among: available })
+                    effectivePreferredProfileId && !params.compactOnly && movesForPlacement(effectivePreferredProfileId)
+                      ? placeMovingSession({
+                          cfg: params.config,
+                          store: authStore,
+                          provider,
+                          among: available,
+                          ...(activePoolId ? { poolId: activePoolId } : {}),
+                        })
                       : undefined,
                 });
                 announceTerminalExclusions(sel.order);
@@ -1423,29 +1700,33 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // off it immediately (no same-account retry). Returns false when nothing
             // else is usable, so the caller falls through to model fallback / surface.
             const advanceAuthProfile = async (reason?: FailoverReason | null): Promise<boolean> => {
+              const leaving = lastProfileId;
+              const leavingUnavailable = typeof leaving === "string" && unavailableProfiles.has(leaving);
+              if (leavingUnavailable) {
+                refreshAuthStore();
+              }
               const rotatingOffPin =
-                preferredSource === "user" && typeof lastProfileId === "string" && lastProfileId === preferredProfileId;
+                preferredSource === "user" && typeof leaving === "string" && leaving === preferredProfileId;
+              const pinnedGoneOrUnavailable =
+                typeof preferredProfileId === "string" &&
+                (unavailableProfiles.has(preferredProfileId) || !authStore.profiles?.[preferredProfileId]);
               // A user pin is honoured until its OWN account is actually benched (in
               // cooldown -- a genuine rate-limit or a transient failover backoff have
-              // already marked it by the time we get here). For failures that do NOT
-              // bench the account (notably a timeout, which is model/network-specific
-              // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
-              // sibling, fall through to model fallback. Cooldown/rate-limit yield is
-              // the only case that rotates a pin off its account (operator decision)
-              // -- and, since #732, a failure that rotates WITHOUT benching: the
-              // pinned account's plan does not carry this model, so honouring the
-              // pin would displace the user's MODEL in order to keep their
-              // account, which is the larger of the two changes.
+              // already marked it by the time we get here), removed/unavailable
+              // (T-1211), or rotates without benching (#732: plan does not carry this
+              // model). For other non-benching failures (notably a timeout, which is
+              // model/network-specific and deliberately not cooled), keep the pre-seam
+              // behaviour: don't burn a sibling, fall through to model fallback.
               if (
                 rotatingOffPin &&
                 !rotatesWithoutBenching(reason) &&
-                !isProfileInCooldown(authStore, preferredProfileId)
+                !pinnedGoneOrUnavailable &&
+                !isProfileUnavailableForModel(authStore, preferredProfileId, modelId)
               ) {
                 return false;
               }
-              const leaving = lastProfileId;
-              if (typeof lastProfileId === "string") {
-                triedProfiles.add(lastProfileId);
+              if (typeof leaving === "string") {
+                triedProfiles.add(leaving);
               }
               const sel = await resolveUsableProfile();
               if (!sel || sel.profileId === undefined) {
@@ -1458,15 +1739,19 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   startedOnSource: "auto",
                   servedOn: sel.profileId,
                   limitedThisRun: limitedProfiles,
+                  unavailableThisRun: unavailableProfiles,
+                  provider,
                 });
                 if (movedFrom) {
+                  const moveCause =
+                    unavailableProfiles.has(movedFrom) || !authStore.profiles?.[movedFrom] ? "unavailable" : "limit";
                   await persistSessionAccountMove({
                     config: params.config,
                     sessionKey: params.sessionKey,
                     ...(params.agentId ? { agentId: params.agentId } : {}),
                     from: movedFrom,
                     to: sel.profileId,
-                    cause: "limit",
+                    cause: moveCause,
                   });
                   rowAccount = sel.profileId;
                 }
@@ -1476,7 +1761,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               thinkLevel = thinkingSpentContinueAt ?? initialThinkLevel;
               attemptedThinking.clear();
               if (rotatingOffPin && preferredProfileId) {
-                notifyPinYield(preferredProfileId, sel.profileId);
+                notifyPinYield(preferredProfileId, sel.profileId, { unavailable: pinnedGoneOrUnavailable });
               } else if (sel.yieldedFromPin) {
                 notifyPinYield(sel.yieldedFromPin, sel.profileId);
               }
@@ -1546,6 +1831,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (params.bootstrapPromptWarningSignature ? [params.bootstrapPromptWarningSignature] : []);
             const usageAccumulator = createUsageAccumulator();
             let lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+            let lastRunCallUsage: NormalizedUsage | undefined;
             let autoCompactionCount = 0;
             let runLoopIterations = 0;
             let overloadFailoverAttempts = 0;
@@ -1679,6 +1965,30 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
+              // D-1203 (02 §4): profiles that already spent their 1 bounded in-place transient 5xx retry (preserves prompt cache).
+              const transientRetriedProfiles = new Set<string>();
+              const excludeSiblingAccountsOnConnection = (connectionProfileId: string): void => {
+                for (const [id, cred] of Object.entries(authStore.profiles)) {
+                  if (isVirtualAccountCredential(cred) && cred.via.connectionProfileId === connectionProfileId) {
+                    triedProfiles.add(id);
+                  }
+                }
+              };
+              // A3: a Player One AI plan account's refusals (used up, busy, refused model or key) are the plan's to
+              // read, before the generic matchers bench the account or say "reconnect" (player-one-plan-refusal.ts).
+              const playerOnePlanRefusals = createPlayerOnePlanRefusalHandler(
+                playerOnePlanRefusalDeps(async (profileId, until) => {
+                  await restAccountAtLimit({
+                    limit: { kind: "account", until, reason: PLAYER_ONE_PLAN_REST_REASON },
+                    provider,
+                    profileId,
+                    store: authStore,
+                    agentDir,
+                    cfg: params.config,
+                    now: Date.now(),
+                  });
+                }),
+              );
               const playerOneCompactionContinuationGate = createPlayerOneCompactionContinuationGate();
               // Monotonic, explicit persistence state. Credential/model failures can
               // happen after the embedded session exists but before prompt submission,
@@ -1736,6 +2046,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         model: model.id,
                         usageAccumulator,
                         lastRunPromptUsage,
+                        lastCallUsage: lastRunCallUsage,
                         lastTurnTotal,
                       }),
                       error: { kind: "retry_limit", message },
@@ -1764,7 +2075,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // assessment per attempt (central assess-and-log line, provider
                 // classifiers when registered), with the reporter recording the
                 // seam's verdict and refusing durable writes on injected provenance.
-                const reportThroughSeam = async (failure: unknown) => {
+                const reportThroughSeam = async (
+                  failure: unknown,
+                  failureTrace?: import("../providers/virtual-account-adapter.js").VirtualAccountFailureTrace,
+                ) => {
                   const assessment = await assessProviderResult({
                     provider,
                     modelId: model.id,
@@ -1807,9 +2121,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   const reported = await attemptFailureReporter.report(failure, {
                     verdict: verdictFromAssessment(assessment),
                     injected: Boolean(assessment.injected),
+                    ...(failureTrace ? { failureTrace } : {}),
                   });
                   if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
+                  }
+                  if (reported.connectionUnreachable) {
+                    excludeSiblingAccountsOnConnection(reported.connectionUnreachable.connectionProfileId);
                   }
                   return { ...reported, rescued: false as const };
                 };
@@ -1841,7 +2159,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   !params.promptDryRun &&
                   !params.telephonyTurn &&
                   !turnPersisted &&
-                  params.inputSystemEntry?.type !== "post-compaction-check"
+                  params.inputSystemEntry?.type !== "post-compaction-check" &&
+                  params.inputSystemEntry?.type !== "pre-compaction-check"
                 ) {
                   checkedPostCompactionHoldThisRun = true;
                   let checkPreTurns: Awaited<ReturnType<typeof runPostCompactionCheckPreTurns>> | undefined;
@@ -1853,7 +2172,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       abortSignal: params.abortSignal,
                       runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
                         const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
-                        const releaseCheckTurnOrigin = holdRunTurnOrigin(checkRunId, turnOrigin, params.sessionKey);
+                        const releaseCheckTurnOrigin = holdRunTurnOrigin(
+                          checkRunId,
+                          turnOrigin,
+                          params.sessionKey,
+                          turnContext,
+                        );
                         const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
                         registerAgentRunContext(checkRunId, {
                           ...parentRunContext,
@@ -2032,6 +2356,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   inputSystemEntry: params.inputSystemEntry,
                   inputSystemEntries: params.inputSystemEntries,
                   suppressAssistantDisplay: params.suppressAssistantDisplay,
+                  suppressLifecycleEvents: params.suppressLifecycleEvents,
+                  onPreCompactionConfirmed: params.onPreCompactionConfirmed,
                   images: params.images,
                   clientTools: params.clientTools,
                   disableTools: params.disableTools,
@@ -2194,12 +2520,24 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       )
                     : bootstrapPromptWarningSignaturesSeen);
                 const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
-                const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
+                const attemptLastCallUsage = hasNonzeroUsage(lastAssistantUsage)
+                  ? lastAssistantUsage
+                  : hasNonzeroUsage(attempt.lastCallUsage)
+                    ? attempt.lastCallUsage
+                    : undefined;
+                const attemptUsage = attempt.attemptUsage ?? attemptLastCallUsage ?? lastAssistantUsage;
                 mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
-                // Keep prompt size from the latest model call so session totalTokens
-                // reflects current context usage, not accumulated tool-loop usage.
-                lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
-                lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
+                // Keep prompt size from the latest real model call so session totalTokens
+                // reflects current context usage, not accumulated tool-loop usage or a
+                // trailing synthetic zero-usage error assistant message.
+                if (attemptLastCallUsage) {
+                  lastRunCallUsage = attemptLastCallUsage;
+                  lastRunPromptUsage = attemptLastCallUsage;
+                  lastTurnTotal = attemptLastCallUsage.total;
+                } else if (lastAssistantUsage === undefined && hasNonzeroUsage(attemptUsage)) {
+                  lastRunPromptUsage = attemptUsage;
+                  lastTurnTotal = attemptUsage.total;
+                }
                 // Asked for while the turn ran and still pending: served below
                 // if the run compacts, else queued after the turn when it ends.
                 const pendingCause = attempt.playerOneCompactionRequest?.cause;
@@ -2285,6 +2623,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       contextWindowTokens: effectiveModel.contextWindow,
                       usageAccumulator,
                       lastRunPromptUsage,
+                      lastCallUsage: lastRunCallUsage,
                       lastAssistant,
                       lastTurnTotal,
                       systemPromptReport: attempt.systemPromptReport,
@@ -2322,6 +2661,43 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     );
                   }
                   const isCompactionFailure = isCompactionFailureError(errorText);
+                  if (params.inputSystemEntry?.type === "pre-compaction-check") {
+                    log.warn(
+                      `context overflow during pre-compaction-check for ${provider}/${modelId}; skipping overflow recovery so operator compaction proceeds`,
+                    );
+                    return {
+                      payloads: [
+                        {
+                          text: CONTEXT_OVERFLOW_NOTICE,
+                          isError: true,
+                        },
+                      ],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: buildErrorAgentMeta({
+                          sessionId: sessionIdUsed,
+                          provider,
+                          model: model.id,
+                          usageAccumulator,
+                          lastRunPromptUsage,
+                          lastCallUsage: lastRunCallUsage,
+                          lastAssistant,
+                          lastTurnTotal,
+                        }),
+                        systemPromptReport: attempt.systemPromptReport,
+                        error: {
+                          kind: isCompactionFailure ? "compaction_failure" : "context_overflow",
+                          message: errorText,
+                          ...(attempt.virtualAccountFailureTrace
+                            ? { failureTrace: attempt.virtualAccountFailureTrace }
+                            : {}),
+                        },
+                        ...(attempt.virtualAccountFailureTrace
+                          ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
+                          : {}),
+                      },
+                    };
+                  }
                   const hadAttemptLevelCompaction = attemptCompactionCount > 0;
                   // If this attempt already compacted (SDK auto-compaction), avoid immediately
                   // running another explicit compaction for the same overflow trigger.
@@ -2454,7 +2830,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         sessionId: params.sessionId,
                         sessionKey: params.sessionKey,
                         sessionFile: params.sessionFile,
-                        tokenBudget: ctxInfo.tokens,
+                        // The window the provider's overflow named, when smaller than the row's (a model change
+                        // that shrank it): compaction aims at what the provider will take (A3).
+                        tokenBudget:
+                          overflowVerdict.limitTokens !== undefined &&
+                          Number.isFinite(overflowVerdict.limitTokens) &&
+                          overflowVerdict.limitTokens > 0
+                            ? Math.min(ctxInfo.tokens, overflowVerdict.limitTokens)
+                            : ctxInfo.tokens,
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         force: true,
                         compactionTarget: "budget",
@@ -2642,14 +3025,117 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         model: model.id,
                         usageAccumulator,
                         lastRunPromptUsage,
+                        lastCallUsage: lastRunCallUsage,
                         lastAssistant,
                         lastTurnTotal,
                       }),
                       systemPromptReport: attempt.systemPromptReport,
-                      error: { kind, message: errorText },
+                      error: {
+                        kind,
+                        message: errorText,
+                        ...(attempt.virtualAccountFailureTrace
+                          ? { failureTrace: attempt.virtualAccountFailureTrace }
+                          : {}),
+                      },
+                      ...(attempt.virtualAccountFailureTrace
+                        ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
+                        : {}),
                     },
                   };
                 }
+
+                // A3: a Player One AI plan account's refusal, read by the provider before generic failover handling
+                // (shared between thrown promptError and assistant stopReason="error").
+                const handlePlayerOnePlanRefusal = async (
+                  errorText: string | undefined,
+                ): Promise<"continue" | "unhandled"> => {
+                  if (aborted || !attemptProfileId) {
+                    return "unhandled";
+                  }
+                  const refusal = readPlayerOnePlanRefusal({
+                    provider,
+                    profileId: attemptProfileId,
+                    errorText,
+                    cfg: params.config,
+                    now: Date.now(),
+                  });
+                  if (!refusal) {
+                    return "unhandled";
+                  }
+                  const step = await playerOnePlanRefusals.onRefusal({
+                    refusal,
+                    profileId: attemptProfileId,
+                    model: modelId,
+                    now: Date.now(),
+                  });
+                  if (step.action === "retry") {
+                    log.info(`evt=plan_refusal_busy_retry runId=${params.runId} delayMs=${step.delayMs}`);
+                    try {
+                      await sleepWithAbort(step.delayMs, params.abortSignal);
+                    } catch (err) {
+                      const abortErr = new Error("Operation aborted", { cause: err });
+                      abortErr.name = "AbortError";
+                      throw abortErr;
+                    }
+                    return "continue";
+                  }
+                  // The check may have rotated the key or changed the plan's real model/wire:
+                  // reload the account, refresh models.json and the resolved model/context window,
+                  // then re-apply the API key on the refreshed authStorage before the one retry.
+                  if (
+                    step.action === "retry-after-check" &&
+                    reloadPlayerOnePlanAccount(authStore, agentDir, attemptProfileId)
+                  ) {
+                    try {
+                      await ensurePlayerOneModelsJson(params.config, agentDir);
+                      const refreshed = await resolveModelAsync(provider, modelId, agentDir, params.config);
+                      if (!refreshed.model) {
+                        log.warn(`evt=plan_refusal_retry_skipped runId=${params.runId} reason=model_unavailable`);
+                      } else {
+                        const refreshedCtxInfo = resolveModelContextWindow(refreshed.model);
+                        const refreshedCtxGuard = evaluateContextWindowGuard({
+                          info: refreshedCtxInfo,
+                          warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS, // secret-scan-ok: token count constant
+                          hardMinTokens: CONTEXT_WINDOW_HARD_MIN_TOKENS, // secret-scan-ok: token count constant
+                        });
+                        if (refreshedCtxGuard.shouldWarn) {
+                          log.warn(
+                            `low context window: ${provider}/${modelId} ctx=${refreshedCtxGuard.tokens} (warn<${CONTEXT_WINDOW_WARN_BELOW_TOKENS}) source=${refreshedCtxGuard.source}`,
+                          );
+                        }
+                        if (refreshedCtxGuard.shouldBlock) {
+                          log.error(
+                            `blocked model (context window too small): ${provider}/${modelId} ctx=${refreshedCtxGuard.tokens} (min=${CONTEXT_WINDOW_HARD_MIN_TOKENS}) source=${refreshedCtxGuard.source}`,
+                          );
+                          log.warn(
+                            `evt=plan_refusal_retry_skipped runId=${params.runId} reason=context_window_too_small`,
+                          );
+                        } else {
+                          model = refreshed.model;
+                          authStorage = refreshed.authStorage;
+                          modelRegistry = refreshed.modelRegistry;
+                          runtimeModel = model;
+                          ctxInfo = refreshedCtxInfo;
+                          effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
+                          await applyApiKeyInfo(attemptProfileId);
+                          return "continue";
+                        }
+                      }
+                    } catch (err) {
+                      log.warn(
+                        `evt=plan_refusal_retry_skipped runId=${params.runId} error=${err instanceof Error ? err.name : "unknown"}`,
+                      );
+                    }
+                  }
+                  if (step.action === "fail") {
+                    if (await advanceAuthProfile(step.error.reason)) {
+                      return "continue";
+                    }
+                    await recordHandedOverCost();
+                    throw step.error;
+                  }
+                  return "unhandled";
+                };
 
                 if (promptError && !aborted) {
                   // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
@@ -2684,6 +3170,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           model: model.id,
                           usageAccumulator,
                           lastRunPromptUsage,
+                          lastCallUsage: lastRunCallUsage,
                           lastAssistant,
                           lastTurnTotal,
                         }),
@@ -2715,6 +3202,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           model: model.id,
                           usageAccumulator,
                           lastRunPromptUsage,
+                          lastCallUsage: lastRunCallUsage,
                           lastAssistant,
                           lastTurnTotal,
                         }),
@@ -2723,7 +3211,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       },
                     };
                   }
-                  const promptFailureVerdict = await reportThroughSeam(normalizedPromptFailover ?? promptError);
+                  const planPromptErrorText =
+                    promptErrorDetails.status !== undefined && !/^\d{3}\b/.test(errorText.trim())
+                      ? `${promptErrorDetails.status}: ${errorText}`
+                      : errorText;
+                  if ((await handlePlayerOnePlanRefusal(planPromptErrorText)) === "continue") {
+                    continue;
+                  }
+                  const promptOutboundError =
+                    promptError instanceof OutboundTransportError ? promptError : attempt.outboundTransportError;
+                  if (isRemovedAccountTransportError(promptOutboundError) && attemptProfileId) {
+                    unavailableProfiles.add(attemptProfileId);
+                  }
+                  const promptFailureVerdict = await reportThroughSeam(
+                    promptOutboundError ?? normalizedPromptFailover ?? promptError,
+                    attempt.virtualAccountFailureTrace,
+                  );
                   const promptFailoverReason =
                     promptFailureVerdict.failoverReason ??
                     promptErrorDetails.reason ??
@@ -2750,12 +3253,23 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
                   if (
+                    promptFailureVerdict.transientRetryable &&
+                    attemptProfileId &&
+                    !transientRetriedProfiles.has(attemptProfileId)
+                  ) {
+                    // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                    transientRetriedProfiles.add(attemptProfileId);
+                    continue;
+                  }
+                  if (
                     promptFailoverFailure &&
                     promptFailoverReason !== "timeout" &&
                     (await advanceAuthProfile(promptFailoverReason))
                   ) {
                     logPromptFailoverDecision("rotate_profile");
-                    await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
+                    if (!promptOutboundError) {
+                      await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
+                    }
                     continue;
                   }
                   const fallbackThinking = pickFallbackThinkingLevel({
@@ -2775,16 +3289,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // rate-limit, auth, or billing failures.
                   if (fallbackConfigured && promptFailoverFailure) {
                     const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
+                    const promptCooldownUntil = promptFailureVerdict.cooldownUntil;
+                    const promptRetryAfterMs =
+                      promptCooldownUntil !== undefined && promptCooldownUntil > Date.now()
+                        ? promptCooldownUntil - Date.now()
+                        : undefined;
                     logPromptFailoverDecision("fallback_model", { status });
                     await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
                     throw (
-                      normalizedPromptFailover ??
+                      (promptRetryAfterMs === undefined ? normalizedPromptFailover : undefined) ??
                       new FailoverError(errorText, {
                         reason: promptFailoverReason ?? "unknown",
                         provider,
                         model: modelId,
                         profileId: lastProfileId,
                         status: resolveFailoverStatus(promptFailoverReason ?? "unknown"),
+                        ...(promptRetryAfterMs !== undefined ? { retryAfterMs: promptRetryAfterMs } : {}),
                       })
                     );
                   }
@@ -2834,10 +3354,23 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                 }
 
+                // A3: a Player One AI plan account's refusal, read by the provider before the generic handling.
+                if (
+                  lastAssistant?.stopReason === "error" &&
+                  (await handlePlayerOnePlanRefusal(lastAssistant.errorMessage)) === "continue"
+                ) {
+                  continue;
+                }
+
+                const outboundTransportFailure =
+                  lastAssistant?.stopReason === "error" ? attempt.outboundTransportError : undefined;
+                if (isRemovedAccountTransportError(outboundTransportFailure) && attemptProfileId) {
+                  unavailableProfiles.add(attemptProfileId);
+                }
                 const authFailure = isAuthAssistantError(lastAssistant);
                 const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
                 const billingFailure = isBillingAssistantError(lastAssistant);
-                const failoverFailure = isFailoverAssistantError(lastAssistant);
+                const failoverFailure = isFailoverAssistantError(lastAssistant) || Boolean(outboundTransportFailure);
                 const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
                 const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
 
@@ -2851,19 +3384,21 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 const assistantFailureVerdict =
                   failoverFailure || timedOut || authFailure || rateLimitFailure || billingFailure
                     ? await reportThroughSeam(
-                        lastAssistant?.errorMessage?.trim()
-                          ? lastAssistant.errorMessage
-                          : new FailoverError(timedOut ? "LLM request timed out." : "LLM request failed.", {
-                              reason: timedOut
-                                ? "timeout"
-                                : rateLimitFailure
-                                  ? "rate_limit"
-                                  : billingFailure
-                                    ? "billing"
-                                    : authFailure
-                                      ? "auth"
-                                      : (preliminaryAssistantFailoverReason ?? "unknown"),
-                            }),
+                        outboundTransportFailure ??
+                          (lastAssistant?.errorMessage?.trim()
+                            ? lastAssistant.errorMessage
+                            : new FailoverError(timedOut ? "LLM request timed out." : "LLM request failed.", {
+                                reason: timedOut
+                                  ? "timeout"
+                                  : rateLimitFailure
+                                    ? "rate_limit"
+                                    : billingFailure
+                                      ? "billing"
+                                      : authFailure
+                                        ? "auth"
+                                        : (preliminaryAssistantFailoverReason ?? "unknown"),
+                              })),
+                        attempt.virtualAccountFailureTrace,
                       )
                     : undefined;
                 const assistantFailoverReason =
@@ -2906,6 +3441,18 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   logAssistantFailoverDecision("refresh_rescue");
                   continue;
                 }
+                if (
+                  !aborted &&
+                  assistantFailureVerdict &&
+                  !assistantFailureVerdict.rescued &&
+                  assistantFailureVerdict.transientRetryable &&
+                  attemptProfileId &&
+                  !transientRetriedProfiles.has(attemptProfileId)
+                ) {
+                  // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                  transientRetriedProfiles.add(attemptProfileId);
+                  continue;
+                }
 
                 // Retryable path failures may still try another account in this turn,
                 // but only the account-failure reporter decides whether that account
@@ -2922,7 +3469,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   const rotated = await advanceAuthProfile(assistantFailoverReason);
                   if (rotated) {
                     logAssistantFailoverDecision("rotate_profile");
-                    await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
+                    if (!outboundTransportFailure) {
+                      await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
+                    }
                     continue;
                   }
 
@@ -2951,6 +3500,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     const status =
                       resolveFailoverStatus(assistantFailoverReason ?? "unknown") ??
                       (isTimeoutErrorMessage(message) ? 408 : undefined);
+                    const assistantCooldownUntil =
+                      assistantFailureVerdict && !assistantFailureVerdict.rescued
+                        ? assistantFailureVerdict.cooldownUntil
+                        : undefined;
+                    const assistantRetryAfterMs =
+                      assistantCooldownUntil !== undefined && assistantCooldownUntil > Date.now()
+                        ? assistantCooldownUntil - Date.now()
+                        : undefined;
                     logAssistantFailoverDecision("fallback_model", { status });
                     await recordHandedOverCost();
                     throw new FailoverError(message, {
@@ -2959,9 +3516,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       model: activeErrorContext.model,
                       profileId: lastProfileId,
                       status,
+                      ...(assistantRetryAfterMs !== undefined ? { retryAfterMs: assistantRetryAfterMs } : {}),
                     });
                   }
                   logAssistantFailoverDecision("surface_error");
+                }
+
+                // A3: the account served. A Player One AI plan account's next refusal may check the plan again, and
+                // its chat is told once per usage window when the plan runs low (no-op for any other account).
+                if (!aborted && !promptError && lastAssistant && lastAssistant.stopReason !== "error") {
+                  notePlayerOnePlanTurnServed({ profileId: attemptProfileId, sessionKey: params.sessionKey });
                 }
 
                 // The session's trigger crossed on the turn's last reply: a run
@@ -3214,6 +3778,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         contextWindowTokens: effectiveModel.contextWindow,
                         usageAccumulator,
                         lastRunPromptUsage,
+                        lastCallUsage: lastRunCallUsage,
                         lastAssistant,
                         lastTurnTotal,
                         systemPromptReport: attempt.systemPromptReport,
@@ -3233,8 +3798,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // utilization display. The accumulated `usage` sums input tokens
                 // across all calls (tool-use loops, compaction retries), which
                 // overstates the actual context size. `lastCallUsage` reflects only
-                // the final call, giving an accurate snapshot of current context.
-                const lastCallUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
+                // the final real call, giving an accurate snapshot of current context.
+                const lastCallUsage =
+                  lastRunCallUsage ?? (hasNonzeroUsage(lastAssistantUsage) ? lastAssistantUsage : undefined);
                 const promptTokens = derivePromptTokens(lastRunPromptUsage);
                 const agentMeta: EmbeddedPiAgentMeta = {
                   sessionId: sessionIdUsed,
@@ -3251,21 +3817,27 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // The turn's shape and its last measured request on the
                 // session's row, so a compaction after a restart repeats it and
                 // idle can be timed from it (run/session-last-turn-store.ts).
+                const endMovedFrom = placedAccountMovedAtLimit({
+                  store: authStore,
+                  startedOn: rowAccount ?? preferredProfileId,
+                  startedOnSource: preferredSource,
+                  servedOn: lastProfileId,
+                  limitedThisRun: limitedProfiles,
+                  unavailableThisRun: unavailableProfiles,
+                  provider,
+                });
                 await persistSessionLastTurn({
                   run: params,
                   sessionIdUsed,
                   reply: lastAssistant,
                   authProfileId: lastProfileId,
-                  // The placed account, when the run moved off it at a limit: the
-                  // session keeps the account it moved to, and never goes back.
+                  // The placed account, when the run moved off it at a limit or unavailability:
+                  // the session keeps the account it moved to, and never goes back.
                   // A move already written when the run left it (above) is not written twice.
-                  accountMovedFrom: placedAccountMovedAtLimit({
-                    store: authStore,
-                    startedOn: rowAccount ?? preferredProfileId,
-                    startedOnSource: preferredSource,
-                    servedOn: lastProfileId,
-                    limitedThisRun: limitedProfiles,
-                  }),
+                  accountMovedFrom: endMovedFrom,
+                  ...(endMovedFrom && (unavailableProfiles.has(endMovedFrom) || !authStore.profiles?.[endMovedFrom])
+                    ? { accountMoveCause: "unavailable" as const }
+                    : {}),
                 });
 
                 const payloads = params.suppressAssistantDisplay
@@ -3415,6 +3987,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         ]
                       : undefined,
                     ...(malformedToolCall ? { malformedToolCall } : {}),
+                    ...(attempt.virtualAccountFailureTrace
+                      ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
+                      : {}),
                   },
                   didSendViaMessagingTool: attempt.didSendViaMessagingTool,
                   didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
@@ -3507,6 +4082,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   ).finally(() => {
     clearRunQueued(params.runId);
     noteIdleTurnEnded(params);
+    releaseInboundReadGrant?.();
     releaseTurnOrigin();
     releaseOperatorText();
   });

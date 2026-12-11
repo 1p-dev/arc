@@ -28,5 +28,21 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "kilocode",
+      "provider": "kilocode",
+      "title": "Kilo Gateway",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "kilocode": {
+      "displayName": "Kilo Gateway",
+      "logo": "kilocode",
+      "familyId": "Kilo Gateway",
+      "headerChipMode": "none"
+    }
   }
 }

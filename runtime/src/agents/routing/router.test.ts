@@ -10,6 +10,7 @@ import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.j
 import { resolveSessionModelChoice } from "../session-model-authority.js";
 import { type RouteEvent, setRouteEventSink } from "./events.js";
 import { buildMigratedRoutingTable, hasLegacyModelConfig, migrateLegacyRoutingIntoStore } from "./migrate.js";
+import { writeAccountPool } from "./pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
 import {
   _routerInternals,
@@ -66,6 +67,19 @@ function connectProvider(id: string): void {
   upsertProvider({ id, type: id, enabled: true, discovery: false }, "operator");
 }
 
+/**
+ * Connect the core chat providers among these refs and return the refs a chain keeps: an instance with an account
+ * on each. Core only, because an extension-backed provider serves chat only while its plugin is loaded, which
+ * depends on what earlier tests in the worker loaded.
+ */
+const CORE_CHAT_PROVIDERS = ["anthropic", "openai", "openai-codex"];
+function connectProvidersOf(refs: readonly string[]): string[] {
+  for (const id of CORE_CHAT_PROVIDERS) {
+    connectProvider(id);
+  }
+  return refs.filter((ref) => CORE_CHAT_PROVIDERS.includes(ref.split("/")[0] ?? ""));
+}
+
 afterEach(() => {
   setRoutingDbPathForTests(null);
   setProvidersDbPathForTests(null);
@@ -76,6 +90,8 @@ afterEach(() => {
 describe("routing store", () => {
   it("round-trips the routing table and bumps compile on writes", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({
       lists: { main: { label: "Main", models: [SONNET, GPT] } },
       rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { list: "main" } }],
@@ -100,6 +116,8 @@ describe("routing store", () => {
 
   it("resolves precedence: activation > per-chat > rules > default", async () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({
       rules: [{ id: "r1", when: [{ provider: "agent", value: "main" }], use: { models: [GPT] } }],
       default: { models: [SONNET] },
@@ -125,6 +143,8 @@ describe("routing store", () => {
 
   it("marks only routes that explicitly target a live voice run", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({
       rules: [
         {
@@ -197,6 +217,8 @@ describe("routing store", () => {
 
   it("lets a mid-call model selection take over until a new call instance", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     const sessionId = "agent:main:aa:voice-takeover";
     writeRoutingTable({
       rules: [
@@ -240,6 +262,8 @@ describe("routing store", () => {
 
   it("skips a live voice activation after the session model takes over", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     const sessionId = "agent:main:aa:voice-activation-takeover";
     writeRoutingTable({
       rules: [
@@ -270,6 +294,7 @@ describe("routing store", () => {
 
   it("routes a scope rule (the auto-titler lane) without catching other passthrough runs", () => {
     freshStore();
+    connectProvider("anthropic");
     writeRoutingTable({
       rules: [
         {
@@ -308,6 +333,8 @@ describe("routing store", () => {
 
   it("AND-chains predicates and respects first-match order", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({
       rules: [
         {
@@ -342,6 +369,9 @@ describe("routing store", () => {
 
   it("routes Flowdown planning, compilation, and coordination with real contexts", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
+    connectProvider("openai-codex");
     const plannerContext = {
       agentId: "flowdown-compiler",
       taskKind: "job",
@@ -654,15 +684,10 @@ describe("routing store", () => {
     expect(getPrimedContextWindow("provider-a", "removed")).toBeUndefined();
   });
 
-  it("uses a registered OAuth provider when no connection config row exists", () => {
+  it("uses a connected OAuth provider when no connection config row exists", () => {
     freshStore();
-    const cfg = {
-      auth: {
-        profiles: {
-          "openai-codex:operator": { provider: "openai-codex", mode: "oauth" },
-        },
-      },
-    } as PlayerOneConfig;
+    connectProvider("openai-codex");
+    const cfg = {} as PlayerOneConfig;
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-test-opus-b", "openai-codex/gpt-5.6-luna"]),
       capabilities: new Map(),
@@ -711,6 +736,8 @@ describe("routing store", () => {
 
   it("keeps operator ignores across catalogue changes and restores them explicitly", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [GPT, SONNET] } });
 
     expect(setModelIgnored(GPT, true)).toBe(true);
@@ -746,6 +773,8 @@ describe("routing store", () => {
 
   it("demotes a flagged fallback to last resort instead of losing it (mai incident)", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
 
     const healthy = resolveRoute({ cfg: {}, context: {} });
@@ -769,6 +798,8 @@ describe("routing store", () => {
 
   it("marks a dropped configured primary separately from a dropped fallback", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [GPT, SONNET] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
@@ -779,6 +810,8 @@ describe("routing store", () => {
 
   it("drops (and flags) a chain entry the catalogue does not know, reporting it as dropped", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("xai-img-test");
     const BOGUS = "xai-img-test/grok-4.3";
     _routerInternals.primedCatalogForTests = {
       known: new Set([SONNET]),
@@ -802,6 +835,8 @@ describe("routing store", () => {
 
   it("a fully collapsed per-chat pin falls through but carries its dropped report", async () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET] } });
     await setSessionRoute("agent:main:pinned", { models: [GPT] });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -814,6 +849,8 @@ describe("routing store", () => {
 
   it("carries a collapsed matching rule's primary into the lower route", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({
       default: { models: [SONNET] },
       rules: [
@@ -862,6 +899,8 @@ describe("routing store", () => {
 describe("quarantine last-resort demotion", () => {
   it("prefers healthy models and appends the flagged one behind them", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [GPT, SONNET, HAIKU] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
@@ -875,6 +914,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("never resurrects an operator ignore", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     setModelIgnored(GPT, true);
 
@@ -888,6 +929,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("restores only the automatic flag when both kinds are in one chain", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT, HAIKU] } });
     setModelIgnored(GPT, true);
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
@@ -921,6 +964,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("keeps a collapsed per-chat pin usable after the healthy chain (old tracker #346)", async () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET] } });
     await setSessionRoute("agent:main:pinned", { models: [GPT] });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -937,6 +982,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("appends a model dropped by two tiers only once", async () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     await setSessionRoute("agent:main:pinned", { models: [GPT] });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -950,6 +997,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("keeps several flagged models in their configured order", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT, HAIKU] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -977,10 +1026,20 @@ describe("quarantine last-resort demotion", () => {
 
   // The two guards compose in opposite directions -- the connected filter
   // REMOVES chain entries, the quarantine demotion RESTORES them -- so the
-  // cases below pin the seam between them. They matter because every OTHER
-  // restore case here runs with no provider connected at all, which is the
-  // fail-open path where the connectivity check is skipped entirely: without
-  // these two, inverting that check leaves the whole suite green.
+  // cases below pin the seam between them: a restore only for a connected
+  // provider, and none at all when nothing is connected.
+  it("restores nothing when no provider is connected at all", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, HAIKU] } });
+    flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
+
+    // Retrying a model whose provider has no account cannot succeed: the last
+    // resort reads the same connected set as every chain, empty included.
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.primary).toBeUndefined();
+    expect(route.restoredQuarantined).toBeUndefined();
+  });
+
   it("DOES retry a flagged model when its provider is connected", () => {
     freshStore();
     connectProvider("anthropic");
@@ -991,9 +1050,8 @@ describe("quarantine last-resort demotion", () => {
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
 
     const route = resolveRoute({ cfg, context: {} });
-    // A NON-EMPTY connected set, so the connectivity filter really runs here
-    // rather than failing open. The flag is a cache of one past dispatch and
-    // the provider is genuinely reachable, so the retry must survive.
+    // The flag is a cache of one past dispatch and the provider is genuinely
+    // reachable, so the retry must survive.
     expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(SONNET);
     expect(route.fallbacks).toEqual([HAIKU]);
     expect(route.restoredQuarantined).toEqual([HAIKU]);
@@ -1022,6 +1080,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("leaves a clean route untouched", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
 
     const route = resolveRoute({ cfg: {}, context: {} });
@@ -1032,6 +1092,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("stops retrying once the flag ages out, without changing the chain", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" });
     expect(resolveRoute({ cfg: {}, context: {} }).restoredQuarantined).toEqual([GPT]);
@@ -1046,6 +1108,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("announces the fail-open rather than doing it silently", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     const events: RouteEvent[] = [];
     setRouteEventSink((event) => events.push(event));
     try {
@@ -1060,6 +1124,8 @@ describe("quarantine last-resort demotion", () => {
 
   it("announces the fail-open once, not on every message", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
@@ -1233,6 +1299,8 @@ describe("legacy migration", () => {
 
   it("converts the legacy chain + per-agent models, preserving effective resolution", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(true);
 
     const def = resolveRoute({ cfg: legacyCfg, context: { agentId: "main" } });
@@ -1290,6 +1358,7 @@ describe("legacy migration", () => {
       },
     } as unknown as PlayerOneConfig;
     freshStore();
+    connectProvider(unique.provider);
     expect(migrateLegacyRoutingIntoStore(bareCfg)).toBe(true);
     for (const agentId of ["main", "bare-agent"]) {
       const route = resolveRoute({ cfg: bareCfg, context: { agentId } });
@@ -1315,6 +1384,8 @@ describe("legacy migration", () => {
     } as unknown as PlayerOneConfig;
 
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai-codex");
     expect(migrateLegacyRoutingIntoStore(fallbackOnlyCfg)).toBe(true);
 
     const defaults = resolveRoute({ cfg: fallbackOnlyCfg, context: { agentId: "main" } });
@@ -1343,6 +1414,7 @@ describe("legacy migration", () => {
     expect(fallbackOnly.fallbacks).toEqual([SONNET]);
 
     freshStore();
+    connectProvider("openai-codex");
     const emptyFallbackCfg = {
       ...fallbackOnlyCfg,
       agents: { defaults: { model: { fallbacks: [] } } },
@@ -1355,6 +1427,7 @@ describe("legacy migration", () => {
 
   it("never overwrites operator-configured routing", () => {
     freshStore();
+    connectProvider("anthropic");
     writeRoutingTable({ default: { models: [HAIKU] } });
     expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
     const route = resolveRoute({ cfg: legacyCfg, context: {} });
@@ -1439,28 +1512,34 @@ describe("coding/research capability scope (built-in fallback)", () => {
 
   it("routes a coding-scoped run to the catalogue's coding models with NO rule configured", () => {
     freshStore();
+    const kept = connectProvidersOf(CODERS);
     // routingScope "coding" (declared by coding/research workers) -> ctx.scope.
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("capability");
     expect(route.role).toBe("coding");
-    // The resolved chain is exactly the catalogue's coding-graded models — no pinned ids.
+    // The resolved chain is exactly the catalogue's coding-graded models on the connected providers, in catalogue
+    // order — no pinned ids.
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    expect(kept.length).toBeGreaterThan(1);
+    expect(chain).toEqual(kept);
   });
 
   it("routes a reasoning-scoped run to the catalogue's agentic reasoning models with NO rule", () => {
     freshStore();
     const REASONERS = curatedModelsForRole("reasoning");
     expect(REASONERS.length).toBeGreaterThan(0);
+    const kept = connectProvidersOf(REASONERS);
     const route = resolveRoute({ cfg: {}, context: { scope: "reasoning" } });
     expect(route.source).toBe("capability");
     expect(route.role).toBe("reasoning");
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(REASONERS);
+    expect(chain).toEqual(kept);
   });
 
   it("an operator rule on scope=coding WINS over the built-in capability fallback", () => {
     freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
     writeRoutingTable({
       rules: [
         {
@@ -1479,6 +1558,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
 
   it("a rule can target a capability with a { role } ref (no pinned ids)", () => {
     freshStore();
+    const kept = connectProvidersOf(CODERS);
     writeRoutingTable({
       rules: [
         {
@@ -1492,7 +1572,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("rule");
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    expect(chain).toEqual(kept);
   });
 
   // The operator's sanctioned "catalogue-graded role, one provider class"
@@ -1502,6 +1582,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
   // role form at all.
   it("a { role, provider } ref keeps the catalogue grading and narrows to one provider", () => {
     freshStore();
+    connectProvidersOf(CODERS);
     const codexCoders = CODERS.filter((ref) => ref.startsWith("openai-codex/"));
     expect(codexCoders.length).toBeGreaterThan(0);
     // The control that the narrowing is doing something: the role alone is
@@ -1529,6 +1610,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
 
   it("a { role } ref with no provider is unchanged", () => {
     freshStore();
+    const kept = connectProvidersOf(CODERS);
     writeRoutingTable({
       rules: [
         {
@@ -1541,7 +1623,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     });
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    expect(chain).toEqual(kept);
   });
 
   // The empty-answer contract is the resolver's existing one, not a new
@@ -1550,6 +1632,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
   // capability fallback, which sits below operator rules and above the default.
   it("a provider the role grades nothing for collapses the rule and resolution carries on", () => {
     freshStore();
+    connectProvidersOf(CODERS);
     writeRoutingTable({
       rules: [
         {
@@ -1665,7 +1748,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(route.dropped).toBeUndefined();
   });
 
-  it("an auth profile alone connects a provider (no config row, no store row)", () => {
+  it("a credential-less 1p.json auth.profiles entry alone does NOT connect a provider", () => {
     freshStore();
     const connectedId = codingProviders[1];
     const cfg = {
@@ -1673,19 +1756,40 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: { scope: "coding" } });
-    expect(route.source).toBe("capability");
-    expect(route.primary?.provider).toBe(connectedId);
+    expect(route.source).toBe("none");
+    expect(route.primary).toBeUndefined();
   });
 
-  it("FAILS OPEN: no visible connection at all leaves the chain untouched", () => {
+  it("no connection at all: Default Pool and a named pool both end in 'no provider is connected' (D-1205)", () => {
     freshStore();
-    // Absent signals mean "we cannot see the connections", not "there are
-    // none". Filtering here would strand every tenant on the platform
-    // constant, which is what the first pass at the implicit fix did.
-    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
-    expect(route.source).toBe("capability");
-    const chain = [`${route.primary?.provider}/${route.primary?.model}`, ...route.fallbacks];
-    expect(chain).toEqual(CODERS);
+    // Connectivity reads every signal (config rows, providers.db, auth profiles,
+    // stored accounts), so an empty set means nothing is connected. No pool is
+    // exempt: a capability, rule or default chain never hands out a provider
+    // with no account, and no paid route is reached by spilling over.
+    writeRoutingTable({
+      default: { models: [SONNET, GPT] },
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT, SONNET] } }],
+    });
+    writeAccountPool({
+      id: "client-b",
+      name: "Client B",
+      isDefault: false,
+      accountOrder: ["anthropic:work"],
+      strategy: { kind: "inherit" },
+    });
+    for (const poolId of [undefined, "client-b"]) {
+      for (const context of [{ scope: "coding" }, { agentId: "linus" }, {}]) {
+        const route = resolveRoute({ cfg: {}, context: { ...context, ...(poolId ? { poolId } : {}) } });
+        const label = JSON.stringify({ poolId, context });
+        expect(route.source, label).toBe("none");
+        expect(route.primary, label).toBeUndefined();
+        expect(route.source === "none" ? route.reason : undefined, label).toBe("no provider is connected");
+        // The chains the operator wrote say why each row left: not connected.
+        if (!("scope" in context)) {
+          expect(route.dropped?.map((row) => row.reason) ?? [], label).toContain("provider_not_connected");
+        }
+      }
+    }
   });
 
   it("a rule chain skips an unconnected entry, keeps the connected one, and reports it", () => {
@@ -1794,9 +1898,16 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(resolveRoute({ cfg: inlineKeyOnly, context: { agentId: "linus" } }).dropped).toEqual([
       { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
     ]);
-    const cfg = {
+    const staleProfileOnly = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
       auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
+    } as unknown as PlayerOneConfig;
+    expect(resolveRoute({ cfg: staleProfileOnly, context: { agentId: "linus" } }).dropped).toEqual([
+      { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
+    ]);
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as PlayerOneConfig;
     writeRoutingTable({
       rules: [

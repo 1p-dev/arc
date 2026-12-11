@@ -18,6 +18,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { canonicalModelKey } from "../model-key.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
 
@@ -57,12 +58,28 @@ export type RoutingUnavailableRow = {
 
 type StoreState = {
   db: DatabaseSync;
+  generation: number;
   revision: number;
+  /** Resolved path on disk (or `:memory:`). */
+  file: string;
+  /** True when `open()` created a fresh empty on-disk file with no pool rows (`account_pools` / `agent_pools`). */
+  createdEmpty: boolean;
   /** Prepared once per connection -- point queries run per message for weeks. */
   statements: Map<string, ReturnType<DatabaseSync["prepare"]>>;
 };
 
+export type RoutingStoreHandle = {
+  db: DatabaseSync;
+  generation: number;
+  readonly file?: string;
+  readonly createdEmpty?: boolean;
+  revision: () => number;
+  stmt: (sql: string) => ReturnType<DatabaseSync["prepare"]>;
+  bump: () => void;
+};
+
 let state: StoreState | null = null;
+let storeGeneration = 0;
 let openFailed = false;
 let dbPathOverride: string | null = null;
 
@@ -282,11 +299,40 @@ function migrate(db: DatabaseSync): void {
       model_key TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS account_pools (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+      account_order_json TEXT NOT NULL,
+      disabled_kinds_json TEXT,
+      strategy_json TEXT NOT NULL,
+      placement TEXT,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agent_pools (
+      agent_id TEXT PRIMARY KEY,
+      pool_id TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS migrated_profiles (
+      old_profile_id TEXT PRIMARY KEY,
+      new_profile_id TEXT NOT NULL,
+      migrated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS migrated_model_refs (
+      old_model_ref TEXT PRIMARY KEY,
+      new_model_ref TEXT NOT NULL,
+      migrated_at INTEGER NOT NULL
+    );
   `);
   addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
   // A rule's limit option (`onLimit`, harness scopes): added after the table; the previous image ignores it.
   addColumnIfMissing(db, "routing_rules", "on_limit", "TEXT");
   addColumnIfMissing(db, "routing_lists", "on_limit", "TEXT");
+  // Per-pool account placement override ("spread" | "fill" | "reserve"; NULL = inherit install-wide): added after the table; the previous image ignores it.
+  addColumnIfMissing(db, "account_pools", "placement", "TEXT");
   // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
   // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
   db.exec(`
@@ -337,6 +383,7 @@ function open(): StoreState | null {
     const sqlite = requireNodeSqlite();
     const file = routingDbPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    const existedBeforeOpen = file !== ":memory:" && fs.existsSync(file) && fs.statSync(file).size > 0;
     const db = new sqlite.DatabaseSync(file);
     // Wait for a lock rather than failing on it (#563). Every statement in
     // migrate() is a write, so any other connection holding one -- an
@@ -361,7 +408,12 @@ function open(): StoreState | null {
     }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
-    state = { db, revision: 1, statements: new Map() };
+    const hasPoolState =
+      Boolean(db.prepare("SELECT 1 FROM account_pools LIMIT 1").get()) ||
+      Boolean(db.prepare("SELECT 1 FROM agent_pools LIMIT 1").get());
+    const createdEmpty = file !== ":memory:" && !existedBeforeOpen && !hasPoolState;
+    storeGeneration += 1;
+    state = { db, generation: storeGeneration, revision: 1, file, createdEmpty, statements: new Map() };
     return state;
   } catch (err) {
     // Fail-open: routing degrades to the platform default chain; the runtime
@@ -390,6 +442,27 @@ function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
     s.statements.set(sql, prepared);
   }
   return prepared;
+}
+
+/**
+ * Shared connection handle for sibling routing-store modules (`pools-store.ts`,
+ * `migration-redirects.ts`) so every table in `routing.db` shares one connection,
+ * prepared-statement cache, and revision counter without bloating `store.ts`.
+ */
+export function openRoutingStoreHandle(): RoutingStoreHandle | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  return {
+    db: s.db,
+    generation: s.generation,
+    file: s.file,
+    createdEmpty: s.createdEmpty,
+    revision: () => s.revision,
+    stmt: (sql: string) => stmt(s, sql),
+    bump: () => bump(s),
+  };
 }
 
 /**
@@ -589,9 +662,15 @@ export function readRoutingTable(): ModelRoutingConfig {
     return {};
   }
   const lists: Record<string, RoutingList> = {};
-  for (const row of s.db
-    .prepare(`SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`)
-    .all() as Array<{ id: string; label: string | null; models_json: string; on_limit: string | null }>) {
+  for (const row of stmt(
+    s,
+    `SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`,
+  ).all() as Array<{
+    id: string;
+    label: string | null;
+    models_json: string;
+    on_limit: string | null;
+  }>) {
     const models = parseJson<string[]>(row.models_json);
     if (models) {
       lists[row.id] = {
@@ -602,9 +681,10 @@ export function readRoutingTable(): ModelRoutingConfig {
     }
   }
   const rules: RoutingRule[] = [];
-  for (const row of s.db
-    .prepare(`SELECT id, enabled, when_json, role, use_json, on_limit FROM routing_rules ORDER BY position, id`)
-    .all() as Array<{
+  for (const row of stmt(
+    s,
+    `SELECT id, enabled, when_json, role, use_json, on_limit FROM routing_rules ORDER BY position, id`,
+  ).all() as Array<{
     id: string;
     enabled: number;
     when_json: string;
@@ -637,7 +717,7 @@ export function readRoutingTable(): ModelRoutingConfig {
 }
 
 function readSetting<T>(s: StoreState, key: string): T | undefined {
-  const row = s.db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
+  const row = stmt(s, `SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
     | { value_json: string }
     | undefined;
   return parseJson<T>(row?.value_json);
@@ -1150,6 +1230,29 @@ export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
 }
 
 /**
+ * Clear the automatic "not in the catalogue" flags of these models, and only those: an operator's ignore and a
+ * "model not found" from a provider stay. For the models a removed account's `@profile` entries alone named, which
+ * compile once flagged as missing from the catalogue (Use in Arc, T-1206). Returns the keys cleared.
+ */
+export function clearCatalogueMissFlags(modelKeys: Iterable<string>): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const cleared: string[] = [];
+  const del = s.db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ? AND reason = 'not_in_catalog'`);
+  for (const key of new Set(modelKeys)) {
+    if (Number(del.run(key).changes) > 0) {
+      cleared.push(key);
+    }
+  }
+  if (cleared.length > 0) {
+    bump(s);
+  }
+  return cleared;
+}
+
+/**
  * Set or clear an operator-owned routing ignore. Unlike automatic availability
  * flags, an operator ignore survives catalogue changes until it is explicitly
  * removed. Setting it over an automatic flag promotes that row to operator
@@ -1241,11 +1344,10 @@ export function readSwitchesBeforeOff(kind: RoutingKind): Record<string, Exclude
   if (!s) {
     return {};
   }
-  const rows = s.db
-    .prepare(
-      `SELECT row_key, off_from FROM routing_model_switches WHERE kind = ? AND model_switch = 'off' AND off_from IS NOT NULL`,
-    )
-    .all(kind) as Array<{ row_key: string; off_from: string }>;
+  const rows = stmt(
+    s,
+    `SELECT row_key, off_from FROM routing_model_switches WHERE kind = ? AND model_switch = 'off' AND off_from IS NOT NULL`,
+  ).all(kind) as Array<{ row_key: string; off_from: string }>;
   const before: Record<string, Exclude<ModelSwitch, "off">> = {};
   for (const row of rows) {
     if (row.off_from === "always" || row.off_from === "never") {
@@ -1265,9 +1367,10 @@ export function readModelSwitches(kind: RoutingKind): { allowed: string[]; block
   if (!s) {
     return { allowed: [], blocked: [], off: [] };
   }
-  const rows = s.db
-    .prepare(`SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`)
-    .all(kind) as Array<{ row_key: string; model_switch: string }>;
+  const rows = stmt(
+    s,
+    `SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`,
+  ).all(kind) as Array<{ row_key: string; model_switch: string }>;
   return {
     allowed: rows.filter((row) => row.model_switch === "always").map((row) => row.row_key),
     blocked: rows.filter((row) => row.model_switch === "never").map((row) => row.row_key),
@@ -1278,6 +1381,80 @@ export function readModelSwitches(kind: RoutingKind): { allowed: string[]; block
 /** The models the operator allowed for a kind, as the kind's row keys. */
 export function readAllowedModelKeys(kind: RoutingKind = "chat"): Set<string> {
   return new Set(readModelSwitches(kind).allowed);
+}
+
+function rowKeyMatchesRemovedProviders(rowKey: string, removedProviders: ReadonlySet<string>): boolean {
+  const trimmed = rowKey.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const slash = trimmed.indexOf("/");
+  const provider = slash > 0 ? trimmed.slice(0, slash) : trimmed;
+  return removedProviders.has(normalizeProviderId(provider));
+}
+
+/**
+ * Remove per-model switch and kind-order rows belonging to a deleted provider
+ * (T-1207-provider-delete-leaves-model-rows, T-1209). Called only after an
+ * explicit operator removal of a provider or its last account; never by a
+ * router sync or boot pass. Returns how many rows were deleted from each table.
+ */
+export async function deleteProviderModelRows(
+  providerIds: Iterable<string>,
+  options?: { preserveModelSwitchesFor?: ReadonlySet<string> },
+): Promise<{ switchesDeleted: number; kindOrderDeleted: number }> {
+  const removed = new Set(
+    [...providerIds]
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .map((id) => normalizeProviderId(id)),
+  );
+  if (removed.size === 0) {
+    return { switchesDeleted: 0, kindOrderDeleted: 0 };
+  }
+  const switchProviders = new Set([...removed].filter((id) => !options?.preserveModelSwitchesFor?.has(id)));
+  const s = open();
+  if (!s) {
+    return { switchesDeleted: 0, kindOrderDeleted: 0 };
+  }
+  const counts = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      let switchesDeleted = 0;
+      if (switchProviders.size > 0) {
+        const delSwitch = db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`);
+        for (const row of db.prepare(`SELECT kind, row_key FROM routing_model_switches`).all() as Array<{
+          kind: string;
+          row_key: string;
+        }>) {
+          if (rowKeyMatchesRemovedProviders(row.row_key, switchProviders)) {
+            switchesDeleted += Number(delSwitch.run(row.kind, row.row_key).changes ?? 0);
+          }
+        }
+      }
+      let kindOrderDeleted = 0;
+      const delOrder = db.prepare(`DELETE FROM routing_kind_order WHERE kind = ? AND row_key = ?`);
+      for (const row of db.prepare(`SELECT kind, row_key FROM routing_kind_order`).all() as Array<{
+        kind: string;
+        row_key: string;
+      }>) {
+        if (rowKeyMatchesRemovedProviders(row.row_key, removed)) {
+          kindOrderDeleted += Number(delOrder.run(row.kind, row.row_key).changes ?? 0);
+        }
+      }
+      db.exec("COMMIT");
+      return { switchesDeleted, kindOrderDeleted };
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  const result = counts ?? { switchesDeleted: 0, kindOrderDeleted: 0 };
+  if (result.switchesDeleted > 0 || result.kindOrderDeleted > 0) {
+    bump(s);
+    emitRouteEvent({ type: "route.table_updated" });
+  }
+  return result;
 }
 
 /**
@@ -1330,6 +1507,46 @@ export function setAgentsMayAskOutsideRouting(on: boolean): boolean {
 const HARNESS_POOL_SETTING_PREFIX = "harnessPool:";
 const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
 
+export type HarnessPoolValueReadResult =
+  | { status: "present"; value: unknown }
+  | { status: "absent" }
+  | { status: "unavailable"; error?: string }
+  | { status: "malformed"; error?: string };
+
+/**
+ * Strict read of a coding harness's stored pool/binding setting (`harnessPool:<name>`):
+ * distinguishes an absent row (`"absent"`, store opened cleanly and row not found) from
+ * a store open/read failure (`"unavailable"`) or corrupt JSON (`"malformed"`), so
+ * payer-fenced callers fail closed instead of falling back to legacy family-plan defaults.
+ */
+export function readHarnessPoolValueStrict(harness: string): HarnessPoolValueReadResult {
+  let s: StoreState | null;
+  try {
+    s = open();
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!s) {
+    return { status: "unavailable" };
+  }
+  let row: { value_json: string } | undefined;
+  try {
+    row = stmt(s, `SELECT value_json FROM routing_settings WHERE key = ?`).get(
+      `${HARNESS_POOL_SETTING_PREFIX}${harness}`,
+    ) as { value_json: string } | undefined;
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!row) {
+    return { status: "absent" };
+  }
+  try {
+    return { status: "present", value: JSON.parse(row.value_json) as unknown };
+  } catch (error) {
+    return { status: "malformed", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * A coding harness's own list of accounts, its pool, as stored: one routing setting per harness (`harnessPool:<name>`),
  * beside the harness's rule and in the same store, so a backup and a restore carry both, and the previous image, which
@@ -1337,8 +1554,8 @@ const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
  * only keeps it. Undefined when the harness has none, or the store cannot be read.
  */
 export function readHarnessPoolValue(harness: string): unknown {
-  const s = open();
-  return s ? readSetting<unknown>(s, `${HARNESS_POOL_SETTING_PREFIX}${harness}`) : undefined;
+  const result = readHarnessPoolValueStrict(harness);
+  return result.status === "present" ? result.value : undefined;
 }
 
 /** Store a harness's list (undefined: its list goes, and its pool is its defaults again). Throws when the store cannot be written. */
@@ -1663,7 +1880,7 @@ export function hasModelPinGrant(modelKey: string, now: number = Date.now()): bo
   if (!s) {
     return false;
   }
-  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+  const row = stmt(s, `SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
     | { expires_at: number }
     | undefined;
   return row !== undefined && row.expires_at > now;
@@ -1675,13 +1892,13 @@ export function redeemModelPinGrant(modelKey: string, now: number = Date.now()):
   if (!s) {
     return false;
   }
-  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+  const row = stmt(s, `SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
     | { expires_at: number }
     | undefined;
   if (!row) {
     return false;
   }
-  s.db.prepare(`DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
+  stmt(s, `DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
   return row.expires_at > now;
 }
 
@@ -1702,9 +1919,9 @@ export function readRetryableUnavailableModelKeys(): Set<string> {
   if (!s) {
     return new Set();
   }
-  const rows = s.db
-    .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'model_not_found'`)
-    .all() as Array<{ model_key: string }>;
+  const rows = stmt(s, `SELECT model_key FROM routing_unavailable WHERE reason = 'model_not_found'`).all() as Array<{
+    model_key: string;
+  }>;
   return new Set(rows.map((r) => r.model_key));
 }
 
@@ -1720,9 +1937,9 @@ export function readOperatorIgnoredModelKeys(): Set<string> {
   if (!s) {
     return new Set();
   }
-  const rows = s.db
-    .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`)
-    .all() as Array<{ model_key: string }>;
+  const rows = stmt(s, `SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`).all() as Array<{
+    model_key: string;
+  }>;
   return new Set(rows.map((r) => r.model_key));
 }
 
@@ -1731,7 +1948,7 @@ export function readUnavailableModelKeys(): Set<string> {
   if (!s) {
     return new Set();
   }
-  const rows = s.db.prepare(`SELECT model_key FROM routing_unavailable`).all() as Array<{
+  const rows = stmt(s, `SELECT model_key FROM routing_unavailable`).all() as Array<{
     model_key: string;
   }>;
   return new Set(rows.map((r) => r.model_key));
@@ -1746,7 +1963,7 @@ export function readUnavailableModels(): Array<Pick<RoutingUnavailableRow, "mode
   if (!s) {
     return [];
   }
-  const rows = s.db.prepare(`SELECT model_key, reason FROM routing_unavailable`).all() as Array<{
+  const rows = stmt(s, `SELECT model_key, reason FROM routing_unavailable`).all() as Array<{
     model_key: string;
     reason: RoutingUnavailableRow["reason"];
   }>;

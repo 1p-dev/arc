@@ -30,7 +30,9 @@
 #                      TypeScript config changed. It runs TypeScript 5.9, where
 #                      tsgo and the lint run 7, and it emits declarations, so it
 #                      fails on what they pass: four `for await` loops over a
-#                      fetch body stopped the runtime build on main (2026-11-17)
+#                      fetch body stopped the runtime build on main (2026-11-17).
+#                      Skipped only when run-on's dist build already built this
+#                      clean HEAD:runtime tree (RUN_ON_DIST_TREE)
 #   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
 #                      path to a changed file: the battery's own rules, so this
 #                      is not a list to keep up to date. With them, the changed
@@ -45,9 +47,9 @@
 #                      lanes (A-1125-33, 25 Nov 2026: #228's first-start config
 #                      write broke the wizard test, and a tool factory count was
 #                      left stale)
-#   CI tests           the ci-* platform tests, only when the CI scripts changed:
-#                      they walk the repository, so the rules select them for
-#                      every change, and they test nothing else
+#   CI tests           each listed CI platform test (CI_TESTS) only when a path
+#                      it reads changed (CI_TEST_PATHS_JSON): they walk the
+#                      repository, so the rules select them for every change
 #
 # WHAT IT LEAVES OUT. `vitest related`, which stays its own step (AGENTS.md): on a
 # widely imported module it selects most of the runtime, and in this script it held
@@ -103,7 +105,66 @@ WHOLE_TREE_LIMIT="${CHECK_LANDING_WHOLE_TREE_LIMIT:-30m}"
 unset LIMIT_FOR_STEP   # set only by the calls below, never by the caller's environment
 # How much of a failed step's log is printed with its verdict.
 FAIL_TAIL=40
-CI_TESTS=(unit/ci-battery-workflow.test.ts unit/ci-lane-scope.test.ts unit/ci-affected-tests.test.ts)
+CI_TESTS=(
+  unit/ci-battery-workflow.test.ts
+  unit/ci-lane-scope.test.ts
+  unit/ci-affected-tests.test.ts
+)
+# Per-test repo paths each CI test reads (exact paths or lane-scope globs, repo-relative).
+# check-landing runs only the CI tests whose listed paths intersect the changed files;
+# platform-tests/unit/check-landing.test.ts guards that no CI test reads outside its list.
+read -r -d '' CI_TEST_PATHS_JSON <<'CI_PATHS_EOF' || true
+{
+  "unit/ci-battery-workflow.test.ts": [
+    ".github/workflows/*.yml",
+    ".github/workflows/*.yaml",
+    "scripts/test-all.sh",
+    "scripts/lane-scope.py",
+    "scripts/typecheck-baseline.txt",
+    "scripts/boot-matrix/run.sh",
+    "scripts/ci/battery-artefacts.sh",
+    "scripts/ci/battery-bases.py",
+    "scripts/ci/battery-changes.sh",
+    "scripts/ci/battery-matrix.sh",
+    "scripts/ci/battery-plan.sh",
+    "scripts/ci/battery-run-lane.sh",
+    "scripts/ci/battery-summary.sh",
+    "scripts/ci/install-runtime-principal.sh",
+    "scripts/ci/must-run-tests.txt",
+    "ops/ci-runner/box.conf.example",
+    "runtime/package.json",
+    "runtime/scripts/run-check-boundaries.mjs",
+    "runtime/scripts/runtime-principal.sh",
+    "runtime/test/helpers/timeout-scale.ts",
+    "runtime/vitest.e2e.config.ts",
+    "fixtures/a2a-peer/package-lock.json",
+    "packages/web-sdk/package-lock.json",
+    "platform-tests/unit/ci-battery-workflow.test.ts",
+    "platform-tests/helpers/battery-env.ts"
+  ],
+  "unit/ci-lane-scope.test.ts": [
+    "scripts/test-all.sh",
+    "scripts/lane-scope.py",
+    "scripts/ci/opaque-edges.json",
+    "runtime/package.json",
+    "runtime/scripts/*.mjs",
+    "runtime/scripts/*.ts",
+    "runtime/scripts/*.js",
+    "platform-tests/unit/ci-lane-scope.test.ts",
+    "platform-tests/helpers/battery-env.ts"
+  ],
+  "unit/ci-affected-tests.test.ts": [
+    "scripts/ci/affected-tests.mjs",
+    "scripts/test-all.sh",
+    "scripts/lane-scope.py",
+    "scripts/ci/opaque-edges.json",
+    "scripts/ci/must-run-tests.txt",
+    "platform-tests/fixtures/affected-tests/**",
+    "platform-tests/unit/ci-affected-tests.test.ts",
+    "platform-tests/helpers/battery-env.ts"
+  ]
+}
+CI_PATHS_EOF
 
 SINCE=""
 LIST=0
@@ -241,13 +302,17 @@ EOF
 [ $? -eq 0 ] || exit 2
 
 # One list per line of what to run, from the changed files and the rules' hits.
-python3 - "$ROOT" "$CHANGED" "$WORK" "$BOOT_PATHS" "${#PINS[@]}" "${PINS[@]}" "${#RUNTIME_PINS[@]}" "${RUNTIME_PINS[@]}" "${#BOOT_CANARIES[@]}" "${BOOT_CANARIES[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
-import json, os, re, subprocess, sys
+python3 - "$SCOPE" "$ROOT" "$CHANGED" "$WORK" "$BOOT_PATHS" "$CI_TEST_PATHS_JSON" "${#CI_TESTS[@]}" "${CI_TESTS[@]}" "${#PINS[@]}" "${PINS[@]}" "${#RUNTIME_PINS[@]}" "${RUNTIME_PINS[@]}" "${#BOOT_CANARIES[@]}" "${BOOT_CANARIES[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
+import importlib.util, json, os, re, subprocess, sys
 
-root, changed_path, work, boot_paths, *rest = sys.argv[1:]
+scope_path, root, changed_path, work, boot_paths, ci_test_paths_json, *rest = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("lane_scope", scope_path)
+lane_scope = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lane_scope)
 def take(items):
     count = int(items[0])
     return items[1 : 1 + count], items[1 + count :]
+ci_tests, rest = take(rest)
 pins, rest = take(rest)
 runtime_pins, rest = take(rest)
 boot_canaries, fallback = take(rest)
@@ -275,7 +340,7 @@ OXLINT_IGNORES = [p.rstrip("/") for p in re.findall(r'"([^"]+)"', _ignore_block.
 def oxlint_ignores(rel):
     return any(rel == name or rel.startswith(name + "/") for name in OXLINT_IGNORES)
 TEST = re.compile(r"\.test\.tsx?$")
-CI_PATH = re.compile(r"^(scripts/|\.github/|ops/ci-runner/)")
+ci_test_paths = json.loads(ci_test_paths_json)
 
 def is_runnable(path):
     return TEST.search(path) and ".e2e.test." not in path
@@ -302,9 +367,16 @@ if runtime_changed:
 # The changed test files themselves.
 runtime_whole |= {p for p in runtime_changed if is_runnable(p)}
 platform_whole |= {p for p in live if p.startswith("platform-tests/") and is_runnable(p)}
-# The ci-* tests walk the repository, so the rules select them for every change.
-ci_changed = any(CI_PATH.search(p) for p in changed)
-platform_whole = {p for p in platform_whole if not os.path.basename(p).startswith("ci-")}
+# The listed CI_TESTS walk the repository, so the rules select them for every change.
+# Run each listed CI test only when a changed path matches its declared path list,
+# leaving other platform-tests/unit/ci-*.test.ts files (such as workflow pins) to the
+# normal reference, walker and changed-file rules.
+ci_selected = [
+    test for test in ci_tests
+    if any(lane_scope.matches_any(p, ci_test_paths.get(test, [])) for p in changed)
+]
+ci_managed = {f"platform-tests/{test}" for test in ci_tests}
+platform_whole -= ci_managed
 # The smoke tests need .env.test and a live runtime (PLAYER_ONE_URL), and the unit
 # lane (`vitest run --dir unit`) never runs them; the rules' reference walk can
 # still reach one, and a path they cannot narrow adds every test under the tree.
@@ -318,6 +390,7 @@ lists = {
     "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/") and not oxlint_ignores(p[len("runtime/"):])],
     "runtime-whole": sorted(p[len("runtime/"):] for p in runtime_whole),
     "platform-whole": sorted(p[len("platform-tests/"):] for p in platform_whole),
+    "ci-tests": ci_selected,
 }
 for name, items in lists.items():
     with open(f"{work}/{name}.list", "w", encoding="utf-8") as fh:
@@ -332,8 +405,7 @@ with open(f"{work}/flags", "w", encoding="utf-8") as fh:
         for p in changed
     )
     fh.write(f"DTS={1 if dts else 0}\n")
-    fh.write(f"CI_CHANGED={1 if ci_changed else 0}\n")
-    fh.write(f"NOTHING={1 if all(s.startswith('skip:') for s in scopes.values()) and not ci_changed else 0}\n")
+    fh.write(f"NOTHING={1 if all(s.startswith('skip:') for s in scopes.values()) and not ci_selected else 0}\n")
 with open(f"{work}/full.txt", "w", encoding="utf-8") as fh:
     fh.writelines(f"{lane}: {scope[len('full:'):]}\n" for lane, scope in full.items())
 EOF
@@ -344,6 +416,19 @@ EOF
 mapfile -t LINT < "$WORK/lint.list"
 mapfile -t RUNTIME_WHOLE < "$WORK/runtime-whole.list"
 mapfile -t PLATFORM_WHOLE < "$WORK/platform-whole.list"
+mapfile -t CI_SELECTED < "$WORK/ci-tests.list"
+
+# Chromium tests fail on the default runner image (no libglib-2.0.so.0); mirror the pool driver's rule
+# (any *.chromium.test.ts in the plan needs the -browser runner image).
+RUNNER_IMAGE=default
+for _test in ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"} ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}; do
+  case "$_test" in
+    *.chromium.test.ts | *.chromium.test.tsx)
+      RUNNER_IMAGE=browser
+      break
+      ;;
+  esac
+done
 
 echo "check-landing: $(grep -cv '^#' "$CHANGED") changed file(s)$([ "$LIST" = 1 ] || echo ", log in ${WORK#"$ROOT"/}")"
 if [ "$NOTHING" = 1 ]; then
@@ -367,8 +452,9 @@ if [ "$LIST" = 1 ]; then
   plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
   plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
   plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
-  [ "$CI_CHANGED" = 1 ] && plan "CI tests:" "${CI_TESTS[@]}"
+  [ "${#CI_SELECTED[@]}" -eq 0 ] || plan "CI tests:" "${CI_SELECTED[@]}"
   echo "step limits: ${STEP_LIMIT}, the whole-tree steps ${WHOLE_TREE_LIMIT}"
+  echo "runner image: ${RUNNER_IMAGE}"
   exit 0
 fi
 
@@ -405,16 +491,29 @@ step() {
 [ "$BOUNDARIES" = 0 ] || step boundaries . pnpm --dir runtime -s check:boundaries
 # The heap the runners' dist build gives it: the program is most of the runtime,
 # and Node's default heap runs out (2026-11-17, at 2 GB on cmt).
+dts_built_with_dist() {
+  local rt_tree rt_status
+  [ -n "${RUN_ON_DIST_TREE:-}" ] || return 1
+  [ -f "$ROOT/runtime/dist/plugin-sdk/index.d.ts" ] || return 1
+  rt_tree=$(git -C "$ROOT" rev-parse --verify "HEAD:runtime" 2>/dev/null) || return 1
+  [ "$RUN_ON_DIST_TREE" = "$rt_tree" ] || return 1
+  rt_status=$(git -C "$ROOT" status --porcelain -- runtime 2>/dev/null) || return 1
+  [ -z "$rt_status" ]
+}
 if [ "$DTS" = 1 ]; then
-  step plugin-sdk-dts runtime env NODE_OPTIONS=--max-old-space-size=6144 pnpm -s build:plugin-sdk:dts \
-    --outDir "$WORK/plugin-sdk-dts" --tsBuildInfoFile "$WORK/plugin-sdk-dts/.tsbuildinfo"
-  rm -rf "$WORK/plugin-sdk-dts"
+  if dts_built_with_dist; then
+    echo "PASS  plugin-sdk-dts  0s (built with the dist at runtime tree $RUN_ON_DIST_TREE)"
+  else
+    step plugin-sdk-dts runtime env NODE_OPTIONS=--max-old-space-size=6144 pnpm -s build:plugin-sdk:dts \
+      --outDir "$WORK/plugin-sdk-dts" --tsBuildInfoFile "$WORK/plugin-sdk-dts/.tsbuildinfo"
+    rm -rf "$WORK/plugin-sdk-dts"
+  fi
 fi
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
   || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
 [ "${#PLATFORM_WHOLE[@]}" -eq 0 ] \
   || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step platform-whole-tree platform-tests npx vitest run --passWithNoTests "${PLATFORM_WHOLE[@]}"
-[ "$CI_CHANGED" = 0 ] || step ci-tests platform-tests npx vitest run "${CI_TESTS[@]}"
+[ "${#CI_SELECTED[@]}" -eq 0 ] || step ci-tests platform-tests npx vitest run "${CI_SELECTED[@]}"
 
 if [ "${#FAILED[@]}" -gt 0 ]; then
   echo "check-landing: FAILED: ${FAILED[*]}. Do not land this yet."

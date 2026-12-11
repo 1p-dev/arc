@@ -72,15 +72,42 @@ export type Placement = {
 
 function countedWindows(profile: PlacementProfile, windows: readonly UsageWindow[]): UsageWindow[] {
   const labels = profile.windows;
-  if (labels.length === 0) {
-    const primary = windows.find((w) => w.accountWide !== false);
-    return primary ? [primary] : [];
+  if (labels.length > 0) {
+    const matched = labels.flatMap((label) => windows.filter((w) => w.label === label));
+    if (matched.length > 0) {
+      return matched;
+    }
   }
-  return labels.flatMap((label) => windows.filter((w) => w.label === label));
+  // Account-wide windows first: the first is scored as primary, and any maxed
+  // account-wide window (such as Week at 100%) stops new placements while
+  // supplemental model meters (`accountWide: false`) still cannot veto.
+  const accountWide = windows.filter((w) => w.accountWide !== false);
+  if (accountWide.length > 0) {
+    return accountWide;
+  }
+  // Multi-group accounts (Antigravity: "Gemini Models · …" beside "Claude and GPT models · …")
+  // expose only group-scoped windows. Weigh the fullest window as primary so a
+  // week-full account is skipped in favour of a sibling with room.
+  const groupNames = new Set<string>();
+  for (const w of windows) {
+    const sep = w.label.indexOf(" · ");
+    if (sep <= 0) {
+      return [];
+    }
+    groupNames.add(w.label.slice(0, sep).trim());
+  }
+  if (groupNames.size < 2) {
+    return [];
+  }
+  return windows.toSorted((a, b) => b.usedPercent - a.usedPercent);
 }
 
 function isKnown(candidate: PlacementCandidate): boolean {
-  return candidate.windows !== undefined && candidate.fresh !== false;
+  return (
+    candidate.windows !== undefined &&
+    candidate.fresh !== false &&
+    countedWindows(candidate.profile, candidate.windows).length > 0
+  );
 }
 
 function primaryOf(candidate: PlacementCandidate): number | undefined {
@@ -114,6 +141,13 @@ function isPastStop(weighed: Weighed): boolean {
   return weighed.windows.some((w) => w.usedPercent >= weighed.candidate.profile.stopNewAt);
 }
 
+/** True when a candidate has a fresh counted window reading at or past 100% (real limit reached). */
+function isAtLimit(candidate: PlacementCandidate): boolean {
+  return (
+    isKnown(candidate) && countedWindows(candidate.profile, candidate.windows ?? []).some((w) => w.usedPercent >= 100)
+  );
+}
+
 /** Lower is more room: the primary window's use plus the recent placements, over the plan's weight. */
 function score(weighed: Weighed): number {
   const { profile, recentPlacements } = weighed.candidate;
@@ -142,7 +176,11 @@ export function placeAccount(params: PlaceAccountParams): Placement {
     return { profileId: undefined, allPastStop: false };
   }
   if (strategy === "fill") {
-    return { profileId: candidates[0].profileId, allPastStop: false };
+    const open = candidates.find((c) => !isAtLimit(c));
+    if (open) {
+      return { profileId: open.profileId, allPastStop: false };
+    }
+    return { profileId: candidates[0].profileId, allPastStop: true };
   }
   const reserve = strategy === "reserve" ? params.reserve : undefined;
   if (reserve && !reserve.mayUse) {

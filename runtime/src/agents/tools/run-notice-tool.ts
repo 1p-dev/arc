@@ -7,8 +7,10 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { mintRunNoticeUrl, RUN_NOTICE_LIMITS, type RunNoticeMintDeps } from "../../run-notice/mint.js";
 import { RUN_RESULT_STATUSES } from "../../run-notice/payload.js";
 import { buildRedactedRunNoticeMetadata } from "../../run-notice/redact.js";
+import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
 /**
@@ -44,7 +46,7 @@ export const RunNoticeInput = Type.Object(
 const DEFAULT_DEPS: RunNoticeMintDeps = { now: Date.now, publicBaseUrl: getPublicBaseUrl, create: createEndpoint };
 
 export function createRunNoticeTool(
-  ctx: { sessionKey?: string; sandboxed?: boolean },
+  ctx: { sessionKey?: string; sandboxed?: boolean; runId?: string; origin?: TurnOrigin },
   deps: RunNoticeMintDeps = DEFAULT_DEPS,
 ) {
   return {
@@ -61,11 +63,14 @@ export function createRunNoticeTool(
         return toolErrorResult("sandbox_forbidden", "A sandboxed session cannot take notices from other machines.");
       }
       const minutes = typeof params.expires_minutes === "number" ? params.expires_minutes : undefined;
+      const hasTurn = Boolean(ctx.origin || ctx.runId?.trim());
+      const creatorStamp = hasTurn ? turnProvenanceStamp(ctx.origin ?? readRunTurnOrigin(ctx.runId)) : undefined;
       const minted = mintRunNoticeUrl(
         {
           sessionKey,
           agentId: resolveAgentIdFromSessionKey(sessionKey),
           ...(minutes !== undefined ? { minutes } : {}),
+          ...(hasTurn ? { originRecorded: true, ...creatorStamp } : {}),
         },
         deps,
       );
@@ -99,7 +104,9 @@ export function createRunNoticeTool(
         url: minted.url,
         expiresAt: expiresAtIso,
         message:
-          "Give the URL to the run in its environment only. When it posts, its result reaches this chat as a notice: you need not wait for the run inside your turn.",
+          "Give the URL to the run in its environment only (or write it straight into the run's env file). " +
+          "The URL is shown live once in this turn only and appears redacted in saved history. " +
+          "When it posts, its result reaches this chat as a notice: you need not wait for the run inside your turn.",
       };
       const redactedMetadata = buildRedactedRunNoticeMetadata({
         id: minted.id,

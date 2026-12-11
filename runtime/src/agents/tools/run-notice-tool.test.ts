@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { harnessSessionSecrets } from "../../acp/harness-client/session-secrets.js";
 import type { WebhookEndpoint } from "../../infra/webhook-endpoints.js";
 import type { RunNoticeMintDeps } from "../../run-notice/mint.js";
-import { RUN_NOTICE_URL_REDACTED } from "../../run-notice/redact.js";
+import { RUN_NOTICE_RESULT_MESSAGE_MARKER, RUN_NOTICE_URL_REDACTED } from "../../run-notice/redact.js";
 import { hasSensitiveMarker, redactSensitiveToolResult } from "../sensitive-tool-result.js";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "./run-notice-tool.js";
@@ -88,6 +88,11 @@ describe("the run_notice tool", () => {
     // Live creating-turn result keeps the full usable URL and skips tool-result-mask.
     expect(hasSensitiveMarker(result)).toBe(true);
     expect(result.content[0]?.text).toContain(syntheticUrl);
+    const livePayload = JSON.parse(result.content[0]?.text ?? "{}") as { message?: string };
+    expect(livePayload.message).toContain(RUN_NOTICE_RESULT_MESSAGE_MARKER);
+    expect(livePayload.message).toContain("env file");
+    expect(livePayload.message).toContain("shown live once in this turn only");
+    expect(livePayload.message).toContain("redacted in saved history");
     expect(details(result)).toMatchObject({ status: "ok", url: syntheticUrl });
     expect(harnessSessionSecrets(sessionKey)).toContain(syntheticUrl);
     expect(harnessSessionSecrets(sessionKey)).toContain(syntheticToken);

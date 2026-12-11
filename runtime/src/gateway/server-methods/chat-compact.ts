@@ -7,6 +7,7 @@ import {
   type SessionCompactionOutcome,
 } from "../../agents/compaction-request.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
+import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { normalizeThinkLevel } from "../../auto-reply/thinking.shared.js";
@@ -18,6 +19,9 @@ import {
 } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
+import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
+import { platformCallerSenderFields } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
@@ -57,6 +61,9 @@ function answeredOutcome(outcome: SessionCompactionOutcome): AnsweredOutcome {
   return rest;
 }
 
+/** The operator's own "Compact now", on a connection carrying owner authority (`isOperatorCompactClient`). */
+const OPERATORS_OWN_COMPACT: TurnUseContext = Object.freeze({ unattended: false, outside: false });
+
 export type ChatCompactAnswer =
   | ({ ok: true; key: string } & AnsweredOutcome)
   | { ok: true; key: string; status: "started"; episodeId: string };
@@ -72,7 +79,11 @@ function isOperatorCompactClient(client: GatewayRequestHandlerOptions["client"])
     return false;
   }
   const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
-  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
+  return connectionCarriesOwnerAuthority({
+    scopes,
+    ...appSenderFields(client).ownerConnection,
+    ...platformCallerSenderFields(client).ownerConnection,
+  });
 }
 
 /** The separate compactor for this session, as `/compact` calls it, from the session's own record. */
@@ -84,16 +95,27 @@ async function compactWithSeparateCompactor(params: {
   sessionFile: string;
   episodeId: string;
   personsOwnChat: boolean;
+  confirmedPins?: readonly string[];
 }): Promise<CompactorFallbackResult> {
   const { cfg, entry, agentId } = params;
   const model = resolveSessionModelRef(cfg, entry, agentId);
   const agentDir = resolveAgentDir(cfg, agentId);
+  const activePoolId = resolveActivePoolForContext({
+    sessionPoolId: entry.poolId,
+    sessionPoolAssignedBy: entry.poolAssignedBy,
+    agentId,
+    projectId: readSessionProjectId(params.sessionKey),
+  }).poolId;
   const account = resolveCompactionAccount({
     cfg,
     entry,
     provider: model.provider,
     agentDir,
     personsOwnChat: params.personsOwnChat,
+    poolId: activePoolId,
+    // The operator's own ask is attended and inside; any other caller names no turn, so it is judged as an unknown one
+    // (from outside, fail closed; T-1206).
+    ...(params.personsOwnChat ? {} : { turnContext: UNKNOWN_TURN_USE_CONTEXT }),
   });
   if ("skip" in account) {
     log.info(`evt=chat_compact_skipped reason=${account.skip} episode=${params.episodeId}`);
@@ -115,13 +137,18 @@ async function compactWithSeparateCompactor(params: {
     provider: model.provider,
     model: model.model,
     authProfileId: account.profileId,
+    poolId: activePoolId,
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
-    // The operator's own request, on a connection the method's scope admitted.
-    senderIsOwner: true,
+    // The turn its keys are judged by (T-1207), as its account pick above is: the operator's own ask on their verified
+    // connection is inside and attended; any other caller is an unknown turn (outside, fail closed).
+    turnContext: params.personsOwnChat ? OPERATORS_OWN_COMPACT : UNKNOWN_TURN_USE_CONTEXT,
+    // Owner authority follows the calling connection (software and non-owner callers stay non-owner).
+    senderIsOwner: params.personsOwnChat,
     operationId: params.episodeId,
     // The executor writes the episode's `requested` entry when it starts.
     requestSource: "user",
+    ...(params.confirmedPins?.length ? { confirmedPins: params.confirmedPins } : {}),
   });
   return {
     ok: result.ok,
@@ -170,7 +197,8 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
     };
     const personsOwnChat = isOperatorCompactClient(client);
     const deps = liveSessionCompactionDeps({
-      fallback: (episodeId) =>
+      cfg,
+      fallback: (episodeId, opts) =>
         compactWithSeparateCompactor({
           cfg,
           sessionKey: canonicalKey,
@@ -179,6 +207,7 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
           sessionFile,
           episodeId,
           personsOwnChat,
+          confirmedPins: opts?.confirmedPins,
         }),
       // A compaction like any other: whatever counts them (context_search
       // tells a session how to read its results again after one) sees it.

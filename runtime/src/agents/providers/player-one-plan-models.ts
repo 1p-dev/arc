@@ -1,13 +1,14 @@
 /**
  * Player One AI (A-1201-11, plan sections 2, 4 and 7): a plan's real model, offered as one row named "Player One AI".
  *
- * A plan account offers exactly one model, `player-one-provider/player-one-ai`. It runs the plan's real model on that
+ * A trial plan account offers exactly one model, `player-one-trial/player-one-ai`. It runs the plan's real model on that
  * model's own wire, with the real model's limits and request facts, at the plan's fixed effort. Nothing Arc shows or
  * records names the real model: the row's id and name are the plan's, and the real id is handed to the adapter only,
  * at the one seam every provider stream passes (`agents/pi-api-registry.ts`, `streamAsPlayerOnePlanModel`).
  *
- * How: while a plan holds a model, the catalogue in hand carries one Player One Provider row in place of the
- * provider's curated rows (a catalogue overlay, `catalog/catalogue-holder.ts`). Every reader of the catalogue then
+ * How: while a trial plan holds a model, the catalogue in hand carries a Player One Trial entry whose one row is the
+ * plan's (a catalogue overlay, `catalog/catalogue-holder.ts`); Player One Provider keeps its own rows (D-1207, two
+ * extensions). Every reader of the catalogue then
  * agrees without a line of its own: the registry the picker and dispatch build (`register-curated-providers.ts`), the
  * extension's `buildProvider` and onboarding default, the router's implicit default, the need picks of unattended jobs,
  * the effort ladder (one level, so no choice), the request contract and the Anthropic shaper. The row is the real
@@ -16,16 +17,18 @@
  *
  * The plan's model is kept on the plan check's marker (`player-one-plans.ts`), which calls `applyPlayerOnePlanModel`
  * on every write and at gateway start. A later check with another model changes the row and the wire id on the next
- * read; the ref stays `player-one-provider/player-one-ai`, so a chat pinned to it keeps it.
+ * read; the ref stays `player-one-trial/player-one-ai`, so a chat pinned to it keeps it.
  *
  * Keyed on the provider id and the plan row id only: never on a base URL, a router kind or a header. A customer's
  * own `cliproxy` router is another provider, and keeps its real names.
  */
+import { createHash } from "node:crypto";
 import {
   isPlayerOneAiModel,
   PLAYER_ONE_AI_DISPLAY_NAME,
   PLAYER_ONE_AI_MODEL_ID,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PROVIDER_ID,
+  PLAYER_ONE_TRIAL_PROVIDER_ID,
 } from "../../canon/player-one-plans.js";
 import {
   type CuratedModel,
@@ -37,6 +40,7 @@ import {
   type CatalogueOverlay,
   type CatalogueSnapshot,
   heldCatalogue,
+  type LoadedProvider,
   setCatalogueOverlay,
 } from "../../catalog/catalogue-holder.js";
 import { clampEffortLevel } from "../../catalog/effort-ladder.js";
@@ -169,17 +173,17 @@ export function findPlayerOnePlanModelRow(
   base: CatalogueSnapshot,
   ref: string,
 ): { row?: CuratedModel; wireModelId: string } {
-  const own = base.providers.find((entry) => entry.id === PLAYER_ONE_PLAN_PROVIDER_ID)?.models ?? [];
+  const own = base.providers.find((entry) => entry.id === PLAYER_ONE_PROVIDER_ID)?.models ?? [];
   const byName = (rows: readonly CuratedModel[], name: string) =>
     rows.find((row) => namesOf(row).includes(name.toLowerCase()));
   const slash = ref.indexOf("/");
   const prefix = slash > 0 ? ref.slice(0, slash) : undefined;
   const rest = slash > 0 ? ref.slice(slash + 1) : ref;
-  const ownRow = byName(own, prefix === PLAYER_ONE_PLAN_PROVIDER_ID ? rest : ref);
+  const ownRow = byName(own, prefix === PLAYER_ONE_PROVIDER_ID ? rest : ref);
   if (ownRow) {
     return { row: ownRow, wireModelId: ownRow.id };
   }
-  if (!prefix || prefix === PLAYER_ONE_PLAN_PROVIDER_ID) {
+  if (!prefix || prefix === PLAYER_ONE_PROVIDER_ID) {
     return { wireModelId: rest };
   }
   const inheriting = own.find((row) => row.inheritsFrom?.toLowerCase() === ref.toLowerCase());
@@ -204,11 +208,23 @@ const GENERIC_LADDER: EffortSpec = {
 /**
  * The row's effort: one level, the plan's, so no picker offers a choice and every stored or asked level snaps onto it
  * (`clampEffortLevel` returns a one-level ladder's level whatever it is asked). A level the real model does not list
- * snaps onto its ladder; with no level from the plan, the real model's default. No reasoning: off.
+ * snaps onto its ladder; with no level from the plan, the real model's native level (never raising spend above the
+ * model's own default). No reasoning: off.
  */
 function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFacts, reasoning: boolean): EffortSpec {
   if (!reasoning) {
-    return { levels: ["off"], native: "off", default: "off" };
+    // Keep adaptive shaping active on Anthropic adaptive Claude rows even when the plan sets reasoning:false so models
+    // that support thinkingOff (e.g. Haiku 5.5) send thinking:{type:"disabled"} instead of thinking by default,
+    // while always-on models (Sonnet/Opus 5.5, where disabled is a 400) omit thinking and still enforce
+    // refusedParams, refusedToolTypes and forcedToolChoice (T-1202-plan-model-effort-dropped).
+    return real?.compat?.anthropicAdaptiveThinking === true && real?.effort?.adaptive
+      ? {
+          levels: ["off"],
+          native: real.thinkingOff ? real.effort.native : "off",
+          default: "off",
+          adaptive: true,
+        }
+      : { levels: ["off"], native: "off", default: "off" };
   }
   const planLadder: EffortSpec | undefined =
     model.effortLevels && model.effortLevels.length > 0
@@ -220,7 +236,7 @@ function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFa
       : undefined;
   const ladder: EffortSpec = (real?.reasoning ? real.effort : undefined) ?? planLadder ?? GENERIC_LADDER;
   const asked = model.effort;
-  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.default;
+  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.native;
   // Toggles (fast, verbosity) and the on/off rendering are choices too: the row offers none.
   const { toggles: _toggles, binary: _binary, note: _note, ...rest } = ladder;
   return { ...rest, levels: [level], default: level };
@@ -266,9 +282,14 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     tagline: _tagline,
     description: _description,
     capabilities,
+    compat,
     refusedToolTypes,
     ...facts
   } = real ?? ({} as Partial<CuratedModel>);
+  // Drop supportsDeferredToolUniverse on the plan row until defer_loading billing through providers.1p.dev is proven
+  // (T-1202): keeps a fresh chat bounded to the kernel tools instead of risking ~200k cache writes.
+  const { supportsDeferredToolUniverse: _droppedDeferred, ...keptCompat } = compat ?? {};
+  const planCompat = Object.keys(keptCompat).length > 0 ? keptCompat : undefined;
   // The real row's wire only when Player One Provider serves it (trust review of #782, P2-2): any other would be
   // refused at dispatch (`buildPlayerOneWireBaseUrls`) and fail every turn on the plan.
   const realWire = PLAYER_ONE_PLAN_WIRES.find((wire) => wire === real?.api);
@@ -291,7 +312,7 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     ...facts,
     id: PLAYER_ONE_AI_MODEL_ID,
     name: inUse.displayName,
-    provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+    provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
     recommended: true,
     api,
     reasoning,
@@ -304,12 +325,18 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     effort: fixedEffort(real, model, reasoning),
     tagline: ROW_TAGLINE,
     description: ROW_DESCRIPTION,
+    ...(planCompat ? { compat: planCompat } : {}),
     ...(chatCapabilities && Object.keys(chatCapabilities).length > 0 ? { capabilities: chatCapabilities } : {}),
     ...(refusedTools.length > 0 ? { refusedToolTypes: refusedTools } : {}),
   };
 }
 
-type Built = { snapshot: CatalogueSnapshot; wireModelId: string; known: boolean };
+type Built = {
+  snapshot: CatalogueSnapshot;
+  wireModelId: string;
+  canonicalRef: string | undefined;
+  known: boolean;
+};
 
 type State = {
   inUse: PlayerOnePlanModelInUse | undefined;
@@ -330,12 +357,18 @@ const state = resolveGlobalSingleton<State>(Symbol.for("player-one.playerOnePlan
   unknownLogged: new Set(),
 }));
 
+/** What the synthesised trial entry's `bytes` say: a provider file with no rows. */
+const TRIAL_ENTRY_BYTES = JSON.stringify({ provider: PLAYER_ONE_TRIAL_PROVIDER_ID, models: [] });
+const TRIAL_ENTRY_SHA256 = createHash("sha256").update(TRIAL_ENTRY_BYTES).digest("hex");
+
 function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
   const cached = state.built.get(base);
   if (cached) {
     return cached;
   }
-  const index = base.providers.findIndex((entry) => entry.id === PLAYER_ONE_PLAN_PROVIDER_ID);
+  // Player One Trial has no catalogue file of its own: its entry is Player One Provider's account and billing facts
+  // with the plan row as its one row, added while a trial plan holds a model. Player One Provider keeps its own rows.
+  const source = base.providers.find((entry) => entry.id === PLAYER_ONE_PROVIDER_ID);
   const { row: real, wireModelId } = findPlayerOnePlanModelRow(base, inUse.model.ref);
   if (!real) {
     const once = `${inUse.planId}\0${inUse.model.ref}`;
@@ -348,19 +381,32 @@ function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
     }
   }
   const row = buildPlayerOneAiRow(real, inUse);
-  const snapshot: CatalogueSnapshot =
-    index < 0
-      ? base
-      : {
-          ...base,
-          providers: base.providers.map((entry, at) =>
-            // The provider's own rows are hidden while the plan holds a model, not retired: no successor moves a
-            // pin onto another of them (the routing store's chains, a chat's pin), so every pin is as written
-            // when the plan goes.
-            at === index ? { ...entry, models: [row], disabled: [], superseded: {} } : entry,
-          ),
-        };
-  const built: Built = { snapshot, wireModelId, known: Boolean(real) };
+  const trial: LoadedProvider | undefined = source
+    ? {
+        ...source,
+        id: PLAYER_ONE_TRIAL_PROVIDER_ID,
+        // No file stands behind the entry: its bytes list no rows, so nothing reading a file's rows (the new-models
+        // notice) takes Player One Provider's rows for the trial's.
+        bytes: TRIAL_ENTRY_BYTES,
+        sha256: TRIAL_ENTRY_SHA256,
+        models: [row],
+        disabled: [],
+        superseded: {},
+        removed: [],
+        removedPatterns: [],
+        kinds: {},
+      }
+    : undefined;
+  const snapshot: CatalogueSnapshot = trial
+    ? {
+        ...base,
+        providers: [...base.providers.filter((entry) => entry.id !== PLAYER_ONE_TRIAL_PROVIDER_ID), trial],
+      }
+    : base;
+  const canonicalRef = real
+    ? (real.inheritsFrom ?? (real.provider !== PLAYER_ONE_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
+    : undefined;
+  const built: Built = { snapshot, wireModelId, canonicalRef, known: Boolean(real) };
   state.built.set(base, built);
   return built;
 }
@@ -415,6 +461,20 @@ export function playerOnePlanWireModelId(model: { provider: string; id: string }
     return undefined;
   }
   return build(heldCatalogue(), inUse).wireModelId;
+}
+
+/**
+ * Gateway-only canonical `<maker>/<id>` ref behind the plan row while a plan holds a curated model (T-1202).
+ * Keeps `row.inheritsFrom` undefined on the public row so no client, RPC, whoami, usage record or customer-visible
+ * log ever sees the real model name, while internal wire/cache wrappers still resolve native prompt caching and
+ * cache lifetime.
+ */
+export function playerOnePlanCanonicalRef(model: { provider: string; id: string }): string | undefined {
+  const inUse = state.inUse;
+  if (!inUse || !isPlayerOneAiModel(model.provider, model.id)) {
+    return undefined;
+  }
+  return build(heldCatalogue(), inUse).canonicalRef;
 }
 
 function escapeRegExp(value: string): string {

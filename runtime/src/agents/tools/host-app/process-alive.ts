@@ -135,18 +135,23 @@ const PORT_PROBE_TIMEOUT_MS = 250;
 /**
  * Quick loopback TCP probe to check whether something is already listening on
  * `port`. Bounded via `infra/timeout.ts` so a stalled socket never blocks exit
- * handling.
+ * handling or provider health reads.
  */
-export async function isLoopbackPortOccupied(port: number, timeoutMs = PORT_PROBE_TIMEOUT_MS): Promise<boolean> {
+export async function isLoopbackPortOccupied(
+  port: number,
+  timeoutMs = PORT_PROBE_TIMEOUT_MS,
+  host = "127.0.0.1",
+): Promise<boolean> {
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     return false;
   }
+  const normalizedHost = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   let socket: net.Socket | undefined;
   try {
     return await withTimeout(
       (signal) =>
         new Promise<boolean>((resolve) => {
-          const s = net.createConnection({ host: "127.0.0.1", port });
+          const s = net.createConnection({ host: normalizedHost || "127.0.0.1", port });
           socket = s;
           let settled = false;
           const done = (occupied: boolean) => {

@@ -1,20 +1,26 @@
 import type { ModelChoice, ModelRouterDeclaration } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { ACCOUNT_KIND_LABELS } from "@/lib/accountKind";
-import { BILLING_LABELS, billingCanCost, billingPhraseFromWire, billingTitle } from "@/lib/billingPhrase";
+import { BILLING_LABELS, billingCanCost, billingPhraseFromWire, billingTitle, type BillingPhrase } from "@/lib/billingPhrase";
+import { modelServedByPresentation } from "@/lib/modelServedBy";
 import {
   compareModelsByRelease,
   compareOllamaModels,
   displayModelName,
   formatReleaseDate,
   groupModelsByFamily,
-  upstreamAccountKind,
   NON_REASONING_AGENTIC_WARNING,
 } from "@/components/modelProviders";
 import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
-import { availabilityPresentation, type AvailabilityPresentation } from "@/lib/modelAvailability";
+import {
+  isModelNotUsedInArc,
+  isModelSwitchedOff,
+  modelAvailabilityPresentation,
+  type AvailabilityPresentation,
+} from "@/lib/modelAvailability";
+import { sanitizeUiModelLabel } from "@/lib/chatModelNotices";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
-import { matchesModelRef } from "@/hooks/useModelEffortState";
+import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
 
 /** One provider in the picker's left column: a display family (ChatGPT,
@@ -45,20 +51,27 @@ export function buildPickerFamilies(params: {
   providerOrder: readonly string[];
   isSubscriptionProvider: (provider: string) => boolean;
   accountKindOf: (provider: string) => AccountKind | undefined;
+  /** Optional display label for a serving router account (e.g. operator customName). */
+  routerLabelOf?: (provider: string) => string | undefined;
   everyModel?: boolean;
-  /** models.list's `routers` block: a router's rows group by the service behind them. */
+  /** models.list's `routers` block: kept optional for legacy callers. */
   routers?: readonly ModelRouterDeclaration[];
 }): PickerFamily[] {
   const fresh = params.everyModel
     ? params.models
-    : params.models.filter((m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported");
+    : params.models.filter(
+        (m) =>
+          isModelFresh(m) &&
+          m.capabilities?.chat !== "unsupported" &&
+          !isModelNotUsedInArc(m),
+      );
   return groupModelsByFamily(
     fresh,
     {
       providerOrder: params.providerOrder,
       isSubscriptionProvider: params.isSubscriptionProvider,
     },
-    params.routers,
+    params.routerLabelOf ? { routerLabelOf: params.routerLabelOf } : undefined,
   ).map(({ family, models }) => {
     const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
     const [only] = [...kinds];
@@ -69,7 +82,7 @@ export function buildPickerFamilies(params: {
       ...(family.logoId ? { logoId: family.logoId } : {}),
       ...(family.router ? { via: family.router.label } : {}),
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
-      accountKind: upstreamAccountKind(family) ?? (kinds.size === 1 ? only : undefined),
+      accountKind: kinds.size === 1 ? only : undefined,
     };
   });
 }
@@ -108,13 +121,15 @@ export function harnessPickerRows(
   });
 }
 
-/** Display name or raw id contains the query; an empty query matches all. */
+/** Display name, raw id, or any folded sibling id contains the query; an empty query matches all. */
 export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return (
     displayModelName(model).toLowerCase().includes(needle) ||
-    model.id.toLowerCase().includes(needle)
+    model.id.toLowerCase().includes(needle) ||
+    Boolean(model.servedBy?.label?.toLowerCase().includes(needle)) ||
+    Boolean(model.foldedIds?.some((fid) => fid.toLowerCase().includes(needle)))
   );
 }
 
@@ -128,7 +143,13 @@ export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
 export function providerQueryRank(family: PickerFamily, query: string): 0 | 1 | null {
   const needle = query.trim().toLowerCase();
   if (!needle) return null;
-  const names = [family.label, family.id, ...new Set(family.models.map((m) => m.provider))].map((n) => n.toLowerCase());
+  const names = [
+    family.label,
+    family.id,
+    ...(family.logoId ? [family.logoId] : []),
+    ...(family.via ? [family.via] : []),
+    ...new Set(family.models.map((m) => m.provider)),
+  ].map((n) => n.toLowerCase());
   if (names.includes(needle)) return 0;
   const starts = names.flatMap((n) => [n, ...n.split(/[\s\-_/.]+/).filter(Boolean)]);
   return starts.some((n) => n.startsWith(needle)) ? 1 : null;
@@ -151,10 +172,28 @@ export function splitByAgentic(
     else agentic.push(m);
   }
   for (const list of [agentic, nonAgentic]) {
-    const i = list.findIndex((m) => matchesModelRef(`${m.provider}/${m.id}`, routingModel));
+    const i = list.findIndex((m) => modelRowMatchesRef(m, routingModel));
     if (i > 0) list.unshift(...list.splice(i, 1));
   }
   return { agentic, nonAgentic };
+}
+
+/**
+ * Split a group's models into live runnable models and switched-off models
+ * (`off === true` or `verdict?.enabled === false`). Switched-off models belong
+ * under a collapsed "Switched off (N)" disclosure and are never mixed into the
+ * live runnable list.
+ */
+export function splitSwitchedOff<T extends Pick<ModelChoice, "off" | "verdict">>(
+  models: readonly T[],
+): { live: T[]; switchedOff: T[] } {
+  const live: T[] = [];
+  const switchedOff: T[] = [];
+  for (const model of models) {
+    if (isModelSwitchedOff(model)) switchedOff.push(model);
+    else live.push(model);
+  }
+  return { live, switchedOff };
 }
 
 /** Everything a model row shows and does, decided outside the JSX. */
@@ -173,10 +212,17 @@ export interface ModelRowFacts {
   /** The thread no longer fits this model's window: "Compaction needed",
    *  and a click offers to compact instead of switching. */
   tooSmall: boolean;
-  /** Ruling 23: why the row is off, and whether the operator's choice makes
-   *  it unusable. */
+  /** Ruling 23 / Unified verdict: why the row is off or cooling, and whether it is unusable. */
   availability: AvailabilityPresentation | null;
-  /** Cannot be picked: an operator turned it off. */
+  /** Exact explanation shown on rows folded under "Switched off (N)". */
+  switchedOffReason: string | null;
+  /** Which account will answer this model in this chat, from #1049 decider (T-1207). */
+  servedBy: { label: string; billing?: BillingPhrase } | null;
+  /** Plain refusal when the placed account cannot serve and only kept-out accounts remain (T-1207). */
+  servingRefusal: string | null;
+  /** True when rendered for a harness chat (Arc account serving / refusal does not apply). */
+  harness: boolean;
+  /** Cannot be picked: switched off or operator turned it off. */
   disabled: boolean;
   /** Says what a click will do (operator: name the gesture). */
   title: string;
@@ -202,11 +248,11 @@ export function modelRowFacts(
   },
 ): ModelRowFacts {
   const fullId = `${m.provider}/${m.id}`;
-  const name = displayModelName(m);
-  const inUse = matchesModelRef(fullId, params.effectiveModel);
-  const isPinned = !params.harness && matchesModelRef(fullId, params.activeModel);
+  const name = sanitizeUiModelLabel(displayModelName(m)) || displayModelName(m);
+  const inUse = modelRowMatchesRef(m, params.effectiveModel);
+  const isPinned = !params.harness && modelRowMatchesRef(m, params.activeModel);
   const isSelected = params.harness ? inUse : isPinned;
-  const isDefault = !params.harness && matchesModelRef(fullId, params.routingModel);
+  const isDefault = !params.harness && modelRowMatchesRef(m, params.routingModel);
   const current = params.currentRow;
   // The row in use (pinned or routed) is never blocked: a thread that outgrew
   // its window after the pick still has to be able to stay or move away. A
@@ -221,8 +267,27 @@ export function modelRowFacts(
       current?.tokenizerFamily ?? current?.provider,
     ) === "too-small";
   // An account's cooldown or switch-off is about Arc's own use of the model; a harness reaches it through its own.
-  const availability = params.harness ? null : availabilityPresentation(m.availability, params.now);
-  const disabled = !!availability?.unusable && !tooSmall;
+  const availability = params.harness ? null : modelAvailabilityPresentation(m, params.now);
+  const serving = params.harness ? null : modelServedByPresentation(m);
+  const servedBy =
+    serving?.kind === "served"
+      ? {
+          label: serving.label,
+          ...(serving.billing ? { billing: serving.billing } : {}),
+        }
+      : null;
+  const servingRefusal = serving?.kind === "refused" ? serving.message : null;
+  const switchedOff = !params.harness && isModelSwitchedOff(m);
+  const isIgnored =
+    m.verdict?.reason === "model_ignored" ||
+    Boolean(m.verdict?.reason?.includes("ignored")) ||
+    m.availability?.reason === "model_ignored";
+  const switchedOffReason = switchedOff
+    ? isIgnored
+      ? `You've ignored ${name}`
+      : sanitizeUiModelLabel(m.verdict?.explanation || availability?.chip?.title || "Switched off for chat.")
+    : null;
+  const disabled = (!!availability?.unusable || switchedOff) && !tooSmall;
   const effectiveTokens =
     params.currentSessionTokens && current?.contextWindow
       ? Math.min(params.currentSessionTokens, current.contextWindow)
@@ -248,6 +313,10 @@ export function modelRowFacts(
     isDefault,
     tooSmall,
     availability,
+    switchedOffReason,
+    servedBy,
+    servingRefusal,
+    harness: Boolean(params.harness),
     disabled,
     title,
     spec: top ? `${ctx} · ${effortName(top)}` : ctx,
@@ -268,7 +337,7 @@ export interface CapabilityChip {
 export function capabilityChips(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
-  options: { routerPicks?: boolean; hideUpstream?: boolean } = {},
+  options: { routerPicks?: boolean; hideUpstream?: boolean; harness?: boolean } = {},
 ): CapabilityChip[] {
   const chips: CapabilityChip[] = [];
   // Left out inside the group of the very service it names (`groupNamesRowUpstream`): the heading says it.
@@ -279,7 +348,10 @@ export function capabilityChips(
   if (options.routerPicks) {
     chips.push({ key: "router-picks", label: ROUTER_PICKS_MARK.label, title: ROUTER_PICKS_MARK.title, tone: "neutral" });
   }
-  const billing = billingPhraseFromWire(m.billing);
+  const arcRefused = !options.harness && Boolean(m.servingRefusal);
+  const billing = arcRefused
+    ? undefined
+    : billingPhraseFromWire((options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing);
   if (billing) {
     chips.push({
       key: "billing",
@@ -287,7 +359,7 @@ export function capabilityChips(
       title: billingTitle(billing),
       tone: billingCanCost(billing) ? "warn" : "neutral",
     });
-  } else if (accountKind) {
+  } else if (accountKind && !arcRefused) {
     chips.push({
       key: "account",
       label: ACCOUNT_KIND_LABELS[accountKind],
@@ -351,6 +423,7 @@ export function modelDetailLines(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
   now: number = Date.now(),
+  options: { harness?: boolean } = {},
 ): DetailLine[] {
   const lines: DetailLine[] = [];
   const hasWindow = typeof m.contextWindow === "number" && m.contextWindow > 0;
@@ -373,7 +446,10 @@ export function modelDetailLines(
         .join(", "),
     });
   }
-  const cost = modelCostLine(m, accountKind);
+  if (!options.harness && m.servedBy?.label?.trim()) {
+    lines.push({ term: "Account", value: m.servedBy.label.trim() });
+  }
+  const cost = modelCostLine(m, accountKind, options);
   if (cost) lines.push({ term: "Cost", value: cost });
   const strengths = modelStrengths(m);
   if (strengths) lines.push({ term: "Good at", value: strengths });
@@ -398,8 +474,14 @@ function money(n: number): string {
 
 /** Per-model billing phrase when carried on the row (so flat-rate and free
  *  overrides reflect accurately), else falls back to the account kind. */
-export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefined): string | null {
-  const billing = billingPhraseFromWire(m.billing);
+export function modelCostLine(
+  m: ModelChoice,
+  accountKind: AccountKind | undefined,
+  options: { harness?: boolean } = {},
+): string | null {
+  const billing = billingPhraseFromWire(
+    (options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing,
+  );
   if (billing === "in_your_plan") return "In your plan";
   if (billing === "included") return "Included with Player One";
   if (billing === "free") return "Free";
@@ -409,7 +491,9 @@ export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefin
   }
   const input = m.cost?.input;
   const output = m.cost?.output;
-  if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) return null;
+  if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) {
+    return billing === "plan_can_cost_extra" ? BILLING_LABELS.plan_can_cost_extra : null;
+  }
   return `${money(input)} in · ${money(output)} out per 1M tokens`;
 }
 

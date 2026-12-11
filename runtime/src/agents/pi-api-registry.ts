@@ -22,13 +22,21 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
+import {
+  decorateVirtualTransportStream,
+  isOutboundTransportApplied,
+  prepareOutboundStreamCall,
+  stripOutboundTransportMarkers,
+} from "./providers/outbound-transport.js";
 import { streamAsPlayerOnePlanModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
+import { swapRetiredRouterKey } from "./providers/router-key-rotation.js";
 import {
   readStreamAuthProfileId,
   stripStreamAuthProfileId,
   wrapPlayerOneServedModel,
 } from "./providers/served-model-capture.js";
+import { isVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 import { withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
@@ -86,8 +94,8 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     // A provider's own request facts (GitHub Copilot's host and integration header), whatever path sent it.
     const model = providerDispatchModel(requested, options?.apiKey);
     const authProfileId = readStreamAuthProfileId(options);
-    const sendOptions = stripStreamAuthProfileId(
-      withEndpointKeyHeader(model, withRequestContract(model, options)),
+    const sendOptions = stripOutboundTransportMarkers(
+      stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options))),
     ) as TOptions;
     const inner = wrapPlayerOneServedModel(
       model,
@@ -109,7 +117,9 @@ function wrapStreamSimple<TApi extends Api>(
     }
     const model = providerDispatchModel(requested, options?.apiKey);
     const authProfileId = readStreamAuthProfileId(options);
-    const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options)));
+    const sendOptions = stripOutboundTransportMarkers(
+      stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options))),
+    );
     const inner = wrapPlayerOneServedModel(
       model,
       () =>
@@ -188,7 +198,9 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
     stream: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
       const authProfileId = readStreamAuthProfileId(options);
-      const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, options));
+      const sendOptions = stripOutboundTransportMarkers(
+        stripStreamAuthProfileId(withEndpointKeyHeader(model, options)),
+      );
       return wrapPlayerOneServedModel(
         model,
         () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.stream(dispatched, context, sendOptions)),
@@ -198,7 +210,9 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
     streamSimple: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
       const authProfileId = readStreamAuthProfileId(options);
-      const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, options));
+      const sendOptions = stripOutboundTransportMarkers(
+        stripStreamAuthProfileId(withEndpointKeyHeader(model, options)),
+      );
       return wrapPlayerOneServedModel(
         model,
         () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.streamSimple(dispatched, context, sendOptions)),
@@ -208,8 +222,49 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
   };
 }
 
-const BUILTIN_API_MAP = new Map<Api, BuiltInStreams>(
+const ENDPOINT_KEY_STREAMS = new Map<Api, BuiltInStreams>(
   BUILTIN_APIS.map(([api, streams]): [Api, BuiltInStreams] => [api, withEndpointKeyHeaders(streams)]),
+);
+
+function endpointKeyStreams(api: Api): BuiltInStreams {
+  const streams = ENDPOINT_KEY_STREAMS.get(api);
+  if (!streams) {
+    throw new Error(`No built-in API adapter for api: ${api}`);
+  }
+  return streams;
+}
+
+/**
+ * A call tagged with a router account (`<provider>:via:<adapter>:<prefix>`) goes through its router, here as in
+ * `stream` below: Arc's endpoint (protocol-proxy-inference.ts) and a harness's list (harness-pool/translated.ts) send
+ * through these fixed adapters, and without this they sent the router's key to the provider's own host (T-1206).
+ * The router's adapter of the prepared wire is also a fixed one: an extension's adapter never serves the endpoint.
+ */
+function withRouterAccountTransport(api: Api): BuiltInStreams {
+  const route = <K extends keyof BuiltInStreams>(kind: K): BuiltInStreams[K] =>
+    ((model: Model<Api>, context: Context, options?: SimpleStreamOptions) => {
+      const authProfileId = readStreamAuthProfileId(options);
+      if (authProfileId && isVirtualAccountProfileId(authProfileId) && !isOutboundTransportApplied(options)) {
+        const prepared = prepareOutboundStreamCall(model, options as Record<PropertyKey, unknown> | undefined);
+        if (prepared.handled) {
+          const send = endpointKeyStreams(prepared.model.api)[kind] as ApiStreamSimpleFunction;
+          return decorateVirtualTransportStream(
+            send(prepared.model, context, prepared.options as SimpleStreamOptions | undefined),
+            {
+              transport: prepared.transport,
+              readLastTrace: prepared.readLastTrace,
+              readLastResponse: prepared.readLastResponse,
+            },
+          );
+        }
+      }
+      return (endpointKeyStreams(api)[kind] as ApiStreamSimpleFunction)(model, context, swapRetiredRouterKey(options));
+    }) as BuiltInStreams[K];
+  return { stream: route("stream"), streamSimple: route("streamSimple") };
+}
+
+const BUILTIN_API_MAP = new Map<Api, BuiltInStreams>(
+  BUILTIN_APIS.map(([api]): [Api, BuiltInStreams] => [api, withRouterAccountTransport(api)]),
 );
 
 /**
@@ -263,7 +318,26 @@ export function stream<TApi extends Api>(
   context: Context,
   options?: ProviderStreamOptions,
 ): AssistantMessageEventStream {
-  return resolveApiProvider(model.api).stream(model, context, options);
+  const authProfileId = readStreamAuthProfileId(options);
+  if (authProfileId && isVirtualAccountProfileId(authProfileId) && !isOutboundTransportApplied(options)) {
+    const prepared = prepareOutboundStreamCall(model, options as Record<PropertyKey, unknown> | undefined);
+    if (prepared.handled) {
+      return decorateVirtualTransportStream(
+        resolveApiProvider(prepared.model.api).stream(
+          prepared.model,
+          context,
+          prepared.options as ProviderStreamOptions | undefined,
+        ),
+        {
+          transport: prepared.transport,
+          readLastTrace: prepared.readLastTrace,
+          readLastResponse: prepared.readLastResponse,
+        },
+      );
+    }
+  }
+  // A direct call carrying a router key Arc retired sends the current one (router-key-rotation.ts, T-1206).
+  return resolveApiProvider(model.api).stream(model, context, swapRetiredRouterKey(options));
 }
 
 export async function complete<TApi extends Api>(
@@ -279,7 +353,25 @@ export function streamSimple<TApi extends Api>(
   context: Context,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
-  return resolveApiProvider(model.api).streamSimple(model, context, options);
+  const authProfileId = readStreamAuthProfileId(options);
+  if (authProfileId && isVirtualAccountProfileId(authProfileId) && !isOutboundTransportApplied(options)) {
+    const prepared = prepareOutboundStreamCall(model, options as Record<PropertyKey, unknown> | undefined);
+    if (prepared.handled) {
+      return decorateVirtualTransportStream(
+        resolveApiProvider(prepared.model.api).streamSimple(
+          prepared.model,
+          context,
+          prepared.options as SimpleStreamOptions | undefined,
+        ),
+        {
+          transport: prepared.transport,
+          readLastTrace: prepared.readLastTrace,
+          readLastResponse: prepared.readLastResponse,
+        },
+      );
+    }
+  }
+  return resolveApiProvider(model.api).streamSimple(model, context, swapRetiredRouterKey(options));
 }
 
 export async function completeSimple<TApi extends Api>(

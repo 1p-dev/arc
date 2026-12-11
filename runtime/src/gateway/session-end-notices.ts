@@ -213,7 +213,22 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
       try {
         // Loaded on the first wake: the queue's delivery brings the whole plugin
         // runtime, which every importer of the run lifecycle would load with it.
-        const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
+        const [{ deliverSystemSessionInput }, { sessionEndNoticeTurn }, { turnProvenanceStamp }] = await Promise.all([
+          import("../agents/session-input/system-delivery.runtime.js"),
+          import("../agents/turn-origin.js"),
+          import("../sessions/message-origin.js"),
+        ]);
+        const childSessionKey = typeof notice.data.sessionKey === "string" ? notice.data.sessionKey.trim() : "";
+        const childRunId = typeof notice.data.runId === "string" ? notice.data.runId.trim() : undefined;
+        const stamp = childSessionKey
+          ? turnProvenanceStamp(
+              sessionEndNoticeTurn({
+                childSessionKey,
+                leadSessionKey: notice.leadKey,
+                ...(childRunId ? { runId: childRunId } : {}),
+              }),
+            )
+          : {};
         await deliverSystemSessionInput({
           sessionKey: notice.leadKey,
           idempotencyKey: notice.idempotencyKey,
@@ -221,6 +236,7 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
           input: {
             kind: "system",
             type: "session-end",
+            ...stamp,
             text: notice.text,
             rollupKey: notice.rollupKey,
             modelContextLimit: 1,
@@ -265,9 +281,9 @@ export async function noticeGatewaySessionEnd(
   const cutAt = facts.cut ? Date.now() : undefined;
   try {
     const decision = await noticeSessionEnd(facts, deps);
-    // A resume is no end: the session carries on, and marking it here would
-    // read as its next real death already told or settled.
-    const ended = facts.outcome !== "resumed";
+    // A resume or cooldown wait is no end: the session carries on (now or at the
+    // reset), and marking it here would read as its next real death already settled.
+    const ended = facts.outcome !== "resumed" && facts.outcome !== "waiting";
     // Settled whether it told or skipped: the heartbeat finds what neither did
     // (`gateway/harness-heartbeat.ts`), and a write that threw lands in the catch.
     if (ended) {

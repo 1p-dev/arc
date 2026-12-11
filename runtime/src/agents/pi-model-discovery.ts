@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import {
   curatedCanonicalContextWindowMatch,
   curatedProviderApi,
@@ -17,39 +18,32 @@ import {
   type CuratedRegistryProvider,
 } from "../catalog/register-curated-providers.js";
 import type { ModelApi, ModelDefinitionConfig } from "../config/types.models.js";
-import {
-  describeProviderRouterUpstreams,
-  enrichProviderDiscoveredModels,
-  resolveProviderWireBaseUrls,
-} from "../plugins/provider-runtime.js";
+import { enrichProviderDiscoveredModels, resolveProviderWireBaseUrls } from "../plugins/provider-runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import {
-  getDiscoveredClaudeListedNames,
-  getDiscoveredModels,
-  getDiscoveredRawModels,
-  maybeRefreshProviderDiscovery,
-} from "./providers/discovery-cache.js";
-import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
-import { copilotServedModels } from "./providers/github-copilot-models.js";
-import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
-import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
-import {
   clearDiscoveredModelMetadata,
   retainDiscoveredModelMetadataFor,
   setDiscoveredModelMetadata,
-} from "./providers/router-feature-carry.js";
-import { getRouterManagementView } from "./providers/router-management-view.js";
-import { splitCanonicalRef } from "./providers/router-model-map.js";
+  splitCanonicalRef,
+} from "./providers/discovered-model-metadata.js";
 import {
-  buildRouterEffortDefinitions,
-  buildRouterModelNames,
-  checkRouterListedNames,
-  uniqueRouterRowNames,
-} from "./providers/router-model-names.js";
+  getDiscoveredModels,
+  getDiscoveredRawModels,
+  hasDiscoveredModelList,
+  isDiscoverableProvider,
+  maybeRefreshProviderDiscovery,
+} from "./providers/discovery-cache.js";
+import { stripEffortFromModelName } from "./providers/effort-variant-folding.js";
+import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
+import { copilotServedModels } from "./providers/github-copilot-models.js";
+import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
+import { providerListsModelsPerKey } from "./providers/router-discovery.js";
+import { resolveRouterOwnedByMaker } from "./providers/router-model-map/mapping.js";
 import {
   filterSameOriginWireBaseUrls,
   getOwnWireBaseUrl,
@@ -57,17 +51,9 @@ import {
   resolveSameOriginUrl,
 } from "./providers/router-origin-guard.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
-import {
-  clearRouterUpstreams,
-  makerCompanyOfCanonicalRef,
-  makerCompanyOfOwnedBy,
-  sanitizeRouterUpstreams,
-  setRouterUpstreams,
-  upstreamIdsForModel,
-  upstreamTagForModel,
-} from "./providers/router-upstreams.js";
 import { isCredentialKey } from "./providers/schema.js";
 import { readProviders } from "./providers/store.js";
+import { registerVirtualAccountProviders } from "./providers/virtual-account-models.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
 export { ModelRegistry };
@@ -235,7 +221,12 @@ function resolveGenericCuratedProviders(
 ): CuratedRegistryProvider[] {
   const providers: CuratedRegistryProvider[] = [];
   for (const known of Object.values(KNOWN_PROVIDERS)) {
-    if (!known.curated || isHandWiredCuratedProvider(known.id) || !isCuratedProvider(known.id)) {
+    if (
+      !known.curated ||
+      isHandWiredCuratedProvider(known.id) ||
+      !isCuratedProvider(known.id) ||
+      !isProviderExtensionInstalled(known.id)
+    ) {
       continue;
     }
     // Ids compare through the auth-id normaliser, so a plan variant and its
@@ -287,16 +278,20 @@ export function resolveCuratedProviderGates(agentDir: string): {
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {
-      registerGoogle: Boolean(credentials.google),
+      registerGoogle: Boolean(credentials.google) && isProviderExtensionInstalled("google"),
       // xai: the xai:default profile (an OAuth subscription or an API key).
-      registerXai: Boolean(credentials.xai),
+      registerXai: Boolean(credentials.xai) && isProviderExtensionInstalled("xai"),
       // zai (Global / CN / Coding-Plan share the zai:default profile; the "z-ai" alias is also accepted).
-      registerZai: Boolean(credentials.zai || credentials["z-ai"]),
+      registerZai: Boolean(credentials.zai || credentials["z-ai"]) && isProviderExtensionInstalled("zai"),
       // moonshot (open platform, .ai + .cn endpoints share the moonshot:default profile).
-      registerMoonshot: Boolean(credentials.moonshot),
+      registerMoonshot: Boolean(credentials.moonshot) && isProviderExtensionInstalled("moonshot"),
       // kimi (Kimi Code subscription; the kimi-code / kimi-coding aliases are also accepted).
-      registerKimi: Boolean(credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"]),
-      ...(cloudOllamaKey ? { cloudOllamaApiKey: cloudOllamaKey } : {}), // secret-scan-ok: the connection's own key
+      registerKimi:
+        Boolean(credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"]) &&
+        isProviderExtensionInstalled("kimi"),
+      ...(cloudOllamaKey && (isProviderExtensionInstalled("cloud-ollama") || isProviderExtensionInstalled("ollama"))
+        ? { cloudOllamaApiKey: cloudOllamaKey } // secret-scan-ok: the connection's own key
+        : {}),
       gatedProviders: resolveGenericCuratedProviders(credentials, servedModelsOf),
     };
   } catch {
@@ -489,6 +484,9 @@ export function sanitizeEnrichedRouterModels(params: {
     const canonicalRow = verifiedCanonical?.row;
     const canonicalRef = verifiedCanonical?.canonicalRef;
     const mappingStatus = canonicalRef ? model.mappingStatus : "unmapped";
+    // Display-only maker for unmapped router rows derives strictly from raw `/v1/models` `owned_by`
+    // (never trusting arbitrary hook-supplied values); mapped rows carry `canonicalRef` instead.
+    const maker = !canonicalRef ? resolveRouterOwnedByMaker(rawModel.ownedBy) : undefined;
 
     const rawContext = isPositiveFinite(rawModel.contextWindow) ? rawModel.contextWindow : undefined;
     const canonicalContext =
@@ -553,8 +551,13 @@ export function sanitizeEnrichedRouterModels(params: {
     const canonicalInput = canonicalRow?.input?.filter(
       (modality): modality is "text" | "image" => modality === "text" || modality === "image",
     );
-    const name =
+    const rawName =
       (typeof model.name === "string" && model.name.trim()) || rawModel.displayName || rawModel.name || rawModel.id;
+    const name = rawName === rawModel.id ? rawName : stripEffortFromModelName(rawName);
+    const routerEffortLevels =
+      canonicalRef && Array.isArray(model.routerEffortLevels)
+        ? model.routerEffortLevels.filter(isRouterEffortCeiling)
+        : undefined;
     out.push({
       id: rawModel.id,
       name,
@@ -574,6 +577,7 @@ export function sanitizeEnrichedRouterModels(params: {
       ...(model.compat ? { compat: model.compat } : {}),
       ...(safeHeaders ? { headers: safeHeaders } : {}),
       ...(canonicalRef ? { canonicalRef } : {}),
+      ...(maker ? { maker } : {}),
       ...(mappingStatus ? { mappingStatus } : {}),
       contextWindowKnown,
       maxTokensKnown: maxOutputKnown, // secret-scan-ok: model output token limit known flag
@@ -584,6 +588,7 @@ export function sanitizeEnrichedRouterModels(params: {
       // A ceiling only means something on a matched row, whose canonical ladder it cuts.
       ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
       ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
+      ...(routerEffortLevels && routerEffortLevels.length > 0 ? { routerEffortLevels } : {}),
       ...(canonicalRef && model.variant === true ? { variant: true } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
@@ -602,9 +607,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   } catch {
     return;
   }
-  // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
-  clearRouterUpstreams();
-  // ...and no rows: whatever router this pass does not record again is dropped after it (review P1-4).
+  // Whatever router this pass does not record again is dropped after it (review P1-4).
   // A pass that throws part way drops nothing: the routers it never reached are not known to be gone.
   const recorded = new Set<string>();
   registerEachDiscoveredProvider(registry, providers, recorded);
@@ -617,19 +620,19 @@ function registerEachDiscoveredProvider(
   recorded: Set<string>,
 ): void {
   for (const rec of providers) {
-    if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
-      continue;
-    }
     // A curated built-in's models are its catalogue rows, registered above by
     // registerCuratedProviders. This runs after it and would REPLACE them with
     // whatever the live /models returns, so a store record connected with
     // discovery on before the provider was curated is skipped here, whatever
-    // its stored flag says.
-    if (isCuratedKnownProvider(rec.id)) {
+    // its stored flag says. A per-key router is the one exception
+    // (`isDiscoverableProvider`): its live list replaces its catalogue rows once
+    // an account has one, which is the point.
+    if (!isDiscoverableProvider(rec) || !rec.baseUrl) {
       continue;
     }
     const discovered = getDiscoveredModels(rec.id);
-    if (discovered.length === 0) {
+    // A per-key router whose keys all list nothing registers that empty list over its catalogue rows.
+    if (discovered.length === 0 && !(providerListsModelsPerKey(rec) && hasDiscoveredModelList(rec.id))) {
       continue;
     }
     const defaultApi: ModelApi = isSupportedModelApi(rec.api) ? rec.api : "openai-completions";
@@ -640,18 +643,7 @@ function registerEachDiscoveredProvider(
         baseUrl: rec.baseUrl,
       }),
     );
-    // Any name the router's own `/models` answer carries is checked like every router name before anyone reads it (B-4).
-    const rawModels = checkRouterListedNames(getDiscoveredRawModels(rec.id));
-    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
-    const management = getRouterManagementView(rec.id);
-    // What the router says about its own ids, checked here before the hook sees it (B-4): names that fit their ids,
-    // and the effort a channel defines for ids only it serves.
-    const routerNames = buildRouterModelNames({
-      listed: rawModels,
-      ...(management ? { management } : {}),
-      ...(management ? {} : { claudeListed: getDiscoveredClaudeListedNames(rec.id) }),
-    });
-    const routerEffort = buildRouterEffortDefinitions(management);
+    const rawModels = getDiscoveredRawModels(rec.id);
     const rawEnriched =
       rawModels.length > 0
         ? enrichProviderDiscoveredModels({
@@ -665,12 +657,10 @@ function registerEachDiscoveredProvider(
               ...(getCachedRouterCapabilities(rec.id)
                 ? { routerCapabilities: getCachedRouterCapabilities(rec.id) }
                 : {}),
-              ...(Object.keys(routerNames).length > 0 ? { routerNames } : {}),
-              ...(Object.keys(routerEffort).length > 0 ? { routerEffort } : {}),
             },
           })
         : undefined;
-    const sanitized =
+    const enriched =
       rawEnriched && rawEnriched.length > 0
         ? sanitizeEnrichedRouterModels({
             anchorBaseUrl: rec.baseUrl,
@@ -682,47 +672,12 @@ function registerEachDiscoveredProvider(
         : undefined;
     clearDiscoveredModelMetadata(rec.id);
     recorded.add(rec.id);
-    // What is behind the router (plan-v2 B0), checked and kept with discovery;
-    // each row's upstreams and its tag come from it, never from the row hook.
-    // A declaration that throws costs only this router's declaration.
-    let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
-    try {
-      upstreams =
-        rawModels.length > 0
-          ? sanitizeRouterUpstreams(
-              describeProviderRouterUpstreams({
-                provider: rec.id,
-                context: {
-                  provider: rec.id,
-                  baseUrl: rec.baseUrl,
-                  models: rawModels,
-                  ...(management ? { management } : {}),
-                },
-              }),
-              rawModels.map((raw) => raw.id),
-            )
-          : [];
-    } catch {
-      upstreams = [];
-    }
-    setRouterUpstreams(rec.id, upstreams);
-    // No two rows of one group read the same (B-4): the pickers group a router's rows by upstream.
-    const enriched = sanitized
-      ? uniqueRouterRowNames(sanitized, (id) => upstreamIdsForModel(upstreams, id))
-      : undefined;
-    const ownedByById = new Map(rawModels.map((raw) => [raw.id, raw.ownedBy] as const));
     try {
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
-          const servedBy = upstreamIdsForModel(upstreams, model.id);
-          // The maker from the catalogue, else from the router's own `owned_by` for a row the catalogue doesn't know.
-          const upstreamTag = upstreamTagForModel(
-            upstreams,
-            model.id,
-            makerCompanyOfCanonicalRef(model.canonicalRef) ?? makerCompanyOfOwnedBy(ownedByById.get(model.id)),
-          );
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+            ...(model.maker ? { maker: model.maker } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
             ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),
             ...(model.maxTokensKnown !== undefined ? { maxTokensKnown: model.maxTokensKnown } : {}),
@@ -732,9 +687,8 @@ function registerEachDiscoveredProvider(
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
             ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
             ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
+            ...(model.routerEffortLevels?.length ? { routerEffortLevels: model.routerEffortLevels } : {}),
             ...(model.variant ? { variant: true } : {}),
-            ...(servedBy.length > 0 ? { upstreams: servedBy } : {}),
-            ...(upstreamTag ? { upstream: upstreamTag } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
             ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
           });
@@ -895,6 +849,16 @@ export async function discoverModels(
   // Register custom-URL providers' discovered models from the cache (step 6), so
   // their models resolve even when the config carries no rows for them.
   registerDiscoveredProviders(registry);
+  // Register synthesized virtual-account models (e.g. `google-antigravity/<id>`
+  // where the curated catalogue holds `"models": []`) from stored `via` accounts.
+  try {
+    const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    registerVirtualAccountProviders(registry, authStore);
+  } catch (err) {
+    console.error(
+      `[virtual-account-registry] registration failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
   if (deferInitialRefresh) {
     if (typeof runtime.finishBootstrap !== "function") {
       throw new Error("Deferred Pi model bootstrap was requested, but the pinned runtime patch is missing.");

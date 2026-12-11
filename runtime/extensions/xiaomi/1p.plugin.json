@@ -50,5 +50,33 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {}
+  },
+  "connectCards": [
+    {
+      "cardId": "xiaomi",
+      "provider": "xiaomi",
+      "title": "Xiaomi MiMo API",
+      "auth": "api_key"
+    },
+    {
+      "cardId": "xiaomi-token-plan",
+      "provider": "xiaomi-token-plan",
+      "title": "Xiaomi MiMo Token Plan",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "xiaomi": {
+      "displayName": "Xiaomi MiMo API",
+      "logo": "xiaomi",
+      "familyId": "Xiaomi MiMo API",
+      "headerChipMode": "usage"
+    },
+    "xiaomi-token-plan": {
+      "displayName": "Xiaomi MiMo Token Plan",
+      "logo": "xiaomi-token-plan",
+      "familyId": "Xiaomi MiMo Token Plan",
+      "headerChipMode": "none"
+    }
   }
 }

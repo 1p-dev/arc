@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
-import { missingHistoryRev, readHistoryPage } from "../chat-history-index.js";
+import {
+  type HistoryPageOptions,
+  missingHistoryRev,
+  readHistoryPage,
+  readHistoryPageAsync,
+} from "../chat-history-index.js";
 import {
   ErrorCodes,
   type ErrorShape,
@@ -185,20 +190,102 @@ function emptyHistoryPage(sessionKey: string, resolution: HistorySourceFailure &
   } satisfies ChatHistoryPagePayload;
 }
 
+function buildHistoryPageOptions(
+  source: ResolvedHistorySource,
+  params: ChatHistoryPageParams,
+  limit: number,
+  sessionChanged: boolean,
+): HistoryPageOptions {
+  if (sessionChanged) {
+    return {
+      limit,
+      sessionKey: params.sessionKey,
+      after: Number.MAX_SAFE_INTEGER,
+      ...(source.playerOneSessionVersion !== undefined
+        ? { playerOneSessionVersion: source.playerOneSessionVersion }
+        : {}),
+    };
+  }
+  return {
+    limit,
+    sessionKey: params.sessionKey,
+    ...(params.before !== undefined ? { before: params.before } : {}),
+    ...(params.beforeLineage !== undefined ? { beforeLineage: params.beforeLineage } : {}),
+    ...(params.after !== undefined ? { after: params.after } : {}),
+    ...(params.afterLineage !== undefined ? { afterLineage: params.afterLineage } : {}),
+    ...(params.maxBytes !== undefined ? { maxBytes: params.maxBytes } : {}),
+    ...(params.aroundEntryId !== undefined ? { aroundEntryId: params.aroundEntryId } : {}),
+    ...(params.aroundTs !== undefined ? { aroundTs: params.aroundTs } : {}),
+    ...(params.turnRange !== undefined ? { turnRange: params.turnRange } : {}),
+    ...(source.playerOneSessionVersion !== undefined
+      ? { playerOneSessionVersion: source.playerOneSessionVersion }
+      : {}),
+  };
+}
+
+function toChatHistoryPageResult(
+  sessionKey: string,
+  source: ResolvedHistorySource,
+  page: ReturnType<typeof readHistoryPage>,
+  sessionChanged: boolean,
+): ChatHistoryPageReadResult {
+  return {
+    ok: true,
+    payload: {
+      sessionKey,
+      sessionId: source.sessionId,
+      messages: page.messages,
+      hasMore: page.hasMore,
+      oldestSeq: page.oldestSeq,
+      totalCount: page.totalCount,
+      latestSeq: page.latestSeq,
+      lineage: page.lineage,
+      throughSeq: page.throughSeq,
+      rev: page.rev,
+      resetRequired: sessionChanged || page.resetRequired,
+      ...(page.resolution ? { resolution: page.resolution } : {}),
+      ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
+      ...(source.playerOneSessionVersion !== undefined
+        ? { playerOneSessionVersion: source.playerOneSessionVersion }
+        : page.playerOneSessionVersion !== undefined
+          ? { playerOneSessionVersion: page.playerOneSessionVersion }
+          : {}),
+      ...(sessionChanged
+        ? { resetReason: "session_changed" }
+        : page.resetReason
+          ? { resetReason: page.resetReason }
+          : {}),
+    },
+  };
+}
+
+function finalizeFailedChatHistoryPageRead(
+  sessionKey: string,
+  sourceChangedDuringRead: boolean,
+  lastResolutionError: HistorySourceFailure | undefined,
+): ChatHistoryPageReadResult {
+  if (!sourceChangedDuringRead && lastResolutionError) {
+    if (lastResolutionError.error === "transcript_not_found" && lastResolutionError.sessionId) {
+      return {
+        ok: true,
+        payload: emptyHistoryPage(sessionKey, { ...lastResolutionError, sessionId: lastResolutionError.sessionId }),
+      };
+    }
+    return { ok: false, error: sourceErrorShape(lastResolutionError) };
+  }
+
+  return {
+    ok: false,
+    error: errorShape(ErrorCodes.UNAVAILABLE, "Session changed while reading history; retry.", {
+      retryable: true,
+      details: { reason: "session_changed_during_read" },
+    }),
+  };
+}
+
 /** Read one stable bounded page without yielding the runtime event loop. */
-export function readChatHistoryPage({
-  sessionKey,
-  limit = DEFAULT_PAGE_LIMIT,
-  before,
-  beforeLineage,
-  after,
-  afterSessionId,
-  afterLineage,
-  maxBytes,
-  aroundEntryId,
-  aroundTs,
-  turnRange,
-}: ChatHistoryPageParams): ChatHistoryPageReadResult {
+export function readChatHistoryPage(params: ChatHistoryPageParams): ChatHistoryPageReadResult {
+  const { sessionKey, limit = DEFAULT_PAGE_LIMIT, afterSessionId } = params;
   let lastResolutionError: HistorySourceFailure | undefined;
   let sourceChangedDuringRead = false;
 
@@ -216,30 +303,7 @@ export function readChatHistoryPage({
       page = readHistoryPage(
         source.sessionId,
         source.filePath,
-        sessionChanged
-          ? {
-              limit,
-              sessionKey,
-              after: Number.MAX_SAFE_INTEGER,
-              ...(source.playerOneSessionVersion !== undefined
-                ? { playerOneSessionVersion: source.playerOneSessionVersion }
-                : {}),
-            }
-          : {
-              limit,
-              sessionKey,
-              ...(before !== undefined ? { before } : {}),
-              ...(beforeLineage !== undefined ? { beforeLineage } : {}),
-              ...(after !== undefined ? { after } : {}),
-              ...(afterLineage !== undefined ? { afterLineage } : {}),
-              ...(maxBytes !== undefined ? { maxBytes } : {}),
-              ...(aroundEntryId !== undefined ? { aroundEntryId } : {}),
-              ...(aroundTs !== undefined ? { aroundTs } : {}),
-              ...(turnRange !== undefined ? { turnRange } : {}),
-              ...(source.playerOneSessionVersion !== undefined
-                ? { playerOneSessionVersion: source.playerOneSessionVersion }
-                : {}),
-            },
+        buildHistoryPageOptions(source, params, limit, sessionChanged),
       );
     } catch (error) {
       const confirmedAfterError = resolveHistorySource(sessionKey);
@@ -266,53 +330,63 @@ export function readChatHistoryPage({
       continue;
     }
 
-    return {
-      ok: true,
-      payload: {
-        sessionKey,
-        sessionId: source.sessionId,
-        messages: page.messages,
-        hasMore: page.hasMore,
-        oldestSeq: page.oldestSeq,
-        totalCount: page.totalCount,
-        latestSeq: page.latestSeq,
-        lineage: page.lineage,
-        throughSeq: page.throughSeq,
-        rev: page.rev,
-        resetRequired: sessionChanged || page.resetRequired,
-        ...(page.resolution ? { resolution: page.resolution } : {}),
-        ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
-        ...(source.playerOneSessionVersion !== undefined
-          ? { playerOneSessionVersion: source.playerOneSessionVersion }
-          : page.playerOneSessionVersion !== undefined
-            ? { playerOneSessionVersion: page.playerOneSessionVersion }
-            : {}),
-        ...(sessionChanged
-          ? { resetReason: "session_changed" }
-          : page.resetReason
-            ? { resetReason: page.resetReason }
-            : {}),
-      },
-    };
+    return toChatHistoryPageResult(sessionKey, source, page, sessionChanged);
   }
 
-  if (!sourceChangedDuringRead && lastResolutionError) {
-    if (lastResolutionError.error === "transcript_not_found" && lastResolutionError.sessionId) {
-      return {
-        ok: true,
-        payload: emptyHistoryPage(sessionKey, { ...lastResolutionError, sessionId: lastResolutionError.sessionId }),
-      };
+  return finalizeFailedChatHistoryPageRead(sessionKey, sourceChangedDuringRead, lastResolutionError);
+}
+
+/** Non-blocking counterpart to `readChatHistoryPage` for async gateway handlers. */
+export async function readChatHistoryPageAsync(params: ChatHistoryPageParams): Promise<ChatHistoryPageReadResult> {
+  const { sessionKey, limit = DEFAULT_PAGE_LIMIT, afterSessionId } = params;
+  let lastResolutionError: HistorySourceFailure | undefined;
+  let sourceChangedDuringRead = false;
+
+  for (let attempt = 0; attempt < MAX_SESSION_RESOLUTION_ATTEMPTS; attempt += 1) {
+    const resolved = resolveHistorySource(sessionKey);
+    if (!("source" in resolved)) {
+      lastResolutionError = resolved;
+      continue;
     }
-    return { ok: false, error: sourceErrorShape(lastResolutionError) };
+
+    const source = resolved.source;
+    const sessionChanged = afterSessionId !== undefined && afterSessionId !== source.sessionId;
+    let page: ReturnType<typeof readHistoryPage>;
+    try {
+      page = await readHistoryPageAsync(
+        source.sessionId,
+        source.filePath,
+        buildHistoryPageOptions(source, params, limit, sessionChanged),
+      );
+    } catch (error) {
+      const confirmedAfterError = resolveHistorySource(sessionKey);
+      if ("source" in confirmedAfterError && isSameHistorySource(source, confirmedAfterError.source)) {
+        throw error;
+      }
+      if (!("source" in confirmedAfterError)) {
+        lastResolutionError = confirmedAfterError;
+      }
+      sourceChangedDuringRead = true;
+      continue;
+    }
+
+    // A session key can be repointed while its page is being read. Never
+    // return content until both identifiers still resolve to the same file.
+    const confirmed = resolveHistorySource(sessionKey);
+    if (!("source" in confirmed)) {
+      lastResolutionError = confirmed;
+      sourceChangedDuringRead = true;
+      continue;
+    }
+    if (!isSameHistorySource(source, confirmed.source)) {
+      sourceChangedDuringRead = true;
+      continue;
+    }
+
+    return toChatHistoryPageResult(sessionKey, source, page, sessionChanged);
   }
 
-  return {
-    ok: false,
-    error: errorShape(ErrorCodes.UNAVAILABLE, "Session changed while reading history; retry.", {
-      retryable: true,
-      details: { reason: "session_changed_during_read" },
-    }),
-  };
+  return finalizeFailedChatHistoryPageRead(sessionKey, sourceChangedDuringRead, lastResolutionError);
 }
 
 export const chatHistoryPageHandlers: GatewayRequestHandlers = {
@@ -332,7 +406,7 @@ export const chatHistoryPageHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const result = readChatHistoryPage(params as ChatHistoryPageParams);
+    const result = await readChatHistoryPageAsync(params as ChatHistoryPageParams);
     if (!result.ok) {
       respond(false, undefined, result.error);
       return;

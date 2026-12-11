@@ -1996,6 +1996,26 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.outsideRelayTargets",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.outsideRelayTargets.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.pdfMaxBytesMb",
       "kind": "core",
       "type": "number",
@@ -3912,6 +3932,26 @@
     },
     {
       "path": "agents.list.*.name",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.outsideRelayTargets",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "agents.list.*.outsideRelayTargets.*",
       "kind": "core",
       "type": "string",
       "required": false,
@@ -6053,6 +6093,26 @@
     },
     {
       "path": "agents.list.*.tools.sandbox.tools.deny.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.trustedRelayHooks",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "agents.list.*.trustedRelayHooks.*",
       "kind": "core",
       "type": "string",
       "required": false,
@@ -14373,7 +14433,7 @@
       "path": "channels.email.accounts.*.outbound.smtp",
       "kind": "channel",
       "type": "object",
-      "required": true,
+      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -44422,9 +44482,130 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/anthropic-provider",
-      "help": "Player One Anthropic provider plugin (plugin: anthropic)",
+      "label": "@1p-dev/anthropic",
+      "help": "Player One Anthropic API provider plugin (plugin: anthropic)",
       "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/anthropic-subscription",
+      "help": "Player One Anthropic Claude subscription attachment plugin (plugin: anthropic-subscription)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/anthropic-subscription Config",
+      "help": "Plugin-defined config payload for anthropic-subscription.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @1p-dev/anthropic-subscription",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.anthropic-subscription.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
     },
     {
       "path": "plugins.entries.anthropic.config",
@@ -44436,7 +44617,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/anthropic-provider Config",
+      "label": "@1p-dev/anthropic Config",
       "help": "Plugin-defined config payload for anthropic.",
       "hasChildren": false
     },
@@ -44450,7 +44631,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @1p-dev/anthropic-provider",
+      "label": "Enable @1p-dev/anthropic",
       "hasChildren": false
     },
     {
@@ -47680,8 +47861,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/google-plugin",
-      "help": "Player One Google plugin (plugin: google)",
+      "label": "@1p-dev/google",
+      "help": "Player One Google AI Studio plugin (plugin: google)",
       "hasChildren": true
     },
     {
@@ -47694,7 +47875,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/google-antigravity-provider",
+      "label": "@1p-dev/google-antigravity",
       "help": "Player One Google Antigravity own sign-in provider plugin (plugin: google-antigravity)",
       "hasChildren": true
     },
@@ -47708,7 +47889,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/google-antigravity-provider Config",
+      "label": "@1p-dev/google-antigravity Config",
       "help": "Plugin-defined config payload for google-antigravity.",
       "hasChildren": false
     },
@@ -47722,7 +47903,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @1p-dev/google-antigravity-provider",
+      "label": "Enable @1p-dev/google-antigravity",
       "hasChildren": false
     },
     {
@@ -47806,6 +47987,127 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.google-gemini-cli",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/google-gemini-cli",
+      "help": "Player One Google Gemini CLI OAuth provider plugin (plugin: google-gemini-cli)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/google-gemini-cli Config",
+      "help": "Plugin-defined config payload for google-gemini-cli.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @1p-dev/google-gemini-cli",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.google-gemini-cli.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.google.config",
       "kind": "plugin",
       "type": "object",
@@ -47815,7 +48117,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/google-plugin Config",
+      "label": "@1p-dev/google Config",
       "help": "Plugin-defined config payload for google.",
       "hasChildren": true
     },
@@ -47853,7 +48155,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @1p-dev/google-plugin",
+      "label": "Enable @1p-dev/google",
       "hasChildren": false
     },
     {
@@ -51030,9 +51332,130 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/openai-provider",
-      "help": "Player One OpenAI provider plugins (plugin: openai)",
+      "label": "@1p-dev/openai",
+      "help": "Player One OpenAI API provider plugin (plugin: openai)",
       "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openai-codex",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/openai-codex",
+      "help": "Player One OpenAI Codex (ChatGPT OAuth) provider plugin (plugin: openai-codex)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openai-codex.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/openai-codex Config",
+      "help": "Plugin-defined config payload for openai-codex.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.openai-codex.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @1p-dev/openai-codex",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.openai-codex.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openai-codex.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.openai-codex.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openai-codex.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openai-codex.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.openai-codex.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
     },
     {
       "path": "plugins.entries.openai.config",
@@ -51044,7 +51467,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/openai-provider Config",
+      "label": "@1p-dev/openai Config",
       "help": "Plugin-defined config payload for openai.",
       "hasChildren": false
     },
@@ -51058,7 +51481,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @1p-dev/openai-provider",
+      "label": "Enable @1p-dev/openai",
       "hasChildren": false
     },
     {
@@ -52298,6 +52721,127 @@
     },
     {
       "path": "plugins.entries.player-one-provider.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.player-one-trial",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/player-one-trial",
+      "help": "Player One Trial plugin: the hidden Player One AI a free-trial plan gives (plugin: player-one-trial)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.player-one-trial.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/player-one-trial Config",
+      "help": "Plugin-defined config payload for player-one-trial.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.player-one-trial.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @1p-dev/player-one-trial",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.player-one-trial.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.player-one-trial.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.player-one-trial.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.player-one-trial.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.player-one-trial.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.player-one-trial.subagent.allowModelOverride",
       "kind": "plugin",
       "type": "boolean",
       "required": false,
@@ -55952,9 +56496,130 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/xai-plugin",
-      "help": "Player One xAI plugin (plugin: xai)",
+      "label": "@1p-dev/xai",
+      "help": "Player One xAI API plugin (plugin: xai)",
       "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.xai-subscription",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/xai-subscription",
+      "help": "Player One xAI SuperGrok subscription attachment plugin (plugin: xai-subscription)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.xai-subscription.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@1p-dev/xai-subscription Config",
+      "help": "Plugin-defined config payload for xai-subscription.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.xai-subscription.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @1p-dev/xai-subscription",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.xai-subscription.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.xai-subscription.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.xai-subscription.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.xai-subscription.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.xai-subscription.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.xai-subscription.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
     },
     {
       "path": "plugins.entries.xai.config",
@@ -55966,7 +56631,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@1p-dev/xai-plugin Config",
+      "label": "@1p-dev/xai Config",
       "help": "Plugin-defined config payload for xai.",
       "hasChildren": true
     },
@@ -56018,7 +56683,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @1p-dev/xai-plugin",
+      "label": "Enable @1p-dev/xai",
       "hasChildren": false
     },
     {
@@ -63823,6 +64488,44 @@
       ],
       "label": "Wizard Last Run Version",
       "help": "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+      "hasChildren": false
+    },
+    {
+      "path": "workspaces",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Workspaces",
+      "help": "Workspace-wide file watching and storage controls.",
+      "hasChildren": true
+    },
+    {
+      "path": "workspaces.watchIgnore",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Workspace Watch Ignore Patterns",
+      "help": "Literal relative folder names and paths skipped by the workspace file watcher (optional leading \"**/\" matches a subpath at any depth; a plain single name such as \"arc-repos\" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.",
+      "hasChildren": true
+    },
+    {
+      "path": "workspaces.watchIgnore.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     }
   ]

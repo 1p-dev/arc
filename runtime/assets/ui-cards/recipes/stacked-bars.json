@@ -1,0 +1,24 @@
+{
+  "name": "stacked-bars",
+  "hint": "100% share split by category",
+  "when": "100% stacked proportion bars across categories (2 to 5 non-negative series: channel share, budget split, vote share). Side-by-side totals or negative values, grouped-bars; one series, bar-chart.",
+  "vary": "Fill: data shaped like the sample (series; points: label, values; unit, highlight, caption); values matches series in order with non-negative numbers (at least one positive per row), normalised to 100%; omit unused optional fields.",
+  "title": "Support tickets by channel",
+  "summary": "Share of 3,240 tickets across Q1 to Q4",
+  "components": [
+    {"id":"root","component":"Column","children":["chart"]},
+    {"id":"chart","component":"Chart","kind":"stackedBar","series":{"path":"/series"},"points":{"path":"/points"},"unit":{"path":"/unit"},"highlight":{"path":"/highlight"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "series": ["Web", "Telegram", "Email", "Voice"],
+    "points": [
+      {"label": "Q1", "values": [317, 202, 137, 64]},
+      {"label": "Q2", "values": [332, 267, 138, 73]},
+      {"label": "Q3", "values": [329, 347, 134, 80]},
+      {"label": "Q4", "values": [287, 344, 115, 74]}
+    ],
+    "unit": "tickets",
+    "highlight": "Q3",
+    "caption": "Support queue export, 2026 (normalised to 100% per quarter)"
+  }
+}

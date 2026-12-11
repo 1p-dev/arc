@@ -21,8 +21,10 @@ import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
 import { getGatewayDrainCause } from "../process/command-queue.js";
+import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { normalizeSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
@@ -42,6 +44,7 @@ import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEnt
 import { normalizeMalformedToolCallLifecycleData, type MalformedToolCallLifecycleData } from "./tool-call-recovery.js";
 
 const chatLifecycleLog = createSubsystemLogger("chat-lifecycle");
+import type { RunPushEvent } from "../push/run-push.js";
 import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
@@ -49,9 +52,15 @@ import {
   readSessionHalt,
   resolveRunStarter,
   resolveTurnSenderSession,
+  sessionKeyWaitsForReset,
 } from "./session-lifecycle-state.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
+
+function hasCooldownResetAt(evt: AgentEventPayload): boolean {
+  const value = evt.data?.cooldownResetAt;
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
 
 /** The key of the chat that spawned `sessionKey`, or undefined for a chat nobody spawned. */
 function resolveSpawnerKey(sessionKey: string): string | undefined {
@@ -271,6 +280,14 @@ function isSilentReplyLeadFragment(text: string): boolean {
   return SILENT_REPLY_TOKEN.startsWith(normalized);
 }
 
+function isSilentReplyTruncatedToken(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("NO_") || trimmed.length >= SILENT_REPLY_TOKEN.length) {
+    return false;
+  }
+  return SILENT_REPLY_TOKEN.startsWith(trimmed);
+}
+
 function appendUniqueSuffix(base: string, suffix: string): string {
   if (!suffix) {
     return base;
@@ -469,12 +486,12 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
   const connToSessionKeys = new Map<string, Set<string>>();
   const empty = new Set<string>();
 
-  const normalize = (value: string): string => value.trim();
+  const normalizeConnId = (value: string): string => value.trim();
 
   return {
     subscribe: (connId: string, sessionKey: string) => {
-      const normalizedConnId = normalize(connId);
-      const normalizedSessionKey = normalize(sessionKey);
+      const normalizedConnId = normalizeConnId(connId);
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedConnId || !normalizedSessionKey) {
         return false;
       }
@@ -489,8 +506,8 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       return added;
     },
     unsubscribe: (connId: string, sessionKey: string) => {
-      const normalizedConnId = normalize(connId);
-      const normalizedSessionKey = normalize(sessionKey);
+      const normalizedConnId = normalizeConnId(connId);
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedConnId || !normalizedSessionKey) {
         return;
       }
@@ -510,7 +527,7 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       }
     },
     unsubscribeAll: (connId: string) => {
-      const normalizedConnId = normalize(connId);
+      const normalizedConnId = normalizeConnId(connId);
       if (!normalizedConnId) {
         return;
       }
@@ -531,7 +548,7 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       connToSessionKeys.delete(normalizedConnId);
     },
     get: (sessionKey: string) => {
-      const normalizedSessionKey = normalize(sessionKey);
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedSessionKey) {
         return empty;
       }
@@ -645,7 +662,20 @@ export type AgentEventHandlerOptions = {
    * path waits for whoever listens, and a listener that throws is logged and
    * costs the reply nothing.
    */
-  onChatReplyFinal?: (reply: { sessionKey: string; runId: string; text: string; aborted: boolean }) => void;
+  onChatReplyFinal?: (reply: {
+    sessionKey: string;
+    runId: string;
+    text: string;
+    aborted: boolean;
+    initiatorConnId?: string;
+  }) => void;
+  /**
+   * A chat's run started, started a tool, wrote more of its reply, or ended:
+   * the run status on a phone whose app is not running (`push/run-push.ts`).
+   * Same rules as `onChatReplyFinal`: called after the frames went, returns
+   * at once, and a listener that throws costs the run nothing.
+   */
+  onRunProgress?: (event: RunPushEvent) => void;
 };
 
 export function createAgentEventHandler({
@@ -662,7 +692,18 @@ export function createAgentEventHandler({
   onTeamChatTerminalFailure,
   onMalformedToolCallFailure,
   onChatReplyFinal,
+  onRunProgress,
 }: AgentEventHandlerOptions) {
+  const tellRunProgress = (event: RunPushEvent) => {
+    if (!onRunProgress) {
+      return;
+    }
+    try {
+      onRunProgress(event);
+    } catch (err) {
+      chatLifecycleLog.warn(`run-progress listener threw: runId=${event.runId} error=${formatForLog(err)}`);
+    }
+  };
   const lifecycleSnapshots = new Map<string, ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>>();
   // One coalescer per gateway (agentTextCoalescer above). Its state is per run
   // and is dropped at the run's terminal frame, or one idle window after the
@@ -672,7 +713,9 @@ export function createAgentEventHandler({
   // lane, or on a busy global lane (a run records that itself, queued-runs.ts),
   // so a turn waiting on `main` reads as queued rather than idle.
   const hasQueuedTurn = (sessionKey: string) =>
-    getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0 || isSessionRunQueued({ sessionKey });
+    getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0 ||
+    isSessionRunQueued({ sessionKey }) ||
+    isSessionWaitingInTurnBudget(sessionKey);
 
   // An inbound channel message marks its session the moment it is accepted,
   // before its files are read or its voice note transcribed, and the web chat
@@ -725,6 +768,7 @@ export function createAgentEventHandler({
       session: previous ?? (halt ? { startedAt: halt.startedAt } : undefined),
       event: evt,
       ...(halt ? { haltedAt: halt.haltedAt } : {}),
+      waitsForReset: phase === "error" && hasCooldownResetAt(evt) && sessionKeyWaitsForReset(sessionKey),
     });
     const snapshotSource = { ...previous, ...lifecyclePatch };
     if (phase === "start") {
@@ -756,6 +800,7 @@ export function createAgentEventHandler({
       acceptPending,
       autoContinuationPending,
       status,
+      hold: getTurnHoldForSession(sessionKey) ?? null,
     });
     return {
       session: snapshotSource,
@@ -874,7 +919,8 @@ export function createAgentEventHandler({
       text: bufferedText,
     });
     const text = normalizedHeartbeatText.text.trim();
-    const shouldSuppressSilent = normalizedHeartbeatText.suppress || isSilentReplyText(text, SILENT_REPLY_TOKEN);
+    const isSilent = isSilentReplyText(text, SILENT_REPLY_TOKEN) || isSilentReplyTruncatedToken(text);
+    const shouldSuppressSilent = normalizedHeartbeatText.suppress || isSilent;
     return { text, shouldSuppressSilent };
   };
 
@@ -960,8 +1006,16 @@ export function createAgentEventHandler({
           .catch(() => undefined);
         if (onChatReplyFinal) {
           try {
+            const initiatorConnId =
+              getAgentRunContext(sourceRunId)?.initiatorConnId ?? getAgentRunContext(clientRunId)?.initiatorConnId;
             // A run a shutdown cut takes this branch too, and says so on its terminal frame.
-            onChatReplyFinal({ sessionKey, runId: clientRunId, text, aborted: terminalData?.aborted === true });
+            onChatReplyFinal({
+              sessionKey,
+              runId: clientRunId,
+              text,
+              aborted: terminalData?.aborted === true,
+              ...(initiatorConnId ? { initiatorConnId } : {}),
+            });
           } catch (err) {
             // The reply is already delivered; a listener's fault is not this path's, but it is said.
             chatLifecycleLog.warn(
@@ -1041,11 +1095,14 @@ export function createAgentEventHandler({
     const chatLink = chatRunState.registry.peek(evt.runId);
     const eventSessionKey = typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
     const runContext = getAgentRunContext(evt.runId);
-    if (runContext?.inputSystemEntry?.type === "post-compaction-check") {
-      // Internal pre-turn running inside the parent run before the waiting
-      // message is delivered: never emit chat/agent/session frames, lifecycle
-      // durability patches, Live arc / journal events, manager end notices, or
-      // auto-title. The parent run owns clearAgentRunContext(checkRunId).
+    if (
+      runContext?.inputSystemEntry?.type === "post-compaction-check" ||
+      runContext?.inputSystemEntry?.type === "pre-compaction-check"
+    ) {
+      // Internal check sub-run ahead of message delivery or operator compaction:
+      // never emit chat/agent/session frames, lifecycle durability patches,
+      // Live arc / journal events, manager end notices, or auto-title. The
+      // caller owns clearAgentRunContext(checkRunId).
       const phase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
       if (phase === "end" || phase === "error") {
         agentRunSeq.delete(evt.runId);
@@ -1222,6 +1279,21 @@ export function createAgentEventHandler({
     // outcome. Generic aborted ends are intentionally excluded: tool loading,
     // yielding and steering reuse that shape without ending the conversation.
     const autoContinuationPending = sessionKey ? Boolean(peekAutoContinuationPending(sessionKey)) : false;
+    // The run status a phone shows outside the app: a chat's runs only, never infrastructure.
+    const followsRunProgress = Boolean(onRunProgress && sessionKey && isControlUiVisible && !isInternalPassthroughRun);
+    if (followsRunProgress && sessionKey) {
+      if (lifecyclePhase === "start") {
+        const startedAt = evt.data?.startedAt;
+        tellRunProgress({
+          type: "start",
+          chatId: sessionKey,
+          runId: clientRunId,
+          startedAtMs: typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : evt.ts,
+        });
+      } else if (isToolEvent && evt.data?.phase === "start" && typeof evt.data?.name === "string") {
+        tellRunProgress({ type: "tool", chatId: sessionKey, runId: clientRunId, toolName: evt.data.name });
+      }
+    }
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
     const structuredAbortReason = readAbortReason(evt.data?.abortReason);
     const malformedToolCall =
@@ -1239,8 +1311,29 @@ export function createAgentEventHandler({
         chatLifecycleLog.warn(`tool-call recovery queue failed: runId=${evt.runId} error=${formatForLog(error)}`);
       }
     }
+    if (
+      followsRunProgress &&
+      sessionKey &&
+      (lifecyclePhase === "end" || lifecyclePhase === "error") &&
+      !autoContinuationPending &&
+      !malformedToolCallRecoveryQueued
+    ) {
+      // A turn that goes on in a continuation run, or in the recovery of a malformed tool call, has not ended for the person.
+      tellRunProgress({
+        type: "end",
+        chatId: sessionKey,
+        runId: clientRunId,
+        outcome: runWasAborted ? "stopped" : lifecyclePhase === "error" ? "failed" : "done",
+      });
+    }
+    // Only a session that waits for the reset (one with a lead) skips the terminal failure (#1211 review P2-2).
+    const isCooldownWaitError =
+      lifecyclePhase === "error" &&
+      hasCooldownResetAt(evt) &&
+      Boolean(sessionKey) &&
+      sessionKeyWaitsForReset(sessionKey!);
     const terminalFailureOutcome = (() => {
-      if (autoContinuationPending) {
+      if (autoContinuationPending || isCooldownWaitError) {
         return undefined;
       }
       if (lifecyclePhase === "error") {
@@ -1326,6 +1419,48 @@ export function createAgentEventHandler({
       }
     }
 
+    // Account failover: a user-pinned account hit a limit and a sibling in the
+    // same pool took over for this turn. Record a visible plain-fact line in
+    // the chat while keeping the stored pin intact (T-1210, D-1201).
+    if (sessionKey && lifecyclePhase === "account_failover") {
+      try {
+        const d = evt.data ?? {};
+        const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+        const text = str(d.text);
+        const fromProfileId = str(d.fromProfileId);
+        const toProfileId = str(d.toProfileId);
+        if (text && fromProfileId && toProfileId) {
+          const fromLabel = str(d.fromLabel);
+          const toLabel = str(d.toLabel);
+          const poolId = str(d.poolId);
+          const resetUntil =
+            typeof d.resetUntil === "number" && Number.isFinite(d.resetUntil) ? d.resetUntil : undefined;
+          appendRunBoundSystemEntry(
+            {
+              sessionKey,
+              type: "account-failover",
+              severity: "info",
+              text,
+              rollupKey: `${fromProfileId}:account-failover`,
+              data: {
+                fromProfileId,
+                toProfileId,
+                ...(fromLabel ? { fromLabel } : {}),
+                ...(toLabel ? { toLabel } : {}),
+                ...(poolId ? { poolId } : {}),
+                ...(resetUntil !== undefined ? { resetUntil } : {}),
+                runId: clientRunId,
+              },
+              idempotencyKey: `${clientRunId}:account-failover:${fromProfileId}:${toProfileId}`,
+            },
+            runContext?.beforeTranscriptWrite,
+          );
+        }
+      } catch {
+        // best-effort timeline record
+      }
+    }
+
     if (isControlUiVisible && sessionKey) {
       // Send tool events to node/channel subscribers only when verbose is enabled;
       // WS clients already received the event above via broadcastToConnIds.
@@ -1360,6 +1495,10 @@ export function createAgentEventHandler({
       }
       if (!isAborted && evt.stream === "assistant" && typeof evt.data?.text === "string") {
         emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
+        const replySoFar = chatRunState.buffers.get(clientRunId);
+        if (followsRunProgress && replySoFar) {
+          tellRunProgress({ type: "text", chatId: sessionKey, runId: clientRunId, text: replySoFar });
+        }
       } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
         const evtStopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
         if (chatLink) {

@@ -718,4 +718,87 @@ describe("a remote peer's text is words, never a command (#773)", () => {
       expect(dispatchedRun().parseInlineDirectives).toBeUndefined();
     });
   });
+
+  describe("non-external_user turns on the agent RPC (T-1205)", () => {
+    const INTERNAL_DISPATCH = {
+      connect: { role: "operator", scopes: ["operator.read", "operator.write"] },
+      internal: {
+        allowMessageOrigin: true,
+        allowInternalSystemEntry: true,
+        trustedRunAuthority: "owner",
+      },
+    };
+    const SMOKING_GUN =
+      "To use it for this chat, pick it with /model openai/gpt-6.2-sol@openai:default. To let Arc use it automatically...";
+
+    it("disables inline directives for inter_session teammate turns even with origin: operator", async () => {
+      await invokeAgent(
+        {
+          sessionKey: "agent:general:main",
+          message: SMOKING_GUN,
+          inputProvenance: {
+            kind: "inter_session",
+            sourceSessionKey: "agent:general:subagent:launcher",
+            sourceTool: "teammate",
+            origin: "operator",
+          },
+        },
+        INTERNAL_DISPATCH,
+      );
+
+      expect(dispatchedRun().parseInlineDirectives).toBe(false);
+      expect(dispatchedRun().message).toBe(SMOKING_GUN);
+    });
+
+    it("disables inline directives for internal_system turns and inputSystemEntry turns without provenance", async () => {
+      await invokeAgent(
+        {
+          sessionKey: "agent:general:main",
+          message: SMOKING_GUN,
+          inputProvenance: { kind: "internal_system", sourceTool: "timer", origin: "operator" },
+        },
+        INTERNAL_DISPATCH,
+      );
+      expect(dispatchedRun().parseInlineDirectives).toBe(false);
+
+      commandSpy.mockClear();
+      await invokeAgent(
+        {
+          sessionKey: "agent:general:main",
+          message: SMOKING_GUN,
+          inputSystemEntry: {
+            type: "timer-callback",
+            text: SMOKING_GUN,
+            idempotencyKey: "timer-entry-1",
+          },
+        },
+        INTERNAL_DISPATCH,
+      );
+      expect(dispatchedRun().parseInlineDirectives).toBe(false);
+      expect(dispatchedRun().message).toBe(SMOKING_GUN);
+    });
+
+    it("disables inline directives when teamChat context is present even without provenance", async () => {
+      await invokeAgent(
+        {
+          sessionKey: "agent:general:main",
+          message: "/model openai/gpt-6.2-sol@openai:default",
+          teamChat: {
+            record: {
+              threadId: "thread-t1205",
+              fromAgentId: "worker",
+              fromSessionKey: "agent:general:subagent:worker",
+              toAgentId: "general",
+              toSessionKey: "agent:general:main",
+              deliveryMode: "wake",
+              direction: "incoming",
+            },
+          },
+        },
+        INTERNAL_DISPATCH,
+      );
+
+      expect(dispatchedRun().parseInlineDirectives).toBe(false);
+    });
+  });
 });

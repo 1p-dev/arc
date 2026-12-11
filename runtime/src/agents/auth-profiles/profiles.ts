@@ -13,10 +13,13 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.
 import type { YesSource } from "./account-yes.js";
 import {
   chooseOAuthProfileId,
+  isRouterOwnedProfile,
   readStoredAccounts,
   type OAuthAccountIdentity,
   type StoredProviderAccount,
 } from "./accounts.js";
+import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
+import { log } from "./constants.js";
 import {
   beginOAuthRefreshAttempt,
   resolveOAuthRefreshAttemptAuthority,
@@ -34,7 +37,6 @@ import {
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
 import { writeNewAccountPlacements } from "./routability.js";
-import { isRouterDerivedProfile, routerDerivedProfilesOf } from "./router-derived.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -42,6 +44,7 @@ import {
   updateAuthProfileStoreWithLock,
 } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export function dedupeProfileIds(profileIds: string[]): string[] {
   return [...new Set(profileIds)];
@@ -359,6 +362,12 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         preferredProfileId: params.preferredProfileId,
         store,
       });
+      if (isRouterOwnedProfile(store, selectedProfileId)) {
+        // chooseOAuthProfileId never picks one; refuse rather than overwrite a router's account.
+        // The store's lock wrapper turns a throw into a plain failure; name the account here.
+        log.warn(`evt=oauth_upsert_refused_router_account profile=${selectedProfileId}`);
+        throw new Error(`refusing to write a direct sign-in over router account ${selectedProfileId}`);
+      }
       created = !(selectedProfileId in store.profiles);
 
       persistedCredential =
@@ -574,6 +583,8 @@ async function upsertAuthProfileWithLockInternal(params: {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
+    // Every upsert sets a credential, a rotation under the same Vault item included: the running gateway re-reads it.
+    accountWrite: true,
     updater: (store) => {
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,
@@ -1266,6 +1277,7 @@ export async function deleteAuthProfile(params: {
 }): Promise<DeleteAuthProfileResult> {
   let deleted: DeletedAuthProfile | null = null;
   let unconfirmed: string[] | undefined;
+  let derivedRemoved: string[] = [];
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -1273,7 +1285,7 @@ export async function deleteAuthProfile(params: {
       if (!credential) {
         return false;
       }
-      const derived = routerDerivedProfilesOf(store, params.profileId);
+      const derived = virtualAccountProfilesOf(store, params.profileId);
       if (derived.length > 0 && params.withDerivedCount !== derived.length) {
         // The derived accounts would be left on a dead key: nothing is removed without the confirm for them.
         unconfirmed = derived;
@@ -1282,6 +1294,7 @@ export async function deleteAuthProfile(params: {
       for (const profileId of derived) {
         delete store.profiles[profileId];
       }
+      derivedRemoved = derived;
       if (credential.type === "oauth") {
         const account = readStoredAccounts(store)[params.profileId];
         const rawAccountId = (credential as { accountId?: unknown }).accountId;
@@ -1304,6 +1317,13 @@ export async function deleteAuthProfile(params: {
         type: credential.type,
       };
       delete store.profiles[params.profileId];
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        delete storeWithAccounts.accounts[params.profileId];
+        for (const profileId of derived) {
+          delete storeWithAccounts.accounts[profileId];
+        }
+      }
       return true;
     },
   });
@@ -1316,7 +1336,30 @@ export async function deleteAuthProfile(params: {
   if (!deleted) {
     return { status: "not_found" };
   }
+  // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
+  await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
   return { status: "deleted", profile: deleted };
+}
+
+/** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
+async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<void> {
+  if (profileIds.length === 0) {
+    return;
+  }
+  try {
+    const { cleanRoutingAfterAccountsRemoved } = await import("../routing/removed-account-entries.js");
+    await cleanRoutingAfterAccountsRemoved(profileIds);
+  } catch {
+    // The cleanup logs its own failures; compile already drops the dead entries as `account_removed`.
+  }
+  // A removed account leaves every pool (D-1207 review P1-2): a stale id left in a list would be taken by the next
+  // sign-in that lands on the same id, which would then skip the pool it was added from.
+  try {
+    const { removeProfilesFromAccountPools } = await import("../routing/pools-store.js");
+    removeProfilesFromAccountPools(profileIds);
+  } catch {
+    // The reconcile never re-adds a removed id; a stale one is skipped by every read.
+  }
 }
 
 /**
@@ -1340,11 +1383,20 @@ export async function deleteAuthProfilesForProvider(params: {
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      // Read before any removal: a derived account's connection may be removed first in this same loop.
+      // Read before any removal: synced virtual/derived accounts share the parent connection's key and
+      // must be removed together with their connection (never orphaned on a dead key, and never deleted
+      // when disconnecting an unrelated direct upstream provider).
       const derivedBefore = new Set(
-        Object.keys(store.profiles).filter((profileId) => isRouterDerivedProfile(store.profiles, profileId)),
+        Object.keys(store.profiles).filter((profileId) => isVirtualOrRouterDerivedProfile(store.profiles, profileId)),
       );
+      const removedConnectionIds = new Set<string>();
       for (const [profileId, cred] of Object.entries(store.profiles)) {
+        // Virtual accounts are never matched by `cred.provider` or `cred.via.adapter` (multiple
+        // router provider IDs can share one adapter, and virtual accounts live under upstream
+        // providers). They are removed in the second pass below strictly by removed parent ID.
+        if (isVirtualAccountCredential(cred)) {
+          continue;
+        }
         if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
           // Record the removal so the external CLI sync cannot resurrect the
           // same account from the host CLI's login (see externalCliRemoved).
@@ -1366,9 +1418,21 @@ export async function deleteAuthProfilesForProvider(params: {
           }
           if (derivedBefore.has(profileId)) {
             derived.push(profileId);
+          } else {
+            removedConnectionIds.add(profileId);
           }
           delete store.profiles[profileId];
           removed.push(profileId);
+        }
+      }
+      // Also remove any synced virtual accounts whose `via.connectionProfileId` was just removed.
+      if (removedConnectionIds.size > 0) {
+        for (const [profileId, cred] of Object.entries(store.profiles)) {
+          if (isVirtualAccountCredential(cred) && removedConnectionIds.has(cred.via.connectionProfileId)) {
+            derived.push(profileId);
+            delete store.profiles[profileId];
+            removed.push(profileId);
+          }
         }
       }
       let changed = removed.length > 0;
@@ -1396,7 +1460,7 @@ export async function deleteAuthProfilesForProvider(params: {
           store.lastGood = undefined;
         }
       }
-      // usageStats is keyed by profileId -- drop the accounts we just removed.
+      // usageStats and cached accounts entries are keyed by profileId -- drop the accounts we just removed.
       if (store.usageStats) {
         for (const profileId of removed) {
           if (profileId in store.usageStats) {
@@ -1408,12 +1472,22 @@ export async function deleteAuthProfilesForProvider(params: {
           store.usageStats = undefined;
         }
       }
+      const storeWithAccounts = store as AuthProfileStore & { accounts?: Record<string, unknown> };
+      if (storeWithAccounts.accounts) {
+        for (const profileId of removed) {
+          if (profileId in storeWithAccounts.accounts) {
+            delete storeWithAccounts.accounts[profileId];
+            changed = true;
+          }
+        }
+      }
       return changed;
     },
   });
   if (!updated) {
     return { status: "store_unavailable" };
   }
+  await cleanRoutingAfterRemoval(removed);
   return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }
 

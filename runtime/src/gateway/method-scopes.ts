@@ -170,6 +170,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Unified account pools list: no credentials, read-only summary with ready/account counts.
+    "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever
     // goes to the operator-supplied/stored endpoint (no privilege escalation).
@@ -448,6 +450,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "push.register",
     "push.unregister",
     "push.selfTest",
+    // Incoming calls (`push/incoming-call.ts`): the rung phone saying the person
+    // declined or missed it, which writes that into the chat, so WRITE. Ringing
+    // itself has no method: only an Urgent item the operator's mode routes to
+    // the phone channel rings (`notifications/phone.ts`).
+    "push.declineCall",
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",
@@ -598,6 +605,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "teams.duplicate",
     "teams.update",
     "teams.delete",
+    // Unified account pools (D-1203): create/update/delete pools and assign project/agent pool bindings.
+    "pools.create",
+    "pools.update",
+    "pools.delete",
+    // D-1207: remove an account from one pool (never its last), and the Add dialog's target pool.
+    "pools.removeAccount",
+    "pools.setAddTarget",
     "teams.member.set",
     "teams.member.remove",
     // The rest of the session index and the typed Trash (plugin-migration
@@ -654,6 +668,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "voice.bot.start",
     "voice.bot.end",
     "voice.bot.call",
+    "voice.dictation.start",
+    "voice.dictation.audio",
+    "voice.dictation.stop",
+    "voice.dictation.cancel",
     "session_index.reconcile",
     "trash.move",
     "trash.cleanupAbsent",
@@ -1076,6 +1094,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // validates it, and flips import state; import.unlock takes an encrypted
     // backup's passphrase (backup/import-unlock.ts), the first step of a restore.
     "backup.export.start",
+    "backup.export.hostStart",
+    "backup.export.revealCode",
     "backup.export.delete",
     "backup.export.rerun",
     "backup.import.create",
@@ -1087,6 +1107,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The backup move: a code is a key to the whole backup, and a pull ends in a
     // restore, so issuing, revoking and pulling are admin, with the password asked again.
     "backup.move.issue",
+    "backup.move.issueToVault",
     "backup.move.revoke",
     "backup.pull.start",
     "backup.pull.confirm",
@@ -1099,6 +1120,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // arc/ha-int, H1).
     "agent.createFromTemplate",
     "agent.harness.set",
+    // Per-agent outsideRelayTargets (agents/outside-relay-targets.ts): operator-only
+    // security boundary on the Agents page; neither software callers nor agents reach it.
+    "agent.outsideRelayTargets.get",
+    "agent.outsideRelayTargets.set",
     "agents.delete",
     // Model Router mutations gate like sessions.patch (model choice is
     // owner/admin territory).
@@ -1124,6 +1149,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.delete",
     // Asks the platform for this install's Player One AI plans and writes their accounts (A-1201-11).
     "providers.plans.check",
+    // Brings back a plan the operator removed and writes its account (A-1201-11).
+    "providers.plans.use",
     "providers.setEnabled",
     "providers.setAccountOrder",
     "providers.setAccountName",
@@ -1131,9 +1158,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.clearAccountDisabled",
     "providers.setAccountPlace",
     // An account's "Let my agents use it" switch (A-1127-11): the operator's own connection alone, checked inside the
-    // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
-    // the `providers` tool's confirm step instead.
+    // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents turn it on only
+    // with the operator's yes on the `providers` tool's card.
     "providers.setAgentUse",
+    // An account's use switches (Use in Arc, T-1206; `providers.setAgentUse` is its `agents` switch under its first
+    // name) and pausing a router account in its router: the operator's own connection alone, checked inside the method
+    // too. Agents use the `providers` tool's account_use, whose turning on asks the operator on a card; no agent tool pauses in the router.
+    "providers.setAccountUse",
+    "providers.pauseInRouter",
     // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's
     // own connection alone, checked inside the method too; agents move them through the `providers` tool's retarget,
     // which asks them to confirm.
@@ -1142,7 +1174,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
     "providers.setBilling",
     "providers.setModelBilling",
-    "providers.setRouterBilling",
     // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
     // Vault management-key binding and one-time sign-in handoff. Each handler
     // also enforces `isOperatorCaller(client)` so tools over loopback are refused.
@@ -1153,6 +1184,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Arc names the router's unnamed accounts through its management key (A-1201-12): the operator's dialog is the
     // confirm; agents use the providers tool's name_router_accounts, which asks its own.
     "routers.panel.nameAccounts",
+    // Operator-only forced router account sync from Admin -> Accounts (T-1203): bypasses the 5-minute management read
+    // floor while keeping the 401/403 ban hold and single-flight dedupe.
+    "routers.panel.sync",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.
@@ -1182,6 +1216,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apikeys.create",
     "apikeys.reissue",
     "apikeys.revoke",
+    "apikeys.setOwner",
     "apikeys.setPreview",
     "skills.install",
     "skills.update",
@@ -1194,6 +1229,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.attempt",
     "cron.resetAttempts",
     "sessions.patch",
+    // Which pool pays for a project's or an agent's chats: the same decision `sessions.patch` makes for one chat (its
+    // account pool binding is stored as the operator's own pick), so the same scope. A write-scope caller could
+    // otherwise widen a project's allowed pools, which is what makes an agent's pool pick ask first (T-1208).
+    "pools.assignProject",
+    "pools.assignAgent",
     // Reading the model's own copy of a session is owner territory: the capture
     // holds the exact provider-bound message array, prompts and all.
     "sessions.modelCopy.list",

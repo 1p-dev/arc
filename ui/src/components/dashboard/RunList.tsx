@@ -121,7 +121,7 @@ export function RunList({
       .filter((conversation) => isDashboardAgentSession(conversation.sessionKey) && inScope(conversation.projectId))
       .map(liveRunFromConversation);
     const queued = (agents.queue?.waiting ?? [])
-      .map(queuedRunFromWaiter)
+      .map((waiter) => queuedRunFromWaiter(waiter, agents.queue?.holds))
       .filter((run): run is LiveRun => run != null);
     return [...fromFeed, ...fromAgents, ...queued].sort(compareLiveRuns);
   }, [agents.conversations, agents.queue, feed.cards, scope.projectId]);

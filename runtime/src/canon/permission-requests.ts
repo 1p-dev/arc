@@ -109,9 +109,13 @@ import {
   normalizeAccountBillingRequestChange,
 } from "./permission-requests-billing.js";
 import {
+  describeHarnessBindingChangeAsked,
+  describeHarnessBindingRequestOutcome,
   describeHarnessPoolChangeAsked,
   describeHarnessPoolRequestOutcome,
+  normalizeHarnessBindingRequestChange,
   normalizeHarnessPoolRequestChange,
+  type HarnessBindingRequestChange,
   type HarnessPoolRequestChange,
 } from "./permission-requests-harness-pool.js";
 import {
@@ -139,6 +143,22 @@ import {
   type MemoryRequestChange,
 } from "./permission-requests-memory.js";
 import {
+  describeOutsideRelayTargetsChangeAsked,
+  describeOutsideRelayTargetsRequestOutcome,
+  describeTrustedRelayHooksChangeAsked,
+  describeTrustedRelayHooksRequestOutcome,
+  normalizeOutsideRelayTargetsRequestChange,
+  normalizeTrustedRelayHooksRequestChange,
+  type OutsideRelayTargetsRequestChange,
+  type TrustedRelayHooksRequestChange,
+} from "./permission-requests-outside-relay.js";
+import {
+  describePoolAssignChangeAsked,
+  describePoolAssignRequestOutcome,
+  normalizePoolAssignRequestChange,
+  type PoolAssignRequestChange,
+} from "./permission-requests-pool-assign.js";
+import {
   describeShareChangeAsked,
   describeShareRequestOutcome,
   normalizeShareRequestChange,
@@ -164,11 +184,15 @@ export const PERMISSION_REQUEST_KINDS = [
   "account-billing",
   "memory",
   "harness-pool",
+  "harness-binding",
   "trash-purge",
   "share",
   "mcp-server",
   "harness-reach",
   "instructions-edit",
+  "pool-assign",
+  "outside-relay-targets",
+  "trusted-relay-hooks",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -365,11 +389,15 @@ export type PermissionRequestChange =
   | AccountBillingRequestChange
   | MemoryRequestChange
   | HarnessPoolRequestChange
+  | HarnessBindingRequestChange
   | TrashPurgeRequestChange
   | ShareRequestChange
   | McpServerRequestChange
   | HarnessReachRequestChange
-  | InstructionsEditRequestChange;
+  | InstructionsEditRequestChange
+  | PoolAssignRequestChange
+  | OutsideRelayTargetsRequestChange
+  | TrustedRelayHooksRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -400,6 +428,9 @@ export const MODEL_PIN_GRANT_MINUTES = 30;
  * any jail, so `harness-reach` is for an agent that is not sandboxed.
  */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
+  if (kind === "outside-relay-targets" || kind === "trusted-relay-hooks") {
+    return true;
+  }
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
     : kind === "mode" ||
@@ -427,9 +458,11 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "account-billing" ||
     kind === "memory" ||
     kind === "harness-pool" ||
+    kind === "harness-binding" ||
     kind === "trash-purge" ||
     kind === "share" ||
-    kind === "instructions-edit"
+    kind === "instructions-edit" ||
+    kind === "pool-assign"
   );
 }
 
@@ -811,6 +844,8 @@ export function normalizePermissionRequestChange(
       return normalizeMemoryRequestChange(raw);
     case "harness-pool":
       return normalizeHarnessPoolRequestChange(raw);
+    case "harness-binding":
+      return normalizeHarnessBindingRequestChange(raw);
     case "trash-purge":
       return normalizeTrashPurgeRequestChange(raw);
     case "share":
@@ -821,6 +856,12 @@ export function normalizePermissionRequestChange(
       return normalizeHarnessReachRequestChange(raw);
     case "instructions-edit":
       return normalizeInstructionsEditRequestChange(raw);
+    case "pool-assign":
+      return normalizePoolAssignRequestChange(raw);
+    case "outside-relay-targets":
+      return normalizeOutsideRelayTargetsRequestChange(raw);
+    case "trusted-relay-hooks":
+      return normalizeTrustedRelayHooksRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -896,6 +937,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeMemoryChangeAsked(change);
     case "harness-pool":
       return describeHarnessPoolChangeAsked(change);
+    case "harness-binding":
+      return describeHarnessBindingChangeAsked(change);
     case "trash-purge":
       return describeTrashPurgeChangeAsked(change);
     case "share":
@@ -906,6 +949,12 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeHarnessReachChangeAsked(change);
     case "instructions-edit":
       return describeInstructionsEditChangeAsked(change);
+    case "pool-assign":
+      return describePoolAssignChangeAsked(change);
+    case "outside-relay-targets":
+      return describeOutsideRelayTargetsChangeAsked(change);
+    case "trusted-relay-hooks":
+      return describeTrustedRelayHooksChangeAsked(change);
   }
 }
 
@@ -1016,6 +1065,9 @@ export function describePermissionRequestOutcome(
   if (change.kind === "harness-pool") {
     return describeHarnessPoolRequestOutcome(change, status);
   }
+  if (change.kind === "harness-binding") {
+    return describeHarnessBindingRequestOutcome(change, status);
+  }
   if (change.kind === "trash-purge") {
     return describeTrashPurgeRequestOutcome(change, status, outcomeData);
   }
@@ -1030,6 +1082,15 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "instructions-edit") {
     return describeInstructionsEditRequestOutcome(change, status);
+  }
+  if (change.kind === "pool-assign") {
+    return describePoolAssignRequestOutcome(change, status);
+  }
+  if (change.kind === "outside-relay-targets") {
+    return describeOutsideRelayTargetsRequestOutcome(parties, change, status);
+  }
+  if (change.kind === "trusted-relay-hooks") {
+    return describeTrustedRelayHooksRequestOutcome(parties, change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

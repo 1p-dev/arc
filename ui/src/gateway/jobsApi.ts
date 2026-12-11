@@ -10,7 +10,7 @@ import { normaliseUsageLog, type UsageLogEvent, type UsageLogResult } from "@/li
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
-import { describeCooldownReason } from "@/lib/cooldown-copy";
+import { cooldownToastCopy } from "@/lib/cooldown-copy";
 import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
 import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
@@ -31,6 +31,8 @@ import {
   type ProviderUsageWindow,
 } from "./providerUsage";
 export type {
+  ClearAccountCooldownResult,
+  CooldownRouterHold,
   ProviderAccountCooldown,
   ProviderAccountIssue,
   ProviderHealthSummary,
@@ -44,7 +46,7 @@ import {
   type ProviderAccountsMap,
   subscribeProviderAccountsRefresh,
 } from "./providerAccounts";
-export type { ProviderAccount, ProviderAccountsMap, ProviderRouterUpstreamSummary } from "./providerAccounts";
+export type { ProviderAccount, ProviderAccountsMap, VirtualAccountVia } from "./providerAccounts";
 
 type ChatContentBlock = {
   type: string;
@@ -3432,16 +3434,6 @@ export function useProviderUsage(): {
 /** Active per-account cooldowns keyed by profileId (e.g. "anthropic:work"). */
 export type ActiveProviderCooldowns = Record<string, ProviderAccountCooldown>;
 
-const COOLDOWN_PROVIDER_LABELS: Record<string, string> = {
-  anthropic: "Claude",
-  "openai-codex": "ChatGPT",
-  openai: "ChatGPT",
-};
-
-function cooldownProviderLabel(provider: string): string {
-  return COOLDOWN_PROVIDER_LABELS[provider] ?? provider;
-}
-
 /** Lift one account's cooldown (always by profileId -- never provider, which
  *  would clear every account of the provider). Re-exported for the header chip's
  *  "Clear cooldown" button. */
@@ -3482,12 +3474,12 @@ export function useProviderCooldownState(): {
         if (id !== fetchRef.current) return;
         const next = indexAccountCooldowns(list);
         if (knownRef.current) {
+          const now = Date.now();
           for (const c of Object.values(next)) {
             if (!knownRef.current.has(c.profileId)) {
-              toast.warning(`${cooldownProviderLabel(c.provider)} (${c.label}) paused`, {
-                description: `${describeCooldownReason(c.reason)}. Back around ${new Date(
-                  c.until,
-                ).toLocaleTimeString()}.`,
+              const copy = cooldownToastCopy(c, now);
+              toast.warning(copy.title, {
+                description: copy.description,
               });
             }
           }

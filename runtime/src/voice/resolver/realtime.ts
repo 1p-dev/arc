@@ -1,3 +1,4 @@
+import { accountUseRefusalOfReason, type ProviderAccessReason } from "../../agents/providers/provider-access.js";
 import { describeKindDrop, type KindOrder, type KindRow } from "../../agents/routing/kind-resolver.js";
 import { splitKindKey } from "../../agents/routing/kind-sources.js";
 import {
@@ -14,6 +15,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentVoiceConfig } from "../config.js";
 import { realtimeKindOrder } from "../realtime-kind.js";
 import type { VoicePassedBy } from "./answer.js";
+import { dropWords } from "./passed-by.js";
 
 /**
  * The rule that runs a call realtime (voice routing plan, section 02): the call mode, the agent's own (`callMode`,
@@ -147,7 +149,14 @@ function whyCannotServe(
   const drops = order.passedOver.filter((entry) => entry.row.provider === provider);
   // A row offered only on purpose reads as blocked; the pick's own reason (off, kept out) says more.
   const drop = drops.find((entry) => entry.drop !== "model_not_routable") ?? drops[0];
-  return drop ? describeKindDrop(drop) : "no row of it on the Realtime list can serve";
+  if (!drop) {
+    return "no row of it on the Realtime list can serve";
+  }
+  // A row refused for this turn's use (T-1207) reads in the voice lists' own words, which the explanation words for
+  // its reader (`passedByForReader`), never as the raw reason.
+  return drop.drop === "provider_unavailable" && accountUseRefusalOfReason(drop.detail as ProviderAccessReason)
+    ? dropWords(drop, "realtime calls")
+    : describeKindDrop(drop);
 }
 
 /**

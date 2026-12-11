@@ -6,6 +6,7 @@
  * service, which delivers its wakes the same way.
  */
 
+import { narrowNoticeOriginForSession } from "../agents/turn-origin.js";
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { listExpiredUnrevokedEndpoints, revokeEndpoint } from "../infra/webhook-endpoints.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -24,6 +25,7 @@ function liveDeps(): RunNoticeExpiryDeps {
     revoke: (id) => {
       revokeEndpoint(id, "expired");
     },
+    narrowOrigin: narrowNoticeOriginForSession,
     log,
   };
 }

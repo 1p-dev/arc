@@ -578,6 +578,8 @@ describe("parallel connect with a stored device token (T-1201)", () => {
     const now = Date.now();
     signIn("session-0", { sidecarIssuedAtMs: now - HOUR, sidecarExpiresAtMs: now + 23 * HOUR });
     storeDeviceToken();
+    const identityBefore = localStorage.getItem("agency-device-identity-v1");
+    expect(identityBefore).not.toBeNull();
     const server = authServer([]); // session-0 was revoked server-side
     const writes = vi.spyOn(Storage.prototype, "setItem");
 
@@ -592,6 +594,11 @@ describe("parallel connect with a stored device token (T-1201)", () => {
       expect.objectContaining({ sidecarToken: "", bootstrapToken: "", url: "" }),
     );
     expect(isConfigured()).toBe(false);
+    // Definitive 401 drops the stale device token so re-sign-in uses its fresh
+    // bootstrap token, while preserving the device identity keypair so the
+    // existing pairing is reused rather than orphaned.
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("agency-device-identity-v1")).toBe(identityBefore);
     expect(first.disconnects()).toBe(1);
     expect(second.disconnects()).toBe(1);
     await expect(first.connectOptions[0]?.awaitBootstrapConfig?.()).resolves.toBeNull();
@@ -650,6 +657,8 @@ describe("parallel connect with a stored device token (T-1201)", () => {
 
     expect(isConfigured()).toBe(true);
     expect(loadConfig().sidecarToken).toBe("session-0");
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).not.toBeNull();
+    expect(localStorage.getItem("agency-device-identity-v1")).not.toBeNull();
     expect(tab.disconnects()).toBe(0);
   });
 });

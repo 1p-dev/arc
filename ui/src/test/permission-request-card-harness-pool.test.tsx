@@ -102,4 +102,35 @@ describe("the harness-pool request card", () => {
     expect(container.querySelector("[data-harness-pool-terms]")).toBeNull();
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
+
+  it("names <Service> via CLIProxyAPI as biller for a billable virtual via account", () => {
+    const { container } = render(
+      card({
+        ...pool,
+        profileId: "openai-codex:via:cliproxy:a6",
+        provider: "openai-codex",
+        label: "SENT",
+        routerLabel: "CLIProxyAPI",
+      }),
+    );
+    expect(container.querySelector("[data-harness-pool-billing]")?.textContent).toMatch(
+      /ChatGPT via CLIProxyAPI bills for this\./,
+    );
+  });
+
+  it("still resolves <Service> via CLIProxyAPI for legacy transcript cards carrying provider cliproxy + routerType", () => {
+    const { container } = render(
+      card({
+        ...pool,
+        profileId: "cliproxy:a6",
+        provider: "cliproxy",
+        label: "SENT",
+        routerType: "codex",
+        routerLabel: "CLIProxyAPI",
+      }),
+    );
+    expect(container.querySelector("[data-harness-pool-billing]")?.textContent).toMatch(
+      /ChatGPT via CLIProxyAPI bills for this\./,
+    );
+  });
 });

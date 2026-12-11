@@ -1,9 +1,24 @@
 import type { VaultSearchResult } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
+import {
+  BROKERED_CLIENT_TAG,
+  isBrokeredAdapterId,
+  isBrokeredConnectionBundle,
+  parseBrokeredConnectionBundle,
+} from "../brokered/bundle.js";
+import { findConnectionClientById } from "../brokered/client-registry.js";
+import { disconnectBrokeredConnection, startBrokeredConnection } from "../brokered/flow.js";
+import { BrokeredAccessTokenProjector } from "../brokered/projector.js";
 import { ConnectionFailure } from "../failures.js";
 import { connectionOperatorContext, optionalEmail, optionalText, parseVaultRef } from "../google-workspace-config.js";
 import { connectionVisibleToProject } from "../project-visibility.js";
-import type { ConnectionAdapter, ConnectionCallerContext, ConnectionUseSpec } from "../types.js";
+import type {
+  ConnectionAccount,
+  ConnectionAdapter,
+  ConnectionCallerContext,
+  ConnectionItemView,
+  ConnectionUseSpec,
+} from "../types.js";
 import { byoTokenEnvAlias, registerByoBroker } from "./broker.js";
 import { parseByoOAuthBundle, serializeByoClientMaterial } from "./bundle.js";
 import { handleOAuthCallback } from "./callback.js";
@@ -130,7 +145,21 @@ async function accessToken(
   }
   const projected = await context.projector.project({
     itemId: item.id,
-    load: async () => await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id),
+    load: async () => {
+      const material = await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id);
+      if (isBrokeredAdapterId(descriptor.id) && isBrokeredConnectionBundle(material)) {
+        const bundle = parseBrokeredConnectionBundle(material, descriptor.id);
+        if (!bundle.capabilities.includes("storage")) {
+          material.fill(0);
+          throw new ConnectionFailure(
+            "missing_capability",
+            `${descriptor.label} storage access was not granted to this connection.`,
+            descriptor.id,
+          );
+        }
+      }
+      return material;
+    },
     ...(input.forceRefresh ? { forceRefresh: true } : {}),
   });
   const accountEmail = projected.accountEmail ?? optionalEmail(itemProvenance(item)?.accountHint);
@@ -178,7 +207,8 @@ async function status(
 
 async function disconnect(
   context: ByoAdapterContext,
-  input: { credentialRef: VaultRef; caller: ConnectionCallerContext },
+  input: { credentialRef: VaultRef; caller: ConnectionCallerContext; localOnly?: boolean },
+  brokeredProjector?: BrokeredAccessTokenProjector,
 ): Promise<Record<string, unknown>> {
   const { descriptor } = context;
   const ref = parseVaultRef(input.credentialRef);
@@ -200,6 +230,21 @@ async function disconnect(
   let clientMaterial: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(setupContext(descriptor, item.projectId), item.id);
+    if (isBrokeredAdapterId(descriptor.id) && isBrokeredConnectionBundle(material)) {
+      return await disconnectBrokeredConnection({
+        adapter: descriptor.id,
+        service,
+        item,
+        material,
+        ref,
+        localOnly: input.localOnly,
+        clients: context.deps.connectionClients,
+        projector: brokeredProjector,
+        revokeIntegrationGrants: async () => await revokeIntegrationGrants(descriptor, service, management, item.id),
+        requestTimeoutMs: context.timeoutMs,
+        logger: context.deps.logger,
+      });
+    }
     const bundle = parseByoOAuthBundle(material, descriptor.id);
     let remoteRevocation: "revoked" | "failed" | "unsupported" = "unsupported";
     if (descriptor.revoke) {
@@ -235,32 +280,81 @@ async function disconnect(
   }
 }
 
+async function describeByoAccount(
+  context: ByoAdapterContext,
+  item: ConnectionItemView,
+): Promise<
+  Partial<Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">>
+> {
+  const { descriptor } = context;
+  if (!isBrokeredAdapterId(descriptor.id) || !item.tags.includes(BROKERED_CLIENT_TAG)) {
+    return {};
+  }
+  const service = await context.vault();
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id);
+    if (!isBrokeredConnectionBundle(material)) {
+      return {};
+    }
+    const bundle = parseBrokeredConnectionBundle(material, descriptor.id);
+    const hasStorage = bundle.capabilities.includes("storage");
+    const clientPresent = Boolean(findConnectionClientById(bundle.clientId, context.deps.connectionClients));
+    return {
+      clientKind: "brokered",
+      ...(clientPresent ? {} : { clientAvailable: false }),
+      grantedCapabilities: bundle.capabilities,
+      gives: hasStorage ? ["storage"] : [],
+      capabilities: hasStorage
+        ? (descriptor.apiTargets ?? []).map((target) => ({ id: target.capability, label: target.label }))
+        : [],
+    };
+  } catch {
+    return { clientKind: "brokered" };
+  } finally {
+    material?.fill(0);
+  }
+}
+
 export function createByoOAuthConnectionAdapter(
   descriptor: ByoOAuthProviderDescriptor,
   dependencies: ByoOAuthAdapterDependencies,
 ): ByoOAuthConnectionAdapter {
+  let brokeredProjector: BrokeredAccessTokenProjector | undefined;
   const context = createByoAdapterContext({
     descriptor,
     deps: dependencies,
-    projector: (base) =>
-      new ByoAccessTokenProjector({
+    projector: (base) => {
+      const writeBack = async ({ itemId, material }: { itemId: string; material: Buffer }) => {
+        const service = await base.vault();
+        const item = await service.getManagedItem(connectionOperatorContext(), itemId);
+        if (!isConnectedItem(descriptor, item)) {
+          throw new Error("connection is no longer active");
+        }
+        await service.replaceItem(connectionOperatorContext(item.projectId), item.id, {
+          metadata: item.metadata,
+          material,
+        });
+      };
+      if (isBrokeredAdapterId(descriptor.id)) {
+        brokeredProjector = new BrokeredAccessTokenProjector({
+          clients: dependencies.connectionClients,
+          now: base.now,
+          requestTimeoutMs: base.timeoutMs,
+          logger: dependencies.logger,
+          writeBack,
+        });
+      }
+      return new ByoAccessTokenProjector({
         descriptor,
         fetch: base.fetch,
         now: base.now,
         requestTimeoutMs: base.timeoutMs,
         logger: dependencies.logger,
-        writeBack: async ({ itemId, material }) => {
-          const service = await base.vault();
-          const item = await service.getManagedItem(connectionOperatorContext(), itemId);
-          if (!isConnectedItem(descriptor, item)) {
-            throw new Error("connection is no longer active");
-          }
-          await service.replaceItem(connectionOperatorContext(item.projectId), item.id, {
-            metadata: item.metadata,
-            material,
-          });
-        },
-      }),
+        writeBack,
+        brokeredProjector,
+      });
+    },
   });
   registerByoBroker(descriptor.id, {
     apiTargets: descriptor.apiTargets ?? [],
@@ -269,16 +363,64 @@ export function createByoOAuthConnectionAdapter(
       return Buffer.from(projected.accessToken, "utf8");
     },
   });
+  const brokeredAdapterId = isBrokeredAdapterId(descriptor.id) ? descriptor.id : undefined;
   return {
     id: descriptor.id,
     descriptor,
     manifest: descriptor.manifest,
     requirements: async (options) => connectionRequirements(context, options),
     start: async (input) => await startConnection(context, input),
+    ...(brokeredAdapterId
+      ? {
+          startWithoutCredential: async (input: {
+            options: Record<string, unknown>;
+            caller: ConnectionCallerContext;
+          }) =>
+            await startBrokeredConnection({
+              adapter: brokeredAdapterId,
+              options: input.options,
+              caller: input.caller,
+              deps: {
+                store: context.deps.store,
+                clients: context.deps.connectionClients,
+                callbackUrlOverride: context.deps.callbackUrls?.[descriptor.id],
+                env: context.deps.env,
+                now: context.deps.now,
+                stateToken: context.deps.stateToken,
+                requestTimeoutMs: context.deps.requestTimeoutMs,
+                logger: context.deps.logger,
+              },
+            }),
+        }
+      : {}),
     status: async (input) => await status(context, input),
-    disconnect: async (input) => await disconnect(context, input),
+    disconnect: async (input) => await disconnect(context, input, brokeredProjector),
     acceptsConnectionItem: (item) => isConnectedItem(descriptor, item),
+    describeAccount: async ({ item }) => await describeByoAccount(context, item),
     use: (input) => byoUseSpec(descriptor, input),
+    authorizeUse: async ({ item }) => {
+      if (!brokeredAdapterId || !item.tags.includes(BROKERED_CLIENT_TAG)) {
+        return;
+      }
+      const service = await context.vault();
+      let material: Buffer | undefined;
+      try {
+        material = await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id);
+        if (!isBrokeredConnectionBundle(material)) {
+          return;
+        }
+        const bundle = parseBrokeredConnectionBundle(material, brokeredAdapterId);
+        if (!bundle.capabilities.includes("storage")) {
+          throw new ConnectionFailure(
+            "missing_capability",
+            `${descriptor.label} storage access was not granted to this connection.`,
+            descriptor.id,
+          );
+        }
+      } finally {
+        material?.fill(0);
+      }
+    },
     requestToken: async ({ item }) => {
       const service = await context.vault();
       const projected = await context.projector.project({

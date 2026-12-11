@@ -9,7 +9,11 @@ import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadChannelOutboundAdapter } from "../../channels/plugins/outbound/load.js";
 import type { ChannelOutboundAdapter, ChannelOutboundContext } from "../../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { appendAssistantMessageToSessionTranscript, resolveMirroredTranscriptText } from "../../config/sessions.js";
+import {
+  appendAssistantMessageToSessionTranscript,
+  resolveMirroredTranscriptText,
+  resolveStorePath,
+} from "../../config/sessions.js";
 import { fireAndForgetHook } from "../../hooks/fire-and-forget.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import {
@@ -815,11 +819,19 @@ async function deliverOutboundPayloadsCore(
       mediaUrls: params.mirror.mediaUrls,
     });
     if (mirrorText) {
+      const delivered = results.at(-1);
+      const resolvedMirror =
+        (await params.mirror.resolveAfterDelivery?.({ chatId: delivered?.chatId })) ?? params.mirror;
+      const mirrorAgentId = resolvedMirror.agentId ?? params.mirror.agentId;
+      const storePath = resolveStorePath(params.cfg.session?.store, {
+        agentId: mirrorAgentId,
+      });
       const mirrored = await appendAssistantMessageToSessionTranscript({
-        agentId: params.mirror.agentId,
-        sessionKey: params.mirror.sessionKey,
+        agentId: mirrorAgentId,
+        sessionKey: resolvedMirror.sessionKey,
         text: mirrorText,
         idempotencyKey: params.mirror.idempotencyKey,
+        storePath,
       });
       if (!mirrored.ok) {
         throw new Error(`Outbound delivered but transcript mirror failed: ${mirrored.reason}`);

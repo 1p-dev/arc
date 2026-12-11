@@ -40,6 +40,7 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { autoHasRoutableChoice } from "../auto-model/available.js";
+import { evaluateAvailability } from "../availability/evaluate.js";
 import { HARNESS_PIN_GATE } from "../harness-chat-model/pin-gate.js";
 import { accountKindServed, billingPhraseServingKind, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
@@ -64,6 +65,12 @@ import {
   type RoutingTable,
   withRouteAt,
 } from "./routing-chain-order.js";
+import {
+  isRoutingPoolAction,
+  lookupProjectByIdOrName,
+  ROUTING_POOL_ACTIONS,
+  runRoutingPoolAction,
+} from "./routing-pools.js";
 import { isRoutingProfileAction, ROUTING_PROFILE_ACTIONS, runRoutingProfileAction } from "./routing-profiles.js";
 import {
   AGENTS_MAY_ASK_SWITCH_NAME,
@@ -81,7 +88,11 @@ function ok(data: Record<string, unknown>) {
 }
 
 /** What `routing.test` answers, as far as Simulate reads it. */
-type SimulatedRoute = { primary?: { provider: string; model: string }; fallbacks?: string[] };
+type SimulatedRoute = {
+  primary?: { provider: string; model: string };
+  primaryProfileId?: string;
+  fallbacks?: string[];
+};
 type SimulateAnswer = {
   route?: SimulatedRoute;
   effort?: unknown;
@@ -119,10 +130,12 @@ function rowDecision(index: Map<string, RowDecision>, ref: string): RowDecision 
 
 /** The chain's models in order, primary first. */
 function chainRows(route: SimulatedRoute | undefined): string[] {
-  return [
-    ...(route?.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
-    ...(Array.isArray(route?.fallbacks) ? route.fallbacks : []),
-  ];
+  const primary = route?.primary
+    ? route.primaryProfileId
+      ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
+      : modelKey(route.primary.provider, route.primary.model)
+    : undefined;
+  return [...(primary ? [primary] : []), ...(Array.isArray(route?.fallbacks) ? route.fallbacks : [])];
 }
 function err(code: string, message: string, data: Record<string, unknown> = {}) {
   return { status: "error", error: code, message, ...data };
@@ -516,6 +529,39 @@ async function gateRouteOutsideRouting(params: {
   }
   const keys = outside.map((row) => row.key);
   const subject = keys.join(", ");
+  // Check unified availability verdicts first so switched-off in-plan models return truthful
+  // `disabled_model_for_kind` with `canBill: false`, NEVER "may bill per use" (D-1203; 02 §3).
+  const availVerdicts = outside.map((row) =>
+    evaluateAvailability({
+      kind: "chat",
+      modelRef: { provider: row.provider, model: row.model },
+      caller: "agent",
+    }),
+  );
+  const hardDisabled = availVerdicts.find(
+    (verdict) =>
+      !verdict.enabled &&
+      (verdict.reason === "disabled_model_for_kind" ||
+        verdict.reason === "disabled_provider" ||
+        verdict.reason === "disabled_capability_for_pool"),
+  );
+  if (hardDisabled) {
+    const disabledCode =
+      hardDisabled.reason === "disabled_provider"
+        ? "disabled_provider"
+        : hardDisabled.reason === "disabled_capability_for_pool"
+          ? "disabled_capability_for_pool"
+          : "disabled_model_for_kind";
+    return {
+      answer: err(disabledCode, hardDisabled.explanation, {
+        reason: hardDisabled.reason,
+        canBill: hardDisabled.canBill,
+      }),
+    };
+  }
+  const hasKnownAccounts = availVerdicts.some((verdict) => verdict.accounts.length > 0);
+  const anyCanBill = hasKnownAccounts ? availVerdicts.some((verdict) => verdict.canBill) : undefined;
+  const primaryReason = availVerdicts[0]?.reason;
   const instruction = typeof params.params.instruction === "string" ? params.params.instruction : undefined;
   const choices = await Promise.all(
     outside.map((row) =>
@@ -529,10 +575,20 @@ async function gateRouteOutsideRouting(params: {
     ),
   );
   if (choices.some((choice) => choice.outcome === "refused")) {
-    return { answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(subject)) };
+    return {
+      answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(subject, { canBill: anyCanBill }), {
+        ...(primaryReason ? { reason: primaryReason } : {}),
+        ...(anyCanBill !== undefined ? { canBill: anyCanBill } : {}),
+      }),
+    };
   }
   const toldBy = choices.every((choice) => choice.outcome === "told") ? choices[0]?.toldBy : undefined;
-  const warning = outsideRoutingWarning({ subject, agentsMayAsk: true, ...(toldBy ? { toldBy } : {}) });
+  const warning = outsideRoutingWarning({
+    subject,
+    agentsMayAsk: true,
+    ...(toldBy ? { toldBy } : {}),
+    ...(anyCanBill !== undefined ? { canBill: anyCanBill } : {}),
+  });
   if (toldBy) {
     return { chosen: "told", outside: keys, warning };
   }
@@ -686,7 +742,8 @@ export function chainEffortWarnings(models: string[]): string[] {
     if (!entry.thinking) {
       continue;
     }
-    const ref = parseModelRef(entry.ref);
+    const bareRef = splitTrailingAuthProfile(entry.ref).model;
+    const ref = parseModelRef(bareRef);
     if (!ref) {
       continue;
     }
@@ -732,7 +789,10 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
       }>("models.list", {});
       return Array.isArray(payload?.models) ? payload.models : [];
     });
-    const resolve = (ref: string) => catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+    const resolve = (ref: string) => {
+      const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(ref).ref).model;
+      return catalog.find((c) => `${c.provider}/${c.id}` === bare || c.id === bare);
+    };
     const nonAgentic = models.filter((ref) => {
       const m = resolve(ref);
       return m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported";
@@ -780,7 +840,7 @@ export function createRoutingTool(registrationCtx?: {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: manages ordered fallback chains and rules matching `agent`, `surface`, `voice`, `task`, `job`, `flow`, `channel`, and `scope` (first match wins; default chain is not inherited; changes apply from the next message). Load the `config-routing` skill for precedence, billing-order cards, outside-routing rules, and recipes. Actions: `get` (default) reads the full routing table and diagnostics. `simulate` previews the chain, billing, and passed-over rows for a context. `set_default`, `set_agent`, `set_rule` (by `ruleId`, `when`, `models` or `need`, optional `role` and `position`), and `set_chat` write routes (empty `models` clears; pass `need: 'fast'` or `'cheap'` instead of `models` to route by need). `remove_rule` deletes by `ruleId` or `ruleIds` (prefer `ruleIds` for batches). `set_provider_order` sets operator provider priority. `agents_may_ask` (`on: false`) turns off the outside-routing switch (only the operator turns it on). `set_auto_note` sets operator guidance for Auto when asked. `profiles`, `set_profile`, `remove_profile`, and `assign_profile` manage harness and agent routing profiles (a profile never adds accounts outside `harness_pools`). Chain format and safety stops: entries are `provider/model-id` with optional `[level]` (check `models(action=levels)` first). Putting a pay-per-use model or provider ahead of plan rows asks the operator on an approval card (`reason` required, even for main). Never put an outside-routing model on a route without the operator's recorded instruction (`instruction`) or approval card.",
+      "The Model Router: manages ordered fallback chains and rules matching `agent`, `surface`, `voice`, `task`, `job`, `flow`, `channel`, and `scope` (first match wins; default chain is not inherited; changes apply from the next message). Load the `config-routing` skill for precedence, billing-order cards, outside-routing rules, and recipes. Actions: `get` (default) reads the full routing table and diagnostics. `simulate` previews the chain, billing, and passed-over rows for a context. `set_default`, `set_agent`, `set_rule` (by `ruleId`, `when`, `models` or `need`, optional `role` and `position`), and `set_chat` write routes (empty `models` clears; pass `need: 'fast'` or `'cheap'` instead of `models` to route by need). `remove_rule` deletes by `ruleId` or `ruleIds` (prefer `ruleIds` for batches). `set_provider_order` sets operator provider priority. `agents_may_ask` (`on: false`) turns off the outside-routing switch (only the operator turns it on). `set_auto_note` sets operator guidance for Auto when asked. `profiles`, `set_profile`, `remove_profile`, and `assign_profile` manage harness and agent routing profiles (a profile never adds accounts outside `harness_pools`). `pools`, `assign_pool` (`scope: 'session' | 'agent' | 'project'`), `check_pool_capability`, and `set_pool_placement` (`poolId`, `placement: 'spread' | 'fill' | 'reserve' | 'inherit' | null`) inspect and configure account pools (agent and project assignments, and cross-payer session assignments, raise an operator confirmation card). Chain format and safety stops: entries are `provider/model-id` with optional `[level]` (check `models(action=levels)` first). Putting a pay-per-use model or provider ahead of plan rows asks the operator on an approval card (`reason` required, even for main). Never put an outside-routing model on a route without the operator's recorded instruction (`instruction`) or approval card.",
     parameters: {
       type: "object",
       properties: {
@@ -798,6 +858,7 @@ export function createRoutingTool(registrationCtx?: {
             "set_chat",
             "agents_may_ask",
             ...ROUTING_PROFILE_ACTIONS,
+            ...ROUTING_POOL_ACTIONS,
           ],
           description: "What to do. Defaults to 'get'.",
         },
@@ -805,6 +866,40 @@ export function createRoutingTool(registrationCtx?: {
           type: ["string", "null"],
           description:
             "set_profile / remove_profile / assign_profile: a routing profile's id (lower case letters, digits and dashes; profiles lists them). assign_profile: null for none, which for a harness agent is its harness's own built-in profile.",
+        },
+        poolId: {
+          type: ["string", "null"],
+          description:
+            "assign_pool / check_pool_capability / set_pool_placement: target account pool id (e.g. 'default', 'studio'). For scope='project', sets the project's defaultPoolId (pass null to clear to inherit Default Pool). Crossing outside the project's allowedPools raises an operator confirmation card.",
+        },
+        placement: {
+          type: ["string", "null"],
+          description:
+            "set_pool_placement only: per-pool account placement strategy ('spread', 'fill', or 'reserve'), or 'inherit'/null to follow the install-wide setting.",
+        },
+        projectId: {
+          type: "string",
+          description:
+            "pools / assign_pool (scope='project') / simulate: target project id or exact name. Defaults to the current chat's project for pools/assign_pool; for simulate, omit to derive from a single-project agentId.",
+        },
+        allowedPools: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            "assign_pool (scope='project'): pool ids the project's agents may use without confirmation (pass null or [] to clear to inherit Default Pool).",
+        },
+        kind: {
+          type: "string",
+          description: "check_pool_capability: routing kind (e.g. 'chat', 'image-generation', 'pdf-reading').",
+        },
+        modelRef: {
+          type: "string",
+          description: "check_pool_capability: model reference as 'provider/model-id'.",
+        },
+        coversChildren: {
+          type: "boolean",
+          description:
+            "assign_pool: when crossing outside project allowedPools, whether operator approval covers this task and its delegated children (default true).",
         },
         label: {
           type: "string",
@@ -908,13 +1003,27 @@ export function createRoutingTool(registrationCtx?: {
         scope: {
           type: "string",
           description:
-            "simulate only. Run scope: what kind of run (for example reasoning, coding, auto-title, test, aa, subagent, or flow-runtime).",
+            "simulate: run scope (e.g. reasoning, coding, auto-title, test, aa, subagent, or flow-runtime). assign_pool: 'session' (default), 'agent', or 'project'.",
         },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
+    async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown; runId?: unknown }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const runId = typeof ctx?.runId === "string" && ctx.runId.trim() ? ctx.runId.trim() : undefined;
       const action = typeof params.action === "string" ? params.action : "get";
+      if (isRoutingPoolAction(action)) {
+        const operatorDeviceTurn =
+          registrationCtx?.operatorDeviceTurn || runId
+            ? {
+                ...registrationCtx?.operatorDeviceTurn,
+                ...(runId && !registrationCtx?.operatorDeviceTurn?.runId ? { runId } : {}),
+              }
+            : undefined;
+        return await runRoutingPoolAction(action, params, {
+          ...(sessionKey ? { sessionKey } : {}),
+          ...(operatorDeviceTurn ? { operatorDeviceTurn } : {}),
+        });
+      }
       if (isRoutingProfileAction(action)) {
         return await runRoutingProfileAction(action, params, {
           billingAhead: async (models, against) =>
@@ -1001,6 +1110,19 @@ export function createRoutingTool(registrationCtx?: {
             }
             if (typeof params.channel === "string" && params.channel) {
               context.messageChannel = params.channel;
+            }
+            if (typeof params.projectId === "string" && params.projectId.trim()) {
+              const lookup = lookupProjectByIdOrName(params.projectId);
+              if (lookup.status === "ambiguous") {
+                return err(
+                  "ambiguous_project",
+                  `Project name "${params.projectId.trim()}" is ambiguous; pass the project id instead.`,
+                );
+              }
+              if (lookup.status === "not_found") {
+                return err("not_found", `Project "${params.projectId.trim()}" does not exist.`);
+              }
+              context.projectId = lookup.project.id;
             }
             if (context.surface === "voice") {
               context.voiceMode = true;

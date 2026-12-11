@@ -16,11 +16,11 @@
  */
 
 import { useEffect, type ReactNode } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter, MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BootstrapGate } from "@/components/setup/BootstrapGate";
+import { BootstrapGate, isBootstrapBypassPath } from "@/components/setup/BootstrapGate";
 import { GatewayContext } from "@/gateway/store";
 
 const mocks = vi.hoisted(() => ({
@@ -50,21 +50,30 @@ vi.mock("@/components/settings/ProvidersSection", () => ({
   ProvidersSection: () => <div data-testid="providers-section" />,
 }));
 
-function gatewayStub(onboarded: boolean) {
+function gatewayStub(
+  onboarded: boolean,
+  kickoffPayload: Record<string, unknown> = { ensured: true },
+) {
   const request = vi.fn(async (method: string) => {
     if (method === "onboarding.status") return { ok: true, payload: { onboarded } };
-    if (method === "onboarding.kickoff") return { ok: true, payload: { ensured: true } };
+    if (method === "onboarding.kickoff") return { ok: true, payload: kickoffPayload };
     return { ok: true, payload: {} };
   });
-  return { request, on: () => () => {}, status: "connected" } as never;
+  return { request, on: () => () => {}, status: "connected" };
 }
 
-function renderInAppRouter(node: ReactNode, onboarded: boolean) {
-  return render(
-    <GatewayContext.Provider value={gatewayStub(onboarded)}>
-      <MemoryRouter>{node}</MemoryRouter>
+function renderInAppRouter(
+  node: ReactNode,
+  onboarded: boolean,
+  options: { initialEntries?: string[]; kickoffPayload?: Record<string, unknown> } = {},
+) {
+  const gw = gatewayStub(onboarded, options.kickoffPayload);
+  const view = render(
+    <GatewayContext.Provider value={gw as never}>
+      <MemoryRouter initialEntries={options.initialEntries ?? ["/"]}>{node}</MemoryRouter>
     </GatewayContext.Provider>,
   );
+  return { ...view, gw };
 }
 
 beforeEach(() => {
@@ -133,6 +142,105 @@ describe("BootstrapGate under the app router (#616)", () => {
       ).toThrow(/cannot render a <Router> inside another <Router>/i);
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+describe("BootstrapGate bypass routes and explicit kickoff retry (T-1208)", () => {
+  it("recognizes /admin/vault/* and /admin/backups/* as pre-onboarding bypass paths", () => {
+    expect(isBootstrapBypassPath("/admin/vault")).toBe(true);
+    expect(isBootstrapBypassPath("/admin/vault/")).toBe(true);
+    expect(isBootstrapBypassPath("/admin/vault/items")).toBe(true);
+    expect(isBootstrapBypassPath("/admin/backups")).toBe(true);
+    expect(isBootstrapBypassPath("/admin/backups/restore")).toBe(true);
+    expect(isBootstrapBypassPath("/")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/accounts")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/vault-other")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/backups-other")).toBe(false);
+  });
+
+  it.each([
+    "/admin/vault",
+    "/admin/vault/items",
+    "/admin/backups",
+    "/admin/backups/restore",
+  ])("passes %s through BootstrapGate during onboarding without mounting BootstrapChat or calling kickoff", async (route) => {
+    const { gw } = renderInAppRouter(
+      <BootstrapGate>
+        <div data-testid="app">app</div>
+      </BootstrapGate>,
+      false,
+      { initialEntries: [route] },
+    );
+
+    expect(await screen.findByTestId("app")).toBeInTheDocument();
+    expect(screen.queryByTestId("bootstrap-chat")).not.toBeInTheDocument();
+    await waitFor(() => expect(gw.request).toHaveBeenCalledWith("onboarding.status", {}));
+    expect(gw.request.mock.calls.map(([method]) => method)).not.toContain("onboarding.kickoff");
+  });
+
+  it("still blocks non-bypass admin routes during onboarding", async () => {
+    const { gw } = renderInAppRouter(
+      <BootstrapGate>
+        <div data-testid="app">app</div>
+      </BootstrapGate>,
+      false,
+      { initialEntries: ["/admin/accounts"] },
+    );
+
+    expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
+    expect(screen.queryByTestId("app")).not.toBeInTheDocument();
+    await waitFor(() => expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", expect.any(Object)));
+  });
+
+  it("shows the error banner when reload reports a prior kickoff failure and retries explicitly on Try again", async () => {
+    const { gw } = renderInAppRouter(
+      <BootstrapGate>
+        <div data-testid="app">app</div>
+      </BootstrapGate>,
+      false,
+      { kickoffPayload: { ensured: false, reason: "failed" } },
+    );
+
+    expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
+    expect(await screen.findByText("Your AI provider returned an error")).toBeInTheDocument();
+    expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", expect.any(Object));
+
+    fireEvent.click(screen.getByRole("button", { name: /Try again/i }));
+    await waitFor(() =>
+      expect(gw.request).toHaveBeenCalledWith("onboarding.kickoff", expect.objectContaining({ retry: true })),
+    );
+  });
+
+  it("passes the browser languageHint and timezoneHint on onboarding.kickoff", async () => {
+    const origLang = Object.getOwnPropertyDescriptor(navigator, "language");
+    const origLangs = Object.getOwnPropertyDescriptor(navigator, "languages");
+    Object.defineProperty(navigator, "language", { value: "it-IT", configurable: true });
+    Object.defineProperty(navigator, "languages", { value: ["it-IT", "en-US"], configurable: true });
+    try {
+      const { gw } = renderInAppRouter(
+        <BootstrapGate>
+          <div data-testid="app">app</div>
+        </BootstrapGate>,
+        false,
+        { initialEntries: ["/"] },
+      );
+
+      expect(await screen.findByTestId("bootstrap-chat")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(gw.request).toHaveBeenCalledWith(
+          "onboarding.kickoff",
+          expect.objectContaining({
+            languageHint: "it-IT",
+            timezoneHint: expect.any(String),
+          }),
+        ),
+      );
+    } finally {
+      if (origLang) Object.defineProperty(navigator, "language", origLang);
+      else delete (navigator as { language?: unknown }).language;
+      if (origLangs) Object.defineProperty(navigator, "languages", origLangs);
+      else delete (navigator as { languages?: unknown }).languages;
     }
   });
 });

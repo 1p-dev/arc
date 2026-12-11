@@ -1,0 +1,484 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  clearDiscoveredModelMetadata,
+  setDiscoveredModelMetadata,
+} from "../agents/providers/discovered-model-metadata.js";
+import type { AvailabilityVerdict } from "../canon/availability-verdict.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { reconcileSessionModelPinDetailed } from "./reconcile-model-pin.js";
+
+function makeEntry(overrides: Partial<SessionEntry> = {}): SessionEntry {
+  return {
+    sessionId: "sess-1",
+    updatedAt: 1000,
+    providerOverride: "anthropic",
+    modelOverride: "claude-opus-5-5",
+    ...overrides,
+  } as SessionEntry;
+}
+
+function makeVerdict(overrides: Partial<AvailabilityVerdict>): AvailabilityVerdict {
+  return {
+    automatic: true,
+    pickable: true,
+    enabled: true,
+    canBill: false,
+    billingPhrase: "in_your_plan",
+    reason: "ready",
+    explanation: "Claude Opus 5.5 is ready for Chat.",
+    readyProfiles: ["anthropic:default"],
+    accounts: [{ profileId: "anthropic:default", status: "ready", canBill: false }],
+    ...overrides,
+  };
+}
+
+describe("reconcileSessionModelPin", () => {
+  afterEach(() => {
+    clearDiscoveredModelMetadata();
+  });
+  it("lazily applies migrated-model-pin redirects without scanning", () => {
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5" });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        resolveMigratedModelRef: (ref) =>
+          ref === "cliproxy/claude-opus-5-5" ? "anthropic/claude-opus-5-5" : undefined,
+        evaluate: () => makeVerdict({}),
+      },
+    });
+    expect(result.migrated).toBe(true);
+    expect(result.changed).toBe(true);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5");
+  });
+
+  it("keeps operator pin when enabled (including Only when picked) and clears temporaryFallback on recovery", () => {
+    const entry = makeEntry({
+      providerOverride: "openai",
+      modelOverride: "gpt-6-sol",
+      temporaryFallback: {
+        active: true,
+        pinnedModel: "openai/gpt-6-sol",
+        fallbackModel: "anthropic/claude-opus-5-5",
+        reason: "cooldown_account_model",
+        retryAt: 5000,
+      },
+    });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: (query) => {
+          expect(query.caller).toBe("operator");
+          return makeVerdict({
+            automatic: false,
+            pickable: true,
+            enabled: true,
+            reason: "only_when_picked_model",
+            explanation: "GPT-6 Sol is set to only when picked for Chat.",
+            readyProfiles: ["openai:api-key"],
+          });
+        },
+      },
+    });
+    expect(result.repinned).toBe(false);
+    expect(result.changed).toBe(true);
+    expect(entry.providerOverride).toBe("openai");
+    expect(entry.modelOverride).toBe("gpt-6-sol");
+    expect(entry.temporaryFallback).toBeUndefined();
+  });
+
+  it("repins once lazily to active enabled default and emits repinNotice when pin is disabled", () => {
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+      authProfileOverride: "anthropic:default",
+    });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        now: () => 42_000,
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "disabled_model_for_kind",
+            explanation: "Claude Opus 5.5 is switched off for Chat.",
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai-codex", model: "gpt-6-sol" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+    expect(result.repinned).toBe(true);
+    expect(result.changed).toBe(true);
+    expect(entry.providerOverride).toBe("openai-codex");
+    expect(entry.modelOverride).toBe("gpt-6-sol");
+    expect(entry.authProfileOverride).toBeUndefined();
+    expect(entry.repinNotice).toEqual({
+      oldModel: "anthropic/claude-opus-5-5",
+      newModel: "openai-codex/gpt-6-sol",
+      reason: "Claude Opus 5.5 is switched off for Chat.",
+      at: 42_000,
+    });
+    expect(result.repinNotice).toEqual(entry.repinNotice);
+  });
+
+  it("keeps the pin intact and emits temporaryFallback when all accounts are cooling or unreachable", () => {
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+    });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: true,
+            reason: "cooldown_account_model",
+            explanation: "Claude Opus 5.5 is temporarily cooling on its accounts.",
+            retryAt: 99_000,
+            readyProfiles: [],
+          }),
+        resolveDefaultRoute: () => ({
+          primary: { provider: "openai-codex", model: "gpt-6-sol" },
+          fallbacks: [],
+          source: "default",
+        }),
+      },
+    });
+    expect(result.repinned).toBe(false);
+    // Pin is NOT cleared or overwritten.
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.repinNotice).toBeUndefined();
+    expect(entry.temporaryFallback).toEqual({
+      active: true,
+      pinnedModel: "anthropic/claude-opus-5-5",
+      fallbackModel: "openai-codex/gpt-6-sol",
+      reason: "cooldown_account_model",
+      retryAt: 99_000,
+    });
+    expect(result.temporaryFallback).toEqual(entry.temporaryFallback);
+  });
+
+  it("never lets Antigravity hijack a direct Anthropic pin", () => {
+    const entry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+    });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: (query) => {
+          expect(query.modelRef).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+          return makeVerdict({ readyProfiles: ["anthropic:direct", "anthropic:via:cliproxy:c1"] });
+        },
+      },
+    });
+    expect(result.repinned).toBe(false);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5");
+  });
+
+  it("preserves defaultRoute.primaryProfileId on lazy repin and honours :via: authProfileOverride during evaluation", () => {
+    const entry = makeEntry({
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+      authProfileOverride: "openai:via:cliproxy:o1",
+      authProfileOverrideSource: "user",
+    });
+    let observedAllowedProfileIds: readonly string[] | undefined;
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: (query) => {
+          observedAllowedProfileIds = query.allowedProfileIds;
+          return makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "disabled_account",
+            explanation: "Account disabled",
+            readyProfiles: [],
+            accounts: [],
+          });
+        },
+        resolveDefaultRoute: () => ({
+          source: "default",
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          primaryProfileId: "anthropic:via:cliproxy:a1",
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(observedAllowedProfileIds).toEqual(["openai:via:cliproxy:o1"]);
+    expect(result.repinned).toBe(true);
+    expect(entry.providerOverride).toBe("anthropic");
+    expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a1");
+  });
+
+  it("repins once, with the notice, a pin on an account off in Arc (T-1206)", () => {
+    const entry = makeEntry({
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+      authProfileOverride: "openai:via:cliproxy:o1",
+      authProfileOverrideSource: "user",
+    });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_used_in_arc",
+            explanation: "OpenAI (o1) is not used in Arc. Turn it on in its account window.",
+            readyProfiles: [],
+            accounts: [],
+          }),
+        resolveDefaultRoute: () => ({
+          source: "default",
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(result.repinned).toBe(true);
+    expect(result.repinNotice).toMatchObject({
+      oldModel: "openai/gpt-5",
+      newModel: "anthropic/claude-opus-5-5",
+      reason: "OpenAI (o1) is not used in Arc. Turn it on in its account window.",
+    });
+    expect(entry.providerOverride).toBe("anthropic");
+  });
+
+  it("never redirects a router pin onto a dead :via: profile absent from auth-profiles.json", () => {
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-haiku-5-5" });
+    const result = reconcileSessionModelPinDetailed({
+      entry,
+      cfg: {},
+      deps: {
+        resolveMigratedModelRef: (ref) =>
+          ref === "cliproxy/claude-haiku-5-5" ? "anthropic/claude-haiku-5-5@anthropic:via:cliproxy:a1" : undefined,
+        evaluateDeps: {
+          store: {
+            version: 1,
+            profiles: {
+              "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+            },
+          },
+        },
+        evaluate: (query) => {
+          expect(query.modelRef).toEqual({ provider: "cliproxy", model: "claude-haiku-5-5" });
+          return makeVerdict({
+            readyProfiles: ["cliproxy:default"],
+            accounts: [{ profileId: "cliproxy:default", status: "ready", canBill: false }],
+          });
+        },
+      },
+    });
+    expect(result.migrated).toBe(false);
+    expect(result.repinned).toBe(false);
+    expect(entry.providerOverride).toBe("cliproxy");
+    expect(entry.modelOverride).toBe("claude-haiku-5-5");
+  });
+
+  it("lazily repins a session already pinned to a removed :via: profile (not_connected) while keeping bare not_connected pins", () => {
+    const deadViaEntry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+    const deadViaResult = reconcileSessionModelPinDetailed({
+      entry: deadViaEntry,
+      cfg: {},
+      deps: {
+        now: () => 50_000,
+        evaluateDeps: {
+          store: {
+            version: 1,
+            profiles: {
+              "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+            },
+          },
+        },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "No connected account serves anthropic/claude-haiku-5-5.",
+            readyProfiles: [],
+            accounts: [],
+          }),
+        resolveDefaultRoute: () => ({
+          source: "platform",
+          primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(deadViaResult.repinned).toBe(true);
+    expect(deadViaResult.changed).toBe(true);
+    expect(deadViaEntry.providerOverride).toBe("cliproxy");
+    expect(deadViaEntry.modelOverride).toBe("claude-sonnet-5-5");
+    expect(deadViaEntry.repinNotice).toMatchObject({
+      oldModel: "anthropic/claude-haiku-5-5",
+      newModel: "cliproxy/claude-sonnet-5-5",
+      at: 50_000,
+    });
+
+    // Non-:via: bare pin with `not_connected` (e.g. CLI backend or unseeded store) stays untouched.
+    const bareEntry = makeEntry({ providerOverride: "claude-cli", modelOverride: "sonnet" });
+    const bareResult = reconcileSessionModelPinDetailed({
+      entry: bareEntry,
+      cfg: {},
+      deps: {
+        evaluateDeps: {
+          store: {
+            version: 1,
+            profiles: {
+              "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+            },
+          },
+        },
+        evaluate: () =>
+          makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "claude-cli is not connected.",
+            readyProfiles: [],
+            accounts: [],
+          }),
+        resolveDefaultRoute: () => ({
+          source: "platform",
+          primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(bareResult.repinned).toBe(false);
+    expect(bareEntry.providerOverride).toBe("claude-cli");
+    expect(bareEntry.modelOverride).toBe("sonnet");
+  });
+
+  it("keeps the pinned model when a connected routable provider still serves it, and falls back to default if only-when-picked", () => {
+    setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5", {
+      canonicalRef: "anthropic/claude-haiku-5-5",
+    });
+
+    const store = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key" as const, provider: "cliproxy", key: "k" }, // secret-scan-ok
+      },
+    };
+
+    // Case 1: re-added client-key-only router serves claude-haiku-5-5 and is routable -> keeps Haiku (D-1201).
+    const keptHaikuEntry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+    const keptResult = reconcileSessionModelPinDetailed({
+      entry: keptHaikuEntry,
+      cfg: {},
+      deps: {
+        now: () => 60_000,
+        evaluateDeps: { store },
+        evaluate: (query) => {
+          if (query.modelRef.provider === "cliproxy" && query.modelRef.model === "claude-haiku-5-5") {
+            return makeVerdict({
+              automatic: true,
+              enabled: true,
+              readyProfiles: ["cliproxy:default"],
+              accounts: [{ profileId: "cliproxy:default", status: "ready", canBill: false }],
+            });
+          }
+          return makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "No connected account serves anthropic/claude-haiku-5-5.",
+            readyProfiles: [],
+            accounts: [],
+          });
+        },
+        resolveDefaultRoute: () => ({
+          source: "platform",
+          primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(keptResult.repinned).toBe(true);
+    expect(keptHaikuEntry.providerOverride).toBe("cliproxy");
+    expect(keptHaikuEntry.modelOverride).toBe("claude-haiku-5-5");
+    expect(keptHaikuEntry.repinNotice).toMatchObject({
+      oldModel: "anthropic/claude-haiku-5-5",
+      newModel: "cliproxy/claude-haiku-5-5",
+      at: 60_000,
+    });
+
+    // Case 2: candidate serving claude-haiku-5-5 is only-when-picked (`automatic: false`) -> falls back to Default.
+    const onlyPickedEntry = makeEntry({
+      providerOverride: "anthropic",
+      modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
+    });
+    const fallbackResult = reconcileSessionModelPinDetailed({
+      entry: onlyPickedEntry,
+      cfg: {},
+      deps: {
+        now: () => 61_000,
+        evaluateDeps: { store },
+        evaluate: (query) => {
+          if (query.modelRef.provider === "cliproxy" && query.modelRef.model === "claude-haiku-5-5") {
+            return makeVerdict({
+              automatic: false,
+              pickable: true,
+              enabled: true,
+              reason: "only_when_picked_model",
+              explanation: "Only when picked.",
+              readyProfiles: ["cliproxy:default"],
+              accounts: [{ profileId: "cliproxy:default", status: "ready", canBill: false }],
+            });
+          }
+          return makeVerdict({
+            automatic: false,
+            pickable: false,
+            enabled: false,
+            reason: "not_connected",
+            explanation: "No connected account serves anthropic/claude-haiku-5-5.",
+            readyProfiles: [],
+            accounts: [],
+          });
+        },
+        resolveDefaultRoute: () => ({
+          source: "platform",
+          primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+          fallbacks: [],
+        }),
+      },
+    });
+    expect(fallbackResult.repinned).toBe(true);
+    expect(onlyPickedEntry.providerOverride).toBe("cliproxy");
+    expect(onlyPickedEntry.modelOverride).toBe("claude-sonnet-5-5");
+    expect(onlyPickedEntry.repinNotice?.newModel).toBe("cliproxy/claude-sonnet-5-5");
+  });
+});

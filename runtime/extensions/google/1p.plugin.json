@@ -1,1 +1,64 @@
-This old version held code that is not part of the public repository.
+{
+  "id": "google",
+  "providers": ["google"],
+  "providerLabels": {
+    "google": "Google AI Studio"
+  },
+  "providerAuthEnvVars": {
+    "google": ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+  },
+  "providerAuthChoices": [
+    {
+      "provider": "google",
+      "method": "api-key",
+      "kind": "api_key",
+      "choiceId": "gemini-api-key",
+      "choiceLabel": "Google Gemini API key",
+      "groupId": "google",
+      "groupLabel": "Google",
+      "groupHint": "Gemini API key + OAuth",
+      "optionKey": "geminiApiKey",
+      "cliFlag": "--gemini-api-key",
+      "cliOption": "--gemini-api-key <key>",
+      "cliDescription": "Gemini API key"
+    }
+  ],
+  "uiHints": {
+    "webSearch.model": {
+      "label": "Gemini Search Model",
+      "help": "Gemini model override for web search grounding."
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "webSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "connectCards": [
+    {
+      "cardId": "google-api",
+      "provider": "google",
+      "title": "Google Gemini API key",
+      "subtitle": "Google AI Studio / Gemini API key",
+      "auth": "api_key"
+    }
+  ],
+  "uiMeta": {
+    "google": {
+      "displayName": "Google AI Studio",
+      "logo": "google",
+      "familyId": "Google",
+      "headerChipMode": "none"
+    }
+  }
+}

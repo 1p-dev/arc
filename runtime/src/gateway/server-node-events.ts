@@ -8,6 +8,11 @@ import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import { loadConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, updateSessionStoreKeys } from "../config/sessions.js";
+import {
+  resolveAgentIdFromSessionKey,
+  resolveAgentMainSessionKey,
+  resolveMainSessionKey,
+} from "../config/sessions/main-session.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { deliverNodeProcessStreamEvent } from "../infra/node-process-streams.js";
@@ -39,7 +44,7 @@ import {
   SIDEKICK_PROCESS_STREAM_RELAY_EVENT,
   SIDEKICK_STREAM_UNKNOWN,
 } from "../infra/sidekick-process-stream.js";
-import { normalizeMainKey } from "../routing/session-key.js";
+import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
@@ -313,6 +318,97 @@ async function sendReceiptAck(params: {
   });
 }
 
+/** One `place.event` from a Sidekick phone, as it reads. */
+type PlaceEvent = {
+  id: string;
+  placeId: string;
+  name: string;
+  event: "arrived" | "left";
+  at: string;
+  radiusMeters?: number;
+  agentId?: string;
+  sessionKey?: string;
+};
+
+const MAX_PLACE_NAME_CHARS = 80;
+// What place_watch takes (nodes-tool radiusMeters): a phone that reports outside it is not reporting a watched place.
+const MIN_PLACE_RADIUS_M = 100;
+const MAX_PLACE_RADIUS_M = 5000;
+const PHONE_PLATFORMS = new Set(["ios", "android"]);
+
+/** A place's name as one plain line: it is read into the agent's turn, so no newline or control character starts a line of its own. */
+function placeName(raw: unknown): string | undefined {
+  const text = normalizeNonEmptyString(raw);
+  if (!text) {
+    return undefined;
+  }
+  const oneLine = Array.from(text, (ch) => {
+    const code = ch.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 ? " " : ch;
+  }).join("");
+  const name = oneLine.replace(/\s+/g, " ").trim().slice(0, MAX_PLACE_NAME_CHARS);
+  return name || undefined;
+}
+
+function parsePlaceEvent(obj: Record<string, unknown>): PlaceEvent | null {
+  const id = normalizeNonEmptyString(obj.id);
+  const placeId = normalizeNonEmptyString(obj.placeId);
+  const name = placeName(obj.name);
+  const event = normalizeNonEmptyString(obj.event)?.toLowerCase();
+  if (!id || !placeId || !name || (event !== "arrived" && event !== "left")) {
+    return null;
+  }
+  const atRaw = normalizeNonEmptyString(obj.at);
+  const atMs = atRaw ? Date.parse(atRaw) : Number.NaN;
+  const radius =
+    typeof obj.radiusMeters === "number" && Number.isFinite(obj.radiusMeters) && obj.radiusMeters > 0
+      ? Math.min(Math.max(obj.radiusMeters, MIN_PLACE_RADIUS_M), MAX_PLACE_RADIUS_M)
+      : undefined;
+  return {
+    id,
+    placeId,
+    name,
+    event,
+    at: new Date(Number.isNaN(atMs) ? Date.now() : atMs).toISOString(),
+    ...(radius !== undefined ? { radiusMeters: Math.round(radius) } : {}),
+    ...(normalizeNonEmptyString(obj.agentId) ? { agentId: normalizeNonEmptyString(obj.agentId) ?? undefined } : {}),
+    ...(normalizeNonEmptyString(obj.sessionKey)
+      ? { sessionKey: normalizeNonEmptyString(obj.sessionKey) ?? undefined }
+      : {}),
+  };
+}
+
+/**
+ * Where a place event goes: the chat that asked the phone to watch the place, when it is a chat this instance has
+ * and an agent may use (and belongs to the agent the event names, if it names one); else that agent's main chat;
+ * else, when the event names no agent at all, the default agent's main chat; else nowhere.
+ */
+function resolvePlaceEventSession(cfg: ReturnType<typeof loadConfig>, place: PlaceEvent): string | null {
+  if (place.sessionKey) {
+    const { entry, canonicalKey } = loadSessionEntry(place.sessionKey);
+    const sameAgent = !place.agentId || resolveAgentIdFromSessionKey(canonicalKey) === normalizeAgentId(place.agentId);
+    if (entry && sameAgent && isAuthorizedSessionAgent({ cfg, sessionKey: canonicalKey, entry })) {
+      return canonicalKey;
+    }
+  }
+  if (place.agentId) {
+    if (!isValidAgentId(place.agentId)) {
+      return null;
+    }
+    const main = resolveAgentMainSessionKey({ cfg, agentId: normalizeAgentId(place.agentId) });
+    const { entry, canonicalKey } = loadSessionEntry(main);
+    return isAuthorizedSessionAgent({ cfg, sessionKey: canonicalKey, entry }) ? canonicalKey : null;
+  }
+  const { entry, canonicalKey } = loadSessionEntry(resolveMainSessionKey(cfg));
+  return isAuthorizedSessionAgent({ cfg, sessionKey: canonicalKey, entry }) ? canonicalKey : null;
+}
+
+function placeEventText(place: PlaceEvent): string {
+  const what = place.event === "arrived" ? "arrived at" : "left";
+  const around = place.radiusMeters !== undefined ? `, within ${place.radiusMeters} m` : "";
+  return `The person ${what} ${place.name} (a place you asked their phone to watch${around}) at ${place.at}.`;
+}
+
 export const handleNodeEvent = async (
   ctx: NodeEventContext,
   nodeId: string,
@@ -522,6 +618,16 @@ export const handleNodeEvent = async (
           channel: deliveryChannel,
           timeout: typeof link?.timeoutSeconds === "number" ? link.timeoutSeconds.toString() : undefined,
           messageChannel: "node",
+          // Paired-node shares carry arbitrary external/pasted content (web pages,
+          // relayed errors, documents), never operator chat commands. Keep inline
+          // directives and Pi slash expansion off and preserve the "api" turn origin.
+          inputProvenance: {
+            kind: "internal_system",
+            sourceChannel: "node",
+            sourceTool: "gateway.node.agent.request",
+            origin: "api",
+          },
+          parseInlineDirectives: false,
           senderIsOwner: false,
           allowModelOverride: false,
         },
@@ -584,6 +690,63 @@ export const handleNodeEvent = async (
       }).catch((error) => {
         ctx.logGateway.warn(`notification session input failed node=${nodeId}: ${formatForLog(error)}`);
       });
+      return;
+    }
+    case "place.event": {
+      // A place the person asked their Sidekick phone to watch for an agent
+      // (the nodes tool's place_watch, or set up on the phone): they arrived
+      // or left. It goes into that agent's chat as a typed system input, not
+      // as a chat message: it is not the person's words, so it must not read
+      // as something they typed; the per-session queue is durable, so an
+      // arrival that lands mid-run or across a restart is not lost; it starts
+      // a turn with the agent's ordinary tools (`place-event` is tool-capable
+      // in engram/runtime-policy.ts), which is what the agent watched the
+      // place for; and the phone's event id makes a resend harmless.
+      // A refusal goes back to the phone, which logs it for the person.
+      // Only a phone watches places: a desktop or headless node has no business starting a turn with one.
+      const platform = ctx.nodePlatform?.(nodeId)?.toLowerCase();
+      if (ctx.nodePlatform && (!platform || !PHONE_PLATFORMS.has(platform))) {
+        ctx.logGateway.warn(`place event refused node=${nodeId}: not a phone (platform=${platform ?? "unknown"})`);
+        return { refusal: { code: "FORBIDDEN", message: "only a phone node sends place events" } };
+      }
+      const obj = parsePayloadObject(evt.payloadJSON);
+      const place = obj ? parsePlaceEvent(obj) : null;
+      if (!place) {
+        return { refusal: { code: "INVALID_REQUEST", message: "the place event is not one this instance reads" } };
+      }
+      const cfg = loadConfig();
+      const target = resolvePlaceEventSession(cfg, place);
+      if (!target) {
+        ctx.logGateway.warn(`place event dropped node=${nodeId}: it names no chat or agent this instance has`);
+        return { refusal: { code: "NOT_FOUND", message: "the agent that watches this place is not on this instance" } };
+      }
+      // Awaited, unlike the other node events: the phone keeps the event and
+      // resends it until it is acked, so the ack must wait for the durable
+      // enqueue (not the turn), and an enqueue that fails (the gateway is
+      // draining, the store is down) must reach the phone as an error.
+      try {
+        await deliverSystemSessionInput({
+          sessionKey: target,
+          idempotencyKey: `place-event:${nodeId}:${place.id}`,
+          input: {
+            kind: "system",
+            type: "place-event",
+            text: placeEventText(place),
+            data: {
+              source: "sidekick-phone",
+              event: place.event,
+              nodeId,
+              placeId: place.placeId,
+              name: place.name,
+              at: place.at,
+              ...(place.radiusMeters !== undefined ? { radiusMeters: place.radiusMeters } : {}),
+            },
+          },
+        });
+      } catch (error) {
+        ctx.logGateway.warn(`place event session input failed node=${nodeId}: ${formatForLog(error)}`);
+        throw error;
+      }
       return;
     }
     case "chat.subscribe": {

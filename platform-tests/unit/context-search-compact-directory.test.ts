@@ -55,6 +55,7 @@ vi.mock("../../runtime/src/agents/routing/helper-model.runtime.js", async (impor
 }));
 vi.mock("../../runtime/src/judge/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/judge/service.js")>()),
+  prepareJudgeTarget: async () => ({ target: { provider: "typesafe", model: "jev-1.13.0" } }),
   judge: async (input: { questions: Record<string, { instructions?: string }> }) => ({
     model: "jev-1.13.0",
     latencyMs: 5,
@@ -661,7 +662,7 @@ describe("native, hydrated, harness and MCP compact named-only source directory"
       cfg: { agents: { list: stubs.configAgents } } as never,
       sessionKey: restrictedSession,
       clampToAgentAllowlist: true,
-      senderIsOwner: false,
+      turn: { senderIsOwner: false },
     });
     expect(door.ok).toBe(true);
     if (!door.ok) {

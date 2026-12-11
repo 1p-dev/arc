@@ -37,7 +37,7 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
       const state = stateOf(provider);
       return state === "ok"
         ? { ok: true, provider, profileId: `${provider}:default` }
-        : { ok: false, provider, reason: state };
+        : { ok: false, provider, reason: state, ...turnRefusalOf(provider, state) };
     },
     resolveProviderAccess: async ({
       provider,
@@ -59,10 +59,20 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
             baseUrl: `https://${provider}.connection.test/v1`,
             profileId: `${provider}:default`,
           } // secret-scan-ok: inert fixture
-        : { ok: false, provider, reason: state };
+        : { ok: false, provider, reason: state, ...turnRefusalOf(provider, state) };
     },
   };
 });
+
+/** What the seam adds to a refusal for this turn (T-1207): the refused account and its sentence naming it. */
+function turnRefusalOf(provider: string, state: string): { profileId?: string; message?: string } {
+  return state === "not-for-others"
+    ? {
+        profileId: `${provider}:work`,
+        message: `${provider} (Work) is not used for other people's work. Turn it on in its account window.`,
+      }
+    : {};
+}
 
 type Executed = { provider: string; connection?: WebSearchConnection };
 
@@ -235,6 +245,30 @@ describe("web search runs on its provider's connection", () => {
     access.state.set("brave", "not-connected");
     const quiet = await runWebSearch({ config: {}, args: { query: "brave never" } });
     expect(quiet.result).toEqual({ query: "brave never", provider: "gemini" });
+  });
+
+  it("a provider refused for an outsider's turn falls to DuckDuckGo, and the answer names the account, never 'not connected' (T-1207)", async () => {
+    access.state.set("brave", "not-for-others");
+    activate(bundledLikeProviders(executed));
+
+    const { provider, result } = await runWebSearch({ config: {}, args: { query: "outsider" } });
+
+    expect(provider).toBe("duckduckgo");
+    expect(String(result.notice)).toContain("brave (Work) is not used for other people's work.");
+    expect(String(result.notice)).toContain("this answer is from duckduckgo");
+    expect(String(result.notice)).not.toContain("No search provider is connected");
+    expect(executed.map((entry) => entry.provider)).toEqual(["duckduckgo"]);
+  });
+
+  it("a call naming a provider refused for this turn is refused, naming the account (T-1207)", async () => {
+    access.state.set("brave", "not-for-others");
+    activate(bundledLikeProviders(executed));
+
+    const { result } = await runWebSearch({ config: {}, providerId: "brave", args: { query: "named" } });
+
+    expect(result).toMatchObject({ error: "provider_not_for_others", reason: "not-for-others" });
+    expect(String(result.message)).toContain("brave (Work) is not used for other people's work.");
+    expect(executed).toEqual([]);
   });
 
   it("a provider placed first that is connected runs on its connection, with no notice", async () => {

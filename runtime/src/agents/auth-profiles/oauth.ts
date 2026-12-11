@@ -12,9 +12,11 @@ import {
 import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
 import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
+import { bindRouterCredentialOfProfile } from "../providers/router-credential-binding.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
+import { isCredentialExtensionInstalled, isOAuthExtensionInstalled } from "./extension-ready.js";
 import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import {
   beginOAuthRefreshAttempt,
@@ -41,7 +43,8 @@ import {
   resolveAuthProfileStoreIdentity,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
-import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export const REACTIVE_OAUTH_REFRESH_DEADLINE_MS = 180_000;
 
@@ -349,10 +352,14 @@ async function refreshOAuthTokenOwned(
   apiKey: string;
   newCredentials: OAuthCredentials; // secret-scan-ok: type-only credential shape
 } | null> {
+  if (!isOAuthExtensionInstalled(params.provider)) {
+    return null;
+  }
   const prepared: {
     status:
       | "pending"
       | "profile_not_found"
+      | "extension_not_installed"
       | "credential_unavailable"
       | "valid"
       | "terminal_suppressed"
@@ -370,6 +377,10 @@ async function refreshOAuthTokenOwned(
       const storedCred = store.profiles[params.profileId];
       if (!storedCred || storedCred.type !== "oauth") {
         prepared.status = "profile_not_found";
+        return false;
+      }
+      if (!isCredentialExtensionInstalled(storedCred)) {
+        prepared.status = "extension_not_installed";
         return false;
       }
       let cred: ResolvedOAuthCredential;
@@ -439,7 +450,7 @@ async function refreshOAuthTokenOwned(
       cause: new Error("OAuth refresh checkpoint could not be persisted"),
     });
   }
-  if (prepared.status === "profile_not_found") {
+  if (prepared.status === "profile_not_found" || prepared.status === "extension_not_installed") {
     return null;
   }
   if (prepared.status === "credential_unavailable") {
@@ -610,6 +621,26 @@ async function refreshOAuthTokenOwned(
   } catch (error) {
     const failure = deadline.expired() ? deadline.timeoutError : error;
     const refreshNotSupported = failure instanceof ProviderOAuthRefreshNotSupportedError;
+    if (refreshNotSupported && !isOAuthExtensionInstalled(cred.provider)) {
+      // Extension unmounted: never poison usageStats/terminalBlocks with forceTerminal.
+      await updateAuthProfileStoreWithLock({
+        agentDir: params.agentDir,
+        loadMode: "canonical-no-external-sync",
+        updater: (store) => {
+          const existing = store.usageStats?.[params.profileId];
+          if (existing?.oauthRefreshFailure?.attemptId !== attempt.attemptId) {
+            return false;
+          }
+          store.usageStats![params.profileId] = {
+            ...existing,
+            oauthRefreshFailure: undefined,
+          };
+          return true;
+        },
+      }).catch(() => {});
+      clearRuntimeAuthProfileStoreSnapshots();
+      return null;
+    }
     return await commitExchangeFailure(failure, refreshNotSupported, refreshNotSupported);
   }
   if (!hasUsableOAuthRefreshResult(cred.provider, result.newCredentials)) {
@@ -845,6 +876,9 @@ async function tryResolveOAuthProfile(
   if (!storedCred || storedCred.type !== "oauth") {
     return null;
   }
+  if (!isCredentialExtensionInstalled(storedCred)) {
+    return null;
+  }
   if (
     !isProfileConfigCompatible({
       cfg,
@@ -944,6 +978,15 @@ async function resolveProfileSecretString(params: {
   return resolvedValue;
 }
 
+/** A router account's copied key belongs to the router connection, not the upstream service. */
+export function secretProviderForProfile(store: AuthProfileStore, cred: AuthProfileCredential): string {
+  if (!isVirtualAccountCredential(cred)) {
+    return cred.provider;
+  }
+  const parent = store.profiles[cred.via.connectionProfileId];
+  return parent?.provider?.trim() || cred.via.adapter.trim() || cred.provider;
+}
+
 export async function resolveApiKeyForProfile(
   params: ResolveApiKeyForProfileParams,
 ): Promise<{ apiKey: string; provider: string; email?: string } | null> {
@@ -951,6 +994,9 @@ export async function resolveApiKeyForProfile(
   const cred = store.profiles[profileId];
   // A sign-in held on a computer holds no secret: it never resolves to a key.
   if (!cred || cred.type === "machine") {
+    return null;
+  }
+  if (!isCredentialExtensionInstalled(cred)) {
     return null;
   }
   if (
@@ -973,7 +1019,7 @@ export async function resolveApiKeyForProfile(
   if (cred.type === "api_key") {
     const key = await resolveProfileSecretString({
       profileId,
-      provider: cred.provider,
+      provider: secretProviderForProfile(store, cred),
       value: cred.key,
       valueRef: cred.keyRef,
       refDefaults,
@@ -985,6 +1031,7 @@ export async function resolveApiKeyForProfile(
     if (!key) {
       return null;
     }
+    bindRouterCredentialOfProfile({ store, profileId, value: key, cfg: configForRefResolution });
     return buildApiKeyProfileResult({ apiKey: key, provider: cred.provider, email: cred.email });
   }
   if (cred.type === "token") {
@@ -994,7 +1041,7 @@ export async function resolveApiKeyForProfile(
     }
     const token = await resolveProfileSecretString({
       profileId,
-      provider: cred.provider,
+      provider: secretProviderForProfile(store, cred),
       value: cred.token,
       valueRef: cred.tokenRef,
       refDefaults,
@@ -1053,7 +1100,7 @@ export async function resolveApiKeyForProfile(
   } catch (error) {
     const refreshedStore = ensureAuthProfileStore(params.agentDir);
     const refreshed = refreshedStore.profiles[profileId];
-    if (refreshed?.type === "oauth" && Date.now() < refreshed.expires) {
+    if (refreshed?.type === "oauth" && isCredentialExtensionInstalled(refreshed) && Date.now() < refreshed.expires) {
       const resolvedRefreshed = await resolveOAuthCredential({
         profileId,
         credential: refreshed,
@@ -1091,7 +1138,7 @@ export async function resolveApiKeyForProfile(
       try {
         const mainStore = ensureAuthProfileStore(undefined); // main agent (no agentDir)
         const mainCred = mainStore.profiles[profileId];
-        if (mainCred?.type === "oauth" && Date.now() < mainCred.expires) {
+        if (mainCred?.type === "oauth" && isCredentialExtensionInstalled(mainCred) && Date.now() < mainCred.expires) {
           // Main agent has fresh credentials. Persist only through the locked
           // merge; an unlocked stale whole-store save could undo a rotation.
           await adoptNewerMainOAuthCredential({

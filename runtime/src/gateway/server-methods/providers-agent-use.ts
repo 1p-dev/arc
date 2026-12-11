@@ -14,11 +14,11 @@ import type { GatewayRequestHandlers } from "./types.js";
 /**
  * An account's "Let my agents use it" switch on Accounts (A-1127-11, canon `agent-use.ts`). Admin-scoped, and the
  * operator's own connection alone (`isOperatorCaller`): an agent's tool reaches the gateway over the loopback with the
- * same scope, and an agent sets the switch only through the `providers` tool's confirm step.
+ * same scope, and an agent turns the switch on only with the operator's yes on the `providers` tool's card.
  */
 
 const OPERATOR_ONLY =
-  "the \"Let my agents use it\" switch is the operator's on Accounts; an agent sets it with the providers tool's agent_use, which asks it to confirm";
+  "the \"Let my agents use it\" switch is the operator's on Accounts; an agent sets it with the providers tool's agent_use, whose turning on asks the operator on a card";
 
 export const providerAgentUseHandlers: GatewayRequestHandlers = {
   /** Sets one sign-in account's "Let my agents use it" switch, recorded as set by the operator now. */

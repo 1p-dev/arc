@@ -6,15 +6,16 @@ import type { ProviderAccount } from "@/gateway/jobsApi";
 
 /** Friendly label for a subscription. The runtime reports the ChatGPT subscription provider as "Codex"; show the
  *  brand names operators recognise. The details window keeps the product name's capital. */
-export function providerPanelLabel(displayName: string): string {
-  if (/codex|chatgpt/i.test(displayName)) return "ChatGPT Subscription";
-  if (/claude|anthropic/i.test(displayName)) return "Claude Subscription";
-  return displayName;
+export function providerPanelLabel(displayName: string | undefined): string {
+  const raw = typeof displayName === "string" ? displayName : "";
+  if (/codex|chatgpt/i.test(raw)) return "ChatGPT Subscription";
+  if (/claude|anthropic/i.test(raw)) return "Claude Subscription";
+  return raw;
 }
 
-/** An account the details window can say something about: one with a name, an email or a plan. */
+/** An account the details window can say something about: one with a name, an email, a plan, or a synced profile. */
 export function accountHasDetails(account: ProviderAccount | null): account is ProviderAccount {
-  return Boolean(account && (account.customName || account.email || account.planLabel));
+  return Boolean(account && (account.customName || account.email || account.planLabel || account.via || account.profileId));
 }
 
 /** Safe readers for the provider-specific `account.details` bag. The anthropic

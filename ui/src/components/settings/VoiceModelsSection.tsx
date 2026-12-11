@@ -6,6 +6,7 @@ import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelBu
 import { VoiceUsedFor } from "@/components/settings/model-lists/VoiceUses";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
 import { LiveCallSpeechNotes, PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
+import { VoiceServicePicker } from "@/components/settings/VoiceServicePicker";
 import { VoiceListScope, VoiceRightNowAgents } from "@/components/settings/VoiceListScope";
 import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { defineAssist } from "@/site-assist/schema";
@@ -154,7 +155,8 @@ function RealtimeCalls({
 
 /**
  * Listening on calls (voice routing phase 3, kind `call-listening`): the streaming transcribers a chained call listens
- * with, each provider's pick first, for an agent with no listening of its own. Read once when a call starts.
+ * with, each provider's pick first, for an agent with no listening of its own. Read once when a call starts. Live
+ * composer dictation listens with the same list (runtime `voice/dictation/routing.ts`), so the heading names it.
  */
 function CallListening({
   common,
@@ -168,8 +170,8 @@ function CallListening({
     <section aria-labelledby={headingId} className="space-y-4 pt-4" data-voice-call-listening>
       <SubsectionHeader
         headingId={headingId}
-        title="Listening on calls"
-        description="What a chained call listens with, for an agent with no listening of its own. A call stays on it until it ends."
+        title="Listening on calls and live dictation"
+        description="What a chained call listens with, for an agent with no listening of its own, and what live dictation in the chat box listens with. A call stays on it until it ends; dictation moves down the list when a provider is out of credit."
       />
       <KindLists
         {...common}
@@ -193,14 +195,12 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
   const accountTests = useRowAccountTests();
   const { purposes, loading, error, refresh } = state;
   const answers = purposes?.purposes;
-  if (error && !purposes) {
-    return <p className="text-sm text-destructive">{error}</p>;
-  }
   // Each row says what it is used for, then, for a row that runs on an account, its Test's answer: the Accounts
   // page's own, on the account that would serve (never a real voice).
   const common = {
     lists: lists(purposes, tab),
     loading: loading && !purposes,
+    error,
     refresh,
     renderStatus: (row: PurposeListRow) => {
       const test = accountTests.status(row);
@@ -221,6 +221,12 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           such as Whisper, takes Discord voice channels and the mention check on group voice notes first, and phone
           lines always listen with OpenAI.
         </ListScopeNote>
+        <VoiceServicePicker
+          transcription={answers?.transcription?.lists}
+          callListening={answers?.["realtime-transcription"]?.lists}
+          loading={loading && !purposes}
+          refresh={refresh}
+        />
         {answers?.transcription?.custom ? (
           <Notice>
             <NoticeText>

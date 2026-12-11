@@ -5,6 +5,9 @@
 import type { MessageOrigin } from "../sessions/message-origin.js";
 import { type ScheduledJobMakers, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
+import { resolveSystemEventOriginClass, type SystemEventOriginClass } from "./system-event-origin.js";
+
+export { resolveSystemEventOriginClass, type SystemEventOriginClass };
 
 export type SystemEventRunAuthority = "owner";
 
@@ -24,11 +27,23 @@ export type SystemEvent = {
 
 const MAX_EVENTS = 20;
 
+type ClassLastMeta = {
+  text: string | null;
+  contextKey: string | null;
+  runAuthority: SystemEventRunAuthority | null;
+};
+
+function emptyClassLastMeta(): ClassLastMeta {
+  return {
+    text: null,
+    contextKey: null,
+    runAuthority: null,
+  };
+}
+
 type SessionQueue = {
   queue: SystemEvent[];
-  lastText: string | null;
-  lastContextKey: string | null;
-  lastRunAuthority: SystemEventRunAuthority | null;
+  lastByClass: Record<SystemEventOriginClass, ClassLastMeta>;
 };
 
 const SYSTEM_EVENT_QUEUES_KEY = Symbol.for("player-one.systemEvents.queues");
@@ -42,6 +57,10 @@ type SystemEventOptions = {
   origin?: MessageOrigin;
   scheduledJobs?: string[];
   scheduledJobMakers?: ScheduledJobMakers;
+  /** Bypass consecutive-duplicate suppression (used when moving events between queues). */
+  allowDuplicate?: boolean;
+  /** Preserve the event's original timestamp when re-enqueueing a moved event. */
+  ts?: number;
 };
 
 function requireSessionKey(key?: string | null): string {
@@ -75,18 +94,39 @@ function getOrCreateSessionQueue(sessionKey: string): SessionQueue {
   }
   const created: SessionQueue = {
     queue: [],
-    lastText: null,
-    lastContextKey: null,
-    lastRunAuthority: null,
+    lastByClass: {
+      inside: emptyClassLastMeta(),
+      outside: emptyClassLastMeta(),
+    },
   };
   queues.set(key, created);
   return created;
 }
 
-export function isSystemEventContextChanged(sessionKey: string, contextKey?: string | null): boolean {
+function refreshClassLastMeta(entry: SessionQueue, originClass: SystemEventOriginClass): void {
+  for (let i = entry.queue.length - 1; i >= 0; i -= 1) {
+    const candidate = entry.queue[i];
+    if (resolveSystemEventOriginClass(candidate.origin) === originClass) {
+      entry.lastByClass[originClass] = {
+        text: candidate.text,
+        contextKey: candidate.contextKey ?? null,
+        runAuthority: candidate.runAuthority ?? null,
+      };
+      return;
+    }
+  }
+  entry.lastByClass[originClass] = emptyClassLastMeta();
+}
+
+export function isSystemEventContextChanged(
+  sessionKey: string,
+  contextKey?: string | null,
+  options?: { originClass?: SystemEventOriginClass },
+): boolean {
   const existing = getSessionQueue(sessionKey);
   const normalized = normalizeContextKey(contextKey);
-  return normalized !== (existing?.lastContextKey ?? null);
+  const originClass = options?.originClass ?? "inside";
+  return normalized !== (existing?.lastByClass[originClass].contextKey ?? null);
 }
 
 export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
@@ -98,33 +138,48 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
   }
   const normalizedContextKey = normalizeContextKey(options?.contextKey);
   const runAuthority = options.runAuthority ?? null;
+  const originClass = resolveSystemEventOriginClass(options.origin);
+  const last = entry.lastByClass[originClass];
   if (
-    entry.lastText === cleaned &&
-    entry.lastContextKey === normalizedContextKey &&
-    entry.lastRunAuthority === runAuthority
+    !options.allowDuplicate &&
+    last.text === cleaned &&
+    last.contextKey === normalizedContextKey &&
+    last.runAuthority === runAuthority
   ) {
     return false;
-  } // skip consecutive duplicates
-  entry.lastText = cleaned;
-  entry.lastContextKey = normalizedContextKey;
-  entry.lastRunAuthority = runAuthority;
+  } // skip consecutive duplicates within the same origin class
+  last.text = cleaned;
+  last.contextKey = normalizedContextKey;
+  last.runAuthority = runAuthority;
+  const ts = typeof options.ts === "number" && Number.isFinite(options.ts) ? options.ts : Date.now();
   entry.queue.push({
     text: cleaned,
-    ts: Date.now(),
+    ts,
     contextKey: normalizedContextKey,
     ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
     ...(options.origin ? { origin: options.origin } : {}),
     ...scheduledJobsStamp(options),
   });
-  if (entry.queue.length > MAX_EVENTS) {
-    entry.queue.shift();
+  // Cap per origin class so outside bursts only evict older outside events, never inside events.
+  let classCount = 0;
+  let oldestClassIndex = -1;
+  for (let i = 0; i < entry.queue.length; i += 1) {
+    if (resolveSystemEventOriginClass(entry.queue[i].origin) === originClass) {
+      if (oldestClassIndex === -1) {
+        oldestClassIndex = i;
+      }
+      classCount += 1;
+    }
+  }
+  if (classCount > MAX_EVENTS && oldestClassIndex !== -1) {
+    entry.queue.splice(oldestClassIndex, 1);
   }
   return true;
 }
 
 export function drainSystemEventEntries(
   sessionKey: string,
-  options?: { runAuthority?: SystemEventRunAuthority },
+  options?: { runAuthority?: SystemEventRunAuthority; originClass?: SystemEventOriginClass },
 ): SystemEvent[] {
   const key = requireSessionKey(sessionKey);
   const entry = getSessionQueue(key);
@@ -132,16 +187,22 @@ export function drainSystemEventEntries(
     return [];
   }
   const runAuthority = options?.runAuthority;
-  if (runAuthority) {
-    const out = entry.queue.filter((event) => event.runAuthority === runAuthority);
+  const originClass = options?.originClass;
+  if (runAuthority || originClass) {
+    const matches = (event: SystemEvent) =>
+      (!runAuthority || event.runAuthority === runAuthority) &&
+      (!originClass || resolveSystemEventOriginClass(event.origin) === originClass);
+    const out = entry.queue.filter(matches);
     if (out.length === 0) {
       return [];
     }
-    entry.queue = entry.queue.filter((event) => event.runAuthority !== runAuthority);
-    const last = entry.queue.at(-1);
-    entry.lastText = last?.text ?? null;
-    entry.lastContextKey = last?.contextKey ?? null;
-    entry.lastRunAuthority = last?.runAuthority ?? null;
+    entry.queue = entry.queue.filter((event) => !matches(event));
+    if (originClass) {
+      refreshClassLastMeta(entry, originClass);
+    } else {
+      refreshClassLastMeta(entry, "inside");
+      refreshClassLastMeta(entry, "outside");
+    }
     if (entry.queue.length === 0) {
       queues.delete(key);
     }
@@ -149,9 +210,8 @@ export function drainSystemEventEntries(
   }
   const out = entry.queue.slice();
   entry.queue.length = 0;
-  entry.lastText = null;
-  entry.lastContextKey = null;
-  entry.lastRunAuthority = null;
+  entry.lastByClass.inside = emptyClassLastMeta();
+  entry.lastByClass.outside = emptyClassLastMeta();
   queues.delete(key);
   return out;
 }
@@ -160,16 +220,35 @@ export function drainSystemEvents(sessionKey: string): string[] {
   return drainSystemEventEntries(sessionKey).map((event) => event.text);
 }
 
-export function peekSystemEventEntries(sessionKey: string): SystemEvent[] {
-  return getSessionQueue(sessionKey)?.queue.map((event) => ({ ...event })) ?? [];
+export function peekSystemEventEntries(
+  sessionKey: string,
+  options?: { originClass?: SystemEventOriginClass },
+): SystemEvent[] {
+  const queue = getSessionQueue(sessionKey)?.queue;
+  if (!queue) {
+    return [];
+  }
+  const originClass = options?.originClass;
+  const filtered = originClass
+    ? queue.filter((event) => resolveSystemEventOriginClass(event.origin) === originClass)
+    : queue;
+  return filtered.map((event) => ({ ...event }));
 }
 
 export function peekSystemEvents(sessionKey: string): string[] {
   return peekSystemEventEntries(sessionKey).map((event) => event.text);
 }
 
-export function hasSystemEvents(sessionKey: string) {
-  return (getSessionQueue(sessionKey)?.queue.length ?? 0) > 0;
+export function hasSystemEvents(sessionKey: string, options?: { originClass?: SystemEventOriginClass }) {
+  const queue = getSessionQueue(sessionKey)?.queue;
+  if (!queue || queue.length === 0) {
+    return false;
+  }
+  const originClass = options?.originClass;
+  if (!originClass) {
+    return true;
+  }
+  return queue.some((event) => resolveSystemEventOriginClass(event.origin) === originClass);
 }
 
 export function resetSystemEventsForTest() {

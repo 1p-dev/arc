@@ -79,7 +79,7 @@ describe("the Admin menu's compact default", () => {
     cleanup();
     renderMenu("/admin/accounts");
     expect(screen.getByRole("button", { name: "Collapse menu" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Accounts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Accounts & Pools" })).toBeInTheDocument();
   });
 
   it("reads a stored choice either way", () => {
@@ -146,7 +146,7 @@ describe("the Admin rail", () => {
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent?.trim())).toEqual([
-      "AI Providers", "Accounts", "Agent Models", "Decision Models", "Image Models", "Embedding Models", "Voice Models", "Harnesses", "LLM Endpoints",
+      "AI Providers", "Accounts & Pools", "Routing & Models", "Harnesses",
     ]);
     expect(items[0]).toHaveAttribute("href", "/admin/ai-providers");
     expect(items[1]).toHaveAttribute("aria-current", "page");
@@ -186,7 +186,7 @@ describe("the Admin rail", () => {
       });
       const menu = screen.getByRole("menu");
       expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
-        "Memory", "Engram", "Skills", "Fold Community", "Search chats by meaning",
+        "Memory", "Engram", "Memory Accounts", "Skills", "Fold Community", "Search chats by meaning",
       ]);
       expect(document.activeElement).toBe(field);
       // Onto the menu keeps it; off the menu closes it a moment later.

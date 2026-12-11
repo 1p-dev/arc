@@ -64,6 +64,7 @@ import { useAgentTools } from "@/monitors/hooks";
 import { cn } from "@/lib/utils";
 import { PermissionModeBadge, PermissionModeIcon, ProgramIcon } from "./PermissionModeBadge";
 import { PermissionModeTiles } from "./PermissionModeTiles";
+import { OutsideRelayTargetsSection } from "./OutsideRelayTargetsSection";
 import type { AgentPermissions, ToolChanges } from "./useAgentPermissions";
 
 type PermissionsAgent = { id: string; name?: string; sandbox?: boolean; executionKind?: AgentExecutionKind };
@@ -123,7 +124,15 @@ function listChanges(programs: ProgramRow[], toolChanges: ToolChanges | null): s
  */
 export function AgentPermissionsTab({ agent, permissions, agents, onOpenTools }: Props) {
   const surface = agentPermissionSurface(agent);
-  if (surface === "sandboxed") return <SandboxedPermissions agentId={agent.id} onOpenTools={onOpenTools} />;
+  if (surface === "sandboxed") {
+    return (
+      <SandboxedPermissions
+        agentId={agent.id}
+        agentName={agent.name?.trim() || agent.id}
+        onOpenTools={onOpenTools}
+      />
+    );
+  }
   if (surface === "remote") {
     return <PlainNotice icon={Globe}>Its permissions are set on the instance it runs on.</PlainNotice>;
   }
@@ -142,42 +151,53 @@ function PlainNotice({ icon: Icon, children }: { icon: LucideIcon; children: Rea
   );
 }
 
-function SandboxedPermissions({ agentId, onOpenTools }: { agentId: string; onOpenTools: () => void }) {
+function SandboxedPermissions({
+  agentId,
+  agentName,
+  onOpenTools,
+}: {
+  agentId: string;
+  agentName: string;
+  onOpenTools: () => void;
+}) {
   const { state, loading } = useAgentTools(agentId);
   const resolved = state?.resolved ?? {};
   const denied = new Set(resolved.deny ?? []);
   const toolNames = (resolved.allow ?? resolved.alsoAllow ?? []).filter((tool) => !denied.has(tool));
   return (
-    <section aria-labelledby="permissions-sandboxed-heading" data-testid="agent-permissions" className="space-y-4">
-      <SectionHeader
-        headingId="permissions-sandboxed-heading"
-        title={
-          <span className="flex items-center gap-2">
-            <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-            Sandboxed: commands run in its jail.
-          </span>
-        }
-        count={loading && !state ? undefined : <SectionCount value={toolNames.length} label={toolNames.length === 1 ? "tool" : "tools"} />}
-        description="Permission modes do not apply to it. Its tools decide what it can do:"
-      />
-      {loading && !state ? (
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-muted-foreground" />
-      ) : toolNames.length > 0 ? (
-        <ul aria-label="Its tools" className="flex flex-wrap gap-1.5">
-          {toolNames.map((tool) => (
-            <li key={tool} className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
-              {tool}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-xs text-muted-foreground">No tools listed.</p>
-      )}
-      <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs" onClick={onOpenTools}>
-        Change them on the Tools tab
-        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-      </Button>
-    </section>
+    <div data-testid="agent-permissions" className="space-y-10">
+      <section aria-labelledby="permissions-sandboxed-heading" className="space-y-4">
+        <SectionHeader
+          headingId="permissions-sandboxed-heading"
+          title={
+            <span className="flex items-center gap-2">
+              <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+              Sandboxed: commands run in its jail.
+            </span>
+          }
+          count={loading && !state ? undefined : <SectionCount value={toolNames.length} label={toolNames.length === 1 ? "tool" : "tools"} />}
+          description="Permission modes do not apply to it. Its tools decide what it can do:"
+        />
+        {loading && !state ? (
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-muted-foreground" />
+        ) : toolNames.length > 0 ? (
+          <ul aria-label="Its tools" className="flex flex-wrap gap-1.5">
+            {toolNames.map((tool) => (
+              <li key={tool} className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
+                {tool}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">No tools listed.</p>
+        )}
+        <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs" onClick={onOpenTools}>
+          Change them on the Tools tab
+          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+        </Button>
+      </section>
+      <OutsideRelayTargetsSection agentId={agentId} agentName={agentName} />
+    </div>
   );
 }
 
@@ -309,6 +329,8 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
         onSetBlocked={(row, blocked) => void save(setProgramBlocked(agent.id, row.key, blocked))}
         onAdd={(program, blocked) => save(addProgram(agent.id, program, blocked))}
       />
+
+      <OutsideRelayTargetsSection agentId={agent.id} agentName={name} />
 
       <SiteDefaultSection
         siteMode={view.siteMode}

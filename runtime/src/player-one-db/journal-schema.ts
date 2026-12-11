@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { JOURNAL_RUNTIME_ROWS } from "../journal/runtime-notes.js";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 8;
+export const JOURNAL_DB_SCHEMA_VERSION = 9;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -86,6 +86,12 @@ export const JOURNAL_DB_SCHEMA_VERSION = 8;
  * restart neither repeats a turn nor forgets one was given; its rows go with
  * their entry when the prune deletes it. Additive: a build before it never
  * reads the table.
+ *
+ * Version 9 (stale session/task wait flags): `journal_stale_wait_flags` holds,
+ * per aged waiting or blocked `session`/`task` entry, when the periodic sweep
+ * flagged it to its lead and the operator's chat (`gateway/stale-wait-sweep.ts`).
+ * Additive: a build before it never reads the table, and its rows cascade when
+ * the prune deletes their entry.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -166,6 +172,12 @@ function ensureEntriesIndexesAndTriggers(db: DatabaseSync): void {
       session_key  TEXT NOT NULL,
       told_at      INTEGER NOT NULL,
       escalated_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS journal_stale_wait_flags (
+      entry_id    INTEGER PRIMARY KEY REFERENCES journal_entries(id) ON DELETE CASCADE,
+      session_key TEXT NOT NULL,
+      flagged_at  INTEGER NOT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_journal_entries_wait

@@ -80,7 +80,10 @@ export function agentUseStatusLine(view: AgentUseView, locale?: string): string 
     month: "short",
     year: "numeric",
   });
-  return `${view.setting.allowed ? "On" : "Off"} since ${date}, by ${agentUseSetter(view)}.`;
+  const state = view.setting.allowed ? "On" : "Off";
+  // The upgrade to the switches recorded it (canon ACCOUNT_USE_BY_UPGRADE): nobody to name.
+  if (view.setting.by === "upgrade") return `${state} since ${date}, set by the upgrade.`;
+  return `${state} since ${date}, by ${agentUseSetter(view)}.`;
 }
 
 /** A link as the note shows it: its host and path. */

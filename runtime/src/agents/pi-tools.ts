@@ -60,6 +60,7 @@ import {
   collectExplicitAllowlist,
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
+  type ToolPolicyLike,
 } from "./tool-policy.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { operatorToolsGrantedInRun } from "./tools/policy/operator-tool-grant.js";
@@ -194,6 +195,32 @@ export const __testing = {
   applyModelProviderToolPolicy,
 } as const;
 
+function hasConcreteAllowEntry(policy: ToolPolicyLike | undefined): boolean {
+  if (!Array.isArray(policy?.allow)) {
+    return false;
+  }
+  return policy.allow.some((entry) => {
+    const normalized = entry.trim().toLowerCase();
+    return normalized.length > 0 && normalized !== "*" && !normalized.startsWith("group:");
+  });
+}
+
+function isBlanketDenyAllWithoutConcreteAllow(policies: ReadonlyArray<ToolPolicyLike | undefined>): boolean {
+  let hasBlanketDeny = false;
+  for (const policy of policies) {
+    if (!policy) {
+      continue;
+    }
+    if (hasConcreteAllowEntry(policy)) {
+      return false;
+    }
+    if (Array.isArray(policy.deny) && policy.deny.some((entry) => entry.trim() === "*")) {
+      hasBlanketDeny = true;
+    }
+  }
+  return hasBlanketDeny;
+}
+
 export function createPlayerOneCodingTools(options?: {
   agentId?: string;
   exec?: ExecToolDefaults & ProcessToolDefaults;
@@ -207,6 +234,12 @@ export function createPlayerOneCodingTools(options?: {
   sessionId?: string;
   /** Stable run identifier for this agent invocation. */
   runId?: string;
+  /**
+   * Enforce the outside-turn dispatch gate even if `runId` is omitted (real
+   * embedded runs always set this so a missing `runId` fails closed rather
+   * than silently bypassing the gate).
+   */
+  enforceOutsideTurnGate?: boolean;
   /** Trusted causal context for team-chat tools in this run. */
   teamChatChain?: TeamChatCausalChain;
   /** Private callback context for same-session internal continuations. */
@@ -341,6 +374,26 @@ export function createPlayerOneCodingTools(options?: {
     isSubagentSessionKey(options?.sessionKey) && options?.sessionKey
       ? resolveSubagentToolPolicyForSession(options.config, options.sessionKey)
       : undefined;
+  // Fast fail-closed exit: when no runtime floor tool is protected and an
+  // active policy step denies `*` (e.g. passthrough / deny-all relays) with no
+  // concrete allowlist entries that could emit stale-name warnings, the policy
+  // pipeline is guaranteed to return `[]`, so skip constructing all tools.
+  if (
+    requiredToolNames.length === 0 &&
+    isBlanketDenyAllWithoutConcreteAllow([
+      profilePolicyWithAlsoAllow,
+      providerProfilePolicyWithAlsoAllow,
+      globalPolicy,
+      globalProviderPolicy,
+      agentPolicy,
+      agentProviderPolicy,
+      groupPolicy,
+      sandbox?.tools,
+      subagentPolicy,
+    ])
+  ) {
+    return [];
+  }
   const allowBackground = isToolAllowedByPolicies("process", [
     profilePolicyWithAlsoAllow,
     providerProfilePolicyWithAlsoAllow,
@@ -432,7 +485,10 @@ export function createPlayerOneCodingTools(options?: {
       protectedPathPolicy,
     });
     const notice = (tool: AnyAgentTool) =>
-      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, { workspaceOnly, protectedPathPolicy });
+      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, {
+        workspaceOnly,
+        protectedPathPolicy,
+      });
     base.push(
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit),
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write),
@@ -695,8 +751,10 @@ export function createPlayerOneCodingTools(options?: {
     sessionKey: options?.sessionKey,
     sessionId: options?.sessionId,
     runId: options?.runId,
+    ...(options?.enforceOutsideTurnGate ? { enforceOutsideTurnGate: true } : {}),
     loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
     skipPluginHooks: isEngramAgentId(agentId),
+    sandboxed: Boolean(options?.sandbox?.enabled),
     abortSignal: options?.abortSignal,
   });
 

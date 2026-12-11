@@ -250,12 +250,11 @@ export class GatewayClient {
   private _revokeEpoch = 0;
   private awaitBootstrapConfig: (() => Promise<GatewayConfig | null>) | null = null;
   // Credential degradation latches. On a rejected credential we advance to the
-  // next one in priority order -- deviceToken -> bootstrapToken -> shared token
-  // -- rather than jumping straight to shared (which, under device auth, would
-  // skip the bootstrap token and dead-end at "pairing required"). A stale device
-  // token therefore can't block the bootstrap path, and device-auth-off still
-  // degrades to the shared token. Both latches are one-way; reset on a fresh
-  // connect() (a new login/refresh).
+  // next one in priority order -- deviceToken -> bootstrapToken -- rather than
+  // letting a stale device token block the bootstrap path. `_skipDevice` is
+  // reset on `hello-ok` (so subsequent automatic reconnects use the freshly
+  // issued device token instead of the spent bootstrap token) as well as on a
+  // fresh connect() or forced login.
   private _skipDevice = false;
   private _lastAuthKind: "device" | "bootstrap" = "bootstrap";
 
@@ -751,14 +750,19 @@ export class GatewayClient {
    * reconnect/auto-retry loop and route to login.
    *
    * Unlike a revoke, the device was NOT booted out -- it may still be paired
-   * server-side -- so we KEEP the device identity + tokens. A re-login mints a
-   * fresh bootstrap and the existing pairing is reused rather than orphaned.
+   * server-side -- so we KEEP the device identity keypair (`agency-device-identity-v1`)
+   * so re-login reuses the existing pairing rather than orphaning it, while
+   * clearing the stored device token (`player-one-device-auth`), which the
+   * runtime rotates when ending a platform session. Otherwise the post-login
+   * handshake would present that stale device token ahead of the fresh
+   * bootstrap token and fail once with `device_token_mismatch`.
    * Clearing the runtime and Player One auth credentials flips isConfigured() to false, which is
    * what moves SetupGate off the retrying ConnectingScreen and onto SetupForm.
    */
   private forceLoginNoCredential(): void {
     this.connectGeneration += 1;
     this.awaitBootstrapConfig = null;
+    clearAllDeviceTokens();
     try {
       const cfg = loadConfig();
       saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
@@ -783,6 +787,7 @@ export class GatewayClient {
       this._features = hello.features ?? null;
       this.wasConnected = true;
       this.awaitBootstrapConfig = null;
+      this._skipDevice = false;
       this.reconnectAttempt = 0;
       this.lastSeq.clear();
 

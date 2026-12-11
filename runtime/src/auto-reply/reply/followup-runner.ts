@@ -17,6 +17,7 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
+import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
@@ -27,7 +28,6 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
-import { withPickedRowNext } from "../../sessions/moved-pin-fallbacks.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
@@ -238,7 +238,18 @@ export function createFollowupRunner(params: {
             skillsSnapshot: queued.run.skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            authProfileId: resolveRunAuthProfile(queued.run, candidate.provider).authProfileId,
+            ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+            ...(() => {
+              const rawAuth = resolveRunAuthProfile(queued.run, candidate.provider).authProfileId;
+              const allowed = candidate.allowedProfileIds;
+              if (allowed !== undefined) {
+                return {
+                  allowedProfileIds: allowed,
+                  ...(rawAuth && allowed.includes(rawAuth) ? { authProfileId: rawAuth } : {}),
+                };
+              }
+              return { authProfileId: rawAuth };
+            })(),
             thinkLevel: resolveRunAttemptThinkLevel(queued.run, candidate.provider, candidate.model),
             reasoningLevel: queued.run.reasoningLevel,
             bashElevated: queued.run.bashElevated,
@@ -265,20 +276,36 @@ export function createFollowupRunner(params: {
           provider: queued.run.provider,
           model: queued.run.model,
           ...(queued.run.pickedModel ? { pickedModel: true } : {}),
+          ...(queued.run.primaryAllowedProfileIds
+            ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
+            : {}),
+          ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+          // What the turn is for the accounts it may use (T-1206), from the facts its run reads.
+          turnContext: readTurnUseContextOfRun({
+            sessionKey: queued.run.sessionKey,
+            trigger: "user",
+            messageChannel: queued.originatingChannel ?? undefined,
+            messageProvider: queued.run.messageProvider,
+            senderIsOwner: queued.run.senderIsOwner,
+            ownerAuthoritySource: queued.run.ownerAuthoritySource,
+          }),
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,
           ...(queued.run.authProfileId && queued.run.authProfileIdSource === "user"
             ? { namedProfileId: queued.run.authProfileId }
             : {}),
-          fallbacksOverride: withPickedRowNext(
-            queued.run.pickedRow,
-            resolveRunModelFallbacksOverride({
-              cfg: queued.run.config,
-              agentId: queued.run.agentId,
-              sessionKey: queued.run.sessionKey,
-            }),
-          ),
+          fallbacksOverride: resolveRunModelFallbacksOverride({
+            cfg: queued.run.config,
+            agentId: queued.run.agentId,
+            sessionKey: queued.run.sessionKey,
+            provider: queued.run.provider,
+            model: queued.run.model,
+            ...(queued.run.primaryAllowedProfileIds
+              ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
+              : {}),
+            ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+          }),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
@@ -351,6 +378,16 @@ export function createFollowupRunner(params: {
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
+                ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+                ...(runOptions?.allowedProfileIds !== undefined
+                  ? {
+                      allowedProfileIds: runOptions.allowedProfileIds,
+                      ...(runOptions.allowedProfileIds.length > 0 &&
+                      (!authProfile.authProfileId || !runOptions.allowedProfileIds.includes(authProfile.authProfileId))
+                        ? { authProfileId: runOptions.allowedProfileIds[0], authProfileIdSource: "auto" as const }
+                        : {}),
+                    }
+                  : {}),
                 // Per candidate, not per run: a fallback serving in place of
                 // the requested model runs at ITS own effort, never at the
                 // level the requested model's entry or the chat's pin named

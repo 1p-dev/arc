@@ -132,107 +132,51 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     ).toBe(false);
   });
 
-  it("keeps routerUpstreams for enabled linked routers and strips them when switched off", async () => {
+  it("parses virtual account via binding, accountKind, paidExtra, and billingPhrase onto profiles and byProfile", async () => {
     const gw = fakeGw([
       {
-        id: "cliproxy:default",
-        provider: "cliproxy",
+        id: "anthropic:via:cliproxy:d2",
+        provider: "anthropic",
         source: "profile",
-        type: "api_key",
-        usageKind: "router-accounts",
-        usageLabel: "CLIProxyAPI",
-        routerUpstreams: [
-          { id: "claude-code", company: "anthropic", kind: "subscription", label: "Claude Code" },
-          { id: "codex", company: "openai", kind: "subscription", label: "Codex", plan: "plus" },
-        ],
-      },
-      {
-        id: "off-router:default",
-        provider: "off-router",
-        source: "profile",
-        type: "api_key",
-        providerSwitchedOff: true,
-        usageKind: "router-accounts",
-        usageLabel: "Off Router",
-        routerUpstreams: [{ id: "grok", company: "xai", kind: "subscription", label: "Grok" }],
-      },
-    ]);
-
-    const data = await loadProviderAccounts(gw, { force: true });
-    expect(data!.routerUpstreams?.cliproxy).toEqual([
-      { id: "claude-code", company: "anthropic", kind: "subscription", label: "Claude Code" },
-      { id: "codex", company: "openai", kind: "subscription", label: "Codex", plan: "plus" },
-    ]);
-    expect(data!.routerUpstreams?.["off-router"]).toBeUndefined();
-    expect(data!.usageKinds?.["off-router"]).toBeUndefined();
-  });
-
-  it("parses S6 routerAccount onto both profiles and byProfile, dropping malformed entries without a prefix", async () => {
-    const gw = fakeGw([
-      {
-        id: "cliproxy:default",
-        provider: "cliproxy",
-        source: "profile",
-        type: "api_key",
-        usageKind: "router-accounts",
-        usageLabel: "CLIProxyAPI",
-      },
-      {
-        id: "cliproxy:d2",
-        provider: "cliproxy",
-        source: "profile",
-        type: "api_key",
-        routerAccount: {
+        type: "oauth",
+        accountKind: "subscription",
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
           prefix: "d2",
-          type: "claude",
-          label: "d2@example.com",
-          plan: "max",
-          from: "cliproxy:default",
+          ref: "d2",
+          label: "CLIProxyAPI",
         },
+        paidExtra: true,
+        billingPhrase: "plan_can_cost_extra",
       },
       {
-        id: "cliproxy:off",
-        provider: "cliproxy",
+        id: "anthropic:via:cliproxy:bad",
+        provider: "anthropic",
         source: "profile",
         type: "api_key",
-        routerAccount: {
-          prefix: "off",
-          type: "codex",
-          plan: "plus",
-          disabledInRouter: true,
-          from: "cliproxy:default",
-        },
-      },
-      {
-        id: "cliproxy:bad",
-        provider: "cliproxy",
-        source: "profile",
-        type: "api_key",
-        routerAccount: { type: "claude", label: "missing-prefix" },
+        via: { adapter: "cliproxy" }, // missing label -> malformed
       },
     ]);
 
     const data = await loadProviderAccounts(gw, { force: true });
-    expect(data!.profiles?.["cliproxy:d2"]?.routerAccount).toEqual({
+    expect(data!.profiles?.["anthropic:via:cliproxy:d2"]?.via).toEqual({
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
       prefix: "d2",
-      type: "claude",
-      label: "d2@example.com",
-      plan: "max",
-      from: "cliproxy:default",
+      ref: "d2",
+      label: "CLIProxyAPI",
     });
-    // Even without `account` or `customName`, a derived profile enters byProfile with its routerAccount facts.
-    expect(data!.byProfile["cliproxy:d2"]?.routerAccount).toEqual({
-      prefix: "d2",
-      type: "claude",
-      label: "d2@example.com",
-      plan: "max",
-      from: "cliproxy:default",
-    });
-    expect(data!.profiles?.["cliproxy:off"]?.routerAccount?.disabledInRouter).toBe(true);
-    expect(data!.byProfile["cliproxy:off"]?.routerAccount?.disabledInRouter).toBe(true);
-    // Malformed routerAccount (no prefix) is ignored and stays out of byProfile.
-    expect(data!.profiles?.["cliproxy:bad"]?.routerAccount).toBeUndefined();
-    expect(data!.byProfile["cliproxy:bad"]).toBeUndefined();
+    expect(data!.profiles?.["anthropic:via:cliproxy:d2"]?.paidExtra).toBe(true);
+    expect(data!.profiles?.["anthropic:via:cliproxy:d2"]?.billingPhrase).toBe("plan_can_cost_extra");
+    // Even without `account` or `customName`, a synced `via` profile enters byProfile with its transport binding.
+    expect(data!.byProfile["anthropic:via:cliproxy:d2"]?.via?.label).toBe("CLIProxyAPI");
+    expect(data!.byProfile["anthropic:via:cliproxy:d2"]?.accountKind).toBe("subscription");
+    expect(data!.byProfile["anthropic:via:cliproxy:d2"]?.paidExtra).toBe(true);
+    expect(data!.byProfile["anthropic:via:cliproxy:d2"]?.billingPhrase).toBe("plan_can_cost_extra");
+    // Malformed via (no label) is ignored and stays out of byProfile.
+    expect(data!.profiles?.["anthropic:via:cliproxy:bad"]?.via).toBeUndefined();
+    expect(data!.byProfile["anthropic:via:cliproxy:bad"]).toBeUndefined();
   });
 
   it("captures EVERY configured provider id (incl. keyless/account-less) in providerIds", async () => {

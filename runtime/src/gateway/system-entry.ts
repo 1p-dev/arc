@@ -3,9 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { type ModelPinRefusal } from "../agents/model-selection.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
-import type { AgentModelNotInCatalogueRefusal } from "../agents/session-model-authority.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
 import {
@@ -20,7 +18,7 @@ import {
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
-import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
+import { formatModelFitRefusal } from "../sessions/model-fit-check.js";
 import {
   buildSystemEntryMessage,
   formatSystemEntryText,
@@ -35,6 +33,7 @@ import {
 } from "../sessions/transcript-idempotency.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
+import type { SessionPatchModelRefusal } from "./sessions-patch.js";
 import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
 
 const logSystemEntry = createSubsystemLogger("system-entry");
@@ -568,7 +567,7 @@ export async function appendModelFitRefusalSystemEntry(params: {
   /** A context-fit refusal, a pin refusal (provider arm #488, model arm
    * ruling 25), or an agent naming a model the catalogue does not carry --
    * one row shape. */
-  refusal: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
+  refusal: SessionPatchModelRefusal;
   idempotencyKey?: string;
   sessionEntry?: SessionEntry;
   storePath?: string;
@@ -590,26 +589,33 @@ export async function appendModelFitRefusalSystemEntry(params: {
     severity: "warn",
     rollupKey: `model-refused:${refusal.candidate}`,
     data:
-      refusal.kind === "PROVIDER_SWITCHED_OFF"
+      refusal.kind === "MODEL_TOO_SMALL"
         ? {
             candidate: refusal.candidate,
-            provider: refusal.provider,
-            reason: "provider_disabled",
+            required: refusal.required,
+            candidateContextWindow: refusal.candidateContextWindow,
             why,
           }
-        : refusal.kind === "MODEL_IGNORED"
-          ? { candidate: refusal.candidate, reason: "model_ignored", why }
-          : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
-            ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
-            : refusal.kind === "PROVIDER_NOT_CONNECTED"
-              ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
-              : refusal.kind === "MODEL_NOT_ROUTABLE"
-                ? { candidate: refusal.candidate, reason: "model_not_routable", why }
-                : {
-                    candidate: refusal.candidate,
-                    required: refusal.required,
-                    candidateContextWindow: refusal.candidateContextWindow,
-                    why,
-                  },
+        : refusal.kind === "PROVIDER_SWITCHED_OFF"
+          ? {
+              candidate: refusal.candidate,
+              provider: refusal.provider,
+              reason: "provider_disabled",
+              why,
+            }
+          : refusal.kind === "MODEL_IGNORED"
+            ? { candidate: refusal.candidate, reason: "model_ignored", why }
+            : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
+              ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
+              : refusal.kind === "PROVIDER_NOT_CONNECTED"
+                ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
+                : refusal.kind === "MODEL_NOT_ROUTABLE"
+                  ? { candidate: refusal.candidate, reason: "model_not_routable", why }
+                  : {
+                      candidate: refusal.candidate,
+                      reason: refusal.reason ?? "model_disabled",
+                      ...(refusal.canBill !== undefined ? { canBill: refusal.canBill } : {}),
+                      why,
+                    },
   });
 }

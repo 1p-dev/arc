@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { clearOperatorToolClaimsForTest, operatorToolClaim } from "../agents/tools/policy/operator-tool-claims.js";
 import { getTool } from "../agents/tools/registry/catalog.js";
+import { resolveGatewayStartupPluginIds } from "./channel-plugin-ids.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import type { OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
+import { resetPreListenStateForTests, runPreListenTasks } from "./pre-listen.js";
 
 // An operator package that carries code (private-repo/1p/plans/install-extensions/, phase 3):
 // the plugin loader picks it up from the operator folder, and none of the
@@ -35,6 +37,11 @@ const PLUGIN_BODY = (marker: string) => `module.exports = {
       async execute() { return { content: [{ type: "text", text: "ok" }] }; },
     });
     api.on("before_prompt_build", () => ({ prependSystemContext: "${marker}" }));
+    api.registerPreListenTask({
+      id: "acme-early-start",
+      oncePerProcess: false,
+      run() { globalThis.__operatorPreListenRan = (globalThis.__operatorPreListenRan ?? 0) + 1; },
+    });
   },
 };`;
 
@@ -73,15 +80,62 @@ function loaded(registry: ReturnType<typeof loadPlayerOnePlugins>) {
   return registry.plugins.filter((plugin) => plugin.id === "acme-cloud");
 }
 
+// No bundled plugins: every case here is about an operator package and a
+// tenant copy, and a load the config leaves open would otherwise hand all ~40
+// bundled extensions to jiti from source, 110-128 s cold on a busy runner
+// (T-1207). An empty folder keeps the loader's real path with nothing bundled.
+const bundledDirBefore = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
+beforeAll(() => {
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = path.join(fixtureRoot, "no-bundled-extensions");
+});
+
 afterEach(() => {
   setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
   clearPluginLoaderCache();
   clearOperatorToolClaimsForTest();
   delete (globalThis as { __operatorPluginConfig?: unknown }).__operatorPluginConfig;
+  delete (globalThis as { __operatorPreListenRan?: unknown }).__operatorPreListenRan;
+  resetPreListenStateForTests();
 });
 
 afterAll(() => {
+  if (bundledDirBefore === undefined) {
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
+  } else {
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = bundledDirBefore;
+  }
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
+});
+
+// T-992c9b4b8aec: the gateway's startup load is scoped (`resolveGatewayStartupPluginIds`, `server-plugins.ts`), and a
+// hosted container's `plugins.allow` names no operator package. The package must still load in that scope, so its
+// pre-listen tasks run before listen and its hooks are registered at listen.
+describe("an operator package on the gateway's startup load", () => {
+  it("is in the startup scope under a non-empty allow list, and its pre-listen task runs", async () => {
+    const root = writePackage(fixtureRoot, "OPERATOR");
+    installOperatorPackage(root, null);
+    const config = { plugins: { allow: ["something-else"] } };
+
+    const onlyPluginIds = resolveGatewayStartupPluginIds({ config, env: process.env });
+    expect(onlyPluginIds).toContain("acme-cloud");
+
+    // The same scoped load the gateway makes at startup, then its pre-listen pass.
+    const registry = loadPlayerOnePlugins({ cache: false, config, onlyPluginIds });
+    expect(loaded(registry).find((record) => record.status === "loaded")?.operatorExtension).toBe(true);
+    expect(
+      registry.typedHooks.some((hook) => hook.pluginId === "acme-cloud" && hook.hookName === "before_prompt_build"),
+    ).toBe(true);
+    const result = await runPreListenTasks({ registry, config });
+    expect(result).toMatchObject({ ran: 1, failed: 0, timedOut: 0 });
+    expect((globalThis as { __operatorPreListenRan?: number }).__operatorPreListenRan).toBe(1);
+  });
+
+  it("keeps an ordinary plugin the allow list leaves out out of the startup scope", () => {
+    const root = writePackage(fixtureRoot, "TENANT");
+    const config = { plugins: { load: { paths: [root] }, allow: ["something-else"] } };
+
+    expect(resolveGatewayStartupPluginIds({ config, env: process.env })).not.toContain("acme-cloud");
+  });
 });
 
 describe("an operator package's code", () => {

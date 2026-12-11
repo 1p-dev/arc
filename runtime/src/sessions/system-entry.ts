@@ -47,6 +47,9 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "api-error", // generic provider/API failure not covered by a sharper type
   "rate-limit", // 429 / rate limited
   "usage-limit", // periodic usage / quota exhausted
+  // A Player One AI plan is running low: its tightest usage window passed the plan's warning share, told once per
+  // window cycle (`agents/providers/player-one-plan-usage-notice.ts`). Passive: it never starts a turn. Runtime-written.
+  "usage-notice",
   // A coding harness's chat carries on in a new session that took the place of one that could not be resumed, with
   // none of the earlier turns (`acp/harness-client/fresh-session.ts`); its harness is told to say so too.
   "harness-session-fresh",
@@ -82,6 +85,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
+  "account-failover", // user-pinned account hit a limit; a sibling in the same pool took over for this turn
   "model-refused", // requested model switch was rejected by the context-fit guard
   // The one line a coding harness's `/model` message gets in its chat: the pin
   // it set, the pin it read, or why not (`gateway/server-methods/chat-send-harness-model.ts`).
@@ -89,6 +93,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "harness-model",
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
+  // Hidden pre-turn prompting the session to run its `pre-compaction` pinned
+  // saves and confirm via `oc_subagents(action="compact")` before an
+  // operator-requested compaction runs (`agents/pins/pre-compaction-check.ts`).
+  "pre-compaction-check",
   // Hidden pre-turn prompting the session to run its `post-compaction` pinned
   // checks and call `pins(action="confirm")` before the waiting message enters
   // the context (`agents/pi-embedded-runner/run/post-compaction-check.ts`).
@@ -188,8 +196,21 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "connection-status",
   "connection-setup", // a trusted connection setup workflow requested action in its chat
   "session-input-failed", // durable automatic input was dropped after bounded retries
+  // A teammate message this session sent was dropped by its target's queue
+  // after its retries (T-1206: a model outage outlasted them): which message,
+  // to whom, why, and that it may be sent again. Delivered to the SENDER
+  // through the session-input queue (`session-input/sender-notice.ts`), so it
+  // is an inbound type; it starts a turn with the sender's ordinary tools,
+  // listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES, so it can resend.
+  "team-chat-undelivered",
   "job-completion", // a delegated job finished and its originating chat should resume
   "job-cancelled", // a delegated job was cancelled and its originating chat should resume
+  // A backup or import started by an agent chat completed, failed, needed
+  // attention or was discarded (`backup/job-notice.ts`): sent once to the
+  // starting chat so the agent can pick up without a waiting loop. A turn with
+  // the chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. The
+  // chat draws no card for it: the agent's reply is the report.
+  "backup-job",
   // A copy of a Memory Space to another memory provider, started on a card in
   // this chat, ended (done or failed), or a restart cut it off
   // (`memory-providers/copy-report.ts`): the counts, the provider's refusals
@@ -236,6 +257,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES; its data
   // names the entries and tasks and carries a short `uiMessage`.
   "open-wait",
+  // A worker session took on several distinct tasks or grew very large
+  // (`gateway/worker-overload-check.ts`): sent once per threshold to the
+  // worker's lead, never to division leads themselves. Listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES so the lead can start a fresh
+  // worker or wind the current one down.
+  "worker-overload",
   // What a session's named journal wait (`waitsOn`) waited on ended or arrived
   // (`gateway/wait-wakes.ts`, `gateway/journal-wait-wake.ts`): a watched
   // session died or was closed, another session changed or ended a watched
@@ -291,6 +318,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "operator-request",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
+  "place-event", // the person arrived at or left a place their phone watches for this chat's agent
   // A Sidekick computer changed access mode. Passive: it is written into the
   // sessions that used that computer recently so the next turn plans against
   // the mode the computer is in now, and it starts no turn of its own -- a
@@ -411,6 +439,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   // The branch scan counts the marks a session was given from these entries,
   // so a forged one would silence the real ones (re-check R7).
   "context-notice",
+  // Hidden pre-turn for operator-initiated pre-compaction pinned saves; only the runtime writes it.
+  "pre-compaction-check",
   // Hidden pre-turn for the after-compaction check hold; only the runner writes it.
   "post-compaction-check",
   "chat-import",
@@ -422,6 +452,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "arc-moved",
   // Says what a position's last holder passed on; forged, it would tell a session it holds what it does not.
   "position-taken-over",
+  // Says how much of a Player One AI plan is used; only the runtime reads the usage it reports.
+  "usage-notice",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -665,12 +697,14 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "connection-status": "keep", // an account connected, or stopped working
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled
+  "backup-job": "keep", // how an agent-started backup or import ended
   "memory-copy": "keep", // how a migration of a Memory Space to another provider ended
   "timer-callback": "keep", // what a scheduled callback asked for
   lock: "omit", // a lock changed hands; the locks table is the record
   "run-result": "omit", // a run reported back; its log is the record
   "harness-work-lost": "omit", // a restart ended a harness's background work; it was told once
   "open-wait": "omit", // open waits nothing will wake; the journal is the record
+  "worker-overload": "omit", // advisory nudge to a worker's lead; session row holds the fill and mark
   "wait-ended": "omit", // a named wait's subject ended or arrived; the journal is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
@@ -699,6 +733,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "api-error": "omit",
   "rate-limit": "omit",
   "usage-limit": "omit",
+  "usage-notice": "omit",
   "harness-session-fresh": "omit",
   overloaded: "omit",
   billing: "omit",
@@ -709,6 +744,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   transport: "omit",
   "run-incomplete": "omit",
   "model-fallback": "omit",
+  "account-failover": "omit",
   "model-refused": "omit",
   "harness-model": "omit",
   abort: "omit",
@@ -716,6 +752,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "gateway-restart-released": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
+  "pre-compaction-check": "omit",
   "post-compaction-check": "omit",
   "context-notice": "omit",
   "tool-guard": "omit",
@@ -723,6 +760,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "cli-watchdog": "omit",
   "acp-progress": "omit",
   "session-input-failed": "omit",
+  "team-chat-undelivered": "omit", // a sent message was dropped; the sender resends or not
   "resource-pressure": "omit",
   "disk-safeguard": "omit",
   "fold-unindexed": "omit",
@@ -738,6 +776,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "connection-setup": "omit",
   "exec-event": "omit",
   "notification-event": "omit",
+  "place-event": "omit", // where the person was then; the watched place is the phone's state
   "browser-handback": "omit",
   "browser-control-request": "omit",
   "prepared-agent-attachment": "omit", // untrusted source material, not a fact

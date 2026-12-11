@@ -32,6 +32,7 @@
 import fs from "node:fs";
 import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
+import { type AccountUseSetting, parseAccountUseSetting } from "../canon/account-use.js";
 import {
   type BillingPhrase,
   billingPhraseOfRow,
@@ -45,13 +46,23 @@ import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import { fileChangeStamp } from "../infra/file-change-stamp.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
+import { accountUsableInArc, type AccountUseStore } from "./auth-profiles/account-use-refusal.js";
 import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
+import type { AuthProfileCredential } from "./auth-profiles/types.js";
 
-type StoredCredentialShape = { type?: unknown; provider?: unknown; key?: unknown; metadata?: Record<string, unknown> };
+type StoredCredentialShape = {
+  type?: unknown;
+  provider?: unknown;
+  key?: unknown;
+  metadata?: Record<string, unknown>;
+  via?: unknown;
+  servedKinds?: unknown;
+};
 type ParsedDisplayAuthStore = {
   profiles?: Record<string, StoredCredentialShape>;
   ownerBilling?: Record<string, OwnerBillingSetting>;
+  arcUse?: Record<string, AccountUseSetting>;
 };
 
 function normalizeProviderKey(value: unknown): string {
@@ -84,6 +95,7 @@ function parseDisplayAuthStore(filePath: string): ParsedDisplayAuthStore {
     const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as {
       profiles?: Record<string, StoredCredentialShape>;
       ownerBilling?: Record<string, unknown>;
+      arcUse?: Record<string, unknown>;
     };
     const profiles = raw.profiles && typeof raw.profiles === "object" ? raw.profiles : undefined;
     let ownerBilling: Record<string, OwnerBillingSetting> | undefined;
@@ -99,7 +111,20 @@ function parseDisplayAuthStore(filePath: string): ParsedDisplayAuthStore {
         ownerBilling = parsed;
       }
     }
-    return { profiles, ownerBilling };
+    let arcUse: Record<string, AccountUseSetting> | undefined;
+    if (raw.arcUse && typeof raw.arcUse === "object" && !Array.isArray(raw.arcUse)) {
+      const parsed: Record<string, AccountUseSetting> = {};
+      for (const [profileId, value] of Object.entries(raw.arcUse)) {
+        const setting = parseAccountUseSetting(value);
+        if (setting) {
+          parsed[profileId] = setting;
+        }
+      }
+      if (Object.keys(parsed).length > 0) {
+        arcUse = parsed;
+      }
+    }
+    return { profiles, ownerBilling, arcUse };
   } catch {
     return {};
   }
@@ -122,6 +147,39 @@ function storedProfilesFrom(store: ParsedDisplayAuthStore, provider: string): Ar
   });
 }
 
+function toAccountUseStore(store: ParsedDisplayAuthStore, fallbackProvider: string): AccountUseStore {
+  const normalizedProfiles: Record<string, AuthProfileCredential> = {};
+  for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+    if (!cred || typeof cred !== "object") {
+      continue;
+    }
+    const provider =
+      typeof cred.provider === "string" && cred.provider.trim()
+        ? cred.provider
+        : id.includes(":")
+          ? id.slice(0, id.indexOf(":"))
+          : fallbackProvider;
+    normalizedProfiles[id] = { ...cred, provider } as AuthProfileCredential;
+  }
+  return {
+    profiles: normalizedProfiles,
+    ...(store.arcUse ? { arcUse: store.arcUse } : {}),
+  };
+}
+
+/**
+ * Stored accounts of `provider` that Arc may actually use (`accountUsableInArc`, Use in Arc T-1206/T-1207): an
+ * account switched off in Arc never pools into a provider's billing caption.
+ */
+function usableProfilesFrom(store: ParsedDisplayAuthStore, provider: string): Array<[string, StoredCredentialShape]> {
+  const stored = storedProfilesFrom(store, provider);
+  if (stored.length === 0) {
+    return stored;
+  }
+  const useStore = toAccountUseStore(store, provider);
+  return stored.filter(([profileId]) => accountUsableInArc(useStore, profileId));
+}
+
 function storedProfilesOf(provider: string): Array<[string, StoredCredentialShape]> {
   return storedProfilesFrom(readDisplayAuthStore(), provider);
 }
@@ -139,6 +197,27 @@ function aggregateAccountKinds(kinds: readonly (AccountKind | undefined)[]): Acc
 
 function isSignInEntry(entry: StoredCredentialShape): boolean {
   return entry.type === "oauth" || entry.type === "token";
+}
+
+function servedKindsOfDisplayProfile(
+  _store: ParsedDisplayAuthStore,
+  _profileId: string,
+  credential: StoredCredentialShape,
+  fallbackProvider: string,
+): readonly RoutingKind[] {
+  if (
+    credential.via &&
+    typeof credential.via === "object" &&
+    Array.isArray(credential.servedKinds) &&
+    credential.servedKinds.every((k): k is RoutingKind => typeof k === "string")
+  ) {
+    return credential.servedKinds;
+  }
+  const signIn = isSignInEntry(credential);
+  return kindsServedByAccount({
+    provider: typeof credential.provider === "string" && credential.provider ? credential.provider : fallbackProvider,
+    signIn,
+  });
 }
 
 /**
@@ -159,7 +238,7 @@ export function accountKindServed(provider: string, modelId?: string): AccountKi
     }
   }
   const store = readDisplayAuthStore();
-  const stored = storedProfilesFrom(store, provider);
+  const stored = usableProfilesFrom(store, provider);
   if (stored.length === 0) {
     return providerAccountKind(facts, []);
   }
@@ -172,20 +251,18 @@ export function accountKindServed(provider: string, modelId?: string): AccountKi
 
 /**
  * The account kind a use of `kind` bills as: the kind of the stored accounts that SERVE that kind
- * (`kindsServedByAccount`, the answer the rule uses), never the provider's best account.
+ * (`kindsServedByAccount`, the answer the rule uses), never the provider's best account. Accounts switched off in Arc
+ * are skipped so an off sign-in never hides a pay-per-use key (T-1207).
  */
 export function accountKindServingKind(provider: string, kind: RoutingKind, modelId?: string): AccountKind | undefined {
   const store = readDisplayAuthStore();
-  const stored = storedProfilesFrom(store, provider);
+  const stored = usableProfilesFrom(store, provider);
   if (stored.length === 0) {
     return accountKindServed(provider, modelId);
   }
   const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
-  const serving = stored.filter(([, credential]) =>
-    kindsServedByAccount({
-      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: isSignInEntry(credential),
-    }).includes(kind),
+  const serving = stored.filter(([profileId, credential]) =>
+    servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind),
   );
   return serving.length > 0
     ? aggregateAccountKinds(
@@ -237,22 +314,30 @@ export function ownerBillingPhraseOfProvider(
     return undefined;
   }
   const store = readDisplayAuthStore();
-  const stored = storedProfilesFrom(store, provider);
-  const serving = stored.filter(([, credential]) =>
-    kindsServedByAccount({
-      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: isSignInEntry(credential),
-    }).includes(kind),
+  const stored = usableProfilesFrom(store, provider);
+  const serving = stored.filter(([profileId, credential]) =>
+    servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind),
   );
   const explicitPhrases: BillingPhrase[] = [];
-  for (const [profileId] of serving) {
+  for (const [profileId, credential] of serving) {
     const setting = accountOwnerBillingSetting(store, profileId);
     if (!setting) {
       continue;
     }
     const resolved = resolveOwnerBilling(setting, modelId);
     if (resolved.mode !== "not_set") {
-      explicitPhrases.push(billingPhraseOfRow({ accountKind: undefined, ownerBilling: resolved.mode }));
+      const accountProvider =
+        typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
+      explicitPhrases.push(
+        billingPhraseOfRow({
+          accountKind: accountKindForCredential(provider, credential, setting, modelId),
+          ownerBilling: resolved.mode,
+          chargedApart: credentialDrawsPaidExtra({
+            provider: accountProvider,
+            ...(credential.metadata ? { metadata: credential.metadata } : {}),
+          }),
+        }),
+      );
     }
   }
   if (explicitPhrases.length === 0) {
@@ -267,12 +352,10 @@ export function ownerBillingPhraseOfProvider(
  * account (security review of lane O, finding 6).
  */
 export function providerDrawsPaidExtra(provider: string, kind: RoutingKind): boolean {
-  return storedProfilesOf(provider).some(
-    ([, credential]) =>
-      kindsServedByAccount({
-        provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-        signIn: isSignInEntry(credential),
-      }).includes(kind) &&
+  const store = readDisplayAuthStore();
+  return usableProfilesFrom(store, provider).some(
+    ([profileId, credential]) =>
+      servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind) &&
       credentialDrawsPaidExtra({
         provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
         ...(credential.metadata ? { metadata: credential.metadata } : {}),
@@ -317,18 +400,23 @@ export function billingPhraseOfAccount(
   const [id, credential] = stored;
   const setting = accountOwnerBillingSetting(store, id);
   const explicit = setting ? resolveOwnerBilling(setting, modelId) : undefined;
-  if (explicit && explicit.mode !== "not_set") {
-    return billingPhraseOfRow({ accountKind: undefined, ownerBilling: explicit.mode });
-  }
   const accountProvider =
     typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
+  const chargedApart = credentialDrawsPaidExtra({
+    provider: accountProvider,
+    ...(credential.metadata ? { metadata: credential.metadata } : {}),
+  });
+  if (explicit && explicit.mode !== "not_set") {
+    return billingPhraseOfRow({
+      accountKind: accountKindForCredential(provider, credential, setting, modelId),
+      ownerBilling: explicit.mode,
+      chargedApart,
+    });
+  }
   return billingPhraseOfRow({
     accountKind: accountKindForCredential(provider, credential, setting, modelId),
     keyless: false,
-    chargedApart: credentialDrawsPaidExtra({
-      provider: accountProvider,
-      ...(credential.metadata ? { metadata: credential.metadata } : {}),
-    }),
+    chargedApart,
   });
 }
 

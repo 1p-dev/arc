@@ -57,6 +57,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // to name what the session waits on or close the task, or, for a manager, to
   // nudge the session below.
   "open-wait",
+  // A worker session crossed its job-count or size threshold
+  // (`gateway/worker-overload-check.ts`): its lead keeps ordinary tools to act.
+  "worker-overload",
   // A named wait's subject ended or arrived (`gateway/wait-wakes.ts`,
   // `gateway/journal-wait-wake.ts`): the turn exists to carry on with the work
   // that waited for it.
@@ -67,6 +70,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "connection-setup",
   "job-completion",
   "job-cancelled",
+  // A backup or import started by this chat completed, failed, needed
+  // attention or was discarded (`backup/job-notice.ts`): the turn exists so
+  // the agent can report the outcome and carry on with the next step.
+  "backup-job",
   // A Memory Space's copy to another provider ended or was cut off
   // (`memory-providers/copy-report.ts`): the turn reports it and offers to
   // pick it up or to use the new space in more projects, which needs tools.
@@ -88,6 +95,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // the agent can retry the operation the missing grant blocked, so a tool-free
   // turn would be an agent that can only acknowledge the grant it just got.
   "vault-approval",
+  // Hidden pre-turn ahead of an operator-requested compaction: the turn exists
+  // to run pre-compaction pinned saves and confirm via `oc_subagents(action="compact")`.
+  "pre-compaction-check",
   // Hidden pre-turn ahead of a waiting message after compaction: the turn
   // exists to run post-compaction pinned checks and call `pins(action="confirm")`.
   "post-compaction-check",
@@ -99,12 +109,18 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // that was waiting for the answer, so it needs the chat's ordinary tools.
   "operator-request",
   "notification-event",
+  // The person arrived at or left a place they asked their phone to watch for
+  // this agent: the turn exists for the agent to do what that arrival was for.
+  "place-event",
   "cli-watchdog",
   "acp-progress",
   "tool-call-recovery",
   "prepared-agent-task",
   "prepared-agent-result",
-  "onboarding-kickoff",
+  // `onboarding-kickoff` is intentionally tool-free (T-1208): the first
+  // greeting runs on a cheap model at low effort with a slim prompt and zero
+  // tool schemas so no warm-up calls run before the opening line. Turn 2 (the
+  // operator's first reply) runs on the normal route with full tools.
   // The operator pressed "Clean up storage": the turn exists to measure and
   // reclaim, so a tool-free turn would be an agent that can only apologise.
   "storage-cleanup-requested",
@@ -119,6 +135,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // (`agents/session-end-notice.ts`): the turn exists for the manager to look,
   // resume or replace, which a tool-free turn could only describe.
   "session-end",
+  // A teammate message this session sent was dropped by its target's queue
+  // (`agents/session-input/sender-notice.ts`, T-1206): the turn exists for the
+  // sender to send it again, which needs its `teammate` tool.
+  "team-chat-undelivered",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

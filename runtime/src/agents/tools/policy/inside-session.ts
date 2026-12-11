@@ -150,7 +150,11 @@ export function insideSessionMayDrive(sessionKey: string, deps: InsideRuleDeps =
  * the words of the others in that chat never reach a harness or the PC one hop on (the #208 second look, item 1).
  */
 export function withSessionPassOnMark<T extends TurnOrigin>(turn: T, sessionKey: string | undefined): T {
-  if (turn.origin !== "operator" || !sessionKey?.trim() || insideSessionPassesOn(sessionKey)) {
+  if (
+    (turn.origin !== "operator" && turn.ownerPhoneTurn !== true) ||
+    !sessionKey?.trim() ||
+    insideSessionPassesOn(sessionKey)
+  ) {
     return turn;
   }
   return { ...turn, sessionRefused: true };

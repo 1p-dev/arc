@@ -135,7 +135,9 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
  */
 export async function harnessDeliveryOutlook(
   input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
-): Promise<"joins-turn" | "next-turn" | "own-turn" | { refused: string } | undefined> {
+): Promise<
+  "joins-turn" | "next-turn" | "own-turn" | { queued: "origin_mismatch" | "busy" } | { refused: string } | undefined
+> {
   const gate = gateHarnessSteer(input);
   const joining = gate.ok || (gate.result === "no-turn" && harnessTurnIsComing(input.sessionKey));
   if (joining) {
@@ -148,17 +150,20 @@ export async function harnessDeliveryOutlook(
     }
   }
   if (!gate.ok && gate.result === "no-turn" && harnessTurnIsComing(input.sessionKey)) {
-    return isGatewayDraining() ? "own-turn" : "next-turn";
+    return isGatewayDraining() ? { queued: "busy" } : "next-turn";
   }
   // A draining gateway joins no turn: the send waits in the queue for the next process (25 Nov 2026, a send at 11:06
   // said it joined the running turn and was delivered 87 s later, after the restart).
   if (gate.ok && isGatewayDraining()) {
-    return "own-turn";
+    return { queued: "busy" };
   }
   if (gate.ok) {
     return "joins-turn";
   }
-  return gate.result === "unsupported" || gate.result === "origin-differs" ? "own-turn" : undefined;
+  if (gate.result === "origin-differs") {
+    return { queued: "origin_mismatch" };
+  }
+  return gate.result === "unsupported" ? { queued: "busy" } : undefined;
 }
 
 export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<HarnessSteerResult> {

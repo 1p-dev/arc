@@ -3188,7 +3188,7 @@ describe("runReplyAgent terminal provider failure copy", () => {
       // all-failed card. "No working model is configured" told the operator
       // their configuration was empty when it in fact named a model the
       // connected account cannot serve.
-      expected: ["The configured model is not available", "Settings → Models"],
+      expected: ["The configured model is not available", "Admin → Routing & Models"],
     },
   ])("returns safe $reason recovery guidance without raw diagnostics", async ({ reason, status, raw, expected }) => {
     runWithModelFallbackMock.mockRejectedValueOnce(

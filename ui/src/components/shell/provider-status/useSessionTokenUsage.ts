@@ -57,3 +57,61 @@ export function useSessionTokenUsage(providerContains: string): SessionTokenUsag
 
   return data;
 }
+
+/**
+ * Poll session-derived token usage ONLY for providers whose active manifest
+ * declared `headerChipMode: "token-count"` (Slice 6C). When no token-count
+ * provider is installed/configured, zero RPCs are sent.
+ */
+export function useTokenUsageByProviders(
+  providerIds: readonly string[],
+): Record<string, SessionTokenUsage | null> {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<Record<string, SessionTokenUsage | null>>({});
+  const fetchRef = useRef(0);
+  const key = [...new Set(providerIds.map((id) => id.trim().toLowerCase()).filter(Boolean))].sort().join(",");
+
+  const doFetch = useCallback(() => {
+    if (status !== "connected" || !key) return;
+    const targets = key.split(",");
+    const id = ++fetchRef.current;
+    void (async () => {
+      const results = await Promise.all(
+        targets.map(async (providerContains) => {
+          try {
+            const res = await gw.request("debug.session.tokenUsage", {
+              providerContains,
+              windowsHours: [1, 24, 168],
+            });
+            if (!res.ok) return [providerContains, null] as const;
+            const windows =
+              (res.payload as { windows?: Array<{ hours: number; totalTokens: number; sessionCount: number }> })
+                ?.windows ?? [];
+            const bucket = (hours: number): SessionTokenWindowBucket => {
+              const w = windows.find((x) => x.hours === hours);
+              return { totalTokens: w?.totalTokens ?? 0, sessionCount: w?.sessionCount ?? 0 }; // secret-scan-ok: token counts, not a credential
+            };
+            return [providerContains, { hour: bucket(1), day: bucket(24), week: bucket(168) }] as const;
+          } catch {
+            return [providerContains, null] as const;
+          }
+        }),
+      );
+      if (id !== fetchRef.current) return;
+      setData(Object.fromEntries(results));
+    })();
+  }, [gw, status, key]);
+
+  useEffect(() => {
+    if (!key) {
+      setData({});
+      return;
+    }
+    doFetch();
+  }, [doFetch, key]);
+
+  useVisiblePolling(doFetch, status === "connected" && key.length > 0, TOKEN_USAGE_POLL_INTERVAL_MS);
+
+  return data;
+}

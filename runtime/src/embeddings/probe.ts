@@ -1,4 +1,5 @@
 import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { OUTSIDE_ANY_TURN } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { safeFailureMessage } from "../logging/safe-failure-message.js";
@@ -71,7 +72,8 @@ export interface EmbeddingProbeDeps {
 const productionDeps: EmbeddingProbeDeps = {
   // Looked up when called, so a test that replaces either export still reaches this path.
   createProvider: (options) => createEmbeddingProvider(options),
-  resolveAccess: (params) => resolveProviderAccess(params),
+  // The embedding probe is the operator's Test, for no turn (T-1207).
+  resolveAccess: (params) => resolveProviderAccess({ ...params, turnContext: OUTSIDE_ANY_TURN }),
   now: () => Date.now(),
   deadlineMs: PROBE_DEADLINE_MS,
 };

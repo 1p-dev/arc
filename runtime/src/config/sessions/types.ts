@@ -86,6 +86,19 @@ export type SessionAcpWaiting = {
   reason: "all-accounts-resting";
 };
 
+/**
+ * Why an embedded/teammate/subagent session waits, and until when: every account
+ * its turn may use is cooling down with a known reset, so it pauses as `waiting`
+ * (never `failed`) and resumes automatically at `until` (`gateway/session-cooldown-wake.ts`).
+ */
+export type SessionAccountWaiting = {
+  /** When the first account is usable again, in ms since the epoch. */
+  until: number;
+  /** When the wait began. */
+  since: number;
+  reason: "all-accounts-resting";
+};
+
 /** A harness session's context fill (`SessionEntry.harnessContextFill`). */
 export type HarnessContextFill = {
   /** Tokens in its context, as its last `usage_update` said; absent when it never said. */
@@ -98,6 +111,18 @@ export type HarnessContextFill = {
   memorySearchAt?: number;
   /** Arc's turns that ended on it: above zero, the session has history. */
   turns: number;
+  /** Cumulative assistant steps (tool calls and reply segments) recorded for periodic drift checks. */
+  steps?: number;
+  /** Highest 200-step drift bucket already nudged (`acp/harness-nudge/drift.ts`). */
+  driftNudgeBucket?: number;
+};
+
+/** One-shot marks recording when a worker's lead was nudged about task count or size (`gateway/worker-overload-check.ts`). */
+export type WorkerOverloadNudged = {
+  /** Epoch ms when the lead was nudged that this worker reached the task-count threshold. */
+  tasksAt?: number;
+  /** Epoch ms when the lead was nudged that this worker reached the very-large context/compaction threshold. */
+  sizeAt?: number;
 };
 
 export type SessionAcpMeta = {
@@ -233,6 +258,9 @@ export type SessionParticipant = {
 /** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
 export type ModelInitiatedBy = "agent" | "auto";
 
+/** Who assigned a session's account pool (`operator`, `agent`, or `inherited` from a delegating parent). */
+export type SessionPoolAssignedBy = "operator" | "agent" | "inherited";
+
 /** Lifecycle events on which the runtime reminds or holds the session to review and confirm a pin. */
 export type PinTrigger = "pre-compaction" | "post-compaction";
 
@@ -319,11 +347,12 @@ export type SessionEntry = {
    */
   reportsTo?: string;
   /**
-   * The coding harness that started this chat through `chat_start`, as its
-   * peer id (`mcp:<key id>`). Written once, by `sessions.create` for a harness
-   * caller, and read by `inbox.read`: what an agent says in a chat the harness
-   * started is addressed to it, while a chat it only posted into is not. A
-   * display and routing fact; it confers no authority.
+   * Who started this chat when not the operator:
+   * - `mcp:<key id>` for a coding harness that started it through `chat_start` (`sessions.create`),
+   *   read by `inbox.read` (display and routing fact; confers no authority).
+   * - `software:<actor>` for a software platform caller (written once beside `messageOrigin: "api"`
+   *   at session creation in `gateway/platform-caller.ts` / `agent.ts` / `chat.ts`), scoping each
+   *   software actor to the sessions it started (D-1126, T-b491e53fd0ad).
    */
   startedBy?: string;
   /** Workspace inherited by spawned sessions and reused on later turns for the same child session. */
@@ -335,6 +364,12 @@ export type SessionEntry = {
    * Not `origin`, which is where the chat delivers its replies.
    */
   messageOrigin?: MessageOrigin;
+  /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID on
+   * a `hook:*` ingress session row (T-1210). Overwritten (or cleared) by the
+   * hook ingress producer on each hook run; never read from request input.
+   */
+  hookSourceId?: string;
   /**
    * The scheduled jobs the turn that started this helper chat descends from,
    * by id (`sessions/turn-scheduled-jobs.ts`); written beside `messageOrigin`
@@ -400,7 +435,9 @@ export type SessionEntry = {
   /** Accumulated runtime across subagent follow-up runs, persisted after completion. */
   runtimeMs?: number;
   /** Final persisted subagent run status, used after in-memory run archival. */
-  status?: "running" | "done" | "failed" | "killed" | "timeout";
+  status?: "running" | "done" | "waiting" | "failed" | "killed" | "timeout";
+  /** Set while an embedded/teammate/subagent session waits for an account cooldown reset (T-1210). */
+  waiting?: SessionAccountWaiting;
   /**
    * One of a coding harness's own subagents, kept as a helper session of the harness chat that ran it
    * (`gateway/harness-subagent-session.ts`): its harness and that chat. Read-only: only its parent runs it.
@@ -498,6 +535,19 @@ export type SessionEntry = {
    * `sessions/session-account.ts` is its one reader.
    */
   harnessAccounts?: Record<string, SessionHarnessAccount>;
+  /**
+   * Account pool bound to this session/task (`routing.db` `account_pools.id`).
+   * Absent inherits from parent task/agent/project/Default Pool.
+   */
+  poolId?: string;
+  /** Who assigned `poolId` (`operator`, `agent`, or `inherited` from parent task/session). */
+  poolAssignedBy?: SessionPoolAssignedBy;
+  /**
+   * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
+   * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
+   * Absent or `true` propagates to children.
+   */
+  poolCoversChildren?: boolean;
   /**
    * Active after-compaction check hold armed when compaction completes on a
    * session with `post-compaction` pins (`agents/pins/post-compaction-hold.ts`).
@@ -621,6 +671,21 @@ export type SessionEntry = {
   fallbackNoticeSelectedModel?: string;
   fallbackNoticeActiveModel?: string;
   fallbackNoticeReason?: string;
+  /** Per-turn temporary fallback while a pinned model's accounts are cooling (pin stays intact; D-1203). */
+  temporaryFallback?: {
+    active: boolean;
+    pinnedModel: string;
+    fallbackModel: string;
+    reason: string;
+    retryAt?: number;
+  };
+  /** One-shot notice emitted when a genuinely disabled/removed session pin was lazily repinned to the active default (D-1203). */
+  repinNotice?: {
+    oldModel: string;
+    newModel: string;
+    reason: string;
+    at: number;
+  };
   contextTokens?: number;
   compactionCount?: number;
   /** Next turn-boundary time at which a conversation-memory reminder is due. */
@@ -633,6 +698,11 @@ export type SessionEntry = {
    * (`acp/harness-nudges.ts`). Absent for any other session, and for a harness session that has had no turn since.
    */
   harnessContextFill?: HarnessContextFill;
+  /**
+   * Once-per-threshold marks for proactive worker-overload nudges to the worker's lead
+   * (`gateway/worker-overload-check.ts`), so each threshold fires at most once per worker session.
+   */
+  workerOverloadNudged?: WorkerOverloadNudged;
   /**
    * Until when (ms) a connected instance may tell this chat that a late reply
    * is ready. Passive: nothing fires at expiry, it is only compared with now
@@ -1196,7 +1266,7 @@ export type SessionLastRequest = {
 };
 
 /** Why a session's account last moved (`SessionEntry.authProfileMove`). */
-export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction";
+export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction" | "unavailable";
 
 /** A session's move from one account to another, and when (epoch ms). */
 export type SessionAccountMove = { from: string; to: string; at: number; cause: SessionAccountMoveCause };

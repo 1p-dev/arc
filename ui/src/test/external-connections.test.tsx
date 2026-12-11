@@ -11,6 +11,7 @@ import {
   type ConnectionStep,
 } from "@/components/connections/connection-model";
 import ExternalConnections from "@/pages/ExternalConnections";
+import BrokeredFinish from "@/pages/BrokeredFinish";
 
 const request = vi.fn();
 const captureVaultMaterial = vi.fn();
@@ -548,7 +549,7 @@ describe("the Connections page", () => {
                 {
                   type: "confirm",
                   id: "inbox",
-                  label: "Use this account as an email inbox",
+                  label: "Let agents read this inbox",
                   afterConnect: {
                     title: "Set up the inbox",
                     description: "The inbox itself is not set up yet.",
@@ -570,7 +571,7 @@ describe("the Connections page", () => {
     page("/admin/connections?connect=dropbox");
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Use this account as an email inbox" }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Let agents read this inbox" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
     fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
@@ -634,6 +635,248 @@ describe("the Connections page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Ask the assistant" }));
     expect(openWithPrompt).toHaveBeenCalledWith(expect.stringContaining("Dropbox"), { mode: "send" });
   });
+
+  it("opens one-click Connect when a managed client is offered, keeps own-app behind Use your own app, and explains Google mailbox limit", async () => {
+    const googleBrokered: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["email.send", "calendar", "drive.picked"] },
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleBrokered], signIn: { ready: true }, ownerAgentId: "main" },
+      "connections.start": {
+        connectionId: "intent-brokered-1",
+        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+        clientKind: "brokered",
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sign in with your Google account: no app setup needed.")).toBeTruthy();
+    expect(within(dialog).getByText("Send Gmail")).toBeTruthy();
+    expect(within(dialog).getByText("Calendar")).toBeTruthy();
+    expect(within(dialog).getByText("Drive files you pick")).toBeTruthy();
+    const ownAppButtons = within(dialog).getAllByRole("button", { name: /^use your own app$/i });
+    expect(ownAppButtons).toHaveLength(1);
+    expect(ownAppButtons[0].closest("p")?.textContent).toBe(
+      "Reading your inbox isn't included. To let your agent read mail too, use your own app (Personal mode).",
+    );
+    expect(within(dialog).queryByLabelText("App key")).toBeNull();
+    expect(within(dialog).queryByLabelText("App secret")).toBeNull();
+
+    // Switching to "use your own app" shows the own-app form, and Back returns to one-click
+    fireEvent.click(ownAppButtons[0]);
+    expect(await within(dialog).findByLabelText(/App key/i)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+
+    // Clicking "Continue with Google" sends explicit capabilities without credentialItemId
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue with Google" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("connections.start", {
+        adapter: "google-workspace",
+        options: { capabilities: ["email.send", "calendar", "drive.picked"] },
+      }),
+    );
+    expect(captureVaultMaterial).not.toHaveBeenCalled();
+    expect(await within(dialog).findByRole("link", { name: /Continue with Google/i })).toBeTruthy();
+  });
+
+  it("renders exact spaced inline own-app copy for Microsoft 365 and storage adapters", async () => {
+    const m365Brokered: ConnectionManifest = {
+      id: "microsoft-365",
+      label: "Microsoft 365",
+      description: "Connect Outlook.",
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["email.send"] },
+      presentation: { group: "accounts", gives: ["email"], brand: "Microsoft" },
+      setup: dropbox.setup,
+    };
+    const dropboxBrokered: ConnectionManifest = {
+      ...dropbox,
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["storage"] },
+    };
+    answers({
+      "connections.catalogue": { adapters: [m365Brokered, dropboxBrokered], signIn: { ready: true }, ownerAgentId: "main" },
+    });
+    page();
+
+    const connectButtons = await screen.findAllByRole("button", { name: "Connect" });
+    fireEvent.click(connectButtons[0]);
+    const m365Dialog = await screen.findByRole("dialog");
+    expect(within(m365Dialog).getByRole("button", { name: "use your own app" }).closest("p")?.textContent).toBe(
+      "Reading your inbox isn't included. To let your agent read mail too, use your own app.",
+    );
+    fireEvent.keyDown(m365Dialog, { key: "Escape" });
+
+    fireEvent.click(connectButtons[1]);
+    const dbxDialog = await screen.findByRole("dialog");
+    expect(within(dbxDialog).getByRole("button", { name: "Use your own app" }).closest("p")?.textContent).toBe(
+      "Want to connect directly? Use your own app.",
+    );
+  });
+
+  it("shows the own-app path with the one-line reason when mayOffer declines", async () => {
+    const reason = "Connect an AI provider before using one-click Google sign-in.";
+    const googleDeclined: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      brokered: { offered: false, reason },
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleDeclined], signIn: { ready: true }, ownerAgentId: "main" },
+    });
+    page();
+    expect(await screen.findByText(reason)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(reason)).toBeTruthy();
+    expect(within(dialog).getByLabelText(/App key/i)).toBeTruthy();
+  });
+
+  it("displays only the granted capabilities on a connected brokered account", async () => {
+    const googleBrokered: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      brokered: { offered: true, clientId: "managed-oauth", capabilities: ["email.send", "calendar", "drive.picked"] },
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleBrokered], signIn: { ready: true }, ownerAgentId: "main" },
+      "connections.list": {
+        connections: [
+          {
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            clientKind: "brokered",
+            grantedCapabilities: ["email.send", "drive.picked"],
+            connectionRef: { id: "item-g-1" },
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["email", "storage"],
+          },
+        ],
+      },
+    });
+    page();
+    expect(await screen.findByText("ada@example.test")).toBeTruthy(); // pii-ok: test fixture
+    expect(screen.getByText("Send Gmail · Drive files you pick")).toBeTruthy();
+  });
+
+  it("offers explicit local removal when no connect client is registered for a brokered account", async () => {
+    const googleOwnOnly: ConnectionManifest = {
+      id: "google-workspace",
+      label: "Google Workspace",
+      description: "Connect Google.",
+      presentation: { group: "accounts", gives: ["email", "calendar", "storage"], brand: "Google" },
+      setup: dropbox.setup,
+    };
+    answers({
+      "connections.catalogue": { adapters: [googleOwnOnly], signIn: { ready: true }, ownerAgentId: "main" },
+      "connections.list": {
+        connections: [
+          {
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            clientKind: "brokered",
+            clientAvailable: false,
+            grantedCapabilities: ["email.send"],
+            connectionRef: { id: "item-g-orphan" },
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["email"],
+          },
+        ],
+      },
+      "connections.disconnect": { status: "disconnected", remoteRevocation: "skipped_client_unavailable" },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "Remove from this install. Player One's connect service couldn't be reached, so also remove Player One from your Google account's permissions page.",
+      ),
+    ).toBeTruthy();
+    // Nothing removed until explicit click
+    expect(request).not.toHaveBeenCalledWith("connections.disconnect", expect.anything());
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove from this install" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("connections.disconnect", {
+        adapter: "google-workspace",
+        itemId: "item-g-orphan",
+        localOnly: true,
+      }),
+    );
+  });
+
+  it("shows the brokered disconnect wording for brokered accounts and keeps main's own-app revocation wording", async () => {
+    answers({
+      "connections.list": {
+        connections: [
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            clientKind: "brokered",
+            connectionRef: { id: "c-brokered" },
+            accountEmail: "brokered@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["storage"],
+          },
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            revocationConfigured: true,
+            connectionRef: { id: "c-own-revoke" },
+            accountEmail: "own-revoke@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["storage"],
+          },
+          {
+            adapter: "dropbox",
+            label: "Dropbox",
+            clientKind: "own-app",
+            revocationConfigured: false,
+            connectionRef: { id: "c-own-plain" },
+            accountEmail: "own-plain@example.test", // pii-ok: test fixture
+            enabled: true,
+            gives: ["storage"],
+          },
+        ],
+      },
+    });
+    page();
+    await screen.findByText("brokered@example.test"); // pii-ok: test fixture
+    const buttons = screen.getAllByRole("button", { name: "Disconnect" });
+    expect(buttons).toHaveLength(3);
+
+    fireEvent.click(buttons[0]!);
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Arc will also revoke the connection before removing it\./)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/ask the provider to revoke the refresh token/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(buttons[1]!);
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Arc will also ask the provider to revoke the refresh token\./)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/revoke the connection before removing it/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(buttons[2]!);
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/Arc will also/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  });
 });
 
 describe("the page's rules", () => {
@@ -670,5 +913,73 @@ describe("the page's rules", () => {
     expect(safeIcon("data:image/svg+xml,x")).toBe("data:image/svg+xml,x");
     expect(safeIcon("data:text/html,x")).toBeNull();
   });
+});
 
+describe("BrokeredFinish SPA page", () => {
+  it("loads the confirm card immediately with the operator Bearer token and only binds on Connect click", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            kind: "confirm",
+            intentId: "intent-123",
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+            capabilities: ["email.send", "calendar"],
+            csrfToken: "csrf-bound-123", // secret-scan-ok: test fixture
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "connected",
+            adapter: "google-workspace",
+            label: "Google Workspace",
+            accountEmail: "ada@example.test", // pii-ok: test fixture
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/connections/finish?intent=intent-123"]}>
+          <BrokeredFinish />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Connect ada@example.test to this install?")).toBeTruthy(); // pii-ok: test fixture
+      expect(screen.getByText("Send Gmail")).toBeTruthy();
+      expect(screen.getByText("Calendar")).toBeTruthy();
+
+      // Only the GET status call ran on mount — GET never binds.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [getUrl, getInit] = fetchMock.mock.calls[0]!;
+      expect(getUrl).toBe("http://runtime.test/oauth/brokered/finish?intent=intent-123");
+      expect(getInit?.method).toBe("GET");
+      expect(getInit?.credentials).toBe("same-origin");
+      expect((getInit?.headers as Record<string, string>)?.Authorization).toBe("Bearer operator-token");
+
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      expect(await screen.findByText("Google Workspace connected")).toBeTruthy();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [postUrl, postInit] = fetchMock.mock.calls[1]!;
+      expect(postUrl).toBe("http://runtime.test/oauth/brokered/finish");
+      expect(postInit?.method).toBe("POST");
+      expect(postInit?.credentials).toBe("same-origin");
+      expect((postInit?.headers as Record<string, string>)?.Authorization).toBe("Bearer operator-token");
+      expect(JSON.parse(String(postInit?.body))).toEqual({
+        intent: "intent-123",
+        action: "confirm",
+        csrfToken: "csrf-bound-123", // secret-scan-ok: test fixture
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

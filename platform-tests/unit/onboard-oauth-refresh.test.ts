@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
+
+useVitestBundledPlugins(["anthropic", "anthropic-subscription", "openai-codex"]);
 
 const coreAuth = vi.hoisted(() => ({
   loadAuthProfileStore: vi.fn(),
@@ -10,7 +13,10 @@ const coreAuth = vi.hoisted(() => ({
 }));
 const providerRefresh = vi.hoisted(() => ({ refreshProviderOAuthProfile: vi.fn() }));
 
-vi.mock("player-one/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...coreAuth,
+}));
 // The account write moved into the runtime in chunk 11 unit 3, and the runtime
 // module calls `upsertAuthProfileAccount` from `profiles.ts` directly rather
 // than through `provider-auth`. Doubled only on the seam above, the spy these
@@ -19,7 +25,10 @@ vi.mock("../../runtime/src/agents/auth-profiles/profiles.js", async (importOrigi
   ...(await importOriginal<Record<string, unknown>>()),
   upsertAuthProfileAccount: coreAuth.upsertAuthProfileAccount,
 }));
-vi.mock("player-one/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
+vi.mock("player-one/plugin-sdk/provider-oauth-refresh", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...providerRefresh,
+}));
 // The handler moved into the runtime in chunk 11 unit 6 and imports these
 // directly rather than through the seams above: `provider-refresh.ts` for the
 // exchange, `store.ts` for the profile lookup. Doubled only on the seams these

@@ -1,12 +1,13 @@
 // Public usage fetch helpers for provider plugins.
 
 export type {
+  ProviderUsageAccountStatus,
   ProviderUsageBalance,
+  ProviderUsageExternalCooldown,
   ProviderUsageExtraUsage,
   ProviderUsageLimitReached,
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
-  RouterUsageAccount,
   UsageProviderId,
   UsageWindow,
   UsageWindowDimension,
@@ -20,4 +21,10 @@ export {
   parseFiniteNumber,
   resolveUsageRetryAt,
 } from "../infra/provider-usage.fetch.shared.js";
+export {
+  parseClaudeUsagePayload,
+  parseCodexUsagePayload,
+  type ParsedClaudeUsagePayload,
+  type ParsedCodexUsagePayload,
+} from "../infra/provider-usage.parsers.js";
 export { withTimeout } from "../infra/timeout.js";

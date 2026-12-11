@@ -36,7 +36,7 @@ export function foldControl(account: AccountAccess, fetchImpl: typeof fetch = fe
   if (!base) {
     throw new FoldSourcesError(
       "fold_control_address_missing",
-      "This Fold account has no control address, where Fold takes changes. The operator adds it to the account on the Accounts page.",
+      "This Fold account has no control address, where Fold takes changes. The operator adds it to the account on the Memory Accounts page.",
     );
   }
   const once = (method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown) =>

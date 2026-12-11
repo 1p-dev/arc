@@ -160,13 +160,16 @@ const NO_PLAN_SNAPSHOT: ProviderUsageSnapshot = {
 };
 
 const ROUTER_SNAPSHOT: ProviderUsageSnapshot = {
-  provider: "cliproxy",
-  displayName: "CLIProxyAPI",
-  usageKind: "router-accounts",
+  provider: "anthropic",
+  displayName: "Claude",
+  profileId: "anthropic:via:cliproxy:a1",
+  accountLabel: "Claude Max",
+  plan: "Claude Max",
+  viaLabel: "CLIProxyAPI",
+  status: "active",
   observedAt: NOW,
   lastSuccessAt: NOW,
-  windows: [{ label: "Claude Code", usedPercent: 35 }],
-  routerAccounts: [],
+  windows: [{ label: "5h", usedPercent: 35 }],
 };
 
 function chipsFor(providers: ProviderUsageSnapshot[], accounts: ProviderAccountsMap | null = null) {
@@ -205,7 +208,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs[0].value).toBe("provider:Player One");
     expect(tabs[0].label).toBe("Player One");
-    expect(tabs[0].title).toBe("Player One");
+    expect(tabs[0].title).toBe("Player One · Direct");
 
     const state = headerChipTileState(chips[0], null);
     expect(state).toEqual({ kind: "meter", percent: 72, label: "5-hour", reads: "left" });
@@ -256,8 +259,8 @@ describe("Player One usage card (cpa-key-billing)", () => {
 
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs.map((t) => [t.value, t.label, t.title])).toEqual([
-      ["provider:player-one-provider:default", "Player One 1", "Player One"],
-      ["provider:player-one-provider:work", "Work key", "Player One: Work key"],
+      ["provider:player-one-provider:default", "Player One 1", "Player One · Direct"],
+      ["provider:player-one-provider:work", "Work key", "Work key · Player One · Direct"],
     ]);
 
     expect(tileValueText(headerChipTileState(chips[0], null))).toBe("10% left");
@@ -505,7 +508,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(plainHtml).not.toContain("Plan limits apply per key");
   });
 
-  it("leaves the router tile untouched alongside single- and multi-key cpa-key-billing tiles", () => {
+  it("renders a via CLIProxyAPI snapshot as an ordinary upstream tile alongside single- and multi-key cpa-key-billing tiles", () => {
     const chips = chipsFor([
       { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
       { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:b" },
@@ -514,12 +517,14 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(chips.map((c) => [c.key, c.family])).toEqual([
       ["player-one-provider:a", "Player One"],
       ["player-one-provider:b", "Player One"],
-      ["router:cliproxy", "Router"],
+      ["anthropic:via:cliproxy:a1", "Claude"],
     ]);
-    const routerChip = chips[2];
-    expect(headerChipSuppliesUsage(routerChip)).toBe(true);
-    expect(headerChipTileState(routerChip, null)).toEqual({ kind: "meter", percent: 35, label: "Claude Code" });
-    expect(tileValueText(headerChipTileState(routerChip, null))).toBe("35%");
+    const viaChip = chips[2];
+    expect(viaChip.profileId).toBe("anthropic:via:cliproxy:a1");
+    expect(viaChip.viaLabel).toBe("CLIProxyAPI");
+    expect(headerChipSuppliesUsage(viaChip)).toBe(true);
+    expect(headerChipTileState(viaChip, null)).toEqual({ kind: "meter", percent: 35, label: "5h" });
+    expect(tileValueText(headerChipTileState(viaChip, null))).toBe("35%");
   });
 
   it("applies the same Q5 tile-key and real-profile filtering rules to Kimi Code snapshots", async () => {
@@ -640,10 +645,10 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(customHtml).toContain(">AC<");
     expect(customHtml).not.toContain("/grok-logo.png");
 
-    const routerFallbackHtml = renderToStaticMarkup(
-      <ProviderStatusGlyph family="Router" providerId="acme-router" usageKind="router-accounts" />,
+    const customProviderHtml = renderToStaticMarkup(
+      <ProviderStatusGlyph family="Acme Provider" providerId="acme-router" />,
     );
-    expect(routerFallbackHtml).toContain(">AC<");
+    expect(customProviderHtml).toContain(">AC<");
 
     const grokHtml = renderToStaticMarkup(<ProviderStatusGlyph family="Grok" providerId="xai" />);
     expect(grokHtml).toContain("/grok-logo.png");
@@ -745,5 +750,122 @@ describe("Player One usage card (cpa-key-billing)", () => {
     const stateMutes = withProviderAlertMute({}, "Player One", alertState!);
     expect(getProviderAlertMuteMode(stateMutes, blockedChip.key, alertState)).toBe("state");
     expect(reconcileProviderAlertMutes(stateMutes, { [blockedChip.key]: alertState }, true)).toEqual(stateMutes);
+  });
+
+  it("renders a real player-one-trial account without crashing even if usage.status omits displayName (T-1208)", async () => {
+    // Exact host.example.com onboard.status row for player-one-trial:plan-free-trial.
+    const accounts = await accountsFromOnboard([
+      {
+        id: "player-one-trial:plan-free-trial",
+        provider: "player-one-trial",
+        providerSwitchedOff: false,
+        source: "profile",
+        type: "api_key",
+        preview: "Vault key",
+        customName: "Player One · Free trial",
+        accountKind: "included",
+        extensionStatus: "installed",
+        headerChipMode: "usage",
+        providerDisplay: {
+          displayName: "Player One AI",
+          logo: "player-one-provider",
+          familyId: "Player One",
+        },
+        usageKind: "cpa-key-billing",
+        usageLabel: "Player One AI",
+      },
+    ]);
+
+    // Exact host.example.com usage.status entry at 666a71ce1b where displayName was missing.
+    const missingDisplayNameSnap = {
+      provider: "player-one-trial",
+      windows: [{ label: "Trial allowance", usedPercent: 2.37 }],
+      plan: "Player One AI trial",
+      usageKind: "cpa-key-billing" as const,
+      profileId: "player-one-trial:plan-free-trial",
+      accountLabel: "Player One · Free trial",
+      observedAt: NOW,
+      lastSuccessAt: NOW,
+    } as unknown as ProviderUsageSnapshot;
+
+    const chips = chipsFor([missingDisplayNameSnap], accounts);
+    expect(chips).toHaveLength(1);
+    expect(chips[0].family).toBe("Player One AI");
+    expect(chips[0].key).toBe("Player One AI");
+    expect(chips[0].profileId).toBe("player-one-trial:plan-free-trial");
+    expect(headerChipSuppliesUsage(chips[0])).toBe(true);
+    expect(headerChipProviderId(chips[0])).toBe("player-one-trial");
+
+    const tabs = buildHeaderStatusTabs(chips);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].label).toBe("Player One · Free trial");
+    expect(tabs[0].title).toBe("Player One · Free trial · Player One AI · Direct");
+
+    const state = headerChipTileState(chips[0], null);
+    expect(state).toEqual({ kind: "meter", percent: 2, label: "Trial allowance", reads: "left" });
+    expect(tileValueText(state)).toBe("98% left");
+
+    const detailHtml = renderToStaticMarkup(
+      <AccountStatusDetail
+        tab={tabs[0]}
+        state={state}
+        cooled={null}
+        healthIssue={null}
+        alertStateKey={null}
+        muteMode="none"
+        uses={undefined}
+        now={NOW}
+        onClose={() => undefined}
+        onOpenDetails={() => undefined}
+        onStatusRefresh={() => undefined}
+        onMuteForever={() => undefined}
+        onUnmute={() => undefined}
+      />,
+    );
+    expect(detailHtml).toContain("Player One · Free trial");
+    expect(detailHtml).toContain("Player One AI trial");
+    expect(detailHtml).toContain("Trial allowance");
+
+    // With the runtime fix in place (displayName: "Player One AI"), the tile key, family and label stay identical.
+    const fixedChips = chipsFor([{ ...missingDisplayNameSnap, displayName: "Player One AI" }], accounts);
+    expect(fixedChips[0]).toMatchObject({
+      key: "Player One AI",
+      family: "Player One AI",
+      profileId: "player-one-trial:plan-free-trial",
+      usageKind: "cpa-key-billing",
+    });
+    expect(buildHeaderStatusTabs(fixedChips)[0]).toMatchObject({
+      label: "Player One · Free trial",
+      title: "Player One · Free trial · Player One AI · Direct",
+    });
+  });
+
+  it("never crashes on an unknown cpa-key-billing snapshot without displayName or a malformed chip without family (T-1208)", () => {
+    const unknownSnap = {
+      provider: "acme-custom-ai",
+      windows: [{ label: "Monthly", usedPercent: 10 }],
+      usageKind: "cpa-key-billing" as const,
+      profileId: "acme-custom-ai:default",
+      accountLabel: "Acme trial",
+      observedAt: NOW,
+      lastSuccessAt: NOW,
+    } as unknown as ProviderUsageSnapshot;
+
+    const chips = chipsFor([unknownSnap], null);
+    expect(chips).toHaveLength(1);
+    expect(chips[0].family).toBe("acme-custom-ai");
+    expect(() => buildHeaderStatusTabs(chips)).not.toThrow();
+
+    // Direct call to buildHeaderStatusTabs with an undefined family and a named account must not throw.
+    const malformedChip = {
+      ...chips[0],
+      family: undefined as unknown as string,
+      name: "Named Account",
+    };
+    const [tab] = buildHeaderStatusTabs([malformedChip]);
+    expect(tab.label).toBe("Named Account");
+    expect(tab.title).toContain("Named Account");
+    expect(headerChipSuppliesUsage(malformedChip)).toBe(true);
+    expect(headerChipProviderId(malformedChip)).toBe("acme-custom-ai");
   });
 });

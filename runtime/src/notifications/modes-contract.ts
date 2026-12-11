@@ -48,6 +48,11 @@ export type ModeLevelRule = {
   readonly strategy: NotificationStrategy;
   /** Optional wait in ms between steps when strategy === "one-after-another". Defaults to 600_000. */
   readonly stepWaitMs?: number;
+  /**
+   * Whether Urgent delivery to the phone may ring like a phone call (#618, D-1204).
+   * Defaults to true when omitted; `false` sends a normal phone push without ringing (stock Sleep).
+   */
+  readonly ring?: boolean;
 };
 
 export type ModeRoutingTable = {
@@ -254,12 +259,24 @@ export function validateModeLevelRule(raw: unknown, level?: NotificationLevel): 
     }
     stepWaitMs = record.stepWaitMs;
   }
+  let ring: boolean | undefined;
+  if (record.ring !== undefined) {
+    if (typeof record.ring !== "boolean") {
+      return {
+        ok: false,
+        error: "invalid_mode_routing",
+        message: `${prefix}.ring must be a boolean`,
+      };
+    }
+    ring = record.ring;
+  }
   return {
     ok: true,
     rule: {
       channels,
       strategy: record.strategy,
       ...(stepWaitMs !== undefined ? { stepWaitMs } : {}),
+      ...(ring !== undefined ? { ring } : {}),
     },
   };
 }
@@ -471,6 +488,41 @@ export function buildCurrentModeRouting(legacyRouting?: LegacyOperatorRouting): 
   };
 }
 
+/** Stock Sleep mode routing: Urgent pushes normally to phone + Telegram without ringing; Normal/Low stay quiet. */
+export const STOCK_SLEEP_ROUTING: ModeRoutingTable = {
+  urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: false },
+  normal: { channels: [], strategy: "all-at-once" },
+  low: { channels: [], strategy: "all-at-once" },
+};
+
+/**
+ * True only when `raw` matches the exact pre-T-1204 stock Sleep routing (before `ring: false` was added).
+ * Used by the one-shot startup migration so untouched stock Sleep upgrades cleanly while operator edits stay intact.
+ */
+export function isPreRingStockSleepRouting(raw: unknown): boolean {
+  const validated = validateModeRoutingTable(raw);
+  if (!validated.ok) {
+    return false;
+  }
+  const { urgent, normal, low } = validated.routing;
+  return (
+    urgent.strategy === "all-at-once" &&
+    urgent.stepWaitMs === undefined &&
+    urgent.ring === undefined &&
+    urgent.channels.length === 2 &&
+    urgent.channels[0] === "push" &&
+    urgent.channels[1] === "telegram" &&
+    normal.strategy === "all-at-once" &&
+    normal.stepWaitMs === undefined &&
+    normal.ring === undefined &&
+    normal.channels.length === 0 &&
+    low.strategy === "all-at-once" &&
+    low.stepWaitMs === undefined &&
+    low.ring === undefined &&
+    low.channels.length === 0
+  );
+}
+
 /**
  * The five starting modes seeded on the primary operator contact (A5).
  * `Current` is seeded from pre-Round-2 `operator.json` routing so nothing changes on day one.
@@ -525,11 +577,7 @@ export function buildStartingModesSeed(legacyRouting?: LegacyOperatorRouting): r
       id: "sleep",
       name: "Sleep",
       builtIn: true,
-      routing: {
-        urgent: { channels: ["push", "telegram"], strategy: "all-at-once" },
-        normal: { channels: [], strategy: "all-at-once" },
-        low: { channels: [], strategy: "all-at-once" },
-      },
+      routing: STOCK_SLEEP_ROUTING,
       instructions: "",
     },
   ];

@@ -510,9 +510,9 @@ export function isDynamicProgramWord(word: string): boolean {
  * that takes no value (`time -a`, `taskset -c`/`-p`, `setsid -w`) is not
  * listed, since listing it would skip the command as its value. An optional
  * value (`env --block-signal[=SIG]`, `xargs -e[END]`, `watch -d[=permanent]`)
- * is only ever attached, so it is not listed either. The file guard does not
- * depend on this table being perfect: a line that names a permission file and
- * lands on a word it does not recognise is refused.
+ * is only ever attached, so it is not listed either. The shell file guard uses
+ * this table to skip wrappers before checking for a plain direct write to a
+ * permission file to confirm once (`infra/exec-permission-files.ts`).
  */
 export const LAUNCHER_WRAPPERS: Record<string, { valued: readonly string[]; count?: number }> = {
   env: { valued: ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"] },

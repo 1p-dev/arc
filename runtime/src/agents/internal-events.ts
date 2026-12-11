@@ -9,7 +9,7 @@ export type AgentTaskCompletionInternalEvent = {
   childSessionId?: string;
   announceType: string;
   taskLabel: string;
-  status: "ok" | "timeout" | "stopped" | "error" | "unknown";
+  status: "ok" | "timeout" | "stopped" | "waiting" | "error" | "unknown";
   statusLabel: string;
   result: string;
   statsLine?: string;

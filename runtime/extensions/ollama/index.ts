@@ -1,3 +1,4 @@
+import { curatedOpenAiPayloadNormalization } from "player-one/plugin-sdk/curated-models";
 import {
   definePluginEntry,
   type PlayerOnePluginApi,
@@ -7,6 +8,7 @@ import {
   type ProviderDiscoveryContext,
 } from "player-one/plugin-sdk/plugin-entry";
 import { OLLAMA_DEFAULT_BASE_URL, resolveOllamaApiBase } from "player-one/plugin-sdk/provider-models";
+import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "player-one/plugin-sdk/provider-stream";
 
 const PROVIDER_ID = "ollama";
 const DEFAULT_API_KEY = "ollama-local";
@@ -113,6 +115,25 @@ export default definePluginEntry({
           hint: "Detect models from a local or remote Ollama instance",
           methodId: "local",
         },
+      },
+      capabilities: {
+        ollamaCompatNumCtx: true,
+      },
+      wrapStreamFn: (ctx) => {
+        const cloudSuffix = ":cloud";
+        const trimmedModelId = ctx.modelId.trim();
+        if (
+          trimmedModelId.toLowerCase().endsWith(cloudSuffix) &&
+          curatedOpenAiPayloadNormalization("cloud-ollama", trimmedModelId.slice(0, -cloudSuffix.length)) ===
+            "moonshot-thinking"
+        ) {
+          const thinkingType = resolveMoonshotThinkingType({
+            configuredThinking: ctx.extraParams?.thinking,
+            thinkingLevel: ctx.thinkingLevel,
+          });
+          return createMoonshotThinkingWrapper(ctx.streamFn, thinkingType);
+        }
+        return ctx.streamFn;
       },
       onModelSelected: async ({ config, model, prompter }) => {
         if (!model.startsWith("ollama/")) {

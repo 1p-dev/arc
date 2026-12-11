@@ -18,17 +18,22 @@ import {
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
 export const ttsHandlers: GatewayRequestHandlers = {
-  "tts.status": async ({ respond }) => {
+  "tts.status": async ({ respond, client }) => {
     try {
       const cfg = loadConfig();
+      // What this connection's turn may use (T-1207): the operator's own page sees its accounts as they serve it.
+      const turnContext = resolveDictationTurnUseContext({ client });
       const config = resolveTtsConfig(cfg);
       const prefsPath = resolveTtsPrefsPath(config);
       // The Spoken replies list: the provider that speaks now, and the rows behind it that can serve.
-      const provider = getTtsProvider(cfg);
+      const provider = getTtsProvider(cfg, turnContext);
       const autoMode = resolveTtsAutoMode({ config, prefsPath });
-      const fallbackProviders = readSpeechOrder(cfg).candidates.filter((candidate) => candidate !== provider);
+      const fallbackProviders = readSpeechOrder(cfg, { turnContext }).candidates.filter(
+        (candidate) => candidate !== provider,
+      );
       respond(true, {
         enabled: isTtsEnabled(config, prefsPath),
         auto: autoMode,
@@ -38,11 +43,11 @@ export const ttsHandlers: GatewayRequestHandlers = {
         prefsPath,
         // The provider's connection when it speaks on one: connected, or the seam's
         // reason and the sentence naming the Accounts page.
-        connection: speechProviderConnectionStatus(provider, cfg) ?? null,
+        connection: speechProviderConnectionStatus(provider, cfg, turnContext) ?? null,
         // OpenAI and ElevenLabs speak on their connection (one-provider-connection, phase 6).
-        hasOpenAIKey: isTtsProviderConfigured(config, "openai", cfg),
-        hasElevenLabsKey: isTtsProviderConfigured(config, "elevenlabs", cfg),
-        microsoftEnabled: isTtsProviderConfigured(config, "microsoft", cfg),
+        hasOpenAIKey: isTtsProviderConfigured(config, "openai", cfg, turnContext),
+        hasElevenLabsKey: isTtsProviderConfigured(config, "elevenlabs", cfg, turnContext),
+        microsoftEnabled: isTtsProviderConfigured(config, "microsoft", cfg, turnContext),
       });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
@@ -70,7 +75,7 @@ export const ttsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "tts.convert": async ({ params, respond }) => {
+  "tts.convert": async ({ params, respond, client }) => {
     const text = typeof params.text === "string" ? params.text.trim() : "";
     if (!text) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "tts.convert requires text"));
@@ -79,7 +84,13 @@ export const ttsHandlers: GatewayRequestHandlers = {
     try {
       const cfg = loadConfig();
       const channel = typeof params.channel === "string" ? params.channel.trim() : undefined;
-      const result = await textToSpeech({ text, cfg, channel });
+      // Spoken for this connection's turn (T-1207): an outside caller never speaks on an account kept from others.
+      const result = await textToSpeech({
+        text,
+        cfg,
+        channel,
+        turnContext: resolveDictationTurnUseContext({ client }),
+      });
       if (result.success && result.audioPath) {
         respond(true, {
           audioPath: result.audioPath,
@@ -120,21 +131,22 @@ export const ttsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "tts.providers": async ({ respond }) => {
+  "tts.providers": async ({ respond, client }) => {
     try {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
+      const turnContext = resolveDictationTurnUseContext({ client });
       respond(true, {
         providers: listSpeechProviders(cfg).map((provider) => ({
           id: provider.id,
           name: provider.label,
-          configured: isTtsProviderConfigured(config, provider.id, cfg),
+          configured: isTtsProviderConfigured(config, provider.id, cfg, turnContext),
           models:
             provider.id === "openai" && provider.models == null ? openaiTtsModels() : [...(provider.models ?? [])],
           voices:
             provider.id === "openai" && provider.voices == null ? openaiTtsVoices() : [...(provider.voices ?? [])],
         })),
-        active: getTtsProvider(cfg),
+        active: getTtsProvider(cfg, turnContext),
       });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));

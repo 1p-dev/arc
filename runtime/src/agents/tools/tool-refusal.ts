@@ -100,10 +100,14 @@ export const TOOL_REFUSAL_ERROR_FIELD = "platformRefusal" as const;
  */
 export class PlatformRefusalError extends Error {
   readonly [TOOL_REFUSAL_ERROR_FIELD] = true;
+  readonly code?: string;
 
-  constructor(message: string, options?: ErrorOptions) {
+  constructor(message: string, options?: ErrorOptions & { code?: string }) {
     super(message, options);
     this.name = "PlatformRefusalError";
+    if (options?.code) {
+      this.code = options.code;
+    }
   }
 }
 
@@ -113,6 +117,15 @@ export function isThrownPlatformRefusal(err: unknown): boolean {
     return false;
   }
   return (err as Record<string, unknown>)[TOOL_REFUSAL_ERROR_FIELD] === true;
+}
+
+/** Optional machine-readable refusal code carried on a thrown `PlatformRefusalError`. */
+export function readThrownPlatformRefusalCode(err: unknown): string | undefined {
+  if (!isThrownPlatformRefusal(err)) {
+    return undefined;
+  }
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" && code.trim() ? code : undefined;
 }
 
 /**
@@ -282,6 +295,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unsupported_provider",
   // `workspace_cloud_connect`: cloud drives connect to a project, and this chat is in none.
   "project_required",
+  // `routing` (`simulate` and `assign_pool`): a project name matched more than one project;
+  // the sentence tells the caller to pass the project id instead.
+  "ambiguous_project",
   // `oc_vault_manage`: the item is referenced, so it is not deletable. A
   // deliberate no with the reference list in the same result.
   "item_in_use",
@@ -320,10 +336,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "outside_routing_off",
   "ask_refused",
   // `models` allow or block on a model the operator turned off for the kind
-  // (`turned_off`): it serves nothing there, named or not, and the sentence
-  // says only the operator turns it back on, under Turned off on the kind's
-  // page. Nothing was changed.
+  // (`turned_off`, `disabled_model_for_kind`, `disabled_provider`, `disabled_capability_for_pool`):
+  // it serves nothing there, named or not, and the sentence says only the
+  // operator turns it back on. Nothing was changed.
   "turned_off",
+  "disabled_model_for_kind",
+  "disabled_provider",
+  "disabled_capability_for_pool",
   // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
   // cannot choose the worker's model; the sentence says to spawn without it.
   "auto_unavailable",
@@ -537,6 +556,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_authorised",
   "not_direct_callable",
   "not_pending",
+  // `hosting` on an app an operator extension owns (`host-site.ts`, `ensureOperatorHostApp`): that extension's alone.
+  "operator_owned",
   "placeholder_id",
   "plan_required",
   "provider_capacity",
@@ -573,6 +594,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_thinking_level",
   "invalid_time_range",
   "invalid_todos",
+  // A provider whose accounts only its own service makes (Player One Trial): nothing to connect by hand.
+  "managed_provider",
   "missing_command",
   "missing_items",
   "missing_provider_id",
@@ -738,6 +761,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_ends_at",
   "invalid_mode_switch",
   "invalid_mode_actor",
+  // `providers` action=use_plan: a sandboxed session cannot restore a Player One AI plan.
+  "sandboxed",
 ]);
 
 /**

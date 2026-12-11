@@ -12,6 +12,7 @@ import { isWithin } from "../canon/paths.js";
 import { foldProjectClaim } from "../memory-space-registry/index-claims.js";
 import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "../memory-space-registry/index-made.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
+import { isWorkspaceIgnoredCaptureRelativePath, isWorkspaceIgnoredDirName } from "../workspaces/watch-ignore.js";
 import {
   getFoldBaseUrl,
   getFoldClient,
@@ -487,9 +488,10 @@ function scheduleContextSourceSync(): void {
     });
 }
 
-/** Count regular files under `root`, skipping dot-entries and node_modules
- *  (mirrors what the watcher/fold would consider content). Stops at `cap` —
- *  callers only need "has files" / "more files than memories" signals. */
+/** Count regular files under `root`, skipping ignored workspace directories
+ *  and legacy prompt captures (mirrors what the watcher/indexers consider
+ *  content). Stops at `cap` — callers only need "has files" / "more files
+ *  than memories" signals. */
 export function countFilesUnder(root: string, cap = 500): number {
   let count = 0;
   const stack: string[] = [root];
@@ -502,14 +504,22 @@ export function countFilesUnder(root: string, cap = 500): number {
       continue;
     }
     for (const e of entries) {
-      if (e.name.startsWith(".") || e.name === "node_modules") {
+      if (e.name.startsWith(".")) {
         continue;
       }
       const child = path.join(dir, e.name);
       if (e.isDirectory()) {
+        if (isWorkspaceIgnoredDirName(e.name)) {
+          continue;
+        }
         stack.push(child);
-      } else if (e.isFile() && ++count >= cap) {
-        break;
+      } else if (e.isFile()) {
+        if (isWorkspaceIgnoredCaptureRelativePath(path.relative(root, child))) {
+          continue;
+        }
+        if (++count >= cap) {
+          break;
+        }
       }
     }
   }

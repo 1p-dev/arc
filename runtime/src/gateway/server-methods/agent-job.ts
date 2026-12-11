@@ -19,6 +19,14 @@ export type AgentRunSnapshot = {
   startedAt?: number;
   endedAt?: number;
   error?: string;
+  /**
+   * Why every model failed, when that is how the run ended: the terminal failure's reason code
+   * (`modelFailure.reason` on the lifecycle event, `model-fallback.ts`). A waiter that retries the turn reads it to
+   * tell an outage that passes from a fault that does not (`session-input/service.ts`, T-1206).
+   */
+  failoverReason?: string;
+  /** Epoch ms when the first cooling account resets, when cooldown-only exhaustion put the session in `waiting`. */
+  cooldownResetAt?: number;
   ts: number;
 };
 
@@ -85,12 +93,24 @@ function createSnapshotFromLifecycleEvent(params: {
   const startedAt = typeof data?.startedAt === "number" ? data.startedAt : agentRunStarts.get(runId);
   const endedAt = typeof data?.endedAt === "number" ? data.endedAt : undefined;
   const error = typeof data?.error === "string" ? data.error : undefined;
+  const modelFailure = data?.modelFailure as { reason?: unknown } | undefined;
+  const failoverReason =
+    phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
+  const cooldownResetAt =
+    phase === "error" &&
+    typeof data?.cooldownResetAt === "number" &&
+    Number.isFinite(data.cooldownResetAt) &&
+    data.cooldownResetAt > 0
+      ? data.cooldownResetAt
+      : undefined;
   return {
     runId,
     status: phase === "error" ? "error" : data?.aborted ? "timeout" : "ok",
     startedAt,
     endedAt,
     error,
+    ...(failoverReason ? { failoverReason } : {}),
+    ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
     ts: Date.now(),
   };
 }

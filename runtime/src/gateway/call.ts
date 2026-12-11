@@ -939,7 +939,10 @@ async function callGatewayWithScopes<T = Record<string, unknown>>(
     urlOverrideSource: context.urlOverrideSource,
     explicitAuth: context.explicitAuth,
     resolvedAuth: resolvedCredentials,
-    errorHint: "Fix: pass --token or --password (or gatewayToken in tools).",
+    errorHint:
+      context.urlOverrideSource === "env"
+        ? "Fix: set PLAYER_ONE_GATEWAY_TOKEN or PLAYER_ONE_GATEWAY_PASSWORD, or pass --token or --password (or gatewayToken in tools)."
+        : "Fix: pass --token or --password (or gatewayToken in tools), or set PLAYER_ONE_GATEWAY_LISTEN_URL with PLAYER_ONE_GATEWAY_TOKEN or PLAYER_ONE_GATEWAY_PASSWORD.",
     configPath: context.configPath,
   });
   ensureRemoteModeUrlConfigured(context);

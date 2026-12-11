@@ -51,6 +51,75 @@ function store(): AuthProfileStore {
         refresh: "fixture-refresh", // secret-scan-ok: inert fixture
         expires: Date.now() + 3_600_000,
       },
+      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fixture-router-key" },
+      "anthropic:via:cliproxy:a1": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "fixture-router-key",
+        accountKind: "subscription",
+        servedModels: [
+          "claude-3-5-haiku-20241022",
+          "claude-3-7-sonnet-20250219",
+          "claude-haiku-4-5-20251001",
+          "claude-opus-4-6",
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5",
+        ],
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a1",
+          ref: "ref-a1",
+          label: "CLIProxyAPI",
+        },
+      },
+      "google-antigravity:via:cliproxy:a2": {
+        type: "api_key",
+        provider: "google-antigravity",
+        key: "fixture-router-key",
+        accountKind: "subscription",
+        servedModels: ["gemini-3.1-flash-image", "gemini-3-flash", "gemini-3.8-flash-tiered", "gemini-4-neon-xhigh"],
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a2",
+          ref: "ref-a2",
+          label: "CLIProxyAPI",
+        },
+      },
+      "openai-codex:via:cliproxy:a6": {
+        type: "api_key",
+        provider: "openai-codex",
+        key: "fixture-router-key",
+        accountKind: "subscription",
+        servedModels: ["gpt-5.4", "gpt-5.4-mini", "codex-auto-review", "gpt-image-1.5", "gpt-6-luna", "gpt-6.2-sol"],
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a6",
+          ref: "ref-a6",
+          label: "CLIProxyAPI",
+        },
+      },
+      "anthropic:via:cliproxy:a9": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "fixture-router-key",
+        accountKind: "subscription",
+        servedModels: [],
+        servedKinds: ["chat"],
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a9",
+          ref: "ref-a9",
+          label: "CLIProxyAPI",
+        },
+      },
     },
   };
 }
@@ -225,5 +294,315 @@ describe("providers.testAccount", () => {
     expect(mocks.testMemoryAccount).toHaveBeenCalledWith({ provider: "fold-cloud", id: "fold-cloud:1" });
     expect(reply.payload?.result).toMatchObject({ ok: true, detail: "2 spaces" });
     expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+  });
+
+  describe("virtual router accounts", () => {
+    const VIRTUAL_CATALOG = [
+      { provider: "anthropic", id: "claude-haiku-4-5", name: "Claude Haiku", cost: { input: 0.25, output: 1.25 } },
+      { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet", cost: { input: 3, output: 15 } },
+      { provider: "openai-codex", id: "gpt-5.4-mini", name: "GPT 5.4 Mini", cost: { input: 0.5, output: 2 } },
+      { provider: "openai-codex", id: "gpt-5.4", name: "GPT 5.4", cost: { input: 2.5, output: 10 } },
+      { provider: "cliproxy", id: "claude-haiku-4-5", name: "Claude Haiku", cost: { input: 0.25, output: 1.25 } },
+    ];
+
+    it("picks the cheapest of the virtual account's own served models", async () => {
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "openai-codex",
+        model: "gpt-5.4-mini",
+        profileId: "openai-codex:via:cliproxy:a6",
+        status: "ok",
+        latencyMs: 14,
+      });
+
+      const reply = await invoke(
+        { provider: "openai-codex", account: "openai-codex:via:cliproxy:a6" },
+        VIRTUAL_CATALOG,
+      );
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "openai-codex",
+          model: "gpt-5.4-mini",
+          profileId: "openai-codex:via:cliproxy:a6",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "openai-codex:via:cliproxy:a6",
+        via: "chat",
+        model: "gpt-5.4-mini",
+        method: "Sent a one-line chat to gpt-5.4-mini",
+      });
+    });
+
+    it("fails without falling back to the router pool when the virtual account lists no served models", async () => {
+      const reply = await invoke({ provider: "anthropic", account: "anthropic:via:cliproxy:a9" }, VIRTUAL_CATALOG);
+      expect(mocks.probeProviderAccount).not.toHaveBeenCalled();
+      expect(reply.ok).toBe(true);
+      expect(reply.payload?.result).toMatchObject({
+        ok: false,
+        provider: "anthropic",
+        account: "anthropic:via:cliproxy:a9",
+        via: "chat",
+        reason: "unavailable",
+        message: "This account lists no models on the router.",
+      });
+    });
+
+    it("keeps the pool's globally cheapest model for the router's own pooled row", async () => {
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "cliproxy/claude-haiku-4-5",
+        profileId: "cliproxy:default",
+        status: "ok",
+        latencyMs: 11,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:default" }, VIRTUAL_CATALOG);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "claude-haiku-4-5",
+          profileId: "cliproxy:default",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:default",
+        via: "chat",
+        model: "cliproxy/claude-haiku-4-5",
+      });
+    });
+
+    it("picks the cheapest current curated Claude model (claude-haiku-5-5), never retired unmapped claude-3-5-haiku-20241022", async () => {
+      const sampleCatalog = [
+        {
+          provider: "anthropic",
+          id: "claude-3-5-haiku-20241022",
+          name: "claude-3-5-haiku-20241022",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "anthropic",
+          id: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "anthropic/claude-opus-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "anthropic",
+          id: "claude-haiku-5-5",
+          name: "Claude Haiku 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "anthropic/claude-haiku-5-5",
+          capabilities: { agentic: "native", reasoning: "limited", chat: "native", passthrough: "native" },
+        },
+        {
+          provider: "openai-codex",
+          id: "gpt-6-luna",
+          name: "GPT-6 Luna",
+          reasoning: true,
+          contextWindow: 1_050_000,
+          costUnknown: true,
+          canonicalRef: "openai/gpt-6-luna",
+          capabilities: { agentic: "native", coding: "native", judgement: "limited" },
+        },
+        {
+          provider: "openai-codex",
+          id: "gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
+          reasoning: true,
+          contextWindow: 1_050_000,
+          costUnknown: true,
+          canonicalRef: "openai/gpt-6.2-sol",
+          capabilities: { agentic: "native", coding: "native" },
+        },
+        {
+          provider: "google-antigravity",
+          id: "gemini-3.8-flash-tiered",
+          name: "Gemini 3.8 Flash",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "google/gemini-3.8-flash",
+          capabilities: { agentic: "native", coding: "native", "tool-use": "native" },
+        },
+        {
+          provider: "google-antigravity",
+          id: "gemini-4-neon-xhigh",
+          name: "Gemini 4 Neon",
+          reasoning: true,
+          contextWindow: 1_048_576,
+          costUnknown: true,
+          canonicalRef: "google/gemini-4-neon",
+          capabilities: { agentic: "native", coding: "native", "tool-use": "native" },
+        },
+      ];
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "anthropic",
+        model: "claude-haiku-5-5",
+        profileId: "anthropic:via:cliproxy:a1",
+        status: "ok",
+        latencyMs: 120,
+      });
+      await invoke({ provider: "anthropic", account: "anthropic:via:cliproxy:a1" }, sampleCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          provider: "anthropic",
+          model: "claude-haiku-5-5",
+          profileId: "anthropic:via:cliproxy:a1",
+        }),
+      );
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "openai-codex",
+        model: "gpt-6-luna",
+        profileId: "openai-codex:via:cliproxy:a6",
+        status: "ok",
+        latencyMs: 120,
+      });
+      await invoke({ provider: "openai-codex", account: "openai-codex:via:cliproxy:a6" }, sampleCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          provider: "openai-codex",
+          model: "gpt-6-luna",
+          profileId: "openai-codex:via:cliproxy:a6",
+        }),
+      );
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "google-antigravity",
+        model: "gemini-3.8-flash-tiered",
+        profileId: "google-antigravity:via:cliproxy:a2",
+        status: "ok",
+        latencyMs: 120,
+      });
+      await invoke({ provider: "google-antigravity", account: "google-antigravity:via:cliproxy:a2" }, sampleCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          provider: "google-antigravity",
+          model: "gemini-3.8-flash-tiered",
+          profileId: "google-antigravity:via:cliproxy:a2",
+        }),
+      );
+    });
+
+    it("picks active curated claude-haiku-5-5 for the router's own cliproxy:default connection, never retired unmapped claude-3-5-haiku-20241022", async () => {
+      // Mirrors model-catalog.ts output for a client-key-only CLIProxyAPI connection: costUnknown: true on every row,
+      // global-only grades on mapped curated models (no grades.provider.cost), and retired unmapped rows with
+      // reasoning: false and an older parsed version.
+      const routerCatalog = [
+        {
+          provider: "cliproxy",
+          id: "claude-3-5-haiku-20241022",
+          name: "claude-3-5-haiku-20241022",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          grades: {
+            global: { family: "claude-opus-5.5", name: "Claude Opus 5.5", overall: 10, speed: 4, evidence: {} },
+          },
+          canonicalRef: "anthropic/claude-opus-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-sonnet-5-5",
+          name: "Claude Sonnet 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          grades: {
+            global: { family: "claude-sonnet-5.5", name: "Claude Sonnet 5.5", overall: 7, speed: 6, evidence: {} },
+          },
+          canonicalRef: "anthropic/claude-sonnet-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-haiku-5-5",
+          name: "Claude Haiku 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          grades: {
+            global: { family: "claude-haiku-5.5", name: "Claude Haiku 5.5", overall: 4, speed: 6, evidence: {} },
+          },
+          canonicalRef: "anthropic/claude-haiku-5-5",
+          capabilities: { agentic: "native", reasoning: "limited", chat: "native", passthrough: "native" },
+        },
+      ];
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "cliproxy/claude-haiku-5-5",
+        profileId: "cliproxy:default",
+        status: "ok",
+        latencyMs: 95,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:default" }, routerCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "claude-haiku-5-5",
+          profileId: "cliproxy:default",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:default",
+        via: "chat",
+        model: "cliproxy/claude-haiku-5-5",
+      });
+    });
+
+    it("falls back to unmapped rows when a router lists no active curated canonical models", async () => {
+      const unmappedRouterCatalog = [
+        {
+          provider: "cliproxy",
+          id: "local-llama-3.3",
+          name: "Local Llama 3.3",
+          reasoning: false,
+          costUnknown: true,
+        },
+      ];
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "cliproxy/local-llama-3.3",
+        profileId: "cliproxy:default",
+        status: "ok",
+        latencyMs: 42,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:default" }, unmappedRouterCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "local-llama-3.3",
+          profileId: "cliproxy:default",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:default",
+        via: "chat",
+        model: "cliproxy/local-llama-3.3",
+      });
+    });
   });
 });

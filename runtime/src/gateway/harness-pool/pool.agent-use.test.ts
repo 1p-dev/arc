@@ -9,6 +9,8 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 const world = vi.hoisted(() => ({ listed: [] as string[] }));
 
 vi.mock("./list-store.js", () => ({
+  readHarnessPoolRecord: () => undefined,
+  readHarnessPoolRecordStrict: () => ({ status: "absent" as const }),
   readHarnessPoolList: () =>
     world.listed.map((profileId) => ({
       profileId,

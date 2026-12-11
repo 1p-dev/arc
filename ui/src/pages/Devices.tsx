@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Smartphone,
   Trash2,
   X,
 } from "lucide-react";
@@ -70,6 +72,7 @@ interface PairedDevice {
   lastDisconnectedAtMs?: number;
   connected?: boolean;
   stale?: boolean;
+  pushStatus?: "ready" | "not-configured";
   tokens?: Record<string, DeviceTokenSummary>;
   reserved?: boolean;
 }
@@ -144,13 +147,14 @@ const DEVICES_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Approving and revoking a device, and anything about a browser someone only signed in from, are the " +
-      "operator's. An agent can list, rename and forget the Sidekick computers and browsers with the " +
-      "`oc_nodes` tool.",
+      "Approving and revoking a device, signing a phone in with a QR code, and anything about a browser " +
+      "someone only signed in from, are the operator's. An agent can list, rename and forget the Sidekick " +
+      "computers and browsers with the `oc_nodes` tool.",
   },
   summary:
     "The Devices page: the devices paired to this installation -- what is connected, which ones are " +
-    "waiting to be approved, and the controls to rename, forget or revoke one.",
+    "waiting to be approved, and the controls to rename, forget or revoke one. Sign in a phone opens a " +
+    "QR code the Sidekick phone app scans; the phone signs in only after the person approves it there.",
   context:
     "Approving a pairing, forgetting a device and revoking one are security actions the operator " +
     "owns; no agent tool does them. Explain what a pairing is, that forgetting lets the same " +
@@ -513,14 +517,23 @@ export default function Devices() {
             devices.length > 0 ? ` ${devices.length} paired.` : ""
           }`}
           actions={(
-            <button
-              onClick={() => void load()}
-              disabled={loading || busy}
-              className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-              Refresh
-            </button>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/connect-phone"
+                className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors shrink-0"
+              >
+                <Smartphone className="w-4 h-4" />
+                Sign in a phone
+              </Link>
+              <button
+                onClick={() => void load()}
+                disabled={loading || busy}
+                className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                Refresh
+              </button>
+            </div>
           )}
         />
       )}
@@ -640,6 +653,14 @@ export default function Devices() {
                   <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
                     Connected
                   </span>
+                  {currentDevice.pushStatus === "not-configured" && (
+                    <span
+                      title="This installation has no push provider or relay configured for this device"
+                      className="text-[10px] font-medium px-1.5 py-px rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 shrink-0"
+                    >
+                      push not set up on this installation
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-muted-foreground truncate">
                   <span title={absTime(currentDevice.createdAtMs ?? currentDevice.approvedAtMs)}>
@@ -820,7 +841,7 @@ export default function Devices() {
                         </div>
                       ) : (
                         <>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-medium text-foreground truncate">
                               {name}
                             </span>
@@ -835,6 +856,14 @@ export default function Devices() {
                             {note && (
                               <span className="text-[10px] font-medium px-1.5 py-px rounded bg-muted text-muted-foreground shrink-0">
                                 {note}
+                              </span>
+                            )}
+                            {d.pushStatus === "not-configured" && (
+                              <span
+                                title="This installation has no push provider or relay configured for this device"
+                                className="text-[10px] font-medium px-1.5 py-px rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 shrink-0"
+                              >
+                                push not set up on this installation
                               </span>
                             )}
                           </div>

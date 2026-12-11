@@ -70,11 +70,15 @@ const RECIPE_SET = [
   "fields",
   "figures",
   "flip-cards",
+  "flow-diagram",
+  "grouped-bars",
   "line-chart",
   "linked-rows",
   "method-card",
+  "metric-tiles",
   "one-tap",
   "one-thing",
+  "org-chart",
   "pick-and-reveal",
   "pick-one",
   "picture-tiles",
@@ -87,9 +91,11 @@ const RECIPE_SET = [
   "score-review",
   "sections",
   "spec-table",
+  "stacked-bars",
   "tabbed-detail",
   "table-rows",
   "time-slots",
+  "timeline-bars",
   "yes-or-no",
 ];
 
@@ -101,8 +107,18 @@ const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = {
 const OWNED = new Set(Object.values(SKILL_RECIPES).flat());
 /** What the nano lists: every recipe no skill owns. */
 const NANO_SET = RECIPE_SET.filter((name) => !OWNED.has(name));
-/** The recipes added after DECISIONS 75 renamed the set, so with no old name in `renames.json` (lane cards-table-recipes). */
-const BORN_SHAPED = new Set(["table-rows", "bar-chart", "line-chart"]);
+/** The recipes added after DECISIONS 75 renamed the set, so with no old name in `renames.json` (lane cards-table-recipes; T-1204). */
+const BORN_SHAPED = new Set([
+  "table-rows",
+  "bar-chart",
+  "line-chart",
+  "org-chart",
+  "flow-diagram",
+  "grouped-bars",
+  "stacked-bars",
+  "timeline-bars",
+  "metric-tiles",
+]);
 
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
 // time-slots' pick is a ChoiceCards a template draws per day, its options bound under the day: the projection reads a
@@ -217,7 +233,9 @@ describe("what each recipe is for", () => {
   it("names the kinds it shows in a hint of a few words, one line under 50 characters (DECISIONS 75)", () => {
     expect(RECIPE_HINT_MAX_CHARS).toBe(49);
     for (const recipe of listRecipes()) {
-      expect(recipe.hint, recipe.name).toMatch(/^[a-z][^\r\n]*[a-z]$/);
+      // Allow leading digits (e.g. "2 to 4...", "100%...") and acronyms/proper nouns ("KPIs", "Gantt") while still
+      // forbidding leading/trailing whitespace, newlines, or trailing punctuation.
+      expect(recipe.hint, recipe.name).toMatch(/^[a-zA-Z0-9][^\r\n]*[a-zA-Z0-9]$/);
       expect(recipe.hint.length, recipe.name).toBeLessThan(50);
       // A hint names what the card shows, never the recipes.
       expect(recipe.hint, recipe.name).not.toMatch(/recipe/i);
@@ -278,10 +296,11 @@ describe("what each recipe is for", () => {
       ["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"],
       ["route-rows"],
       ["spec-table", "table-rows"],
-      ["figures", "bar-chart", "line-chart"],
+      ["figures", "metric-tiles", "bar-chart", "grouped-bars", "stacked-bars", "line-chart"],
       ["progress"],
+      ["org-chart", "flow-diagram"],
       ["checklist", "method-card", "sections"],
-      ["time-slots"],
+      ["time-slots", "timeline-bars"],
       ["pictures", "one-thing"],
       ["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"],
     ]);
@@ -915,13 +934,14 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
             const answer = (recipe.data?.reveal as { answer?: unknown } | undefined)?.answer;
             const firstOf = (list: Array<Record<string, unknown>>) =>
               list.find((item) => item.value === answer) ?? list[0];
-            // The one more is told apart where an item is known by its value or, a bar, by its label (DECISIONS 92).
+            // The one more is told apart where an item is known by its id, value or, a bar, by its label (DECISIONS 92; T-1204).
             const moreOf = (list: Array<Record<string, unknown>>) => {
               const first = firstOf(list);
               return [
                 ...list,
                 {
                   ...first,
+                  ...(typeof first?.id === "string" ? { id: `${first.id}-more` } : {}),
                   ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}),
                   ...(typeof first?.label === "string" ? { label: `${first.label} more` } : {}),
                 },
@@ -929,15 +949,17 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
             };
             // A list laid under another's labels (a line's second series under its points) shrinks and grows with it.
             const partner = ALIGNED[recipe.name]?.[key];
-            const both = (count: typeof moreOf) => ({
+            const shrinkCleared = recipe.name === "flow-diagram" && key === "nodes" ? { edges: [] } : {};
+            const both = (count: typeof moreOf, shrink = false) => ({
               ...recipe.data,
+              ...(shrink ? shrinkCleared : {}),
               [key]: count(items),
               ...(partner ? { [partner]: count(recipe.data?.[partner] as Array<Record<string, unknown>>) } : {}),
             });
             expect(
               builds(
                 recipe.name,
-                both((list) => [firstOf(list)]),
+                both((list) => [firstOf(list)], true),
               ),
             ).toEqual([]);
             expect(builds(recipe.name, both(moreOf))).toEqual([]);

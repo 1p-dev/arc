@@ -24,6 +24,7 @@
 // no part calls a provider on a key from the environment.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { profilesRefusingModel } from "../canon/model-account-refusal.js";
 import {
   attemptProviderDispatch,
   type ProviderResultAssessment,
@@ -37,14 +38,15 @@ import {
   loadAuthProfileStoreForRuntime,
   selectAuthProfile,
 } from "./auth-profiles.js";
+import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
+import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
   classifyProviderAccountFailure,
   createProviderAccountFailureReporter,
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
-import { profilesPassedOverForModel } from "./providers/router-derived-models.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -270,6 +272,16 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     // Env key, inline key, or an unreadable store: one binding, no rotation.
     return attemptFallback();
   }
+  // Use in Arc (T-1206): a provider whose every account is off in Arc is tried on none of them and on no fallback
+  // binding either: the caller's own binding may hold an off account's key (pi's registry), so no attempt is made.
+  if (everyAccountOffInArc(store, candidates)) {
+    throw new FailoverError(accountUseRefusalMessage(store, candidates[0], "not_used_in_arc"), {
+      reason: "no_usable_account",
+      code: "not_used_in_arc",
+      provider,
+      model: params.model.id,
+    });
+  }
 
   const chooseMove = params.chooseMove;
 
@@ -277,14 +289,18 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   // while the memo stands. Seeded into `tried` so selection passes over them
   // exactly as it does an account this run has already burned.
   // A router's derived account serves only its own models (router full integration, S3).
-  const tried = new Set<string>(
-    profilesPassedOverForModel({
+  const tried = new Set<string>([
+    ...profilesRefusingModel({
       provider,
       modelId: params.model.id,
       profileIds: candidates,
-      storedProfiles: store.profiles as Record<string, unknown>,
     }),
-  );
+    ...virtualProfilesNotServingModel({
+      profiles: store.profiles,
+      profileIds: candidates,
+      modelId: params.model.id,
+    }),
+  ]);
   if (tried.size >= candidates.length) {
     // Every account has refused: asking again would spend a live request per
     // account to be told the same thing. Raise the verdict the model chain
@@ -316,6 +332,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         cfg: params.cfg,
         store,
         provider,
+        modelId: params.model.id,
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
@@ -442,6 +459,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         cfg: params.cfg,
         store,
         provider,
+        modelId: params.model.id,
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,

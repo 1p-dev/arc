@@ -211,6 +211,41 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     expect(result.meta.error).toBeUndefined();
   });
 
+  it("aims overflow compaction at the window the provider named when it is smaller than the row's (A3)", async () => {
+    // A 1M row, and a provider whose overflow names 128k: the model behind it changed to a smaller window.
+    const guard = await import("../context-window-guard.js");
+    vi.mocked(guard.resolveContextWindowInfo).mockReturnValueOnce({ tokens: 1_000_000, source: "model" });
+    const overflowError = new Error(
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 140000 tokens > 128000 maximum"}}',
+    );
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }))
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValueOnce(
+      makeCompactionSuccess({ summary: "Compacted session", firstKeptEntryId: "entry-8", tokensBefore: 140000 }),
+    );
+
+    await runEmbeddedPiAgent(overflowBaseRunParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledWith(expect.objectContaining({ tokenBudget: 128000 }));
+  });
+
+  it("keeps the row's window for overflow compaction when the provider names a larger limit or none", async () => {
+    const overflowError = new Error(
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 277403 tokens > 400000 maximum"}}',
+    );
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }))
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValueOnce(
+      makeCompactionSuccess({ summary: "Compacted session", firstKeptEntryId: "entry-8", tokensBefore: 277403 }),
+    );
+
+    await runEmbeddedPiAgent(overflowBaseRunParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledWith(expect.objectContaining({ tokenBudget: 200000 }));
+  });
+
   it("surfaces a provider-confirmed impossible base prompt without compaction or retry", async () => {
     const lifecycle: Array<Record<string, unknown>> = [];
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(
@@ -510,7 +545,10 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "overflow-routing-"));
     process.env.PLAYER_ONE_TEST_ROUTING_DB = pathMod.join(dir, "routing.db");
     const store = await import("../routing/store.js");
+    const providersStore = await import("../providers/store.js");
     const { flushRouterCaches } = await import("../routing/router.js");
+    providersStore.setProvidersDbPathForTests(pathMod.join(dir, "providers.db"));
+    providersStore.upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     store.closeRoutingStore();
     flushRouterCaches();
     store.writeRoutingTable({
@@ -527,6 +565,7 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       ).rejects.toBe(normalized);
     } finally {
       delete process.env.PLAYER_ONE_TEST_ROUTING_DB;
+      providersStore.setProvidersDbPathForTests(null);
       store.closeRoutingStore();
       flushRouterCaches();
     }
@@ -540,5 +579,57 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       }),
     );
     expect(mockedResolveFailoverStatus).toHaveBeenCalledWith("rate_limit");
+  });
+
+  it("escapes context overflow during a pre-compaction-check run without triggering overflow compaction or truncation", async () => {
+    const overflowErr = makeOverflowError();
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: overflowErr }));
+    mockedSessionLikelyHasOversizedToolResults.mockReturnValue(true);
+
+    const result = await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      inputSystemEntry: {
+        type: "pre-compaction-check",
+        text: "Run pre-compaction pinned saves.",
+        idempotencyKey: "pre-compaction-check:cmp-overflow",
+      },
+    });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+    expect(mockedCompactDirect).not.toHaveBeenCalled();
+    expect(mockedTruncateOversizedToolResultsInSession).not.toHaveBeenCalled();
+    expect(result.meta.error?.kind).toBe("context_overflow");
+  });
+
+  it("fires onRunStarted only after acquiring lanes and never when withdrawn before start", async () => {
+    const events: string[] = [];
+    const enqueue = async <T>(task: () => Promise<T> | T): Promise<T> => {
+      events.push("lane-acquired");
+      return await task();
+    };
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      enqueue,
+      onRunStarted: () => {
+        events.push("run-started");
+      },
+    });
+
+    expect(events).toEqual(["lane-acquired", "lane-acquired", "run-started"]);
+
+    const withdrawn = new AbortController();
+    withdrawn.abort(new Error("withdrawn"));
+    const onRunStartedWithdrawn = vi.fn();
+    await expect(
+      runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        enqueue,
+        withdrawSignal: withdrawn.signal,
+        onRunStarted: onRunStartedWithdrawn,
+      }),
+    ).rejects.toThrow();
+    expect(onRunStartedWithdrawn).not.toHaveBeenCalled();
   });
 });

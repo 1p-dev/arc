@@ -111,16 +111,20 @@ afterEach(() => {
 
 const calls = (method: string) => mocks.request.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
 
-describe("the Memory group of the Add an account dialog", () => {
-  it("offers Fold Community and Fold once the runtime declares them, each with how it connects and bills", async () => {
+describe("the Memory Accounts Add an account dialog", () => {
+  it("offers Fold Community and Fold alone (zero AI providers or group rail), each with how it connects and bills", async () => {
     renderAddAccount({ step: "choose", group: "memory" });
     await waitFor(() => expect(hasCard("memory:fold-cloud")).toBe(true));
-    expect(document.querySelector("[data-provider-group='memory']")).toHaveAttribute("aria-selected", "true");
+    expect(document.querySelector("[data-provider-group='memory']")).not.toBeNull();
+    expect(document.querySelector("[data-provider-group='all']")).toBeNull();
+    expect(document.querySelector("[data-provider-group='chat']")).toBeNull();
+    expect(hasCard("custom")).toBe(false);
     expect(cardOf("memory:fold-cloud").querySelector("[data-billing]")).toHaveAttribute("data-billing", "pay_per_use");
     expect(cardOf("memory:fold-community").querySelector("[data-billing]")).toHaveAttribute("data-billing", "free");
     expect(cardOf("memory:fold-community")).toHaveTextContent("Address and key");
     // Fold's form asks for a personal access token, so its card says so.
     expect(cardOf("memory:fold-cloud")).toHaveTextContent("Personal access token");
+    expect(calls("providers.available")).toEqual([]);
   });
 
   /** Fold chosen and connected with a token: the dialog is on its last step. */

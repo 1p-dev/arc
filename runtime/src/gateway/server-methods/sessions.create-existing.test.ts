@@ -146,4 +146,28 @@ describe("sessions.create on a key that already has a row", () => {
     expect(answer.payload?.entry).toMatchObject({ sessionId });
     expect(answer.payload?.entry).not.toHaveProperty("lastTurn");
   });
+
+  it("stamps messageOrigin=api on a new dashboard chat created by a non-owner app, leaving operator chats unstamped", async () => {
+    const appKey = "agent:main:dashboard:non-owner-app-chat";
+    let appAnswer: Answer | undefined;
+    await sessionsHandlers["sessions.create"]({
+      params: { key: appKey, agentId: "main" },
+      respond: ((ok: boolean, payload?: Record<string, unknown>, error?: Answer["error"]) => {
+        appAnswer = { ok, payload, error };
+      }) as never,
+      req: { type: "req", id: "2", method: "sessions.create" },
+      client: {
+        connect: { role: "operator", scopes: ["operator.write"] },
+        internal: { app: { source: "workspace", name: "app-non-owner", mintedByOwner: false } },
+      } as never,
+      isWebchatConnect: () => false,
+      context: createContext(),
+    });
+    expect(appAnswer?.ok).toBe(true);
+    expect(loadSessionEntry(appKey).entry?.messageOrigin).toBe("api");
+
+    const opKey = "agent:main:dashboard:operator-own-chat";
+    expect((await create({ key: opKey, agentId: "main" }, ["operator.admin", "operator.write"])).ok).toBe(true);
+    expect(loadSessionEntry(opKey).entry?.messageOrigin).toBeUndefined();
+  });
 });

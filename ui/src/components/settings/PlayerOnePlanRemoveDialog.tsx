@@ -13,7 +13,7 @@ import type { PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 /**
  * Removing a Player One AI plan account (A-1201-11) asks once, in the runtime's own words: Player One AI may be the
  * only AI. Keep leaves it; Remove removes it, and nothing adds it back by itself (the Player One Provider card's
- * Check again can). The same shape as `RouterDerivedRemoveDialog`.
+ * Use this plan can). The same shape as `DisconnectReferencesDialog`.
  */
 export function PlayerOnePlanRemoveDialog({
   name,

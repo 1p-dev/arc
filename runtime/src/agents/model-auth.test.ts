@@ -1,6 +1,8 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { streamSimpleOpenAICompletions } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import openaiPlugin from "../../extensions/openai/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { CUSTOM_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
@@ -16,6 +18,18 @@ import {
   resolveModelAuthMode,
 } from "./model-auth.js";
 import { TEST_HARNESS_API_KEY, TEST_HARNESS_PROVIDER_ID } from "./test-harness/catalog.js";
+
+// The missing-key refusal asks the owning plugin for its message
+// (buildProviderMissingAuthMessageWithPlugin). Through the loader that is a cold
+// jiti transpile of extensions/openai behind it, 110-128 s on a busy runner
+// (T-1207); imported through vitest it costs an ordinary import
+// (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([openaiPlugin]);
 
 describe("test harness provider auth", () => {
   afterEach(() => {
@@ -420,8 +434,9 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
     });
   });
 
-  it("finds a kept-out key when the provider's account used automatically is a sign-in the call cannot carry", async () => {
-    // The kind's partition reads the keys alone, so its answer when every key is kept out is a key, not the sign-in.
+  it("refuses a kept-out key when the provider's account used automatically is a sign-in the call cannot carry", async () => {
+    // T-1207 (Mai 13:02, the Plan Owner 13:07): a placed account counts whatever the call can carry, so the kept-out
+    // key is never its fallback; the call refuses in plain words and hands out no key.
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -446,7 +461,7 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
         routableFor: "chat",
         allowProviderPlugins: false,
       }),
-    ).resolves.toMatchObject({ apiKey: "raw-api-key", profileId: "raw-provider:key", mode: "api-key" });
+    ).rejects.toMatchObject({ code: "only_when_picked", reason: "no_usable_account" });
   });
 
   it("still takes a key used automatically before one kept out", async () => {

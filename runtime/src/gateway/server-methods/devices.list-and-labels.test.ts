@@ -9,6 +9,7 @@
  * retired device must not survive.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PushService } from "../../push/service.js";
 import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   rotateDeviceToken: vi.fn(),
   summarizeDeviceTokens: vi.fn(() => undefined),
   peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
+  peekProcessPushService: vi.fn<() => PushService | null>(() => null),
   revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
 }));
 
@@ -57,6 +59,11 @@ vi.mock("../player-one-auth-process.js", () => ({
   peekProcessPlayerOneAuthService: mocks.peekProcessPlayerOneAuthService,
   getProcessPlayerOneAuthService: vi.fn(),
   setProcessPlayerOneAuthServiceForTest: vi.fn(),
+}));
+
+vi.mock("../../push/process.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../push/process.js")>()),
+  peekProcessPushService: mocks.peekProcessPushService,
 }));
 
 import { STALE_AFTER_DAYS } from "../../infra/device-pairing.js";
@@ -118,6 +125,7 @@ beforeEach(() => {
   mocks.peekProcessPlayerOneAuthService.mockReturnValue({
     revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
   } as unknown as PlayerOneAuthService);
+  mocks.peekProcessPushService.mockReturnValue(null);
   mocks.revokeCompanionKeysForDevice.mockResolvedValue(0);
 });
 
@@ -202,6 +210,35 @@ describe("device.pair.list rows", () => {
     expect(pending[0]?.sameMachineAsNames).toEqual(["Studio PC", "gone"]);
     // A request with no advisory keeps the shape it always had.
     expect(pending[1]).not.toHaveProperty("sameMachineAsNames");
+  });
+
+  it("reports pushStatus for devices with push registrations and omits it for others and the reserved device", async () => {
+    mocks.peekProcessPushService.mockReturnValue({
+      devicePushStatus: async () =>
+        new Map([
+          ["iphone-off", "not-configured"],
+          ["android-ready", "ready"],
+          [RESERVED_DEVICE_ID, "not-configured"],
+        ]),
+    } as unknown as PushService);
+    mocks.listDevicePairing.mockResolvedValue({
+      pending: [],
+      paired: [
+        pairedRow({ deviceId: "iphone-off", displayName: "iPhone" }),
+        pairedRow({ deviceId: "android-ready", displayName: "Pixel" }),
+        pairedRow({ deviceId: "browser-1", displayName: "Chrome" }),
+        pairedRow({ deviceId: RESERVED_DEVICE_ID }),
+      ],
+    });
+
+    const { respond } = await callDeviceHandler("device.pair.list", {});
+    const rows = respondedPayload(respond).paired as Array<Record<string, unknown>>;
+    const byId = new Map(rows.map((row) => [row.deviceId, row]));
+
+    expect(byId.get("iphone-off")?.pushStatus).toBe("not-configured");
+    expect(byId.get("android-ready")?.pushStatus).toBe("ready");
+    expect(byId.get("browser-1")).not.toHaveProperty("pushStatus");
+    expect(byId.get(RESERVED_DEVICE_ID)).not.toHaveProperty("pushStatus");
   });
 });
 

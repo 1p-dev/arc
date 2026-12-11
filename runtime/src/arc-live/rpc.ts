@@ -106,7 +106,8 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
           return unknownSession(respond);
         }
         const keys = tree.rows.map((row) => row.key);
-        const answer = buildArcTree({ tree, latest: readLatestEntries(live.journalDb(), keys) });
+        const divisionNames = live.readDivisionNames?.(tree.rootKey);
+        const answer = buildArcTree({ tree, latest: readLatestEntries(live.journalDb(), keys), divisionNames });
         respond(true, { ok: true, ...answer });
       },
       ARC_LIVE_METHODS.tree,
@@ -135,10 +136,11 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
           tree.rows.map((row) => row.key),
           limit.value,
         );
+        const divisionNames = live.readDivisionNames?.(tree.rootKey);
         respond(true, {
           ok: true,
           rootKey: tree.rootKey,
-          items: buildWaitingItems({ rows: tree.rows, entries: waiting.items }),
+          items: buildWaitingItems({ rows: tree.rows, entries: waiting.items, divisionNames }),
           // The tree or the list was cut: some of what waits may not be here.
           truncated: tree.truncated || waiting.truncated,
         });
@@ -163,11 +165,13 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
         }
         // The pretend arc's Now lists the requests of its own chats, and no other arc's does.
         const pending = live.pendingRequests(NEEDS_SCAN_ROWS + 1, live.isPretendChat(sessionKey));
+        const divisionNames = live.readDivisionNames?.(tree.rootKey);
         const needs = buildNeedItems({
           rows: tree.rows,
           requests: pending.slice(0, NEEDS_SCAN_ROWS),
           limit: limit.value,
           requestsCut: pending.length > NEEDS_SCAN_ROWS,
+          divisionNames,
         });
         respond(true, {
           ok: true,

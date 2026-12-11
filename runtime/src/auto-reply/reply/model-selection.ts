@@ -1,3 +1,8 @@
+import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
+import {
+  parsePinnedModelOverride,
+  resolveStoredSessionPinProfileId,
+} from "../../agents/auth-profiles/payer-affinity.js";
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -14,6 +19,7 @@ import {
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
+import { isPoolListFenced } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -21,7 +27,6 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
-import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
@@ -49,10 +54,10 @@ type ModelSelectionState = {
   needsModelCatalog: boolean;
   /** The route the default model came from, for its per-entry thinking levels. */
   route?: ResolvedRoute;
-  /** When the run is on a pin moved to a plan, the row it was picked as: the walk tries it next (sessions/moved-pin-fallbacks.ts). */
-  pickedRow?: string;
   /** The run is on the chat's own pin (its own or a thread parent's), not on a route's row (T-15b94974f8f3). */
   pinned?: boolean;
+  /** Optional hard payer-affinity profile ID carried on the stored pin or route primary. */
+  pinnedProfileId?: string;
 };
 
 function shouldLogModelSelectionTiming(): boolean {
@@ -77,31 +82,33 @@ const FUZZY_VARIANT_TOKENS = ["lightning", "preview", "mini", "fast", "turbo", "
 export type StoredModelOverride = {
   provider?: string;
   model: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
   source: "session" | "parent";
-  /** The row the pin was picked as, when it moved to a plan: read from the entry the pin came from, a thread's parent included. */
-  pickedRow?: string;
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
   provider?: string;
   model: string;
+  authProfileOverride?: string;
+  authProfileOverrideSource?: "auto" | "user";
 } | null {
   const model = entry?.modelOverride?.trim();
   if (!model) {
     return null;
   }
   const provider = entry?.providerOverride?.trim() || undefined;
-  return { provider, model };
-}
-
-function pickedRowFor(
-  entry: SessionEntry | undefined,
-  override: { provider?: string; model: string },
-): { pickedRow?: string } {
-  const pickedRow = override.provider
-    ? pickedRowOfMovedPin(entry, { provider: override.provider, model: override.model })
-    : undefined;
-  return pickedRow ? { pickedRow } : {};
+  const authProfileOverride = entry?.authProfileOverride?.trim() || undefined;
+  return {
+    provider,
+    model,
+    ...(authProfileOverride
+      ? {
+          authProfileOverride,
+          ...(entry?.authProfileOverrideSource ? { authProfileOverrideSource: entry.authProfileOverrideSource } : {}),
+        }
+      : {}),
+  };
 }
 
 function resolveParentSessionKeyCandidate(params: { sessionKey?: string; parentSessionKey?: string }): string | null {
@@ -123,7 +130,10 @@ export function resolveStoredModelOverride(params: {
   parentSessionKey?: string;
   /** Without it a per-token pin is read as stored (no subscription preference). */
   cfg?: PlayerOneConfig;
+  /** Active account pool ID (D-1203) so pin reconciliation evaluates availability within the pool. */
+  poolId?: string;
 }): StoredModelOverride | null {
+  const effectivePoolId = params.poolId?.trim() || params.sessionEntry?.poolId?.trim() || undefined;
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
   reconcileSessionModelPin({
@@ -131,10 +141,11 @@ export function resolveStoredModelOverride(params: {
     cfg: params.cfg,
     storePath: params.storePath,
     sessionKey: params.sessionKey,
+    ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
   });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
-    return { ...direct, source: "session", ...pickedRowFor(params.sessionEntry, direct) };
+    return { ...direct, source: "session" };
   }
   const parentKey = resolveParentSessionKeyCandidate({
     sessionKey: params.sessionKey,
@@ -145,12 +156,18 @@ export function resolveStoredModelOverride(params: {
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
-  reconcileSessionModelPin({ entry: parentEntry, cfg: params.cfg, storePath: params.storePath, sessionKey: parentKey });
+  reconcileSessionModelPin({
+    entry: parentEntry,
+    cfg: params.cfg,
+    storePath: params.storePath,
+    sessionKey: parentKey,
+    ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
+  });
   const parentOverride = resolveModelOverrideFromEntry(parentEntry);
   if (!parentOverride) {
     return null;
   }
-  return { ...parentOverride, source: "parent", ...pickedRowFor(parentEntry, parentOverride) };
+  return { ...parentOverride, source: "parent" };
 }
 
 function scoreFuzzyMatch(params: {
@@ -304,6 +321,7 @@ export async function createModelSelectionState(params: {
   let provider = params.provider;
   let model = params.model;
 
+  const activePoolId = params.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
   const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
   const initialStoredOverride = resolveStoredModelOverride({
     sessionEntry,
@@ -311,6 +329,7 @@ export async function createModelSelectionState(params: {
     sessionKey,
     parentSessionKey,
     cfg,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
   });
   const hasStoredOverride = Boolean(initialStoredOverride);
   const configuredModelCatalog = buildConfiguredModelCatalog({ cfg });
@@ -380,7 +399,8 @@ export async function createModelSelectionState(params: {
 
   if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
-    const overrideModel = sessionEntry.modelOverride?.trim();
+    const rawOverrideModel = sessionEntry.modelOverride?.trim();
+    const overrideModel = rawOverrideModel ? parsePinnedModelOverride(rawOverrideModel).model : undefined;
     // A pin with no provider, and no route default to read it against, is read
     // through the catalogue; one that names no single model is left alone here.
     const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
@@ -420,21 +440,51 @@ export async function createModelSelectionState(params: {
     sessionKey,
     parentSessionKey,
     cfg,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
   });
   // Skip stored session model override only when an explicit heartbeat.model
   // was resolved. Heartbeat runs without heartbeat.model should still inherit
   // the regular session/parent model override behavior.
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   let pinRan = false;
-  let pickedRow: string | undefined;
+  let pinnedProfileId: string | undefined;
   if (storedOverride?.model && !skipStoredOverride) {
-    const normalizedStoredOverride = modelRefFor(storedOverride.provider || defaultProvider, storedOverride.model, cfg);
-    if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride)) {
+    const parsedStored = parsePinnedModelOverride(storedOverride.model);
+    const normalizedStoredOverride = parsedStored.model
+      ? modelRefFor(storedOverride.provider || defaultProvider, parsedStored.model, cfg)
+      : null;
+    let storedPinOutsideHardPool = false;
+    if (normalizedStoredOverride && isPoolListFenced(activePoolId)) {
+      const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
+      const poolStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      storedPinOutsideHardPool =
+        resolveAuthProfileOrder({
+          cfg,
+          store: poolStore,
+          provider: normalizedStoredOverride.provider,
+          modelId: normalizedStoredOverride.model,
+          poolId: activePoolId,
+          routableFor: "chat",
+          ...(storedOverride.authProfileOverride && storedOverride.authProfileOverrideSource === "user"
+            ? { named: [storedOverride.authProfileOverride] }
+            : {}),
+        }).length === 0;
+    }
+    if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride) && !storedPinOutsideHardPool) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
-      pickedRow = storedOverride.pickedRow;
+      const { ensureAuthProfileStore: pinStore } = await import("../../agents/auth-profiles.runtime.js");
+      pinnedProfileId = resolveStoredSessionPinProfileId({
+        modelOverride: storedOverride.model,
+        authProfileOverride: storedOverride.authProfileOverride,
+        authProfileOverrideSource: storedOverride.authProfileOverrideSource,
+        store: pinStore(undefined, { allowKeychainPrompt: false }),
+      });
     }
+  }
+  if (!pinRan && params.route?.primaryProfileId) {
+    pinnedProfileId = params.route.primaryProfileId;
   }
 
   if (sessionEntry && sessionStore && sessionKey && sessionEntry.authProfileOverride) {
@@ -445,7 +495,18 @@ export async function createModelSelectionState(params: {
     logStage("auth-profile-store-loaded", `profiles=${Object.keys(store.profiles).length}`);
     const profile = store.profiles[sessionEntry.authProfileOverride];
     const providerKey = normalizeProviderId(provider);
-    if (!profile || normalizeProviderId(profile.provider) !== providerKey) {
+    const outsideHardPool =
+      Boolean(profile && normalizeProviderId(profile.provider) === providerKey && isPoolListFenced(activePoolId)) &&
+      !resolveAuthProfileOrder({
+        cfg,
+        store,
+        provider,
+        ...(model ? { modelId: model } : {}),
+        poolId: activePoolId,
+        routableFor: "chat",
+        ...(sessionEntry.authProfileOverrideSource === "user" ? { named: [sessionEntry.authProfileOverride] } : {}),
+      }).includes(sessionEntry.authProfileOverride);
+    if (!profile || normalizeProviderId(profile.provider) !== providerKey || outsideHardPool) {
       await clearSessionAuthProfileOverride({
         sessionEntry,
         sessionStore,
@@ -535,8 +596,8 @@ export async function createModelSelectionState(params: {
     resolveDefaultReasoningLevel,
     needsModelCatalog,
     route: params.route,
-    ...(pickedRow ? { pickedRow } : {}),
     ...(pinRan ? { pinned: true } : {}),
+    ...(pinnedProfileId ? { pinnedProfileId } : {}),
   };
 }
 

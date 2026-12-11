@@ -33,7 +33,7 @@ Intent is what people want and why, in their own words: what is asked, what done
 - **A lead** (`arc-lead`): holds its division's intent (its goal, list and decisions), groups its work into named rounds, checks each ask is clear, hands it to the worker that already knows that ground, and checks the work when the worker checks in. It never decides how, does no work, and settles what it can.
 - **Workers** (`arc-worker`): long-lived sessions of any kind, a coding harness included, that do the work end to end, the how included. They get up to speed from memory first, review their own work, update the record and save what they learned.
 
-**A fractal.** Every level is a copy of the one above: a division that grows too big for one lead becomes divisions of its own, each with a lead, its own goal and its own list, and its lead holds them as the operator's chat holds it. Add a level only when one lead can no longer hold its part: each level is one more hop for every decision.
+**A fractal.** Every level is a copy of the one above: a division that grows too big for one lead becomes divisions of its own, each with a lead, its own goal and its own list, and its lead holds them as the operator's chat holds it. A lead may also start a temporary sub-lead as Plan Owner for a big multi-step plan (`arc-plan`), reusing the division's workers and closing once seen in use. Add a level only when one lead can no longer hold its part: each level is one more hop for every decision.
 
 **Read as orders are read.** Information runs from intent to detail: the goal, the list, then each item and its work. Each level links down to the level below and never copies it, and each session reads only as deep as its job needs.
 
@@ -42,7 +42,7 @@ Intent is what people want and why, in their own words: what is asked, what done
 An example: an events company runs an arc with a division for each of its three big events this year, and one for its suppliers.
 
 1. The operator tells their chat: "For the Valletta gala, find a venue for 200 guests in March, under €10,000. Ask the three hotels we used last year first."
-2. The chat plays that back in a line, gets a yes, and sends it to the gala's lead, in the operator's words.
+2. The chat sends it to the gala's lead, in the operator's words.
 3. The lead checks it is clear (what, why, done when), puts it on the gala's list in the operator's words, places it in the current round ("Venue shortlist"), and sends it to the worker who already handled the gala's catering, since it knows the guest list and the budget. With it goes the worker's memory list.
 4. The worker searches memory first (last year's hotels, what the suppliers division learned about them), asks the three hotels first as told, builds the shortlist, checks its own work, updates the item, saves what it learned about the hotels, and checks in with a line and a link.
 5. The lead runs its check-in list (memory searched, as asked, its review detailed, the record updated), and accepts it. Nothing needed the operator, so nothing went up.
@@ -98,4 +98,5 @@ An arc's repos can be hosted (GitHub or similar) and shared with other teams, ea
 - **`arc-plan`:** the plan a medium or big piece of work starts with; `arc-coding-plan` adds what code needs.
 - **`arc-team-room`:** only when other teams share the arc's repos.
 - **Packs** add what one kind of work needs on top of the roles, such as `arc-coding` for code; others, such as events, can follow.
+- **`arc-health-coding`:** what code adds to the operator's chat's pace check.
 - **`arc-coding-setup`:** getting each repo ready before any coding division starts.

@@ -8,7 +8,7 @@ import { registerRunModelSwitch } from "../agents/pi-embedded-runner/run/model-s
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
   resetModelFallbackFixture,
-  seedRoutingDefaultChain,
+  seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import {
@@ -44,6 +44,42 @@ import {
 
 async function getSessionsHandlers() {
   return (await import("./server-methods/sessions.js")).sessionsHandlers;
+}
+
+/**
+ * The routed default these tests list. The router keeps only connected
+ * providers' rows, and the gateway under test loads no provider extension
+ * (openai's included), so the route runs on a fixture-catalogue provider,
+ * connected the way this gateway reads its config: an auth profile in the
+ * config file its loadConfig reads on every call. Restored when the test ends.
+ */
+const ROUTED_PROVIDER = "player-one-fixture-api";
+const ROUTED_MODEL = "api-flagship";
+
+async function connectRoutedProviderForGateway(): Promise<void> {
+  const { deleteProvider, getProvider, upsertProvider } = await import("../agents/providers/store.js");
+  const { flushRouterCaches } = await import("../agents/routing/router.js");
+  const before = getProvider(ROUTED_PROVIDER);
+  upsertProvider({ id: ROUTED_PROVIDER, type: ROUTED_PROVIDER, enabled: true, discovery: false }, "operator");
+  flushRouterCaches();
+  onTestFinished(() => {
+    if (before) {
+      upsertProvider(
+        {
+          id: before.id,
+          type: before.type,
+          enabled: before.enabled,
+          discovery: before.discovery,
+          ...(before.baseUrl ? { baseUrl: before.baseUrl } : {}),
+          ...(before.api ? { api: before.api } : {}),
+        },
+        "operator",
+      );
+    } else {
+      deleteProvider(ROUTED_PROVIDER);
+    }
+    flushRouterCaches();
+  });
 }
 
 const sessionCleanupMocks = vi.hoisted(() => ({
@@ -1243,7 +1279,8 @@ describe("gateway server sessions", () => {
   test("lists and patches session store via sessions.* RPC", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     // The listed default is the router's (no model is written in code): route one.
-    seedRoutingDefaultChain(["openai/gpt-test-a"]);
+    seedConnectedRoutingDefaultChain([`${ROUTED_PROVIDER}/${ROUTED_MODEL}`]);
+    await connectRoutedProviderForGateway();
     onTestFinished(resetModelFallbackFixture);
     const now = Date.now();
     const recent = now - 30_000;
@@ -1336,7 +1373,7 @@ describe("gateway server sessions", () => {
     expect(list1.ok).toBe(true);
     expect(list1.payload?.path).toBe(storePath);
     expect(list1.payload?.sessions.some((s) => s.key === "global")).toBe(false);
-    expect(list1.payload?.defaults?.modelProvider).toBe("openai");
+    expect(list1.payload?.defaults?.modelProvider).toBe(ROUTED_PROVIDER);
     const main = list1.payload?.sessions.find((s) => s.key === "agent:main:main");
     expect(main?.totalTokens).toBeUndefined();
     expect(main?.totalTokensFresh).toBe(false);
@@ -1685,7 +1722,8 @@ describe("gateway server sessions", () => {
     };
     // The default model chain lives in the DB-backed routing store now; the
     // config-only agents.defaults.model above is no longer consulted.
-    seedRoutingDefaultChain(["openai/gpt-test-a"]);
+    seedConnectedRoutingDefaultChain([`${ROUTED_PROVIDER}/${ROUTED_MODEL}`]);
+    await connectRoutedProviderForGateway();
 
     await writeSessionStore({
       entries: {
@@ -1714,8 +1752,8 @@ describe("gateway server sessions", () => {
     expect(reset.ok).toBe(true);
     expect(reset.payload?.key).toBe("agent:main:main");
     expect(reset.payload?.entry.sessionId).not.toBe("sess-stale-model");
-    expect(reset.payload?.entry.modelProvider).toBe("openai");
-    expect(reset.payload?.entry.model).toBe("gpt-test-a");
+    expect(reset.payload?.entry.modelProvider).toBe(ROUTED_PROVIDER);
+    expect(reset.payload?.entry.model).toBe(ROUTED_MODEL);
     expect(reset.payload?.entry.contextTokens).toBeUndefined();
 
     ws.close();

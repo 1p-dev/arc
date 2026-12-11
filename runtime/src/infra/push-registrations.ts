@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-apps.js";
+import { removeVoipTokensForDevices, removeVoipTokensOfOtherUsers } from "./push-voip-tokens.js";
 
 /**
  * The phone apps' notification tokens, one file beside the pairing records.
@@ -60,7 +61,15 @@ export type PushRegistration = {
   updatedAtMs: number;
 };
 
-type PushRegistrationStateFile = { version: 1; registrations: PushRegistration[] };
+/**
+ * The file holds two lists: the phones' own tokens, and the tokens of Live
+ * Activities on those phones (`push-live-activities.ts`), which share the
+ * file's lock, mode, backup rule and every removal path a device has.
+ */
+type PushRegistrationStateFile = { version: 1; registrations: PushRegistration[]; liveActivities?: unknown[] };
+
+/** Both lists as read, the second still raw: `push-live-activities.ts` reads its own rows. */
+export type PushStoreState = { registrations: PushRegistration[]; liveActivities: unknown[] };
 
 const STATE_VERSION = 1;
 const MAX_DEVICE_NAME_CHARS = 64;
@@ -70,11 +79,11 @@ export const MAX_PLATFORM_DEVICE_ID_CHARS = 128;
 const REF_KEY_BYTES = 32;
 const REF_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-function newRefKey(): string {
+export function newRefKey(): string {
   return randomBytes(REF_KEY_BYTES).toString("base64url");
 }
 
-function storedRefKey(entry: unknown): string | undefined {
+export function storedRefKey(entry: unknown): string | undefined {
   const value = entry && typeof entry === "object" ? (entry as { refKey?: unknown }).refKey : undefined;
   return typeof value === "string" && REF_KEY_PATTERN.test(value) ? value : undefined;
 }
@@ -95,6 +104,55 @@ export function peekPushRegistrationCount(baseDir?: string): number | undefined 
   return knownCounts.get(resolvePushRegistrationsPath(baseDir));
 }
 
+/**
+ * Who a run's status could reach, as the file stood when this process last
+ * read or wrote it: the Android phones (FCM tokens), the iPhones' push-to-start
+ * tokens, and the chats an activity token is held for. `run-push.ts` reads it
+ * on every run event without touching the disk, so an instance with no phone
+ * for a chat does no work for that chat's runs. Kept beside `knownCounts`, by
+ * the same reads and writes.
+ */
+export type RunPushTargets = {
+  fcm: number;
+  /** Every Live Activity token: the push-to-start ones and the activities' own. */
+  liveActivities: number;
+  pushToStart: number;
+  /** The chats (session keys) with an activity token. */
+  chats: ReadonlySet<string>;
+};
+
+const knownRunTargets = resolveGlobalMap<string, RunPushTargets>(Symbol.for("player-one.push.run-targets"));
+
+/** The run status's possible receivers as last read or written, or undefined before this process has looked. */
+export function peekRunPushTargets(baseDir?: string): RunPushTargets | undefined {
+  return knownRunTargets.get(resolvePushRegistrationsPath(baseDir));
+}
+
+/** How many Live Activity tokens the file held when last read or written, or undefined before this process has looked. */
+export function peekLiveActivityCount(baseDir?: string): number | undefined {
+  return peekRunPushTargets(baseDir)?.liveActivities;
+}
+
+function noteCounts(filePath: string, store: PushStoreState): void {
+  knownCounts.set(filePath, store.registrations.length);
+  let pushToStart = 0;
+  const chats = new Set<string>();
+  for (const row of store.liveActivities) {
+    const chatId = row && typeof row === "object" ? (row as { chatId?: unknown }).chatId : undefined;
+    if (typeof chatId === "string" && chatId) {
+      chats.add(chatId);
+    } else {
+      pushToStart += 1;
+    }
+  }
+  knownRunTargets.set(filePath, {
+    fcm: store.registrations.filter((row) => row.kind === "fcm").length,
+    liveActivities: store.liveActivities.length,
+    pushToStart,
+    chats,
+  });
+}
+
 export function resolvePushRegistrationsPath(baseDir?: string): string {
   return path.join(resolvePairingPaths(baseDir, "devices").dir, "push-registrations.json");
 }
@@ -108,7 +166,7 @@ function optionalText(value: unknown, maxChars: number): string | undefined {
 }
 
 /** A platform device id as the relay takes it: printable, no spaces, at most 128 characters; anything else is none. */
-function platformDeviceIdOf(value: unknown): string | undefined {
+export function platformDeviceIdOf(value: unknown): string | undefined {
   const trimmed = typeof value === "string" ? value.trim() : "";
   return trimmed.length > 0 && trimmed.length <= MAX_PLATFORM_DEVICE_ID_CHARS && /^[\x21-\x7e]+$/.test(trimmed)
     ? trimmed
@@ -149,28 +207,82 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
   };
 }
 
-async function loadState(baseDir?: string): Promise<PushRegistration[]> {
+/** Both lists. Only under `withPushStoreLock`. */
+export async function loadPushStore(baseDir?: string): Promise<PushStoreState> {
   const filePath = resolvePushRegistrationsPath(baseDir);
   const raw = await readJsonFile<PushRegistrationStateFile>(filePath);
-  const stored = raw && typeof raw === "object" && Array.isArray(raw.registrations) ? raw.registrations : [];
+  const holder = raw && typeof raw === "object" ? raw : undefined;
+  const stored = Array.isArray(holder?.registrations) ? holder.registrations : [];
   const registrations = stored.flatMap((entry) => normalizeRecord(entry) ?? []);
+  const liveActivities = Array.isArray(holder?.liveActivities) ? holder.liveActivities : [];
   // A row stored before `refKey` was given one just now: keep it, or the next read would make another.
   if (registrations.length > 0 && !stored.every((entry) => storedRefKey(entry) !== undefined)) {
-    await persistState(registrations, baseDir);
+    await persistPushStore({ registrations, liveActivities }, baseDir);
   }
-  knownCounts.set(filePath, registrations.length);
-  return registrations;
+  noteCounts(filePath, { registrations, liveActivities });
+  return { registrations, liveActivities };
 }
 
-async function persistState(registrations: PushRegistration[], baseDir?: string): Promise<void> {
+/** Write both lists. Only under `withPushStoreLock`. */
+export async function persistPushStore(store: PushStoreState, baseDir?: string): Promise<void> {
   const filePath = resolvePushRegistrationsPath(baseDir);
-  const state: PushRegistrationStateFile = { version: STATE_VERSION, registrations };
+  const state: PushRegistrationStateFile = {
+    version: STATE_VERSION,
+    registrations: store.registrations,
+    ...(store.liveActivities.length > 0 ? { liveActivities: store.liveActivities } : {}),
+  };
   await writeJsonAtomic(filePath, state, {
     mode: 0o600,
     ensureDirMode: 0o700,
     trailingNewline: true,
   });
-  knownCounts.set(filePath, registrations.length);
+  noteCounts(filePath, store);
+}
+
+/** The one lock over the file, for this module and `push-live-activities.ts`. */
+export const withPushStoreLock = withLock;
+
+/**
+ * The Live Activity rows a removal also takes: every row of a device that
+ * went, or the rows holding a token that went (only the named device's rows
+ * when one is named). Read by field, so this module need not know the rest of
+ * a row's shape.
+ */
+function keepActivities(
+  rows: unknown[],
+  gone: { deviceIds?: ReadonlySet<string>; token?: string; ofDevice?: string },
+): unknown[] {
+  return rows.filter((row) => {
+    const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+    const deviceId = typeof record.deviceId === "string" ? record.deviceId : "";
+    if (gone.deviceIds?.has(deviceId)) {
+      return false;
+    }
+    const tokenGone = gone.token !== undefined && record.token === gone.token;
+    return !(tokenGone && (gone.ofDevice === undefined || gone.ofDevice === deviceId));
+  });
+}
+
+/**
+ * The `refKey` a Live Activity row of this device, kind and app already holds:
+ * a phone that registered an activity before its own token gets the same key,
+ * so one phone matches every `chatRef` it is sent with one key.
+ */
+function activityRefKey(rows: unknown[], deviceId: string, kind: PushKind, appId: PushAppId): string | undefined {
+  for (const row of rows) {
+    const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+    if (record.deviceId === deviceId && record.kind === kind && record.appId === appId) {
+      const key = storedRefKey(record);
+      if (key) {
+        return key;
+      }
+    }
+  }
+  return undefined;
+}
+
+async function loadState(baseDir?: string): Promise<PushRegistration[]> {
+  return (await loadPushStore(baseDir)).registrations;
 }
 
 export type RegisterPushTokenParams = {
@@ -200,7 +312,8 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
   }
   const now = params.now ?? Date.now();
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
+    const store = await loadPushStore(params.baseDir);
+    const all = store.registrations;
     const sameSlot = (row: PushRegistration) =>
       row.deviceId === deviceId && row.kind === params.kind && row.appId === params.appId;
     const sameToken = (row: PushRegistration) => row.token === params.token && row.kind === params.kind;
@@ -217,20 +330,58 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       ...(deviceName ? { deviceName } : {}),
       ...(locale ? { locale } : {}),
       preview: params.preview === true,
-      refKey: all.find(sameSlot)?.refKey ?? newRefKey(),
+      refKey:
+        all.find(sameSlot)?.refKey ??
+        activityRefKey(store.liveActivities, deviceId, params.kind, params.appId) ??
+        newRefKey(),
       ...(platformDeviceId ? { platformDeviceId } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,
     };
     const kept = all.filter((row) => !sameSlot(row) && !sameToken(row));
-    await persistState([...kept, next], params.baseDir);
+    await persistPushStore({ ...store, registrations: [...kept, next] }, params.baseDir);
     return next;
   });
 }
 
 /**
- * Drop one device's own token. False for a token the device does not hold, so
- * one phone cannot switch off another's notifications by naming its token.
+ * Set the preview choice of a device's own APNs registrations for one app, as
+ * its VoIP token was just registered with (`push-voip-tokens.ts`): an iPhone
+ * has one preview choice, whichever of its two tokens said it last. Returns
+ * how many rows changed. An FCM row is never touched: an Android phone has no
+ * VoIP token.
+ */
+export async function setApnsPreviewForDevice(params: {
+  deviceId: string;
+  appId: PushAppId;
+  preview: boolean;
+  baseDir?: string;
+}): Promise<number> {
+  const deviceId = params.deviceId.trim();
+  return await withLock(async () => {
+    const store = await loadPushStore(params.baseDir);
+    let changed = 0;
+    const next = store.registrations.map((row) => {
+      if (row.deviceId !== deviceId || row.appId !== params.appId || row.kind === "fcm") {
+        return row;
+      }
+      if (row.preview === params.preview) {
+        return row;
+      }
+      changed += 1;
+      return { ...row, preview: params.preview };
+    });
+    if (changed > 0) {
+      await persistPushStore({ ...store, registrations: next }, params.baseDir);
+    }
+    return changed;
+  });
+}
+
+/**
+ * Drop one device's own token, a phone's or a Live Activity's. False for a
+ * token the device does not hold, so one phone cannot switch off another's
+ * notifications by naming its token.
  */
 export async function unregisterPushToken(params: {
   deviceId: string;
@@ -239,17 +390,21 @@ export async function unregisterPushToken(params: {
 }): Promise<boolean> {
   const deviceId = params.deviceId.trim();
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
-    const kept = all.filter((row) => !(row.deviceId === deviceId && row.token === params.token));
-    if (kept.length === all.length) {
+    const store = await loadPushStore(params.baseDir);
+    const kept = store.registrations.filter((row) => !(row.deviceId === deviceId && row.token === params.token));
+    const liveActivities = keepActivities(store.liveActivities, { token: params.token, ofDevice: deviceId }); // secret-scan-ok: the caller's value passed on, no literal
+    if (kept.length === store.registrations.length && liveActivities.length === store.liveActivities.length) {
       return false;
     }
-    await persistState(kept, params.baseDir);
+    await persistPushStore({ registrations: kept, liveActivities }, params.baseDir);
     return true;
   });
 }
 
-/** Every removal path for a paired device owes the store this call. Returns how many rows went. */
+/**
+ * Every removal path for a paired device owes the store this call. Returns how
+ * many phone tokens went. Live Activities and VoIP tokens (`push-voip-tokens.ts`) go with them.
+ */
 export async function removePushRegistrationsForDevices(
   deviceIds: Iterable<string>,
   baseDir?: string,
@@ -258,15 +413,27 @@ export async function removePushRegistrationsForDevices(
   if (gone.size === 0) {
     return 0;
   }
-  return await withLock(async () => {
-    const all = await loadState(baseDir);
-    const kept = all.filter((row) => !gone.has(row.deviceId));
-    const removed = all.length - kept.length;
-    if (removed > 0) {
-      await persistState(kept, baseDir);
-    }
-    return removed;
-  });
+  // Both files, each whatever the other does: a failure on one must not leave the other's tokens behind.
+  const [voip, own] = await Promise.allSettled([
+    removeVoipTokensForDevices(gone, baseDir),
+    withLock(async () => {
+      const store = await loadPushStore(baseDir);
+      const kept = store.registrations.filter((row) => !gone.has(row.deviceId));
+      const liveActivities = keepActivities(store.liveActivities, { deviceIds: gone });
+      const removed = store.registrations.length - kept.length;
+      if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
+        await persistPushStore({ registrations: kept, liveActivities }, baseDir);
+      }
+      return removed;
+    }),
+  ]);
+  if (own.status === "rejected") {
+    throw own.reason;
+  }
+  if (voip.status === "rejected") {
+    throw voip.reason;
+  }
+  return own.value;
 }
 
 /**
@@ -279,15 +446,29 @@ export async function removePushRegistrationsOfOtherUsers(params: {
   baseDir?: string;
 }): Promise<number> {
   const deviceId = params.deviceId.trim();
-  return await withLock(async () => {
-    const all = await loadState(params.baseDir);
-    const kept = all.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
-    const removed = all.length - kept.length;
-    if (removed > 0) {
-      await persistState(kept, params.baseDir);
-    }
-    return removed;
-  });
+  const [voip, own] = await Promise.allSettled([
+    removeVoipTokensOfOtherUsers(params),
+    withLock(async () => {
+      const store = await loadPushStore(params.baseDir);
+      const kept = store.registrations.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
+      const liveActivities = store.liveActivities.filter((row) => {
+        const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+        return record.deviceId !== deviceId || record.userId === params.userId;
+      });
+      const removed = store.registrations.length - kept.length;
+      if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
+        await persistPushStore({ registrations: kept, liveActivities }, params.baseDir);
+      }
+      return removed;
+    }),
+  ]);
+  if (own.status === "rejected") {
+    throw own.reason;
+  }
+  if (voip.status === "rejected") {
+    throw voip.reason;
+  }
+  return own.value;
 }
 
 /**
@@ -297,12 +478,12 @@ export async function removePushRegistrationsOfOtherUsers(params: {
  */
 export async function prunePushToken(params: { token: string; kind: PushKind; baseDir?: string }): Promise<boolean> {
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
-    const kept = all.filter((row) => !(row.token === params.token && row.kind === params.kind));
-    if (kept.length === all.length) {
+    const store = await loadPushStore(params.baseDir);
+    const kept = store.registrations.filter((row) => !(row.token === params.token && row.kind === params.kind));
+    if (kept.length === store.registrations.length) {
       return false;
     }
-    await persistState(kept, params.baseDir);
+    await persistPushStore({ ...store, registrations: kept }, params.baseDir);
     return true;
   });
 }

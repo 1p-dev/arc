@@ -28,6 +28,10 @@ export type HarnessPoolRequestChange = {
   position?: number;
   /** Which credential the account held when the card was raised (a fingerprint, never the key): another one under the same id changes nothing. */
   fingerprint?: string;
+  /** Upstream service type behind a router ("claude", "codex", ...), when the account is router-derived. */
+  routerType?: string;
+  /** Router display name ("CLIProxyAPI"), when the account is router-derived. */
+  routerLabel?: string;
 };
 
 const FINGERPRINT = /^[a-z]+:[0-9a-f]{16}$/u;
@@ -73,6 +77,14 @@ export function normalizeHarnessPoolRequestChange(
   if (fingerprint !== undefined && !(typeof fingerprint === "string" && FINGERPRINT.test(fingerprint))) {
     return { ok: false, reason: "fingerprint is the fingerprint harnesses.pool.get gives" };
   }
+  const routerType = raw.routerType !== undefined ? line(raw.routerType, 64) : undefined;
+  if (raw.routerType !== undefined && !routerType) {
+    return { ok: false, reason: "routerType is a short service name, one line" };
+  }
+  const routerLabel = raw.routerLabel !== undefined ? line(raw.routerLabel, 80) : undefined;
+  if (raw.routerLabel !== undefined && !routerLabel) {
+    return { ok: false, reason: "routerLabel is a short router name, one line" };
+  }
   return {
     ok: true,
     change: {
@@ -85,6 +97,8 @@ export function normalizeHarnessPoolRequestChange(
       phrase: raw.phrase,
       ...(position !== undefined ? { position } : {}),
       ...(fingerprint !== undefined ? { fingerprint } : {}),
+      ...(routerType ? { routerType } : {}),
+      ...(routerLabel ? { routerLabel } : {}),
     },
   };
 }
@@ -113,6 +127,159 @@ export function describeHarnessPoolRequestOutcome(
       return (
         `Nobody answered the request to add ${change.label} to ${change.harnessLabel}'s accounts in time, so nothing changed. ` +
         "Continue the task without it, and ask again only if you still need it."
+      );
+  }
+}
+
+/**
+ * The `harness-binding` permission request: an agent asks to change a harness's
+ * global Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`defaultMachineId`) binding.
+ * Direct `harnesses.settings.set` binding mutations require trusted operator provenance;
+ * agents raise this card so the operator can approve or decline the binding change in chat.
+ */
+export type HarnessBindingRequestChange = {
+  kind: "harness-binding";
+  /** The harness by its routing name (`claude`, `codex`, `antigravity`, ...). */
+  harness: string;
+  harnessLabel: string;
+  /** Mode 1 (`endpoint-routed`): target Account Pool ID (`"default"` or named pool), or `null` to reset to Default Pool. */
+  poolId?: string | null;
+  /** Human display name of the target Account Pool, when binding to one. */
+  poolName?: string;
+  /** Mode 1 (`endpoint-routed`): target routing profile ID, or `null` to clear. */
+  routingProfile?: string | null;
+  /** Mode 2 (`machine-signed-in`): target Sidekick machine `nodeId`, or `null` to clear. */
+  defaultMachineId?: string | null;
+};
+
+const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/u;
+
+/** Validate and normalize a `harness-binding` request change at the boundary. */
+export function normalizeHarnessBindingRequestChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: HarnessBindingRequestChange } | { ok: false; reason: string } {
+  const harness = typeof raw.harness === "string" ? raw.harness.trim().toLowerCase() : "";
+  if (!HARNESS_NAME_PATTERN.test(harness)) {
+    return { ok: false, reason: "harness must be a harness's routing name" };
+  }
+  const harnessLabel = line(raw.harnessLabel, 80);
+  if (!harnessLabel) {
+    return { ok: false, reason: "harnessLabel must be a short single-line name" };
+  }
+
+  let poolId: string | null | undefined;
+  if ("poolId" in raw && raw.poolId !== undefined) {
+    if (raw.poolId === null || raw.poolId === "") {
+      poolId = null;
+    } else if (typeof raw.poolId === "string" && POOL_ID_PATTERN.test(raw.poolId.trim().toLowerCase())) {
+      poolId = raw.poolId.trim().toLowerCase();
+    } else {
+      return { ok: false, reason: "poolId must be a valid account pool id or null" };
+    }
+  }
+  const poolName = raw.poolName !== undefined ? line(raw.poolName, 120) : undefined;
+  if (raw.poolName !== undefined && !poolName) {
+    return { ok: false, reason: "poolName must be a short single-line name" };
+  }
+
+  let routingProfile: string | null | undefined;
+  if ("routingProfile" in raw && raw.routingProfile !== undefined) {
+    if (raw.routingProfile === null || raw.routingProfile === "") {
+      routingProfile = null;
+    } else {
+      const normalized = line(raw.routingProfile, 120);
+      if (!normalized) {
+        return { ok: false, reason: "routingProfile must be a short single-line id or null" };
+      }
+      routingProfile = normalized;
+    }
+  }
+
+  let defaultMachineId: string | null | undefined;
+  if ("defaultMachineId" in raw && raw.defaultMachineId !== undefined) {
+    if (raw.defaultMachineId === null || raw.defaultMachineId === "") {
+      defaultMachineId = null;
+    } else {
+      const normalized = line(raw.defaultMachineId, 200);
+      if (!normalized) {
+        return { ok: false, reason: "defaultMachineId must be a short single-line node id or null" };
+      }
+      defaultMachineId = normalized;
+    }
+  }
+
+  if (poolId === undefined && routingProfile === undefined && defaultMachineId === undefined) {
+    return {
+      ok: false,
+      reason: "harness-binding must include at least one of poolId, routingProfile, or defaultMachineId",
+    };
+  }
+  if (poolId !== undefined && defaultMachineId !== undefined) {
+    return { ok: false, reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 defaultMachineId" };
+  }
+
+  return {
+    ok: true,
+    change: {
+      kind: "harness-binding",
+      harness,
+      harnessLabel,
+      ...(poolId !== undefined ? { poolId } : {}),
+      ...(poolName ? { poolName } : {}),
+      ...(routingProfile !== undefined ? { routingProfile } : {}),
+      ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+    },
+  };
+}
+
+function bindingSummary(change: HarnessBindingRequestChange): string {
+  const parts: string[] = [];
+  if (change.poolId !== undefined) {
+    if (change.poolId === null || change.poolId === "default") {
+      parts.push("bind its account pool to Default Pool");
+    } else {
+      parts.push(
+        `bind its account pool to ${change.poolName ? `${change.poolName} (${change.poolId})` : change.poolId}`,
+      );
+    }
+  }
+  if (change.routingProfile !== undefined) {
+    parts.push(
+      change.routingProfile === null
+        ? "clear its routing profile"
+        : `set its routing profile to ${change.routingProfile}`,
+    );
+  }
+  if (change.defaultMachineId !== undefined) {
+    parts.push(
+      change.defaultMachineId === null
+        ? "clear its default machine"
+        : `set its default machine to ${change.defaultMachineId}`,
+    );
+  }
+  return parts.join(" and ");
+}
+
+/** What a `harness-binding` change asks for, as the end of "Nova asks to <this>". */
+export function describeHarnessBindingChangeAsked(change: HarnessBindingRequestChange): string {
+  return `change ${change.harnessLabel}'s binding to ${bindingSummary(change)}`;
+}
+
+/** What the asking agent is told once a `harness-binding` card is settled. */
+export function describeHarnessBindingRequestOutcome(
+  change: HarnessBindingRequestChange,
+  status: "approved" | "denied" | "expired",
+): string {
+  const summary = bindingSummary(change);
+  switch (status) {
+    case "approved":
+      return `The operator approved changing ${change.harnessLabel}'s binding to ${summary}. It applies from the next request. Continue the task.`;
+    case "denied":
+      return `The operator declined changing ${change.harnessLabel}'s binding to ${summary}. Nothing changed. Continue the task.`;
+    case "expired":
+      return (
+        `Nobody answered the request to change ${change.harnessLabel}'s binding to ${summary} in time, so nothing changed. ` +
+        "Continue the task, and ask again only if you still need it."
       );
   }
 }

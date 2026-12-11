@@ -19,6 +19,7 @@ import { ConnectedProviderDetailModal } from "@/components/provider-detail/Conne
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { PassthroughIndicatorView, PassthroughTabLabel } from "@/components/PassthroughIndicator";
 import { providerStatusTabClassName } from "@/lib/provider-status-tabs";
+import { providerDisplayName } from "@/lib/provider-display";
 import {
   getProviderAlertMuteMode,
   withProviderAlertMute,
@@ -129,7 +130,18 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                 );
                 const selected = activeTab === tab.value;
                 const tileState = tileStates[tab.chip.key] ?? { kind: "idle" };
-                const viaRouter = tab.chip.routerFamily?.routerLabel ?? tab.chip.routerAccount?.routerLabel;
+                const viaRouter = tab.chip.viaLabel;
+                const isDirectAccount = Boolean(
+                  !viaRouter && (tab.chip.profileId || tab.chip.account) && !tab.chip.provider?.signIn,
+                );
+                const chipFamily = typeof tab.chip.family === "string" ? tab.chip.family.trim() : "";
+                const accessibleIdentity = [
+                  tab.label,
+                  chipFamily && !tab.label.toLowerCase().startsWith(chipFamily.toLowerCase()) ? chipFamily : undefined,
+                  viaRouter ? `via ${viaRouter}` : isDirectAccount ? "Direct" : undefined,
+                ]
+                  .filter((part): part is string => Boolean(part))
+                  .join(" · ");
                 return (
                   <TabsTrigger
                     key={tab.value}
@@ -138,7 +150,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     data-status-tab-value={tab.value}
                     data-tile-state={tileState.kind}
                     style={tileStyle}
-                    aria-label={`${tab.label}${viaRouter ? `, via ${viaRouter}` : ""}, ${tileStateWords(tileState, nowTick)}${
+                    aria-label={`${accessibleIdentity}, ${tileStateWords(tileState, nowTick)}${
                       tabMuteMode === "forever"
                         ? ", alerts muted"
                         : tabMuteMode === "state"
@@ -230,7 +242,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     tabAlertState,
                   );
                   const tabMuted = tabMuteMode !== "none";
-                  const viaRouter = tab.chip.routerFamily?.routerLabel ?? tab.chip.routerAccount?.routerLabel;
+                  const viaRouter = tab.chip.viaLabel;
                   return (
                     <DropdownMenuItem
                       key={tab.value}
@@ -241,7 +253,6 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                         family={tab.chip.family}
                         providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
                         usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
-                        company={tab.chip.routerFamily?.company ?? tab.chip.routerAccount?.company}
                       />
                       <span className="min-w-0 flex-1 truncate">
                         {tab.label}
@@ -249,7 +260,14 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                           <>
                             {" "}
                             <span className="ml-1 text-xs text-muted-foreground">
-                              via {viaRouter}
+                              Through {viaRouter}
+                            </span>
+                          </>
+                        ) : !tab.chip.provider?.signIn && (tab.chip.profileId || tab.chip.account) ? (
+                          <>
+                            {" "}
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              Direct
                             </span>
                           </>
                         ) : null}
@@ -300,7 +318,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               <AccountStatusDetail
                 tab={tab}
                 state={tileStates[tab.chip.key] ?? { kind: "idle" }}
-                cooled={chipCooldown(cooldowns, tab.chip)}
+                cooled={chipCooldown(cooldowns, tab.chip, nowTick)}
                 healthIssue={
                   tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
                 }
@@ -393,8 +411,12 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
   } = status;
   if (!detailsChip || !accountHasDetails(detailsChip.account)) return null;
   const profileId = detailsChip.account.profileId;
-  const title = providerPanelLabel(detailsChip.provider?.displayName ?? detailsChip.family);
-  const planTier = detailsChip.routerAccount?.planName ?? planTierLabel(detailsChip.account);
+  const title = providerPanelLabel(
+    detailsChip.provider?.displayName?.trim() ||
+      detailsChip.family ||
+      providerDisplayName(detailsChip.account.provider),
+  );
+  const planTier = planTierLabel(detailsChip.account) ?? detailsChip.provider?.plan;
   if (!profileId) {
     return (
       <ProviderDetailModal
@@ -406,6 +428,7 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
         account={detailsChip.account}
         title={title}
         planTier={planTier}
+        viaLabel={detailsChip.viaLabel}
         uses={usesFor(detailsChip.profileId)}
       />
     );
@@ -422,7 +445,7 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
       title={title}
       planTier={planTier}
       fallbackUses={usesFor(detailsChip.profileId)}
-      cooldown={chipCooldown(cooldowns, detailsChip)}
+      cooldown={chipCooldown(cooldowns, detailsChip, nowTick)}
       healthIssue={healthIssues[profileId] ?? null}
       nowMs={nowTick}
       onChanged={refreshLocalProviderStatus}

@@ -275,5 +275,37 @@ describe("chat.compact", () => {
       ran: true,
       account: "anthropic:d2",
     });
+
+    // T-1207: the compaction's keys are judged by the same turn as its account pick. The operator's own Compact now is
+    // inside, so an account off for other people's use serves it; any other caller is an unknown turn (outside).
+    const turnOf = async (client: import("./types.js").GatewayClient) => {
+      await runFallback({}, client);
+      return (compactEmbeddedPiSession.mock.calls[0]?.[0] as { turnContext?: unknown } | undefined)?.turnContext;
+    };
+    expect(await turnOf(operatorAdminClient)).toEqual({ unattended: false, outside: false });
+    expect(await turnOf(internalWriteClient)).toEqual({ unattended: false, outside: true });
+  });
+
+  it("threads confirmedPins from the pre-compaction check into the separate compactor fallback", async () => {
+    compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+    requestSessionCompaction.mockResolvedValue({ status: "compacted", episodeId: "cmp-pins", by: "compactor" });
+    const operatorAdminClient = {
+      connect: { scopes: ["operator.admin"] },
+    } as unknown as import("./types.js").GatewayClient;
+
+    await call({ sessionKey: SESSION_KEY }, operatorAdminClient);
+
+    const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as {
+      fallback: (id: string, opts?: { confirmedPins?: readonly string[] }) => Promise<unknown>;
+    };
+    await deps.fallback("cmp-pins", { confirmedPins: ["text:p1", "file:p2"] });
+
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: "cmp-pins",
+        requestSource: "user",
+        confirmedPins: ["text:p1", "file:p2"],
+      }),
+    );
   });
 });

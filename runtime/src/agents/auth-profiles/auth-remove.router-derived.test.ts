@@ -2,13 +2,40 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  handleOnboardAuthRemove,
-  ROUTER_DERIVED_REMOVE_REFUSED,
-  routerDerivedRemoveConfirmText,
-} from "./auth-remove.js";
-import { deleteAuthProfile } from "./profiles.js";
-import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
+import { withRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+
+const routerRemoveSpy = vi.hoisted(() => ({
+  events: [] as string[],
+  calls: [] as Array<Record<string, unknown>>,
+  result: [] as Array<{ label: string; message: string }>,
+}));
+
+vi.mock("../../gateway/router-panel/client-key.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/router-panel/client-key.js")>()),
+  removeRouterMintedClientKeysOnDisconnect: async (params: Record<string, unknown>) => {
+    routerRemoveSpy.events.push("router-remove");
+    routerRemoveSpy.calls.push(params);
+    return routerRemoveSpy.result;
+  },
+}));
+vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
+  deleteProviderVaultCredentials: async () => {
+    routerRemoveSpy.events.push("vault-delete");
+    return ["minted-1"];
+  },
+}));
+vi.mock("./auth-config-patch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-config-patch.js")>()),
+  // flushAuthCaches sends SIGUSR2 to process.pid, which terminates a Vitest worker without a handler.
+  flushAuthCaches: vi.fn(),
+}));
+
+const { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED, routerDerivedRemoveConfirmText } =
+  await import("./auth-remove.js");
+const { deleteAuthProfile } = await import("./profiles.js");
+const { clearRuntimeAuthProfileStoreSnapshots } = await import("./store.js");
 
 // Router full integration, S3: a router's derived account goes when the router stops listing it, or with the whole
 // connection; the single-account Remove refuses it before it writes anything.
@@ -23,6 +50,9 @@ describe("removing one account", () => {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
   beforeEach(() => {
+    routerRemoveSpy.events = [];
+    routerRemoveSpy.calls = [];
+    routerRemoveSpy.result = [];
     previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-remove-derived-"));
@@ -51,6 +81,8 @@ describe("removing one account", () => {
   });
 
   afterEach(() => {
+    closeProvidersStore();
+    setProvidersDbPathForTests(null);
     clearRuntimeAuthProfileStoreSnapshots();
     if (previousSingleStore === undefined) {
       delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
@@ -102,5 +134,65 @@ describe("removing one account", () => {
       status: "deleted",
     });
     expect(profiles()).toEqual(["cliproxy:hand"]);
+  });
+
+  it("removes Arc-minted router client key during handleOnboardAuthRemove and reports leftovers without blocking local removal", async () => {
+    setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+        meta: withRouterPanelMeta(undefined, { managementKeyVaultItemId: "mgmt-1" }),
+      },
+      "operator",
+    );
+    routerRemoveSpy.result = [{ label: "default", message: "the router answered HTTP 500" }];
+
+    const result = await handleOnboardAuthRemove({
+      profileId: "cliproxy:default",
+      removeDerivedCount: 1,
+      stateDir,
+      log: log as never,
+    });
+    expect(result).toEqual({
+      ok: true,
+      routerClientKeyLeftovers: [{ label: "default", message: "the router answered HTTP 500" }],
+    });
+    expect(routerRemoveSpy.events).toEqual(["router-remove", "vault-delete"]);
+    expect(routerRemoveSpy.calls).toEqual([
+      {
+        provider: "cliproxy",
+        labels: ["default"],
+        routerRoot: "http://127.0.0.1:8317",
+        managementKeyItemId: "mgmt-1",
+      },
+    ]);
+    expect(profiles()).toEqual(["cliproxy:hand"]);
+  });
+
+  // T-1206 review: a removed connection's rotations go with it, even when there is no linked router to clean up.
+  it("forgets the connection's key rotations when it is removed with no linked management key", async () => {
+    const OLD = "fake-old-router-client-key-0002"; // secret-scan-ok: test fake
+    const NEW = "fake-new-router-client-key-0002"; // secret-scan-ok: test fake
+    const { currentRouterKeyFor, recordRouterKeyRotation, resetRouterKeyRotationsForTests } =
+      await import("../providers/router-key-rotation.js");
+    resetRouterKeyRotationsForTests();
+    recordRouterKeyRotation({ connectionProfileId: "cliproxy:default", retiredKey: OLD, currentKey: NEW });
+    expect(currentRouterKeyFor(OLD)).toBe(NEW);
+
+    const result = await handleOnboardAuthRemove({
+      profileId: "cliproxy:default",
+      removeDerivedCount: 1,
+      stateDir,
+      log: log as never,
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(routerRemoveSpy.calls).toEqual([]);
+    expect(currentRouterKeyFor(OLD)).toBeUndefined();
+    resetRouterKeyRotationsForTests();
   });
 });

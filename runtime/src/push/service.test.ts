@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import { type BuiltPushMessage, pushChatRef } from "./notification.js";
 import { createPushOutbox } from "./outbox.js";
-import type { PushProviders, PushSendOutcome } from "./providers.js";
+import type { PushProviders, PushSendOutcome, PushSendTarget } from "./providers.js";
 import { createPushService, type OperatorPushRequest, type PushService } from "./service.js";
 
 /** 32 bytes, base64url, as `push.register` hands a phone its key. */
@@ -27,13 +27,14 @@ function phone(deviceId: string, overrides: Partial<PushRegistration> = {}): Pus
 
 const android = phone("android", { kind: "fcm", appId: "playerone.sidekick", userId: "alex" });
 
-type Sent = { registration: PushRegistration; message: BuiltPushMessage };
+type Sent = { registration: PushSendTarget; message: BuiltPushMessage };
 
 /** Everything the service touches, faked, with knobs a case turns. */
 function world() {
   const state = {
     nowMs: 1_700_000_000_000,
     registrations: [phone("iphone")] as PushRegistration[],
+    activities: [] as Array<Pick<PushRegistration, "deviceId" | "kind">>,
     unread: 2 as number | undefined,
     allowPreviews: false,
     apnsConfigured: true,
@@ -68,6 +69,7 @@ function world() {
   const outbox = createPushOutbox({ log: { warn }, gateKey: `push-service-test-${worldCount}`, timeoutMs: 15_000 });
   const service: PushService = createPushService({
     listRegistrations: async () => state.registrations,
+    listLiveActivities: async () => state.activities,
     pruneToken: async (registration) => {
       pruned.push({ token: registration.token, kind: registration.kind }); // secret-scan-ok: a made-up value for the test
       state.registrations = state.registrations.filter((row) => row.token !== registration.token);
@@ -256,14 +258,40 @@ describe("a provider that is slow, failing or missing", () => {
     expect(state.registrations).toHaveLength(1);
   });
 
-  it("no provider for a phone's kind: nothing is sent for it, nothing fails, and the other kind still goes", async () => {
-    const { service, sent, outbox, state } = world();
+  it("no provider for a phone's kind: logs once with device and reason, nothing fails, and the other kind still goes", async () => {
+    const { service, sent, outbox, state, warn } = world();
     state.registrations = [phone("iphone"), android];
     state.apnsConfigured = false;
     await service.operatorRequest(replyPush());
+    await service.operatorRequest(replyPush({ previewSource: "Second reply." }));
     await outbox.settled();
-    expect(sent.map((entry) => entry.registration.deviceId)).toEqual(["android"]);
-    expect(outbox.counters()).toEqual({ done: 1, failed: 0, timedOut: 0, dropped: 0 });
+    expect(sent.map((entry) => entry.registration.deviceId)).toEqual(["android", "android"]);
+    expect(outbox.counters()).toEqual({ done: 2, failed: 0, timedOut: 0, dropped: 0 });
+    const familyOff = warn.mock.calls.filter(([, meta]) => meta?.evt === "push-family-off");
+    expect(familyOff).toHaveLength(1);
+    expect(familyOff[0]?.[1]).toEqual({
+      evt: "push-family-off",
+      device: "iphone",
+      family: "apns",
+      kind: "apns",
+      reason: "apns is not configured",
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("iphone-token");
+  });
+
+  it("reports per-device push status as not-configured when its family is off, including Live Activity tokens", async () => {
+    const { service, state } = world();
+    state.registrations = [phone("iphone"), android];
+    state.activities = [{ deviceId: "ipad-live", kind: "apns-sandbox" }];
+    state.apnsConfigured = false;
+    state.fcmConfigured = true;
+
+    const status = await service.devicePushStatus();
+    expect(Object.fromEntries(status)).toEqual({
+      iphone: "not-configured",
+      android: "ready",
+      "ipad-live": "not-configured",
+    });
   });
 
   it("says once at start which providers are configured and why one is not", async () => {

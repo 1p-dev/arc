@@ -51,6 +51,10 @@ const playerOneOnly = [
   "Mark",
   "Table",
   "Chart",
+  "OrgChart",
+  "Flow",
+  "Timeline",
+  "Meter",
 ].join("|");
 const anyComponent = COMPONENT_NAMES.join("|");
 

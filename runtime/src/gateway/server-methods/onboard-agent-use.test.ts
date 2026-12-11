@@ -61,6 +61,13 @@ describe("who set an account's agent-use switch, as its row names them", () => {
     expect(agentUse).not.toHaveProperty("setterName");
   });
 
+  it("the upgrade's setting names nobody: never the main agent (the row says set by the upgrade)", () => {
+    expect(agentUseSetterName("upgrade", agentName)).toBeUndefined();
+    const agentUse = agentUseOfRow("upgrade");
+    expect(agentUse?.setting?.by).toBe("upgrade");
+    expect(agentUse).not.toHaveProperty("setterName");
+  });
+
   it("an agent with no name is shown by its id, not its session key", () => {
     expect(agentUseOfRow(`agent:scout:aa:0b1c: ${WHY}`)?.setterName).toBe("scout");
   });

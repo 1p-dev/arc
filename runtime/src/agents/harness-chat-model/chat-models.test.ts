@@ -86,7 +86,7 @@ describe("a harness chat's models", () => {
     const using = deps({ row: () => row({ model: top().ref }) });
     const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
     expect(models).toMatchObject({ models: [top().ref, small().ref], source: "arc", agentDefault: top().ref });
-    expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, pinned: top().ref });
+    expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, pinned: top().ref, sessionKey: KEY });
   });
 
   it("is what the open session's key is served, its route being fixed for its life", async () => {
@@ -107,7 +107,7 @@ describe("a harness chat's models", () => {
     });
     const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
     expect(models).toMatchObject({ models: [small().ref, top().ref], source: "arc", agentDefault: small().ref });
-    expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, profile: "gpt-coding" });
+    expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, profile: "gpt-coding", sessionKey: KEY });
   });
 
   // Every harness runs through Arc: what a harness reports of its own login's models widens nothing.

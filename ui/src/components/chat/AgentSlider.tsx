@@ -81,6 +81,8 @@ export function memberStatusLabel(status: string | undefined): string | undefine
   switch (status) {
     case "running":
       return "Working";
+    case "waiting":
+      return "Waiting";
     case "done":
       return "Finished";
     case "failed":
@@ -610,7 +612,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const hasTeam = !!parent || children.length > 0;
   // A share chat's roster shows even with no team (private-repo/1p/plans/shared-documents/ D25).
   const shareMembers = useChatShares(sessionKey).members.length;
-  const hasMembers = hasTeam || shareMembers > 0;
+  const hasMembers = hasTeam || shareMembers > 0 || treeOpen;
 
   // The tidy clock: a face folds back once its five-minute window has
   // closed, and that moment arrives without any event, so the strip re-reads

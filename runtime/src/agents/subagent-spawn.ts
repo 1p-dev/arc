@@ -12,7 +12,7 @@ import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-gove
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
-import { inheritSessionProjectId } from "../projects/store.js";
+import { deleteSessionProjectIds, getSessionProjectId, inheritSessionProjectId } from "../projects/store.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
 import {
@@ -29,6 +29,7 @@ import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
+import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
@@ -336,6 +337,7 @@ async function cleanupFailedSpawnBeforeAgentStart(params: {
   attachmentAbsDir?: string;
   emitLifecycleHooks?: boolean;
   deleteTranscript?: boolean;
+  cleanupProject?: boolean;
 }): Promise<void> {
   if (params.attachmentAbsDir) {
     await removeAttachmentsDir(params.attachmentAbsDir);
@@ -344,6 +346,13 @@ async function cleanupFailedSpawnBeforeAgentStart(params: {
     emitLifecycleHooks: params.emitLifecycleHooks,
     deleteTranscript: params.deleteTranscript,
   });
+  if (params.cleanupProject) {
+    try {
+      deleteSessionProjectIds([params.childSessionKey]);
+    } catch {
+      // Best-effort cleanup so a rolled-back spawn leaves no orphaned session_projects row.
+    }
+  }
 }
 
 function resolveSpawnMode(params: { requestedMode?: SpawnSubagentMode; threadRequested: boolean }): SpawnSubagentMode {
@@ -831,6 +840,19 @@ export async function spawnSubagentDirect(
     }
   };
 
+  const inheritedPoolId = resolveInheritedPoolIdForChild({
+    parentSessionPoolId: requesterEntry?.poolId,
+    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentAgentId: requesterAgentId,
+    parentProjectId: (() => {
+      try {
+        return getSessionProjectId(requesterInternalKey)?.trim();
+      } catch {
+        return undefined;
+      }
+    })(),
+  });
   const initialChildSessionPatch: Record<string, unknown> = {
     // This patch makes the child's row, and only a row that does not exist
     // yet: a key that already has one is refused under the store lock, before
@@ -1037,8 +1059,33 @@ export async function spawnSubagentDirect(
       explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
     }),
   });
+  // A child conversation is born in its requester's authoritative Project.
+  // Persist that before the lineage + inherited-pool patch (and before starting
+  // the agent) so both the gateway pool guard and the child's first tool call
+  // see the right Project scope (#186). Rolled back below if spawn setup fails.
+  let projectInherited = false;
+  try {
+    inheritSessionProjectId(requesterInternalKey, childSessionKey);
+    projectInherited = true;
+  } catch (err) {
+    await cleanupFailedSpawnBeforeAgentStart({
+      childSessionKey,
+      attachmentAbsDir,
+      emitLifecycleHooks: threadBindingReady,
+      deleteTranscript: true,
+    });
+    return {
+      status: "error",
+      error: `Failed to inherit Project scope: ${summarizeError(err)}`,
+      childSessionKey,
+    };
+  }
+
   const spawnLineagePatchError = await patchChildSession({
     spawnedBy: spawnedByKey,
+    ...(inheritedPoolId
+      ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const, initiatedBy: "agent" as const }
+      : {}),
     // Where the turn that starts it came from, for good: every later turn of
     // the helper is judged by it when it is outside.
     messageOrigin: originToRecord(spawningTurnOrigin),
@@ -1055,6 +1102,7 @@ export async function spawnSubagentDirect(
       attachmentAbsDir,
       emitLifecycleHooks: threadBindingReady,
       deleteTranscript: true,
+      cleanupProject: projectInherited,
     });
     return {
       status: "error",
@@ -1072,26 +1120,6 @@ export async function spawnSubagentDirect(
     callGateway,
     onError: (message) => log.warn(`subagent spawn: title not written for ${childSessionKey}: ${message}`),
   });
-
-  // A child conversation is born in its requester's authoritative Project.
-  // Persist that before starting the agent so its first tool call receives the
-  // correct Project-scoped Workspaces, Memory and skills. Deterministic job
-  // coordinator and worker keys otherwise fall back to Global (#186).
-  try {
-    inheritSessionProjectId(requesterInternalKey, childSessionKey);
-  } catch (err) {
-    await cleanupFailedSpawnBeforeAgentStart({
-      childSessionKey,
-      attachmentAbsDir,
-      emitLifecycleHooks: threadBindingReady,
-      deleteTranscript: true,
-    });
-    return {
-      status: "error",
-      error: `Failed to inherit Project scope: ${summarizeError(err)}`,
-      childSessionKey,
-    };
-  }
 
   // Record this child on the spawner's own session record (forward index), so a
   // session's spawned children can be read in one place -- by the UI tree and

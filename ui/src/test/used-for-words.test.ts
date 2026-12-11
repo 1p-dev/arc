@@ -9,13 +9,21 @@ describe("the Used for note names a kind with its own capitals", () => {
   const nameOf = (id: string) => (id === "openai-codex:plus" ? "ChatGPT" : undefined);
 
   it("keeps the capitals of a kind in the plan-covers sentence, whichever kind it is", () => {
-    expect(usedForNote(off("pdf-reading", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe("Off: ChatGPT covers Reading PDFs.");
-    expect(usedForNote(off("image-generation", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe("Off: ChatGPT covers Making images.");
-    expect(usedForNote(off("chat", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe("Off: ChatGPT covers Chat.");
+    expect(usedForNote(off("pdf-reading", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe(
+      "Only when you pick it. ChatGPT covers Reading PDFs automatically.",
+    );
+    expect(usedForNote(off("image-generation", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe(
+      "Only when you pick it. ChatGPT covers Making images automatically.",
+    );
+    expect(usedForNote(off("chat", { coveredBy: ["openai-codex:plus"] }), false, nameOf)).toBe(
+      "Only when you pick it. ChatGPT covers Chat automatically.",
+    );
   });
 
   it("keeps them when no plan account can be named", () => {
-    expect(usedForNote(off("pdf-reading"), false, () => undefined)).toBe("Off: a plan you have covers Reading PDFs.");
+    expect(usedForNote(off("pdf-reading"), false, () => undefined)).toBe(
+      "Only when you pick it. A plan you have covers Reading PDFs automatically.",
+    );
   });
 });
 
@@ -42,5 +50,66 @@ describe("the operator's yes on a Used for row", () => {
 
   it("reads Needs your OK for a use that bills and has no yes", () => {
     expect(usedForNote(off("chat", { why: "needs_ok" }), false, () => undefined)).toBe(USED_FOR_WORDS.needsOk);
+  });
+});
+
+describe("the Used for note on a derived router account", () => {
+  const nameOf = (id: string) =>
+    id === "anthropic:frank" ? "Frank" : id === "openai-codex:sent" ? "SENT" : undefined;
+
+  it("says the router covers the kind instead of Off when the per-account switch is off", () => {
+    expect(
+      usedForNote(
+        off("chat", { phrase: "in_your_plan", canBill: false, coveredBy: ["anthropic:frank", "openai-codex:sent"] }),
+        false,
+        nameOf,
+        false,
+        "CLIProxyAPI",
+      ),
+    ).toBe("CLIProxyAPI covers Chat.");
+    expect(
+      usedForNote(
+        off("image-generation", { phrase: "in_your_plan", canBill: false, coveredBy: ["openai-codex:sent"] }),
+        false,
+        nameOf,
+        false,
+        "CLIProxyAPI",
+      ),
+    ).toBe("CLIProxyAPI covers Making images.");
+    expect(
+      usedForNote(
+        off("chat", { phrase: "in_your_plan", canBill: false, why: "placed_off" }),
+        false,
+        nameOf,
+        false,
+        "Home Router",
+      ),
+    ).toBe("Home Router covers Chat.");
+  });
+
+  it("keeps ordinary on, needs_ok, and held wording on a derived router account", () => {
+    expect(
+      usedForNote(
+        { kind: "chat", place: "routable", routable: true, phrase: "in_your_plan", canBill: false, position: 1 } as UsedForRow,
+        true,
+        nameOf,
+        false,
+        "CLIProxyAPI",
+      ),
+    ).toBe("First choice.");
+    expect(usedForNote(off("chat", { why: "needs_ok" }), false, nameOf, false, "CLIProxyAPI")).toBe(
+      USED_FOR_WORDS.needsOk,
+    );
+    expect(usedForNote(off("chat", { why: "held" }), false, nameOf, false, "CLIProxyAPI")).toBe(USED_FOR_WORDS.held);
+  });
+});
+
+// T-1207: an account switched off in Arc is used for nothing; its Used for rows never read "only when you pick it".
+describe("a Used for row of an account off in Arc", () => {
+  it("says it is not used, in and out of the last step and under a router", () => {
+    const row = off("chat", { why: "not_used_in_arc", place: "routable" });
+    expect(usedForNote(row, false, () => undefined)).toBe(USED_FOR_WORDS.notUsedInArc);
+    expect(usedForNote(row, false, () => undefined, true)).toBe(USED_FOR_WORDS.notUsedInArc);
+    expect(usedForNote(row, false, () => undefined, false, "CLIProxyAPI")).toBe(USED_FOR_WORDS.notUsedInArc);
   });
 });

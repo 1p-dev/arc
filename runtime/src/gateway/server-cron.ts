@@ -2,6 +2,7 @@ import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scop
 import { mainJobRunsIsolated } from "../agents/harness-permissions/index.js";
 import { jailedAgentTimerDropReason } from "../agents/sandbox/jailed-timers.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
+import { narrowNoticeOriginForSession } from "../agents/turn-origin.js";
 import { installBackupAdapters, type ScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
@@ -12,6 +13,7 @@ import {
   resolveAgentMainSessionKey,
 } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
+import { effectiveCronJobOrigin } from "../cron/creator-owner.js";
 import { resolveFailureDestination, sendFailureNotificationAnnounce } from "../cron/delivery.js";
 import { runCronIsolatedAgentTurn } from "../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
@@ -261,6 +263,7 @@ export function buildGatewayCronService(params: {
     cronEnabled,
     cronConfig: params.cfg.cron,
     defaultAgentId,
+    loadConfig,
     isAgentIdAllowed: (agentId) => {
       const runtimeConfig = loadConfig();
       return agentId !== FALLBACK_AGENT_ID && !isEngramAgentId(agentId) && isRegisteredAgentId(runtimeConfig, agentId);
@@ -274,12 +277,12 @@ export function buildGatewayCronService(params: {
         agentId,
         requestedSessionKey: opts?.sessionKey,
       });
+      const isOperatorOrigin = opts?.origin === "operator";
       enqueueSystemEvent(text, {
         sessionKey,
         contextKey: opts?.contextKey,
-        // Cron jobs execute on the owner's behalf. Preserve that authority when
-        // a main-target job crosses the legacy system-event/Sentry boundary.
-        runAuthority: "owner",
+        // Only positively operator-originated cron events carry owner authority; an unstamped event fails closed.
+        ...(isOperatorOrigin ? { runAuthority: "owner" as const } : {}),
         // The origin of the turn that set the job: the heartbeat it wakes carries it, and the jobs it descends from.
         ...(opts?.origin ? { origin: opts.origin } : {}),
         ...scheduledJobsStamp(opts),
@@ -396,6 +399,11 @@ export function buildGatewayCronService(params: {
         agentId,
         requestedSessionKey: job.sessionKey,
       });
+      const jobOrigin = effectiveCronJobOrigin(job, runtimeConfig);
+      const noticeStamp = narrowNoticeOriginForSession({
+        sessionKey,
+        ...(jobOrigin ? { origin: jobOrigin } : {}),
+      });
       const receipt = await sessionInputRuntime.deliver({
         sessionKey,
         // One notice per run, so a redelivery after a restart is discarded
@@ -404,10 +412,12 @@ export function buildGatewayCronService(params: {
         input: {
           kind: "system",
           type: "scheduled-task-alert",
+          ...noticeStamp,
           text: formatCronOwnerNoticeText(notice),
           severity: notice.outcome === "recovered" ? "info" : "warn",
           data: {
             source: "cron-owner-notice",
+            originRecorded: true,
             jobId: notice.jobId,
             jobName: notice.jobName,
             outcome: notice.outcome,

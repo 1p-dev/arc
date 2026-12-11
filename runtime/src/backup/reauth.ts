@@ -30,6 +30,7 @@
 // check, so requests sent in parallel cannot all pass the check while the first
 // ones are still hashing; a proof that passes clears the count.
 
+import { isAppClient, type AppMarkedClient } from "../apps/permissions/index.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
 import { spendPlatformReauth, type PlatformReauthProof } from "../gateway/platform-reauth.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
@@ -156,6 +157,127 @@ export async function verifyReauthProof(params: {
 /** An administrator: the `admin` role, or the seed user the instance was created with. */
 function isAdministrator(user: Pick<PlayerOneAuthUser, "role" | "isSeedUser">): boolean {
   return user.role === "admin" || user.isSeedUser;
+}
+
+/** Plain refusal when an Arc has no sign-in configured at all. */
+export const NO_SIGN_IN_REVEAL_MESSAGE =
+  "This Arc has no sign-in, so backup codes can't be shown here; paste them from where you saved them, or set up sign-in.";
+
+/** Plain refusal when an Arc has sign-in, but the calling connection has no signed-in user session. */
+export const SIGN_IN_REQUIRED_REVEAL_MESSAGE = "Sign in as an administrator in the browser to view this backup code.";
+
+/** Plain refusal when a non-browser, non-admin, or marked internal connection asks to reveal a backup code. */
+export const BROWSER_OPERATOR_REQUIRED_MESSAGE =
+  "Open this backup code in a signed-in administrator browser session to view it.";
+
+export interface BrowserRevealClient extends ReauthClient {
+  connId?: string;
+  connect?: { scopes?: unknown; device?: { id?: string } | null } | null;
+  internal?: {
+    localHostOperator?: boolean;
+    localRuntimeCapability?: unknown;
+    app?: unknown;
+    apiKeyCaller?: unknown;
+    platformToken?: unknown;
+    platformCaller?: unknown;
+  } | null;
+}
+
+export type RevealAuditActor = {
+  principalType: "operator" | "integration";
+  principalId: string;
+};
+
+/**
+ * Classifies who called `backup.export.revealCode` when recording a refusal
+ * audit row before the Vault. Non-browser internal marks take precedence as
+ * their connection kind so a CLI, Arc app, API-key, or platform caller is never
+ * misattributed to a signed-in browser user; otherwise the signed-in user id on
+ * the connection's verified device is used when present, falling back to the
+ * connection kind. Never reads headers, tokens, proofs, or self-declared client
+ * ids.
+ */
+export function describeRevealActor(
+  client: BrowserRevealClient | null | undefined,
+  service?: PlayerOneAuthService | null,
+): RevealAuditActor {
+  const internal = client?.internal;
+  if (internal?.localHostOperator === true) {
+    return { principalType: "integration", principalId: "local-host-operator" };
+  }
+  if (internal?.localRuntimeCapability) {
+    return { principalType: "integration", principalId: "local-runtime-capability" };
+  }
+  if (isAppClient(client as AppMarkedClient)) {
+    return { principalType: "integration", principalId: "arc-app" };
+  }
+  if (internal?.apiKeyCaller) {
+    return { principalType: "integration", principalId: "api-key" };
+  }
+  if (internal?.platformToken) {
+    return { principalType: "integration", principalId: "platform-token" };
+  }
+  if (internal?.platformCaller) {
+    return { principalType: "integration", principalId: "platform-caller" };
+  }
+  const auth = service === undefined ? peekProcessPlayerOneAuthService() : service;
+  if (!auth) {
+    return { principalType: "integration", principalId: "no-sign-in" };
+  }
+  const deviceId = client?.connect?.device?.id?.trim();
+  if (!deviceId) {
+    return {
+      principalType: "integration",
+      principalId: client?.connect ? "token-connection" : "unknown-connection",
+    };
+  }
+  const userId = signedInUserId(client, auth);
+  if (userId) {
+    return { principalType: "operator", principalId: userId };
+  }
+  return { principalType: "integration", principalId: "unsigned-device" };
+}
+
+/**
+ * Verifies that `client` is a signed-in administrator's browser session bound
+ * to its cryptographically verified device identity (`getUserByDeviceId`),
+ * carrying none of the non-browser / local / M2M internal marks. Never uses
+ * self-declared client mode, Origin, loopback, or scopes as identity proof.
+ */
+export function verifySignedInAdminBrowser(params: {
+  client: BrowserRevealClient | null | undefined;
+  /** Test seam for the auth service; uses the process auth service when omitted. */
+  service?: PlayerOneAuthService | null;
+}):
+  | { ok: true; userId: string }
+  | { ok: false; code: "sign_in_required" | "browser_operator_required"; message: string } {
+  const internal = params.client?.internal;
+  if (
+    internal?.localHostOperator === true ||
+    Boolean(internal?.localRuntimeCapability) ||
+    isAppClient(params.client as AppMarkedClient) ||
+    Boolean(internal?.apiKeyCaller) ||
+    Boolean(internal?.platformToken) ||
+    Boolean(internal?.platformCaller)
+  ) {
+    return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
+  }
+  const service = params.service === undefined ? peekProcessPlayerOneAuthService() : params.service;
+  if (!service) {
+    return { ok: false, code: "sign_in_required", message: NO_SIGN_IN_REVEAL_MESSAGE };
+  }
+  const deviceId = params.client?.connect?.device?.id?.trim();
+  if (!deviceId) {
+    return { ok: false, code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE };
+  }
+  const user = service.getUserByDeviceId(deviceId);
+  if (!user) {
+    return { ok: false, code: "sign_in_required", message: SIGN_IN_REQUIRED_REVEAL_MESSAGE };
+  }
+  if (!isAdministrator(user)) {
+    return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
+  }
+  return { ok: true, userId: user.id };
 }
 
 /**

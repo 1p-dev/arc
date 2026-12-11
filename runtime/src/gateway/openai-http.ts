@@ -6,7 +6,12 @@ import { describeFailoverError } from "../agents/failover-error.js";
 import { isBackgroundUseRefused } from "../agents/model-picks.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
-import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER, readWireHeader } from "../canon/wire-headers.js";
+import {
+  ROUTING_SURFACE_HEADER,
+  TRANSPORT_HEADER,
+  VOICE_CAMERA_HEADER,
+  readWireHeader,
+} from "../canon/wire-headers.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
@@ -29,6 +34,7 @@ import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { markImagesTransient } from "../sessions/transient-images.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import {
   getPhoneLineByApiKeyId,
@@ -69,8 +75,19 @@ import {
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "./local-runtime-capability.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
+import { ensurePlatformCallerNewSessionEntry } from "./platform-caller-session.js";
+import {
+  checkPlatformCallerSessionAccess,
+  consumePlatformCallerAgentTurnBudget,
+  foldPlatformCallerUntrustedSystemText,
+  resolvePlatformCallerHttpInputProvenance,
+  sendPlatformCallerManageHttpError,
+  sendPlatformCallerRateLimitHttpError,
+} from "./platform-caller.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
+import { loadSessionEntry } from "./session-utils.js";
 
 type OpenAiHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -464,6 +481,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   user: string | undefined;
   clientTag: string;
   localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+  platformCaller?: Readonly<{ actor: string }>;
 }): {
   model: string;
   proxyMode: boolean;
@@ -520,20 +538,30 @@ export function resolveOpenAiRequestExecutionContext(params: {
     };
   }
 
+  const platformCaller = params.platformCaller;
   const context = resolveGatewayRequestContext({
     req: params.req,
     model: routingModel,
     user: params.user,
-    sessionPrefix: "openai",
+    // Keep software default sessions in the dedicated `software:` namespace so software cannot
+    // pre-claim operator `openai-user:<user>` keys before the operator uses them (T-b491e53fd0ad).
+    sessionPrefix: platformCaller ? "software:openai" : "openai",
     defaultMessageChannel: "webchat",
     useMessageChannelHeader: true,
   });
   const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
-  const inputProvenance = resolveSharedTokenHttpInputProvenance({
-    sessionKey,
-    surface: OPENAI_HTTP_SOURCE_CHANNEL,
-    appName: resolveHttpApiAppName({ req: params.req, user: params.user }),
-  });
+  // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
+  // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
+  const inputProvenance = platformCaller
+    ? resolvePlatformCallerHttpInputProvenance({
+        surface: OPENAI_HTTP_SOURCE_CHANNEL,
+        actor: platformCaller.actor,
+      })
+    : resolveSharedTokenHttpInputProvenance({
+        sessionKey,
+        surface: OPENAI_HTTP_SOURCE_CHANNEL,
+        appName: resolveHttpApiAppName({ req: params.req, user: params.user }),
+      });
   return {
     model,
     proxyMode,
@@ -541,7 +569,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
     sessionKey,
     messageChannel: context.messageChannel,
     routingSurface: resolveRoutingSurface(params.req, params.clientTag),
-    senderIsOwner: true,
+    senderIsOwner: platformCaller === undefined,
     allowModelOverride: true,
     provider: qualifiedOverride ? qualifiedProvider : undefined,
     modelOverride: qualifiedOverride ? qualifiedModel : undefined,
@@ -947,6 +975,8 @@ export async function handleOpenAiHttpRequest(
     // This is the one route that admits it: the line, not the key, says which
     // agent answers, and every phone turn runs non-owner.
     acceptPhoneLineKey: true,
+    platformCallerScope: WRITE_SCOPE,
+    platformCallerRoute: "POST /v1/chat/completions",
   });
   if (handled === false) {
     return false;
@@ -1027,6 +1057,7 @@ export async function handleOpenAiHttpRequest(
         user,
         clientTag,
         localRuntimeCapability: handled.localRuntimeCapability,
+        platformCaller: handled.platformCaller,
       });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
@@ -1064,6 +1095,11 @@ export async function handleOpenAiHttpRequest(
     });
     return true;
   }
+  // The caller's live camera on a call (the voice-bot's camera.py): the still goes to the model with this turn only
+  // and is never written to the chat, so later turns do not carry it either (sessions/transient-images.ts).
+  if (images.length > 0 && getHeader(req, VOICE_CAMERA_HEADER)?.trim() === "1") {
+    images = markImagesTransient(images);
+  }
 
   if (!telephony && !prompt.message && images.length === 0) {
     sendJson(res, 400, {
@@ -1073,6 +1109,39 @@ export async function handleOpenAiHttpRequest(
       },
     });
     return true;
+  }
+
+  const softwareCaller = handled.platformCaller;
+  if (softwareCaller) {
+    const loaded = loadSessionEntry(sessionKey);
+    const sessionAccess = checkPlatformCallerSessionAccess({
+      cfg: loaded.cfg,
+      actor: softwareCaller.actor,
+      sessionKey,
+      canonicalKey: loaded.canonicalKey,
+      entry: loaded.entry,
+    });
+    if (!sessionAccess.ok) {
+      sendPlatformCallerManageHttpError(res, sessionAccess.message);
+      return true;
+    }
+    const turnBudget = consumePlatformCallerAgentTurnBudget(softwareCaller.actor);
+    if (!turnBudget.allowed) {
+      sendPlatformCallerRateLimitHttpError(res, turnBudget);
+      return true;
+    }
+    if (sessionAccess.isNewSession) {
+      const ensured = await ensurePlatformCallerNewSessionEntry({
+        cfg: loaded.cfg,
+        storePath: loaded.storePath,
+        rawSessionKey: sessionKey,
+        actor: softwareCaller.actor,
+      });
+      if (!ensured.ok) {
+        sendPlatformCallerManageHttpError(res, ensured.message);
+        return true;
+      }
+    }
   }
 
   const runId = `chatcmpl_${randomUUID()}`;
@@ -1176,13 +1245,23 @@ export async function handleOpenAiHttpRequest(
     }
   };
 
-  const mergedExtraSystemPrompt =
-    [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
+  // Software platform callers never pass `extraSystemPrompt`; fold caller system/developer text
+  // into the turn as untrusted external content instead (D-1126, T-b491e53fd0ad).
+  const mergedExtraSystemPrompt = softwareCaller
+    ? undefined
+    : [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
+  const effectiveMessage = softwareCaller
+    ? foldPlatformCallerUntrustedSystemText({
+        actor: softwareCaller.actor,
+        message: prompt.message,
+        systemTexts: [prompt.extraSystemPrompt, proxyExtraSystemPrompt],
+      })
+    : prompt.message;
   const commandInput = buildAgentCommandInput({
     prompt: voiceResume
       ? { message: voiceResume.message }
       : {
-          message: prompt.message,
+          message: effectiveMessage,
           extraSystemPrompt: mergedExtraSystemPrompt,
           images: images.length > 0 ? images : undefined,
         },

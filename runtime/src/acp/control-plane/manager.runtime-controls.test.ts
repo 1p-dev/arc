@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -49,6 +49,11 @@ function codexMeta(overrides: Partial<SessionAcpMeta> = {}): SessionAcpMeta {
 }
 
 const cfg = {} as PlayerOneConfig;
+
+/** Connect openai-codex, the provider the harness rules here name, in the test's own providers.db. */
+function connectCodex(): void {
+  upsertProvider({ id: "openai-codex", type: "openai-codex", enabled: true, discovery: false }, "operator");
+}
 const handle = {
   sessionKey: "agent:codex:acp:s1",
   backend: "acpx",
@@ -132,6 +137,7 @@ describe("applyManagerRuntimeControls codex effort from the harness rule's entry
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-effort-"));
     setRoutingDbPathForTests(path.join(dir, "routing.db"));
     setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    connectCodex();
     flushRouterCaches();
   }
 
@@ -188,6 +194,7 @@ describe("applyManagerRuntimeControls for a session through Arc's endpoint", () 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-routed-"));
     setRoutingDbPathForTests(path.join(dir, "routing.db"));
     setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    connectCodex();
     flushRouterCaches();
     writeRoutingTable({
       rules: [{ id: "harness-codex", when: [{ provider: "scope", value: "harness:codex" }], use: { models: chain } }],

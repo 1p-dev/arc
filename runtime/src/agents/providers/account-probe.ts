@@ -4,6 +4,8 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
+import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { describeFailoverError } from "../failover-error.js";
 import { getApiKeyForModel } from "../model-auth.js";
 import { completeSimple } from "../pi-api-registry.js";
@@ -12,10 +14,9 @@ import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
+import { OUTSIDE_ANY_TURN } from "../turn-use-scope.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
 import { applyProvidersOverlay } from "./overlay.js";
-import { withRouterAccountPrefix } from "./router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 import { withStreamAuthProfileId } from "./served-model-capture.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
@@ -79,6 +80,8 @@ function resolveGoogleProbeReasoning(model: Model<Api>): ThinkingLevel | undefin
 
 /** Injectable seams so tests drive the probe without models on disk. */
 export const accountProbeDeps = {
+  /** Whether Arc may use this account at all (its "Use in Arc" switch): read before anything resolves or is sent. */
+  usableInArc: (profileId: string): boolean => accountUsableInArc(loadAuthProfileStoreForRuntime(), profileId),
   discoverAuthStorage,
   discoverModels,
   resolveModelWithRegistry,
@@ -126,13 +129,14 @@ export async function probeProviderAccount(params: {
     : MIN_PROVIDER_PROBE_OUTPUT_TOKENS;
 
   const startedAt = Date.now();
+  let reportedModel = `${params.provider}/${params.model}`;
   const buildResult = (
     status: ProviderProbeStatus,
     reason?: FailoverReason,
     error?: string,
   ): ProviderAccountProbeResult => ({
     provider: params.provider,
-    model: `${params.provider}/${params.model}`,
+    model: reportedModel,
     profileId: params.profileId,
     status,
     ...(reason ? { reason } : {}),
@@ -148,6 +152,16 @@ export async function probeProviderAccount(params: {
       redactSensitiveText(described.message, { mode: "tools" }),
     );
   };
+
+  // An account off in Arc is never tested: a test is a real call to its vendor with its sign-in (Use in Arc 03 row 6).
+  // Checked first, before its credential resolves, so nothing about the account leaves Arc.
+  if (params.profileId && !accountProbeDeps.usableInArc(params.profileId)) {
+    return buildResult(
+      "unknown",
+      "no_usable_account",
+      `${params.profileId} is not used in Arc. Turn on Use in Arc to test it.`,
+    );
+  }
 
   const signal = AbortSignal.timeout(params.timeoutMs);
   let assessment: ProviderResultAssessment | undefined;
@@ -178,11 +192,13 @@ export async function probeProviderAccount(params: {
       return buildResult("unknown", "model_not_found", `Unknown model: ${params.provider}/${params.model}`);
     }
 
+    // A probe of one account is the operator's (Test, `models list --probe`), for no turn (T-1207).
     const resolved = await accountProbeDeps.getApiKeyForModel({
       model,
       cfg,
       profileId: params.profileId,
       agentDir,
+      turnContext: OUTSIDE_ANY_TURN,
     });
     // A provider plugin may rewrite the base URL or swap in a per-account
     // runtime token; skipping it would probe the wrong endpoint (same rule as
@@ -219,13 +235,6 @@ export async function probeProviderAccount(params: {
     };
 
     const reasoning = resolveGoogleProbeReasoning(effectiveModel);
-    // Testing a derived router account (cliproxy:a1) tests that account, not the pool (full-integration S5).
-    const routerAccount = resolveRouterAccountRouteForAgent({
-      provider: params.provider,
-      profileId: resolved.profileId ?? params.profileId,
-      modelId: effectiveModel.id,
-      agentDir,
-    });
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
@@ -242,7 +251,6 @@ export async function probeProviderAccount(params: {
               signal,
               maxRetries: 0,
               ...(reasoning ? { reasoning } : {}),
-              ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
             },
             resolved.profileId ?? params.profileId,
           ),

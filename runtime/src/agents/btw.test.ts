@@ -4,11 +4,6 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { providerAccountFailureTesting } from "./cooldown/provider-account-failure.js";
 
 const streamSimpleMock = vi.fn();
-const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
-vi.mock("./providers/router-account-route.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./providers/router-account-route.js")>()),
-  resolveRouterAccountRouteForAgent: (params: unknown) => routerRoute(params),
-}));
 const buildSessionContextMock = vi.fn();
 const getLeafEntryMock = vi.fn();
 const branchMock = vi.fn();
@@ -244,56 +239,6 @@ describe("runBtwSideQuestion", () => {
       text: "Side answer.",
       btw: { question: "What changed?" },
     });
-  });
-
-  // Full-integration S5 (review re-read P3): a side question on a derived router account names its prefix.
-  it("names a derived router account's prefix, and the plain id otherwise", async () => {
-    const done = {
-      type: "done",
-      reason: "stop",
-      message: {
-        role: "assistant",
-        content: [{ type: "text", text: "Final answer." }],
-        provider: "anthropic",
-        api: "anthropic-messages",
-        model: "claude-sonnet-4-5",
-        stopReason: "stop",
-        usage: {
-          input: 1,
-          output: 2,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 3,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        timestamp: Date.now(),
-      },
-    };
-    const sent = async (route: unknown) => {
-      routerRoute.mockReset().mockReturnValue(route);
-      streamSimpleMock.mockReset().mockReturnValue(makeAsyncEvents([done]));
-      await runBtwSideQuestion({
-        cfg: {} as never,
-        agentDir: "/tmp/agent",
-        provider: "anthropic",
-        model: "claude-sonnet-4-5",
-        question: "What changed?",
-        sessionEntry: createSessionEntry(),
-        resolvedReasoningLevel: "off",
-        opts: {},
-        isNewSession: false,
-      });
-      const options = streamSimpleMock.mock.calls.at(-1)?.[2] as {
-        onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
-      };
-      const body: Record<string, unknown> = { model: "claude-sonnet-4-5" };
-      await options?.onPayload?.(body, { id: "claude-sonnet-4-5" });
-      return body.model;
-    };
-    expect(await sent({ route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
-      "a1/claude-sonnet-4-5",
-    );
-    expect(await sent(undefined)).toBe("claude-sonnet-4-5");
   });
 
   it("returns a final payload when block streaming is unavailable", async () => {
@@ -1139,5 +1084,69 @@ describe("runBtwSideQuestion", () => {
     expect(markProfileProbeFloorMock).toHaveBeenCalledTimes(1);
     expect(markProfileProbeFloorMock.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
     expect(noteGenuineProviderRateLimitAsyncMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("fences getApiKeyForModel with allowedProfiles when the session modelOverride carries @<viaProfileId>", async () => {
+    getApiKeyForModelMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockResolvedValueOnce(undefined);
+    streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Side answer." }]));
+
+    await runBtwSideQuestion({
+      cfg: {} as never,
+      agentDir: "/tmp/agent",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      question: "Quick question?",
+      sessionEntry: createSessionEntry({
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-5@anthropic:via:cliproxy:a1",
+        authProfileOverride: undefined,
+      }),
+      resolvedReasoningLevel: "off",
+      opts: {},
+      isNewSession: false,
+    });
+
+    expect(getApiKeyForModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedProfiles: ["anthropic:via:cliproxy:a1"],
+      }),
+    );
+  });
+
+  it("threads session poolId into resolveSessionAuthProfileOverride and getApiKeyForModel alongside allowedProfiles", async () => {
+    getApiKeyForModelMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockClear();
+    resolveSessionAuthProfileOverrideMock.mockResolvedValueOnce(undefined);
+    streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Pooled side answer." }]));
+
+    await runBtwSideQuestion({
+      cfg: {} as never,
+      agentDir: "/tmp/agent",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      question: "Quick pooled question?",
+      sessionEntry: createSessionEntry({
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-5@anthropic:via:cliproxy:b1",
+        poolId: "pool-client-b",
+        poolAssignedBy: "operator",
+      }),
+      resolvedReasoningLevel: "off",
+      opts: {},
+      isNewSession: false,
+    });
+
+    expect(resolveSessionAuthProfileOverrideMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+      }),
+    );
+    expect(getApiKeyForModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfiles: ["anthropic:via:cliproxy:b1"],
+      }),
+    );
   });
 });

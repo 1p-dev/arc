@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionIndexGet, sessionIndexSetLineage } from "../../chat-catalog/session-index.js";
-import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "../../chat-catalog/store.js";
 import { clearConfigCache, loadConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
@@ -21,6 +25,7 @@ import {
 import { findArcTeamLeadInTree } from "../../sessions/arc-team-store.js";
 import { isSessionAncestor, listSessionsBelow } from "../../sessions/session-subtree.js";
 import { readSystemEntryType } from "../../sessions/system-entry-reader.js";
+import { clearConfirmTokensForTest } from "../confirm/tokens.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import {
   killAllControlledSubagentRuns,
@@ -136,6 +141,7 @@ beforeEach(async () => {
   clearConfigCache();
   resetSubagentRegistryForTests({ persist: false });
   runsTesting.resetActiveEmbeddedRuns();
+  clearConfirmTokensForTest();
   resetHarnessSessionCredentialsForTests();
   notices.length = 0;
   steered.length = 0;
@@ -172,6 +178,7 @@ afterEach(() => {
   resetRunTurnOriginsForTest();
   runsTesting.resetActiveEmbeddedRuns();
   resetSubagentRegistryForTests({ persist: false });
+  clearConfirmTokensForTest();
   resetHarnessSessionCredentialsForTests();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
@@ -186,12 +193,14 @@ afterEach(() => {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
-type Turn = { sandboxed?: boolean; withRun?: boolean; peer?: boolean };
+type Turn = { sandboxed?: boolean; withRun?: boolean; peer?: boolean; runId?: string };
 
 /** `teammate action=move` as `as` would call it, on an operator's turn unless a case says otherwise. */
 async function move(as: string, args: Record<string, unknown>, turn: Turn = {}) {
-  const runId = `run-${runIds.length}-${Math.random().toString(16).slice(2)}`;
-  runIds.push(runId);
+  const runId = turn.runId ?? `run-${runIds.length}-${Math.random().toString(16).slice(2)}`;
+  if (!runIds.includes(runId)) {
+    runIds.push(runId);
+  }
   const provenance = turn.peer ? ({ kind: "remote_peer" } as const) : undefined;
   registerAgentRunContext(runId, { sessionKey: as, ...(provenance ? { inputProvenance: provenance } : {}) });
   holdRunTurnOrigin(
@@ -577,6 +586,29 @@ describe("teammate action=move", () => {
       expect((await move(TOP, { sessionKey: forged, under: B })).status).toBe("not_below");
       expect(row(forged)?.reportsTo).toBeUndefined();
     });
+  });
+
+  it("confirms once before moving a session across projects, and leaves neither project changed", async () => {
+    const originalBProject = sessionIndexGet(B)?.projectId;
+    getChatCatalogDb().prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?").run("p2", WORKER);
+    const runId = "run-move-cross-project";
+    const first = await move(TOP, { sessionKey: WORKER, under: B }, { runId });
+    expect(first).toMatchObject({ status: "confirm_required", error: "confirm_required" });
+    expect(String(first.message)).toContain("p2");
+    expect(row(WORKER)?.reportsTo).toBe(A);
+
+    const match = /confirm:\s*"(confirm-[^"]+)"/u.exec(String(first.message));
+    const token = match?.[1];
+    expect(token).toBeTruthy();
+    const second = await move(
+      TOP,
+      { sessionKey: WORKER, under: B, confirm: token, reason: "Re-assign cross-project worker under B" },
+      { runId },
+    );
+    expect(second).toMatchObject({ status: "moved", sessionKey: WORKER, to: { manager: B, division: "div-b" } });
+    expect(row(WORKER)?.reportsTo).toBe(B);
+    expect(sessionIndexGet(WORKER)?.projectId).toBe("p2");
+    expect(sessionIndexGet(B)?.projectId).toBe(originalBProject);
   });
 });
 

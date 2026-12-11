@@ -1,7 +1,9 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AccountKind } from "../../canon/account-kind.js";
 import { CURATED, curatedFastMode, recommendedModelForProvider, toModelEntry } from "../../catalog/curated-models.js";
+import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { createCatalogueFastModeWrapper } from "./catalogue-fast-mode.js";
 
 // Real catalogue rows, read rather than named where possible: the wrapper's
@@ -17,6 +19,9 @@ function send(params: {
   enabled: boolean;
   payload?: Record<string, unknown>;
   apiKey?: string;
+  accountKind?: AccountKind;
+  profileId?: string;
+  authProfileId?: string;
 }): { payload: Record<string, unknown>; modelId: string } {
   const payload = params.payload ?? {};
   let modelId = "";
@@ -25,10 +30,19 @@ function send(params: {
     options?.onPayload?.(payload, model);
     return {} as ReturnType<StreamFn>;
   };
-  void createCatalogueFastModeWrapper(underlying, params.enabled)(
+  const baseOptions = params.apiKey ? { apiKey: params.apiKey } : {}; // secret-scan-ok: test fixture option
+  const callOptions = params.authProfileId ? withStreamAuthProfileId(baseOptions, params.authProfileId) : baseOptions;
+  const fastOpts =
+    params.accountKind !== undefined || params.profileId !== undefined
+      ? {
+          ...(params.accountKind !== undefined ? { accountKind: params.accountKind } : {}),
+          ...(params.profileId !== undefined ? { profileId: params.profileId } : {}),
+        }
+      : undefined;
+  void createCatalogueFastModeWrapper(underlying, params.enabled, fastOpts)(
     { provider: params.provider, id: params.id, api: params.api, baseUrl: params.baseUrl } as Model<"openai-responses">,
     { messages: [] } as Context,
-    params.apiKey ? { apiKey: params.apiKey } : {},
+    callOptions,
   );
   return { payload, modelId };
 }
@@ -168,5 +182,74 @@ describe("catalogue fast mode declarations", () => {
 
   it("resolves a dated snapshot to its row's mechanism", () => {
     expect(curatedFastMode("openai", `${API_SOL}-2026-09-22`)).toEqual(curatedFastMode("openai", API_SOL));
+  });
+});
+
+describe("catalogue fast mode: canon accountKind for direct and via accounts (D-1203)", () => {
+  const anthropicSpeedRow = Object.values(CURATED)
+    .flat()
+    .find((candidate) => candidate.fast?.kind === "speed")!;
+  // pragma: allowlist nextline secret
+  const CLIENT_KEY = "cliproxy-client-test-key";
+
+  afterEach(() => {
+    // No adapter snapshot or discovered-model-metadata side effects to clean up.
+  });
+
+  it("sends service_tier=priority for Codex subscriptions (direct or via router Responses wire)", () => {
+    const viaCodex = send({
+      provider: "openai-codex",
+      id: CODEX_SOL,
+      api: "openai-responses",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      enabled: true,
+      apiKey: CLIENT_KEY,
+      accountKind: "subscription",
+      authProfileId: "openai-codex:via:cliproxy:a6",
+    });
+    expect(viaCodex.payload.service_tier).toBe("priority");
+
+    // Non-Responses wire never adds service_tier.
+    expect(
+      send({
+        provider: "openai-codex",
+        id: CODEX_SOL,
+        api: "openai-completions",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+        accountKind: "subscription",
+      }).payload,
+    ).toEqual({});
+  });
+
+  it("turns off Anthropic speed=fast for subscription accounts (direct or via) and allows it for api accounts", () => {
+    // Anthropic subscription (direct or via router) -> off.
+    expect(
+      send({
+        provider: anthropicSpeedRow.provider,
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        baseUrl: "http://127.0.0.1:8317",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+        accountKind: "subscription",
+        authProfileId: "anthropic:via:cliproxy:a1",
+      }).payload,
+    ).toEqual({});
+
+    // Anthropic API key (direct or via router) -> on.
+    expect(
+      send({
+        provider: anthropicSpeedRow.provider,
+        id: anthropicSpeedRow.id,
+        api: "anthropic-messages",
+        baseUrl: "http://127.0.0.1:8317",
+        enabled: true,
+        apiKey: CLIENT_KEY,
+        accountKind: "api",
+        authProfileId: "anthropic:via:cliproxy:a9",
+      }).payload,
+    ).toEqual({ speed: "fast" });
   });
 });

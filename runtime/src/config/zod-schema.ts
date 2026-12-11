@@ -992,6 +992,12 @@ export const PlayerOneSchema = z
     mcp: McpConfigSchema,
     signedRequests: SignedRequestsSchema,
     arc: ArcSchema,
+    workspaces: z
+      .object({
+        watchIgnore: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
     skills: z
       .object({
         allowBundled: z.array(z.string()).optional(),

@@ -45,6 +45,7 @@ import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
+import { WRITE_SCOPE } from "./method-scopes.js";
 import {
   CreateResponseBodySchema,
   type CreateResponseBody,
@@ -55,7 +56,17 @@ import {
 } from "./open-responses.schema.js";
 import { GATEWAY_RESTARTING_MESSAGE } from "./openai-http.js";
 import { buildAgentPrompt } from "./openresponses-prompt.js";
+import { ensurePlatformCallerNewSessionEntry } from "./platform-caller-session.js";
+import {
+  checkPlatformCallerSessionAccess,
+  consumePlatformCallerAgentTurnBudget,
+  foldPlatformCallerUntrustedSystemText,
+  resolvePlatformCallerHttpInputProvenance,
+  sendPlatformCallerManageHttpError,
+  sendPlatformCallerRateLimitHttpError,
+} from "./platform-caller.js";
 import { resolveActiveModelLabel, resolveServedModelLabel } from "./served-model-label.js";
+import { loadSessionEntry } from "./session-utils.js";
 
 type OpenResponsesHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -399,6 +410,8 @@ async function runResponsesAgentCommand(params: {
   modelOverride: string | undefined;
   /** Whose words the turn is, when not the operator's (#772): `http-api-provenance.ts`. */
   inputProvenance: InputProvenance | undefined;
+  /** False for software platform callers (D-1126); true for shared-token operator API callers. */
+  senderIsOwner: boolean;
   deps: ReturnType<typeof createDefaultDeps>;
 }) {
   return agentCommandFromIngress(
@@ -413,8 +426,7 @@ async function runResponsesAgentCommand(params: {
       deliver: false,
       messageChannel: params.messageChannel,
       bestEffortDeliver: false,
-      // HTTP API callers are authenticated operator clients for this runtime context.
-      senderIsOwner: true,
+      senderIsOwner: params.senderIsOwner,
       ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
       allowModelOverride: true,
       // #562: the field was read for an `agent:<id>` prefix and otherwise
@@ -452,6 +464,8 @@ export async function handleOpenResponsesHttpRequest(
     rateLimiter: opts.rateLimiter,
     maxBodyBytes,
     allowAuthModeNone: false,
+    platformCallerScope: WRITE_SCOPE,
+    platformCallerRoute: "POST /v1/responses",
   });
   if (handled === false) {
     return false;
@@ -605,11 +619,16 @@ export async function handleOpenResponsesHttpRequest(
     });
     return true;
   }
+  // A software caller (D-1126) is never the owner and always stamps its turn `origin: "api"`,
+  // bypassing the operator voice-tunnel exception (`hasActiveVoiceCall`).
+  const platformCaller = handled.platformCaller;
   const resolved = resolveGatewayRequestContext({
     req,
     model,
     user,
-    sessionPrefix: "openresponses",
+    // Keep software default sessions in the dedicated `software:` namespace so software cannot
+    // pre-claim operator `openresponses-user:<user>` keys before the operator uses them (T-b491e53fd0ad).
+    sessionPrefix: platformCaller ? "software:openresponses" : "openresponses",
     defaultMessageChannel: "webchat",
     useMessageChannelHeader: false,
   });
@@ -623,22 +642,23 @@ export async function handleOpenResponsesHttpRequest(
   const previousSessionKey = lookupResponseSession(payload.previous_response_id, responseSessionScope);
   const sessionKey = previousSessionKey ?? resolved.sessionKey;
   const messageChannel = resolved.messageChannel;
-  const inputProvenance = resolveSharedTokenHttpInputProvenance({
-    sessionKey,
-    surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
-    appName: resolveHttpApiAppName({ req, user }),
-  });
+  const senderIsOwner = platformCaller === undefined;
+  const inputProvenance = platformCaller
+    ? resolvePlatformCallerHttpInputProvenance({
+        surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
+        actor: platformCaller.actor,
+      })
+    : resolveSharedTokenHttpInputProvenance({
+        sessionKey,
+        surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
+        appName: resolveHttpApiAppName({ req, user }),
+      });
 
   // Build prompt from input
   const prompt = buildAgentPrompt(payload.input);
 
   const fileContext = fileContexts.length > 0 ? fileContexts.join("\n\n") : undefined;
   const toolChoiceContext = toolChoicePrompt?.trim();
-
-  // Handle instructions + file context as extra system prompt
-  const extraSystemPrompt = [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext]
-    .filter(Boolean)
-    .join("\n\n");
 
   if (!prompt.message) {
     sendJson(res, 400, {
@@ -649,6 +669,51 @@ export async function handleOpenResponsesHttpRequest(
     });
     return true;
   }
+
+  if (platformCaller) {
+    const loaded = loadSessionEntry(sessionKey);
+    const sessionAccess = checkPlatformCallerSessionAccess({
+      cfg: loaded.cfg,
+      actor: platformCaller.actor,
+      sessionKey,
+      canonicalKey: loaded.canonicalKey,
+      entry: loaded.entry,
+    });
+    if (!sessionAccess.ok) {
+      sendPlatformCallerManageHttpError(res, sessionAccess.message);
+      return true;
+    }
+    const turnBudget = consumePlatformCallerAgentTurnBudget(platformCaller.actor);
+    if (!turnBudget.allowed) {
+      sendPlatformCallerRateLimitHttpError(res, turnBudget);
+      return true;
+    }
+    if (sessionAccess.isNewSession) {
+      const ensured = await ensurePlatformCallerNewSessionEntry({
+        cfg: loaded.cfg,
+        storePath: loaded.storePath,
+        rawSessionKey: sessionKey,
+        actor: platformCaller.actor,
+      });
+      if (!ensured.ok) {
+        sendPlatformCallerManageHttpError(res, ensured.message);
+        return true;
+      }
+    }
+  }
+
+  // Handle instructions + file context as extra system prompt for normal clients; for software
+  // platform callers, fold them into the turn as untrusted external text with no `extraSystemPrompt`.
+  const extraSystemPrompt = platformCaller
+    ? ""
+    : [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext].filter(Boolean).join("\n\n");
+  const effectiveMessage = platformCaller
+    ? foldPlatformCallerUntrustedSystemText({
+        actor: platformCaller.actor,
+        message: prompt.message,
+        systemTexts: [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext],
+      })
+    : prompt.message;
 
   const responseId = `resp_${randomUUID()}`;
   // #489 (streaming half): a streamed response resource names the model
@@ -668,7 +733,7 @@ export async function handleOpenResponsesHttpRequest(
   if (!stream) {
     try {
       const result = await runResponsesAgentCommand({
-        message: prompt.message,
+        message: effectiveMessage,
         images,
         clientTools: resolvedClientTools,
         extraSystemPrompt,
@@ -679,6 +744,7 @@ export async function handleOpenResponsesHttpRequest(
         provider: requestedOverride?.provider,
         modelOverride: requestedOverride?.model,
         inputProvenance,
+        senderIsOwner,
         deps,
       });
 
@@ -990,7 +1056,7 @@ export async function handleOpenResponsesHttpRequest(
   void (async () => {
     try {
       const result = await runResponsesAgentCommand({
-        message: prompt.message,
+        message: effectiveMessage,
         images,
         clientTools: resolvedClientTools,
         extraSystemPrompt,
@@ -1001,6 +1067,7 @@ export async function handleOpenResponsesHttpRequest(
         provider: requestedOverride?.provider,
         modelOverride: requestedOverride?.model,
         inputProvenance,
+        senderIsOwner,
         deps,
       });
 

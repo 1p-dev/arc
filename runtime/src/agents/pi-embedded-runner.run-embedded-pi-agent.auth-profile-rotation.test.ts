@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
@@ -22,7 +23,7 @@ import {
   runEmbeddedPiAgentInline,
   seedLegacyModelRouting,
   sleepWithAbortMock,
-  withAgentWorkspace,
+  withAgentWorkspace as harnessWithAgentWorkspace,
   writeAuthStore,
 } from "./test-helpers/embedded-rotation-harness.js";
 
@@ -88,6 +89,22 @@ beforeAll(async () => {
   registerLogTransportFn = loaded.logger.registerLogTransport;
   resetLoggerFn = loaded.logger.resetLogger;
   setLoggerOverrideFn = loaded.logger.setLoggerOverride;
+  // The turns load the openai plugin. Through the loader that is a cold jiti
+  // transpile of extensions/openai and the runtime graph behind it, which took
+  // "#498" past 120 s on a gate (T-1207). The loader takes the module vitest
+  // imports here instead (vitest-source-plugin-load.ts); the registry is
+  // process-wide, so it outlives the harness's module reset.
+  const [{ registerVitestBundledPluginModules }, openaiModule] = await Promise.all([
+    import("../plugins/vitest-source-plugin-load.js"),
+    import("../../extensions/openai/index.js"),
+  ]);
+  registerVitestBundledPluginModules([
+    { source: fileURLToPath(new URL("../../extensions/openai/index.ts", import.meta.url)), module: openaiModule },
+  ]);
+});
+
+afterAll(async () => {
+  (await import("../plugins/vitest-source-plugin-load.js")).clearVitestBundledPluginModules();
 });
 
 beforeEach(() => {
@@ -103,6 +120,22 @@ afterEach(() => {
   setLoggerOverrideFn(null);
   resetLoggerFn();
 });
+
+// The router keeps a chain row only for a connected provider (#1000), and it
+// reads stored accounts from the coding agent dir. These tests keep their
+// accounts in their own agentDir, so point that dir at it: openai is then
+// connected exactly when the test stored an openai account, and the fallback
+// predicate sees the chain the test declared.
+function useAgentDirForRouting(agentDir: string): void {
+  vi.stubEnv("PLAYER_ONE_AGENT_DIR", agentDir);
+}
+
+function withAgentWorkspace<T>(run: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>) {
+  return harnessWithAgentWorkspace(async (ctx) => {
+    useAgentDirForRouting(ctx.agentDir);
+    return await run(ctx);
+  });
+}
 
 // Seeded like makeConfig: the router reads chains from the routing store, not
 // from cfg, so an unseeded config declares an agent chain nothing can resolve.
@@ -325,6 +358,7 @@ async function withTimedAgentWorkspace<T>(
     const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     const now = Date.now();
     vi.setSystemTime(now);
+    useAgentDirForRouting(agentDir);
 
     try {
       return await run({ agentDir, workspaceDir, now });
@@ -1386,23 +1420,36 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
         const authPath = path.join(agentDir, "auth-profiles.json");
         await fs.writeFile(authPath, JSON.stringify({ version: 1, profiles: {}, usageStats: {} }));
+        // No stored account, so seed an enabled openai row in providers.db for this test:
+        // the operator set openai up, and its credential is what is missing.
+        const providersStore = await import("./providers/store.js");
+        const routerModule = await import("./routing/router.js");
+        providersStore.setProvidersDbPathForTests(path.join(agentDir, "providers.db"));
+        providersStore.upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
+        routerModule.flushRouterCaches();
+        const config = makeConfig({ fallbacks: ["openai/mock-2"] });
 
-        await expect(
-          runEmbeddedPiAgentInline({
-            sessionId: "session:test",
-            sessionKey: "agent:test:auth-unavailable",
-            sessionFile: path.join(workspaceDir, "session.jsonl"),
-            workspaceDir,
-            agentDir,
-            config: makeConfig({ fallbacks: ["openai/mock-2"] }),
-            prompt: "hello",
-            provider: "openai",
-            model: "mock-1",
-            authProfileIdSource: "auto",
-            timeoutMs: 5_000,
-            runId: "run:auth-unavailable",
-          }),
-        ).rejects.toMatchObject({ name: "FailoverError", reason: "auth" });
+        try {
+          await expect(
+            runEmbeddedPiAgentInline({
+              sessionId: "session:test",
+              sessionKey: "agent:test:auth-unavailable",
+              sessionFile: path.join(workspaceDir, "session.jsonl"),
+              workspaceDir,
+              agentDir,
+              config,
+              prompt: "hello",
+              provider: "openai",
+              model: "mock-1",
+              authProfileIdSource: "auto",
+              timeoutMs: 5_000,
+              runId: "run:auth-unavailable",
+            }),
+          ).rejects.toMatchObject({ name: "FailoverError", reason: "auth" });
+        } finally {
+          providersStore.setProvidersDbPathForTests(null);
+          routerModule.flushRouterCaches();
+        }
 
         expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
       });

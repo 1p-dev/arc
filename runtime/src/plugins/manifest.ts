@@ -9,7 +9,11 @@ import type {
   PluginConfigUiHint,
   PluginKind,
   ProviderAuthKind,
+  ProviderConnectCardAuth,
+  ProviderConnectCardMeta,
+  ProviderHeaderChipMode,
   ProviderSignInCapabilities,
+  ProviderUiMeta,
   ProviderUsageAuthMode,
   ProviderUsageMetadata,
 } from "./types.js";
@@ -37,6 +41,11 @@ export type PluginManifest = {
    * `api.registerProvider(provider, { replace: true })`.
    */
   providerReplaces?: string[];
+  /**
+   * Connection client ids this operator extension registers via
+   * `api.registerConnectionClient(...)`.
+   */
+  connectionClients?: string[];
   /** Cheap provider-auth env lookup without booting plugin runtime. */
   providerAuthEnvVars?: Record<string, string[]>;
   /**
@@ -53,6 +62,38 @@ export type PluginManifest = {
    * `provider-manifest-parity.contract.test.ts` pins it to the registration.
    */
   providerMessagesForward?: boolean;
+  /**
+   * The plugin registers a `responsesForward` hook on at least one of its
+   * providers. Bundled and operator plugins without this flag are skipped by
+   * `resolveProviderResponsesForward` from manifests alone without loading JS;
+   * `provider-manifest-parity.contract.test.ts` pins it to the registration.
+   */
+  providerResponsesForward?: boolean;
+  /**
+   * The plugin registers a `buildMissingAuthMessage` hook on at least one of
+   * its providers (`T-1204`). Bundled and operator plugins without this flag
+   * are skipped on missing-key errors without loading JS;
+   * `provider-manifest-parity.contract.test.ts` pins it to the registration.
+   */
+  providerMissingAuthMessage?: boolean;
+  /**
+   * The plugin registers `validateConnectionWrite` or `validateCredential` on
+   * at least one of its providers. Bundled and operator plugins without this
+   * flag are skipped during connection checks without loading JS.
+   */
+  providerConnectChecks?: boolean;
+  /**
+   * Lightweight Add-Account connect card metadata read from manifests without
+   * loading plugin JS, merged across base + `providerAttachments` in
+   * `providers.available`.
+   */
+  connectCards?: ProviderConnectCardMeta[];
+  /**
+   * Lightweight UI presentation metadata (display name, logo, family id, header
+   * chip mode) keyed by provider id (or a single object on single-provider
+   * manifests), read from manifests without loading plugin JS.
+   */
+  uiMeta?: Record<string, ProviderUiMeta>;
   /**
    * The label of each provider the plugin registers, keyed by provider id, and
    * so the providers it registers. `providers.available` answers from the
@@ -77,8 +118,14 @@ export type PluginManifest = {
    */
   providerAgentUse?: Record<string, AgentUseProviderFacts>;
   /**
+   * How each provider's accounts come to be, keyed by provider id. `managed: true` says only the provider's own
+   * service writes its accounts (Player One Trial's come from the plan check alone): every hand-made write naming it
+   * is refused (`isManagedAccountsProvider`, plugins/providers.ts), whatever surface it comes through.
+   */
+  providerAccounts?: Record<string, ProviderAccountsFacts>;
+  /**
    * Cheap router-provider capability flags keyed by provider id (`wireBaseUrls`,
-   * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`) so core skips bundled
+   * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`, `perKeyModels`) so core skips bundled
    * plugins without router hooks from manifests alone without cold-loading JS.
    */
   providerRouter?: Record<string, ProviderRouterCapabilities>;
@@ -206,8 +253,7 @@ function normalizeProviderUsage(value: unknown): Record<string, ProviderUsageMet
     if (!authMode) {
       continue;
     }
-    const usageKind =
-      entry.usageKind === "router-accounts" || entry.usageKind === "cpa-key-billing" ? entry.usageKind : undefined;
+    const usageKind = entry.usageKind === "cpa-key-billing" ? entry.usageKind : undefined;
     normalized[providerId] = {
       authMode,
       ...(entry.cooldownMeter === false ? { cooldownMeter: false } : {}),
@@ -240,6 +286,23 @@ function normalizeProviderSignIn(value: unknown): Record<string, ProviderSignInC
     };
     if (Object.keys(caps).length > 0) {
       normalized[providerId] = caps;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+/** What a manifest says about how a provider's accounts come to be. */
+export type ProviderAccountsFacts = { managed?: true };
+
+function normalizeProviderAccounts(value: unknown): Record<string, ProviderAccountsFacts> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, ProviderAccountsFacts> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (providerId && isRecord(entry) && entry.managed === true) {
+      normalized[providerId] = { managed: true };
     }
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined;
@@ -292,6 +355,7 @@ function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterC
       ...(entry.enrichDiscoveredModels === true ? { enrichDiscoveredModels: true } : {}),
       ...(entry.probeRouterCapabilities === true ? { probeRouterCapabilities: true } : {}),
       ...(entry.describeUpstreams === true ? { describeUpstreams: true } : {}),
+      ...(entry.perKeyModels === true ? { perKeyModels: true } : {}),
     };
     if (Object.keys(caps).length > 0) {
       normalized[providerId] = caps;
@@ -346,6 +410,160 @@ function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAut
     });
   }
   return normalized.length > 0 ? normalized : undefined;
+}
+
+const PROVIDER_CONNECT_CARD_AUTH_VALUES = new Set<ProviderConnectCardAuth>([
+  "api_key",
+  "oauth",
+  "device_code",
+  "token",
+  "keyless",
+  "assistant_setup",
+]);
+
+const PROVIDER_HEADER_CHIP_MODES = new Set<ProviderHeaderChipMode>(["usage", "token-count", "sign-in", "none"]);
+
+function isProviderConnectCardAuth(value: string): value is ProviderConnectCardAuth {
+  return PROVIDER_CONNECT_CARD_AUTH_VALUES.has(value as ProviderConnectCardAuth);
+}
+
+function isProviderHeaderChipMode(value: string): value is ProviderHeaderChipMode {
+  return PROVIDER_HEADER_CHIP_MODES.has(value as ProviderHeaderChipMode);
+}
+
+function normalizeHttpsUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeConnectCardEntry(entry: unknown, fallbackProvider?: string): ProviderConnectCardMeta | undefined {
+  if (!isRecord(entry)) {
+    return undefined;
+  }
+  const cardId = typeof entry.cardId === "string" ? entry.cardId.trim() : "";
+  const title = typeof entry.title === "string" ? entry.title.trim() : "";
+  const rawAuth = typeof entry.auth === "string" ? entry.auth.trim() : "";
+  if (!cardId || !title || !isProviderConnectCardAuth(rawAuth)) {
+    return undefined;
+  }
+  const provider = (typeof entry.provider === "string" ? entry.provider.trim() : "") || fallbackProvider || "";
+  const subtitle = typeof entry.subtitle === "string" ? entry.subtitle.trim() : "";
+  const oauthProviderLabel = typeof entry.oauthProviderLabel === "string" ? entry.oauthProviderLabel.trim() : "";
+  const deviceVerifyUrl = normalizeHttpsUrl(entry.deviceVerifyUrl);
+  const docsUrl = normalizeHttpsUrl(entry.docsUrl);
+  const termsUrl = normalizeHttpsUrl(entry.termsUrl);
+  const hiddenFromAdd = entry.hiddenFromAdd === true;
+  const coveredByPlatformTerms = entry.coveredByPlatformTerms === true;
+  const quickAdd = entry.quickAdd === true;
+  const quickAddOrder =
+    typeof entry.quickAddOrder === "number" && Number.isFinite(entry.quickAddOrder) ? entry.quickAddOrder : undefined;
+
+  return {
+    cardId,
+    ...(provider ? { provider } : {}),
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    auth: rawAuth,
+    ...(quickAdd ? { quickAdd } : {}),
+    ...(quickAddOrder !== undefined ? { quickAddOrder } : {}),
+    ...(oauthProviderLabel ? { oauthProviderLabel } : {}),
+    ...(deviceVerifyUrl ? { deviceVerifyUrl } : {}),
+    ...(docsUrl ? { docsUrl } : {}),
+    ...(termsUrl ? { termsUrl } : {}),
+    ...(hiddenFromAdd ? { hiddenFromAdd } : {}),
+    ...(coveredByPlatformTerms ? { coveredByPlatformTerms } : {}),
+  };
+}
+
+function normalizeConnectCards(value: unknown, defaultProvider?: string): ProviderConnectCardMeta[] | undefined {
+  if (Array.isArray(value)) {
+    const normalized: ProviderConnectCardMeta[] = [];
+    for (const entry of value) {
+      const card = normalizeConnectCardEntry(entry, defaultProvider);
+      if (card) {
+        normalized.push(card);
+      }
+    }
+    return normalized.length > 0 ? normalized : undefined;
+  }
+  if (isRecord(value)) {
+    const normalized: ProviderConnectCardMeta[] = [];
+    for (const [providerId, entries] of Object.entries(value)) {
+      const trimmedProvider = providerId.trim();
+      if (!trimmedProvider || !Array.isArray(entries)) {
+        continue;
+      }
+      for (const entry of entries) {
+        const card = normalizeConnectCardEntry(entry, trimmedProvider);
+        if (card) {
+          normalized.push(card);
+        }
+      }
+    }
+    return normalized.length > 0 ? normalized : undefined;
+  }
+  return undefined;
+}
+
+function normalizeSingleUiMeta(value: unknown): ProviderUiMeta | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const displayName = typeof value.displayName === "string" ? value.displayName.trim() : "";
+  const logo = typeof value.logo === "string" ? value.logo.trim() : "";
+  const familyId = typeof value.familyId === "string" ? value.familyId.trim() : "";
+  const rawMode = typeof value.headerChipMode === "string" ? value.headerChipMode.trim() : "";
+  const headerChipMode = isProviderHeaderChipMode(rawMode) ? rawMode : undefined;
+  const meta: ProviderUiMeta = {
+    ...(displayName ? { displayName } : {}),
+    ...(logo ? { logo } : {}),
+    ...(familyId ? { familyId } : {}),
+    ...(headerChipMode ? { headerChipMode } : {}),
+  };
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
+const SINGLE_UI_META_KEYS = new Set(["displayName", "logo", "familyId", "headerChipMode"]);
+
+function normalizeUiMeta(value: unknown, defaultProvider?: string): Record<string, ProviderUiMeta> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    return undefined;
+  }
+  const looksLikeSingleMeta = entries.every(([key, entryVal]) => SINGLE_UI_META_KEYS.has(key) && !isRecord(entryVal));
+  if (looksLikeSingleMeta) {
+    if (!defaultProvider) {
+      return undefined;
+    }
+    const single = normalizeSingleUiMeta(value);
+    return single ? { [defaultProvider]: single } : undefined;
+  }
+  const normalized: Record<string, ProviderUiMeta> = {};
+  for (const [key, entry] of entries) {
+    const providerId = key.trim();
+    if (!providerId) {
+      continue;
+    }
+    const meta = normalizeSingleUiMeta(entry);
+    if (meta) {
+      normalized[providerId] = meta;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
 export function resolvePluginManifestPath(rootDir: string): string {
@@ -407,15 +625,28 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providers = normalizeStringList(raw.providers);
   const providerAttachments = normalizeStringList(raw.providerAttachments);
   const providerReplaces = normalizeStringList(raw.providerReplaces);
+  const connectionClients = normalizeStringList(raw.connectionClients);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerMessagesForward = raw.providerMessagesForward === true;
+  const providerResponsesForward = raw.providerResponsesForward === true;
+  const providerMissingAuthMessage = raw.providerMissingAuthMessage === true;
+  const providerConnectChecks = raw.providerConnectChecks === true;
   const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerSignIn = normalizeProviderSignIn(raw.providerSignIn);
   const providerAgentUse = normalizeProviderAgentUse(raw.providerAgentUse);
+  const providerAccounts = normalizeProviderAccounts(raw.providerAccounts);
   const providerRouter = normalizeProviderRouter(raw.providerRouter);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
+  const singleTargetProvider =
+    providers.length === 1
+      ? providers[0]
+      : providers.length === 0 && providerAttachments.length === 1
+        ? providerAttachments[0]
+        : undefined;
+  const connectCards = normalizeConnectCards(raw.connectCards, singleTargetProvider);
+  const uiMeta = normalizeUiMeta(raw.uiMeta, singleTargetProvider);
   const skills = normalizeStringList(raw.skills);
 
   let uiHints: Record<string, PluginConfigUiHint> | undefined;
@@ -434,15 +665,22 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       providers,
       ...(providerAttachments.length > 0 ? { providerAttachments } : {}),
       ...(providerReplaces.length > 0 ? { providerReplaces } : {}),
+      ...(connectionClients.length > 0 ? { connectionClients } : {}),
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       ...(providerMessagesForward ? { providerMessagesForward } : {}),
+      ...(providerResponsesForward ? { providerResponsesForward } : {}),
+      ...(providerMissingAuthMessage ? { providerMissingAuthMessage } : {}),
+      ...(providerConnectChecks ? { providerConnectChecks } : {}),
       ...(providerLabels ? { providerLabels } : {}),
       ...(providerUsage ? { providerUsage } : {}),
       ...(providerSignIn ? { providerSignIn } : {}),
       ...(providerAgentUse ? { providerAgentUse } : {}),
+      ...(providerAccounts ? { providerAccounts } : {}),
       ...(providerRouter ? { providerRouter } : {}),
       providerAuthChoices,
+      ...(connectCards ? { connectCards } : {}),
+      ...(uiMeta ? { uiMeta } : {}),
       skills,
       name,
       description,

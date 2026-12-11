@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { PRODUCT_NAME } from "../canon/product-name.js";
@@ -179,6 +182,7 @@ import "./test-helpers/fast-core-tools.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../infra/operator-time-zone.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
+import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { flushRouterCaches } from "./routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "./routing/store.js";
 
@@ -722,8 +726,12 @@ describe("session_status: the time it reports", () => {
     }
   });
 
-  async function statusTextFor(sessionKey: string): Promise<string> {
+  /** `config` is laid over the store reset's fresh config (the reset replaces it). */
+  async function statusTextFor(sessionKey: string, config?: Record<string, unknown>): Promise<string> {
     resetSessionStore({ [sessionKey]: { sessionId: `s-${sessionKey}`, updatedAt: 10 } });
+    if (config) {
+      mockConfig = { ...mockConfig, ...config };
+    }
     const result = await getSessionStatusTool(sessionKey).execute("call-time", {});
     return (result.details as { statusText?: string }).statusText ?? "";
   }
@@ -747,11 +755,18 @@ describe("session_status: the time it reports", () => {
   it("dates a usage reset in the same zone", async () => {
     // The usage line belongs to the session's model, here the router's default
     // (no model is written in code): route one.
-    writeRoutingTable({ default: { models: [realCatalogue.recommended("openai").ref] } });
+    const routed = realCatalogue.recommended("openai");
+    const providersDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-status-providers-"));
+    setProvidersDbPathForTests(path.join(providersDir, "providers.db"));
+    upsertProvider({ id: routed.provider, type: routed.provider, enabled: true, discovery: false }, "operator");
+    writeRoutingTable({ default: { models: [routed.ref] } });
     flushRouterCaches();
+    const connected = {};
     onTestFinished(() => {
+      setProvidersDbPathForTests(null);
       closeRoutingStore();
       flushRouterCaches();
+      fs.rmSync(providersDir, { recursive: true, force: true });
     });
     // 2025-01-12T11:30Z: already the 13th in Auckland, still the 12th in UTC and Chicago.
     usageProviderIdMock.mockReturnValue("openai");
@@ -762,7 +777,7 @@ describe("session_status: the time it reports", () => {
         windows: [{ label: "Week", usedPercent: 25, resetAt: Date.UTC(2025, 0, 12, 11, 30) }],
       },
     ]);
-    expect(await statusTextFor("agent:main:main")).toContain("Week 75% left ⏱Jan 13");
-    expect(await statusTextFor("agent:jailbot:main")).toContain("Week 75% left ⏱Jan 12");
+    expect(await statusTextFor("agent:main:main", connected)).toContain("Week 75% left ⏱Jan 13");
+    expect(await statusTextFor("agent:jailbot:main", connected)).toContain("Week 75% left ⏱Jan 12");
   });
 });

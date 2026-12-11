@@ -10,7 +10,7 @@
  *   text         -> TextField      value bound to /answers/<id>, variant shortText
  *   choice       -> ChoicePicker   value bound to /answers/<id> (string), variant mutuallyExclusive
  *   multi-choice -> ChoicePicker   value bound to /answers/<id> (string[]), variant multipleSelection
- *   confirm      -> ConfirmField   value bound to /answers/<id> (boolean, null until pressed)
+ *   confirm      -> ConfirmField   value bound to /answers/<id> (boolean, default or null until pressed)
  *   secret       -> VaultField     value bound to /__vault/<id>; `persist` carries the whole
  *                                  "Save permanently" offer, its checkbox label and default included;
  *                                  `variant: "longText"` takes a secret of several lines (a key, a
@@ -37,7 +37,7 @@ export type FormCardField = {
   label: string;
   description?: string;
   required?: boolean;
-  default?: string;
+  default?: string | boolean;
   options?: FormCardOption[];
   allowCustom?: boolean;
   min?: number;
@@ -47,6 +47,8 @@ export type FormCardField = {
   keys?: string[];
   allowCustomKeys?: boolean;
   placeholder?: string;
+  /** Shown on the Connections page only while another field's answer includes this value; omitted from chat cards, which have no conditional fields. */
+  showWhen?: { field: string; includes: string };
   /** A secret's shape: `longText` for one of several lines, taken by paste or from a file (the canon's VaultField.variant). */
   variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
@@ -98,11 +100,11 @@ function initialAnswer(field: FormCardField): unknown {
   switch (field.type) {
     case "text":
     case "choice":
-      return field.default ?? "";
+      return typeof field.default === "string" ? field.default : "";
     case "multi-choice":
       return [];
     case "confirm":
-      return null;
+      return typeof field.default === "boolean" ? field.default : null;
     case "key-value":
       return {};
     case "secret":
@@ -110,13 +112,22 @@ function initialAnswer(field: FormCardField): unknown {
   }
 }
 
-/** Submit is hidden when the click itself is the answer: a lone confirm, or a lone choice with no default and no custom answer. */
+/** Fields a chat card draws: conditional (`showWhen`) fields are left out because chat cards have no conditional field visibility. */
+function cardFields(fields: readonly FormCardField[]): FormCardField[] {
+  return fields.filter((field) => !field.showWhen);
+}
+
+/** Submit is hidden when the click itself is the answer: a lone confirm with no default, or a lone choice with no default and no custom answer. */
 export function formAutoSubmits(fields: readonly FormCardField[]): boolean {
-  if (fields.length !== 1) {
+  const shown = cardFields(fields);
+  if (shown.length !== 1) {
     return false;
   }
-  const [field] = fields;
-  return field.type === "confirm" || (field.type === "choice" && !field.allowCustom && !field.default);
+  const [field] = shown;
+  return (
+    (field.type === "confirm" && field.default === undefined) ||
+    (field.type === "choice" && !field.allowCustom && !field.default)
+  );
 }
 
 function fieldComponent(index: number, field: FormCardField): FormCard["components"][number] {
@@ -189,7 +200,8 @@ function fieldComponent(index: number, field: FormCardField): FormCard["componen
 
 /** The form as a card `ui_show` shows as it is. */
 export function formCard(form: FormCardSource): FormCard {
-  const fields = form.fields.map((field, index) => fieldComponent(index, field));
+  const shown = cardFields(form.fields);
+  const fields = shown.map((field, index) => fieldComponent(index, field));
   const root: FormCard["components"][number] = {
     id: "root",
     component: "FormFlow",
@@ -199,10 +211,10 @@ export function formCard(form: FormCardSource): FormCard {
     ...(form.description !== undefined ? { description: form.description } : {}),
     submitLabel: form.submitLabel ?? "Submit",
     allowSkip: form.skippable !== false,
-    ...(formAutoSubmits(form.fields) ? { autoSubmit: true } : {}),
+    ...(formAutoSubmits(shown) ? { autoSubmit: true } : {}),
   };
   const answers: Record<string, unknown> = {};
-  for (const field of form.fields) {
+  for (const field of shown) {
     const answer = initialAnswer(field);
     if (answer !== undefined) {
       answers[field.id] = answer;

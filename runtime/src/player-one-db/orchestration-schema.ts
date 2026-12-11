@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { isPreRingStockSleepRouting, STOCK_SLEEP_ROUTING } from "../notifications/modes-contract.js";
 import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 
@@ -1032,6 +1033,24 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // What a chosen-items export carries beyond its selection (a project's home
   // Workspace, a flow's workspace), for its row (backup/registry.ts).
   migrateAddColumn(db, "backup_exports", "addedJson", "TEXT");
+  // Which chat started an agent-driven backup or import, and when its end-of-job
+  // system notice was sent (backup/job-notice.ts). Null for page-started jobs;
+  // neither table travels in an export (census: leave).
+  migrateAddColumn(db, "backup_exports", "startedBySessionKey", "TEXT");
+  migrateAddColumn(db, "backup_exports", "endNoticeSentAt", "INTEGER");
+  // Non-secret delivery metadata (Vault refs and workspace paths; never secret values)
+  // for agent- and host-started exports (backup/agent-tools/export-run.ts).
+  migrateAddColumn(db, "backup_exports", "agentDeliveryJson", "TEXT");
+  migrateAddColumn(db, "backup_imports", "startedBySessionKey", "TEXT");
+  migrateAddColumn(db, "backup_imports", "endNoticeSentAt", "INTEGER");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_backup_exports_pending_notice
+      ON backup_exports(id)
+      WHERE startedBySessionKey IS NOT NULL AND endNoticeSentAt IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_backup_imports_pending_notice
+      ON backup_imports(id)
+      WHERE startedBySessionKey IS NOT NULL AND endNoticeSentAt IS NULL;
+  `);
   migrateAddColumn(
     db,
     "memory_systems",
@@ -1923,6 +1942,53 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
+  migrateStockSleepModeNoRing(db);
+}
+
+const SLEEP_NO_RING_MIGRATION_META_KEY = "sleep_mode_urgent_no_ring_migrated";
+
+/**
+ * One-shot upgrade for existing installs seeded before T-1204: sets `urgent.ring = false`
+ * on untouched stock Sleep rows (`builtIn = 1`, `name = 'Sleep'`, `instructions = ''`,
+ * `createdAt = updatedAt`, and exact pre-ring stock routing). Any operator-edited Sleep
+ * row is left alone, and the `meta` marker ensures later operator edits are never overwritten.
+ */
+export function migrateStockSleepModeNoRing(db: DatabaseSync): number {
+  const marker = db.prepare("SELECT value FROM meta WHERE key = ?").get(SLEEP_NO_RING_MIGRATION_META_KEY) as
+    | { value: string }
+    | undefined;
+  if (marker) {
+    return 0;
+  }
+  const rows = db
+    .prepare(
+      `SELECT contactId, routing
+         FROM contact_modes
+        WHERE id = 'sleep'
+          AND builtIn = 1
+          AND name = 'Sleep'
+          AND instructions = ''
+          AND createdAt = updatedAt`,
+    )
+    .all() as Array<{ contactId: string; routing: string }>;
+  const update = db.prepare(`UPDATE contact_modes SET routing = ? WHERE contactId = ? AND id = 'sleep'`);
+  const targetJson = JSON.stringify(STOCK_SLEEP_ROUTING);
+  let updated = 0;
+  for (const row of rows) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.routing);
+    } catch {
+      continue;
+    }
+    if (!isPreRingStockSleepRouting(parsed)) {
+      continue;
+    }
+    update.run(targetJson, row.contactId);
+    updated += 1;
+  }
+  db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`).run(SLEEP_NO_RING_MIGRATION_META_KEY, "1");
+  return updated;
 }
 
 function seedDefaultTags(db: DatabaseSync): void {

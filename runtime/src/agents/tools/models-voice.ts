@@ -20,6 +20,13 @@ import { turnedOffRefusal } from "../routing/kind-resolver.js";
 import { kindListsOf, LIVE_CALLS_RETIRED } from "./models-kinds.js";
 
 /**
+ * What Listening on calls decides beyond calls, said the same here and on Admin > Voice > Transcription, where one
+ * choice, "Service for voice notes and dictation", puts a provider first on this list and on Transcription models.
+ */
+export const CALL_LISTENING_SERVICE_NOTE =
+  'Live dictation in the chat box listens with this list too, and so does a chained call; voice notes and recordings follow the Transcription models list (kind=transcription) instead. The operator sets one service for both on Admin > Voice > Transcription, "Service for voice notes and dictation".';
+
+/**
  * The lists `reorder` writes: the voice lists, Speech and Live calls, whose rows are providers, and Realtime, a call's
  * own list, whose rows are `provider/model`.
  */
@@ -104,8 +111,8 @@ export async function executeReorder(params: Record<string, unknown>) {
       kind,
       order,
       note: `${label} now tries ${order.join(", ")}, first first, from the next ${kind === "spoken-replies" ? "reply" : "call"}. An agent with a voice of its own does not follow it (voice(action=explain, agent=<id>) says who does).${
-        bills ? ` ${order[0]} can add to a bill: tell the operator.` : ""
-      }`,
+        kind === "call-listening" ? ` ${CALL_LISTENING_SERVICE_NOTE}` : ""
+      }${bills ? ` ${order[0]} can add to a bill: tell the operator.` : ""}`,
     });
   });
 }
@@ -114,11 +121,43 @@ export async function executeReorder(params: Record<string, unknown>) {
 const LEVEL_WORDS =
   "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it), and on a realtime call its Realtime with (voice set_voice realtimeProvider; clear_voice setting realtime-with); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
 
+/**
+ * The Transcription list row to name in the top-level `transcription` summary: taken from the turn-judged
+ * `voice.config.get` answer when present, so the summary never contradicts refused rows with an unjudged
+ * `models.purposes` row (T-1207, Roll 92).
+ */
+function summaryTranscriberModel(
+  route: AgentVoiceExplanation,
+  purposes: ModelPurposesPayload | undefined,
+): string | undefined {
+  const routable = purposes?.purposes?.transcription?.lists?.routable;
+  const answer = route.answers?.transcription;
+  if (!answer) {
+    return routable?.find((row) => row.usable)?.key;
+  }
+  const step = answer.steps[0];
+  if (!step?.provider) {
+    return undefined;
+  }
+  if (step.model) {
+    return `${step.provider}/${step.model}`;
+  }
+  const provider = step.provider.toLowerCase();
+  return routable?.find((row) => row.usable && row.provider.toLowerCase() === provider)?.key ?? step.provider;
+}
+
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
-export async function executeVoiceRoute(agentId: string) {
+export async function executeVoiceRoute(agentId: string, callerSessionKey?: string, callerRunId?: string) {
   return withLoopbackGateway(async (client) => {
     const [voice, purposes] = await Promise.all([
-      client.request<{ route?: AgentVoiceExplanation }>("voice.config.get", { agentId, route: true }),
+      // The loopback is a connection of its own, so the run's turn does not reach the handler: it names the calling
+      // session and live run, which the handler judges as that run's turn (`resolveCallerTurnUseContext`, T-1207).
+      client.request<{ route?: AgentVoiceExplanation }>("voice.config.get", {
+        agentId,
+        route: true,
+        ...(callerSessionKey ? { callerSessionKey } : {}),
+        ...(callerRunId ? { callerRunId } : {}),
+      }),
       client.request<ModelPurposesPayload>("models.purposes", {}),
     ]);
     const route = voice?.route;
@@ -126,7 +165,7 @@ export async function executeVoiceRoute(agentId: string) {
       return err("voice_unavailable", "This runtime does not answer an agent's voice route.");
     }
     const transcription = purposes?.purposes?.transcription;
-    const firstTranscriber = transcription?.lists?.routable.find((row) => row.usable)?.key;
+    const firstTranscriber = summaryTranscriberModel(route, purposes);
     const local = route.answers?.transcription?.steps[0];
     return ok({
       agentId: route.agentId,

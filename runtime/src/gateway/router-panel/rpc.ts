@@ -7,10 +7,20 @@
  * - `routers.panel.signin`
  * - `routers.panel.nameAccounts`: Arc names the router's unnamed accounts (A-1201-12); the operator's dialog on the
  *   router window is the confirm.
+ * - `routers.panel.sync`: Operator-only forced discovery & management sync for one router (T-1203).
  */
 
+import type { RouterNamingResult } from "../../agents/auth-profiles/adapter-naming.js";
+import {
+  providerDiscoveryAuthFailure,
+  syncRouterProviderDiscoveryNow,
+} from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
-import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
+import {
+  readRouterSyncFailure,
+  recordRouterSyncFailure,
+  type RouterSyncFailure,
+} from "../../agents/providers/router-sync-failure.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -21,6 +31,7 @@ import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/ty
 import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  hasRouterAutoNamingConsent,
   isCliProxyProviderRecord,
   isValidRouterInstanceId,
   normalizePinnedSha256,
@@ -93,6 +104,16 @@ export interface RouterPanelStatusResponse {
   links?: RouterManagementLinks;
   /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
   accounts?: RouterAccountsView;
+  /**
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and no saved or carried
+   * automatic-naming consent (T-cd04bbac9d57, option a). Gates the one-time opt-in prompt on the router row.
+   */
+  needsAutoNamingConsent?: boolean;
+  /**
+   * Why the router's accounts are not listed (T-1209): no management key is linked, or the last account sync could not
+   * read the management API with the linked one. Absent when a key is linked and its last read worked (or none ran yet).
+   */
+  syncFailure?: RouterSyncFailure;
 }
 
 export interface RouterPanelRpcDeps {
@@ -102,12 +123,17 @@ export interface RouterPanelRpcDeps {
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
+  syncRouter?: (provider: string) => Promise<{ read: "ok" | "failed" } | void>;
   now?: () => number;
 }
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
-  const { nameRouterAccounts } = await import("../../agents/providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, params);
+  const { nameAdapterAccounts } = await import("../../agents/auth-profiles/adapter-naming.js");
+  return await nameAdapterAccounts(provider, { ...params, grantConsent: true });
+}
+
+async function syncRouterThroughRuntime(provider: string): Promise<{ read: "ok" | "failed" }> {
+  return await syncRouterProviderDiscoveryNow(provider);
 }
 
 function readInstanceIdParam(params: unknown): string | null {
@@ -167,6 +193,21 @@ async function computeRouterPanelStatus(
   if (accounts) {
     status.accounts = accounts;
   }
+  // Said before any early return below, so every card that reads the status can say why accounts or models are missing.
+  const managementSyncFailure = meta?.managementKeyVaultItemId
+    ? readRouterSyncFailure(instanceId, meta.managementKeyVaultItemId)
+    : "no_key";
+  const discoveryAuthFailure = providerDiscoveryAuthFailure(instanceId);
+  const discoverySyncFailure: RouterSyncFailure | undefined =
+    discoveryAuthFailure === "needs_key"
+      ? "client_key_missing"
+      : discoveryAuthFailure === "refused"
+        ? "client_key_refused"
+        : undefined;
+  const syncFailure = managementSyncFailure ?? discoverySyncFailure;
+  if (syncFailure) {
+    status.syncFailure = syncFailure;
+  }
 
   if (meta?.managementKeyVaultItemId) {
     // Already linked: its provenance was checked when it was (an agent may have linked an owner-held item).
@@ -203,6 +244,12 @@ async function computeRouterPanelStatus(
       reason: "missing_base_url",
       reasonDetail: "This router provider has no valid HTTP(S) base URL.",
     };
+  }
+  const hasUnnamedAccounts = Boolean(
+    accounts?.upstreams.some((upstream) => upstream.accounts.some((account) => account.nameState === "unnamed")),
+  );
+  if (status.managementKeyLinked && hasUnnamedAccounts && !hasRouterAutoNamingConsent(record)) {
+    status.needsAutoNamingConsent = true;
   }
   if (!routerOrigin) {
     return {
@@ -360,10 +407,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       const existingMeta = readRouterPanelMeta(record.meta);
-      const updatedMeta = withRouterPanelMeta(
-        record.meta,
-        existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : undefined,
-      );
+      const updatedMeta = withRouterPanelMeta(record.meta, {
+        ...(existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : {}),
+        namingConsentRevoked: true,
+      });
       resolvedDeps.upsertProvider(
         {
           id: record.id,
@@ -412,6 +459,64 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       const naming = await (deps.nameAccounts ?? nameThroughRuntime)(instanceId, { by: "operator" });
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
       respond(true, { naming, status }, undefined);
+    },
+
+    "routers.panel.sync": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.sync params: valid instanceId required"),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record || !isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      if (!record.enabled) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Enable this provider before refreshing its router accounts."),
+        );
+        return;
+      }
+      if (!normalizeRouterUpstreamRootUrl(record.baseUrl)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "This router provider has no valid HTTP(S) base URL."),
+        );
+        return;
+      }
+      const syncResult = await (deps.syncRouter ?? syncRouterThroughRuntime)(instanceId);
+      const read: "ok" | "failed" = syncResult?.read ?? "ok";
+      const managementKeyItemId = readRouterPanelMeta(record.meta)?.managementKeyVaultItemId;
+      if (
+        read === "failed" &&
+        managementKeyItemId &&
+        !readRouterSyncFailure(instanceId, managementKeyItemId) &&
+        !providerDiscoveryAuthFailure(instanceId)
+      ) {
+        recordRouterSyncFailure({ provider: instanceId, reason: "unreachable", managementKeyItemId });
+      }
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      if (read === "failed" && !status.syncFailure) {
+        status.syncFailure = "unreachable";
+      }
+      log.info(`evt=router_panel_synced instanceId=${instanceId} read=${read}`);
+      respond(true, { ok: true, instanceId, read, status }, undefined);
     },
 
     "routers.panel.signin": async ({ params, respond, client }) => {

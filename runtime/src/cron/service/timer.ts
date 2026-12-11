@@ -5,9 +5,12 @@ import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
 import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
+import { resolveSystemEventOriginClass } from "../../infra/system-event-origin.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
 import { isWallClockSchedule } from "../schedule.js";
@@ -168,7 +171,12 @@ async function runJobCoreWithTimeout(state: CronServiceState, job: CronJob): Pro
     }
     if (ceiling?.aborted && err === ceiling.reason) {
       runAbortController.abort(timeoutErrorMessage());
-      return { status: "error", error: timeoutErrorMessage(), errorKind: "timeout", timeoutMs: jobTimeoutMs };
+      return {
+        status: "error",
+        error: timeoutErrorMessage(),
+        errorKind: "timeout",
+        timeoutMs: jobTimeoutMs,
+      };
     }
     throw err;
   } finally {
@@ -486,6 +494,8 @@ export function applyJobResult(
     deliveryOutcome: CronRunDeliveryOutcome;
     /** Why the delivery was not made, when the step that decided it said. */
     deliveryError?: string;
+    /** Safe delivery channel id when delivery failed because the channel isn't set up on this Arc. */
+    missingDeliveryChannel?: string;
     startedAt: number;
     endedAt: number;
   },
@@ -704,6 +714,7 @@ export function applyJobResult(
       errorKind: result.errorKind,
       reason: job.state.lastErrorReason,
       deliveryOutcome: result.deliveryOutcome,
+      missingDeliveryChannel: result.missingDeliveryChannel,
       timeoutMs: result.timeoutMs,
       runAtMs: result.startedAt,
       incident: priorOwnerIncident,
@@ -737,6 +748,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     deliveryAttempted: result.deliveryAttempted,
     deliveryOutcome: result.deliveryOutcome ?? "not-requested",
     deliveryError: result.deliveryError,
+    missingDeliveryChannel: result.missingDeliveryChannel,
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -1349,6 +1361,7 @@ async function runStartupCatchupCandidate(
       deliveryAttempted: result.deliveryAttempted,
       deliveryOutcome: result.deliveryOutcome,
       deliveryError: result.deliveryError,
+      missingDeliveryChannel: result.missingDeliveryChannel,
       delivered: result.delivered,
       interrupted: result.interrupted,
       sessionId: result.sessionId,
@@ -1507,17 +1520,23 @@ export async function executeJobCore(
     const deferredReason = job.state.governorDeferredReason;
     if (typeof scheduledAtMs === "number" && firedAtMs - scheduledAtMs >= TIMER_CALLBACK_LATE_AFTER_MS) {
       state.deps.log.info(
-        { jobId: job.id, scheduledAtMs, lateMs: firedAtMs - scheduledAtMs, deferredReason: deferredReason ?? null },
+        {
+          jobId: job.id,
+          scheduledAtMs,
+          lateMs: firedAtMs - scheduledAtMs,
+          deferredReason: deferredReason ?? null,
+        },
         "cron: timer callback fired late",
       );
     }
+    const effectiveTimerOrigin = effectiveCronJobOrigin(job, state.deps.loadConfig?.());
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
       systemMessage: job.payload.systemMessage,
       uiMessage: job.payload.uiMessage,
       ...(job.payload.route ? { route: job.payload.route } : {}),
-      ...(job.payload.origin ? { origin: job.payload.origin } : {}),
+      ...(effectiveTimerOrigin ? { origin: effectiveTimerOrigin } : {}),
       data: {
         source: "timer",
         timerId: job.id,
@@ -1565,12 +1584,14 @@ export async function executeJobCore(
     // routing can deliver follow-through in the originating channel/thread.
     // Downstream runtime wiring canonicalizes/guards this key per agent.
     const targetMainSessionKey = job.sessionKey;
+    const effectiveSystemEventOrigin =
+      job.payload.kind === "systemEvent" ? effectiveCronJobOrigin(job, state.deps.loadConfig?.()) : undefined;
     state.deps.enqueueSystemEvent(text, {
       agentId: job.agentId,
       sessionKey: targetMainSessionKey,
       contextKey: `cron:${job.id}`,
       // The heartbeat this wakes carries the origin of the turn that set the job, and the jobs it descends from.
-      ...(job.payload.kind === "systemEvent" && job.payload.origin ? { origin: job.payload.origin } : {}),
+      ...(effectiveSystemEventOrigin ? { origin: effectiveSystemEventOrigin } : {}),
       ...scheduledJobsOfRun(job),
     });
     if (job.wakeMode === "now" && state.deps.runSentryOnce) {
@@ -1686,6 +1707,8 @@ export async function executeJobCore(
     delivered: res.delivered,
     deliveryAttempted: res.deliveryAttempted,
     deliveryOutcome: res.deliveryOutcome,
+    deliveryError: res.deliveryError,
+    missingDeliveryChannel: res.missingDeliveryChannel,
     sessionId: res.sessionId,
     sessionKey: res.sessionKey,
     model: res.model,
@@ -1731,6 +1754,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     deliveryAttempted: coreResult.deliveryAttempted,
     deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
     deliveryError: coreResult.deliveryError,
+    missingDeliveryChannel: coreResult.missingDeliveryChannel,
     startedAt,
     endedAt,
   });
@@ -1774,14 +1798,18 @@ function emitJobFinished(
   });
 }
 
-export function wake(state: CronServiceState, opts: { mode: "now" | "next-sentry"; text: string }) {
+export function wake(
+  state: CronServiceState,
+  opts: { mode: "now" | "next-sentry"; text: string; origin?: MessageOrigin },
+) {
   const text = opts.text.trim();
   if (!text) {
     return { ok: false } as const;
   }
-  state.deps.enqueueSystemEvent(text);
+  state.deps.enqueueSystemEvent(text, opts.origin ? { origin: opts.origin } : undefined);
   if (opts.mode === "now") {
-    state.deps.requestSentryNow({ reason: "wake" });
+    const reason = resolveSystemEventOriginClass(opts.origin) === "outside" ? "outside-events" : "wake";
+    state.deps.requestSentryNow({ reason });
   }
   return { ok: true } as const;
 }

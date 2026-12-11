@@ -3,7 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
 import type { AccountProfile, OnboardStatus } from "../../runtime/src/agents/auth-profiles/onboard-status.js";
+
+useVitestBundledPlugins(["anthropic", "anthropic-subscription"]);
 
 const coreAuth = vi.hoisted(() => ({
   reconcileAuthProfileStoreReferences: vi.fn(() => false),

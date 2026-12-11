@@ -34,6 +34,7 @@ import {
   FileText,
   FolderOpen,
   KeyRound,
+  Layers,
   Shield,
   Trash2,
   Wrench,
@@ -65,8 +66,15 @@ import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
 import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
-import { readHarnessPoolChange, type HarnessPoolChange } from "./harness-pool-change";
+import {
+  harnessPoolChangeBiller,
+  harnessPoolChangeLogoId,
+  readHarnessPoolChange,
+  type HarnessPoolChange,
+} from "./harness-pool-change";
 import { HarnessPoolTerms } from "./HarnessPoolTerms";
+import { readPoolAssignChange, type PoolAssignChange } from "./pool-assign-change";
+import { PoolAssignTerms } from "./PoolAssignTerms";
 import { InstructionsEditText } from "./InstructionsEditText";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
@@ -112,6 +120,8 @@ type Change =
   | { kind: "share"; share: ShareChange }
   | AccountPlaceChange
   | HarnessPoolChange
+  /** An agent's ask to use or assign an account pool outside its project's allowed pools (`pool-assign`). */
+  | PoolAssignChange
   /** Chats deleted for good from the Trash; the question names the scope and the exact count. */
   | { kind: "trash-purge"; count: number }
   /**
@@ -121,6 +131,10 @@ type Change =
   | { kind: "account-billing"; provider: string; mode?: string; clearModelOverrides?: true }
   /** A shared instruction file's whole new text; the question names the file and who reads it. */
   | { kind: "instructions-edit"; content: string }
+  /** Per-agent outsideRelayTargets: canonical :subagent: keys outside turns may message, or null to clear. */
+  | { kind: "outside-relay-targets"; targets: string[] | null; inheritedDefaults?: string[] }
+  /** Per-agent trustedRelayHooks: webhook/mapping IDs whose relays wake an approved target with its own rights. */
+  | { kind: "trusted-relay-hooks"; hooks: string[] | null; hookLabels?: Record<string, string> }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -193,6 +207,8 @@ function readChange(value: unknown): Change {
       return readAccountPlaceChange(raw) ?? { kind: "unknown" };
     case "harness-pool":
       return readHarnessPoolChange(raw) ?? { kind: "unknown" };
+    case "pool-assign":
+      return readPoolAssignChange(raw) ?? { kind: "unknown" };
     case "account-billing":
       return typeof raw.provider === "string" && raw.provider
         ? {
@@ -208,6 +224,41 @@ function readChange(value: unknown): Change {
         : { kind: "unknown" };
     case "instructions-edit":
       return typeof raw.content === "string" ? { kind: "instructions-edit", content: raw.content } : { kind: "unknown" };
+    case "outside-relay-targets": {
+      const targets = raw.targets === null ? null : Array.isArray(raw.targets) ? names(raw.targets) : undefined;
+      if (targets === undefined) return { kind: "unknown" };
+      const inheritedDefaults = Array.isArray(raw.inheritedDefaults) ? names(raw.inheritedDefaults) : undefined;
+      return {
+        kind: "outside-relay-targets",
+        targets,
+        ...(inheritedDefaults && inheritedDefaults.length > 0 ? { inheritedDefaults } : {}),
+      };
+    }
+    case "trusted-relay-hooks": {
+      const hooks = raw.hooks === null ? null : Array.isArray(raw.hooks) ? names(raw.hooks) : undefined;
+      if (hooks === undefined) return { kind: "unknown" };
+      const rawLabels =
+        raw.hookLabels && typeof raw.hookLabels === "object" && !Array.isArray(raw.hookLabels)
+          ? (raw.hookLabels as Record<string, unknown>)
+          : undefined;
+      let hookLabels: Record<string, string> | undefined;
+      if (rawLabels) {
+        const cleaned: Record<string, string> = {};
+        for (const [key, value] of Object.entries(rawLabels)) {
+          if (typeof value === "string" && value.trim()) {
+            cleaned[key] = value.trim();
+          }
+        }
+        if (Object.keys(cleaned).length > 0) {
+          hookLabels = cleaned;
+        }
+      }
+      return {
+        kind: "trusted-relay-hooks",
+        hooks,
+        ...(hookLabels ? { hookLabels } : {}),
+      };
+    }
     default:
       return { kind: "unknown" };
   }
@@ -247,12 +298,21 @@ function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeIcon />;
   }
+  if (change.kind === "harness-pool") {
+    const logoId = harnessPoolChangeLogoId(change);
+    return (
+      <ProviderLogo
+        providerId={logoId}
+        name={harnessPoolChangeBiller(change)}
+        className="h-5 w-5 rounded-md text-[9px]"
+      />
+    );
+  }
   if (
     change.kind === "model-default" ||
     change.kind === "model-pin" ||
     change.kind === "account-place" ||
-    change.kind === "account-billing" ||
-    change.kind === "harness-pool"
+    change.kind === "account-billing"
   ) {
     return <ProviderLogo
         providerId={change.provider}
@@ -271,7 +331,9 @@ function ChangeIcon({ change }: { change: Change }) {
             ? Trash2
             : change.kind === "instructions-edit"
               ? FileText
-              : Shield;
+              : change.kind === "pool-assign"
+                ? Layers
+                : Shield;
   return <Icon aria-hidden className="h-4 w-4 shrink-0" />;
 }
 
@@ -300,8 +362,11 @@ function ChangeDetail({ change }: { change: Change }) {
     return <AccountPlaceTerms change={change} biller={resolveProviderFamily(change.provider).label} />;
   }
   if (change.kind === "harness-pool") {
-    // Named as Accounts names the provider, which the page's own dialog says too.
-    return <HarnessPoolTerms change={change} biller={providerDisplayName(change.provider)} />;
+    // Named as Accounts names the provider (or "<Service> via <Router>" for router-derived accounts), matching the dialog.
+    return <HarnessPoolTerms change={change} biller={harnessPoolChangeBiller(change)} />;
+  }
+  if (change.kind === "pool-assign") {
+    return <PoolAssignTerms change={change} />;
   }
   if (change.kind === "account-billing") {
     return (
@@ -399,6 +464,70 @@ function ChangeDetail({ change }: { change: Change }) {
             ? "Kept out of automatic use for this. Approving lets the agent use it for one call, within 30 minutes. Nothing else changes."
             : "Kept out of automatic use. Approving lets the agent use it once, within 30 minutes. Nothing else changes."}
           {change.page ? ` To have it used without asking, add it to the list on ${change.page}.` : null}
+        </p>
+      </>
+    );
+  }
+  if (change.kind === "outside-relay-targets") {
+    const shownTargets = change.targets ?? change.inheritedDefaults ?? [];
+    const note =
+      change.targets === null
+        ? change.inheritedDefaults && change.inheritedDefaults.length > 0
+          ? "Clears this agent's own list; outside turns (webhooks, cron jobs, email, and contacts) will fall back to the site default targets above. Nothing is written if the list changes before you answer."
+          : "Clears this agent's outside relay targets; outside turns (webhooks, cron jobs, email, and contacts) will no longer reach any configured relay target. Nothing is written if the list changes before you answer."
+        : change.targets.length === 0
+          ? "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be blocked from messaging any configured relay target (overriding any site default). Nothing is written if the list changes before you answer."
+          : "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be able to message these sessions. Nothing is written if the list changes before you answer.";
+    return (
+      <>
+        {shownTargets.length > 0 ? (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {shownTargets.map((target) => (
+              <span
+                key={target}
+                data-permission-request-relay-target={target}
+                className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground/75"
+              >
+                {target}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <p data-permission-request-relay-note className="mt-1 text-[11px] text-muted-foreground">
+          {note}
+        </p>
+      </>
+    );
+  }
+  if (change.kind === "trusted-relay-hooks") {
+    const shownHooks = change.hooks ?? [];
+    const note =
+      change.hooks === null
+        ? "Clears this agent's trusted relay hooks; webhook relays will wake relay targets as outside turns only. Nothing is written if the list changes before you answer."
+        : change.hooks.length === 0
+          ? "Sets trusted relay hooks to empty; webhook relays will wake relay targets as outside turns only. Nothing is written if the list changes before you answer."
+          : "Relays from these hooks wake an approved operator relay target with its own rights (such as exec, timer, and teammate_send). Relayed alert text stays fenced as external content, which is a soft framing boundary — only approve hooks you control. Nothing is written if the list changes before you answer.";
+    return (
+      <>
+        {shownHooks.length > 0 ? (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {shownHooks.map((hook) => {
+              const label = change.hookLabels?.[hook];
+              return (
+                <span
+                  key={hook}
+                  data-permission-request-trusted-hook={hook}
+                  className="inline-flex flex-wrap items-center gap-1 break-all rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+                >
+                  <span className="font-mono">{hook}</span>
+                  {label ? <span className="text-muted-foreground">({label})</span> : null}
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
+        <p data-permission-request-trusted-hooks-note className="mt-1 text-[11px] text-muted-foreground">
+          {note}
         </p>
       </>
     );
@@ -670,6 +799,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           change.kind !== "model-pin" &&
           change.kind !== "share" &&
           change.kind !== "instructions-edit" &&
+          change.kind !== "pool-assign" &&
           !deletes &&
           !asksForYes ? (
             <Link

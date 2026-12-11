@@ -21,11 +21,17 @@
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { resolvePayerAffinityProfilesForSet } from "../../agents/auth-profiles/payer-affinity.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
+import {
+  type HarnessPoolScope,
+  readEffectiveHarnessListedAccounts,
+  resolveHarnessScopeForSession,
+} from "./effective-pool.js";
+import { pluginFamilyReader } from "./list-store.js";
 import { type HarnessFamilyReader, type HarnessListedAccount, usableListedAccounts } from "./list.js";
 import { type HarnessSessionCandidates, readHarnessSessionCandidates } from "./session-profile.js";
 import { readPoolStanding } from "./standing.js";
@@ -50,7 +56,7 @@ export function harnessListServes(params: {
 }): "ready" | "resting" | "none" {
   const { harness, provider } = params;
   // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
-  const listed = usableListedAccounts(params.list, provider);
+  const listed = usableListedAccounts(params.list, provider, params.store);
   // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
   // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
   // sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so an account that bills and
@@ -79,6 +85,9 @@ export function harnessPoolRoutingAccount(params: {
   pinned?: string;
   /** The routing profile its agent names; none for its harness's built-in one. */
   profile?: string | null;
+  /** Session key or explicit pool scope (`session -> project -> agent -> harness`, T-1210). */
+  sessionKey?: string;
+  poolScope?: HarnessPoolScope;
   store?: AuthProfileStore;
   now?: number;
   /** The session's candidates (`session-profile.ts`); read from the routing store by default. */
@@ -124,14 +133,47 @@ export function harnessPoolRoutingAccount(params: {
   if (providers.length === 0) {
     return "no-model";
   }
-  const list = (
-    params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
-  )(params.harness, store, params.cfg);
   const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
+  const scope =
+    params.poolScope ??
+    (params.sessionKey ? resolveHarnessScopeForSession({ sessionKey: params.sessionKey }) : undefined);
+  const list = params.readList
+    ? params.readList(params.harness, store, params.cfg)
+    : readEffectiveHarnessListedAccounts({
+        harness: params.harness,
+        ...(scope ? { scope } : {}),
+        store,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+        familyHarnessesOf,
+      });
+  const pinnedForProvider = (provider: string): HarnessListedAccount[] => {
+    const relevantModels = candidates.pinned
+      ? [candidates.pinned]
+      : candidates.models.filter((candidate) => candidate.provider === provider);
+    if (relevantModels.length === 0 || relevantModels.some((candidate) => !candidate.profileId)) {
+      return list;
+    }
+    const allowed = new Set(
+      resolvePayerAffinityProfilesForSet({
+        store,
+        profileIds: relevantModels.map((candidate) => candidate.profileId!),
+        provider,
+        includeSameConnectionSiblings: true,
+      }),
+    );
+    return list.filter((entry) => allowed.has(entry.profileId));
+  };
   return providers.some(
     (provider) =>
-      harnessListServes({ harness: params.harness, provider, list, store, cfg: params.cfg, now, familyHarnessesOf }) !==
-      "none",
+      harnessListServes({
+        harness: params.harness,
+        provider,
+        list: pinnedForProvider(provider),
+        store,
+        cfg: params.cfg,
+        now,
+        familyHarnessesOf,
+      }) !== "none",
   )
     ? "routes"
     : "no-account";

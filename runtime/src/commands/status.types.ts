@@ -48,6 +48,7 @@ export type StatusSummary = {
   };
   channelSummary: string[];
   queuedSystemEvents: string[];
+  queuedSystemEventCount?: number;
   sessions: {
     paths: string[];
     count: number;

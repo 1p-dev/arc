@@ -26,9 +26,11 @@ import {
   resolveGenericPluginHookRunner,
   shouldAppendMidTurnPrompt,
 } from "../../../engram/runtime-policy.js";
+import { FALLBACK_AGENT_ID } from "../../../gateway/http-utils.js";
 import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
+  ensureBoundCredentialGuard,
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
@@ -49,6 +51,7 @@ import { recordSessionCompactionPolicy } from "../../../sessions/context-usage.j
 import { isToolsLoadContinuationInputProvenance } from "../../../sessions/input-provenance.js";
 import { createModelCopyCapture } from "../../../sessions/model-copy-capture.js";
 import { openSessionManagerOffLoop } from "../../../sessions/session-manager-open.js";
+import { rehydrateTailSessionManagerFromDisk } from "../../../sessions/session-manager-tail.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
@@ -147,12 +150,15 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
-import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
+import { resolveProviderCapabilities } from "../../provider-capabilities.js";
+import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
+import { createOutboundTransportStreamWrapper, OutboundTransportError } from "../../providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
+import { isVirtualAccountProfileId, type VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
-import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
+import { refreshAndPersistSessionFileRepairWatermark, repairSessionFileIfNeeded } from "../../session-file-repair.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import {
   dropFailedAssistantTurns,
@@ -177,7 +183,7 @@ import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
-import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
+import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type UsageLike } from "../../usage.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
 import { persistPendingChatAbortToSessionManager } from "../chat-abort-persistence.js";
@@ -192,6 +198,7 @@ import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
+import { wrapStreamFnLoopbackConnectRetry } from "../loopback-connect-retry.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
@@ -208,6 +215,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
+import { appliesAnthropicRunToolPlan } from "../proxy-stream-wrappers.js";
 import { isRunToolPlanActive, runToolPlanDriftFields, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
@@ -232,10 +240,9 @@ import {
   getEphemeralModelContent,
   withEphemeralModelContent,
 } from "../trailing-model-context.js";
-import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
+import { recordSessionLoad, recordSessionRepair, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle, resolveTeardownIdleWaitMs } from "../wait-for-idle-before-flush.js";
-import { createXaiResponsesFallbackWrapper } from "../xai-responses-fallback.js";
 import {
   captureTurnInputBoundary,
   messageHasText,
@@ -262,7 +269,6 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
-import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,
   finalizeAttemptContextEngineTurn,
@@ -312,7 +318,7 @@ import {
   runInputSystemEntryTurn,
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
-import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { closeInterruptedTurnIfNeeded, shouldCloseInterruptedTurnForAttempt } from "./interrupted-turn.js";
 import {
   isModelSwitchSeamPause,
   MODEL_SWITCH_SEAM_PAUSE_MESSAGE,
@@ -506,13 +512,17 @@ export function stripSessionsYieldArtifacts(activeSession: {
     changed = true;
   }
   if (changed) {
+    rehydrateTailSessionManagerFromDisk(sessionManager);
     sessionManager._rewriteFile?.();
   }
 }
 
 export function isOllamaCompatProvider(model: { provider?: string; baseUrl?: string; api?: string }): boolean {
+  if (model.api === "ollama") {
+    return true;
+  }
   const providerId = normalizeProviderId(model.provider ?? "");
-  if (providerId === "ollama") {
+  if (resolveProviderCapabilities(providerId).ollamaCompatNumCtx) {
     return true;
   }
   if (!model.baseUrl) {
@@ -528,11 +538,10 @@ export function isOllamaCompatProvider(model: { provider?: string; baseUrl?: str
     }
 
     // Allow remote/LAN Ollama OpenAI-compatible endpoints when the provider id
-    // itself indicates Ollama usage (e.g. "my-ollama").
-    const providerHintsOllama = providerId.includes("ollama");
+    // itself indicates Ollama usage (e.g. "my-ollama") on Ollama's default port.
     const isOllamaPort = parsed.port === "11434";
     const isOllamaCompatPath = parsed.pathname === "/" || /^\/v1\/?$/i.test(parsed.pathname);
-    return providerHintsOllama && isOllamaPort && isOllamaCompatPath;
+    return isOllamaPort && isOllamaCompatPath && providerId.includes("ollama");
   } catch {
     return false;
   }
@@ -1452,7 +1461,7 @@ export function wrapStreamFnRepairMalformedToolCallArguments(baseFn: StreamFn): 
 }
 
 function shouldRepairMalformedAnthropicToolCallArguments(provider?: string): boolean {
-  return normalizeProviderId(provider ?? "") === "kimi";
+  return resolveProviderCapabilities(provider).repairMalformedAnthropicToolCallArguments;
 }
 
 // ---------------------------------------------------------------------------
@@ -1786,13 +1795,30 @@ function summarizeSessionContext(messages: AgentMessage[]): {
 }
 
 /**
- * Deferred tool search (`defer_loading`) on Amazon Bedrock requires
- * InvokeModel, not the Converse API (`bedrock-converse-stream`). Guard the
- * catalogue flag against Bedrock Converse routes even if a custom model row
- * sets `compat.supportsDeferredToolUniverse: true`.
+ * Whether a turn may declare a deferred tool universe (`RunToolPlan`).
+ *
+ * Requires `api === "anthropic-messages"`, the row's `compat.supportsDeferredToolUniverse: true`,
+ * and the shared wire-wrapper gate (`appliesAnthropicRunToolPlan`) so no plan, Vertex, Bedrock,
+ * router or self-hosted route can append deferred schemas unless `applyRunToolPlanToAnthropicTools`
+ * will actually mark them `defer_loading: true` on the wire (T-1202, A-1125-72).
  */
-export function modelSupportsDeferredToolUniverse(model: { api?: string; compat?: ModelCompatConfig }): boolean {
-  return !isBedrockConverseApi(model.api) && model.compat?.supportsDeferredToolUniverse === true;
+export function modelSupportsDeferredToolUniverse(model: {
+  provider?: string;
+  id?: string;
+  api?: string;
+  compat?: ModelCompatConfig;
+}): boolean {
+  if (
+    isBedrockConverseApi(model.api) ||
+    model.api !== "anthropic-messages" ||
+    model.compat?.supportsDeferredToolUniverse !== true
+  ) {
+    return false;
+  }
+  if (!model.provider || !model.id) {
+    return false;
+  }
+  return appliesAnthropicRunToolPlan(model.provider, model.id, model.api);
 }
 
 export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Promise<EmbeddedRunAttemptResult> {
@@ -1802,6 +1828,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
   // active EnvHttpProxyAgent instead of being replaced by a bare proxy dispatcher.
   ensureGlobalUndiciEnvProxyDispatcher();
   ensureGlobalUndiciStreamTimeouts();
+  ensureBoundCredentialGuard();
 
   log.debug(
     `embedded run start: runId=${params.runId} sessionId=${params.sessionId} provider=${params.provider} model=${params.modelId} thinking=${params.thinkLevel} messageChannel=${params.messageChannel ?? params.messageProvider ?? "unknown"}`,
@@ -1924,6 +1951,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
       runId: params.runId,
       ...(params.inputProvenance?.kind ? { inputProvenanceKind: params.inputProvenance.kind } : {}),
+      ...(params.inputSystemEntry?.type ? { inputSystemEntryType: params.inputSystemEntry.type } : {}),
     };
     // A turn that may not reach the operator's paired devices does not read
     // the entries about them its chat already holds either (#810): the same
@@ -1974,7 +2002,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let agentCompactionCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const toolsRaw = params.disableTools
+    // Passthrough is a bare LLM relay with no built-in coding or host bundle tools
+    // (OpenAI proxy clientTools still pass through below).
+    const isPassthroughAgent = sessionAgentId === FALLBACK_AGENT_ID;
+    const skipCodingTools = params.disableTools || isPassthroughAgent;
+    const toolsRaw = skipCodingTools
       ? []
       : createPlayerOneCodingTools({
           agentId: sessionAgentId,
@@ -2003,6 +2035,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sessionKey: sandboxSessionKey,
           sessionId: params.sessionId,
           runId: params.runId,
+          enforceOutsideTurnGate: true,
           // A teammate's message, else a harness's report to this session (`InputProvenance.chain`): the turn's sends
           // are that exchange's next hop.
           teamChatChain: params.teamChat?.record.chain ?? params.inputProvenance?.chain,
@@ -2055,7 +2088,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
     const bundleMcpRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleMcpToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2068,7 +2101,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           })
         : undefined;
     const bundleLspRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleLspToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2114,6 +2147,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // would put a loaded tool in the kernel and in the deferred block at once.
     const turnToolUniverseOptions: TurnToolUniverseOptions = {
       supportsDeferredToolUniverse: modelSupportsDeferredToolUniverse({
+        provider: params.provider,
+        id: params.modelId,
         api: params.model.api,
         compat: params.model.compat as ModelCompatConfig | undefined,
       }),
@@ -2526,6 +2561,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       await repairSessionFileIfNeeded({
         sessionFile: params.sessionFile,
         warn: (message) => log.warn(message),
+        onScan: (stats) => recordSessionRepair(params.sessionKey, stats),
       });
       const hadSessionFile = await fs
         .stat(params.sessionFile)
@@ -2559,10 +2595,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // `SessionManager.open` over a transcript of the order of 100 MB. The
       // 0.3.196 drain budget bounds what a lane's queue sums to and cannot bound
       // one task's own synchronous prefix.
-      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "turn:session-load");
-      if (sessionOpen.path !== "preloaded") {
+      const preferCompactedTail = hadSessionFile && isMeasuredBasePrompt(sessionStoreEntry?.measuredBasePrompt);
+      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "turn:session-load", {
+        preferCompactedTail,
+      });
+      if (sessionOpen.path !== "preloaded" && sessionOpen.path !== "tail") {
         log.info(
           `[session-load] whole-file open: run=${params.runId} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
+        );
+      }
+      if (hadSessionFile && sessionOpen.path !== "tail") {
+        const tailFallbackReason = preferCompactedTail
+          ? (sessionOpen.tailFallbackReason ?? "unknown")
+          : "no_measured_base_prompt";
+        log.info(
+          `[session-load] tail-open fallback: run=${params.runId} reason=${tailFallbackReason} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
         );
       }
       sessionManager = guardSessionManager(sessionOpen.manager, {
@@ -2575,6 +2622,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
+        omitAssistantTextPersistence: params.inputSystemEntry?.type === "pre-compaction-check",
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
       });
       drainPendingTeamChatPostsIntoSessionManager(sessionManager, params.sessionKey);
@@ -2721,31 +2769,36 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         systemPrompt: systemPromptText,
       });
 
-      const { customTools } = splitSdkTools({
-        tools: effectiveTools,
-        sandboxEnabled: !!sandbox?.enabled,
-        maskScope: toolResultMaskScope,
-      });
-
-      // Add client tools (OpenResponses hosted tools) to customTools
-      let clientToolCallDetected: { name: string; params: Record<string, unknown> } | null = null;
       const clientToolLoopDetection = resolveToolLoopDetectionConfig({
         cfg: params.config,
         agentId: sessionAgentId,
       });
+      const turnHookContext = {
+        agentId: sessionAgentId,
+        sessionKey: sandboxSessionKey,
+        sessionId: params.sessionId,
+        runId: params.runId,
+        loopDetection: clientToolLoopDetection,
+        enforceOutsideTurnGate: true,
+        sandboxed: Boolean(sandbox?.enabled),
+      };
+
+      const { customTools } = splitSdkTools({
+        tools: effectiveTools,
+        sandboxEnabled: !!sandbox?.enabled,
+        maskScope: toolResultMaskScope,
+        hookContext: turnHookContext,
+      });
+
+      // Add client tools (OpenResponses hosted tools) to customTools
+      let clientToolCallDetected: { name: string; params: Record<string, unknown> } | null = null;
       const clientToolDefs = clientTools
         ? toClientToolDefinitions(
             clientTools,
             (toolName, toolParams) => {
               clientToolCallDetected = { name: toolName, params: toolParams };
             },
-            {
-              agentId: sessionAgentId,
-              sessionKey: sandboxSessionKey,
-              sessionId: params.sessionId,
-              runId: params.runId,
-              loopDetection: clientToolLoopDetection,
-            },
+            turnHookContext,
           )
         : [];
 
@@ -2770,6 +2823,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             tools: universeDefs,
             sandboxEnabled: !!sandbox?.enabled,
             maskScope: toolResultMaskScope,
+            hookContext: turnHookContext,
           }).customTools;
         },
         allowedToolNames,
@@ -2823,6 +2877,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           tools: runTools.filter((tool) => wantedSet.has(tool.name)),
           sandboxEnabled: !!sandbox?.enabled,
           maskScope: toolResultMaskScope,
+          hookContext: turnHookContext,
         }).customTools;
         const byName = new Map(resolved.map((tool) => [tool.name, tool]));
         // Plan order, so the array pi hands us is already the order the
@@ -2962,6 +3017,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agentCompactionCleanup = registerRunAgentCompaction(
           [params.sessionKey, sandboxSessionKey],
           (cause, confirmedPins) => {
+            if (params.onPreCompactionConfirmed) {
+              if (cause !== "agent_requested") {
+                return { accepted: false, reason: "unavailable" };
+              }
+              params.onPreCompactionConfirmed(confirmedPins ?? []);
+              log.info(`pre-compaction check confirmed: pins=${confirmedPins?.length ?? 0} runId=${params.runId}`);
+              return { accepted: true };
+            }
             const offer = requestAgentCompaction({
               switchPending: modelSwitchPending !== undefined,
               scheduler: playerOneCompactionScheduler,
@@ -3112,8 +3175,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         workspaceDir: params.workspaceDir,
       });
 
-      // Ollama native API: bypass SDK's streamSimple and use direct /api/chat calls
-      // for reliable streaming + tool calling support (#11828).
+      const attemptProviderCaps = resolveProviderCapabilities(params.provider, {
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+      });
+      const modelProviderCaps =
+        params.model.provider === params.provider
+          ? attemptProviderCaps
+          : resolveProviderCapabilities(params.model.provider, {
+              config: params.config,
+              workspaceDir: params.workspaceDir,
+            });
+      // Wire-API / capability-driven base transport selection.
       if (params.model.api === "ollama") {
         // Prioritize configured provider baseUrl so Docker/remote Ollama hosts work reliably.
         const providerConfig = params.config?.models?.providers?.[params.model.provider];
@@ -3129,7 +3202,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // transports below, which do not pass through the API registry's seam.
         activeSession.agent.streamFunction = withRequestContractStream(ollamaStreamFn);
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);
-      } else if (params.model.api === "openai-responses" && params.provider === "openai") {
+      } else if (
+        params.model.api === "openai-responses" &&
+        attemptProviderCaps.supportsOpenAIWebSocketTransport &&
+        // A router account's turn goes to its router over HTTP (the outbound wrapper below): the WebSocket transport
+        // connects to the provider's own host with the stored key, which is the router's (T-1206).
+        !isVirtualAccountProfileId(params.authProfileId ?? "")
+      ) {
         // pi 0.82: the credential store no longer exposes getApiKey; read the
         // stored (auth-profile-injected) credential and use its api key.
         const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal
@@ -3145,7 +3224,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
           activeSession.agent.streamFunction = streamSimple;
         }
-      } else if (params.model.provider === "anthropic-vertex") {
+      } else if (modelProviderCaps.usesAnthropicVertexTransport) {
         // Anthropic Vertex AI: inject AnthropicVertex client into pi-ai's
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
         activeSession.agent.streamFunction = withRequestContractStream(
@@ -3306,9 +3385,36 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               drift,
             }),
           ),
-        // A derived router account (cliproxy:a1) sends its own prefix (full-integration S5).
-        routerAccountForAttempt(params, agentDir),
+        params.authProfileId ? { profileId: params.authProfileId } : undefined,
       );
+      let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
+      let outboundTransportError: OutboundTransportError | undefined;
+      if (params.authProfileId) {
+        const wrappedOutbound = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
+          agentDir,
+          profileId: params.authProfileId,
+          kind: "chat",
+          cfg: params.config,
+          onFailureTrace: (trace) => {
+            virtualAccountFailureTrace = trace;
+          },
+          onOutboundTransportError: (error) => {
+            outboundTransportError = error;
+          },
+        });
+        activeSession.agent.streamFunction = (streamModel, streamContext, streamOptions) => {
+          outboundTransportError = undefined;
+          try {
+            return wrappedOutbound(streamModel, streamContext, streamOptions);
+          } catch (error) {
+            if (error instanceof OutboundTransportError) {
+              outboundTransportError = error;
+            }
+            throw error;
+          }
+        };
+      }
+
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
       // nothing never breaks (agents/cache-break-monitor.ts). A diagnostic never fails the run.
       try {
@@ -3324,12 +3430,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       } catch {
         // ignore
       }
-      // xAI on Responses falls back to Chat Completions for an account the
-      // Responses surface refuses before any output (HTTP 403), re-entering the
-      // provider stack above so the retry gets every API-specific wrapper (#867).
-      activeSession.agent.streamFunction = createXaiResponsesFallbackWrapper(activeSession.agent.streamFunction, {
-        authProfileId: params.authProfileId,
-      });
+      // Also stamp `authProfileId` outside the provider wrapper stack so extension
+      // stream wrappers (such as xAI's Responses->Completions fallback) can read it
+      // via `readStreamAuthProfileId(options)`.
+      if (params.authProfileId) {
+        const authProfileId = params.authProfileId;
+        const innerStreamFn = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) =>
+          innerStreamFn(model, context, withStreamAuthProfileId(options, authProfileId));
+      }
 
       // The loopback harness control plane scripts and captures by real runtime
       // session/run identifiers. Attach them out of band so test directives do
@@ -3541,8 +3650,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         params.sessionKey,
       );
+      let loopbackRetryBudget: ReturnType<typeof createAttemptRetryBudgetCoordinator> | undefined;
       if (!params.compactOnly) {
         const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
+        loopbackRetryBudget = retryBudget;
         restoreRetryBudget = () => retryBudget.restore();
         retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
         activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
@@ -3575,6 +3686,22 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           },
         });
       }
+      activeSession.agent.streamFunction = wrapStreamFnLoopbackConnectRetry(activeSession.agent.streamFunction, {
+        runAbortSignal: runAbortController.signal,
+        onRetry: ({ provider, model, attempt, maxRetries, delayMs }) => {
+          log.warn(
+            `evt=loopback_connect_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} delayMs=${delayMs}`,
+          );
+        },
+        onRetryExhausted: ({ provider, model, retriesUsed, maxRetries }) => {
+          loopbackRetryBudget?.suppressPiRetryForCurrentCall();
+          log.warn(
+            `evt=loopback_connect_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries}`,
+          );
+        },
+      });
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
         ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
@@ -3592,7 +3719,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         },
         // Every provider event is progress for the stuck-turn notice, thinking
         // included: a model that only thinks emits no agent event (#778).
-        onEvent: () => noteDiagnosticSessionProgress({ sessionId: params.sessionId, sessionKey: params.sessionKey }),
+        onEvent: () =>
+          noteDiagnosticSessionProgress({
+            sessionId: params.sessionId,
+            sessionKey: params.sessionKey,
+          }),
       });
       let requiredTurnPersistenceIdempotencyKey: string | undefined;
       if (
@@ -3611,6 +3742,33 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
         requiredTurnPersistenceIdempotencyKey = guidanceIdempotencyKey;
       }
+      // A trailing user-role leaf means the previous run died before it
+      // produced a reply. Close the turn with an assistant notice instead of
+      // dropping the message from the chain -- see run/interrupted-turn.ts.
+      // A run that only compacts (or its hidden pre-compaction check) writes
+      // nothing of a user turn's: a `/compact` typed in the chat is a
+      // trailing user row it must leave alone.
+      //
+      // Run BEFORE the history pipeline (`sanitizeSessionHistory` ->
+      // `validateAnthropicTurns` -> `limitHistoryTurns` ->
+      // `sanitizeToolUseResultPairing` -> `assembleAttemptContextEngine`) so
+      // reloading from `sessionManager.buildSessionContext()` never overwrites
+      // repaired tool_use/tool_result pairing or merged user turns with raw
+      // transcript rows (T-1208).
+      if (
+        shouldCloseInterruptedTurnForAttempt(params) &&
+        closeInterruptedTurnIfNeeded(sessionManager, {
+          resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
+        })
+      ) {
+        const sessionContext = sessionManager.buildSessionContext();
+        activeSession.agent.state.messages = sessionContext.messages;
+        log.warn(
+          `Closed interrupted turn with an assistant notice (previous run produced no reply). ` +
+            `runId=${params.runId} sessionId=${params.sessionId}`,
+        );
+      }
+
       // The history as the transcript holds it (post-compaction, typed system
       // metadata intact), kept for the prompt build before the sanitiser below
       // converts typed entries into model text: the Sidekick lines compare
@@ -3621,7 +3779,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // Before the sanitiser turns typed entries into model text, while
           // they can still be told apart: a turn that may not reach the
           // operator's devices loses the entries about them here.
-          messages: resolveAttemptHistoryForTurn({ messages: activeSession.messages, sidekickEntriesHidden }),
+          messages: resolveAttemptHistoryForTurn({
+            messages: activeSession.messages,
+            sidekickEntriesHidden,
+          }),
           modelApi: params.model.api,
           modelId: params.modelId,
           provider: params.provider,
@@ -3851,6 +4012,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         didSendViaMessagingTool,
         getLastToolError,
         getUsageTotals,
+        getLastCallUsage,
         getCompactionCount,
       } = subscription;
 
@@ -4088,13 +4250,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             ? params.model.contextWindow
             : (rawRegistryContextWindow ?? params.model.contextWindow);
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
-          const compactionKeepRecentTokens = /* secret-scan-ok -- token count */ managedCompactionSession
-            ? settingsManager.getCompactionKeepRecentTokens()
-            : undefined;
+          const compactionKeepRecentTokens =
+            /* secret-scan-ok -- token count */ managedCompactionSession
+              ? settingsManager.getCompactionKeepRecentTokens()
+              : undefined;
           // The session's trigger on this window, from its measured base or the
           // default one. A base found unrecorded on the transcript, or measured
           // at this attempt's first reply, is recorded on the session once.
-          const compactionStorePath = resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId });
+          const compactionStorePath = resolveStorePath(params.config?.session?.store, {
+            agentId: sessionAgentId,
+          });
           const compactionSessionKey = params.sessionKey?.trim();
           compactionThreshold = managedCompactionSession
             ? createAttemptCompactionThreshold({
@@ -4164,10 +4329,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               openAIResponsesServerCompactionEnabled,
             });
           const compactionSystemPrompt = systemPromptText;
-          estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
-            systemPrompt: compactionSystemPrompt,
-            tools: activeSession.agent.state.tools,
-          });
+          estimatedImmutablePromptTokens =
+            /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+              systemPrompt: compactionSystemPrompt,
+              tools: activeSession.agent.state.tools,
+            });
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
           preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
@@ -4227,8 +4393,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             (warningRuntime.scan.latestCompactionNonReductive ||
               (warningRuntime.scan.latestCompactionTokensAfter !== undefined &&
                 warningRuntime.scan.latestCompactionTokensAfter >= boundaries.compactionTriggerTokens));
+          const isPreCompactionCheck = params.inputSystemEntry?.type === "pre-compaction-check";
           playerOneCompactionScheduler =
-            managedCompactionSession && !preflightImpossibleFitReason
+            managedCompactionSession && !preflightImpossibleFitReason && !isPreCompactionCheck
               ? createPlayerOneCompactionScheduler({
                   boundaries,
                   measuredTrigger: compactionSettings.trigger !== "full",
@@ -4331,25 +4498,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           messages: activeSession.messages,
         });
 
-        // A trailing user-role leaf means the previous run died before it
-        // produced a reply. Close the turn with an assistant notice instead of
-        // dropping the message from the chain -- see run/interrupted-turn.ts.
-        // A run that only compacts writes nothing of a turn's: a `/compact`
-        // typed in the chat is a trailing user row it must leave alone.
-        if (
-          !params.resumeFailedTurn &&
-          !params.compactOnly &&
-          closeInterruptedTurnIfNeeded(sessionManager, {
-            resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
-          })
-        ) {
-          const sessionContext = sessionManager.buildSessionContext();
-          activeSession.agent.state.messages = sessionContext.messages;
-          log.warn(
-            `Closed interrupted turn with an assistant notice (previous run produced no reply). ` +
-              `runId=${params.runId} sessionId=${params.sessionId}`,
-          );
-        }
         const transcriptLeafId = (sessionManager.getLeafEntry() as { id?: string } | null | undefined)?.id ?? null;
 
         try {
@@ -4525,7 +4673,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             // key, so this position is how the silent-abort discard below
             // recognizes the row this run appended (see aborted-turn.ts);
             // nothing else reads it.
-            turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
+            turnInputBoundary = captureTurnInputBoundary({
+              agent: activeSession.agent,
+              sessionManager,
+            });
 
             // Only pass images option if there are actually images to pass
             // This avoids potential issues with models that don't expect the images parameter
@@ -4617,7 +4768,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             } else {
               const prompting = activeSession.prompt(
                 effectivePrompt,
-                resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
+                resolveAttemptPromptOptions({
+                  inputProvenance: params.inputProvenance,
+                  images: imageResult.images,
+                }),
               );
               // Stopped before it began (its caller left while it waited in
               // the lane): pi's prompt still runs to its end behind the stream
@@ -5036,6 +5190,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         .slice()
         .toReversed()
         .find((m) => m.role === "assistant");
+      const lastAssistantUsage = normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike);
+      // When a multi-call attempt ends on a synthetic zero-usage error assistant
+      // message (e.g., an account removed mid-run), `lastAssistant.usage` is all
+      // zeros. Preserve the last real provider call's usage from this attempt so
+      // session accounting never falls back to the accumulated multi-call sum.
+      const attemptLastCallUsage = hasNonzeroUsage(lastAssistantUsage) ? lastAssistantUsage : getLastCallUsage?.();
 
       const toolMetasNormalized = toolMetas
         .filter(
@@ -5062,9 +5222,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               // only. `getUsageTotals()` above sums every sub-call, which
               // re-counts the cached prefix per call under prompt caching and
               // overstates the window usage (mirrors run.ts:lastCallUsage).
-              lastCallPromptTokens: /* secret-scan-ok: function call */ derivePromptTokens(
-                normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
-              ),
+              lastCallPromptTokens: /* secret-scan-ok: function call */ derivePromptTokens(attemptLastCallUsage),
               contextWindowTokens: compactionBoundaries?.contextWindowTokens,
               ...(compactionBoundaries?.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
               warningBoundaryTokens: compactionBoundaries?.warningBoundaryTokens,
@@ -5074,7 +5232,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               // come from the LAST call only: each sub-call re-reports the
               // cached prefix in cacheRead, so the summed totals above
               // overstate it N-fold on tool-loop turns.
-              lastCallUsage: normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
+              lastCallUsage: attemptLastCallUsage,
             },
             {
               agentId: hookAgentId,
@@ -5134,6 +5292,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           lastAssistant?.errorMessage && isCloudCodeAssistFormatError(lastAssistant.errorMessage),
         ),
         attemptUsage: getUsageTotals(),
+        lastCallUsage: attemptLastCallUsage,
         compactionCount: getCompactionCount(),
         playerOneCompactionRequest:
           playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
@@ -5150,6 +5309,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           ? { modelSwitchRequest: modelSwitchPending }
           : {}),
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
+        ...(virtualAccountFailureTrace ? { virtualAccountFailureTrace } : {}),
+        ...(outboundTransportError ? { outboundTransportError } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.
@@ -5193,6 +5354,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         });
       }
       session?.dispose();
+      await refreshAndPersistSessionFileRepairWatermark(params.sessionFile);
       releaseWsSession(params.sessionId);
       await bundleMcpRuntime?.dispose();
       await bundleLspRuntime?.dispose();

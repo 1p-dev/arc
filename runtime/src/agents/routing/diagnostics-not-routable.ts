@@ -16,6 +16,7 @@
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { ModelRoutingConfig, RoutingDiagnostic, RoutingListRef } from "../../config/types.model-routing.js";
 import { canonicalModelKey } from "../model-key.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 
 /** The entries of a chain the router would treat as automatic picks, as keys; `firstOnPurpose` spares the first. */
 function automaticEntries(table: ModelRoutingConfig, use: RoutingListRef, firstOnPurpose: boolean): string[] {
@@ -30,7 +31,9 @@ function automaticEntries(table: ModelRoutingConfig, use: RoutingListRef, firstO
     entries = table.lists?.[use.list]?.models ?? [];
   }
   const automatic = firstOnPurpose && !autoPick ? entries.slice(1) : entries;
-  return automatic.map((entry) => canonicalModelKey(splitTrailingThinkingLevel(entry).ref));
+  return automatic.map((entry) =>
+    canonicalModelKey(splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model),
+  );
 }
 
 function refusal(label: string, key: string, where: string, rule?: { id: string; index: number }): RoutingDiagnostic {

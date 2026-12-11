@@ -25,6 +25,7 @@ vi.mock("../session-utils.js", () => ({
 vi.mock("../chat-history-index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../chat-history-index.js")>()),
   readHistoryPage: mocks.readHistoryPage,
+  readHistoryPageAsync: async (...args: unknown[]) => mocks.readHistoryPage(...args),
 }));
 
 import { missingHistoryRev } from "../chat-history-index.js";

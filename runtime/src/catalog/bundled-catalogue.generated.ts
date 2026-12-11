@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 229,
+  "revision": 232,
   "news": null,
   "newsHistory": [
     {
@@ -29,6 +29,10 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     {
       "revision": 219,
       "text": "## OpenAI Codex\\n\\nOpenAI Codex now uses **GPT-6.2 Sol** by default, in place of GPT-6 Sol. GPT-6 Sol stays available, and a chat or setting that names it keeps it. OpenAI lists GPT-6.2 for Plus, Pro, Enterprise and Edu but not Business, so on a ChatGPT Business workspace choose GPT-6 Sol."
+    },
+    {
+      "revision": 218,
+      "text": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **GPT-6.2 Astra** and **GPT-6.2 Sol**, on OpenAI, OpenAI Codex, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed**, on the Kimi API: a post-trained Kimi K3, cheaper than K3, with a 1M-token context.\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- GPT-6 Astra moves to GPT-6.2 Astra on OpenAI, OpenCode Zen and Vercel AI Gateway, and GPT-6.1 Sol moves to GPT-6.2 Sol on OpenAI, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- Kimi K2.7 Code and K2.7 Code HighSpeed move to Kimi K3.1 Pro and K3.1 Pro HighSpeed, on the Kimi API: Moonshot no longer offers the K2 series to new accounts and retires it by the end of December.\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6.2 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models."
     }
   ],
   "providers": [
@@ -39,28 +43,28 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "8d03e66b8c66fc9bb076342ac3694e12e14e5a9eb6e6f0970134f584787f2fd1",
-      "url": "anthropic.8d03e66b8c66fc9b.json"
+      "sha256": "ed0c014c6421424af186d55066dc50057512cd923afeacd1cc168ace56c95fb4",
+      "url": "anthropic.ed0c014c6421424a.json"
     },
     {
       "id": "openai",
-      "sha256": "2cd4b2000aa00c44761b0a33f5d1b933563ca3cb68cb33c851b72a3f0594ed6e",
-      "url": "openai.2cd4b2000aa00c44.json"
+      "sha256": "f1dcc77b216cb6056093d59e872631ec409815de60dea8fae9af65f4c99049cc",
+      "url": "openai.f1dcc77b216cb605.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "3b4c23a973cedfbe028ece86f8e54342eff72b6277f31675bdae2577d9ec4695",
-      "url": "openai-codex.3b4c23a973cedfbe.json"
+      "sha256": "3aa25e9b8f60dc116689e888d3a877ea285a55400e11ffc68dbb73a4aca35f4e",
+      "url": "openai-codex.3aa25e9b8f60dc11.json"
     },
     {
       "id": "xai",
-      "sha256": "190fd1d5f1783073f5e0a9721cb9f3aa5a329bbda75e6f06532841f5535e249b",
-      "url": "xai.190fd1d5f1783073.json"
+      "sha256": "aaa81b1c54b7ef0fd99149be08c478384e576b516fc13bb212ce20fc0234ae33",
+      "url": "xai.aaa81b1c54b7ef0f.json"
     },
     {
       "id": "google",
-      "sha256": "ea8b88fe75523bd40d0b7177c682a99ea4c3dc82aaacb34456aa42a7e2becd16",
-      "url": "google.ea8b88fe75523bd4.json"
+      "sha256": "5235bbb5066444dd0f98e3247734d8e25b84e431e5b00de14ede4f8fcf47897f",
+      "url": "google.5235bbb5066444dd.json"
     },
     {
       "id": "cloud-ollama",
@@ -74,13 +78,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "d805d9eb9d14f572b1da140d978bd81d371ed6b987323a24e291ff2e9332fdfb",
-      "url": "moonshot.d805d9eb9d14f572.json"
+      "sha256": "f3ef4d726b1c74b97653ecceba04c39403796c7bfd102e61895b86561b643292",
+      "url": "moonshot.f3ef4d726b1c74b9.json"
     },
     {
       "id": "kimi",
-      "sha256": "76b1329e0aeca3d94845de465564efbd2fa0d2148b9c91e8e688aaff33c6ffb9",
-      "url": "kimi.76b1329e0aeca3d9.json"
+      "sha256": "0d181b69c97f6bc87a99282104cab5e8a13a1f79f2afab6b2ae7d19b491faa41",
+      "url": "kimi.0d181b69c97f6bc8.json"
     },
     {
       "id": "fal",
@@ -144,8 +148,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "c0f11cb4d82a6cfecad8cc1d31b0c9074b84422ea132eb3eda6b1485c0360939",
-      "url": "openrouter.c0f11cb4d82a6cfe.json"
+      "sha256": "bc73c30e16f2b7e671ad99241dc37ea61d9695359627ca0d34a4e09fb6b9d612",
+      "url": "openrouter.bc73c30e16f2b7e6.json"
     },
     {
       "id": "anthropic-vertex",
@@ -194,8 +198,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "d20988b6128c8fccece73eee921d605139c7c8d7cada0b5d3d0fb19e054db907",
-      "url": "github-copilot.d20988b6128c8fcc.json"
+      "sha256": "6810d783a0be526ee091695cfc929c60465ee668843290b5e01b3208c137a34c",
+      "url": "github-copilot.6810d783a0be526e.json"
     },
     {
       "id": "amazon-bedrock",
@@ -259,8 +263,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google-antigravity",
-      "sha256": "db07f6293bc1483c9fcd12eb5c3ec3e9b8c11ae8fe2bec92acc342f73da641e4",
-      "url": "google-antigravity.db07f6293bc1483c.json"
+      "sha256": "1e9d476f4f7050830b35076a2498ed50dd2324e8276967d33974c1b302365ab3",
+      "url": "google-antigravity.1e9d476f4f705083.json"
     }
   ],
   "rankingSources": [
@@ -1072,7 +1076,34 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
     "plan": "oauth",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "arcUseWarning": "Anthropic's terms don't permit third-party apps to route requests through Pro or Max plan credentials or to intermediate Claude.ai sign-ins. Running Claude Code itself on your own plan is allowed.",
+    "arcUseWarningLinks": {
+      "label": "Anthropic's terms",
+      "urls": [
+        "https://code.claude.com/docs/en/legal-and-compliance",
+        "https://www.anthropic.com/legal/consumer-terms"
+      ]
+    },
+    "arcUseWarningAppliesTo": "subscription",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "claude.ai › Settings › Privacy › Help Improve our AI models",
+        "steps": [
+          "Open claude.ai and select your name from the settings menu.",
+          "Select Settings, then Privacy (or go to https://claude.ai/settings/data-privacy-controls).",
+          "Under Help Improve our AI models, toggle the setting off.",
+          "Avoid thumbs up/down feedback on sensitive chats: feedback stores the conversation for up to 5 years and may be used for training."
+        ],
+        "link": "https://privacy.claude.com/en/articles/12109829-how-do-i-change-my-model-improvement-privacy-settings"
+      },
+      "apiKey": {
+        "trains": "no",
+        "link": "https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training"
+      }
+    }
   },
   "billing": {
     "perToken": true,
@@ -1626,6 +1657,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "modelsEndpoint": {
       "url": "https://api.openai.com/v1/models",
       "auth": "key"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token at OpenAI API rates.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "no",
+        "link": "https://developers.openai.com/api/docs/guides/your-data"
+      }
     }
   },
   "billing": {
@@ -2269,7 +2310,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
     "plan": "always",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "chatgpt.com › Settings › Data controls › Improve the model for everyone",
+        "steps": [
+          "Open chatgpt.com and open your profile menu.",
+          "Select Settings, then Data controls.",
+          "Turn off Improve the model for everyone (or select Do not train on my content at https://privacy.openai.com/). One choice covers both ChatGPT and Codex.",
+          "Avoid thumbs up/down feedback on sensitive chats: feedback conversations may still be used for model training on individual plans."
+        ],
+        "link": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance"
+      }
+    }
   },
   "billing": {
     "perToken": false,
@@ -2623,7 +2678,34 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
     "plan": "oauth",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "arcUseWarning": "xAI's (SpaceXSI) Acceptable Use Policy forbids unauthorized automated or non-human access to Grok.",
+    "arcUseWarningLinks": {
+      "label": "xAI's terms",
+      "urls": [
+        "https://spacexsi.com/legal/acceptable-use-policy",
+        "https://spacexsi.com/legal/terms-of-service"
+      ]
+    },
+    "arcUseWarningAppliesTo": "subscription",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "grok.com › Settings › Data › Improve the Model",
+        "steps": [
+          "Open https://grok.com and sign in.",
+          "Go to Settings, then Data.",
+          "Turn off Improve the Model (on the Grok mobile app: Settings › Data Controls › Improve the model).",
+          "If you access Grok through X, also turn off Grok data sharing in X's privacy settings."
+        ],
+        "link": "https://spacexsi.com/legal/faq"
+      },
+      "apiKey": {
+        "trains": "no",
+        "link": "https://docs.grok.com/developers/faq/security"
+      }
+    }
   },
   "billing": {
     "perToken": true,
@@ -3400,6 +3482,22 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "modelsEndpoint": {
       "url": "https://generativelanguage.googleapis.com/v1beta/models",
       "auth": "key"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token on Paid Services (active Google Cloud Billing account), or free under Unpaid Services quota.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "Google AI Studio › API keys › Cloud Billing (Paid Services)",
+        "steps": [
+          "Open https://aistudio.google.com/apikey and find the Google Cloud project for your API key.",
+          "Link an active Google Cloud Billing account to that project so requests run under Paid Services terms (Google does not train on Paid Services prompts or responses).",
+          "Note: accounts in the EEA, Switzerland and the UK receive Paid Services data-use terms even on unpaid quota."
+        ],
+        "link": "https://aistudio.google.com/docs/terms#data-use-paid"
+      }
     }
   },
   "billing": {
@@ -4860,6 +4958,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "account": {
+    "billingNote": "Billed per token on Kimi Open Platform (pay-as-you-go balance).",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "yes",
+        "setting": "Separate written or enterprise agreement with Moonshot AI",
+        "steps": [
+          "No self-service opt-out toggle is offered for pay-as-you-go Kimi Open Platform API keys.",
+          "Contact Moonshot AI (governance@moonshot.ai) to request an enterprise arrangement or separate written agreement restricting model training on Customer Content."
+        ],
+        "link": "https://platform.kimi.ai/docs/agreement/modeluse"
+      }
+    }
+  },
   "billing": {
     "perToken": true,
     "plan": false
@@ -5078,7 +5191,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
     "plan": "always",
     "agentUseDefault": "off",
-    "agentUseNote": "Kimi's plan is for your own interactive use. If your agents hand it work, Kimi may limit or close access on this account."
+    "agentUseNote": "Kimi's plan is for your own interactive use. If your agents hand it work, Kimi may limit or close access on this account.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "Email opt-out (membership@moonshot.ai)",
+        "steps": [
+          "Email membership@moonshot.ai (or the Data Protection Officer at governance@moonshot.ai) from your Kimi account email address.",
+          "Request to opt out of allowing your Content to be used to train Kimi's models (applies prospectively).",
+          "When submitting feedback in Kimi Code, do not attach session content."
+        ],
+        "link": "https://www.kimi.ai/user/agreement/modelUse?version=v2"
+      }
+    }
   },
   "billing": {
     "perToken": false,
@@ -8480,6 +8606,23 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "modelsEndpoint": {
       "url": "https://openrouter.ai/api/v1/models",
       "auth": "none"
+    }
+  },
+  "account": {
+    "billingNote": "Billed per token against your OpenRouter credits at each upstream provider's rate.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "openrouter.ai/settings/privacy",
+        "steps": [
+          "Open https://openrouter.ai/settings/privacy.",
+          "Keep OpenRouter Use of Inputs/Outputs off (off by default).",
+          "Turn off routing to upstream providers that may train on your data (separate toggles for paid and free models).",
+          "Optionally enable Zero Data Retention (ZDR) globally or per model group (choose ZDR only to also exclude Safety Retention endpoints)."
+        ],
+        "link": "https://openrouter.ai/docs/guides/privacy/provider-logging"
+      }
     }
   },
   "billing": {
@@ -13610,7 +13753,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "termsNote": "Since 24 April 2026, GitHub may train AI models on your Copilot Free, Pro, Pro+ and Max interactions (inputs, outputs and code context) unless you opt out in your GitHub Copilot settings. It doesn't train on Copilot Business or Enterprise data.",
     "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
     "plan": "always",
-    "agentUseDefault": "on"
+    "agentUseDefault": "on",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "github.com › Profile picture › Copilot settings › Allow GitHub to use my data for AI model training",
+        "steps": [
+          "On GitHub, click your profile picture in the upper-right corner and select Copilot settings (or go to https://github.com/settings/copilot).",
+          "Open the Allow GitHub to use my data for AI model training dropdown menu.",
+          "Select Disabled (this setting is hidden on Copilot Business and Copilot Enterprise seats, where training is off under GitHub's Data Protection Agreement)."
+        ],
+        "link": "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements"
+      }
+    }
   },
   "billing": {
     "perToken": false,
@@ -16257,7 +16413,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
 `,
   "google-antigravity": `{
   "provider": "google-antigravity",
+  "links": {
+    "pricing": "https://antigravity.google/pricing",
+    "changelog": "https://antigravity.google/changelog",
+    "docs": "https://antigravity.google/docs",
+    "status": "https://aistudio.google.com/status",
+    "terms": "https://antigravity.google/terms"
+  },
   "account": {
+    "termsNote": "Google's Antigravity terms cover interactive use of your Google account and AI plan in Antigravity itself; automated or third-party agent use may lead Google to suspend Antigravity access on this account.",
     "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
     "agentUseDefault": "off",
     "agentUseNote": "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
@@ -16267,6 +16431,29 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "https://discuss.ai.google.dev/t/197826",
         "https://discuss.ai.google.dev/t/200697"
       ]
+    },
+    "arcUseDefault": "off",
+    "arcUseWarning": "Google's terms forbid using Antigravity's sign-in inside third-party software outside Antigravity itself, and doing so may suspend Antigravity access on this account (not the whole Google account).",
+    "arcUseWarningLinks": {
+      "label": "Google's terms",
+      "urls": [
+        "https://antigravity.google/terms",
+        "https://antigravity.google/docs/faq"
+      ]
+    },
+    "noAccountRotation": true,
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "Settings › Account › Enable Telemetry (CLI: /config › Enable Telemetry)",
+        "steps": [
+          "On first run of agy, untick the pre-ticked data-sharing checkbox on the Terms of Service & Data Use screen.",
+          "In the Antigravity App: open Settings (left sidebar or Cmd+,), go to Account, and turn Enable Telemetry off.",
+          "In the Antigravity CLI (agy): run /config (or /settings), select Enable Telemetry, and set it to off (saved on your Google account; always off for business accounts)."
+        ],
+        "link": "https://antigravity.google/docs/settings"
+      }
     }
   },
   "models": [],

@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { resolvePinnedTurnAllowedProfiles } from "../../agents/auth-profiles/payer-affinity.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
@@ -13,6 +15,7 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../con
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
+import { resolveSystemEventOriginClass } from "../../infra/system-event-origin.js";
 import { extractMediaUserText } from "../../media-understanding/format.js";
 import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
@@ -21,6 +24,7 @@ import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-m
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
+import { isNonUserReplyTurn } from "../command-auth.js";
 import { hasControlCommand } from "../command-detection.js";
 import { resolveEnvelopeFormatOptions } from "../envelope.js";
 import {
@@ -46,8 +50,8 @@ import type { buildCommandContext } from "./commands.js";
 import type { InlineDirectives } from "./directive-handling.js";
 import { buildGroupChatContext, buildGroupIntro } from "./groups.js";
 import { buildInboundMetaSystemPrompt, buildInboundUserContextPrefix } from "./inbound-meta.js";
+import { messageOriginFacts } from "./inbound-turn-use.js";
 import type { createModelSelectionState } from "./model-selection.js";
-import { resolveOriginMessageProvider } from "./origin-routing.js";
 import { resolveQueueSettings } from "./queue/settings.js";
 import { drainSystemEventsEntry } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
@@ -317,8 +321,8 @@ export async function runPreparedReply(
   // the typed one is a live instruction and travels to whichever candidate
   // answers, the stored one belongs to the model the chat selected.
   let turnThinkLevel: ThinkLevel | undefined = directives.hasThinkDirective ? directives.thinkLevel : undefined;
-  // Extract first-token think hint from the user body.
-  if (!resolvedThinkLevel && prefixedBodyBase) {
+  // Extract first-token think hint from the user body (external_user turns only).
+  if (!resolvedThinkLevel && prefixedBodyBase && allowTextCommands && !isNonUserReplyTurn(ctx, opts)) {
     const parts = prefixedBodyBase.split(/\s+/);
     const maybeLevel = normalizeThinkLevel(parts[0]);
     if (maybeLevel && (maybeLevel !== "xhigh" || supportsXHighThinking(provider, model))) {
@@ -333,12 +337,14 @@ export async function runPreparedReply(
   // sender's words. The queue/steer path uses effectiveBaseBody (unstripped,
   // no session hints); the immediate-run path uses prefixedBodyBase
   // (post-hints, post-think-hint-strip) so the run sees the cleaned-up body.
+  const turnOriginClass = resolveSystemEventOriginClass(messageOriginFacts(ctx, sessionCtx).inputProvenance?.origin);
   const systemEventsEntry = await drainSystemEventsEntry({
     cfg,
     sessionKey,
     isMainSession,
     isNewSession,
     runAuthority: ctx.TrustedRunAuthority,
+    originClass: turnOriginClass,
   });
   prefixedBodyBase = appendUntrustedContext(prefixedBodyBase, sessionCtx.UntrustedContext);
   const threadStarterBody = ctx.ThreadStarterBody?.trim();
@@ -469,6 +475,7 @@ export async function runPreparedReply(
   const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
   const shouldFollowup =
     resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
+  const effectiveTurnPoolId = modelState.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
@@ -477,17 +484,26 @@ export async function runPreparedReply(
     sessionStore,
     sessionKey,
     storePath,
+    ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
     // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run.
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
-  // From the entry the pin came from (a thread's parent included), and only while the run is still on that pin.
-  const pickedRow =
-    modelState.pickedRow && provider === modelState.provider && model === modelState.model
-      ? modelState.pickedRow
-      : undefined;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+  const activePinnedProfileId =
+    modelState.pinnedProfileId && provider === modelState.provider && model === modelState.model
+      ? modelState.pinnedProfileId
+      : undefined;
+  const primaryAllowedProfileIds = activePinnedProfileId
+    ? resolvePinnedTurnAllowedProfiles({
+        store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+        profileId: activePinnedProfileId,
+        provider,
+        modelId: model,
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+      })
+    : undefined;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -507,6 +523,7 @@ export async function runPreparedReply(
     // immediately before the clean turn. It is a new suffix, never base prompt.
     inboundSystemContext: requestSystemContext,
     ...(inboundSystemEntries ? { inboundSystemEntries } : {}),
+    ...(sessionCtx.InboundAttachmentPaths?.length ? { inboundAttachmentPaths: sessionCtx.InboundAttachmentPaths } : {}),
     messageId: sessionCtx.MessageSidFull ?? sessionCtx.MessageSid,
     summaryLine: baseBodyTrimmedRaw,
     enqueuedAt,
@@ -521,13 +538,8 @@ export async function runPreparedReply(
       agentDir,
       sessionId: sessionIdFinal,
       sessionKey,
-      messageProvider: resolveOriginMessageProvider({
-        originatingChannel: ctx.OriginatingChannel ?? sessionCtx.OriginatingChannel,
-        // Prefer Provider over Surface for fallback channel identity.
-        // Surface can carry relayed metadata (for example "webchat") while Provider
-        // still reflects the active channel that should own tool routing.
-        provider: ctx.Provider ?? ctx.Surface ?? sessionCtx.Provider,
-      }),
+      // The message's channel, by the one expression what runs before the run reads it by too (T-1207).
+      messageProvider: messageOriginFacts(ctx, sessionCtx).messageProvider,
       agentAccountId: sessionCtx.AccountId,
       groupId: resolveGroupSessionKey(sessionCtx)?.id ?? undefined,
       groupChannel: sessionCtx.GroupChannel?.trim() ?? sessionCtx.GroupSubject?.trim(),
@@ -544,10 +556,11 @@ export async function runPreparedReply(
       skillsSnapshot,
       provider,
       model,
-      authProfileId,
-      authProfileIdSource,
-      ...(pickedRow ? { pickedRow } : {}),
+      authProfileId: authProfileId ?? activePinnedProfileId,
+      authProfileIdSource: authProfileId ? authProfileIdSource : activePinnedProfileId ? "user" : authProfileIdSource,
       ...(pickedModel ? { pickedModel: true } : {}),
+      ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
+      ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,
@@ -600,7 +613,7 @@ export async function runPreparedReply(
         sessionCtx.ReplyToId ??
         sessionCtx.ReplyToBody,
       ),
-      inputProvenance: ctx.InputProvenance ?? sessionCtx.InputProvenance,
+      inputProvenance: messageOriginFacts(ctx, sessionCtx).inputProvenance,
       extraSystemPrompt: extraSystemPromptParts.join("\n\n") || undefined,
       ...(isReasoningTagProvider(provider) ? { enforceFinalTag: true } : {}),
     },

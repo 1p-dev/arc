@@ -13,9 +13,9 @@
  */
 
 import type { AccountKind } from "@/lib/accountKind";
+import { providerDisplayName } from "@/lib/provider-display";
 import { PROVIDER_LOGOS } from "@/lib/providerLogos";
 import { compareServingProviders, providerOrderRank, type ServingProvider } from "@/lib/providerPreference";
-import type { ModelRouterDeclaration, RouterUpstreamInfo } from "@/monitors/hooks";
 
 /** A display family collapses one or more raw provider ids under a single
  *  operator-facing label + brand logo (e.g. `openai` and `openai-codex` both
@@ -27,6 +27,8 @@ export interface ProviderFamily {
   providers: string[];
   /** Brand logo asset in /public. Unknown families render a generic dot. */
   logo?: string;
+  /** Multi-maker router provider whose discovered rows group by their canonical maker. */
+  groupByMaker?: true;
 }
 
 // Known families, in display order. `cloud-ollama` collapses into "Ollama",
@@ -40,6 +42,9 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "openai", label: "OpenAI", providers: ["openai"], logo: "/chatgpt-logo.png" },
   { id: "openai-codex", label: "ChatGPT", providers: ["openai-codex"], logo: "/chatgpt-logo.png" },
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
+  // Google Antigravity is its own service with its own third-party quota:
+  // never folded into Anthropic or Gemini.
+  { id: "google-antigravity", label: "Google Antigravity", providers: ["google-antigravity"], logo: "/google-logo.png" },
   { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
   { id: "zai", label: "Z.AI", providers: ["zai", "z-ai"], logo: "/zai-logo.svg" },
   // Kimi is deliberately TWO families, mirroring the OpenAI split: Kimi Code
@@ -94,8 +99,8 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
   { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
   { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
-  { id: "cliproxy", label: "CLIProxyAPI", providers: ["cliproxy"], logo: "/provider-logos/cliproxy.png" },
-  { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png" },
+  { id: "cliproxy", label: "CLIProxyAPI", providers: ["cliproxy"], logo: "/provider-logos/cliproxy.png", groupByMaker: true },
+  { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png", groupByMaker: true },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.
@@ -151,123 +156,87 @@ export type OperatorProviderRanking = {
 };
 
 /**
- * A group in a picker. Most are a provider family. A router's rows are grouped
- * by the service behind them instead (router plan v2, B2): one group per
- * (router, upstream), labelled with the upstream ("Antigravity"), wearing its
- * company's logo, and naming the router on a second line ("via CLIProxyAPI").
+ * A group in a picker. Most are a direct provider family. A key-only router
+ * row whose discovery identified its maker (`canonicalRef: "<maker>/<id>"`)
+ * groups by `(provider, maker)` instead: the maker's label and logo, with
+ * `router` naming the serving account for the second line ("via Player One Provider").
  */
 export interface ModelFamily extends ProviderFamily {
-  /** Set on a router's group: the router it is reached through, which keeps serving and billing every pick. */
+  /** Set on a maker-grouped router family: the router account that serves and bills every pick. */
   router?: { provider: string; label: string };
-  /** On a router's group: the upstream's kind, or "other" for rows the router names no known upstream for. */
-  upstreamKind?: RouterUpstreamInfo["kind"] | "other";
-  /** Whose mark the logo is: the company behind a router's group. Absent on a provider family (its own id). */
+  /** Whose mark the logo is (the maker family's id). Absent on a direct provider family. */
   logoId?: string;
 }
 
-/** Ids of a router's groups: `<router provider>/<upstream id>`, and `<router provider>/*` for "Other". A provider id
- *  never holds a slash and an upstream id never holds a star, so no group id meets a provider family's, and the
- *  router's Antigravity group never meets Arc's own direct Antigravity provider. These ids live in memory only:
- *  upstream ids change with the router's source, so nothing saved is keyed on them. */
-const ROUTER_OTHER_ID = "*";
-
-function routerGroupId(provider: string, upstreamId: string): string {
-  return `${normaliseProviderId(provider)}/${upstreamId}`;
-}
-
-/** The router declaration a row's provider has, if any (provider ids compare normalised). */
-function routerFor(
-  provider: string,
-  routers: readonly ModelRouterDeclaration[] | undefined,
-): ModelRouterDeclaration | undefined {
-  if (!routers?.length) return undefined;
-  const id = normaliseProviderId(provider);
-  return routers.find((router) => normaliseProviderId(router.provider) === id);
-}
-
-/**
- * The groups a row shows in, for both pickers. A row of a provider with no
- * router declaration is in its provider family (`resolveProviderFamily`), as
- * before. A router's row is in one group per upstream that serves it, read from
- * the row's own `upstreams` (never from the declaration's model list, which also
- * names rows models.list left out): usually one, two or more when the router
- * picks which account runs it. A router row with no upstream the declaration
- * knows goes under "Other" inside its router. A router whose upstreams are all
- * `included` (Player One Provider) is one plan, so it stays one group.
- */
-export function resolveModelFamily(
-  row: { provider: string; upstreams?: readonly string[] },
-  routers?: readonly ModelRouterDeclaration[],
-): ModelFamily[] {
-  const own = resolveProviderFamily(row.provider);
-  const router = routerFor(row.provider, routers);
-  if (!router || router.upstreams.length === 0 || router.upstreams.every((u) => u.kind === "included")) {
-    return [own];
-  }
-  const via = { provider: normaliseProviderId(row.provider), label: own.label };
-  const byId = new Map(router.upstreams.map((upstream) => [upstream.id, upstream] as const));
-  const served = [...new Set(row.upstreams ?? [])]
-    .map((id) => byId.get(id))
-    .filter((upstream): upstream is RouterUpstreamInfo => upstream !== undefined);
-  if (served.length === 0) {
-    return [{ id: routerGroupId(row.provider, ROUTER_OTHER_ID), label: "Other", providers: [row.provider], router: via, upstreamKind: "other" }];
-  }
-  return served.map((upstream) => {
-    const company = resolveProviderFamily(upstream.company);
-    return {
-      id: routerGroupId(row.provider, upstream.id),
-      label: upstream.label,
-      providers: [row.provider],
-      ...(company.logo ? { logo: company.logo, logoId: upstream.company } : {}),
-      router: via,
-      upstreamKind: upstream.kind,
-    };
-  });
-}
-
-/**
- * Whether a group is the very service a row's "via" tag names (the router's
- * Antigravity group, for a row Antigravity serves): the tag would only repeat
- * the group's heading there. `upstream.kind` carries the upstream's id since
- * B-1, and a provider family's id never holds a slash, so only that router
- * group matches.
- */
-export function groupNamesRowUpstream(
-  groupId: string,
-  row: { provider: string; upstream?: { kind?: string } },
-): boolean {
-  const upstreamId = row.upstream?.kind;
-  return !!upstreamId && groupId === routerGroupId(row.provider, upstreamId);
-}
-
-/** Whether the router picks which of its accounts runs this row: more than one upstream it declares serves it. */
-export function routerPicksAccount(
-  row: { provider: string; upstreams?: readonly string[] },
-  routers?: readonly ModelRouterDeclaration[],
-): boolean {
-  return resolveModelFamily(row, routers).filter((family) => family.router).length > 1;
-}
-
-/** A router group's account kind, when its upstream says (a plan, a key, included); undefined when the router can't tell. */
-export function upstreamAccountKind(family: Pick<ModelFamily, "upstreamKind">): AccountKind | undefined {
-  const kind = family.upstreamKind;
-  return kind === "subscription" || kind === "api" || kind === "included" ? kind : undefined;
-}
-
-/** Inside one router: plans before keys, a plan the router can't name after both, "Other" last; then by label. */
-const ROUTER_KIND_RANK: Record<NonNullable<ModelFamily["upstreamKind"]>, number> = {
-  subscription: 0,
-  included: 1,
-  api: 2,
-  unknown: 3,
-  other: 4,
+export type ResolveModelFamilyOptions = {
+  /** Optional display label for a serving router account (e.g. operator customName). */
+  routerLabelOf?: (provider: string) => string | undefined;
 };
 
-/** Whether a router's group is plan-billed: its upstream's own kind when the router says, else the router account's. */
-function routerGroupSubscription(family: ModelFamily, isSubscriptionProvider: (provider: string) => boolean): boolean {
-  if (family.upstreamKind === "subscription") return true;
-  if (family.upstreamKind === "api") return false;
-  return isSubscriptionProvider(family.router!.provider);
+/**
+ * Extract the canonical maker provider id from a model row's `canonicalRef`
+ * (`"<maker>/<modelId>"`), falling back to its display-only `maker` field for
+ * unmapped router rows when `canonicalRef` is absent.
+ */
+export function resolveModelMaker(row: { canonicalRef?: string; maker?: string }): string | undefined {
+  const ref = row.canonicalRef?.trim();
+  if (ref) {
+    const slash = ref.indexOf("/");
+    if (slash > 0 && slash < ref.length - 1) {
+      const maker = normaliseProviderId(ref.slice(0, slash));
+      const modelId = ref.slice(slash + 1).trim();
+      if (maker && modelId) return maker;
+    }
+  }
+  const rawMaker = row.maker?.trim();
+  if (!rawMaker || rawMaker.includes("/")) return undefined;
+  const fallback = normaliseProviderId(rawMaker);
+  return fallback || undefined;
+}
+
+/**
+ * Resolve the picker group for one model row, shared by both pickers.
+ *
+ * Direct/single-service families listed in `PROVIDER_FAMILIES` stay under
+ * their own family (including `google-antigravity`, whose rows carry a
+ * `canonicalRef` for capability inheritance, and synced `:via:` virtual
+ * accounts whose `provider` is the upstream service).
+ *
+ * Multi-maker router families (`groupByMaker: true`, or any unknown provider
+ * outside `PROVIDER_FAMILIES`) split by each row's discovered maker when one
+ * is present and differs from the provider itself, naming the serving account
+ * in `router` for the "via <account>" second line. Rows without a maker fall
+ * back to their provider's own family.
+ */
+export function resolveModelFamily(
+  row: { provider: string; canonicalRef?: string; maker?: string },
+  options?: ResolveModelFamilyOptions,
+): ModelFamily {
+  const normProvider = normaliseProviderId(row.provider);
+  const known = FAMILY_BY_PROVIDER[row.provider] ?? FAMILY_BY_PROVIDER[normProvider];
+  const own = resolveProviderFamily(row.provider);
+  if (known && !known.groupByMaker) {
+    return own;
+  }
+  const maker = resolveModelMaker(row);
+  if (!maker) {
+    return own;
+  }
+  const makerFamily = resolveProviderFamily(maker);
+  if (makerFamily.id === own.id) {
+    return own;
+  }
+  const customOrNamed = options?.routerLabelOf?.(row.provider)?.trim();
+  const displayFallback = providerDisplayName(normProvider);
+  const viaLabel = customOrNamed || (displayFallback !== normProvider ? displayFallback : own.label);
+  return {
+    id: `${normProvider}/${makerFamily.id}`,
+    label: makerFamily.label,
+    providers: [row.provider],
+    ...(makerFamily.logo ? { logo: makerFamily.logo } : {}),
+    logoId: makerFamily.id,
+    router: { provider: normProvider, label: viaLabel },
+  };
 }
 
 /**
@@ -276,69 +245,72 @@ function routerGroupSubscription(family: ModelFamily, isSubscriptionProvider: (p
  * provider, and a subscription family before a per-token one the order leaves
  * level with it), and otherwise, and between families the rule leaves level,
  * in the built-in order (known families in declared order, then unknown ones
- * alphabetically). With `routers` (models.list's block), a router's rows are
- * grouped by the service behind them (`resolveModelFamily`): its groups rank
- * together at the router's own place, a router missing from the order after
- * every ordered provider, and inside it plans before API keys. A row two of a
- * router's upstreams serve is in both groups. Nothing is filtered out here --
- * callers apply credential / freshness filters before grouping so the two
- * pickers share one membership rule.
+ * alphabetically). Maker-grouped router families stay together as one unit at
+ * their serving router's place, ordered by maker family with any unmapped
+ * fallback group last. Nothing is filtered out here -- callers apply
+ * credential / freshness filters before grouping so the two pickers share one
+ * membership rule.
  */
-export function groupModelsByFamily<T extends { provider: string; upstreams?: readonly string[] }>(
+export function groupModelsByFamily<T extends { provider: string; canonicalRef?: string; maker?: string }>(
   models: T[],
   ranking?: OperatorProviderRanking,
-  routers?: readonly ModelRouterDeclaration[],
+  options?: ResolveModelFamilyOptions,
 ): { family: ModelFamily; models: T[] }[] {
   const byFamily = new Map<string, { family: ModelFamily; models: T[] }>();
   for (const m of models) {
-    for (const family of resolveModelFamily(m, routers)) {
-      const bucket = byFamily.get(family.id);
-      if (bucket) bucket.models.push(m);
-      else byFamily.set(family.id, { family, models: [m] });
-    }
+    const family = resolveModelFamily(m, options);
+    const bucket = byFamily.get(family.id);
+    if (bucket) bucket.models.push(m);
+    else byFamily.set(family.id, { family, models: [m] });
   }
-  // A router's groups take the router's place: its family in the built-in order, its id in the operator's.
-  const placeOf = (family: ModelFamily): ProviderFamily =>
-    family.router ? resolveProviderFamily(family.router.provider) : family;
   const order = new Map(PROVIDER_FAMILIES.map((f, i) => [f.id, i] as const));
-  const builtIn = (a: { family: ModelFamily }, b: { family: ModelFamily }) => {
-    const pa = placeOf(a.family);
-    const pb = placeOf(b.family);
-    const ai = order.get(pa.id);
-    const bi = order.get(pb.id);
+  const servingFamilyOf = (family: ModelFamily): ProviderFamily =>
+    family.router ? resolveProviderFamily(family.router.provider) : family;
+  const compareFamilyOrder = (idA: string, labelA: string, idB: string, labelB: string): number => {
+    const ai = order.get(idA);
+    const bi = order.get(idB);
     if (ai !== undefined && bi !== undefined && ai !== bi) return ai - bi;
     if (ai !== undefined && bi === undefined) return -1; // known families before unknown
     if (bi !== undefined && ai === undefined) return 1;
-    if (pa.id !== pb.id) return pa.label.localeCompare(pb.label); // unknown: alphabetical
-    return withinRouter(a.family, b.family);
+    return labelA.localeCompare(labelB); // unknown: alphabetical
   };
   const withinRouter = (a: ModelFamily, b: ModelFamily): number => {
-    if (!a.router || !b.router) return 0;
-    const byKind = ROUTER_KIND_RANK[a.upstreamKind ?? "unknown"] - ROUTER_KIND_RANK[b.upstreamKind ?? "unknown"];
-    return byKind || a.label.localeCompare(b.label);
+    if (Boolean(a.router) !== Boolean(b.router)) return a.router ? -1 : 1; // maker groups before unmapped fallback
+    return compareFamilyOrder(a.logoId ?? a.id, a.label, b.logoId ?? b.id, b.label);
+  };
+  const builtIn = (a: { family: ModelFamily }, b: { family: ModelFamily }): number => {
+    const sa = servingFamilyOf(a.family);
+    const sb = servingFamilyOf(b.family);
+    if (sa.id !== sb.id) return compareFamilyOrder(sa.id, sa.label, sb.id, sb.label);
+    return withinRouter(a.family, b.family);
   };
   if (!ranking) {
     return [...byFamily.values()].sort(builtIn);
   }
-  // A router ranks as one unit: its own place in the order, a plan when any of its groups is one.
-  const unitOf = (family: ModelFamily): string => (family.router ? `router:${family.router.provider}` : family.id);
   const serving = new Map<string, ServingProvider>();
   for (const group of byFamily.values()) {
-    const unit = unitOf(group.family);
+    const unit = servingFamilyOf(group.family).id;
     const providers = [...new Set(group.models.map((m) => m.provider))];
     const best = providers.reduce((a, b) =>
       providerOrderRank(b, ranking.providerOrder) < providerOrderRank(a, ranking.providerOrder) ? b : a,
     );
-    const subscription = group.family.router
-      ? routerGroupSubscription(group.family, ranking.isSubscriptionProvider)
-      : providers.some((provider) => ranking.isSubscriptionProvider(provider));
+    const subscription = providers.some((provider) => ranking.isSubscriptionProvider(provider));
     const seen = serving.get(unit);
-    serving.set(unit, { provider: seen?.provider ?? best, subscription: (seen?.subscription ?? false) || subscription });
+    serving.set(unit, {
+      provider:
+        seen && providerOrderRank(seen.provider, ranking.providerOrder) <= providerOrderRank(best, ranking.providerOrder)
+          ? seen.provider
+          : best,
+      subscription: (seen?.subscription ?? false) || subscription,
+    });
   }
   return [...byFamily.values()].sort(
     (a, b) =>
-      compareServingProviders(serving.get(unitOf(a.family))!, serving.get(unitOf(b.family))!, ranking.providerOrder) ||
-      builtIn(a, b),
+      compareServingProviders(
+        serving.get(servingFamilyOf(a.family).id)!,
+        serving.get(servingFamilyOf(b.family).id)!,
+        ranking.providerOrder,
+      ) || builtIn(a, b),
   );
 }
 
@@ -418,6 +390,8 @@ export const SIGN_IN_CREDENTIAL_TYPES: readonly string[] = ["oauth", "token"];
 export interface BillingEvidence {
   /** The credential type (`oauth`, `api_key`, `token`); absent on env rows, `api_key` on config rows. */
   type?: string;
+  /** Canonical account kind computed by the runtime (`"api" | "subscription" | "included"`). */
+  accountKind?: AccountKind;
   /** The operator marked this account on a plan when connecting it. */
   accountPlan?: boolean;
   /** The operator unticked "this account is on a plan" for this account. */
@@ -448,6 +422,8 @@ function catalogueBilling(account: unknown): {
 }
 
 export function isSubscriptionServed(evidence: BillingEvidence | undefined): boolean {
+  if (evidence?.accountKind === "subscription") return true;
+  if (evidence?.accountKind === "api" || evidence?.accountKind === "included") return false;
   const billing = catalogueBilling(evidence?.catalogueAccount);
   if (billing.plan === "always") return !(billing.planUnlessDeclined && evidence?.accountPlanDeclined === true);
   if (billing.plan === "oauth" && SIGN_IN_CREDENTIAL_TYPES.includes(evidence?.type ?? "")) return true;
@@ -463,13 +439,21 @@ export function isSubscriptionServed(evidence: BillingEvidence | undefined): boo
  * row says "subscription". Both describe the same provider and only one of them
  * can win the lookup.
  */
-function credentialRank(row: { source?: string; type?: string; accountPlan?: boolean }): number {
+function credentialRank(row: {
+  source?: string;
+  type?: string;
+  accountPlan?: boolean;
+  accountKind?: AccountKind;
+}): number {
   // Env and config rows never establish a billing story and must never negate
   // one: they carry no `type` at all. They fill in only when the provider has
   // no profile row -- agreed seam with the server half of #524.
   if (row.source && row.source !== "profile") return 0;
-  // The rows that can prove a subscription: a sign-in (OAuth, or a static
-  // sign-in token), or an account the operator marked on a plan.
+  // Explicit runtime accountKind wins over transport credential type (virtual
+  // subscription accounts carry `type: "api_key"` with `accountKind: "subscription"`,
+  // while API virtual accounts stay at rank 2).
+  if (row.accountKind === "api") return 2;
+  if (row.accountKind === "subscription" || row.accountKind === "included") return 3;
   if (SIGN_IN_CREDENTIAL_TYPES.includes(row.type ?? "") || row.accountPlan === true) return 3;
   if (row.type === "api_key" || row.type === "api-key") return 2;
   if (row.type) return 1; // some other typed profile row
@@ -500,14 +484,33 @@ function normaliseProviderId(provider: string): string {
  * full-screen picker and the composer popover, and a rule implemented twice is
  * a rule that drifts.
  */
-export function collapseProviderRows<T extends { provider: string; source?: string; type?: string; accountPlan?: boolean }>(
+export function collapseProviderRows<
+  T extends {
+    provider: string;
+    source?: string;
+    type?: string;
+    accountPlan?: boolean;
+    accountKind?: AccountKind;
+    uses?: { arc?: { allowed?: boolean } };
+  },
+>(
   rows: readonly T[] | null | undefined,
 ): Map<string, T> {
   const map = new Map<string, T>();
   for (const row of rows ?? []) {
     const key = normaliseProviderId(row.provider);
     const existing = map.get(key);
-    if (!existing || credentialRank(row) > credentialRank(existing)) {
+    if (!existing) {
+      map.set(key, row);
+      continue;
+    }
+    const rowUsableInArc = row.uses?.arc?.allowed !== false;
+    const existingUsableInArc = existing.uses?.arc?.allowed !== false;
+    if (rowUsableInArc !== existingUsableInArc) {
+      if (rowUsableInArc) map.set(key, row);
+      continue;
+    }
+    if (credentialRank(row) > credentialRank(existing)) {
       map.set(key, row);
     }
   }
@@ -597,18 +600,36 @@ export function prettifyModelId(id: string): string {
   return size ? `${cleaned} ${size.toUpperCase()}` : cleaned;
 }
 
+const TRAILING_EFFORT_BRACKET_RE =
+  /(?:\s*(?:\(\s*(?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\s*\)|\[\s*(?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\s*\]))+$/iu;
+const TRAILING_ID_EFFORT_SUFFIX_RE =
+  /(?:\((?:off|minimal|low|medium|high|xhigh|max|adaptive)\)|-(?:minimal|low|medium|high|xhigh|max))$/iu;
+
+/**
+ * Strip trailing effort words in parentheses or brackets (`(High)`, `(XHigh)`,
+ * `(Medium)`, `(Low)`, `(Thinking)`, `[high]`) from a model name while keeping
+ * non-effort qualifiers (`(Tiered)`, `(Nano Banana 2)`, `(Custom Tools)`).
+ */
+export function stripEffortFromModelName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return trimmed;
+  const cleaned = trimmed.replace(TRAILING_EFFORT_BRACKET_RE, "").trim();
+  return cleaned || trimmed;
+}
+
 /**
  * Display title for a model row, shared by both pickers. The catalogue's
  * `name` is the title: it carries the dots and spacing an id cannot
  * reconstruct, and the catalogue owns how a model is named. A row whose name
  * is only its id gets a title derived from the id; the raw id is still shown
- * beneath the title in the picker.
+ * beneath the title in the picker. Effort words never appear in model names.
  */
 export function displayModelName(model: { id: string; name?: string; provider?: string }): string {
   if (model.name && model.name.trim() && model.name !== model.id) {
-    return model.name;
+    return stripEffortFromModelName(model.name);
   }
-  return prettifyModelId(model.id);
+  const baseId = model.id.trim().replace(TRAILING_ID_EFFORT_SUFFIX_RE, "") || model.id;
+  return stripEffortFromModelName(prettifyModelId(baseId));
 }
 
 /* -------------------------------------------------------------------------- */

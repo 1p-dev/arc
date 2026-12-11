@@ -10,8 +10,17 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
+// The operator's contact card, which /approve reads for the operator's own address on a channel (T-1207).
+const readOperatorChannelConfigMock = vi.hoisted(() => vi.fn(() => ({ channels: {} })));
 const validateConfigObjectWithPluginsMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../../channels/operator/store.js", async () => {
+  const actual = await vi.importActual<typeof import("../../channels/operator/store.js")>(
+    "../../channels/operator/store.js",
+  );
+  return { ...actual, readOperatorChannelConfig: readOperatorChannelConfigMock };
+});
 
 vi.mock("../../config/config.js", async () => {
   const actual = await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
@@ -176,6 +185,7 @@ const { parseConfigCommand } = await import("./config-commands.js");
 const { parseDebugCommand } = await import("./debug-commands.js");
 const { parseInlineDirectives } = await import("./directive-handling.js");
 const { buildCommandContext, handleCommands } = await import("./commands.js");
+const { NOT_OPERATOR_REPLY } = await import("./commands-approve.js");
 
 let testWorkspaceDir = os.tmpdir();
 
@@ -395,7 +405,15 @@ describe("handleCommands gating", () => {
 describe("/approve command", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    readOperatorChannelConfigMock.mockReturnValue({ channels: {} });
   });
+
+  /** The operator's own message on a channel, as `command-auth.ts` judges it. */
+  function buildOwnerParams(commandBody: string, cfg: PlayerOneConfig, ctxOverrides?: Partial<MsgContext>) {
+    const params = buildParams(commandBody, cfg, ctxOverrides);
+    params.command.senderIsOwner = true;
+    return params;
+  }
 
   function createTelegramApproveCfg(
     execApprovals: {
@@ -420,7 +438,7 @@ describe("/approve command", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/approve", cfg);
+    const params = buildOwnerParams("/approve", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Usage: /approve");
@@ -431,7 +449,7 @@ describe("/approve command", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/approve abc allow-once", cfg, {
+    const params = buildOwnerParams("/approve abc allow-once", cfg, {
       SenderId: "123",
     });
 
@@ -467,7 +485,7 @@ describe("/approve command", () => {
     for (const [word, decision, reply] of cases) {
       callGatewayMock.mockReset();
       callGatewayMock.mockResolvedValue({ ok: true });
-      const result = await handleCommands(buildParams(`/approve abc ${word}`, cfg, { SenderId: "123" }));
+      const result = await handleCommands(buildOwnerParams(`/approve abc ${word}`, cfg, { SenderId: "123" }));
       expect(result.reply?.text, word).toBe(`✅ ${reply}`);
       expect(callGatewayMock, word).toHaveBeenCalledWith(
         expect.objectContaining({ method: "exec.approval.resolve", params: { id: "abc", decision } }),
@@ -483,7 +501,7 @@ describe("/approve command", () => {
     callGatewayMock.mockReset();
     callGatewayMock.mockRejectedValue(new Error(EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE));
 
-    const result = await handleCommands(buildParams("/approve abc always", cfg, { SenderId: "123" }));
+    const result = await handleCommands(buildOwnerParams("/approve abc always", cfg, { SenderId: "123" }));
 
     expect(result.reply?.text).toBe(`⚠️ ${EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE}`);
   });
@@ -493,7 +511,7 @@ describe("/approve command", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const result = await handleCommands(buildParams("/approve abc", cfg));
+    const result = await handleCommands(buildOwnerParams("/approve abc", cfg));
     expect(result.reply?.text).toBe("Usage: /approve <id> once|always|no");
   });
 
@@ -581,7 +599,7 @@ describe("/approve command", () => {
           SenderId: "123",
         },
         setup: undefined,
-        expectedText: "not authorized to approve",
+        expectedText: NOT_OPERATOR_REPLY,
         expectGatewayCalls: 0,
       },
       {
@@ -627,6 +645,107 @@ describe("/approve command", () => {
       expect(result.reply?.text, testCase.name).toContain(testCase.expectedText);
       expect(callGatewayMock, testCase.name).toHaveBeenCalledTimes(testCase.expectGatewayCalls);
     }
+  });
+
+  // Approval cards require an operator sender regardless of commands.ownerAllowFrom.
+  describe("answering a card is the operator's alone (T-1207)", () => {
+    const openDmCfg = (channel: "discord" | "slack") =>
+      ({
+        commands: { text: true },
+        channels: { [channel]: { dmPolicy: "open", allowFrom: ["*"] } },
+      }) as unknown as PlayerOneConfig;
+
+    it("refuses a contact on Discord or Slack with no owner list, before any lookup, the same for any id", async () => {
+      for (const channel of ["discord", "slack"] as const) {
+        for (const id of ["0", "f", "abc12345", "3f2a9c1e-7b44-4d0e-9a51-2c8e6b0d4f17"]) {
+          callGatewayMock.mockReset();
+          callGatewayMock.mockResolvedValue({ ok: true });
+          const params = buildParams(`/approve ${id} allow-once`, openDmCfg(channel), {
+            Provider: channel,
+            Surface: channel,
+            SenderId: "contact-77",
+          });
+          // Command authorization alone is not enough for /approve.
+          expect(params.command.isAuthorizedSender, `${channel} ${id}`).toBe(true);
+          const result = await handleCommands(params);
+          expect(result.shouldContinue, `${channel} ${id}`).toBe(false);
+          expect(result.reply?.text, `${channel} ${id}`).toBe(NOT_OPERATOR_REPLY);
+          expect(callGatewayMock, `${channel} ${id}`).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it("refuses a contact's usage-only line with the same refusal", async () => {
+      const result = await handleCommands(
+        buildParams("/approve", openDmCfg("discord"), { Provider: "discord", Surface: "discord", SenderId: "c" }),
+      );
+      expect(result.reply?.text).toBe(NOT_OPERATOR_REPLY);
+    });
+
+    it("refuses a contact in a group chat", async () => {
+      callGatewayMock.mockReset();
+      const result = await handleCommands(
+        buildParams("/approve abc12345 once", openDmCfg("slack"), {
+          Provider: "slack",
+          Surface: "slack",
+          SenderId: "contact-77",
+          ChatType: "group",
+        }),
+      );
+      expect(result.reply?.text).toBe(NOT_OPERATOR_REPLY);
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
+
+    it("lets the operator answer on Discord from their contact card's address, with no owner list", async () => {
+      readOperatorChannelConfigMock.mockReturnValue({ channels: { discord: [{ user_id: "555" }] } });
+      for (const [senderId, approved] of [
+        ["555", true],
+        ["556", false],
+      ] as const) {
+        callGatewayMock.mockReset();
+        callGatewayMock.mockResolvedValue({ ok: true });
+        const result = await handleCommands(
+          buildParams("/approve abc12345 once", openDmCfg("discord"), {
+            Provider: "discord",
+            Surface: "discord",
+            SenderId: senderId,
+          }),
+        );
+        expect(callGatewayMock, senderId).toHaveBeenCalledTimes(approved ? 1 : 0);
+        expect(result.reply?.text, senderId).toBe(approved ? "✅ Once: it runs this time only." : NOT_OPERATOR_REPLY);
+      }
+    });
+
+    it("never takes a sender whose identity was not verified as the operator's address", async () => {
+      readOperatorChannelConfigMock.mockReturnValue({ channels: { discord: [{ user_id: "555" }] } });
+      callGatewayMock.mockReset();
+      const result = await handleCommands(
+        buildParams("/approve abc12345 once", openDmCfg("discord"), {
+          Provider: "discord",
+          Surface: "discord",
+          SenderId: "555",
+          SenderIdentityUnverified: true,
+        }),
+      );
+      expect(result.reply?.text).toBe(NOT_OPERATOR_REPLY);
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps an explicit Telegram approver list: a named approver answers, a contact not on it is refused", async () => {
+      const cfg = createTelegramApproveCfg({ enabled: true, approvers: ["123"], target: "dm" });
+      for (const [senderId, approved] of [
+        ["123", true],
+        ["456", false],
+      ] as const) {
+        callGatewayMock.mockReset();
+        callGatewayMock.mockResolvedValue({ ok: true });
+        const result = await handleCommands(
+          buildParams("/approve abc12345 once", cfg, { Provider: "telegram", Surface: "telegram", SenderId: senderId }),
+        );
+        expect(callGatewayMock, senderId).toHaveBeenCalledTimes(approved ? 1 : 0);
+        expect(result.reply?.text, senderId).toContain(approved ? "Once: it runs this time only." : "not authorized");
+      }
+    });
   });
 
   it("enforces gateway approval scopes", async () => {
@@ -1808,6 +1927,7 @@ describe("/models command", () => {
   // seeded as a routing rule rather than as config.
   it("threads the routed agent through /models replies", async () => {
     const { readRoutingTable, writeRoutingTable } = await import("../../agents/routing/store.js");
+    const { setProvidersDbPathForTests, upsertProvider } = await import("../../agents/providers/store.js");
     const { flushRouterCaches } = await import("../../agents/routing/router.js");
     const { CURATED } = await import("../../catalog/curated-models.js");
     // Source-of-truth model id: any curated provider the mocked catalog above
@@ -1815,6 +1935,9 @@ describe("/models command", () => {
     // the reply.
     const routed = CURATED.xai[0];
     const routedProvider = routed.provider;
+    const providersDir = await fs.mkdtemp(path.join(os.tmpdir(), "commands-models-providers-"));
+    setProvidersDbPathForTests(path.join(providersDir, "providers.db"));
+    upsertProvider({ id: routedProvider, type: routedProvider, enabled: true, discovery: false }, "operator");
     const previousTable = readRoutingTable();
     writeRoutingTable({
       ...previousTable,
@@ -1829,7 +1952,12 @@ describe("/models command", () => {
     });
     flushRouterCaches();
     try {
-      const scopedCfg = { commands: { text: true } } as unknown as PlayerOneConfig;
+      // The routed provider is connected through an auth profile: the router keeps
+      // only connected providers' rows, and a profile adds nothing to the /models list.
+      const scopedCfg = {
+        commands: { text: true },
+        auth: { profiles: { [`${routedProvider}:default`]: { provider: routedProvider, mode: "api_key" } } },
+      } as unknown as PlayerOneConfig;
       const params = buildPolicyParams("/models", scopedCfg, {
         Provider: "discord",
         Surface: "discord",
@@ -1850,8 +1978,10 @@ describe("/models command", () => {
       });
       expect(unroutedResult.reply?.text).not.toContain(routedProvider);
     } finally {
+      setProvidersDbPathForTests(null);
       writeRoutingTable(previousTable);
       flushRouterCaches();
+      await fs.rm(providersDir, { recursive: true, force: true });
     }
   });
 });

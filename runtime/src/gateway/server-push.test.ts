@@ -1,12 +1,149 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PRODUCT_NAME } from "../canon/product-name.js";
+import type { IncomingCalls } from "../push/incoming-call.js";
 import { buildApnsPushMessage, buildFcmPushMessage, pushCollapseId } from "../push/notification.js";
-import { buildPhoneOperatorPushRequest } from "./server-push.js";
+import { createPushOutbox, PUSH_OUTBOX_MAX_QUEUED, PUSH_OUTBOX_WIDTH } from "../push/outbox.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
+import {
+  buildPhoneOperatorPushRequest,
+  listConnectedChatDevices,
+  type PushGatewayConnection,
+  phoneTakesNormalAlerts,
+  readRunPushChatFacts,
+  ringForPhoneChannel,
+  RUN_PUSH_OUTBOX_GATE,
+  RUN_PUSH_OUTBOX_MAX_QUEUED,
+  RUN_PUSH_OUTBOX_WIDTH,
+} from "./server-push.js";
+import { readReplyChatFacts } from "./server-reply-alerts.js";
 
 const CHAT = "agent:ready:webchat:6f0c2d5e";
 /** A phone registration's collapse-id and chatRef key, made up for the test. */
 const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
 
+function connection(
+  connId: string,
+  clientId: string,
+  deviceId?: string,
+  role: "operator" | "node" = "operator",
+): PushGatewayConnection {
+  return {
+    connId,
+    connect: {
+      role,
+      client: { id: clientId, version: "1.0.0", platform: "test", mode: GATEWAY_CLIENT_MODES.UI },
+      ...(deviceId ? { device: { id: deviceId, publicKey: "k", signature: "s", signedAt: 1, nonce: "n" } } : {}),
+    } as PushGatewayConnection["connect"],
+  };
+}
+
+describe("which devices follow a run themselves", () => {
+  it("is every chat client with a device, whatever chat it shows", () => {
+    const connections = [
+      connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "sams-laptop"),
+      connection("c2", GATEWAY_CLIENT_IDS.IOS_APP, " sams-phone "),
+      connection("c3", GATEWAY_CLIENT_IDS.ANDROID_APP, "alexs-pixel"),
+      connection("c4", GATEWAY_CLIENT_IDS.ANDROID_APP, "alexs-pixel"),
+    ];
+    expect(listConnectedChatDevices({ connections: () => connections })).toEqual(
+      new Set(["sams-laptop", "sams-phone", "alexs-pixel"]),
+    );
+  });
+
+  it("leaves out a connection with no device, and one that is not a chat client", () => {
+    const connections = [
+      connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI),
+      connection("c2", GATEWAY_CLIENT_IDS.CLI, "a-cli"),
+      connection("c3", GATEWAY_CLIENT_IDS.IOS_APP, "   "),
+    ];
+    expect(listConnectedChatDevices({ connections: () => connections })).toEqual(new Set());
+  });
+});
+
+describe("what a run's status needs of a chat", () => {
+  it.each([
+    ["a chat in the web UI", "agent:main:webchat:6f0c2d5e", { chatKind: "chat", onChannel: false, harness: false }],
+    ["a chat on Telegram", "agent:main:telegram:direct:12345", { chatKind: "chat", onChannel: true, harness: false }],
+    ["a scheduled run", "agent:main:cron:nightly:run:1", { chatKind: "scheduled", onChannel: false, harness: false }],
+    ["a coding harness's chat", "agent:arc-coder:acp:2b7c9f10-1111-4c3a-9d55-0e2f3a4b5c6d", { harness: true }],
+  ])("%s", (_name, sessionKey, expected) => {
+    const facts = readRunPushChatFacts(sessionKey);
+    expect(facts).toMatchObject({ ...expected, startedElsewhere: false, voiceCallLive: false });
+    expect(facts.agentName.length).toBeGreaterThan(0);
+  });
+
+  it("a helper's or teammate's chat is a worker's, and the person's own chat is not", () => {
+    expect(readRunPushChatFacts("agent:main:subagent:a2a-7d1e")).toMatchObject({ workerSession: true });
+    expect(readRunPushChatFacts(CHAT)).not.toHaveProperty("workerSession");
+    expect(readRunPushChatFacts(CHAT)).not.toHaveProperty("pretend");
+  });
+
+  it("has no title without a catalogue row, which is what a phone without a preview gets anyway", () => {
+    expect(readRunPushChatFacts(CHAT)).not.toHaveProperty("title");
+  });
+
+  it("agrees with the reply's facts on what kind of chat it is", () => {
+    for (const key of [CHAT, "agent:main:telegram:direct:12345", "agent:main:cron:nightly:run:1"]) {
+      const reply = readReplyChatFacts(key);
+      expect(readRunPushChatFacts(key)).toMatchObject({
+        chatKind: reply.chatKind,
+        onChannel: reply.onChannel,
+        startedElsewhere: reply.startedElsewhere,
+        voiceCallLive: reply.voiceCallLive,
+        agentName: reply.agentName,
+      });
+    }
+  });
+});
+
+describe("whether the person's mode sends a normal alert to the phone", () => {
+  it("yes when the route's steps hold the phone, no when they do not or the route cannot be read", () => {
+    expect(phoneTakesNormalAlerts(() => ({ steps: [{ channelId: "web-ui" }, { channelId: "push" }] }))).toBe(true);
+    expect(phoneTakesNormalAlerts(() => ({ steps: [{ channelId: "web-ui" }] }))).toBe(false);
+    expect(phoneTakesNormalAlerts(() => ({ steps: [] }))).toBe(false);
+    expect(
+      phoneTakesNormalAlerts(() => {
+        throw new Error("no modes table");
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("the run status's own outbox", () => {
+  it("is a gate apart from the notifications', narrower and with a shorter queue", () => {
+    expect(RUN_PUSH_OUTBOX_GATE).not.toBe("push-outbox");
+    expect(RUN_PUSH_OUTBOX_WIDTH).toBeLessThanOrEqual(PUSH_OUTBOX_WIDTH);
+    expect(RUN_PUSH_OUTBOX_MAX_QUEUED).toBeLessThan(PUSH_OUTBOX_MAX_QUEUED);
+  });
+
+  it("a full run outbox drops run work, never a notification", async () => {
+    const warn = () => {};
+    const runs = createPushOutbox({
+      log: { warn },
+      gateKey: `${RUN_PUSH_OUTBOX_GATE}-test`,
+      width: RUN_PUSH_OUTBOX_WIDTH,
+      maxQueued: RUN_PUSH_OUTBOX_MAX_QUEUED,
+    });
+    const notifications = createPushOutbox({ log: { warn }, gateKey: "push-outbox-test" });
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    for (let index = 0; index < RUN_PUSH_OUTBOX_WIDTH + RUN_PUSH_OUTBOX_MAX_QUEUED + 20; index += 1) {
+      runs.submit("run-step", async () => await held);
+    }
+    let notified = false;
+    notifications.submit("operator-request", async () => {
+      notified = true;
+    });
+    await notifications.settled();
+    expect(notified).toBe(true);
+    release();
+    await runs.settled();
+    expect(runs.counters().dropped).toBe(20);
+    expect(notifications.counters()).toMatchObject({ done: 1, dropped: 0 });
+  });
+});
 describe("mapping a notification delivery to a phone push request", () => {
   const resolveName = (agentId: string) => (agentId === "ready" ? "Ready" : undefined);
 
@@ -231,5 +368,40 @@ describe("mapping a notification delivery to a phone push request", () => {
       requestKind: "text",
     });
     expect(apnsText.payload).not.toHaveProperty("options");
+  });
+});
+
+describe("the phone channel's ring over the gateway's ringer", () => {
+  const ringInput = { itemId: "req-1", chatId: "agent:main:main", reason: "Production is down", senderAgentId: "ops" };
+
+  it("hands the item, chat, reason and calling agent to the ringer and answers how many took it", async () => {
+    const ring = vi.fn<IncomingCalls["ring"]>(async () => ({
+      ok: true as const,
+      callId: "call-1",
+      rung: 1,
+      phones: 2,
+      reasonWritten: false,
+    }));
+    const calls: IncomingCalls = { ring, declined: vi.fn() };
+    expect(await ringForPhoneChannel(calls, ringInput)).toEqual({ rung: 1, phones: 2 });
+    expect(ring).toHaveBeenCalledWith({
+      itemId: "req-1",
+      chatId: "agent:main:main",
+      reason: "Production is down",
+      agentId: "ops",
+    });
+  });
+
+  it("says no-phone when nothing can take a call, and a failed ring otherwise", async () => {
+    const noPhone: IncomingCalls = {
+      ring: async () => ({ ok: false, reason: "no-phone", error: "none" }),
+      declined: vi.fn(),
+    };
+    expect(await ringForPhoneChannel(noPhone, ringInput)).toBe("no-phone");
+    const invalid: IncomingCalls = {
+      ring: async () => ({ ok: false, reason: "invalid", error: "bad" }),
+      declined: vi.fn(),
+    };
+    expect(await ringForPhoneChannel(invalid, ringInput)).toEqual({ rung: 0, phones: 0 });
   });
 });

@@ -1,5 +1,6 @@
-import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { describeAccessRefusal } from "../agents/providers/provider-access-message.js";
 import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { currentTurnUseScope, effectiveTurnUseContext } from "../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { MediaUnderstandingSkipError } from "./errors.js";
@@ -20,7 +21,12 @@ import { MediaUnderstandingSkipError } from "./errors.js";
  * next entry in the chain runs and the decision says why.
  */
 
-export type MediaConnection = { apiKey: string; baseUrl?: string };
+export type MediaConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 export async function resolveMediaConnection(params: {
   providerId: string;
@@ -55,18 +61,23 @@ export async function resolveMediaConnection(params: {
   });
   if (access.ok && pinned && access.profileId !== pinned) {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.
+    // The pin is the operator's account id (it can hold an email): an outsider's turn, or an unknown one, is told the
+    // reason only (T-1207 Done Gate).
     throw new MediaUnderstandingSkipError(
       "no-connection",
-      `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
+      currentTurnUseScope() !== undefined && effectiveTurnUseContext(undefined).outside
+        ? "The account this entry names cannot serve now."
+        : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
       "unavailable",
     );
   }
   if (access.ok) {
-    return { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }; // secret-scan-ok: the connection's key passed on
+    return {
+      apiKey: access.apiKey, // secret-scan-ok: the connection's key passed on
+      ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
+      ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+      ...(access.fetch ? { fetch: access.fetch } : {}),
+    };
   }
-  throw new MediaUnderstandingSkipError(
-    "no-connection",
-    describeConnectionUnavailable(access.provider, access.reason),
-    access.reason,
-  );
+  throw new MediaUnderstandingSkipError("no-connection", describeAccessRefusal(access), access.reason);
 }

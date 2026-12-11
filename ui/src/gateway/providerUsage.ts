@@ -37,6 +37,7 @@ export type ProviderUsageBalance = {
 export type ProviderIssueReason =
   | "auth"
   | "auth_permanent"
+  | "suspended"
   | "format"
   | "rate_limit"
   | "overloaded"
@@ -59,7 +60,8 @@ export type ProviderIssue = {
     | "wait"
     | "retry"
     | "choose_model"
-    | "review_setup";
+    | "review_setup"
+    | "appeal";
   actionLabel: string;
   detail?: string;
   attention: boolean;
@@ -89,23 +91,27 @@ export type ProviderUsageExtraUsage = {
   decimalPlaces?: number;
 };
 
-/** One account behind a router (CLIProxyAPI), as the router reports it (runtime `RouterUsageAccount`). */
-export type RouterUsageAccount = {
-  ref: string;
-  label: string;
-  type: string;
-  /** The plan the router pools it in ("Claude Code", "Codex", "Antigravity", "Grok"). */
-  plan: string;
-  /** Canonical upstream family id matching B-2/B-3 (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
-  upstreamId?: string;
-  /** Company behind the upstream family (`"anthropic"`, `"openai"`, `"google"`, `"xai"`). */
-  company?: string;
-  tier?: string;
-  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+/** External cooldown reported by a provider or virtual-account adapter (not an Arc-side cooldown). */
+export type ProviderUsageExternalCooldown = {
+  until: number;
+  reason?: string;
+  label?: string;
+};
+
+/** Router-side hold reported by `cooldowns.clear` when Arc cleared its local pause layers
+ *  but the upstream router is still holding the account. */
+export type CooldownRouterHold = {
+  profileId: string;
+  routerStillHolding: boolean;
   retryAt?: number;
-  windows: ProviderUsageWindow[];
-  /** Requests answered in the last three hours. */
-  recentRequests?: { success: number; failed: number };
+  note?: string;
+  requiresConfirm?: boolean;
+};
+
+/** Result of `cooldowns.clear` (P4-1 shared wire contract). */
+export type ClearAccountCooldownResult = {
+  cleared: string[];
+  routerHolds: CooldownRouterHold[];
 };
 
 export type ProviderUsageSnapshot = {
@@ -115,6 +121,8 @@ export type ProviderUsageSnapshot = {
   /** Provider-reported prepaid or extra-usage balance, when no quota denominator exists. */
   balance?: ProviderUsageBalance;
   plan?: string;
+  /** Standard per-profile status reported by provider or virtual-account adapter. */
+  status?: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error" | (string & {});
   error?: string;
   issue?: ProviderIssue;
   /** When this snapshot was last observed, whether or not the refresh worked. */
@@ -129,9 +137,7 @@ export type ProviderUsageSnapshot = {
   stale?: boolean;
   /** Failure from the latest refresh attempt, separate from account health. */
   refreshIssue?: ProviderUsageRefreshIssue;
-  /** Stable per-account profile id (e.g. "anthropic:work"). When a provider has
-   *  more than one connected account the runtime emits one snapshot per account,
-   *  each with its own profileId -- the chip key the header renders one chip per. */
+  /** Stable per-account profile id (e.g. "anthropic:work" or a synced virtual account profileId). */
   profileId?: string;
   /** Account label (email / display name) for the chip; masked before display. */
   accountLabel?: string;
@@ -139,26 +145,25 @@ export type ProviderUsageSnapshot = {
   accountId?: string;
   /** Extra usage / usage credits. Absent unless the provider reports the block. */
   extraUsage?: ProviderUsageExtraUsage;
+  /** True when the account has hit its provider-reported usage limits. */
+  limitsReached?: boolean;
+  /** External provider or router cooldown on this account. */
+  externalCooldown?: ProviderUsageExternalCooldown;
+  /** Optional adapter/router transport display label (e.g. "CLIProxyAPI"), shown inside detail popups only. */
+  viaLabel?: string;
+  /** Stable adapter-side account handle (`via.ref`), stamped on virtual-account snapshots. */
+  viaRef?: string;
   /** A harness's own sign-in on a paired computer (Antigravity CLI: one per computer, shared by the agents there),
    *  not an account of Arc's: it has no profileId, so no Used for answer and no cooldown of Arc's to clear (runtime
    *  `runtime/src/acp/harness-client/antigravity/usage.ts`). */
   signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
-  /** The upstream account is resting on its own provider or router cooldown until `until` (not Arc's cooldown). */
+  /** The upstream account is resting on its own provider cooldown until `until` (not Arc's cooldown). */
   resting?: { until: number; reason: string };
   /**
-   * For a snapshot projected from a router's `router-accounts` read, that upstream account's own status from the
-   * last-good read. Kept apart from `refreshIssue` so a stale refresh failure never hides `needs-sign-in`, `error`,
-   * `cooling` or `blocked`, and an active windowless account reads Idle rather than No limits.
-   */
-  routerAccountStatus?: RouterUsageAccount["status"];
-  /**
-   * `"router-accounts"`: a router's one tile (`windows` holds one window per plan behind it, at that plan's best
-   * account, and `routerAccounts` lists every account; runtime, router plan v2 B-5a).
    * `"cpa-key-billing"`: per-key billing allowance (remaining-% meters, per-key plan, "No plan"/"Unlimited" states,
-   * one tile per key; router plan v2 B-5d).
+   * one tile per key).
    */
-  usageKind?: "router-accounts" | "cpa-key-billing";
-  routerAccounts?: RouterUsageAccount[];
+  usageKind?: "cpa-key-billing";
 };
 
 /** One ACCOUNT currently on cooldown, from the per-account `cooldowns.list` RPC.
@@ -174,6 +179,10 @@ export type ProviderAccountCooldown = {
   /** epoch ms when the cooldown ends. */
   until: number;
   reason: string;
+  /** Optional scope from `cooldowns.list`: `"model"` when only specific models are cooling while other models on this account still serve. */
+  scope?: "account" | "model";
+  /** Optional cooling model ids/names when `scope === "model"`. */
+  models?: string[];
 };
 
 export type ProviderUsageSummary = {
@@ -280,7 +289,7 @@ export type ProviderAccountIssue = ProviderIssue & {
    *  sentence fragment the surface composes after its own subject. */
   refreshReason?: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection" | "local_router";
   until?: number;
   stateReason?: string;
   lastFailureAt?: number;
@@ -381,22 +390,25 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
   };
 
   private start(): void {
-    this.statusUnsubscribe = this.gw.onStatus((status, error) => {
-      if (status === "connected") {
-        this.startPolling();
-        // Reconnect asks for the shared summary. Server-side account state owns
-        // eligibility and throttling, so this is deliberately not forced.
-        void this.request(false, true);
-      } else {
-        this.stopPolling();
-        this.clearFollowUp();
-        this.publish({
-          loading: false,
-          refreshing: false,
-          error: error ?? null,
-        });
-      }
-    });
+    this.statusUnsubscribe =
+      typeof this.gw.onStatus === "function"
+        ? this.gw.onStatus((status, error) => {
+            if (status === "connected") {
+              this.startPolling();
+              // Reconnect asks for the shared summary. Server-side account state owns
+              // eligibility and throttling, so this is deliberately not forced.
+              void this.request(false, true);
+            } else {
+              this.stopPolling();
+              this.clearFollowUp();
+              this.publish({
+                loading: false,
+                refreshing: false,
+                error: error ?? null,
+              });
+            }
+          })
+        : null;
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
     }
@@ -659,7 +671,7 @@ export function providerUsageAccountIssue(
 export function providerUsageIndicatesSignedOut(
   provider: ProviderUsageSnapshot,
 ): boolean {
-  if (provider.routerAccountStatus === "needs-sign-in") {
+  if (provider.status === "needs-sign-in") {
     return true;
   }
   if (provider.refreshIssue) {
@@ -764,19 +776,55 @@ export function indexAccountCooldowns(
   return map;
 }
 
+function parseRouterHolds(raw: unknown): CooldownRouterHold[] {
+  if (!Array.isArray(raw)) return [];
+  const holds: CooldownRouterHold[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const profileId = typeof rec.profileId === "string" ? rec.profileId.trim() : "";
+    if (!profileId || typeof rec.routerStillHolding !== "boolean") continue;
+    const retryAt =
+      typeof rec.retryAt === "number" && Number.isFinite(rec.retryAt) && rec.retryAt > 0
+        ? rec.retryAt
+        : undefined;
+    const note = typeof rec.note === "string" && rec.note.trim() ? rec.note.trim() : undefined;
+    holds.push({
+      profileId,
+      routerStillHolding: rec.routerStillHolding,
+      ...(retryAt !== undefined ? { retryAt } : {}),
+      ...(note ? { note } : {}),
+      ...(rec.requiresConfirm === true ? { requiresConfirm: true } : {}),
+    });
+  }
+  return holds;
+}
+
 /** Lift the cooldown for ONE account. Always send `profileId`: passing it as
  *  `provider` would fall into the clear-by-provider branch and wipe EVERY
- *  account of that provider, not the one the operator clicked. */
+ *  account of that provider, not the one the operator clicked. Returns any
+ *  router-side holds reported by `cooldowns.clear` so the UI never leaves an
+ *  operator with a silent stuck "paused" state. */
 export async function clearAccountCooldown(
   gw: GatewayClient,
   profileId: string,
-): Promise<void> {
-  const res = await gw.request("cooldowns.clear", { profileId });
+  opts?: { confirm?: boolean },
+): Promise<ClearAccountCooldownResult> {
+  const res = await gw.request("cooldowns.clear", {
+    profileId,
+    ...(opts?.confirm ? { confirm: true } : {}),
+  });
   // The gateway answers a refused request with an error frame rather than rejecting, so a caller that toasts
   // "cleared" would say so for a clear that was refused.
   if (res && res.ok === false) {
     throw new Error((res.error as { message?: string } | undefined)?.message ?? "cooldowns.clear failed");
   }
+  const payload = (res?.payload ?? {}) as { cleared?: unknown; routerHolds?: unknown };
+  const cleared = Array.isArray(payload.cleared)
+    ? payload.cleared.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+  const routerHolds = parseRouterHolds(payload.routerHolds);
+  return { cleared, routerHolds };
 }
 
 // --- Provider account health (providers.health) ----------------------------

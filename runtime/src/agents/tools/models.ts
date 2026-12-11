@@ -72,6 +72,7 @@ import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
+import { evaluateAvailability } from "../availability/evaluate.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { configuredModelPick } from "../model-picks.js";
@@ -80,7 +81,13 @@ import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam
 import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
-import { isListedKind, LISTED_KINDS, type ListedKind, turnedOffRefusal } from "../routing/kind-resolver.js";
+import {
+  isListedKind,
+  LISTED_KIND_PAGES,
+  LISTED_KINDS,
+  type ListedKind,
+  turnedOffRefusal,
+} from "../routing/kind-resolver.js";
 import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
@@ -131,8 +138,8 @@ const ASK_ONCE_KINDS: readonly ListedKind[] = LISTED_KINDS.filter(
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
-function err(code: string, message: string) {
-  return { status: "error", error: code, message };
+function err(code: string, message: string, extra?: Record<string, unknown>) {
+  return { status: "error", error: code, message, ...extra };
 }
 
 /** Shape of entries returned by the `models.list` runtime RPC. */
@@ -198,7 +205,10 @@ interface SessionsPatchPayload {
    *  provider is switched off -- #488); the session keeps its previous model
    *  and the tool must say so instead of reporting done. */
   modelRefused?: {
+    kind?: string;
     candidate?: string;
+    reason?: string;
+    canBill?: boolean;
     message?: string;
     required?: number;
     candidateContextWindow?: number;
@@ -768,7 +778,8 @@ export function createModelsTool(registrationCtx?: {
         }
         if (action === "voice") {
           const named = typeof params.agent === "string" ? params.agent.trim() : "";
-          return await executeVoiceRoute(named || callerOf(sessionKey).agentId);
+          const callerRunId = registrationCtx?.operatorDeviceTurn?.runId?.trim() || undefined;
+          return await executeVoiceRoute(named || callerOf(sessionKey).agentId, sessionKey || undefined, callerRunId);
         }
         if (action === "effort_defaults") {
           return await executeEffortDefaults();
@@ -880,9 +891,33 @@ async function gatePinOutsideRouting(params: {
   { go: true; warning?: string; granted?: "card" | "told"; toldBy?: string } | { answer: Record<string, unknown> }
 > {
   const row = { provider: params.model.provider, model: params.model.id };
+  const availVerdict = evaluateAvailability(
+    { kind: "chat", modelRef: row, caller: "agent" },
+    params.model.name ? { modelLabel: params.model.name } : undefined,
+  );
+  if (
+    !availVerdict.enabled &&
+    (availVerdict.reason === "disabled_model_for_kind" ||
+      availVerdict.reason === "disabled_provider" ||
+      availVerdict.reason === "disabled_capability_for_pool")
+  ) {
+    const disabledCode =
+      availVerdict.reason === "disabled_provider"
+        ? "disabled_provider"
+        : availVerdict.reason === "disabled_capability_for_pool"
+          ? "disabled_capability_for_pool"
+          : "disabled_model_for_kind";
+    return {
+      answer: err(disabledCode, availVerdict.explanation, {
+        reason: availVerdict.reason,
+        canBill: availVerdict.canBill,
+      }),
+    };
+  }
   if (readChatRowJudge()(row).routable) {
     return { go: true };
   }
+  const knownCanBill = availVerdict.accounts.length > 0 ? availVerdict.canBill : undefined;
   const choice = await resolveAgentModelChoice({
     ...row,
     names: params.model.name ? [params.model.name] : [],
@@ -891,12 +926,22 @@ async function gatePinOutsideRouting(params: {
     instruction: params.instruction,
   });
   if (choice.outcome === "refused") {
-    return { answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(`Model "${params.ref}"`)) };
+    return {
+      answer: err(
+        "outside_routing_off",
+        outsideRoutingSwitchOffRefusal(`Model "${params.ref}"`, { canBill: knownCanBill }),
+        {
+          reason: availVerdict.reason,
+          ...(knownCanBill !== undefined ? { canBill: knownCanBill } : {}),
+        },
+      ),
+    };
   }
   const warning = outsideRoutingWarning({
     subject: params.ref,
     agentsMayAsk: choice.agentsMayAsk,
     ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
+    ...(knownCanBill !== undefined ? { canBill: knownCanBill } : {}),
   });
   const key = modelKey(row.provider, row.model);
   // The operator's yes on a card already waits for this pin: the pin writer spends it.
@@ -1096,13 +1141,29 @@ async function executeAllow(
     caller: { runId: operatorDeviceTurn?.runId ?? undefined, sessionKey },
     instruction,
   });
+  const allowVerdict = found.model
+    ? evaluateAvailability(
+        { kind, modelRef: { provider: found.provider, model: found.model }, caller: "agent" },
+        { modelLabel: found.label },
+      )
+    : undefined;
+  const allowKnownCanBill = allowVerdict && allowVerdict.accounts.length > 0 ? allowVerdict.canBill : undefined;
   if (choice.outcome === "refused") {
-    return err("outside_routing_off", outsideRoutingSwitchOffRefusal(found.rowKey));
+    const page = kind === "chat" ? undefined : LISTED_KIND_PAGES[kind];
+    return err(
+      "outside_routing_off",
+      outsideRoutingSwitchOffRefusal(found.rowKey, { canBill: allowKnownCanBill, ...(page ? { page } : {}) }),
+      {
+        ...(allowVerdict ? { reason: allowVerdict.reason } : {}),
+        ...(allowKnownCanBill !== undefined ? { canBill: allowKnownCanBill } : {}),
+      },
+    );
   }
   const warning = outsideRoutingWarning({
     subject: found.rowKey,
     agentsMayAsk: choice.agentsMayAsk,
     ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
+    ...(allowKnownCanBill !== undefined ? { canBill: allowKnownCanBill } : {}),
   });
   if (choice.outcome === "told") {
     setModelSwitch(kind, found.rowKey, "always");
@@ -1610,6 +1671,7 @@ async function executeSet(
 interface RouteSimulation {
   route?: {
     primary?: { provider: string; model: string };
+    primaryProfileId?: string;
     fallbacks?: string[];
     source?: string;
     matchedRuleId?: string;
@@ -1714,20 +1776,24 @@ async function executePick(params: Record<string, unknown>) {
     return { simulation: test, catalog: Array.isArray(list?.models) ? list.models : [] };
   });
   const route = simulation?.route;
-  const refs = route?.primary
-    ? [`${route.primary.provider}/${route.primary.model}`, ...(route.fallbacks ?? [])]
-    : (route?.fallbacks ?? []);
+  const primaryRef = route?.primary
+    ? route.primaryProfileId
+      ? `${route.primary.provider}/${route.primary.model}@${route.primaryProfileId}`
+      : `${route.primary.provider}/${route.primary.model}`
+    : undefined;
+  const refs = primaryRef ? [primaryRef, ...(route?.fallbacks ?? [])] : (route?.fallbacks ?? []);
   const effortByModel = new Map((simulation?.effort ?? []).map((entry) => [entry.model.toLowerCase(), entry]));
   const operatorPick = need === "default" ? undefined : configuredModelPick(loadConfig(), need);
   const operatorRef = operatorPick ? splitTrailingThinkingLevel(operatorPick).ref : undefined;
   const picks = refs.map((ref) => {
-    const slash = ref.indexOf("/");
-    const provider = slash > 0 ? ref.slice(0, slash) : ref;
-    const id = slash > 0 ? ref.slice(slash + 1) : ref;
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(ref).ref).model;
+    const slash = bare.indexOf("/");
+    const provider = slash > 0 ? bare.slice(0, slash) : bare;
+    const id = slash > 0 ? bare.slice(slash + 1) : bare;
     const row = catalog.find((m) => m.provider.toLowerCase() === provider.toLowerCase() && m.id === id);
     const grades = rowGrades({ provider, id });
     const shown = gradesField(grades);
-    const effort = effortByModel.get(ref.toLowerCase());
+    const effort = effortByModel.get(ref.toLowerCase()) ?? effortByModel.get(bare.toLowerCase());
     return {
       model: ref,
       name: row?.name ?? id,
@@ -1737,7 +1803,7 @@ async function executePick(params: Record<string, unknown>) {
       ...accountField(entryAccountKind(provider, ref)),
       ...(need === "default" || route?.source !== "need"
         ? {}
-        : { why: pickReason({ need, ref, provider, grades, operatorPick: operatorRef }) }),
+        : { why: pickReason({ need, ref: bare, provider, grades, operatorPick: operatorRef }) }),
     };
   });
 
@@ -2112,13 +2178,15 @@ async function executeSwitchChecked(sessionKey: string, params: Record<string, u
   if (payload?.modelRefused) {
     return {
       status: "error",
-      error: "switch_refused",
+      error: payload.modelRefused.reason === "disabled_model_for_kind" ? "disabled_model_for_kind" : "switch_refused",
       message:
         payload.modelRefused.message ??
         `The gateway refused the switch to ${payload.modelRefused.candidate ?? rawModel ?? "that model"}.`,
       switched: null,
       previous: previousModel ? { provider: previousProvider, model: previousModel } : null,
       ...(payload.modelRefused.candidate ? { candidate: payload.modelRefused.candidate } : {}),
+      ...(payload.modelRefused.reason ? { reason: payload.modelRefused.reason } : {}),
+      ...(payload.modelRefused.canBill !== undefined ? { canBill: payload.modelRefused.canBill } : {}),
     };
   }
 

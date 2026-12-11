@@ -19,7 +19,7 @@
 
 import { buildFalImageGenerationProvider } from "../../extensions/fal/image-generation-provider.js";
 import { buildGoogleImageGenerationProvider } from "../../extensions/google/image-generation-provider.js";
-import { buildOpenAICodexImageGenerationProvider } from "../../extensions/openai/codex-image-generation-provider.js";
+import { buildOpenAICodexImageGenerationProvider } from "../../extensions/openai-codex/codex-image-generation-provider.js";
 import { buildOpenAIImageGenerationProvider } from "../../extensions/openai/image-generation-provider.js";
 import { buildOpenRouterImageGenerationProvider } from "../../extensions/openrouter/image-generation-provider.js";
 import { buildXaiImageGenerationProvider } from "../../extensions/xai/image-generation-provider.js";

@@ -31,11 +31,13 @@
 
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { closeSync, existsSync, fstatSync, readSync, statSync } from "node:fs";
-import { stat as statAsync } from "node:fs/promises";
+import { stat as statAsync, type FileHandle } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
+import { performance } from "node:perf_hooks";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
+import { recordLoopHolder } from "../infra/loop-holders.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
@@ -47,7 +49,7 @@ import { modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
-import { openTranscriptSync } from "../sessions/transcript-file.js";
+import { openTranscript, openTranscriptSync } from "../sessions/transcript-file.js";
 import type {
   SessionTranscriptAppendCertificate,
   SessionTranscriptEntryRemap,
@@ -270,6 +272,31 @@ interface MessageOffsetRuntimeCache {
    * turn; the maintenance job's runs and the test entry wait for it instead.
    */
   orphanSweepInFlight?: Promise<void>;
+  /**
+   * Coalesces concurrent async `ensureFreshAsync` calls per sessionId so two
+   * readers opening a cold 150 MB transcript share one yielding scan instead
+   * of racing SQLite writes. Optional for the same dual-evaluation reason as
+   * `orphanSweepInFlight`.
+   */
+  ensureFreshInFlight?: Map<
+    string,
+    {
+      normalizedPath: string;
+      authoritativePlayerOneSessionVersion: number | undefined;
+      invalidationGen: number;
+      promise: Promise<IndexHeader>;
+    }
+  >;
+  /**
+   * Active async rebuild/extend token per sessionId. Any synchronous writer,
+   * drop, or invalidation deletes the entry so a yielding async writer aborts
+   * before its next SQLite transaction rather than overwriting newer state.
+   * Keeping `transcriptPath` alongside the token also lets `entry_remap`
+   * persist aliases while a rebuild has temporarily removed `chat_history_index`.
+   */
+  activeAsyncBuildTokens?: Map<string, { token: string; transcriptPath: string }>;
+  /** Monotonic invalidation counter per normalized transcript path. */
+  invalidationGenerationByPath?: Map<string, number>;
 }
 
 export type SessionLocatorState = "unindexed" | "indexing" | "ready" | "stale" | "failed";
@@ -952,7 +979,16 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
     const sessions = db
       .prepare(`SELECT sessionId FROM chat_history_index WHERE transcriptPath = ?`)
       .all(transcriptPath) as Array<{ sessionId: string }>;
-    if (sessions.length === 0) {
+    const sessionIds = new Set(sessions.map((row) => row.sessionId));
+    const activeBuilds = runtimeCache().activeAsyncBuildTokens;
+    if (activeBuilds) {
+      for (const [sessionId, active] of activeBuilds) {
+        if (active.transcriptPath === transcriptPath) {
+          sessionIds.add(sessionId);
+        }
+      }
+    }
+    if (sessionIds.size === 0) {
       return;
     }
     inTransaction(() => {
@@ -971,7 +1007,7 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
            newEntryId = excluded.newEntryId,
            ts = COALESCE(entry_aliases.ts, excluded.ts)`,
       );
-      for (const { sessionId } of sessions) {
+      for (const sessionId of sessionIds) {
         for (const remap of remaps) {
           const timestamp = findTimestamp.get(sessionId, remap.oldEntryId) as
             | { timestampMs: number | null }
@@ -984,6 +1020,43 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
   } catch {
     // Aliases accelerate honest resolution. Snapshot validation remains authoritative.
   }
+}
+
+function getInvalidationGeneration(state: MessageOffsetRuntimeCache, normalizedPath: string): number {
+  return state.invalidationGenerationByPath?.get(normalizedPath) ?? 0;
+}
+
+function bumpInvalidationGeneration(state: MessageOffsetRuntimeCache, normalizedPath: string): void {
+  state.invalidationGenerationByPath ??= new Map();
+  const next = (state.invalidationGenerationByPath.get(normalizedPath) ?? 0) + 1;
+  state.invalidationGenerationByPath.delete(normalizedPath);
+  state.invalidationGenerationByPath.set(normalizedPath, next);
+  const maxEntries = MAX_MUTATION_PATHS * 4;
+  while (state.invalidationGenerationByPath.size > maxEntries) {
+    const oldest = state.invalidationGenerationByPath.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    state.invalidationGenerationByPath.delete(oldest);
+  }
+}
+
+function cancelAsyncBuildForSession(sessionId: string): void {
+  runtimeCache().activeAsyncBuildTokens?.delete(sessionId);
+}
+
+function cancelAsyncBuildsForSessions(sessionIds: Iterable<string>): void {
+  const active = runtimeCache().activeAsyncBuildTokens;
+  if (!active || active.size === 0) {
+    return;
+  }
+  for (const sessionId of sessionIds) {
+    active.delete(sessionId);
+  }
+}
+
+function clearAllAsyncBuildTokens(): void {
+  runtimeCache().activeAsyncBuildTokens?.clear();
 }
 
 function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
@@ -1002,6 +1075,7 @@ function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
     if (sessionIds.length === 0) {
       return true;
     }
+    cancelAsyncBuildsForSessions(sessionIds);
     inTransaction(() => {
       const deleteOffsets = db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`);
       const deleteHeader = db.prepare(`DELETE FROM chat_history_index WHERE sessionId = ?`);
@@ -1020,6 +1094,7 @@ function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
 }
 
 function markPathInvalidated(state: MessageOffsetRuntimeCache, transcriptPath: string): void {
+  bumpInvalidationGeneration(state, transcriptPath);
   clearTrustedPath(state, transcriptPath);
   if (invalidatePersistedIndexesForPath(transcriptPath)) {
     state.invalidatedPaths.delete(transcriptPath);
@@ -1036,6 +1111,7 @@ function markPathInvalidated(state: MessageOffsetRuntimeCache, transcriptPath: s
     return;
   }
   try {
+    clearAllAsyncBuildTokens();
     inTransaction(() => {
       const db = getPlayerOneDb();
       db.prepare(`DELETE FROM chat_history_offsets`).run();
@@ -1099,6 +1175,16 @@ export function recordSessionTranscriptMutation(mutation: SessionTranscriptMutat
   observeMutationEpoch(state, mutation.epoch);
 
   if (mutation.kind === "invalidate") {
+    if (mutation.reason === "unseeded_append") {
+      // An unseeded tail append only added bytes at EOF without a sequence
+      // certificate (e.g. a system notice written after a restart before any
+      // run seeded the tracker). Drop in-memory trust so `ensureFresh` proves
+      // the persisted SHA-256 prefix and extends incrementally (falling back to
+      // `buildFull` on any prefix mismatch), rather than wiping the persisted
+      // SQLite index and marking the locator stale.
+      clearTrustedPath(state, transcriptPath);
+      return;
+    }
     if (isValidTruncationDetails(mutation)) {
       recordTruncationRange(state, transcriptPath, mutation);
     } else if (mutation.reason !== "truncate") {
@@ -1439,6 +1525,113 @@ function withStableFile<T>(transcriptPath: string, read: (fd: number, snapshot: 
     : new TranscriptChangedError("Transcript did not remain stable after repeated reads");
 }
 
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function snapshotHandleAsync(handle: FileHandle): Promise<FileSnapshot> {
+  return toFileSnapshot(await handle.stat({ bigint: true }));
+}
+
+async function readExactAsync(
+  handle: FileHandle,
+  out: Buffer,
+  outOffset: number,
+  length: number,
+  position: number,
+): Promise<void> {
+  let consumed = 0;
+  while (consumed < length) {
+    const { bytesRead } = await handle.read(out, outOffset + consumed, length - consumed, position + consumed);
+    if (bytesRead <= 0) {
+      throw new TranscriptChangedError("Transcript ended during a stable read");
+    }
+    consumed += bytesRead;
+  }
+}
+
+async function tryCertifiedGrowthHashAsync(
+  header: IndexHeader,
+  handle: FileHandle,
+  snapshot: FileSnapshot,
+  chunk: Buffer,
+): Promise<Hash | null> {
+  const cumulativeHash = cachedHashState(header);
+  if (!cumulativeHash) {
+    return null;
+  }
+  const chain = certifiedAppendChain(header, snapshot);
+  if (!chain) {
+    return null;
+  }
+
+  let syncAccumMs = 0;
+  for (const certificate of chain) {
+    const appendHash = createHash(DIGEST_ALGORITHM);
+    let position = certificate.byteStart;
+    while (position < certificate.byteEnd) {
+      const length = Math.min(chunk.length, certificate.byteEnd - position);
+      await readExactAsync(handle, chunk, 0, length, position);
+      const workStart = performance.now();
+      const slice = chunk.subarray(0, length);
+      appendHash.update(slice);
+      cumulativeHash.update(slice);
+      position += length;
+      syncAccumMs += performance.now() - workStart;
+      if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
+        recordLoopHolder("chat-history-index:append-extend:certified-slice", Math.round(syncAccumMs));
+        await yieldToEventLoop();
+        syncAccumMs = 0;
+      }
+    }
+    if (appendHash.digest("hex") !== certificate.appendSha256) {
+      if (syncAccumMs > 0) {
+        recordLoopHolder("chat-history-index:append-extend:certified-slice", Math.round(syncAccumMs));
+      }
+      clearTrustedPath(runtimeCache(), resolvePath(header.transcriptPath));
+      return null;
+    }
+  }
+  if (syncAccumMs > 0) {
+    recordLoopHolder("chat-history-index:append-extend:certified-slice", Math.round(syncAccumMs));
+  }
+
+  return cumulativeHash;
+}
+
+async function withStableFileAsync<T>(
+  transcriptPath: string,
+  read: (handle: FileHandle, snapshot: FileSnapshot) => Promise<{ value: T; snapshot: FileSnapshot }>,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
+    let handle: FileHandle | null = null;
+    try {
+      handle = await openTranscript(transcriptPath);
+      const snapshot = await snapshotHandleAsync(handle);
+      const { value, snapshot: finalSnapshot } = await read(handle, snapshot);
+      assertStableSnapshot(handle.fd, transcriptPath, finalSnapshot);
+      return value;
+    } catch (error) {
+      if (!isRetryableSnapshotError(error)) {
+        throw error;
+      }
+      lastError = error;
+    } finally {
+      if (handle !== null) {
+        try {
+          await handle.close();
+        } catch {
+          // Descriptor close failure must not mask the primary read outcome.
+        }
+      }
+    }
+  }
+  throw lastError instanceof TranscriptChangedError
+    ? lastError
+    : new TranscriptChangedError("Transcript did not remain stable after repeated reads");
+}
+
 // ---------------------------------------------------------------------------
 // Header persistence
 // ---------------------------------------------------------------------------
@@ -1640,6 +1833,7 @@ function writeHeader(h: IndexHeader): void {
 
 /** Drop a session's derived history index entirely. */
 export function dropIndex(sessionId: string): void {
+  cancelAsyncBuildForSession(sessionId);
   const db = getPlayerOneDb();
   inTransaction(() => {
     db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
@@ -1878,6 +2072,24 @@ function inTransaction<T>(fn: () => T): T {
 }
 
 const REBUILD_CHUNK_BYTES = 1 << 18; // 256 KB
+/**
+ * Target main-thread slice budget for yielding async index rebuilds and prefix
+ * proofs. Keeps every single event-loop hold far below the 200 ms stall bar
+ * even on 100+ MB transcripts.
+ */
+const ASYNC_INDEX_SLICE_BUDGET_MS = 12;
+/** Rows deleted per short SQLite transaction during an async rebuild. */
+const ASYNC_DELETE_BATCH_ROWS = 4_000;
+/** Rows inserted per short SQLite transaction during an async rebuild/extend. */
+const ASYNC_INSERT_BATCH_ROWS = 500;
+/** Bounded catch-up passes when an active chat appends during an async rebuild. */
+const ASYNC_BUILD_MAX_GROWTH_PASSES = 4;
+
+const INSERT_OFFSET_ROW_SQL = `INSERT OR REPLACE INTO chat_history_offsets
+  (sessionId, seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
+   toolCallId, toolName, toolResultIsError,
+   usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function resolveSessionKeyBestEffort(sessionId: string, explicitSessionKey?: string): string | null {
   const explicit = explicitSessionKey?.trim();
@@ -1930,30 +2142,233 @@ function buildFull(
   authoritativePlayerOneSessionVersion?: number,
   sessionKey?: string,
 ): IndexHeader {
-  const db = getPlayerOneDb();
-  const lineage = randomUUID();
-  let itemCount = 0;
-  let tailChecksum: string | null = null;
-  let playerOneSessionVersion: number | null = authoritativePlayerOneSessionVersion ?? null;
-  let sessionHeaderInspected = authoritativePlayerOneSessionVersion !== undefined;
-  const usageState = emptyUsageLedgerState();
-  const prefixHash = createHash(DIGEST_ALGORITHM);
+  const startedAt = Date.now();
+  cancelAsyncBuildForSession(sessionId);
+  try {
+    const db = getPlayerOneDb();
+    const lineage = randomUUID();
+    let itemCount = 0;
+    let tailChecksum: string | null = null;
+    let playerOneSessionVersion: number | null = authoritativePlayerOneSessionVersion ?? null;
+    let sessionHeaderInspected = authoritativePlayerOneSessionVersion !== undefined;
+    const usageState = emptyUsageLedgerState();
+    const prefixHash = createHash(DIGEST_ALGORITHM);
 
-  const header = inTransaction(() => {
-    db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
-    const insertStmt = db.prepare(
-      `INSERT OR REPLACE INTO chat_history_offsets
-         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
-          toolCallId, toolName, toolResultIsError,
-          usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    const header = inTransaction(() => {
+      db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
+      const insertStmt = db.prepare(INSERT_OFFSET_ROW_SQL);
+
+      const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
+      let carry: Buffer = Buffer.alloc(0);
+      let carryStart = 0;
+      let filePos = 0;
+      let lastLine: Buffer | null = null;
+
+      const emit = (lineView: Buffer, byteStart: number) => {
+        let end = lineView.length;
+        if (end > 0 && lineView[end - 1] === CR) {
+          end -= 1;
+        }
+        if (end <= 0) {
+          return;
+        }
+        const text = lineView.toString("utf8", 0, end);
+        if (!sessionHeaderInspected) {
+          const headerVersion = readPlayerOneSessionVersion(text);
+          if (headerVersion.found) {
+            sessionHeaderInspected = true;
+            playerOneSessionVersion = headerVersion.version;
+          }
+        }
+        const info = classifyLine(text);
+        if (!info) {
+          return;
+        }
+        if (info.kind === "compaction") {
+          writeThroughCompactionReportBestEffort(sessionKey, text);
+        }
+        if (playerOneSessionVersion === 1) {
+          advanceUsageLedger(usageState, info);
+        }
+        itemCount += 1;
+        insertStmt.run(
+          ...sqlParams(
+            sessionId,
+            itemCount,
+            byteStart,
+            end,
+            info.kind,
+            info.role,
+            info.timestampMs,
+            info.entryId,
+            info.turnNo,
+            info.toolCallId,
+            info.toolName,
+            info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
+            ...usageLedgerColumns(playerOneSessionVersion, info, usageState),
+          ),
+        );
+        lastLine = Buffer.from(lineView.subarray(0, end));
+      };
+
+      while (filePos < snapshot.size) {
+        const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
+        readExact(fd, chunk, 0, length, filePos);
+        const slice = chunk.subarray(0, length);
+        prefixHash.update(slice);
+        const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+        const bufStart = carry.length ? carryStart : filePos;
+
+        let lineStart = 0;
+        let nl: number;
+        while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+          emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+          lineStart = nl + 1;
+        }
+        carry = Buffer.from(buf.subarray(lineStart));
+        carryStart = bufStart + lineStart;
+        filePos += length;
+      }
+      if (carry.length) {
+        emit(carry, carryStart);
+      }
+
+      assertStableSnapshot(fd, transcriptPath, snapshot);
+      tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : null;
+      const next: IndexHeader = {
+        sessionId,
+        transcriptPath,
+        schemaVersion: SCHEMA_VERSION,
+        lineage,
+        ...snapshotFields(snapshot),
+        prefixDigest: prefixHash.copy().digest("hex"),
+        tailChecksum,
+        itemCount,
+        playerOneSessionVersion,
+        usageEpoch: usageState.epoch,
+        usageInput: usageState.input,
+        usageOutput: usageState.output,
+        usageCacheRead: usageState.cacheRead,
+        usageCacheWrite: usageState.cacheWrite,
+      };
+      writeHeader(next);
+      return next;
+    });
+
+    rememberHashState(header, prefixHash);
+    repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
+    markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
+    return header;
+  } finally {
+    recordLoopHolder("chat-history-index:build-full", Date.now() - startedAt);
+  }
+}
+
+/**
+ * Non-blocking counterpart to `buildFull` for async gateway callers.
+ *
+ * Crash-safety and concurrency contract:
+ *  - Never holds a SQLite transaction open across an `await`.
+ *  - Deletes `chat_history_index` first in one short transaction, so any crash
+ *    or concurrent reader sees `!header` until the final commit publishes the
+ *    complete header.
+ *  - Deletes old `chat_history_offsets` rows in bounded rowid batches and
+ *    inserts new rows in bounded batches, yielding between slices so no single
+ *    event-loop hold crosses the stall threshold even on 100+ MB transcripts.
+ *  - Tracks an active build token per sessionId so any concurrent sync writer,
+ *    `dropIndex`, or path invalidation supersedes this rebuild before its next
+ *    SQLite write.
+ */
+async function buildFullAsync(
+  sessionId: string,
+  transcriptPath: string,
+  handle: FileHandle,
+  initialSnapshot: FileSnapshot,
+  startInvalidationGen: number,
+  authoritativePlayerOneSessionVersion?: number,
+  sessionKey?: string,
+): Promise<{ value: IndexHeader; snapshot: FileSnapshot }> {
+  const db = getPlayerOneDb();
+  const normalizedPath = resolvePath(transcriptPath);
+  const state = runtimeCache();
+  state.activeAsyncBuildTokens ??= new Map();
+  const activeTokens = state.activeAsyncBuildTokens;
+  const lineage = randomUUID();
+  activeTokens.set(sessionId, { token: lineage, transcriptPath: normalizedPath });
+
+  const assertTokenActive = () => {
+    if (
+      activeTokens.get(sessionId)?.token !== lineage ||
+      getInvalidationGeneration(state, normalizedPath) !== startInvalidationGen
+    ) {
+      throw new TranscriptChangedError("Index rebuild superseded");
+    }
+  };
+
+  try {
+    // 1. Remove the header first so no reader mistakes partial offset rows for
+    //    a valid index while this rebuild yields across slices.
+    {
+      const txStart = Date.now();
+      inTransaction(() => {
+        assertTokenActive();
+        db.prepare(`DELETE FROM chat_history_index WHERE sessionId = ?`).run(sessionId);
+      });
+      recordLoopHolder("chat-history-index:build-full-slice", Date.now() - txStart);
+    }
+
+    // 2. Delete old offset rows in bounded batches so removing 50k+ rows never
+    //    stalls the event loop in one giant DELETE transaction.
+    const deleteBatchStmt = db.prepare(
+      `DELETE FROM chat_history_offsets
+        WHERE rowid IN (
+          SELECT rowid FROM chat_history_offsets WHERE sessionId = ? LIMIT ?
+        )`,
     );
+    while (true) {
+      const batchStart = Date.now();
+      const deleted = inTransaction(() => {
+        assertTokenActive();
+        return Number(deleteBatchStmt.run(sessionId, ASYNC_DELETE_BATCH_ROWS).changes);
+      });
+      recordLoopHolder("chat-history-index:build-full-slice", Date.now() - batchStart);
+      if (deleted < ASYNC_DELETE_BATCH_ROWS) {
+        break;
+      }
+      await yieldToEventLoop();
+    }
+
+    // 3. Stream the transcript asynchronously in fixed chunks, classifying rows
+    //    and flushing bounded SQLite insert batches with yields in between.
+    const insertStmt = db.prepare(INSERT_OFFSET_ROW_SQL);
+    let itemCount = 0;
+    let playerOneSessionVersion: number | null = authoritativePlayerOneSessionVersion ?? null;
+    let sessionHeaderInspected = authoritativePlayerOneSessionVersion !== undefined;
+    const usageState = emptyUsageLedgerState();
+    const prefixHash = createHash(DIGEST_ALGORITHM);
 
     const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
     let carry: Buffer = Buffer.alloc(0);
     let carryStart = 0;
     let filePos = 0;
     let lastLine: Buffer | null = null;
+    let pendingRows: SQLInputValue[][] = [];
+
+    const flushPendingRows = () => {
+      if (pendingRows.length === 0) {
+        return;
+      }
+      const batch = pendingRows;
+      pendingRows = [];
+      const txStart = Date.now();
+      inTransaction(() => {
+        assertTokenActive();
+        for (const params of batch) {
+          insertStmt.run(...params);
+        }
+      });
+      recordLoopHolder("chat-history-index:build-full-slice", Date.now() - txStart);
+    };
 
     const emit = (lineView: Buffer, byteStart: number) => {
       let end = lineView.length;
@@ -1982,8 +2397,8 @@ function buildFull(
         advanceUsageLedger(usageState, info);
       }
       itemCount += 1;
-      insertStmt.run(
-        ...sqlParams(
+      pendingRows.push(
+        sqlParams(
           sessionId,
           itemCount,
           byteStart,
@@ -2002,54 +2417,127 @@ function buildFull(
       lastLine = Buffer.from(lineView.subarray(0, end));
     };
 
-    while (filePos < snapshot.size) {
-      const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
-      readExact(fd, chunk, 0, length, filePos);
-      const slice = chunk.subarray(0, length);
-      prefixHash.update(slice);
-      const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
-      const bufStart = carry.length ? carryStart : filePos;
+    let currentSnapshot = initialSnapshot;
+    let growthPasses = 0;
+    let syncAccumMs = 0;
 
-      let lineStart = 0;
-      let nl: number;
-      while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
-        emit(buf.subarray(lineStart, nl), bufStart + lineStart);
-        lineStart = nl + 1;
+    while (true) {
+      while (filePos < currentSnapshot.size) {
+        assertTokenActive();
+        const length = Math.min(REBUILD_CHUNK_BYTES, currentSnapshot.size - filePos);
+        await readExactAsync(handle, chunk, 0, length, filePos);
+        const workStart = performance.now();
+        const slice = chunk.subarray(0, length);
+        prefixHash.update(slice);
+        const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+        const bufStart = carry.length ? carryStart : filePos;
+
+        let lineStart = 0;
+        let nl: number;
+        while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+          emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+          lineStart = nl + 1;
+        }
+        carry = Buffer.from(buf.subarray(lineStart));
+        carryStart = bufStart + lineStart;
+        filePos += length;
+
+        syncAccumMs += performance.now() - workStart;
+
+        if (pendingRows.length >= ASYNC_INSERT_BATCH_ROWS || syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
+          if (syncAccumMs > 0) {
+            recordLoopHolder("chat-history-index:build-full-slice", Math.round(syncAccumMs));
+            syncAccumMs = 0;
+          }
+          // Yield before committing so scan CPU work and the SQLite transaction
+          // never stack inside the same event-loop turn.
+          await yieldToEventLoop();
+          if (pendingRows.length > 0) {
+            flushPendingRows();
+            await yieldToEventLoop();
+          }
+        }
       }
-      carry = Buffer.from(buf.subarray(lineStart));
-      carryStart = bufStart + lineStart;
-      filePos += length;
+      if (syncAccumMs > 0) {
+        recordLoopHolder("chat-history-index:build-full-slice", Math.round(syncAccumMs));
+        syncAccumMs = 0;
+      }
+
+      // Check synchronously whether the file grew append-only on the same inode
+      // while we yielded; doing this without another `await` leaves zero
+      // microtask gap before the final header commit when the snapshot matches.
+      let fdSnapshot: FileSnapshot;
+      let pathSnapshot: FileSnapshot;
+      try {
+        fdSnapshot = snapshotFd(handle.fd);
+        pathSnapshot = snapshotPath(transcriptPath);
+      } catch {
+        throw new TranscriptChangedError();
+      }
+      if (!snapshotsEqual(fdSnapshot, currentSnapshot) || !snapshotsEqual(pathSnapshot, currentSnapshot)) {
+        const canCatchUpAppend =
+          growthPasses < ASYNC_BUILD_MAX_GROWTH_PASSES &&
+          getInvalidationGeneration(state, normalizedPath) === startInvalidationGen &&
+          fdSnapshot.dev === currentSnapshot.dev &&
+          fdSnapshot.ino === currentSnapshot.ino &&
+          fdSnapshot.birthtimeNs === currentSnapshot.birthtimeNs &&
+          snapshotsEqual(fdSnapshot, pathSnapshot) &&
+          fdSnapshot.size > currentSnapshot.size;
+        if (canCatchUpAppend) {
+          currentSnapshot = fdSnapshot;
+          growthPasses += 1;
+          continue;
+        }
+        throw new TranscriptChangedError();
+      }
+      break;
     }
+
     if (carry.length) {
+      const workStart = performance.now();
       emit(carry, carryStart);
+      recordLoopHolder("chat-history-index:build-full-slice", Math.round(performance.now() - workStart));
     }
 
-    assertStableSnapshot(fd, transcriptPath, snapshot);
-    tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : null;
-    const next: IndexHeader = {
-      sessionId,
-      transcriptPath,
-      schemaVersion: SCHEMA_VERSION,
-      lineage,
-      ...snapshotFields(snapshot),
-      prefixDigest: prefixHash.copy().digest("hex"),
-      tailChecksum,
-      itemCount,
-      playerOneSessionVersion,
-      usageEpoch: usageState.epoch,
-      usageInput: usageState.input,
-      usageOutput: usageState.output,
-      usageCacheRead: usageState.cacheRead,
-      usageCacheWrite: usageState.cacheWrite,
-    };
-    writeHeader(next);
-    return next;
-  });
+    const finalTxStart = Date.now();
+    const header = inTransaction(() => {
+      assertTokenActive();
+      assertStableSnapshot(handle.fd, transcriptPath, currentSnapshot);
+      for (const params of pendingRows) {
+        insertStmt.run(...params);
+      }
+      pendingRows = [];
+      const tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : null;
+      const next: IndexHeader = {
+        sessionId,
+        transcriptPath,
+        schemaVersion: SCHEMA_VERSION,
+        lineage,
+        ...snapshotFields(currentSnapshot),
+        prefixDigest: prefixHash.copy().digest("hex"),
+        tailChecksum,
+        itemCount,
+        playerOneSessionVersion,
+        usageEpoch: usageState.epoch,
+        usageInput: usageState.input,
+        usageOutput: usageState.output,
+        usageCacheRead: usageState.cacheRead,
+        usageCacheWrite: usageState.cacheWrite,
+      };
+      writeHeader(next);
+      return next;
+    });
+    recordLoopHolder("chat-history-index:build-full-slice", Date.now() - finalTxStart);
 
-  rememberHashState(header, prefixHash);
-  repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
-  markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
-  return header;
+    rememberHashState(header, prefixHash);
+    repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
+    markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
+    return { value: header, snapshot: currentSnapshot };
+  } finally {
+    if (activeTokens.get(sessionId)?.token === lineage) {
+      activeTokens.delete(sessionId);
+    }
+  }
 }
 
 function appendExtend(
@@ -2084,14 +2572,203 @@ function appendExtend(
   let prefixHash = tryCertifiedGrowthHash(header, fd, snapshot, chunk);
   const suffixAlreadyHashed = prefixHash !== null;
   if (!prefixHash) {
+    const prefixStart = Date.now();
+    try {
+      prefixHash = createHash(DIGEST_ALGORITHM);
+      let position = 0;
+      while (position < header.fileSize) {
+        const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
+        readExact(fd, chunk, 0, length, position);
+        prefixHash.update(chunk.subarray(0, length));
+        runtimeCache().fallbackPrefixBytesHashed += length;
+        position += length;
+      }
+      if (prefixHash.copy().digest("hex") !== header.prefixDigest) {
+        return null;
+      }
+      rememberHashState(header, prefixHash);
+    } finally {
+      recordLoopHolder("chat-history-index:append-extend:prefix-hash", Date.now() - prefixStart);
+    }
+  }
+
+  cancelAsyncBuildForSession(header.sessionId);
+  const suffixStart = Date.now();
+  let next: IndexHeader | null = null;
+  try {
+    inTransaction(() => {
+      const insertStmt = getPlayerOneDb().prepare(INSERT_OFFSET_ROW_SQL);
+      let itemCount = header.itemCount;
+      let playerOneSessionVersion = header.playerOneSessionVersion;
+      let inspectSessionHeader = header.fileSize === 0;
+      const usageState: UsageLedgerState = {
+        epoch: header.usageEpoch,
+        input: header.usageInput,
+        output: header.usageOutput,
+        cacheRead: header.usageCacheRead,
+        cacheWrite: header.usageCacheWrite,
+      };
+      let carry: Buffer = Buffer.alloc(0);
+      let carryStart = header.fileSize;
+      let filePos = header.fileSize;
+      let lastLine: Buffer | null = null;
+
+      const emit = (lineView: Buffer, byteStart: number) => {
+        let end = lineView.length;
+        if (end > 0 && lineView[end - 1] === CR) {
+          end -= 1;
+        }
+        if (end <= 0) {
+          return;
+        }
+        const text = lineView.toString("utf8", 0, end);
+        if (inspectSessionHeader) {
+          const headerVersion = readPlayerOneSessionVersion(text);
+          if (headerVersion.found) {
+            inspectSessionHeader = false;
+            playerOneSessionVersion = headerVersion.version;
+          }
+        }
+        const info = classifyLine(text);
+        if (!info) {
+          return;
+        }
+        if (info.kind === "compaction") {
+          writeThroughCompactionReportBestEffort(sessionKey, text);
+        }
+        if (playerOneSessionVersion === 1) {
+          advanceUsageLedger(usageState, info);
+        }
+        itemCount += 1;
+        insertStmt.run(
+          ...sqlParams(
+            header.sessionId,
+            itemCount,
+            byteStart,
+            end,
+            info.kind,
+            info.role,
+            info.timestampMs,
+            info.entryId,
+            info.turnNo,
+            info.toolCallId,
+            info.toolName,
+            info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
+            ...usageLedgerColumns(playerOneSessionVersion, info, usageState),
+          ),
+        );
+        lastLine = Buffer.from(lineView.subarray(0, end));
+      };
+
+      while (filePos < snapshot.size) {
+        const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
+        readExact(fd, chunk, 0, length, filePos);
+        const slice = chunk.subarray(0, length);
+        if (!suffixAlreadyHashed) {
+          prefixHash.update(slice);
+        }
+        const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+        const bufStart = carry.length ? carryStart : filePos;
+
+        let lineStart = 0;
+        let nl: number;
+        while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+          emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+          lineStart = nl + 1;
+        }
+        carry = Buffer.from(buf.subarray(lineStart));
+        carryStart = bufStart + lineStart;
+        filePos += length;
+      }
+      if (carry.length) {
+        emit(carry, carryStart);
+      }
+
+      assertStableSnapshot(fd, header.transcriptPath, snapshot);
+      const tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : header.tailChecksum;
+      next = {
+        ...header,
+        ...snapshotFields(snapshot),
+        prefixDigest: prefixHash.copy().digest("hex"),
+        tailChecksum,
+        itemCount,
+        playerOneSessionVersion,
+        usageEpoch: usageState.epoch,
+        usageInput: usageState.input,
+        usageOutput: usageState.output,
+        usageCacheRead: usageState.cacheRead,
+        usageCacheWrite: usageState.cacheWrite,
+      };
+      writeHeader(next);
+    });
+  } finally {
+    recordLoopHolder("chat-history-index:append-extend", Date.now() - suffixStart);
+  }
+
+  if (next === null) {
+    throw new Error("Append index transaction did not produce a header");
+  }
+  rememberHashState(next, prefixHash);
+  if (suffixAlreadyHashed) {
+    runtimeCache().certifiedAppendHits += 1;
+  }
+  return next;
+}
+
+/**
+ * Non-blocking counterpart to `appendExtend`. Yields across the cold-restart
+ * SHA-256 prefix proof (which otherwise blocks ~3 ms/MB on 150+ MB transcripts)
+ * and chunks large suffix inserts without holding a SQLite transaction open
+ * across any `await`.
+ */
+async function appendExtendAsync(
+  header: IndexHeader,
+  handle: FileHandle,
+  initialSnapshot: FileSnapshot,
+  startInvalidationGen: number,
+  sessionKey?: string,
+): Promise<{ value: IndexHeader; snapshot: FileSnapshot } | null> {
+  if (header.prefixDigest === null || initialSnapshot.size <= header.fileSize) {
+    return null;
+  }
+
+  const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
+  if (header.fileSize > 0) {
+    const lastPrefixByte = Buffer.alloc(1);
+    await readExactAsync(handle, lastPrefixByte, 0, 1, header.fileSize - 1);
+    if (lastPrefixByte[0] !== NL) {
+      return null;
+    }
+  }
+  const lastGrowthByte = Buffer.alloc(1);
+  await readExactAsync(handle, lastGrowthByte, 0, 1, initialSnapshot.size - 1);
+  if (lastGrowthByte[0] !== NL) {
+    return null;
+  }
+
+  let prefixHash = await tryCertifiedGrowthHashAsync(header, handle, initialSnapshot, chunk);
+  const suffixAlreadyHashed = prefixHash !== null;
+  const hashedThroughOffset = suffixAlreadyHashed ? initialSnapshot.size : header.fileSize;
+  if (!prefixHash) {
     prefixHash = createHash(DIGEST_ALGORITHM);
     let position = 0;
+    let syncAccumMs = 0;
     while (position < header.fileSize) {
       const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
-      readExact(fd, chunk, 0, length, position);
+      await readExactAsync(handle, chunk, 0, length, position);
+      const workStart = performance.now();
       prefixHash.update(chunk.subarray(0, length));
       runtimeCache().fallbackPrefixBytesHashed += length;
       position += length;
+      syncAccumMs += performance.now() - workStart;
+      if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
+        recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+        await yieldToEventLoop();
+        syncAccumMs = 0;
+      }
+    }
+    if (syncAccumMs > 0) {
+      recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
     }
     if (prefixHash.copy().digest("hex") !== header.prefixDigest) {
       return null;
@@ -2099,15 +2776,55 @@ function appendExtend(
     rememberHashState(header, prefixHash);
   }
 
-  let next: IndexHeader | null = null;
-  inTransaction(() => {
-    const insertStmt = getPlayerOneDb().prepare(
-      `INSERT OR REPLACE INTO chat_history_offsets
-         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
-          toolCallId, toolName, toolResultIsError,
-          usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
+  const db = getPlayerOneDb();
+  const state = runtimeCache();
+  const normalizedPath = resolvePath(header.transcriptPath);
+  state.activeAsyncBuildTokens ??= new Map();
+  const activeTokens = state.activeAsyncBuildTokens;
+  const extendToken = randomUUID();
+  activeTokens.set(header.sessionId, { token: extendToken, transcriptPath: normalizedPath });
+
+  const assertHeaderUnchanged = () => {
+    if (
+      activeTokens.get(header.sessionId)?.token !== extendToken ||
+      getInvalidationGeneration(state, normalizedPath) !== startInvalidationGen
+    ) {
+      throw new TranscriptChangedError("Index extend superseded");
+    }
+    const current = getHeader(header.sessionId);
+    if (
+      !current ||
+      current.lineage !== header.lineage ||
+      current.fileSize !== header.fileSize ||
+      current.itemCount !== header.itemCount ||
+      current.prefixDigest !== header.prefixDigest
+    ) {
+      throw new TranscriptChangedError("Index header changed during async append");
+    }
+  };
+
+  let flushedMidSuffix = false;
+  const cleanupMidSuffixRows = () => {
+    if (!flushedMidSuffix) {
+      return;
+    }
+    try {
+      inTransaction(() => {
+        const current = getHeader(header.sessionId);
+        if (current && current.lineage === header.lineage && current.itemCount === header.itemCount) {
+          db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq > ?`).run(
+            header.sessionId,
+            header.itemCount,
+          );
+        }
+      });
+    } catch {
+      // Best-effort cleanup; next rebuild/append overwrites rows above header.itemCount.
+    }
+  };
+
+  try {
+    const insertStmt = db.prepare(INSERT_OFFSET_ROW_SQL);
     let itemCount = header.itemCount;
     let playerOneSessionVersion = header.playerOneSessionVersion;
     let inspectSessionHeader = header.fileSize === 0;
@@ -2122,6 +2839,24 @@ function appendExtend(
     let carryStart = header.fileSize;
     let filePos = header.fileSize;
     let lastLine: Buffer | null = null;
+    let pendingRows: SQLInputValue[][] = [];
+
+    const flushMidSuffixRows = () => {
+      if (pendingRows.length === 0) {
+        return;
+      }
+      const batch = pendingRows;
+      pendingRows = [];
+      const txStart = Date.now();
+      inTransaction(() => {
+        assertHeaderUnchanged();
+        for (const params of batch) {
+          insertStmt.run(...params);
+        }
+      });
+      flushedMidSuffix = true;
+      recordLoopHolder("chat-history-index:append-extend-slice", Date.now() - txStart);
+    };
 
     const emit = (lineView: Buffer, byteStart: number) => {
       let end = lineView.length;
@@ -2150,8 +2885,8 @@ function appendExtend(
         advanceUsageLedger(usageState, info);
       }
       itemCount += 1;
-      insertStmt.run(
-        ...sqlParams(
+      pendingRows.push(
+        sqlParams(
           header.sessionId,
           itemCount,
           byteStart,
@@ -2170,56 +2905,135 @@ function appendExtend(
       lastLine = Buffer.from(lineView.subarray(0, end));
     };
 
-    while (filePos < snapshot.size) {
-      const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
-      readExact(fd, chunk, 0, length, filePos);
-      const slice = chunk.subarray(0, length);
-      if (!suffixAlreadyHashed) {
-        prefixHash.update(slice);
-      }
-      const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
-      const bufStart = carry.length ? carryStart : filePos;
+    let currentSnapshot = initialSnapshot;
+    let growthPasses = 0;
+    let syncAccumMs = 0;
 
-      let lineStart = 0;
-      let nl: number;
-      while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
-        emit(buf.subarray(lineStart, nl), bufStart + lineStart);
-        lineStart = nl + 1;
+    while (true) {
+      while (filePos < currentSnapshot.size) {
+        const length = Math.min(REBUILD_CHUNK_BYTES, currentSnapshot.size - filePos);
+        await readExactAsync(handle, chunk, 0, length, filePos);
+        const workStart = performance.now();
+        const slice = chunk.subarray(0, length);
+        if (filePos + length > hashedThroughOffset) {
+          const unhashedStart = Math.max(0, hashedThroughOffset - filePos);
+          prefixHash.update(slice.subarray(unhashedStart));
+        }
+        const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+        const bufStart = carry.length ? carryStart : filePos;
+
+        let lineStart = 0;
+        let nl: number;
+        while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+          emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+          lineStart = nl + 1;
+        }
+        carry = Buffer.from(buf.subarray(lineStart));
+        carryStart = bufStart + lineStart;
+        filePos += length;
+
+        syncAccumMs += performance.now() - workStart;
+
+        if (pendingRows.length >= ASYNC_INSERT_BATCH_ROWS) {
+          if (syncAccumMs > 0) {
+            recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+            syncAccumMs = 0;
+          }
+          await yieldToEventLoop();
+          flushMidSuffixRows();
+          await yieldToEventLoop();
+        } else if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
+          recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+          await yieldToEventLoop();
+          syncAccumMs = 0;
+        }
       }
-      carry = Buffer.from(buf.subarray(lineStart));
-      carryStart = bufStart + lineStart;
-      filePos += length;
+      if (syncAccumMs > 0) {
+        recordLoopHolder("chat-history-index:append-extend-slice", Math.round(syncAccumMs));
+        syncAccumMs = 0;
+      }
+
+      // If an active chat appended more newline-terminated lines to the same
+      // inode while the prefix proof or suffix scan yielded, extend through the
+      // new tail instead of throwing and re-hashing the whole prefix.
+      let fdSnapshot: FileSnapshot;
+      let pathSnapshot: FileSnapshot;
+      try {
+        fdSnapshot = snapshotFd(handle.fd);
+        pathSnapshot = snapshotPath(header.transcriptPath);
+      } catch {
+        throw new TranscriptChangedError();
+      }
+      if (!snapshotsEqual(fdSnapshot, currentSnapshot) || !snapshotsEqual(pathSnapshot, currentSnapshot)) {
+        const canCatchUpAppend =
+          growthPasses < ASYNC_BUILD_MAX_GROWTH_PASSES &&
+          getInvalidationGeneration(state, normalizedPath) === startInvalidationGen &&
+          fdSnapshot.dev === currentSnapshot.dev &&
+          fdSnapshot.ino === currentSnapshot.ino &&
+          fdSnapshot.birthtimeNs === currentSnapshot.birthtimeNs &&
+          snapshotsEqual(fdSnapshot, pathSnapshot) &&
+          fdSnapshot.size > currentSnapshot.size;
+        if (canCatchUpAppend) {
+          const lastTailByte = Buffer.alloc(1);
+          await readExactAsync(handle, lastTailByte, 0, 1, fdSnapshot.size - 1);
+          if (lastTailByte[0] !== NL) {
+            cleanupMidSuffixRows();
+            return null;
+          }
+          currentSnapshot = fdSnapshot;
+          growthPasses += 1;
+          continue;
+        }
+        throw new TranscriptChangedError();
+      }
+      break;
     }
     if (carry.length) {
+      const workStart = performance.now();
       emit(carry, carryStart);
+      recordLoopHolder("chat-history-index:append-extend-slice", Math.round(performance.now() - workStart));
     }
 
-    assertStableSnapshot(fd, header.transcriptPath, snapshot);
-    const tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : header.tailChecksum;
-    next = {
-      ...header,
-      ...snapshotFields(snapshot),
-      prefixDigest: prefixHash.copy().digest("hex"),
-      tailChecksum,
-      itemCount,
-      playerOneSessionVersion,
-      usageEpoch: usageState.epoch,
-      usageInput: usageState.input,
-      usageOutput: usageState.output,
-      usageCacheRead: usageState.cacheRead,
-      usageCacheWrite: usageState.cacheWrite,
-    };
-    writeHeader(next);
-  });
+    const finalTxStart = Date.now();
+    const next = inTransaction(() => {
+      assertHeaderUnchanged();
+      assertStableSnapshot(handle.fd, header.transcriptPath, currentSnapshot);
+      for (const params of pendingRows) {
+        insertStmt.run(...params);
+      }
+      pendingRows = [];
+      const tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : header.tailChecksum;
+      const updated: IndexHeader = {
+        ...header,
+        ...snapshotFields(currentSnapshot),
+        prefixDigest: prefixHash.copy().digest("hex"),
+        tailChecksum,
+        itemCount,
+        playerOneSessionVersion,
+        usageEpoch: usageState.epoch,
+        usageInput: usageState.input,
+        usageOutput: usageState.output,
+        usageCacheRead: usageState.cacheRead,
+        usageCacheWrite: usageState.cacheWrite,
+      };
+      writeHeader(updated);
+      return updated;
+    });
+    recordLoopHolder("chat-history-index:append-extend-slice", Date.now() - finalTxStart);
 
-  if (next === null) {
-    throw new Error("Append index transaction did not produce a header");
+    rememberHashState(next, prefixHash);
+    if (suffixAlreadyHashed && growthPasses === 0) {
+      runtimeCache().certifiedAppendHits += 1;
+    }
+    return { value: next, snapshot: currentSnapshot };
+  } catch (error) {
+    cleanupMidSuffixRows();
+    throw error;
+  } finally {
+    if (activeTokens.get(header.sessionId)?.token === extendToken) {
+      activeTokens.delete(header.sessionId);
+    }
   }
-  rememberHashState(next, prefixHash);
-  if (suffixAlreadyHashed) {
-    runtimeCache().certifiedAppendHits += 1;
-  }
-  return next;
 }
 
 function missingHeader(sessionId: string, transcriptPath: string): IndexHeader {
@@ -2326,6 +3140,136 @@ function ensureFresh(
   }
 }
 
+async function ensureFreshAsyncUncoalesced(
+  sessionId: string,
+  transcriptPath: string,
+  requestedPlayerOneSessionVersion?: number,
+  sessionKey?: string,
+): Promise<IndexHeader> {
+  const normalizedPath = resolvePath(transcriptPath);
+  const authoritativePlayerOneSessionVersion = normalizePlayerOneSessionVersion(requestedPlayerOneSessionVersion);
+  const locatorSessionKey = resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined;
+  if (!existsSync(transcriptPath)) {
+    dropIndex(sessionId);
+    runtimeCache().invalidatedPaths.delete(normalizedPath);
+    return missingHeader(sessionId, transcriptPath);
+  }
+
+  try {
+    return await withStableFileAsync(transcriptPath, async (handle, snapshot) => {
+      const state = runtimeCache();
+      const startInvalidationGen = getInvalidationGeneration(state, normalizedPath);
+      if (state.invalidatedPaths.has(normalizedPath) || readLocatorState(locatorSessionKey) === "stale") {
+        const rebuilt = await buildFullAsync(
+          sessionId,
+          transcriptPath,
+          handle,
+          snapshot,
+          startInvalidationGen,
+          authoritativePlayerOneSessionVersion,
+          locatorSessionKey,
+        );
+        if (getInvalidationGeneration(state, normalizedPath) === startInvalidationGen) {
+          state.invalidatedPaths.delete(normalizedPath);
+        }
+        return rebuilt;
+      }
+      const header = getHeader(sessionId);
+
+      if (
+        header &&
+        header.transcriptPath === transcriptPath &&
+        headerMatchesSnapshot(header, snapshot) &&
+        (authoritativePlayerOneSessionVersion === undefined ||
+          header.playerOneSessionVersion === authoritativePlayerOneSessionVersion)
+      ) {
+        markLocatorReadyBestEffort(locatorSessionKey, header.itemCount);
+        return { value: header, snapshot };
+      }
+
+      if (
+        header &&
+        header.transcriptPath === transcriptPath &&
+        headerHasStableIdentity(header) &&
+        (authoritativePlayerOneSessionVersion === undefined ||
+          header.playerOneSessionVersion === authoritativePlayerOneSessionVersion) &&
+        snapshot.size > header.fileSize
+      ) {
+        const extended = await appendExtendAsync(header, handle, snapshot, startInvalidationGen, locatorSessionKey);
+        if (extended) {
+          markLocatorReadyBestEffort(locatorSessionKey, extended.value.itemCount);
+          return extended;
+        }
+      }
+
+      return await buildFullAsync(
+        sessionId,
+        transcriptPath,
+        handle,
+        snapshot,
+        startInvalidationGen,
+        authoritativePlayerOneSessionVersion,
+        locatorSessionKey,
+      );
+    });
+  } catch (error) {
+    if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
+      dropIndex(sessionId);
+      return missingHeader(sessionId, transcriptPath);
+    }
+    throw error;
+  }
+}
+
+async function ensureFreshAsync(
+  sessionId: string,
+  transcriptPath: string,
+  requestedPlayerOneSessionVersion?: number,
+  sessionKey?: string,
+): Promise<IndexHeader> {
+  const normalizedPath = resolvePath(transcriptPath);
+  const authoritativePlayerOneSessionVersion = normalizePlayerOneSessionVersion(requestedPlayerOneSessionVersion);
+  const state = runtimeCache();
+  state.ensureFreshInFlight ??= new Map();
+  const inFlightMap = state.ensureFreshInFlight;
+
+  while (true) {
+    const existing = inFlightMap.get(sessionId);
+    if (!existing) {
+      break;
+    }
+    const currentGen = getInvalidationGeneration(state, normalizedPath);
+    if (
+      existing.normalizedPath === normalizedPath &&
+      existing.authoritativePlayerOneSessionVersion === authoritativePlayerOneSessionVersion &&
+      existing.invalidationGen === currentGen
+    ) {
+      return await existing.promise;
+    }
+    try {
+      await existing.promise;
+    } catch {
+      // Wait for the conflicting in-flight scan to settle before starting ours.
+    }
+  }
+
+  const invalidationGen = getInvalidationGeneration(state, normalizedPath);
+  const entry = {
+    normalizedPath,
+    authoritativePlayerOneSessionVersion,
+    invalidationGen,
+    promise: ensureFreshAsyncUncoalesced(sessionId, transcriptPath, requestedPlayerOneSessionVersion, sessionKey),
+  };
+  inFlightMap.set(sessionId, entry);
+  try {
+    return await entry.promise;
+  } finally {
+    if (inFlightMap.get(sessionId) === entry) {
+      inFlightMap.delete(sessionId);
+    }
+  }
+}
+
 export type SessionTranscriptStats = {
   /** Current transcript size from the validated locator snapshot. */
   transcriptBytes: number;
@@ -2335,31 +3279,15 @@ export type SessionTranscriptStats = {
   compactionCount: number;
 };
 
-/**
- * Return current transcript statistics without materialising transcript content.
- * A current locator is an indexed point read. Missing or stale locators rebuild
- * through the existing fixed-chunk streaming path before these counts return.
- */
-export function getSessionTranscriptStats(params: {
-  sessionId: string;
-  transcriptPath: string;
-  sessionKey?: string;
-  playerOneSessionVersion?: number;
-}): SessionTranscriptStats {
-  const header = ensureFresh(
-    params.sessionId,
-    params.transcriptPath,
-    params.playerOneSessionVersion,
-    params.sessionKey,
-  );
+function readSessionTranscriptStatsForHeader(sessionId: string, header: IndexHeader): SessionTranscriptStats {
   const rows = getPlayerOneDb()
     .prepare(
       `SELECT kind, COUNT(*) AS count
          FROM chat_history_offsets
-        WHERE sessionId = ?
+        WHERE sessionId = ? AND seq <= ?
         GROUP BY kind`,
     )
-    .all(...sqlParams(params.sessionId)) as Array<{ kind: unknown; count: unknown }>;
+    .all(...sqlParams(sessionId, header.itemCount)) as Array<{ kind: unknown; count: unknown }>;
   const countByKind = new Map(
     rows.map((row) => [textFromUnknown(row.kind ?? ""), Math.max(0, Number(row.count ?? 0))]),
   );
@@ -2369,6 +3297,26 @@ export function getSessionTranscriptStats(params: {
     messageCount: countByKind.get("message") ?? 0,
     compactionCount: countByKind.get("compaction") ?? 0,
   };
+}
+
+/**
+ * Return current transcript statistics without materialising transcript content.
+ * A current locator is an indexed point read. Missing or stale locators rebuild
+ * through the yielding fixed-chunk streaming path before these counts return.
+ */
+export async function getSessionTranscriptStats(params: {
+  sessionId: string;
+  transcriptPath: string;
+  sessionKey?: string;
+  playerOneSessionVersion?: number;
+}): Promise<SessionTranscriptStats> {
+  const header = await ensureFreshAsync(
+    params.sessionId,
+    params.transcriptPath,
+    params.playerOneSessionVersion,
+    params.sessionKey,
+  );
+  return readSessionTranscriptStatsForHeader(params.sessionId, header);
 }
 
 // ---------------------------------------------------------------------------
@@ -2706,6 +3654,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "job-completion",
   "job-cancelled",
   "job-cancelled-stop",
+  "backup-job",
   "memory-copy",
   "scheduled-task-alert",
   "operator-request",
@@ -2722,8 +3671,10 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "gateway-restart",
   "gateway-restart-released",
   "notification-event",
+  "place-event",
   "acp-progress",
   "session-end",
+  "team-chat-undelivered",
   "prepared-agent-task",
   "prepared-agent-result",
   "engram-session-context",
@@ -4232,10 +5183,9 @@ export type HistoryPageOptions = {
   playerOneSessionVersion?: number;
 };
 
-function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: HistoryPageOptions): HistoryPage {
+function readHistoryPageWithHeader(sessionId: string, header: IndexHeader, opts: HistoryPageOptions): HistoryPage {
   const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
   const limit = Math.min(MAX_HISTORY_PAGE_LIMIT, Math.max(1, requestedLimit));
-  const header = ensureFresh(sessionId, transcriptPath, opts.playerOneSessionVersion, opts.sessionKey);
   const total = header.itemCount;
   // `rev` is opaque to clients and includes the exact snapshot identity.
   const meta = {
@@ -4427,7 +5377,48 @@ export function readHistoryPage(sessionId: string, transcriptPath: string, opts:
     let lastError: unknown;
     for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
       try {
-        const page = readHistoryPageOnce(sessionId, transcriptPath, opts);
+        const header = ensureFresh(sessionId, transcriptPath, opts.playerOneSessionVersion, opts.sessionKey);
+        const page = readHistoryPageWithHeader(sessionId, header, opts);
+        return page.messages.length > 0 ? { ...page, messages: page.messages.map(redactRunNoticeMessage) } : page;
+      } catch (error) {
+        if (!isRetryableSnapshotError(error)) {
+          throw error;
+        }
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new TranscriptChangedError("Transcript did not remain stable while reading history");
+  } finally {
+    const remaining = (runtime.foregroundReads.get(sessionId) ?? 1) - 1;
+    if (remaining > 0) {
+      runtime.foregroundReads.set(sessionId, remaining);
+    } else {
+      runtime.foregroundReads.delete(sessionId);
+    }
+  }
+}
+
+/**
+ * Non-blocking counterpart to `readHistoryPage` for async gateway handlers.
+ * Yields between bounded file-read/hash/SQLite slices during cold rebuilds and
+ * prefix proofs so large transcripts never stall the gateway event loop.
+ */
+export async function readHistoryPageAsync(
+  sessionId: string,
+  transcriptPath: string,
+  opts: HistoryPageOptions,
+): Promise<HistoryPage> {
+  const runtime = locatorCatchupRuntime();
+  runtime.foregroundReads.set(sessionId, (runtime.foregroundReads.get(sessionId) ?? 0) + 1);
+  try {
+    void pruneMissingIndexesBestEffort();
+    let lastError: unknown;
+    for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
+      try {
+        const header = await ensureFreshAsync(sessionId, transcriptPath, opts.playerOneSessionVersion, opts.sessionKey);
+        const page = readHistoryPageWithHeader(sessionId, header, opts);
         return page.messages.length > 0 ? { ...page, messages: page.messages.map(redactRunNoticeMessage) } : page;
       } catch (error) {
         if (!isRetryableSnapshotError(error)) {

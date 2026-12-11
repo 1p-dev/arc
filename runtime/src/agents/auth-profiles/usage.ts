@@ -8,12 +8,21 @@ import {
   resolveUnusableUntil,
 } from "../../canon/availability.js";
 import { formatApproxDuration } from "../../canon/duration.js";
+import { clearModelAccountRefusalsForProfile } from "../../canon/model-account-refusal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
+import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
+import {
+  applyModelCooldownUpdate,
+  getActiveModelCooldown,
+  normalizeModelCooldownKey,
+  pruneModelCooldowns,
+} from "./model-cooldowns.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 const authProfileUsageDeps = {
   updateAuthProfileStoreWithLock,
@@ -32,6 +41,7 @@ export const __testing = {
 
 const FAILURE_REASON_PRIORITY: AuthProfileFailureReason[] = [
   "auth_permanent",
+  "suspended",
   "auth",
   "billing",
   "format",
@@ -80,10 +90,10 @@ export function isProfileInCooldown(store: AuthProfileStore, profileId: string, 
   return !isAccountUsable(
     resolveAccountAvailability({
       stats: store.usageStats?.[profileId],
-      provider: store.profiles[profileId]?.provider,
+      provider: store.profiles?.[profileId]?.provider,
       profileId,
       operatorDisable: store.operatorDisabled?.[profileId],
-      credentialExpiresAt: credentialExpiryOf(store.profiles[profileId]),
+      credentialExpiresAt: credentialExpiryOf(store.profiles?.[profileId]),
       now: now ?? Date.now(),
     }),
   );
@@ -121,6 +131,7 @@ export function isProfileInUsageCooldown(store: AuthProfileStore, profileId: str
 export function resolveProfilesUnavailableReason(params: {
   store: AuthProfileStore;
   profileIds: string[];
+  modelId?: string;
   now?: number;
 }): AuthProfileFailureReason | null {
   const now = params.now ?? Date.now();
@@ -158,6 +169,11 @@ export function resolveProfilesUnavailableReason(params: {
       // `usageCooldownUntil` set, e.g. a subscription's 5h/weekly limit) scored
       // nothing and the whole provider degraded to "unknown" -- presented as
       // "request failed" instead of "usage limit reached".
+      addScore("rate_limit", 1_000);
+      continue;
+    }
+
+    if (params.modelId && getActiveModelCooldown(params.store, profileId, params.modelId, now)) {
       addScore("rate_limit", 1_000);
       continue;
     }
@@ -240,14 +256,37 @@ export type ActiveUsageCooldown = {
   reason?: string;
 };
 
-/** Operator display name, else the signed-in email, else the profile slot name. */
+/** Operator display name, else the signed-in email, else the profile slot name (human-formatted for `:via:` profiles). */
 export function usageAccountLabel(
   store: AuthProfileStore,
   profileId: string,
   accounts: ReturnType<typeof readStoredAccounts> = readStoredAccounts(store),
 ): string {
+  const profile = store.profiles[profileId];
+  const virtualProfile = isVirtualAccountCredential(profile) ? profile : undefined;
+  const via = virtualProfile?.via;
+  const parsedVia = parseVirtualAccountProfileId(profileId);
+  if (via || parsedVia) {
+    const viaLabel = via?.label.trim() || parsedVia?.adapter || "";
+    const displayEmail = virtualProfile?.display?.email?.trim();
+    const baseName =
+      authProfileDisplayName(profile) ??
+      accounts[profileId]?.email ??
+      displayEmail ??
+      profile?.email?.trim() ??
+      via?.prefix ??
+      parsedVia?.prefix ??
+      profileId;
+    if (!viaLabel) {
+      return baseName;
+    }
+    if (baseName.toLowerCase().includes(`via ${viaLabel.toLowerCase()}`)) {
+      return baseName;
+    }
+    return `${baseName} · via ${viaLabel}`;
+  }
   const slotName = profileId.split(":").slice(1).join(":");
-  return authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
+  return authProfileDisplayName(profile) ?? accounts[profileId]?.email ?? (slotName || profileId);
 }
 
 /**
@@ -369,20 +408,32 @@ export function formatUsageCooldownMessage(params: {
   cooldowns: ActiveUsageCooldown[];
   /** Accounts a reconnect, not time, will bring back. Named after the limited ones. */
   reconnectNeeded?: ReconnectNeededAccount[];
+  /**
+   * What else is wrong with the other accounts, already worded (`unavailable-accounts.ts`): `leading` before the
+   * limited ones (a fault a person must fix, such as a router refusing Arc's key), `trailing` after them (holds that
+   * pass by themselves). Either one means the limited accounts are not "All" of them.
+   */
+  leading?: string | null;
+  trailing?: string | null;
   now?: number;
 }): string | null {
   const { providerLabel, cooldowns } = params;
   const reconnectSentence = formatReconnectNeededSentence(providerLabel, params.reconnectNeeded ?? []);
+  const leading = params.leading?.trim() || null;
+  const trailing = params.trailing?.trim() || null;
+  const join = (limited: string | null): string | null => {
+    const parts = [leading, limited, reconnectSentence, trailing].filter((part): part is string => Boolean(part));
+    return parts.length > 0 ? parts.join(" ") : null;
+  };
   if (cooldowns.length === 0) {
-    return reconnectSentence;
+    return join(null);
   }
   const now = params.now ?? Date.now();
   const soonest = cooldowns[0];
   const resetClock = `${new Date(soonest.until).toISOString().slice(11, 16)} UTC`;
   const resetPhrase = `usable again in ${formatApproxDuration(soonest.until - now)} (${resetClock})`;
-  const withReconnect = (sentence: string) => (reconnectSentence ? `${sentence} ${reconnectSentence}` : sentence);
   if (cooldowns.length === 1) {
-    return withReconnect(
+    return join(
       `Your ${providerLabel} account (${soonest.accountLabel}) hit its ${usageCooldownReasonLabel(
         soonest.reason,
       )}; it is ${resetPhrase}.`,
@@ -390,10 +441,8 @@ export function formatUsageCooldownMessage(params: {
   }
   const labels = cooldowns.map((c) => c.accountLabel).join(", ");
   // "All" is only true when nothing else is wrong with the rest of them.
-  const scope = reconnectSentence ? `${cooldowns.length}` : `All ${cooldowns.length}`;
-  return withReconnect(
-    `${scope} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`,
-  );
+  const scope = reconnectSentence || leading || trailing ? `${cooldowns.length}` : `All ${cooldowns.length}`;
+  return join(`${scope} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`);
 }
 
 /**
@@ -525,15 +574,25 @@ export function everyProfileUnderProviderStatedUsageWindow(
  * profiles, or `null` when no profile has a recorded cooldown. Note: the
  * returned timestamp may be in the past if the cooldown has already expired.
  */
-export function getSoonestCooldownExpiry(store: AuthProfileStore, profileIds: string[]): number | null {
+export function getSoonestCooldownExpiry(
+  store: AuthProfileStore,
+  profileIds: string[],
+  modelId?: string,
+  now?: number,
+): number | null {
   let soonest: number | null = null;
+  const ts = now ?? Date.now();
   for (const id of profileIds) {
     const stats = store.usageStats?.[id];
-    if (!stats) {
-      continue;
-    }
-    const until = resolveProfileUnusableUntil(stats);
-    if (typeof until !== "number" || !Number.isFinite(until) || until <= 0) {
+    const accountUntil = stats ? resolveProfileUnusableUntil(stats) : null;
+    const modelUntil = modelId ? (getActiveModelCooldown(store, id, modelId, ts)?.until ?? null) : null;
+    const validAccount =
+      typeof accountUntil === "number" && Number.isFinite(accountUntil) && accountUntil > 0 ? accountUntil : null;
+    const validModel =
+      typeof modelUntil === "number" && Number.isFinite(modelUntil) && modelUntil > 0 ? modelUntil : null;
+    const until =
+      validAccount !== null && validModel !== null ? Math.max(validAccount, validModel) : (validAccount ?? validModel);
+    if (until === null) {
       continue;
     }
     if (soonest === null || until < soonest) {
@@ -619,6 +678,15 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
     ) {
       stats.nextProbeAt = undefined;
       profileMutated = true;
+    }
+    if (stats.modelCooldowns) {
+      const beforeCount = Object.keys(stats.modelCooldowns).length;
+      const pruned = pruneModelCooldowns(stats.modelCooldowns, ts);
+      const afterCount = pruned ? Object.keys(pruned).length : 0;
+      if (afterCount !== beforeCount) {
+        stats.modelCooldowns = pruned;
+        profileMutated = true;
+      }
     }
 
     // Reset error counters when ALL cooldowns have expired so the profile gets
@@ -836,7 +904,7 @@ function computeNextProfileUsageStats(params: {
     lastFailureAt: params.now,
   };
 
-  if (params.reason === "billing" || params.reason === "auth_permanent") {
+  if (params.reason === "billing" || params.reason === "auth_permanent" || params.reason === "suspended") {
     const billingCount = failureCounts[params.reason] ?? 1;
     const backoffMs = calculateAuthProfileBillingDisableMsWithConfig({
       errorCount: billingCount,
@@ -993,7 +1061,7 @@ export async function markAuthProfileCooldown(params: {
 }
 
 /**
- * Clear cooldown for a profile (e.g., manual reset).
+ * Clear every cooldown/disable layer and in-memory model refusal for a profile (manual reset).
  * Uses store lock to avoid overwriting concurrent usage updates.
  */
 export async function clearAuthProfileCooldown(params: {
@@ -1002,6 +1070,7 @@ export async function clearAuthProfileCooldown(params: {
   agentDir?: string;
 }): Promise<void> {
   const { store, profileId, agentDir } = params;
+  clearModelAccountRefusalsForProfile(profileId);
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir,
     updater: (freshStore) => {
@@ -1014,6 +1083,7 @@ export async function clearAuthProfileCooldown(params: {
           usageCooldownUntil: undefined,
           usageCooldownReason: undefined,
           nextProbeAt: undefined,
+          modelCooldowns: undefined,
         }),
       );
       return true;
@@ -1032,8 +1102,167 @@ export async function clearAuthProfileCooldown(params: {
       usageCooldownUntil: undefined,
       usageCooldownReason: undefined,
       nextProbeAt: undefined,
+      modelCooldowns: undefined,
     }),
   );
+}
+
+/**
+ * Lift a `suspended` failure disable in place, on the store being written. The vendor's suspension is not
+ * Arc's to time out: when the account's router reports it active again (an appeal won, or the operator
+ * switched it back on in the router), the account is usable at once, with no cooldowns.clear. Clears only the
+ * disable window, its reason and code, and the `suspended` failure count; the transient cooldown, error count,
+ * other failure counts and the usage cooldown stay. Returns true when it changed the store.
+ */
+export function liftVendorSuspensionDisable(store: AuthProfileStore, profileId: string): boolean {
+  const existing = store.usageStats?.[profileId];
+  if (existing?.disabledReason !== "suspended") {
+    return false;
+  }
+  // Only the suspension's own fields go: the transient cooldown, error count and other failure counts stay.
+  const { suspended: _lifted, ...otherCounts } = existing.failureCounts ?? {};
+  updateUsageStatsEntry(store, profileId, (stats) => ({
+    ...stats,
+    disabledUntil: undefined,
+    disabledReason: undefined,
+    disabledCode: undefined,
+    failureCounts: Object.keys(otherCounts).length > 0 ? otherCounts : undefined,
+  }));
+  return true;
+}
+
+/**
+ * True when any usage/rate-limit pause layer (`usageCooldownUntil`, transient `cooldownUntil`,
+ * or an active `modelCooldowns` entry) is currently active on `stats`.
+ */
+export function hasActiveUsageOrRateLimitCooldown(
+  stats: ProfileUsageStats | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!stats) {
+    return false;
+  }
+  if (
+    typeof stats.usageCooldownUntil === "number" &&
+    Number.isFinite(stats.usageCooldownUntil) &&
+    stats.usageCooldownUntil > now
+  ) {
+    return true;
+  }
+  if (typeof stats.cooldownUntil === "number" && Number.isFinite(stats.cooldownUntil) && stats.cooldownUntil > now) {
+    return true;
+  }
+  return pruneModelCooldowns(stats.modelCooldowns, now) !== undefined;
+}
+
+/**
+ * Clear usage/rate-limit cooldown layers (`usageCooldownUntil`, transient `cooldownUntil`,
+ * covered `modelCooldowns`, and `nextProbeAt`) when a fresh authoritative usage snapshot
+ * proves quota has reopened. Preserves permanent/billing `disabledUntil` untouched.
+ *
+ * Lock-aware: when `observedAt` is supplied, rechecks strictly newer (`observedAt > lastFailureAt`)
+ * inside the cross-process store lock so a concurrent later 429 can never be erased.
+ * When `clearModelCooldowns` is `false` (or a predicate), uncovered model holds are preserved.
+ * Returns `true` ONLY when stored cooldown state actually changed.
+ */
+export async function clearProfileUsageAndRateLimitCooldowns(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  now?: number;
+  observedAt?: number;
+  clearModelCooldowns?: boolean | ((modelId: string) => boolean);
+  agentDir?: string;
+}): Promise<boolean> {
+  const { store, profileId, agentDir, observedAt } = params;
+  const now = params.now ?? Date.now();
+  const clearModels = params.clearModelCooldowns ?? true;
+
+  const shouldClearModel = (modelId: string): boolean =>
+    typeof clearModels === "function" ? clearModels(modelId) : clearModels;
+
+  const canClearStats = (existing: ProfileUsageStats | undefined): boolean => {
+    if (!existing) {
+      return false;
+    }
+    if (observedAt !== undefined) {
+      if (!Number.isFinite(observedAt)) {
+        return false;
+      }
+      const lastFailureAt = existing.lastFailureAt;
+      if (typeof lastFailureAt === "number" && Number.isFinite(lastFailureAt) && observedAt <= lastFailureAt) {
+        return false;
+      }
+    }
+    const hasAccountCooldown =
+      (typeof existing.usageCooldownUntil === "number" &&
+        Number.isFinite(existing.usageCooldownUntil) &&
+        existing.usageCooldownUntil > now) ||
+      (typeof existing.cooldownUntil === "number" &&
+        Number.isFinite(existing.cooldownUntil) &&
+        existing.cooldownUntil > now);
+    if (hasAccountCooldown) {
+      return true;
+    }
+    const activeModels = pruneModelCooldowns(existing.modelCooldowns, now);
+    if (!activeModels) {
+      return false;
+    }
+    return Object.keys(activeModels).some((modelId) => shouldClearModel(modelId));
+  };
+
+  const clear = (existing: ProfileUsageStats | undefined): ProfileUsageStats => {
+    const keepDisableCounters =
+      typeof existing?.disabledUntil === "number" &&
+      Number.isFinite(existing.disabledUntil) &&
+      existing.disabledUntil > now;
+    const activeModels = pruneModelCooldowns(existing?.modelCooldowns, now);
+    let remainingModels: ProfileUsageStats["modelCooldowns"] = undefined;
+    if (activeModels) {
+      for (const [modelId, entry] of Object.entries(activeModels)) {
+        if (!shouldClearModel(modelId)) {
+          remainingModels ??= {};
+          remainingModels[modelId] = entry;
+        }
+      }
+    }
+    const keepFailureCounters = keepDisableCounters || remainingModels !== undefined;
+    return {
+      ...existing,
+      usageCooldownUntil: undefined,
+      usageCooldownReason: undefined,
+      cooldownUntil: undefined,
+      modelCooldowns: remainingModels,
+      nextProbeAt: undefined,
+      ...(keepFailureCounters ? {} : { errorCount: 0, failureCounts: undefined }),
+    };
+  };
+
+  let lockUpdaterRan = false;
+  let changed = false;
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir,
+    updater: (freshStore) => {
+      lockUpdaterRan = true;
+      if (!canClearStats(freshStore.usageStats?.[profileId])) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, profileId, clear);
+      changed = true;
+      return true;
+    },
+  });
+  if (updated) {
+    store.usageStats = updated.usageStats;
+    return changed;
+  }
+  if (lockUpdaterRan) {
+    return false;
+  }
+  if (!canClearStats(store.usageStats?.[profileId])) {
+    return false;
+  }
+  updateUsageStatsEntry(store, profileId, clear);
+  return true;
 }
 
 /**
@@ -1137,4 +1366,106 @@ export async function clearProfileUsageCooldown(params: {
     return;
   }
   updateUsageStatsEntry(store, profileId, clear);
+}
+
+/**
+ * Record a bounded per-model cooldown on `(profileId, modelId)`, pruning expired entries on write.
+ * Separate from account-wide `cooldownUntil` so a single model's limit never benches other models
+ * served by the same account.
+ */
+export async function recordProfileModelCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  modelId: string;
+  until: number;
+  reason: string;
+  traceId?: string;
+  upstreamError?: string;
+  now?: number;
+  agentDir?: string;
+}): Promise<void> {
+  const now = params.now ?? Date.now();
+  if (!params.store.profiles[params.profileId]) {
+    return;
+  }
+  const probe = applyModelCooldownUpdate(undefined, {
+    modelId: params.modelId,
+    until: params.until,
+    reason: params.reason,
+    traceId: params.traceId,
+    upstreamError: params.upstreamError,
+    now,
+  });
+  if (!probe) {
+    return;
+  }
+
+  const apply = (existing: ProfileUsageStats | undefined): ProfileUsageStats =>
+    applyModelCooldownUpdate(existing, {
+      modelId: params.modelId,
+      until: params.until,
+      reason: params.reason,
+      traceId: params.traceId,
+      upstreamError: params.upstreamError,
+      now,
+    }) ??
+    existing ??
+    {};
+
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (freshStore) => {
+      if (!freshStore.profiles[params.profileId]) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, params.profileId, apply);
+      return true;
+    },
+  });
+  if (updated) {
+    params.store.usageStats = updated.usageStats;
+    return;
+  }
+  if (!params.store.profiles[params.profileId]) {
+    return;
+  }
+  updateUsageStatsEntry(params.store, params.profileId, apply);
+}
+
+/** Clear one model's cooldown (or all `modelCooldowns` when `modelId` is omitted) on a profile. */
+export async function clearProfileModelCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  modelId?: string;
+  agentDir?: string;
+}): Promise<void> {
+  const key = params.modelId ? normalizeModelCooldownKey(params.modelId) : undefined;
+  const clearOnStore = (target: AuthProfileStore): boolean => {
+    const stats = target.usageStats?.[params.profileId];
+    if (!stats?.modelCooldowns) {
+      return false;
+    }
+    if (!key) {
+      stats.modelCooldowns = undefined;
+      return true;
+    }
+    if (!Object.hasOwn(stats.modelCooldowns, key)) {
+      return false;
+    }
+    delete stats.modelCooldowns[key];
+    if (Object.keys(stats.modelCooldowns).length === 0) {
+      stats.modelCooldowns = undefined;
+    }
+    return true;
+  };
+
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (freshStore) => clearOnStore(freshStore),
+  });
+  if (updated) {
+    params.store.usageStats = updated.usageStats;
+    return;
+  }
+  clearOnStore(params.store);
 }

@@ -65,7 +65,7 @@ let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
 let FailoverError: FailoverModule["FailoverError"];
 let createProviderAccountFailureReporter: ReporterModule["createProviderAccountFailureReporter"];
 let MIN_PROBE_FLOOR_MS: ReporterModule["MIN_PROBE_FLOOR_MS"];
-let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
 const NOW = 1_700_000_000_000;
@@ -189,7 +189,7 @@ describe("runWithModelFallback – the provider's Retry-After is a probe floor",
     FailoverError = failoverModule.FailoverError;
     createProviderAccountFailureReporter = reporterModule.createProviderAccountFailureReporter;
     MIN_PROBE_FLOOR_MS = reporterModule.MIN_PROBE_FLOOR_MS;
-    makeCfg = fixtureModule.makeModelFallbackCfg;
+    makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
     resetFixture = fixtureModule.resetModelFallbackFixture;
 
     realDateNow = Date.now;
@@ -236,7 +236,7 @@ describe("runWithModelFallback – the provider's Retry-After is a probe floor",
     // chain through the new fixture, as boot would. (Without it the walk used
     // to end on the hardcoded platform default model, which no longer exists.)
     const fixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
-    makeCfg = fixtureModule.makeModelFallbackCfg;
+    makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
     resetFixture = fixtureModule.resetModelFallbackFixture;
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;

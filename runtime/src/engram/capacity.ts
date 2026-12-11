@@ -1,6 +1,7 @@
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
-import { parseModelRef } from "../agents/model-selection.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
+import { normalizeProviderId, parseModelRef } from "../agents/model-selection.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import { loadConfig } from "../config/config.js";
 import { loadProviderUsageSummaryCached } from "../infra/provider-usage.js";
@@ -47,7 +48,7 @@ export async function getEngramProviderReadinessDecision(
     // decision below stays not ready, as with no authenticated provider.
     const providers = new Set(route.primary ? [route.primary.provider] : []);
     for (const fallback of route.fallbacks) {
-      const parsed = parseModelRef(fallback, route.primary?.provider, cfg);
+      const parsed = parseModelRef(splitTrailingAuthProfile(fallback).model, route.primary?.provider, cfg);
       if (parsed) {
         providers.add(parsed.provider);
       }
@@ -71,11 +72,14 @@ export function evaluateEngramCapacity(params: {
   reservePercent: number;
   summary: UsageSummary;
 }): EngramCapacityDecision {
-  const usageProvider = resolveUsageProviderId(params.provider);
+  const usageProvider = resolveUsageProviderId(params.provider) ?? normalizeProviderId(params.provider);
   if (!usageProvider) {
     return { paused: false, provider: params.provider, reason: null };
   }
-  const snapshots = params.summary.providers.filter((snapshot) => snapshot.provider === usageProvider);
+  const snapshots = params.summary.providers.filter(
+    (snapshot) =>
+      (resolveUsageProviderId(snapshot.provider) ?? normalizeProviderId(snapshot.provider)) === usageProvider,
+  );
   // Unknown, errored or unmetered capacity is not evidence that Engram should
   // stop. The model runner still owns ordinary account rotation and fallback.
   if (snapshots.length === 0 || snapshots.some((snapshot) => snapshot.error || snapshot.windows.length === 0)) {

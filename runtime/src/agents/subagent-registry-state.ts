@@ -72,17 +72,30 @@ const NO_PERSISTED_RUNS: ReadonlyMap<string, SubagentRunRecord> = new Map();
  */
 export class SubagentRunMap extends Map<string, SubagentRunRecord> {
   #revision = 0;
+  #stateRevision = 0;
 
   get revision(): number {
     return this.#revision;
   }
 
+  /** Monotonic revision that also moves on in-place run state changes (start/end/outcome). */
+  get stateRevision(): number {
+    return this.#stateRevision;
+  }
+
   markChanged(): void {
     this.#revision += 1;
+    this.#stateRevision += 1;
+  }
+
+  /** Record an in-place run field change without rebuilding the relationship index. */
+  markStateChanged(): void {
+    this.#stateRevision += 1;
   }
 
   override set(key: string, value: SubagentRunRecord): this {
     this.#revision += 1;
+    this.#stateRevision += 1;
     return super.set(key, value);
   }
 
@@ -90,6 +103,7 @@ export class SubagentRunMap extends Map<string, SubagentRunRecord> {
     const deleted = super.delete(key);
     if (deleted) {
       this.#revision += 1;
+      this.#stateRevision += 1;
     }
     return deleted;
   }
@@ -97,6 +111,7 @@ export class SubagentRunMap extends Map<string, SubagentRunRecord> {
   override clear(): void {
     if (this.size > 0) {
       this.#revision += 1;
+      this.#stateRevision += 1;
     }
     super.clear();
   }
@@ -161,4 +176,45 @@ export function getSubagentRunRelationshipIndexForRead(inMemoryRuns: SubagentRun
   };
   relationshipIndexCache = { runs: inMemoryRuns, revision: inMemoryRuns.revision, persisted, index };
   return index;
+}
+
+let stateRevisionTracker: {
+  runs: SubagentRunMap;
+  stateRevision: number;
+  persisted: ReadonlyMap<string, SubagentRunRecord>;
+  version: number;
+} | null = null;
+
+/**
+ * Cheap monotonic version over both in-memory subagent-run state mutations and
+ * the persisted `runs.json` cache identity, so callers caching derived views
+ * (such as `session_group.get`) invalidate immediately on any run lifecycle
+ * transition without re-scanning the registry.
+ */
+export function getSubagentRunStateRevisionForRead(inMemoryRuns: SubagentRunMap): number {
+  let persisted = NO_PERSISTED_RUNS;
+  if (shouldReadPersistedRuns()) {
+    try {
+      persisted = loadSubagentRegistryFromDiskShared();
+    } catch {
+      // Ignore disk read failures and fall back to local memory.
+    }
+  }
+  const tracked = stateRevisionTracker;
+  if (
+    tracked &&
+    tracked.runs === inMemoryRuns &&
+    tracked.stateRevision === inMemoryRuns.stateRevision &&
+    tracked.persisted === persisted
+  ) {
+    return tracked.version;
+  }
+  const nextVersion = (tracked?.version ?? 0) + 1;
+  stateRevisionTracker = {
+    runs: inMemoryRuns,
+    stateRevision: inMemoryRuns.stateRevision,
+    persisted,
+    version: nextVersion,
+  };
+  return nextVersion;
 }

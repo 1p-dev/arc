@@ -418,7 +418,7 @@ describe("onboarding_complete fills the operator's card", () => {
     // The language is asked (or taken from the browser and confirmed), never assumed.
     expect(bootstrap).toContain("`languageHint`");
     expect(bootstrap).toContain("`timezoneHint`");
-    expect(bootstrap).toContain("A hint is a guess to confirm with them, never a fact.");
+    expect(bootstrap).toContain("a hint is a guess to confirm with them, never a fact.");
     // The card is written by the finishing call, not by separate writes a model can skip.
     expect(bootstrap).not.toContain("contacts_manage");
     expect(bootstrap).not.toContain("set_timezone");

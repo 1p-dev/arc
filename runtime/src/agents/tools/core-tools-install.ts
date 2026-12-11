@@ -3,6 +3,7 @@ import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
 import { createSandboxAgentEditTool } from "../../agents/sandbox/tools/agent-edit.js";
 import { createAgentSuggestionsTool } from "../../agents/sandbox/tools/agent-suggestions.js";
+import { createSandboxNudgeTool } from "../../agents/sandbox/tools/nudge.js";
 import {
   createSandboxWorkspaceListTool,
   createSandboxWorkspaceShareTool,
@@ -27,6 +28,7 @@ import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
 import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
+import { createDivisionRenameTool } from "../../agents/tools/division-rename-tool.js";
 import {
   createToolCreateTool,
   createToolListTool,
@@ -141,11 +143,15 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import { createBackupExportDiscardTool, createBackupExportTool } from "../../backup/agent-tools/export-tools.js";
 import {
   createImportApplyTool,
   createImportArchiveTool,
+  createImportCancelTool,
   createImportConversationsTool,
   createImportPlanTool,
+  createImportPullTool,
+  createImportUnlockTool,
 } from "../../backup/agent-tools/import-tools.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
@@ -186,6 +192,7 @@ import {
   getGatewaySessionInputRuntime,
   getGatewaySubagentRuntime,
 } from "../../plugins/runtime/index.js";
+import type { PlayerOnePluginToolContext } from "../../plugins/types.js";
 import { createContextSearchTool } from "../../search/context-search.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
@@ -328,12 +335,29 @@ export function installCoreAgentTools(): void {
   // loadable by every active agent through the `arc` toolset, never force-loaded; the holder is
   // this run's session, and only a turn with the operator's authority may break a lock.
   api.registerTool((ctx) =>
-    createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
+    createLockTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
+  );
+  // Stored display names for arc divisions (T-1210): loadable by every active
+  // agent through the `arc` toolset, never force-loaded; authority and inside-turn
+  // checks run in-tool.
+  api.registerTool((ctx) =>
+    createDivisionRenameTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
   );
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice
   // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
   // in-tool to a sandboxed session, as `lock` is.
-  api.registerTool((ctx) => createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }));
+  api.registerTool((ctx) =>
+    createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, runId: ctx.runId }),
+  );
   // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
   // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
   // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,
@@ -374,7 +398,13 @@ export function installCoreAgentTools(): void {
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.
-  api.registerTool((ctx: any) => createOperatorNotesTool({ agentId: ctx?.agentId, sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createOperatorNotesTool({
+      agentId: ctx?.agentId,
+      sessionKey: ctx?.sessionKey,
+      ...(typeof ctx?.runId === "string" ? { runId: ctx.runId } : {}),
+    }),
+  );
   // How the operator's chats draw messages between agents, on their card:
   // every agent's, sandboxed ones included, and owner-only, so only a turn the
   // operator is driving sees it.
@@ -466,7 +496,11 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) =>
-    createNotificationModesTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, runId: ctx.runId }),
+    createNotificationModesTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      runId: ctx.runId,
+    }),
   );
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
@@ -556,6 +590,15 @@ export function installCoreAgentTools(): void {
     }),
   );
 
+  // --- Sandbox owner nudge (owner-flagged turns; one delivered turn in an existing peer channel chat) ---
+  api.registerTool((ctx: any) =>
+    createSandboxNudgeTool(ctx.agentId, ctx.config, {
+      sessionKey: ctx.sessionKey,
+      runId: typeof ctx?.runId === "string" ? ctx.runId : undefined,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
+    }),
+  );
+
   // --- Dynamic tool authoring (main-only; sandboxed agents never see these) ---
   {
     const apiHandle = api as unknown as {
@@ -584,7 +627,9 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) => createVoiceSetupTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) =>
-    createAudioSayTool(workspaceCallerContext(ctx), { runId: typeof ctx?.runId === "string" ? ctx.runId : undefined }),
+    createAudioSayTool(workspaceCallerContext(ctx), {
+      runId: typeof ctx?.runId === "string" ? ctx.runId : undefined,
+    }),
   );
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
@@ -592,6 +637,11 @@ export function installCoreAgentTools(): void {
     createSiteAdminTool(
       typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
       typeof ctx?.runId === "string" ? ctx.runId : undefined,
+      undefined,
+      {
+        agentId: typeof ctx?.agentId === "string" ? ctx.agentId : undefined,
+        operatorDeviceTurn: ctx?.operatorDeviceTurn,
+      },
     ),
   );
   api.registerTool((ctx: any) => createServeFileTool(workspaceCallerContext(ctx)));
@@ -664,7 +714,11 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx) =>
-    createTeamAdminTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+    createTeamAdminTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+    }),
   );
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
@@ -761,7 +815,9 @@ export function installCoreAgentTools(): void {
   // The back-off from the tool-result mask: a masked result in full, for this
   // chat only, logged and noted in the chat (agents/tool-result-mask/).
   api.registerTool((ctx: { sessionKey?: unknown }) =>
-    createToolResultUnmaskTool({ sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined }),
+    createToolResultUnmaskTool({
+      sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+    }),
   );
   // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
   // alias target. Direct agent discovery/loading is intentionally not granted.
@@ -788,7 +844,9 @@ export function installCoreAgentTools(): void {
   // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
   // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
   api.registerTool((ctx: any) =>
-    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, { sandbox: true }),
+    createSkillsLoadTool(bundledRoots, ctx.workspaceDir, ctx.agentId, ctx.sessionKey, {
+      sandbox: true,
+    }),
   );
   api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
@@ -840,19 +898,45 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createMemorySystemSettingsSetTool());
   api.registerTool(() => createEngramStatusTool());
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
-  // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
-  api.registerTool(() => createBackupStatusTool());
+  // decision 9; D-1208-backup-status-for-every-importing-agent). Owner-only, any active agent
+  // (TOOLS_IMPORT_EXPORT); nothing that moves data or secrets.
+  api.registerTool((ctx) => createBackupStatusTool({ sessionKey: ctx.sessionKey }));
   // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
   // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
-  const importContext = (ctx: { sessionKey?: string; agentId?: string }) => ({
+  const importContext = (ctx: PlayerOnePluginToolContext) => ({
     sessionKey: ctx.sessionKey,
     agentId: ctx.agentId,
+    senderIsOwner: ctx.senderIsOwner,
+    operatorDeviceTurn: ctx.operatorDeviceTurn,
+    runId: ctx.runId,
     platformVersion: getPlayerOneBuildInfo().commit,
+    // Codes given as Vault items are resolved as this agent, from the same
+    // tool context `oc_vault` is built from, never from the call. No operator
+    // or harness field: an agent's own `use` grant decides.
+    vault: {
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      workspaceDir: ctx.workspaceDir,
+      senderIsOwner: ctx.senderIsOwner,
+      config: ctx.config,
+    },
+    workspaceCaller: workspaceCallerContext(ctx),
   });
   api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
   api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
-  api.registerTool(() => createImportPlanTool());
+  api.registerTool((ctx) => createImportPullTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportPlanTool(importContext(ctx)));
   api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportCancelTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportUnlockTool(importContext(ctx)));
+  const exportContext = (ctx: PlayerOnePluginToolContext) => ({
+    ...importContext(ctx),
+    senderIsOwner: ctx.senderIsOwner,
+    operatorDeviceTurn: ctx.operatorDeviceTurn,
+    workspaceCaller: workspaceCallerContext(ctx),
+  });
+  api.registerTool((ctx) => createBackupExportTool(exportContext(ctx)));
+  api.registerTool((ctx) => createBackupExportDiscardTool(exportContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

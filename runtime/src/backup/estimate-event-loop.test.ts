@@ -277,4 +277,49 @@ describe("sizing a backup of an instance with many flows", () => {
     });
     expect((await call("backup.export.estimate.release", {})).error?.code).toBe("scope_required");
   });
+
+  it("finds identical flows and packs vendored node_modules identically when walkFlowFiles skips node_modules", async () => {
+    const { flowPacker } = await import("./pack-flows.js");
+    const { resetFlowListingCacheForTests } = await import("../flowdown/list.js");
+    const { SizingPartWriter } = await import("./sizing-writer.js");
+
+    const listedWith = await flowPacker.list("all");
+    const flowId = "flows-a::flow-0";
+    const packFiles = async (id: string): Promise<string[]> => {
+      const paths: string[] = [];
+      const writer = new SizingPartWriter({ partBytesThreshold: DEFAULT_PART_BYTES });
+      const origAppendFile = writer.appendFile.bind(writer);
+      writer.appendFile = async (absPath, entryName) => {
+        paths.push(entryName);
+        return await origAppendFile(absPath, entryName);
+      };
+      await flowPacker.pack(id, {
+        writer,
+        includeSecrets: false,
+        includeWorkspaceFiles: true,
+        includeAgentSkills: true,
+        projectIds: [],
+        warnings: [],
+      } as never);
+      return paths.toSorted();
+    };
+    const packedWith = await packFiles(flowId);
+    expect(packedWith.some((entry) => entry.includes("/source/node_modules/"))).toBe(true);
+    expect(packedWith.some((entry) => entry.endsWith("/source/FLOW.md"))).toBe(true);
+
+    // Remove every node_modules dir and re-list + re-pack: listed flows and non-node_modules packed entries match.
+    for (let n = 0; n < FLOWS; n += 1) {
+      const wsId = ["flows-a", "flows-b", "flows-c"][n % 3];
+      fs.rmSync(path.join(root, "workspaces", wsId, "flows", `flow-${n}`, "node_modules"), {
+        recursive: true,
+        force: true,
+      });
+    }
+    resetFlowListingCacheForTests();
+    const listedWithout = await flowPacker.list("all");
+    expect(listedWithout).toEqual(listedWith);
+
+    const packedWithout = await packFiles(flowId);
+    expect(packedWith.filter((entry) => !entry.includes("/source/node_modules/"))).toEqual(packedWithout);
+  });
 });

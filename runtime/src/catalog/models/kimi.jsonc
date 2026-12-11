@@ -64,6 +64,22 @@
     // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
     "agentUseDefault": "off",
     "agentUseNote": "Kimi's plan is for your own interactive use. If your agents hand it work, Kimi may limit or close access on this account.",
+    // Read 2026-12-06: https://www.kimi.ai/user/agreement/modelUse?version=v2 (§3, effective 2026-11-05) and
+    // https://www.kimi.ai/user/agreement/userPrivacy?version=v2 (updated 2026-11-25). Content may be used to train unless
+    // opted out by email; no self-service toggle is documented.
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "subscription": {
+        "trains": "if_on",
+        "setting": "Email opt-out (membership@moonshot.ai)",
+        "steps": [
+          "Email membership@moonshot.ai (or the Data Protection Officer at governance@moonshot.ai) from your Kimi account email address.",
+          "Request to opt out of allowing your Content to be used to train Kimi's models (applies prospectively).",
+          "When submitting feedback in Kimi Code, do not attach session content.",
+        ],
+        "link": "https://www.kimi.ai/user/agreement/modelUse?version=v2",
+      },
+    },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).

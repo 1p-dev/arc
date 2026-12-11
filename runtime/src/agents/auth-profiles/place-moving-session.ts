@@ -6,17 +6,17 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { resolveAuthProfileOrder } from "./order.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import {
   candidateOf,
   liveDeps,
   placeAmong,
+  resolvePlacementStrategy,
   type SessionPlacementDeps,
   settleSessionAccount,
 } from "./place-session-account.js";
 import { isPastStopPoint } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown } from "./usage.js";
 
 /**
  * The account a session that must move goes to (part 6): its account hit a limit, or the run otherwise passed it over,
@@ -29,6 +29,7 @@ export function placeMovingSession(params: {
   store: AuthProfileStore;
   provider: string;
   among: readonly string[];
+  poolId?: string;
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
@@ -45,16 +46,21 @@ export function placeMovingSession(params: {
 
 /**
  * A quiet session's free move (part 6). When the session's cache has gone cold (`cacheColdAt` has passed: its next
- * request is a full write anywhere) and its account, the placer's own (`auto`), is past its stop point on a current
- * reading, the placer may give it an account with room. Written on the row as the placer's choice, with the move.
- * Returns the new account, or undefined when the session stays: a warm cache, an account under its stop point or
- * unread, an account named on purpose, or no other account with room. The caller persists the row.
+ * request is a full write anywhere) and its account is the placer's own (`auto`), the placer may move it: under
+ * `fill`, it is placed again like a new session and moves when the first available account in order that is not at its
+ * limit differs from the current one; under `spread` and `reserve`, it moves off an account past its stop point on a
+ * current reading onto another account with room. Written on the row as the placer's choice, with the move. Returns
+ * the new account, or undefined when the session stays: a warm cache, an account named on purpose, already on the fill
+ * target, an account under its stop point or unread (spread/reserve), or no available account with room. The caller
+ * persists the row.
  */
 export function moveColdSessionAccount(params: {
   entry: SessionEntry;
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  modelId?: string;
+  poolId?: string;
   /** When the session's last request stops being in its route's cache (`requestCacheColdAt`); undefined: unknown. */
   cacheColdAt: number | undefined;
   now?: number;
@@ -70,26 +76,38 @@ export function moveColdSessionAccount(params: {
     return undefined;
   }
   const deps = params.deps ?? liveDeps(cfg);
-  if (!isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
+  const strategy = resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined);
+  if (strategy !== "fill" && !isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
     return undefined;
   }
-  const order = resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
-  const others = order.filter((id) => id !== current && !isProfileInCooldown(store, id, now));
-  if (others.length === 0) {
+  const order = resolveAuthProfileOrder({
+    cfg,
+    store,
+    provider,
+    now,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    routableFor: "chat",
+  });
+  const candidates = order.filter(
+    (id) => (strategy === "fill" || id !== current) && !isProfileUnavailableForModel(store, id, params.modelId, now),
+  );
+  if (candidates.length === 0) {
     return undefined;
   }
   const placement = placeAmong({
     cfg,
     store,
     provider,
-    among: others,
+    among: candidates,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     mayUseReserved: entry.role === "manager",
     now,
     deps,
     record: false,
   });
   const next = placement.profileId;
-  if (!next || placement.allPastStop || store.profiles[next]?.provider !== provider) {
+  if (!next || next === current || placement.allPastStop || store.profiles[next]?.provider !== provider) {
     return undefined;
   }
   deps.recent.record(next, now);
@@ -112,6 +130,8 @@ export function settleSessionAccountForTurn(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
+  modelId?: string;
+  poolId?: string;
   mayUseReserved?: boolean;
   /** No run is active for the session, so its cache is as old as its last request; with when that request goes cold. */
   coldMove?: { cacheColdAt: number | undefined };
@@ -127,6 +147,8 @@ export function settleSessionAccountForTurn(params: {
     ...(params.cfg ? { cfg: params.cfg } : {}),
     store: params.store,
     provider: params.provider,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     cacheColdAt: params.coldMove.cacheColdAt,
     ...(params.now !== undefined ? { now: params.now } : {}),
     ...(params.deps ? { deps: params.deps } : {}),

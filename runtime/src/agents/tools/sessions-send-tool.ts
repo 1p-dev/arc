@@ -29,7 +29,10 @@ const SessionsSendToolSchema = Type.Object({
  * gone.
  */
 export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
-  const executeAgentChat = createAgentChatRuntime(options);
+  const executeAgentChat = createAgentChatRuntime({
+    ...options,
+    fenceOutsideTurnToTree: true,
+  });
   return {
     label: "Session Send",
     name: "sessions_send",

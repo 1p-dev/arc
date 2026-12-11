@@ -63,7 +63,9 @@ const ActiveAgents = lazyWithRetry(() => import("./pages/ActiveAgents"));
 const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
 const AllAgentsInstructions = lazyWithRetry(() => import("./pages/agents/AllAgentsInstructions"));
+const BrokeredFinish = lazyWithRetry(() => import("./pages/BrokeredFinish"));
 const ConnectDevice = lazyWithRetry(() => import("./pages/ConnectDevice"));
+const ConnectPhone = lazyWithRetry(() => import("./pages/ConnectPhone"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
 const Index = lazyWithRetry(() => import("./pages/Index"));
 const JobSelector = lazyWithRetry(() => import("./pages/JobSelector"));
@@ -81,15 +83,11 @@ const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
 const AdminAccounts = lazyWithRetry(() => import("./pages/admin/AdminAccounts"));
+const AdminMemoryAccounts = lazyWithRetry(() => import("./pages/admin/AdminMemoryAccounts"));
 const RouterPanelOpen = lazyWithRetry(() => import("./pages/admin/RouterPanelOpen"));
 const AdminHarnesses = lazyWithRetry(() => import("./pages/admin/AdminHarnesses"));
-const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
-const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
-// Embedding Models; the file keeps its old name. /admin/memory-models redirects here (legacy-routes.ts).
-const AdminMemoryModels = lazyWithRetry(() => import("./pages/admin/AdminMemoryModels"));
+const AdminRouting = lazyWithRetry(() => import("./pages/admin/AdminRouting"));
 const AdminChatMeaning = lazyWithRetry(() => import("./pages/admin/AdminChatMeaning"));
-const AdminDecisionModels = lazyWithRetry(() => import("./pages/admin/AdminDecisionModels"));
-const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
 const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
 const AdminDevelopmentTesting = lazyWithRetry(() => import("./pages/admin/AdminDevelopmentTesting"));
@@ -109,7 +107,6 @@ const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Teams = lazyWithRetry(() => import("./pages/Teams"));
 const TeamPage = lazyWithRetry(() => import("./pages/teams/TeamPage"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
-const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
 const Fold = lazyWithRetry(() => import("./pages/Fold"));
@@ -141,7 +138,11 @@ function LegacyRouteRedirect() {
   const location = useLocation();
   const target = adminRouteForLegacyPath(location.pathname);
   if (!target) return <NotFound />;
-  return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
+  const search =
+    location.search && target.includes("?")
+      ? `&${location.search.replace(/^\?/, "")}`
+      : location.search;
+  return <Navigate to={`${target}${search}${location.hash}`} replace />;
 }
 
 /**
@@ -291,21 +292,16 @@ export const appRoutes = (
       <Route path="/admin/accounts" element={<AdminAccounts />} />
       <Route path="/admin/routers/:instanceId" element={<RouterPanelOpen />} />
       <Route path="/admin/harnesses" element={<AdminHarnesses />} />
+      {/* Profiles moved into Routing & Models (/admin/routing/profiles); static route wins over :harness. */}
+      <Route path="/admin/harnesses/profiles" element={<LegacyRouteRedirect />} />
       <Route path="/admin/harnesses/:harness" element={<AdminHarnesses />} />
-      <Route path="/admin/models" element={<AdminModels />} />
-      <Route path="/admin/models/effort" element={<AdminModels />} />
-      <Route path="/admin/models/routing" element={<AdminModels />} />
-      <Route path="/admin/models/simulate" element={<AdminModels />} />
-      <Route path="/admin/models/web-search" element={<AdminModels />} />
-      <Route path="/admin/images" element={<AdminImages />} />
-      <Route path="/admin/images/vision" element={<AdminImages />} />
-      <Route path="/admin/embedding-models" element={<AdminMemoryModels />} />
-      <Route path="/admin/voice" element={<AdminVoice />} />
-      <Route path="/admin/voice/transcription" element={<AdminVoice />} />
-      <Route path="/admin/voice/calls" element={<AdminVoice />} />
-      <Route path="/admin/voice/health" element={<AdminVoice />} />
-      <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
-      <Route path="/admin/endpoints" element={<Endpoints />} />
+      {/* Consolidated Routing & Models (P5-1): Chat & Rules, Effort, Profiles, and Other Uses sub-tabs. */}
+      <Route path="/admin/routing" element={<AdminRouting />} />
+      <Route path="/admin/routing/effort" element={<AdminRouting />} />
+      <Route path="/admin/routing/profiles" element={<AdminRouting />} />
+      <Route path="/admin/routing/other" element={<AdminRouting />} />
+      <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
+      <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
       <Route path="/admin/connections" element={<ExternalConnections />} />
@@ -322,6 +318,7 @@ export const appRoutes = (
       <Route path="/admin/engram" element={<EngramCoordinator />} />
       <Route path="/admin/engram/history" element={<EngramCoordinator />} />
       <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
+      <Route path="/admin/memory/accounts" element={<AdminMemoryAccounts />} />
       <Route path="/admin/fold" element={<Fold />} />
       <Route path="/admin/chat-meaning" element={<AdminChatMeaning />} />
       <Route path="/admin/search" element={<AdminSearch />} />
@@ -346,6 +343,13 @@ export const appRoutes = (
         gate above, so an unauthenticated visit gets the login
         form at this same URL and the query survives it. */}
     <Route path="/connect-device" element={<ConnectDevice />} />
+    {/* "Sign in a phone": a QR code the Sidekick phone app scans to sign in
+        as this person. Inside the auth gate like the consent step. */}
+    <Route path="/connect-phone" element={<ConnectPhone />} />
+    {/* Confirm step for a pending brokered OAuth connection: inside the auth
+        gate so the person signs in to this install first if needed, then sees
+        which account is being connected and confirms via POST. */}
+    <Route path="/connections/finish" element={<BrokeredFinish />} />
     {/* Where "Sign in with Player One" comes back to. Signed out, the gate
         above shows the login form at this URL and the form finishes the
         sign-in from the query; signed in, there is nothing to do here. */}

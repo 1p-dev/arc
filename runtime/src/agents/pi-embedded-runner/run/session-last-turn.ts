@@ -36,9 +36,12 @@ const PER_TURN_FIELDS = [
   "inputSystemEntries",
   "inboundSystemContext",
   "inboundSystemEntries",
+  "inboundAttachmentPaths",
   "clientMessageId",
   // This turn's start id, minted by its run and never repeated (`sessions/turn-start-transcript.ts`).
   "turnStartId",
+  // This hook turn's producer-stamped source id, belonging strictly to this webhook delivery (T-1210).
+  "hookSourceId",
   "uiResponse",
   "replyToMessage",
   "suppressAssistantDisplay",
@@ -79,6 +82,8 @@ const PER_TURN_FIELDS = [
   "onToolResult",
   "onAgentEvent",
   "onQueued",
+  "onPreCompactionConfirmed",
+  "onRunStarted",
 ] as const satisfies ReadonlyArray<keyof RunEmbeddedPiAgentParams>;
 
 /** Sessions remembered at once; the oldest goes first. */
@@ -100,7 +105,11 @@ export function toSessionLastTurn(params: RunEmbeddedPiAgentParams): SessionLast
 /** Whether a run is a turn of its session: not a dry run, a run that only compacts or an account probe. */
 export function isSessionTurnRun(params: RunEmbeddedPiAgentParams): boolean {
   return Boolean(
-    params.sessionKey?.trim() && !params.promptDryRun && !params.compactOnly && params.authProfileProbe !== true,
+    params.sessionKey?.trim() &&
+    !params.promptDryRun &&
+    !params.compactOnly &&
+    params.authProfileProbe !== true &&
+    params.inputSystemEntry?.type !== "pre-compaction-check",
   );
 }
 

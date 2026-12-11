@@ -6,6 +6,12 @@ import {
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
+import { migrateVirtualAccountsIfNeeded } from "../agents/auth-profiles/migrate-virtual-accounts.js";
+import {
+  reconcileAccountPoolMembership,
+  startAccountPoolMembershipWatcher,
+} from "../agents/auth-profiles/pool-members.js";
+import { retireRouterLeftovers } from "../agents/auth-profiles/router-leftovers.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   bareModelRefError,
@@ -16,7 +22,8 @@ import {
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
-import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
+import { observePoolFence } from "../agents/routing/pool-fence-seen.js";
+import { flushRouterCaches, initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { cleanStaleLockFilesAcrossDirs } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -173,6 +180,24 @@ export async function startGatewaySidecars(params: {
   } catch (err) {
     params.log.warn(`provider boot warmup failed (will load on demand): ${String(err)}`);
   }
+
+  // Atomic idempotent customer-install migration of legacy router-derived profiles
+  // (`cliproxy:aN`) to real upstream virtual accounts (`<provider>:via:<adapter>:<prefix>`).
+  // Offline-boot safe (leaves legacy profiles untouched when router is unreachable and
+  // retries cleanly on first successful sync) and zero full scans of sessions.db.
+  try {
+    await migrateVirtualAccountsIfNeeded();
+  } catch (err) {
+    params.log.warn(`virtual account migration failed at boot (will retry on first sync): ${String(err)}`);
+  }
+  // Then retire what that move left behind (old `cliproxy:aN` registrations, `cliproxy` in the
+  // legacy provider order, dead router plugin address keys). Fail-open, zero writes when clean.
+  await retireRouterLeftovers({ onChanged: flushRouterCaches });
+  // Account pools (D-1207): the one-time seed on first run, then any account found in no pool joins the add target or
+  // Default, now and after every account write. Never throws.
+  reconcileAccountPoolMembership();
+  observePoolFence();
+  startAccountPoolMembershipWatcher();
 
   // Voice: the prime runner over the gateway subagent runtime, and the
   // tunnel (plugin-migration chunk 23; the plugin used to do both at its own

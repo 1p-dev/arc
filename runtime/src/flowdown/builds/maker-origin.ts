@@ -15,7 +15,9 @@
  *   the column), and a store that will not read, stamp nothing: the message is outside.
  */
 
+import type { DatabaseSync } from "node:sqlite";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import {
   heldOutsideOrigin,
   isMessageOrigin,
@@ -24,6 +26,7 @@ import {
   type TurnOrigin,
   turnIsInside,
 } from "../../sessions/message-origin.js";
+import { FLOW_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
 
 /**
  * Pure. The maker a build records from the turn that built it: that turn's origin, none when it has none or would not
@@ -50,7 +53,10 @@ export function patchedFlowMakerOrigin(
   patching: MessageOrigin | null | undefined,
 ): MessageOrigin | null {
   if (prior !== "operator") {
-    return prior ? heldOutsideOrigin(prior, patching) : null;
+    if (prior) {
+      return heldOutsideOrigin(prior, patching);
+    }
+    return patching && patching !== "operator" ? patching : null;
   }
   return patching ?? null;
 }
@@ -136,4 +142,116 @@ export function flowRunHeldTurn(
   const { origin: reported, ...rest } = report;
   const origin = reported === undefined ? maker : moreOutsideOrigin(reported, maker);
   return { ...rest, ...(origin ? { origin } : {}) };
+}
+
+/**
+ * A flow's message as its provenance: the flow's name and run, under the flow's tag (#770), with the operator's origin only
+ * as `flowMakerOriginStamp` gives it.
+ */
+export function flowInputProvenance(args: { runId: string; flowName: string; origin?: "operator" }): InputProvenance {
+  return {
+    kind: "internal_system",
+    sourceChannel: FLOW_SOURCE_CHANNEL,
+    flow: { name: args.flowName, runId: args.runId },
+    // Only a run the operator's turn built, on a call that proved it is the run (`flowdown/builds/maker-origin.ts`).
+    ...(args.origin === "operator" ? { origin: "operator" as const } : {}),
+  };
+}
+
+/**
+ * The provenance of a flow run's message: the flow's, with the operator's origin only for a run of a build the
+ * operator's turn made (`flow_builds.makerOrigin`), on a call that proved it is that run. Never from the trigger, the
+ * call's params or the artifact: a webhook or an email that fires the flow is its input.
+ */
+export function flowRunInputProvenance(run: { id: string; flowName: string }, provedRun: boolean): InputProvenance {
+  return flowInputProvenance({
+    runId: run.id,
+    flowName: run.flowName,
+    ...flowMakerOriginStamp(readFlowRunMakerOrigin(run.id), provedRun),
+  });
+}
+
+/**
+ * Release timestamp of v4.0.38 (the first release carrying PR #208 / `flow_builds.makerOrigin`).
+ * Builds created before this cutoff could never have recorded `makerOrigin`; NULL rows created
+ * on or after this cutoff are intentionally outside (`flowBuildMakerOriginOfTurn` returning null
+ * on door-default/unreadable turns) and must NOT be promoted on upgrade.
+ */
+export const PRE_MAKER_ORIGIN_CUTOFF_ISO = "2026-11-26T03:33:05.000Z";
+
+export type FlowBuildOwnerUpgradeSummary = {
+  total: number;
+  promoted: number;
+  alreadyOperator: number;
+  outsideMaker: number;
+  /** Builds created on or after #208's release whose `makerOrigin` is NULL (stay outside). */
+  postCutoffNull: number;
+  triggersTotal: number;
+};
+
+function countScalar(db: DatabaseSync, sql: string, ...args: string[]): number {
+  const row = db.prepare(sql).get(...args) as { n?: unknown } | undefined;
+  return typeof row?.n === "number" ? row.n : Number(row?.n ?? 0);
+}
+
+function tableExists(db: DatabaseSync, tableName: string): boolean {
+  const row = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(tableName) as
+    | { ok?: unknown }
+    | undefined;
+  return row?.ok === 1;
+}
+
+/**
+ * Read-only dry-run count for the one-time flow build owner-origin upgrade migration (Design Gate item 14).
+ * Promotes only NULL/empty `makerOrigin` builds created before #208 shipped (`PRE_MAKER_ORIGIN_CUTOFF_ISO`);
+ * later NULL builds are reported separately in `postCutoffNull` and stay outside.
+ * Triggers (webhook, schedule, app) inherit their run's maker origin from their build (`readFlowRunMakerOrigin`),
+ * so flagging `flow_builds.makerOrigin` covers every trigger attached to those builds.
+ */
+export function countFlowBuildsForOwnerUpgrade(
+  db: DatabaseSync = getOrchestrationDb(),
+  cutoffIso: string = PRE_MAKER_ORIGIN_CUTOFF_ISO,
+): FlowBuildOwnerUpgradeSummary {
+  if (!tableExists(db, "flow_builds")) {
+    return { total: 0, promoted: 0, alreadyOperator: 0, outsideMaker: 0, postCutoffNull: 0, triggersTotal: 0 };
+  }
+  const total = countScalar(db, "SELECT COUNT(*) AS n FROM flow_builds");
+  const promoted = countScalar(
+    db,
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE (makerOrigin IS NULL OR TRIM(makerOrigin) = '') AND createdAt < ?",
+    cutoffIso,
+  );
+  const postCutoffNull = countScalar(
+    db,
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE (makerOrigin IS NULL OR TRIM(makerOrigin) = '') AND createdAt >= ?",
+    cutoffIso,
+  );
+  const alreadyOperator = countScalar(db, "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin = 'operator'");
+  const outsideMaker = countScalar(
+    db,
+    "SELECT COUNT(*) AS n FROM flow_builds WHERE makerOrigin IS NOT NULL AND TRIM(makerOrigin) != '' AND makerOrigin != 'operator'",
+  );
+  const triggersTotal = tableExists(db, "flow_trigger_state")
+    ? countScalar(db, "SELECT COUNT(*) AS n FROM flow_trigger_state")
+    : 0;
+  return { total, promoted, alreadyOperator, outsideMaker, postCutoffNull, triggersTotal };
+}
+
+/**
+ * One-time upgrade backfill for existing flow builds (Design Gate item 14):
+ * sets ONLY `makerOrigin = 'operator'` on pre-#208 rows (`createdAt < cutoffIso`)
+ * where `makerOrigin` is NULL or empty. Recorded outside makers and post-#208 NULL rows
+ * stay untouched and are counted separately.
+ */
+export function applyFlowBuildsOwnerUpgrade(
+  db: DatabaseSync = getOrchestrationDb(),
+  cutoffIso: string = PRE_MAKER_ORIGIN_CUTOFF_ISO,
+): FlowBuildOwnerUpgradeSummary {
+  const before = countFlowBuildsForOwnerUpgrade(db, cutoffIso);
+  if (before.promoted > 0) {
+    db.prepare(
+      "UPDATE flow_builds SET makerOrigin = 'operator' WHERE (makerOrigin IS NULL OR TRIM(makerOrigin) = '') AND createdAt < ?",
+    ).run(cutoffIso);
+  }
+  return before;
 }

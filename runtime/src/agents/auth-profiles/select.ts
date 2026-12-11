@@ -2,9 +2,10 @@ import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveAuthProfileOrder } from "./order.js";
+import { normalizeProviderIdForAuth } from "../model-selection.js";
+import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown } from "./usage.js";
 
 /**
  * Where the preferred account came from. A `"user"` preference is an explicit
@@ -75,6 +76,8 @@ export interface SelectAuthProfileParams {
   routableFor?: RoutableKind;
   /** A coding harness's own list: the only accounts to choose among, in its order (`AuthProfileOrderParams.listed`). */
   listed?: readonly string[];
+  /** Hard payer-affinity allowlist (`AuthProfileOrderParams.allowedProfiles`). */
+  allowedProfiles?: readonly string[];
   /**
    * Where a session goes when it must leave its preferred account (account placement, part 6): given the healthy
    * accounts left, in order, it returns the one to take (the placer, counting recent placements), so the sessions one
@@ -82,6 +85,10 @@ export interface SelectAuthProfileParams {
    * an answer outside `available` is ignored.
    */
   chooseMove?: (available: readonly string[]) => string | undefined;
+  /** Optional model id for per-model cooldown and virtual-account servedModels filtering (D-1203). */
+  modelId?: string;
+  /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
+  poolId?: string;
   now?: number;
 }
 
@@ -108,10 +115,22 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     allowCooldownProbe = false,
     routableFor,
     listed,
+    allowedProfiles,
     chooseMove,
+    modelId,
+    poolId,
     now,
   } = params;
   const ts = now ?? Date.now();
+
+  if (
+    preferredProfile &&
+    !exclude?.has(preferredProfile) &&
+    (allowedProfiles === undefined || allowedProfiles.includes(preferredProfile)) &&
+    isAbsentDirectSubscriptionProfile(store.profiles?.[preferredProfile], normalizeProviderIdForAuth(provider))
+  ) {
+    return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+  }
 
   // Cooldown-aware order: available accounts first, cooled ones last. We do NOT
   // pass `preferredProfile` to the ordering primitive -- preference is applied
@@ -121,7 +140,11 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     cfg,
     store,
     provider,
+    now: ts,
     ...(listed ? { listed } : {}),
+    ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
+    ...(modelId ? { modelId } : {}),
+    ...(poolId ? { poolId } : {}),
     ...(routableFor
       ? { routableFor, ...(preferredProfile && preferredSource === "user" ? { named: [preferredProfile] } : {}) }
       : {}),
@@ -132,7 +155,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     return { profileId: undefined, allInCooldown: false, isProbe: false, order };
   }
 
-  const available = order.filter((id) => !isProfileInCooldown(store, id, ts));
+  const available = order.filter((id) => !isProfileUnavailableForModel(store, id, modelId, ts));
   const preferredEligible = Boolean(preferredProfile && order.includes(preferredProfile));
 
   // 1. Preferred account is healthy -> honour the preference.

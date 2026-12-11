@@ -2,11 +2,19 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { registerLogTransport, setLoggerOverride } from "../../logging/logger.js";
+import {
+  listPreMigrationCopies,
+  PRE_MIGRATION_COPY_DIRNAME,
+  PRE_MIGRATION_COPY_EVENT,
+} from "../../player-one-db/pre-migration-copy.js";
 import {
   closeProvidersStore,
   countProviders,
   deleteProvider,
   getProvider,
+  PROVIDERS_SCHEMA_VERSION,
   providersStoreRevision,
   readProviders,
   setProviderEnabled,
@@ -129,5 +137,72 @@ describe("providers store", () => {
     expect(readProviders()).toEqual([]);
     expect(countProviders()).toBe(0);
     expect(providersStoreRevision()).toBeGreaterThanOrEqual(0);
+  });
+
+  it("does not recursively reopen or recopy providers.db when pre-migration logging re-enters readProviders", () => {
+    const dbPath = path.join(root, "providers.db");
+    const sqlite = requireNodeSqlite();
+    const seedDb = new sqlite.DatabaseSync(dbPath);
+    try {
+      seedDb.exec(`
+        CREATE TABLE providers (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          base_url TEXT,
+          api TEXT,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          discovery INTEGER NOT NULL DEFAULT 0,
+          meta_json TEXT,
+          position INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER,
+          updated_by TEXT
+        );
+        CREATE TABLE providers_settings (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL
+        );
+        INSERT INTO providers (id, type, enabled, discovery, position)
+          VALUES ('anthropic', 'anthropic', 1, 0, 0);
+        INSERT INTO providers_settings (key, value_json) VALUES ('schema_version', '2');
+      `);
+    } finally {
+      seedDb.close();
+    }
+
+    let copyEvents = 0;
+    let reentered = false;
+    setLoggerOverride({ level: "info", file: path.join(root, "test.log") });
+    const unregister = registerLogTransport((record) => {
+      const rendered = JSON.stringify(record);
+      if (!rendered.includes(PRE_MIGRATION_COPY_EVENT)) {
+        return;
+      }
+      copyEvents += 1;
+      // Guard against infinite recursion in the test itself if the store guard regresses.
+      if (copyEvents <= 3) {
+        reentered = true;
+        expect(readProviders()).toEqual([]);
+      }
+    });
+    try {
+      const providers = readProviders();
+      expect(reentered).toBe(true);
+      expect(copyEvents).toBe(1);
+      expect(providers.map((p) => p.id)).toEqual(["anthropic"]);
+      expect(listPreMigrationCopies(path.join(root, PRE_MIGRATION_COPY_DIRNAME), "providers.db")).toHaveLength(1);
+
+      const verifyDb = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const row = verifyDb.prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`).get() as
+          | { value_json: string }
+          | undefined;
+        expect(Number(row?.value_json)).toBe(PROVIDERS_SCHEMA_VERSION);
+      } finally {
+        verifyDb.close();
+      }
+    } finally {
+      unregister();
+      setLoggerOverride(null);
+    }
   });
 });

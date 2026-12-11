@@ -188,7 +188,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   skills_load: "Using skill",
   skills_refresh: "Refreshing skills",
   tools_search: "Searching tools",
-  tools_load: "Loading tool",
+  tools_load: "Grabbing tool",
   tools_list: "Listing tools",
   tools_manage: "Managing tools",
   tool_create: "Creating tool",
@@ -295,7 +295,7 @@ export const TOOL_LIST_EXPANSIONS: Record<
   },
   tools_load: {
     keys: ["tools", "toolsets", "names"],
-    label: "Loading tool",
+    label: "Grabbing tool",
     kind: "tool",
     // The display name as written ("Search the web"), never Title Cased;
     // an unknown tool reads as words with the oc_ plumbing prefix dropped.
@@ -394,6 +394,13 @@ type ActionLabel = string | ((args: Record<string, unknown>) => string);
  */
 type ToolActionLabels = { default?: string; actions: Record<string, ActionLabel> };
 
+/** `providers` account_use and agent_use: on waits for the operator's answer on a card, off is done at once. */
+function accountSwitchLabel(args: Record<string, unknown>): string {
+  if (args.allowed === true) return "Waiting for your answer on the card";
+  if (args.allowed === false) return "Turning an account off";
+  return "Checking providers";
+}
+
 /**
  * The step says what the call did rather than what the tool is for
  * (operator, 2026-11-08: a model switch read "Checking models"). An action
@@ -423,6 +430,10 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
       disconnect: "Disconnecting provider",
       cooldowns: "Checking cooldowns",
       clear_cooldown: "Clearing cooldown",
+      // Turning a use switch on waits in the turn on the operator's card, for up to five minutes
+      // (T-1207): the step says so, so the wait never reads as "Checking providers".
+      account_use: accountSwitchLabel,
+      agent_use: accountSwitchLabel,
     },
   },
   cron: {

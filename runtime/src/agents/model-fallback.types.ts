@@ -4,6 +4,12 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 export type ModelCandidate = {
   provider: string;
   model: string;
+  /**
+   * Optional hard payer-affinity allowlist from `@profileId` chain entries or migrated
+   * router pins. Restricts account selection and in-run sibling rotation strictly to
+   * these profiles (never widening onto direct or other-router accounts).
+   */
+  allowedProfileIds?: string[];
 };
 
 export type FallbackAttempt = {
@@ -25,4 +31,11 @@ export type FallbackAttempt = {
    * card must not promise a return it cannot make (#546). Read at the walk,
    * so the presenter stays a pure function of what it was given. */
   drainCause?: GatewayDrainCause;
+  /** Routers that refused Arc's own key for this candidate's accounts, by label: the failure card names them, and
+   * does not call the walk rate-limited when a fixed key is what it needs (T-1206). */
+  keyRejectedBy?: string[];
+  /** When a rate-limit cooldown applies only to this model (e.g. on a router connection) rather than the whole account. */
+  limitScope?: "model" | "account";
+  /** Operator-facing label of the limited account (omitted on outsider turns). */
+  accountLabel?: string;
 };

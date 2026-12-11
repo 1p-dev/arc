@@ -12,6 +12,7 @@ import {
   newAccountPlacements,
   otherPlanAccountServesChat,
   partitionRoutableProfiles,
+  planCoverage,
   providerRoutability,
   readAccountPlace,
   readAccountYes,
@@ -198,6 +199,37 @@ describe("where a newly added key goes", () => {
         excludeProfileId: KEY,
       }),
     ).toBe(false);
+  });
+
+  it("ignores plan accounts switched off in Arc (Use in Arc off) so a new key/router covers chat (T-1210)", () => {
+    const offInArc: AuthProfileStore = {
+      ...codexAndOpenAi,
+      arcUse: {
+        "openai-codex:me": { allowed: false, by: "operator", at: "2026-12-10T12:00:00.000Z" },
+      },
+    };
+    expect(planCoverage({ store: offInArc, excludeProfileId: "openai:key" }).get("chat")).toBeUndefined();
+    expect(otherPlanAccountServesChat({ store: offInArc, excludeProfileId: "openai:key" })).toBe(false);
+    expect(newAccountPlace({ store: offInArc, profileId: "openai:key" })).toBe("routable");
+  });
+
+  it("ignores a plan account placed not_routable for chat, while keeping kinds where it is still routable (T-1210)", () => {
+    const chatOff: AuthProfileStore = {
+      ...codexAndOpenAi,
+      accountPlace: { "openai-codex:me": "not_routable" },
+    };
+    const coverage = planCoverage({ store: chatOff, excludeProfileId: "openai:key" });
+    expect(coverage.get("chat")).toBeUndefined();
+    expect(coverage.get("image-description")).toEqual(["openai-codex:me"]);
+    expect(otherPlanAccountServesChat({ store: chatOff, excludeProfileId: "openai:key" })).toBe(false);
+    expect(newAccountPlace({ store: chatOff, profileId: "openai:key" })).toBe("routable");
+  });
+
+  it("still counts a cooling plan account so temporary limits do not make a pay-per-use key automatic for good", () => {
+    const coolingPlan = cooled(claudeStore(), SUB);
+    expect(planCoverage({ store: coolingPlan, excludeProfileId: KEY }).get("chat")).toEqual([SUB]);
+    expect(otherPlanAccountServesChat({ store: coolingPlan, excludeProfileId: KEY })).toBe(true);
+    expect(newAccountPlace({ store: coolingPlan, profileId: KEY })).toBe("not_routable");
   });
 });
 

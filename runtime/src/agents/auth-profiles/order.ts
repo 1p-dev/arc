@@ -1,19 +1,38 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
+import type { AvailabilityContext } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
-import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
+import { accountListsModel } from "../providers/router-account-lists.js";
+import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import { isPoolFenceSeen, isRoutingStoreAvailable, warnRoutingDbDegraded } from "../routing/pool-fence-seen.js";
+import {
+  type AccountPool,
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  readAccountPool,
+} from "../routing/pools-store.js";
+import { accountUseRefusal } from "./account-use-refusal.js";
+import {
+  evaluateStoredCredentialEligibility,
+  isManagedInfrastructureCredential,
+  type AuthCredentialReasonCode,
+} from "./credential-state.js";
+import { isAbsentDirectSubscriptionProfile, isCredentialExtensionInstalled } from "./extension-ready.js";
+import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
-import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
+import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
+import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
   | "profile_missing"
   | "provider_mismatch"
-  | "mode_mismatch";
+  | "mode_mismatch"
+  | "extension_not_installed";
 
 export type AuthProfileEligibility = {
   eligible: boolean;
@@ -28,7 +47,7 @@ export function resolveAuthProfileEligibility(params: {
   now?: number;
 }): AuthProfileEligibility {
   const providerAuthKey = normalizeProviderIdForAuth(params.provider);
-  const cred = params.store.profiles[params.profileId];
+  const cred = params.store?.profiles?.[params.profileId];
   if (!cred) {
     return { eligible: false, reasonCode: "profile_missing" };
   }
@@ -46,6 +65,9 @@ export function resolveAuthProfileEligibility(params: {
         return { eligible: false, reasonCode: "mode_mismatch" };
       }
     }
+  }
+  if (!isCredentialExtensionInstalled(cred)) {
+    return { eligible: false, reasonCode: "extension_not_installed" };
   }
   const credentialEligibility = evaluateStoredCredentialEligibility({
     credential: cred,
@@ -93,34 +115,175 @@ export type AuthProfileOrderParams = {
    * account goes after those that can serve, as in any explicit order.
    */
   listed?: readonly string[];
+  /**
+   * Hard payer-affinity allowlist (e.g. `@profileId` chain entries or migrated router pins).
+   * Only profiles in this set may be returned: never widens to direct/other-router accounts,
+   * `outside` accounts, or managed infrastructure fallbacks, while still honoring active pool
+   * boundaries and pool/cooldown ordering within the allowed set.
+   */
+  allowedProfiles?: readonly string[];
+  /** Optional model id for per-account/per-model `modelCooldowns` and virtual-account `servedModels` filtering (D-1203). */
+  modelId?: string;
+  /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
+  poolId?: string;
+  /** Optional clock override for deterministic cooldown checks. */
+  now?: number;
+  /**
+   * What the turn choosing is (Use in Arc, T-1206): unattended, or work from outside. An account whose use switches
+   * refuse it (`account-use.ts` `accountUseRefusal`, the one decider) leaves the order, named or pinned or not; an
+   * account off in Arc leaves it for every turn.
+   */
+  turnContext?: AvailabilityContext;
+  /** Exclude platform-managed infrastructure credentials (always enforced when `routableFor === "chat"`). */
+  excludeManagedInfrastructure?: boolean;
 };
+
+/** True when a virtual account's parent router connection is currently in an unreachable hold (20 s backoff). */
+export function isVirtualConnectionUnreachable(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number = Date.now(),
+): { unreachable: boolean; until?: number } {
+  const cred = store.profiles?.[profileId];
+  if (!cred || !isVirtualAccountCredential(cred)) {
+    return { unreachable: false };
+  }
+  const adapter = getVirtualAccountAdapter(cred.via.adapter);
+  if (!adapter) {
+    return { unreachable: true };
+  }
+  const health = adapter.connectionHealth(cred.via.connectionProfileId, now);
+  if (!health.healthy && Number.isFinite(health.until) && health.until > now) {
+    return { unreachable: true, until: health.until };
+  }
+  return { unreachable: false };
+}
+
+/** True when `profileId` is temporarily unavailable for `modelId` (account cooldown, per-model cooldown, or unreachable router). */
+export function isProfileUnavailableForModel(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId?: string,
+  now: number = Date.now(),
+): boolean {
+  if (isProfileInCooldown(store, profileId, now)) {
+    return true;
+  }
+  if (modelId && isProfileModelInCooldown(store, profileId, modelId, now)) {
+    return true;
+  }
+  return isVirtualConnectionUnreachable(store, profileId, now).unreachable;
+}
+
+function resolveProfileModelUnusableUntil(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId: string | undefined,
+  now: number,
+): number | undefined {
+  const accountUntil = resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {});
+  const modelUntil = modelId ? getActiveModelCooldown(store, profileId, modelId, now)?.until : undefined;
+  const conn = isVirtualConnectionUnreachable(store, profileId, now);
+  const candidates = [accountUntil, modelUntil, conn.unreachable ? conn.until : undefined].filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value) && value > now,
+  );
+  return candidates.length > 0 ? Math.max(...candidates) : undefined;
+}
+
+/**
+ * Whether an account can serve `modelId`: a router's synced account by what it serves, and an account of a per-key
+ * router by its own last good list (`router-account-lists.ts`); an account with no list lets the model through.
+ */
+function virtualProfileServesModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
+  return (
+    virtualAccountServesModel(store.profiles?.[profileId], modelId) && accountListsModel(profileId, modelId) !== false
+  );
+}
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   return resolveAuthProfileOrderForUse(params).order;
+}
+
+function pinsAbsentDirectSubscription(params: {
+  store: AuthProfileStore;
+  providerAuthKey: string;
+  named?: readonly string[];
+  preferredProfile?: string;
+}): boolean {
+  const pinnedIds = [...(params.named ?? []), ...(params.preferredProfile ? [params.preferredProfile] : [])];
+  return pinnedIds.some((id) => isAbsentDirectSubscriptionProfile(params.store.profiles?.[id], params.providerAuthKey));
+}
+
+function isDirectApiKeyProfile(store: AuthProfileStore, profileId: string): boolean {
+  const cred = store.profiles?.[profileId];
+  return Boolean(cred && !isVirtualAccountCredential(cred) && cred.type === "api_key");
 }
 
 /**
  * The account order, and whether an automatic use was refused because every account it could take is kept out of
  * the kind (`refused`), which the key pick words as the provider access seam's `kept-out`.
  */
-export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): { order: string[]; refused?: true } {
-  const full = resolveFullAuthProfileOrder(params);
-  const isKey = (id: string) => params.store.profiles[id]?.type === "api_key";
+export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
+  order: string[];
+  refused?: true;
+  /** Accounts of this provider kept out of automatic/fallback use ("only when you pick it"). */
+  keptOut?: string[];
+  /** Refused because "only when you pick it" is never a fallback (T-1207): what to say. */
+  onlyWhenPicked?: OnlyWhenPickedRefusal;
+  poolFenced?: true;
+  /** True when `routing.db` was unavailable on a fenced install and Default resolved to an empty-list fence. */
+  storeUnavailableFenced?: true;
+} {
+  const fenced = resolveFullAuthProfileOrderWithFence(params);
+  const { poolFenced, storeUnavailableFenced } = fenced;
+  // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
+  // included (Use in Arc, T-1206).
+  const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
+  const blockPaidApiSpillover = pinsAbsentDirectSubscription({
+    store: params.store,
+    providerAuthKey: normalizeProviderIdForAuth(params.provider),
+    named: params.named,
+    preferredProfile: params.preferredProfile,
+  });
+  const isKey = (id: string) => params.store?.profiles?.[id]?.type === "api_key";
   const order = params.apiKeyOnly ? full.filter(isKey) : full;
   if (!params.routableFor || order.length === 0) {
-    return { order };
+    return {
+      order,
+      ...(poolFenced ? { poolFenced: true as const } : {}),
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+    };
   }
   const partition = partitionRoutableProfiles({
     store: params.store,
     provider: params.provider,
     kind: params.routableFor,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
     order,
     named: params.named,
-    outside: usableAccountsOutside(params, full),
+    outside:
+      blockPaidApiSpillover ||
+      params.allowedProfiles !== undefined ||
+      params.listed !== undefined ||
+      poolFenced ||
+      storeUnavailableFenced ||
+      isHardPoolFenceId(params.poolId) ||
+      // A pool's list is the whole set, Default's too (D-1207): nothing outside it fills in.
+      poolListApplies(params)
+        ? []
+        : usableAccountsOutside(params, full),
     ...(params.use ? { use: params.use } : {}),
     ...(params.apiKeyOnly ? { only: isKey } : {}),
+    ...(params.now !== undefined ? { now: params.now } : {}),
   });
-  return { order: partition.routable, ...(partition.refused ? { refused: true as const } : {}) };
+  return {
+    order: partition.routable,
+    ...(partition.keptOut.length > 0 ? { keptOut: partition.keptOut.map((entry) => entry.profileId) } : {}),
+    ...(partition.refused ? { refused: true as const } : {}),
+    ...(partition.onlyWhenPicked ? { onlyWhenPicked: partition.onlyWhenPicked } : {}),
+    ...(poolFenced ? { poolFenced: true as const } : {}),
+    ...(storeUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
+  };
 }
 
 /**
@@ -128,13 +291,32 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
  * by the same check (the credential, the config's provider and mode), never one the operator switched off, and those
  * not cooling down first. The partition takes the routable ones only when nothing in the order may serve the kind.
  */
+/** Whether the order comes from a pool's list (any pool once one exists), not from the pre-pool legacy order. */
+function poolListApplies(params: AuthProfileOrderParams): boolean {
+  if (params.listed) {
+    return false;
+  }
+  try {
+    return readAccountPool(params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
-  const now = Date.now();
+  const now = params.now ?? Date.now();
   const listed = new Set(full);
+  const excludeManaged = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   const usable = listProfilesForProvider(params.store, params.provider).filter(
     (profileId) =>
       !listed.has(profileId) &&
+      !(
+        excludeManaged &&
+        params.store.profiles?.[profileId] &&
+        isManagedInfrastructureCredential(params.store.profiles[profileId])
+      ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
+      !accountUseRefusal(params.store, profileId, params.turnContext) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
         store: params.store,
@@ -144,43 +326,131 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       }).eligible,
   );
   return [
-    ...usable.filter((profileId) => !isProfileInCooldown(params.store, profileId)),
-    ...usable.filter((profileId) => isProfileInCooldown(params.store, profileId)),
+    ...usable.filter((profileId) => !isProfileUnavailableForModel(params.store, profileId, params.modelId, now)),
+    ...usable.filter((profileId) => isProfileUnavailableForModel(params.store, profileId, params.modelId, now)),
   ];
 }
 
-function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
+function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
+  order: string[];
+  poolFenced: boolean;
+  storeUnavailableFenced?: boolean;
+} {
   const { cfg, store, provider, preferredProfile } = params;
+  if (!store || typeof store !== "object") {
+    return { order: [], poolFenced: isHardPoolFenceId(params.poolId) };
+  }
   const providerKey = normalizeProviderId(provider);
   const providerAuthKey = normalizeProviderIdForAuth(provider);
-  const now = Date.now();
+  const now = params.now ?? Date.now();
 
   // Clear any cooldowns that have expired since the last check so profiles
   // get a fresh error count and are not immediately re-penalized on the
   // next transient failure. See #3604.
   clearExpiredCooldowns(store, now);
+  const allowedList =
+    params.allowedProfiles !== undefined
+      ? dedupeProfileIds(params.allowedProfiles.map((id) => id.trim()).filter(Boolean))
+      : undefined;
+  const allowedSet = allowedList !== undefined ? new Set(allowedList) : undefined;
+  if (allowedList !== undefined && allowedList.length === 0) {
+    return { order: [], poolFenced: isHardPoolFenceId(params.poolId) };
+  }
+  const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+  const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
+  const poolInfo: { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean } | undefined = (() => {
+    if (params.listed) {
+      return undefined;
+    }
+    let pool: AccountPool | undefined;
+    try {
+      pool = readAccountPool(requestedPoolId);
+    } catch {
+      if (isNonDefaultPool) {
+        return { order: [], hardFence: true };
+      }
+      if (isPoolFenceSeen()) {
+        return { order: [], hardFence: false, storeUnavailableFenced: true };
+      }
+      warnRoutingDbDegraded();
+      return undefined;
+    }
+    if (!pool) {
+      if (isNonDefaultPool) {
+        return { order: [], hardFence: true };
+      }
+      if (!isRoutingStoreAvailable()) {
+        if (isPoolFenceSeen()) {
+          return { order: [], hardFence: false, storeUnavailableFenced: true };
+        }
+        warnRoutingDbDegraded();
+      }
+      return undefined;
+    }
+    // Only apply per-pool capability switches when the caller explicitly names the kind:
+    // no-kind callers (usage reads, discovery, labels) must not be blanked when chat is off in Default Pool.
+    if (params.routableFor && pool.disabledKinds?.[params.routableFor] === true) {
+      return { order: [], hardFence: true };
+    }
+    const inPool = pool.accountOrder.filter((id) => {
+      const cred = store.profiles?.[id];
+      return Boolean(cred && normalizeProviderIdForAuth(cred.provider) === providerAuthKey);
+    });
+    // Every pool, Default included, offers only its own accounts (D-1207: Default is an ordinary pool; D-1205: no
+    // isDefault bypass). Only the payer fence differs: Default keeps the managed-infrastructure and env fallbacks
+    // (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside its list.
+    return { order: inPool, hardFence: isNonDefaultPool };
+  })();
+  const hardPoolFence = poolInfo?.hardFence === true;
+  const storeUnavailableFenced = poolInfo?.storeUnavailableFenced === true;
+  const poolOrderForProvider = poolInfo?.order;
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
-  const explicitOrder = params.listed ? [...params.listed] : (storedOrder ?? configuredOrder);
+  const explicitOrder = params.listed
+    ? [...params.listed]
+    : hardPoolFence
+      ? allowedSet !== undefined
+        ? poolInfo.order.filter((id) => allowedSet.has(id))
+        : poolInfo.order
+      : storeUnavailableFenced
+        ? poolInfo.order
+        : allowedList !== undefined
+          ? dedupeProfileIds([
+              ...(poolOrderForProvider ?? storedOrder ?? configuredOrder ?? []).filter((id) => allowedSet!.has(id)),
+              ...allowedList,
+            ])
+          : poolOrderForProvider !== undefined
+            ? poolOrderForProvider
+            : (storedOrder ?? configuredOrder);
   const explicitProfiles = cfg?.auth?.profiles
     ? Object.entries(cfg.auth.profiles)
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
         .map(([profileId]) => profileId)
     : [];
-  const managedInfrastructureFallbacks = listProfilesForProvider(store, provider).filter((profileId) =>
-    store.profiles[profileId]?.metadata?.vaultManaged?.startsWith("managed-infrastructure-"),
-  );
+  const excludeManaged = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
+  const managedInfrastructureFallbacks = excludeManaged
+    ? []
+    : listProfilesForProvider(store, provider).filter((profileId) => {
+        const cred = store.profiles[profileId];
+        return Boolean(cred) && isManagedInfrastructureCredential(cred);
+      });
   // Managed infrastructure credentials used to sit behind the profile set as
   // an ENV fallback. Keep that availability contract even when an operator has
   // an explicit profile list, while preserving their chosen profiles first.
   const hasExplicitProfileSet = Boolean(explicitOrder) || explicitProfiles.length > 0;
   const baseOrder = params.listed
     ? dedupeProfileIds([...params.listed])
-    : hasExplicitProfileSet
-      ? dedupeProfileIds([...(explicitOrder ?? explicitProfiles), ...managedInfrastructureFallbacks])
-      : listProfilesForProvider(store, provider);
+    : hardPoolFence || allowedList !== undefined
+      ? dedupeProfileIds(explicitOrder ?? [])
+      : hasExplicitProfileSet
+        ? dedupeProfileIds([...(explicitOrder ?? explicitProfiles), ...managedInfrastructureFallbacks])
+        : listProfilesForProvider(store, provider);
   if (baseOrder.length === 0) {
-    return [];
+    return {
+      order: [],
+      poolFenced: hardPoolFence,
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    };
   }
 
   const isValidProfile = (profileId: string): boolean =>
@@ -196,29 +466,58 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   // Repair config/store profile-id drift from older setup flows:
   // if configured profile ids no longer exist in auth-profiles.json, scan the
   // provider's stored credentials and use any valid entries.
-  const allBaseProfilesMissing = baseOrder.every((profileId) => !store.profiles[profileId]);
-  if (!params.listed && filtered.length === 0 && explicitProfiles.length > 0 && allBaseProfilesMissing) {
+  const allBaseProfilesMissing = baseOrder.every((profileId) => !store.profiles?.[profileId]);
+  if (
+    !params.listed &&
+    !hardPoolFence &&
+    // Never inside a pool: a pool's list is the whole set (D-1207), so this repair must not pull in its other accounts.
+    poolOrderForProvider === undefined &&
+    allowedList === undefined &&
+    filtered.length === 0 &&
+    explicitProfiles.length > 0 &&
+    allBaseProfilesMissing
+  ) {
     const storeProfiles = listProfilesForProvider(store, provider);
     filtered = storeProfiles.filter(isValidProfile);
+  }
+  if (allowedSet) {
+    filtered = filtered.filter((id) => allowedSet.has(id));
+  }
+  if (excludeManaged) {
+    filtered = filtered.filter((id) => {
+      const cred = store.profiles?.[id];
+      return !cred || !isManagedInfrastructureCredential(cred);
+    });
+  }
+  if (
+    pinsAbsentDirectSubscription({
+      store,
+      providerAuthKey,
+      named: params.named,
+      preferredProfile,
+    })
+  ) {
+    filtered = filtered.filter((id) => !isDirectApiKeyProfile(store, id));
   }
 
   // While a plan's model is offered, only that plan's account serves Player One Provider: the plan row sends its
   // real model id, which another plan's key may not hold (trust review of #782, P3-1), and is priced at $0, which an
   // operator's own key of the provider is not. Every other account of the provider leaves the order.
-  const deduped = planRowAccounts(provider, dedupeProfileIds(filtered));
+  const modelServed = params.modelId
+    ? filtered.filter((profileId) => virtualProfileServesModel(store, profileId, params.modelId))
+    : filtered;
+  const deduped = planRowAccounts(provider, dedupeProfileIds(modelServed));
 
-  // If user specified explicit order (store override or config), respect it
-  // exactly, but still apply cooldown sorting to avoid repeatedly selecting
-  // known-bad/rate-limited keys as the first candidate.
+  // If user specified explicit order (pool accountOrder, store override or config), respect it
+  // exactly, but still apply cooldown sorting (account cooldown, per-model cooldown, or unreachable router)
+  // to avoid repeatedly selecting known-bad/rate-limited accounts as the first candidate.
   if (explicitOrder && explicitOrder.length > 0) {
-    // ...but still respect cooldown tracking to avoid repeatedly selecting a
-    // known-bad/rate-limited key as the first candidate.
     const available: string[] = [];
     const inCooldown: Array<{ profileId: string; cooldownUntil: number }> = [];
 
     for (const profileId of deduped) {
-      if (isProfileInCooldown(store, profileId)) {
-        const cooldownUntil = resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {}) ?? now;
+      if (isProfileUnavailableForModel(store, profileId, params.modelId, now)) {
+        const cooldownUntil = resolveProfileModelUnusableUntil(store, profileId, params.modelId, now) ?? now;
         inCooldown.push({ profileId, cooldownUntil });
       } else {
         available.push(profileId);
@@ -234,28 +533,52 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
     // Still put preferredProfile first if specified -- but only when it is NOT
     // itself in cooldown, so a stale preference can never outrank a healthy
     // account. (A cooled preference stays in its cooldown-sorted position.)
-    if (preferredProfile && ordered.includes(preferredProfile) && !isProfileInCooldown(store, preferredProfile)) {
-      return [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)];
+    if (
+      preferredProfile &&
+      ordered.includes(preferredProfile) &&
+      !isProfileUnavailableForModel(store, preferredProfile, params.modelId, now)
+    ) {
+      return {
+        order: [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)],
+        poolFenced: hardPoolFence,
+        ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      };
     }
-    return ordered;
+    return {
+      order: ordered,
+      poolFenced: hardPoolFence,
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    };
   }
 
   // Otherwise, use round-robin: sort by lastUsed (oldest first)
   // preferredProfile goes first if specified (for explicit user choice)
   // lastGood is NOT prioritized - that would defeat round-robin
-  const sorted = orderProfilesByMode(deduped, store);
+  const sorted = orderProfilesByMode(deduped, store, params.modelId);
 
   // Only front-load an explicit preference that is not itself cooled, so a
   // cooled pin cannot outrank a healthy account (it keeps its cooldown-sorted
   // place in `sorted`).
-  if (preferredProfile && sorted.includes(preferredProfile) && !isProfileInCooldown(store, preferredProfile)) {
-    return [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)];
+  if (
+    preferredProfile &&
+    sorted.includes(preferredProfile) &&
+    !isProfileUnavailableForModel(store, preferredProfile, params.modelId, now)
+  ) {
+    return {
+      order: [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)],
+      poolFenced: hardPoolFence,
+      ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    };
   }
 
-  return sorted;
+  return {
+    order: sorted,
+    poolFenced: hardPoolFence,
+    ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+  };
 }
 
-function orderProfilesByMode(order: string[], store: AuthProfileStore): string[] {
+function orderProfilesByMode(order: string[], store: AuthProfileStore, modelId?: string): string[] {
   const now = Date.now();
 
   // Partition into available and in-cooldown
@@ -263,7 +586,7 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore): string[]
   const inCooldown: string[] = [];
 
   for (const profileId of order) {
-    if (isProfileInCooldown(store, profileId)) {
+    if (isProfileUnavailableForModel(store, profileId, modelId, now)) {
       inCooldown.push(profileId);
     } else {
       available.push(profileId);
@@ -272,8 +595,8 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore): string[]
 
   // Sort available profiles by type preference, then by lastUsed (oldest first = round-robin within type)
   const scored = available.map((profileId) => {
-    const type = store.profiles[profileId]?.type;
-    const managedInfrastructure = store.profiles[profileId]?.metadata?.vaultManaged?.startsWith(
+    const type = store.profiles?.[profileId]?.type;
+    const managedInfrastructure = store.profiles?.[profileId]?.metadata?.vaultManaged?.startsWith(
       "managed-infrastructure-",
     )
       ? 1
@@ -304,7 +627,7 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore): string[]
   const cooldownSorted = inCooldown
     .map((profileId) => ({
       profileId,
-      cooldownUntil: resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {}) ?? now,
+      cooldownUntil: resolveProfileModelUnusableUntil(store, profileId, modelId, now) ?? now,
     }))
     .toSorted((a, b) => a.cooldownUntil - b.cooldownUntil)
     .map((entry) => entry.profileId);

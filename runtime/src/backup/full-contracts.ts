@@ -474,8 +474,8 @@ export function censusKey(store: CensusStore): string {
 export interface CensusBootDefault {
   /** Entity type of the default. */
   entityType: EntityType;
-  /** What `id` is matched against: the entity id, its slug (workspaces and Memory Spaces, whose ids are minted at random), or the agent that owns it (an agent's own workspace, `kind = 'agent'`). */
-  by: "id" | "slug" | "ownerAgent";
+  /** What `id` is matched against: the entity id, its slug (workspaces and Memory Spaces, whose ids are minted at random), the agent that owns it (an agent's own workspace, `kind = 'agent'`), or its marker description (the auto-created personal Notes workspace). */
+  by: "id" | "slug" | "ownerAgent" | "description";
   /** The id, slug or owning agent id, or a pattern with `*` when the runtime derives it. */
   id: string;
   /** Why it exists on a fresh tenant. */
@@ -842,6 +842,11 @@ export interface ExportStatusResponse {
   warningCount: number;
   /** Plain failure reason when failed. */
   error: string | null;
+  /** Non-secret Vault item references for minted backup codes on agent/host exports, when present. */
+  backupCodes?: {
+    unlock?: { itemId: string; title: string };
+    move?: { itemId: string; title: string; expiresAt?: string };
+  } | null;
 }
 
 /** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction, a hosted site, an installed plugin or hook) and carried anyway; the system stores under `instance/` fail the export instead. */
@@ -1138,6 +1143,10 @@ export interface ImportPreviewSummary {
   itemProblemCount?: number;
   /** This instance's built-in items a full restore replaces with the backup's versions, which the review lists before the operator confirms; null for a merge, and absent from a preview made before it was recorded. */
   replacesBuiltIns?: ReplacedBuiltIns | null;
+  /** How many previewed chats belong to each kind (`cron`, `helper`, `user`); absent from previews made before it was recorded. */
+  chatKindCounts?: Record<ImportChatKind, number>;
+  /** Previewed items whose agent no longer exists (soft `orphan_agent` dependency), counted by kind; absent when none. */
+  orphanAgentCounts?: Partial<Record<EntityTypeV7, number>>;
 }
 
 /**
@@ -1239,6 +1248,9 @@ export interface ImportPreviewResponse {
   started: true;
 }
 
+/** Three-way kind of an archived chat, derived from its session key (`chatKindOf`). */
+export type ImportChatKind = "cron" | "helper" | "user";
+
 /** One entity row of the preview, paged. */
 export interface ImportItem {
   /** Entity type. */
@@ -1255,6 +1267,8 @@ export interface ImportItem {
   addedBy: "selection" | "dependency" | null;
   /** Why a dependency was added, as the merge review shows today; null for a selected item. */
   dependencyReason: string | null;
+  /** For a `chat` row, which kind of chat its session key names (`cron`, `helper`, `user`); absent for other types. */
+  chatKind?: ImportChatKind;
 }
 
 /** `backup.import.items` request, new: the preview's items, paged and filtered. */
@@ -1262,7 +1276,12 @@ export interface ImportItemsRequest extends PageRequest {
   /** Import id. */
   importId: string;
   /** Filters. */
-  filter?: { action?: ImportItem["action"]; type?: EntityTypeV7; query?: string };
+  filter?: {
+    action?: ImportItem["action"];
+    type?: EntityTypeV7;
+    query?: string;
+    excludeChatKinds?: ImportChatKind[];
+  };
 }
 
 /** `backup.import.items` response. */
@@ -1303,6 +1322,8 @@ export interface ImportPlanResponse {
   warnings: ImportWarning[];
   /** Source ids of the projects the apply creates here: every project an item the plan brings or keeps belongs to, when none with its target id exists yet. */
   createdProjects: string[];
+  /** Chats left out by `exceptChatKinds` (including their child chats), counted by kind; absent when none were left out. */
+  excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
 }
 
 /** `backup.import.apply` request, changed: the plan digest, the password check, and background apply. */
@@ -1723,6 +1744,56 @@ export interface PullConfirmResponse {
 // The agent tool
 // ---------------------------------------------------------------------------
 
+/** One chat in a previewed backup's holdings: title and exact `except` key only, never content or transcript lines. */
+export interface BackupStatusImportChat {
+  /** Exact `<type>:<id>` key to pass in `import_plan`'s `except` (always `chat:<sessionKey>`). */
+  key: string;
+  /** Scrubbed chat title (never message content, transcript lines or a Vault item title), or null when untitled. */
+  title: string | null;
+  /** Chat kind (`user`, `cron`, `helper`). */
+  kind: ImportChatKind;
+  /** Source project id in the backup, or null when unknown. */
+  projectId: string | null;
+  /** Scrubbed source project name in the backup, or null when unknown. */
+  projectName: string | null;
+}
+
+/**
+ * What a previewed backup holds, by display name and grouped by type, for an
+ * agent to report before planning (names and keys only: never contents,
+ * transcript lines, secrets or paths). Paged like `unrestorable`: pass
+ * `bringsCursor` with `importId` for the next page of projects, agents, memory
+ * spaces and workspaces, and `chatsCursor` (optionally with `chatKind` or
+ * `chatProject`) for the next page of chats.
+ */
+export interface BackupStatusImportBrings {
+  /** Backup projects on this page, by name. */
+  projects: string[];
+  /** Agents on this page, by name. */
+  agents: string[];
+  /** Memory Spaces on this page, by name. */
+  memorySpaces: string[];
+  /** Workspaces on this page, by name. */
+  workspaces: string[];
+  /**
+   * Chats in this previewed backup (titles and `chat:<sessionKey>` keys only),
+   * paged independently (`chatsCursor` with `importId`) and optionally filtered
+   * by `chatKind` or `chatProject`.
+   */
+  chats: Page<BackupStatusImportChat>;
+  /** Opaque cursor for the next page of projects, agents, memory spaces and workspaces when `importId` is set, or null on the last page. */
+  nextCursor: string | null;
+  /** Total named items across projects, agents, memory spaces and workspaces in this backup. */
+  total: number;
+  /** Total count per named group across the whole backup. */
+  totals: {
+    projects: number;
+    agents: number;
+    memorySpaces: number;
+    workspaces: number;
+  };
+}
+
 /** Output of the read-only `backup_status` agent tool. Never carries a passphrase, move code, download token or secret material; every entry has a same-origin deep link. */
 export interface BackupStatusToolOutput {
   /** Recent backups, newest first. */
@@ -1735,16 +1806,38 @@ export interface BackupStatusToolOutput {
     createdAt: string;
     /** Export status. */
     status: ExportStatus;
+    /** Export preparation phase. */
+    phase: ExportPhase;
     /** Preparation mode, for full backups. */
     mode: PreparedSetMode | null;
     /** Parts ready and total. */
     parts: { ready: number; total: number | null };
+    /** Total or written archive bytes, when known. */
+    bytes: number | null;
+    /** One-line progress: phase, parts n of m, bytes, and any error. */
+    progress: string;
     /** Credential-shaped strings found in the customer's own content and carried anyway (`ExportStatusResponse.warningCount`). */
     warningCount: number;
     /** True when secrets were ticked. */
     includesSecrets: boolean;
     /** Move state, when a code was issued. */
     move: { state: MoveSourceState; expiresAt: string } | null;
+    /** Packed entity counts by type, once the export summary is known. */
+    counts?: Partial<Record<EntityTypeV7, number>>;
+    /** Non-secret agent/host delivery metadata (Vault refs, item titles, written files), when started by an agent or CLI. */
+    delivery?: {
+      target: "move" | "file";
+      state: "pending" | "ready" | "failed";
+      unlockCodeRef?: string;
+      unlockCodeTitle?: string;
+      moveCodeRef?: string;
+      moveCodeTitle?: string;
+      moveCodeExpiresAt?: string;
+      workspaceId?: string;
+      folder?: string;
+      writtenFiles?: string[];
+      error?: string | null;
+    };
     /** Deep link, e.g. `/admin/backups`. */
     link: string;
   }>;
@@ -1760,10 +1853,22 @@ export interface BackupStatusToolOutput {
     phase: ImportPhase;
     /** Upload or pull. */
     source: ImportSource;
-    /** True for a full restore. */
+    /** Parts received and total. */
+    parts: { received: number; total: number | null };
+    /** Staged or estimated archive bytes, when known. */
+    bytes: number | null;
+    /** One-line progress: phase, parts n of m, bytes, and any blocker or error in words. */
+    progress: string;
+    /** True when the backup carries this instance's own settings (the `instance` part): a full backup. */
     fullRestore: boolean;
     /** Blockers from the preview. */
     blockers: PreviewBlocker[];
+    /**
+     * True for a previewed import whose every blocker stops only the `instance`
+     * part (an instance in use, say): a merge of everything else still works,
+     * and an agent's import_plan makes one.
+     */
+    mergeStillPossible: boolean;
     /** Pull state for an import that is a pull, so "waiting for parts" and "claiming" are visible; null for a dropped backup. */
     pullState: PullState | null;
     /** Pull refusal, when a pull stopped. */
@@ -1774,6 +1879,10 @@ export interface BackupStatusToolOutput {
     errorCode: ImportStatusErrorCode | null;
     /** Items the backup lists that the restore leaves out, each with why: one page (pass `unrestorableCursor` with the `importId` for the next) and how many in all. */
     unrestorable: Page<PreviewItemProblem>;
+    /** Chats in this previewed backup counted by kind (`cron`, `helper`, `user`), or null before preview. */
+    chatKindCounts: Record<ImportChatKind, number> | null;
+    /** Projects, agents, memory spaces, workspaces and chats (titles and `chat:<sessionKey>` keys) in this previewed backup, paged (`bringsCursor` and `chatsCursor` with `importId`, plus optional `chatKind` / `chatProject` filters), or null before preview. */
+    brings: BackupStatusImportBrings | null;
     /** Items still held, and when Go live happened. */
     hold: { held: number; releasedAt: string | null } | null;
     /** Finish setting up checklist. */
@@ -1783,4 +1892,12 @@ export interface BackupStatusToolOutput {
   }>;
   /** Latest audit rows, each with a same-origin deep link: the import's Restore view for import and move rows about an import, the Audit log otherwise. */
   audit: Array<AuditListItem & { link: string }>;
+  /** Present when called with `wait`: how the wait resolved and the watched job's one-line progress. */
+  wait?: {
+    id: string;
+    kind: "export" | "import";
+    waitFor: "next" | "done";
+    timedOut: boolean;
+    progress: string;
+  };
 }

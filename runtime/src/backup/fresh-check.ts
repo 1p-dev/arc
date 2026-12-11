@@ -29,22 +29,35 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
-import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import type { AuthProfileCredential, ProfileUsageStats } from "../agents/auth-profiles/types.js";
+import {
+  readSkillNoteWriters,
+  sha256Hex,
+  UNKNOWN_NOTE_WRITER,
+  type SkillNoteWriterRow,
+} from "../agents/memory/skill-note-writers.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "../agents/routing/pools-store.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
+import { isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
 import { loadConfig } from "../config/config.js";
+import { coerceSecretRef } from "../config/types.secrets.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { ONBOARDING_SESSION_KEY } from "../platform/onboarding-kickoff.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { listTeamRecords } from "../teams/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
+import { isBackupCodeVaultItem } from "../vault/provenance.js";
 import type { VaultItemMetadata } from "../vault/types.js";
-import { bootDefaultKey, type WorkspaceFacts } from "./census.js";
+import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION, bootDefaultKey, type WorkspaceFacts } from "./census.js";
 import { censusKey, type FreshCheckFinding, type FreshCheckResult, type FreshCheckStore } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
+import { findSkillDir } from "./pack-skills.js";
 import type { ListedEntity } from "./pack-types.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
 
@@ -117,6 +130,54 @@ const MAX_EXAMPLES = 3;
 
 export type { WorkspaceFacts } from "./census.js";
 
+/**
+ * Traces created by first-run onboarding and the agent restore flow itself on a
+ * fresh Arc: the single asking chat, the exact move-code and unlock Vault items
+ * this import used, and (only when `allowSetupTraces` is set by `agentOwnTraces`)
+ * the setup traces needed before an agent can run (`agent:main:aa:onboarding`,
+ * provider/routing stores, and Vault items directly referenced by active
+ * providers). Built only by the agent import tools from trusted runtime context
+ * and server-side import state, never from tool arguments and never by the
+ * Backups page.
+ */
+export interface FreshCheckOwnTraces {
+  /** Session key of the single asking chat (matched canonically; never its subagents or children). */
+  chatSessionKey?: string;
+  /** Exact Vault item id that unlocked this import (`restoreJson.unlockVaultItemId`). */
+  unlockVaultItemId?: string;
+  /** Exact Vault item id that supplied the move code (`restoreJson.moveCodeVaultItemId`). */
+  moveCodeVaultItemId?: string;
+  /**
+   * Set ONLY by `agentOwnTraces` on the agent restore path (never from tool
+   * params, never by the Backups page, never stored on previews). Exempts
+   * `ONBOARDING_SESSION_KEY`, provider/routing stores (which full restore
+   * replaces whole), and Vault items directly referenced by active provider
+   * credentials or router management keys.
+   */
+  allowSetupTraces?: boolean;
+}
+
+/**
+ * Pure builder for the trusted own-traces set an agent restore or live
+ * `backup_status` freshness check exempts (calling chat, recorded unlock/move
+ * Vault items from `restoreJson`, and first-run setup traces). Kept here so
+ * `status-tool.ts` never imports `import-plan-run.ts` / `apply.ts`.
+ */
+export function ownTracesFromRestoreState(
+  state: { unlockVaultItemId?: string | null; moveCodeVaultItemId?: string | null } | null | undefined,
+  sessionKey?: string,
+): FreshCheckOwnTraces {
+  const chatSessionKey = typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : undefined;
+  const unlockVaultItemId = state?.unlockVaultItemId?.trim() || undefined;
+  const moveCodeVaultItemId = state?.moveCodeVaultItemId?.trim() || undefined;
+  return {
+    ...(chatSessionKey ? { chatSessionKey } : {}),
+    ...(unlockVaultItemId ? { unlockVaultItemId } : {}),
+    ...(moveCodeVaultItemId ? { moveCodeVaultItemId } : {}),
+    allowSetupTraces: true,
+  };
+}
+
 /** Where the check reads. Every reader has a default over the live stores; tests pass their own world. */
 export interface FreshCheckSources {
   listCandidates: (type: EntityType, projectIds: readonly string[]) => Promise<ListedEntity[]>;
@@ -124,8 +185,20 @@ export interface FreshCheckSources {
   projects: () => Array<{ id: string; name: string }>;
   channels: () => unknown;
   providerAccountIds: () => Promise<string[]>;
+  /** Vault item IDs directly referenced by active provider credentials or provider router management keys. Fails closed to an empty set on read error. */
+  providerVaultItemIds?: () => Promise<ReadonlySet<string>>;
   apiKeys: () => Array<{ name: string; revokedAt: number | null }>;
-  vaultItems: () => Promise<Array<{ title: string; metadata: VaultItemMetadata }>>;
+  vaultItems: () => Promise<Array<{ id?: string; title: string; metadata: VaultItemMetadata }>>;
+  /**
+   * The stamp rows of who wrote each shared skill's NOTES.md (`skill_note_writers`). Throws when the table cannot
+   * be read, and then no note is exempt.
+   */
+  noteWriters: () => SkillNoteWriterRow[];
+  /**
+   * What a shared skill's folder holds: its file names, and the sha-256 of its NOTES.md when it has one. Null when
+   * the folder cannot be read.
+   */
+  skillFolder: (id: string) => { files: string[]; notesSha256: string | null } | null;
   /** Hosted sites and apps, by name. */
   hostedSites: () => string[];
   /** Agent-built tools, by name. */
@@ -142,7 +215,7 @@ export interface FreshCheckSources {
   phoneLines: () => string[];
   /** Team chat threads (`team-chat.db`). */
   teamChat: () => string[];
-  /** The operator's model routing (`routing.db`): rules, lists, the default chain, the provider order and ignored models. */
+  /** The operator's model routing (`routing.db`): rules, lists, the default chain, the provider order, account/agent pools and ignored models. */
   modelRouting: () => string[];
   /** Provider connections the operator made (`providers.db`); the ones the boot seeds from the config are not theirs. */
   providerConnections: () => string[];
@@ -156,26 +229,116 @@ export interface FreshCheckSources {
 
 const log = getTaggedLogger("backup-restore");
 
+const PERSONAL_NOTES_BOOT_DEFAULT_KEY = `workspace:description:${PERSONAL_NOTES_WORKSPACE_DESCRIPTION}`;
+
+/** Stores exempted on the agent path when `ownTraces.allowSetupTraces` is true (replaced whole by a full restore). */
+const AGENT_SETUP_EXEMPT_LISTED_STORES: ReadonlySet<FreshCheckStore> = new Set(["providerConnections", "modelRouting"]);
+
 /** True when a candidate is one of the census's boot defaults, matched by the field the default names. */
 export function isBootDefault(
   type: EntityType,
   candidate: ListedEntity,
   workspaceFacts: Map<string, WorkspaceFacts>,
 ): boolean {
-  return bootDefaultKey(type, candidate.id, type === "workspace" ? workspaceFacts.get(candidate.id) : null) !== null;
+  const facts = type === "workspace" ? workspaceFacts.get(candidate.id) : null;
+  const key = bootDefaultKey(type, candidate.id, facts);
+  if (key === null) {
+    return false;
+  }
+  // Auto-created personal Notes workspace (`__personal_notes__`): exempt ONLY when its
+  // folder on disk has zero entries (fails closed if non-empty or unreadable).
+  if (key === PERSONAL_NOTES_BOOT_DEFAULT_KEY) {
+    return facts?.isEmpty === true;
+  }
+  return true;
 }
 
 function finding(area: FreshCheckFinding["area"], names: string[]): FreshCheckFinding {
   return { area, count: names.length, examples: names.slice(0, MAX_EXAMPLES) };
 }
 
+/**
+ * True when a shared skill candidate is nothing but notes the asking chat saved (T-1207): its folder holds only
+ * NOTES.md, the stamp rows are all that chat's (none unknown), and the file is still what the newest stamped write
+ * left. No stamp, another chat, an unknown writer, a changed file, an unreadable table or folder: not exempt.
+ */
+function isOwnSkillNotes(
+  read: FreshCheckSources,
+  id: string,
+  askingChatKey: string,
+  canonicalize: (k: string) => string,
+  allNoteWriters: readonly SkillNoteWriterRow[] | null,
+) {
+  if (!allNoteWriters) {
+    return false;
+  }
+  try {
+    const rows = allNoteWriters.filter((row) => row.skill === id);
+    const newest = rows.at(-1);
+    if (!newest || rows.some((row) => row.sessionKey === UNKNOWN_NOTE_WRITER)) {
+      return false;
+    }
+    if (rows.some((row) => canonicalize(row.sessionKey) !== askingChatKey)) {
+      return false;
+    }
+    const folder = read.skillFolder(id);
+    return (
+      folder !== null &&
+      folder.files.length === 1 &&
+      folder.files[0] === "NOTES.md" &&
+      folder.notesSha256 !== null &&
+      folder.notesSha256 === newest.sha256
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runs the fresh check. */
 export async function checkFresh(
   sources: Partial<FreshCheckSources> = {},
   now: () => Date = () => new Date(),
+  ownTraces?: FreshCheckOwnTraces,
 ): Promise<FreshCheckResult> {
   const read = { ...defaultSources(), ...sources };
   const findings: FreshCheckFinding[] = [];
+  const allowSetup = ownTraces?.allowSetupTraces === true;
+  const rawExemptChat = ownTraces?.chatSessionKey?.trim() || null;
+  let canonicalizeChat: ((key: string) => string) | null = null;
+  const exemptChatKeys = new Set<string>();
+  let askingChatKey: string | null = null;
+  if (rawExemptChat || allowSetup) {
+    const { canonicalSessionKey } = await import("../ui-cards/index.js");
+    canonicalizeChat = (key: string) => canonicalSessionKey(key);
+    if (rawExemptChat) {
+      exemptChatKeys.add(canonicalizeChat(rawExemptChat));
+      askingChatKey = canonicalizeChat(rawExemptChat);
+    }
+    if (allowSetup) {
+      exemptChatKeys.add(canonicalizeChat(ONBOARDING_SESSION_KEY));
+    }
+  }
+  const exemptVaultItemIds = new Set<string>();
+  const unlockVaultItemId = ownTraces?.unlockVaultItemId?.trim() || null;
+  if (unlockVaultItemId) {
+    exemptVaultItemIds.add(unlockVaultItemId);
+  }
+  const moveCodeVaultItemId = ownTraces?.moveCodeVaultItemId?.trim() || null;
+  if (moveCodeVaultItemId) {
+    exemptVaultItemIds.add(moveCodeVaultItemId);
+  }
+  if (allowSetup) {
+    try {
+      const providerVaultIds = await (read.providerVaultItemIds ?? defaultProviderVaultItemIds)();
+      for (const id of providerVaultIds) {
+        if (id.trim()) {
+          exemptVaultItemIds.add(id.trim());
+        }
+      }
+    } catch {
+      // Fail closed: an unreadable provider store exempts zero extra Vault items.
+    }
+  }
 
   const projects = read.projects();
   const extraProjects = projects.filter((project) => project.id !== DEFAULT_PROJECT_ID);
@@ -189,10 +352,38 @@ export async function checkFresh(
   }
 
   const projectIds = projects.map((project) => project.id);
+  await yieldTurnIfDue();
   const workspaceFacts = read.workspaceFacts();
   for (const type of FRESH_CHECK_ENTITY_TYPES) {
+    await yieldTurnIfDue();
     const candidates = await read.listCandidates(type, projectIds);
-    const beyond = candidates.filter((candidate) => !isBootDefault(type, candidate, workspaceFacts));
+    let skillNoteWriters: readonly SkillNoteWriterRow[] | null = null;
+    if (type === "skill" && canonicalizeChat && askingChatKey !== null && candidates.length > 0) {
+      try {
+        skillNoteWriters = read.noteWriters();
+      } catch {
+        skillNoteWriters = null;
+      }
+    }
+    const beyond: ListedEntity[] = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      if (type === "skill" || (i > 0 && i % 64 === 0)) {
+        await yieldTurnIfDue();
+      }
+      const candidate = candidates[i];
+      if (
+        !isBootDefault(type, candidate, workspaceFacts) &&
+        !(type === "chat" && canonicalizeChat && exemptChatKeys.has(canonicalizeChat(candidate.id))) &&
+        !(
+          type === "skill" &&
+          canonicalizeChat &&
+          askingChatKey !== null &&
+          isOwnSkillNotes(read, candidate.id, askingChatKey, canonicalizeChat, skillNoteWriters)
+        )
+      ) {
+        beyond.push(candidate);
+      }
+    }
     if (beyond.length > 0) {
       findings.push(
         finding(
@@ -203,6 +394,7 @@ export async function checkFresh(
     }
   }
 
+  await yieldTurnIfDue();
   const channelAccounts = listConfiguredChannelAccounts(read.channels());
   if (channelAccounts.length > 0) {
     findings.push(
@@ -213,11 +405,15 @@ export async function checkFresh(
     );
   }
 
-  const providerAccounts = await read.providerAccountIds();
-  if (providerAccounts.length > 0) {
-    findings.push(finding(storeArea("providerAccounts"), providerAccounts));
+  if (!allowSetup) {
+    await yieldTurnIfDue();
+    const providerAccounts = await read.providerAccountIds();
+    if (providerAccounts.length > 0) {
+      findings.push(finding(storeArea("providerAccounts"), providerAccounts));
+    }
   }
 
+  await yieldTurnIfDue();
   const apiKeys = read
     .apiKeys()
     .filter((key) => key.revokedAt === null && !RUNTIME_SERVICE_KEY_NAMES.has(key.name))
@@ -226,10 +422,18 @@ export async function checkFresh(
     findings.push(finding(storeArea("apiKeys"), apiKeys));
   }
 
+  await yieldTurnIfDue();
   let vaultItems: string[];
   try {
     vaultItems = (await read.vaultItems())
-      .filter((item) => !isPlatformManagedVaultItem(item.metadata))
+      .filter(
+        (item) =>
+          !isPlatformManagedVaultItem(item.metadata) &&
+          !(item.id ? exemptVaultItemIds.has(item.id) : false) &&
+          // Agent path only: a backup code an earlier export or move minted (a retried move leaves them behind).
+          // Both the locked sourceType and its matching tag are needed, and only the mint writes them.
+          !(ownTraces && isBackupCodeVaultItem(item.metadata)),
+      )
       .map((item) => item.title);
   } catch (error) {
     // A vault that cannot be read (locked, say) may hold the operator's items.
@@ -241,6 +445,10 @@ export async function checkFresh(
   }
 
   for (const store of LISTED_STORES) {
+    if (allowSetup && AGENT_SETUP_EXEMPT_LISTED_STORES.has(store)) {
+      continue;
+    }
+    await yieldTurnIfDue();
     let names: string[];
     try {
       names = await read[store]();
@@ -266,13 +474,32 @@ function defaultSources(): FreshCheckSources {
       return hasPacker(type) ? await getPacker(type).list("all", { projectIds }) : [];
     },
     workspaceFacts: () => {
-      const rows = getOrchestrationDb().prepare("SELECT id, slug, agentId, kind FROM workspaces").all() as Array<{
+      const rows = getOrchestrationDb()
+        .prepare("SELECT id, slug, agentId, kind, description, isManual, localPath FROM workspaces")
+        .all() as Array<{
         id: string;
         slug: string | null;
         agentId: string | null;
         kind: string | null;
+        description: string | null;
+        isManual: number | null;
+        localPath: string | null;
       }>;
-      return new Map(rows.map((row) => [row.id, { slug: row.slug, agentId: row.agentId, kind: row.kind }]));
+      return new Map(
+        rows.map((row) => [
+          row.id,
+          {
+            slug: row.slug,
+            agentId: row.agentId,
+            kind: row.kind,
+            description: row.description,
+            isManual: Boolean(row.isManual),
+            ...(row.description === PERSONAL_NOTES_WORKSPACE_DESCRIPTION
+              ? { isEmpty: isWorkspaceDirEmpty(row.localPath) }
+              : {}),
+          },
+        ]),
+      );
     },
     projects: () => listProjects().map((project) => ({ id: project.id, name: project.name })),
     channels: () => (loadConfig() as { channels?: unknown }).channels,
@@ -283,6 +510,7 @@ function defaultSources(): FreshCheckSources {
       const { loadAuthProfileStore } = await import("../agents/auth-profiles/store.js");
       return operatorProviderAccountIds(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles);
     },
+    providerVaultItemIds: defaultProviderVaultItemIds,
     apiKeys: () => listApiKeys().map((key) => ({ name: key.name, revokedAt: key.revokedAt })),
     vaultItems: async () => {
       // A vault that cannot be read throws, and the check counts it as holding something.
@@ -295,7 +523,21 @@ function defaultSources(): FreshCheckSources {
         purpose: "fresh check before a full restore",
         operator: true,
       });
-      return items.map((item) => ({ title: item.metadata.title, metadata: item.metadata }));
+      return items.map((item) => ({ id: item.id, title: item.metadata.title, metadata: item.metadata }));
+    },
+    noteWriters: () => readSkillNoteWriters(),
+    skillFolder: (id) => {
+      const dir = findSkillDir(id);
+      if (!dir) {
+        return null;
+      }
+      try {
+        const files = readdirSync(dir);
+        const notes = files.includes("NOTES.md") ? readFileSync(join(dir, "NOTES.md")) : null;
+        return { files, notesSha256: notes ? sha256Hex(notes) : null };
+      } catch {
+        return null;
+      }
     },
     hostedSites: () => {
       let registry: unknown;
@@ -381,6 +623,51 @@ function hasTable(db: DatabaseSync, table: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
 }
 
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return columns.some((entry) => entry.name === column);
+}
+
+function isOperatorCustomizedDefaultPool(pool: {
+  name: string;
+  account_order_json: string;
+  disabled_kinds_json: string | null;
+  strategy_json: string;
+  placement?: string | null;
+}): boolean {
+  if (pool.name.trim() !== DEFAULT_ACCOUNT_POOL_NAME) {
+    return true;
+  }
+  if (typeof pool.placement === "string" && pool.placement.trim().length > 0) {
+    return true;
+  }
+  try {
+    const order: unknown = JSON.parse(pool.account_order_json);
+    // The one-time pool seed (D-1207) puts a new hosted tenant's Player One plan account in Default's list: the
+    // platform's own account is no routing the operator set, so only another id makes the list theirs.
+    if (!Array.isArray(order) || order.some((id) => typeof id !== "string" || !isPlayerOnePlanAccount(id))) {
+      return true;
+    }
+    if (pool.disabled_kinds_json) {
+      const disabled: unknown = JSON.parse(pool.disabled_kinds_json);
+      if (
+        typeof disabled !== "object" ||
+        disabled === null ||
+        Object.values(disabled as Record<string, unknown>).some((value) => value === true)
+      ) {
+        return true;
+      }
+    }
+    const strategy: unknown = JSON.parse(pool.strategy_json);
+    if (typeof strategy !== "object" || strategy === null || (strategy as { kind?: unknown }).kind !== "inherit") {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The model routing an operator set: a new tenant's `routing.db` holds none of it. */
 export function operatorRoutingEntries(db: DatabaseSync): string[] {
   const names: string[] = [];
@@ -402,6 +689,34 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
       .prepare("SELECT key FROM routing_settings WHERE key IN ('default', 'providerOrder')")
       .all() as Array<{ key: string }>) {
       names.push(setting.key === "default" ? "the default models" : "the provider order");
+    }
+  }
+  if (hasTable(db, "account_pools")) {
+    const selectPlacement = hasColumn(db, "account_pools", "placement") ? ", placement" : "";
+    for (const pool of db
+      .prepare(
+        `SELECT id, name, account_order_json, disabled_kinds_json, strategy_json${selectPlacement}
+         FROM account_pools
+         ORDER BY is_default DESC, position ASC, id ASC`,
+      )
+      .all() as Array<{
+      id: string;
+      name: string;
+      account_order_json: string;
+      disabled_kinds_json: string | null;
+      strategy_json: string;
+      placement?: string | null;
+    }>) {
+      if (pool.id !== DEFAULT_ACCOUNT_POOL_ID || isOperatorCustomizedDefaultPool(pool)) {
+        names.push(`pool ${pool.name || pool.id}`);
+      }
+    }
+  }
+  if (hasTable(db, "agent_pools")) {
+    for (const binding of db.prepare("SELECT agent_id FROM agent_pools ORDER BY agent_id ASC").all() as Array<{
+      agent_id: string;
+    }>) {
+      names.push(`agent pool ${binding.agent_id}`);
     }
   }
   if (hasTable(db, "routing_unavailable")) {
@@ -444,6 +759,213 @@ export function operatorProviderAccountIds(profiles: Record<string, AuthProfileC
   return Object.entries(profiles)
     .filter(([id, credential]) => !isPlatformOwnedProfile(id, credential))
     .map(([id]) => id);
+}
+
+/** True when a profile's usage stats mark it permanently revoked, suspended, or terminal-failed. */
+export function isRevokedProviderProfile(stats: ProfileUsageStats | undefined): boolean {
+  if (!stats) {
+    return false;
+  }
+  return (
+    stats.disabledReason === "auth_permanent" ||
+    stats.disabledReason === "suspended" ||
+    stats.oauthRefreshFailure?.kind === "terminal"
+  );
+}
+
+function credentialSecretRef(credential: AuthProfileCredential): unknown {
+  if (credential.type === "api_key") {
+    return credential.keyRef;
+  }
+  if (credential.type === "token") {
+    return credential.tokenRef;
+  }
+  if (credential.type === "oauth") {
+    return credential.oauthRef;
+  }
+  return undefined;
+}
+
+/**
+ * Exact Vault item IDs referenced by active (non-revoked) auth-profile credentials.
+ * Deleted profiles are absent from `profiles`; revoked profiles are skipped.
+ */
+export function providerVaultItemIdsFromProfiles(
+  profiles: Record<string, AuthProfileCredential>,
+  usageStats?: Record<string, ProfileUsageStats>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const [profileId, credential] of Object.entries(profiles)) {
+    if (credential.type === "machine" || isRevokedProviderProfile(usageStats?.[profileId])) {
+      continue;
+    }
+    const ref = coerceSecretRef(credentialSecretRef(credential));
+    if (ref?.source === "vault" && ref.id.trim()) {
+      ids.add(ref.id.trim());
+    }
+  }
+  return ids;
+}
+
+/** Exact Vault item IDs referenced by `providers.db` router-panel management keys. */
+export function providerManagementVaultItemIds(db: DatabaseSync): string[] {
+  if (!hasTable(db, "providers")) {
+    return [];
+  }
+  const columns = new Set(
+    (db.prepare("PRAGMA table_info(providers)").all() as Array<{ name: string }>).map((column) => column.name),
+  );
+  if (!columns.has("meta_json")) {
+    return [];
+  }
+  const rows = db
+    .prepare(
+      `SELECT json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') AS id
+         FROM providers
+        WHERE meta_json IS NOT NULL
+          AND json_valid(meta_json)
+          AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') IS NOT NULL`,
+    )
+    .all() as Array<{ id: unknown }>;
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (typeof row.id === "string" && row.id.trim()) {
+      ids.push(row.id.trim());
+    }
+  }
+  return ids;
+}
+
+/**
+ * Reads Vault item IDs directly referenced by live active provider credentials
+ * (canonical `auth-profiles.json`, no external sync) and `providers.db` router
+ * management keys. Fails closed per store: an unreadable store contributes no IDs.
+ */
+export async function defaultProviderVaultItemIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  try {
+    const { loadAuthProfileStore } = await import("../agents/auth-profiles/store.js");
+    const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    for (const id of providerVaultItemIdsFromProfiles(store.profiles, store.usageStats)) {
+      ids.add(id);
+    }
+  } catch {
+    // Fail closed: an unreadable auth-profiles store exempts zero Vault items.
+  }
+  try {
+    for (const id of readStateDatabase("providers.db", providerManagementVaultItemIds)) {
+      ids.add(id);
+    }
+  } catch {
+    // Fail closed: an unreadable providers.db exempts zero Vault items.
+  }
+  return ids;
+}
+
+/**
+ * True when `profiles` contains at least one active, usable AI provider
+ * credential once restored against `availableVaultIds` (the union of Vault item
+ * IDs carried in the backup and Vault item IDs already held on the target).
+ *
+ * A vault-sourced `keyRef` / `tokenRef` / `oauthRef` counts as usable ONLY when
+ * `availableVaultIds.has(ref.id)`. Inline secrets and non-vault refs (`env`,
+ * `file`, `exec`) count as usable. Platform infrastructure profiles (non-plan)
+ * and machine sign-ins do not count.
+ */
+export function hasUsableProviderCredentials(
+  profiles: Record<string, AuthProfileCredential>,
+  availableVaultIds: ReadonlySet<string>,
+  usageStats?: Record<string, ProfileUsageStats>,
+): boolean {
+  for (const [profileId, credential] of Object.entries(profiles)) {
+    if (credential.type === "machine") {
+      continue;
+    }
+    if (isPlatformOwnedProfile(profileId, credential) && !isPlayerOnePlanAccount(profileId)) {
+      continue;
+    }
+    if (isRevokedProviderProfile(usageStats?.[profileId])) {
+      continue;
+    }
+    if (credential.type === "api_key" && typeof credential.key === "string" && credential.key.trim().length > 0) {
+      return true;
+    }
+    if (credential.type === "token" && typeof credential.token === "string" && credential.token.trim().length > 0) {
+      return true;
+    }
+    if (
+      credential.type === "oauth" &&
+      ((typeof credential.access === "string" && credential.access.trim().length > 0) ||
+        (typeof credential.refresh === "string" && credential.refresh.trim().length > 0))
+    ) {
+      return true;
+    }
+    const ref = coerceSecretRef(credentialSecretRef(credential));
+    if (!ref) {
+      continue;
+    }
+    if (ref.source === "vault") {
+      if (availableVaultIds.has(ref.id.trim())) {
+        return true;
+      }
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when the live instance currently holds at least one usable AI provider
+ * credential in its canonical auth store (against live Vault item IDs). Fails
+ * closed to `false` if either store cannot be read.
+ */
+export async function hasLiveUsableProviderCredentials(): Promise<boolean> {
+  try {
+    const { loadAuthProfileStore } = await import("../agents/auth-profiles/store.js");
+    const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    const vaultIds = new Set<string>();
+    try {
+      const { getVaultService } = await import("../vault/runtime.js");
+      const service = await getVaultService();
+      const items = await service.listItems({
+        principalType: "operator",
+        principalId: "backup-restore",
+        consumer: "backup-restore",
+        purpose: "check usable provider credentials after restore",
+        operator: true,
+      });
+      for (const item of items) {
+        if (item.id) {
+          vaultIds.add(item.id);
+        }
+      }
+    } catch {
+      // Unreadable vault -> vault-sourced credentials do not count as usable.
+    }
+    return hasUsableProviderCredentials(store.profiles, vaultIds, store.usageStats);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True ONLY when an auto-created personal Notes workspace folder has zero
+ * entries on disk (or does not exist yet). Fails closed (`false`) when the path
+ * is missing or cannot be read.
+ */
+function isWorkspaceDirEmpty(localPath: string | null): boolean {
+  if (!localPath || !localPath.trim()) {
+    return false;
+  }
+  if (!existsSync(localPath)) {
+    return true;
+  }
+  try {
+    return readdirSync(localPath).length === 0;
+  } catch {
+    return false;
+  }
 }
 
 /** The entries of a folder, or none when it does not exist. */

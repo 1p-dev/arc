@@ -12,7 +12,24 @@ import type { GatewayClient } from "./types.js";
 const NOW = 1_800_000_000_000;
 const world = vi.hoisted(() => ({ records: new Map<string, unknown>() }));
 const settings = vi.hoisted(() => ({ write: vi.fn() }));
+const bindings = vi.hoisted(() => ({
+  write: vi.fn((_harness: string, patch: Record<string, unknown>) => ({ accounts: [], ...patch })),
+}));
 vi.mock("../harness-pool/reporting-store.js", () => ({ writeHarnessSetting: settings.write }));
+vi.mock("../harness-pool/pool-binding.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../harness-pool/pool-binding.js")>()),
+  writeHarnessBinding: bindings.write,
+}));
+vi.mock("../../agents/routing/pools-store.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../agents/routing/pools-store.js")>();
+  return {
+    ...real,
+    readAccountPool: (id: string) =>
+      id === "studio"
+        ? { id: "studio", name: "Studio Pool", isDefault: false, accountOrder: [], strategy: { kind: "inherit" } }
+        : real.readAccountPool(id),
+  };
+});
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
@@ -129,7 +146,10 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
 });
 
 describe("harnesses.settings.set", () => {
-  beforeEach(() => settings.write.mockClear());
+  beforeEach(() => {
+    settings.write.mockClear();
+    bindings.write.mockClear();
+  });
 
   it("sets reporting and Claude Code's connectors, or puts one back on its default", async () => {
     expect(
@@ -144,6 +164,50 @@ describe("harnesses.settings.set", () => {
     expect(settings.write).toHaveBeenLastCalledWith("claude", "connectors", "default");
   });
 
+  it("sets Mode 1 poolId and routingProfile on endpoint-routed harnesses and rejects Mode 2 fields", async () => {
+    const [ok, payload] = await send("harnesses.settings.set", operatorUi, {
+      harness: "claude",
+      poolId: "studio",
+      routingProfile: "coding",
+    });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      ok: true,
+      harness: "claude",
+      transportMode: "endpoint-routed",
+      poolId: "studio",
+      routingProfile: "coding",
+    });
+    expect(bindings.write).toHaveBeenCalledWith("claude", { poolId: "studio", routingProfile: "coding" });
+
+    const [badMode] = await send("harnesses.settings.set", operatorUi, {
+      harness: "claude",
+      defaultMachineId: "mac-studio",
+    });
+    expect(badMode).toBe(false);
+  });
+
+  it("sets Mode 2 defaultMachineId on machine-signed-in harnesses and rejects Mode 1 poolId", async () => {
+    const [ok, payload] = await send("harnesses.settings.set", operatorUi, {
+      harness: "antigravity",
+      defaultMachineId: "mac-studio",
+    });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      ok: true,
+      harness: "antigravity",
+      transportMode: "machine-signed-in",
+      defaultMachineId: "mac-studio",
+    });
+    expect(bindings.write).toHaveBeenCalledWith("antigravity", { defaultMachineId: "mac-studio" });
+
+    const [badPool] = await send("harnesses.settings.set", operatorUi, {
+      harness: "antigravity",
+      poolId: "studio",
+    });
+    expect(badPool).toBe(false);
+  });
+
   it("refuses a setting a harness does not have, an unknown value, and a harness Arc does not define", async () => {
     const refused = async (params: Record<string, unknown>) =>
       (await send("harnesses.settings.set", operatorUi, params))[0];
@@ -152,5 +216,23 @@ describe("harnesses.settings.set", () => {
     expect(await refused({ harness: "claude", setting: "reporting", value: "maybe" })).toBe(false);
     expect(await refused({ harness: "cursor", setting: "reporting", value: "off" })).toBe(false);
     expect(settings.write).not.toHaveBeenCalled();
+  });
+
+  it("refuses non-operator loopback callers from mutating poolId, routingProfile, or defaultMachineId directly (Astra P2)", async () => {
+    for (const patch of [
+      { harness: "claude", poolId: "studio" },
+      { harness: "claude", routingProfile: "coding" },
+      { harness: "antigravity", defaultMachineId: "mac-studio" },
+    ]) {
+      const [ok, payload, error] = await send("harnesses.settings.set", agentTool, patch);
+      expect(ok).toBe(false);
+      expect(payload).toMatchObject({
+        code: "needs_operator_confirmation",
+        requiresConfirmation: true,
+        harness: patch.harness,
+      });
+      expect(error?.message).toMatch(/confirmation card/i);
+    }
+    expect(bindings.write).not.toHaveBeenCalled();
   });
 });

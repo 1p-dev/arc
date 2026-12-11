@@ -8,6 +8,8 @@
  * notice names it. The host's Vertex credentials are not visible here; the
  * runtime lists a Vertex entry itself when the host has them.
  */
+import type { ConnectableProvider } from "@/lib/providerConnectCards";
+
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
 
 function isLoopbackUrl(value: unknown): boolean {
@@ -19,11 +21,31 @@ function isLoopbackUrl(value: unknown): boolean {
   }
 }
 
-export function configEntryRunsWithoutKey(id: string, entry: unknown): boolean {
+/** Derive provider ids that run without an API key from `providers.available` metadata. */
+export function keylessProviderIdsFromAvailable(rows: readonly ConnectableProvider[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (row.catalogWithoutAuth === true || row.connectCards?.some((card) => card.auth === "keyless")) {
+      ids.add(row.id.trim().toLowerCase());
+    }
+  }
+  return ids;
+}
+
+export function configEntryRunsWithoutKey(
+  id: string,
+  entry: unknown,
+  keylessProviderIds?: ReadonlySet<string>,
+): boolean {
   if (!entry || typeof entry !== "object") return false;
   const e = entry as { auth?: unknown; baseUrl?: unknown; api?: unknown; models?: unknown };
   const provider = id.trim().toLowerCase();
-  if (provider === "ollama" || provider === "amazon-bedrock" || e.auth === "aws-sdk") return true;
+  if (e.auth === "aws-sdk") return true;
+  if (keylessProviderIds) {
+    if (keylessProviderIds.has(provider)) return true;
+  } else if (provider === "ollama" || provider === "amazon-bedrock") {
+    return true;
+  }
   return (
     (e.auth === undefined || e.auth === "api-key") &&
     isLoopbackUrl(e.baseUrl) &&

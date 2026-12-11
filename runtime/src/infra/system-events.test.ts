@@ -12,6 +12,7 @@ import {
   peekSystemEventEntries,
   peekSystemEvents,
   resetSystemEventsForTest,
+  resolveSystemEventOriginClass,
 } from "./system-events.js";
 
 type SystemEventsModule = typeof import("./system-events.js");
@@ -229,6 +230,118 @@ describe("system events (session routing)", () => {
     });
     expect(result).toContain("Node: Mac Studio");
     expect(result).not.toContain("last input");
+  });
+
+  it("caps outside and inside queues independently so 25 outside wakes evict no operator event", () => {
+    const key = "agent:main:test-per-class-cap";
+    expect(resolveSystemEventOriginClass(undefined)).toBe("inside");
+    expect(resolveSystemEventOriginClass("operator")).toBe("inside");
+    expect(resolveSystemEventOriginClass("api")).toBe("outside");
+    expect(resolveSystemEventOriginClass("hook")).toBe("outside");
+
+    enqueueSystemEvent("Operator note 1", { sessionKey: key });
+    enqueueSystemEvent("Operator note 2", { sessionKey: key, origin: "operator" });
+    for (let i = 1; i <= 25; i += 1) {
+      enqueueSystemEvent(`Software wake ${i}`, { sessionKey: key, origin: "api" });
+    }
+
+    const inside = peekSystemEventEntries(key, { originClass: "inside" });
+    const outside = peekSystemEventEntries(key, { originClass: "outside" });
+    expect(inside.map((event) => event.text)).toEqual(["Operator note 1", "Operator note 2"]);
+    expect(outside).toHaveLength(20);
+    expect(outside[0]?.text).toBe("Software wake 6");
+    expect(outside.at(-1)?.text).toBe("Software wake 25");
+  });
+
+  it("includes origin class in consecutive duplicate suppression and context-change checks", () => {
+    const key = "agent:main:test-class-dedupe";
+    expect(enqueueSystemEvent("Same text", { sessionKey: key, contextKey: "ctx:1" })).toBe(true);
+    expect(enqueueSystemEvent("Same text", { sessionKey: key, contextKey: "ctx:1", origin: "api" })).toBe(true);
+    // Consecutive duplicate inside the same class is still skipped.
+    expect(enqueueSystemEvent("Same text", { sessionKey: key, contextKey: "ctx:1", origin: "hook" })).toBe(false);
+    // Outside event with a different contextKey does not disturb inside context-change tracking.
+    expect(enqueueSystemEvent("Webhook ping", { sessionKey: key, contextKey: "hook:9", origin: "hook" })).toBe(true);
+    expect(isSystemEventContextChanged(key, "ctx:1")).toBe(false);
+    expect(isSystemEventContextChanged(key, "hook:9", { originClass: "outside" })).toBe(false);
+  });
+
+  it("supports allowDuplicate and explicit ts when moving events without dropping consecutive matches", () => {
+    const key = "agent:main:test-allow-duplicate";
+    const firstTs = 1_700_000_001_000;
+    const secondTs = 1_700_000_002_000;
+
+    expect(
+      enqueueSystemEvent("Repeated alert", {
+        sessionKey: key,
+        contextKey: "hook:dup",
+        origin: "hook",
+        ts: firstTs,
+      }),
+    ).toBe(true);
+    // Default behavior still skips consecutive duplicates within the same class/context/authority.
+    expect(
+      enqueueSystemEvent("Repeated alert", {
+        sessionKey: key,
+        contextKey: "hook:dup",
+        origin: "hook",
+      }),
+    ).toBe(false);
+    // allowDuplicate bypasses consecutive-duplicate suppression and preserves the supplied timestamp.
+    expect(
+      enqueueSystemEvent("Repeated alert", {
+        sessionKey: key,
+        contextKey: "hook:dup",
+        origin: "hook",
+        allowDuplicate: true,
+        ts: secondTs,
+      }),
+    ).toBe(true);
+
+    const entries = peekSystemEventEntries(key, { originClass: "outside" });
+    expect(entries).toHaveLength(2);
+    expect(entries.map((entry) => ({ text: entry.text, ts: entry.ts, origin: entry.origin }))).toEqual([
+      { text: "Repeated alert", ts: firstTs, origin: "hook" },
+      { text: "Repeated alert", ts: secondTs, origin: "hook" },
+    ]);
+  });
+
+  it("drains inside and outside events separately without mixing classes", async () => {
+    const key = "agent:main:test-class-drain";
+    enqueueSystemEvent("Operator exec done", { sessionKey: key, origin: "operator" });
+    enqueueSystemEvent("Software wake payload", { sessionKey: key, origin: "api" });
+    enqueueSystemEvent("Webhook alert", { sessionKey: key, origin: "hook" });
+
+    expect(hasSystemEvents(key, { originClass: "inside" })).toBe(true);
+    expect(hasSystemEvents(key, { originClass: "outside" })).toBe(true);
+
+    const insideBlock = await drainFormattedSystemEvents({
+      cfg,
+      sessionKey: key,
+      isMainSession: true,
+      isNewSession: false,
+      originClass: "inside",
+    });
+    expect(insideBlock).toContain("System: ");
+    expect(insideBlock).toContain("Operator exec done");
+    expect(insideBlock).not.toContain("Software wake payload");
+    expect(insideBlock).not.toContain("Webhook alert");
+    expect(hasSystemEvents(key, { originClass: "inside" })).toBe(false);
+    expect(hasSystemEvents(key, { originClass: "outside" })).toBe(true);
+
+    const outsideBlock = await drainFormattedSystemEvents({
+      cfg,
+      sessionKey: key,
+      isMainSession: true,
+      isNewSession: false,
+      originClass: "outside",
+    });
+    expect(outsideBlock).toBeDefined();
+    for (const line of outsideBlock!.split("\n")) {
+      expect(line.startsWith("System (untrusted): ")).toBe(true);
+    }
+    expect(outsideBlock).toContain("Software wake payload");
+    expect(outsideBlock).toContain("Webhook alert");
+    expect(hasSystemEvents(key)).toBe(false);
   });
 });
 

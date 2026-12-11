@@ -13,6 +13,7 @@ import {
 import {
   buildHeaderChips,
   buildHeaderStatusTabs,
+  chipCooldown,
   cooldownForChip,
   formatRemaining,
   headerChipAlertStateKey,
@@ -427,8 +428,8 @@ describe("consolidated header status", () => {
     expect(byKey["anthropic:fourth"]?.label).toBe("Claude 4");
     // A single-account family is named too: its tile no longer leans on the logo alone.
     expect(byKey["openai-codex:default"]?.label).toBe("Personal");
-    // The provider and the account stay together in the title the tile carries.
-    expect(byKey["anthropic:other"]?.title).toBe("Claude: third@example.com");
+    // The provider, account, and transport stay together in the title the tile carries.
+    expect(byKey["anthropic:other"]?.title).toBe("third@example.com · Claude · Direct");
   });
 
   it("carries the one account of a token-counted provider, so an xAI sign-in names its tile", () => {
@@ -1129,6 +1130,96 @@ describe("header chips follow the operator's provider order", () => {
       "anthropic:work",
     ]);
   });
+
+  it("orders Default Pool accounts first in exact flat priority order even when legacy providerOrder puts google-antigravity last", () => {
+    const chips = [
+      chip("Claude", "anthropic", "anthropic:d2-direct"),
+      chip("ChatGPT", "openai-codex", "openai-codex:default"),
+      chip("Antigravity", "google-antigravity", "google-antigravity:via:cliproxy:a8"),
+      chip("Antigravity", "google-antigravity", "google-antigravity:via:cliproxy:a9"),
+      chip("Ollama"),
+    ];
+
+    const sorted = sortHeaderChipsByProviderOrder(
+      chips,
+      ["anthropic", "openai-codex", "ollama", "google-antigravity"],
+      {
+        anthropic: ["anthropic:d2-direct"],
+        "openai-codex": ["openai-codex:default"],
+        "google-antigravity": ["google-antigravity:via:cliproxy:a9", "google-antigravity:via:cliproxy:a8"],
+      },
+      [
+        "google-antigravity:via:cliproxy:a8",
+        "anthropic:d2-direct",
+        "google-antigravity:via:cliproxy:a9",
+      ],
+    );
+
+    expect(sorted.map((c) => c.profileId ?? c.family)).toEqual([
+      "google-antigravity:via:cliproxy:a8",
+      "anthropic:d2-direct",
+      "google-antigravity:via:cliproxy:a9",
+      "openai-codex:default",
+      "Ollama",
+    ]);
+  });
+
+  it("distinguishes duplicate-named Direct and via CLIProxyAPI accounts in tab titles while keeping tile labels crisp", () => {
+    const via = {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a8",
+      ref: "a8",
+      label: "CLIProxyAPI",
+    };
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:d2-direct": { provider: "anthropic", profileSource: "oauth", customName: "D2", fetchedAt: 0 },
+        "anthropic:via:cliproxy:a1": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          customName: "D2",
+          via: { ...via, prefix: "a1", ref: "a1" },
+          fetchedAt: 0,
+        },
+        "google-antigravity:via:cliproxy:a8": {
+          provider: "google-antigravity",
+          profileSource: "oauth",
+          customName: "D2",
+          via,
+          fetchedAt: 0,
+        },
+      },
+      providerIds: ["anthropic", "google-antigravity"],
+    };
+    const providers = [
+      claudeSnap({ profileId: "anthropic:d2-direct" }),
+      { ...claudeSnap({ profileId: "anthropic:via:cliproxy:a1" }), viaLabel: "CLIProxyAPI" },
+      {
+        provider: "google-antigravity",
+        displayName: "Google Antigravity",
+        profileId: "google-antigravity:via:cliproxy:a8",
+        viaLabel: "CLIProxyAPI",
+        windows: [{ label: "Week", usedPercent: 38 }],
+      },
+    ];
+
+    const chips = sortHeaderChipsByProviderOrder(
+      buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null }),
+      ["anthropic", "google-antigravity"],
+      {},
+      ["google-antigravity:via:cliproxy:a8", "anthropic:via:cliproxy:a1", "anthropic:d2-direct"],
+    );
+    const tabs = buildHeaderStatusTabs(chips);
+
+    expect(tabs.map((tab) => tab.label)).toEqual(["D2", "D2", "D2"]);
+    expect(tabs.map((tab) => tab.title)).toEqual([
+      "D2 · Antigravity · via CLIProxyAPI",
+      "D2 · Claude · via CLIProxyAPI",
+      "D2 · Claude · Direct",
+    ]);
+  });
 });
 
 /**
@@ -1360,5 +1451,96 @@ describe("a switched-off account leaves the header even when a sibling stays", (
     });
 
     expect(chips.map((chip) => chip.profileId)).toEqual(["openai-codex:one"]);
+  });
+});
+
+describe("via CLIProxyAPI header chips reflect standard externalCooldown and status", () => {
+  it("shows Paused with externalCooldown retryAt and surfaces error status once cooldown expires", () => {
+    const now = 1_796_240_000_000;
+    const retryAt = now + 11 * 3600_000 + 58 * 60_000;
+    const via = {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a7",
+      ref: "a7",
+      label: "CLIProxyAPI",
+    };
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:via:cliproxy:a7": {
+          provider: "anthropic",
+          profileId: "anthropic:via:cliproxy:a7",
+          profileSource: "oauth",
+          accountKind: "subscription",
+          customName: "D4",
+          email: "d4@example.com",
+          fetchedAt: 0,
+          via,
+        },
+      },
+      profiles: {
+        "anthropic:via:cliproxy:a7": {
+          id: "anthropic:via:cliproxy:a7",
+          provider: "anthropic",
+          type: "oauth",
+          accountKind: "subscription",
+          customName: "D4",
+          via,
+        },
+      },
+      providerIds: ["anthropic"],
+    };
+
+    const providers: ProviderUsageSnapshot[] = [
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a7",
+        viaLabel: "CLIProxyAPI",
+        status: "active",
+        externalCooldown: { until: retryAt, reason: "router_unavailable" },
+        windows: [
+          { label: "5h", usedPercent: 1 },
+          { label: "Week", usedPercent: 82 },
+          { label: "Fable 5", usedPercent: 7 },
+        ],
+      },
+    ];
+
+    const [chip] = buildHeaderChips({
+      providers,
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+      now,
+    });
+    expect(chip).toBeDefined();
+    expect(chip!.family).toBe("Claude");
+    expect(chip!.viaLabel).toBe("CLIProxyAPI");
+    const cooled = chipCooldown({}, chip!, now);
+    expect(cooled).toEqual(
+      expect.objectContaining({
+        profileId: "anthropic:via:cliproxy:a7",
+        until: retryAt,
+        reason: "router_unavailable",
+      }),
+    );
+    const state = headerChipTileState(chip!, cooled);
+    expect(state).toEqual({ kind: "paused", until: retryAt });
+    expect(tileValueText(state)).toBe("Paused");
+    expect(tileCaptionText(state, now)).toBe("back in 11h 58m");
+
+    // Once externalCooldown expires, do not show a stale Paused state; an error status surfaces clearly.
+    const errorChip = {
+      ...chip!,
+      provider: { ...providers[0], status: "error" as const, error: "Unavailable in CLIProxyAPI" },
+    };
+    const expiredCooled = chipCooldown({}, errorChip, retryAt + 1_000);
+    expect(expiredCooled).toBeNull();
+    expect(resolveHeaderProviderAlert(errorChip, expiredCooled)).toEqual({
+      kind: "error",
+      error: "Unavailable in CLIProxyAPI",
+    });
   });
 });

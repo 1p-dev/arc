@@ -91,7 +91,12 @@ export function isInsideOrigin(origin: MessageOrigin | undefined): boolean {
  * turn whose records would not read, and a system entry whose origin only its chat's door gave (`doorDefault`).
  */
 export function turnIsInside(turn: TurnOrigin): boolean {
-  return turn.unreadable !== true && turn.doorDefault !== true && turn.origin === "operator";
+  return (
+    turn.unreadable !== true &&
+    turn.doorDefault !== true &&
+    turn.unverifiedReason === undefined &&
+    turn.origin === "operator"
+  );
 }
 
 /** The facts a door knows about a message entering a session, as a run receives them. */
@@ -194,6 +199,13 @@ export type TurnOriginFacts = {
    * callback), which carries that turn's origin. One without it is outside.
    */
   scheduledEntry?: boolean;
+  /**
+   * A turnless step on the session (heartbeat, exec-event, maintenance, or
+   * internal_system with no turn of its own): takes the session's own origin
+   * (`sessionOrigin`, already narrowed by `jobOrigin`), never `lastTurnOrigin`
+   * and never `doorDefault` (Design Gate item 2).
+   */
+  turnlessSessionStep?: boolean;
   /** The origin of the session's last turn, for a system entry that carries none. */
   lastTurnOrigin?: MessageOrigin;
   /**
@@ -208,6 +220,13 @@ export type TurnOriginFacts = {
   agentStartedSession?: boolean;
   entry: MessageEntryFacts;
 };
+
+/** Why a post-restart turn-start check could not verify the row's recorded turn origin (fails closed). */
+export type TurnOriginUnverifiedReason =
+  | "turn-start-scan-cap"
+  | "unreadable-transcript"
+  | "turn-start-mismatch"
+  | "no-turn-start";
 
 /**
  * A turn's origin, and whether it reached this session from elsewhere: from
@@ -241,6 +260,24 @@ export type TurnOrigin = {
    * what it sends, starts or schedules carries no inside origin (`turnProvenanceStamp`).
    */
   sessionRefused?: true;
+  /**
+   * Why a post-restart continuation could not verify its turn start against the transcript (`turn-start-transcript.ts`):
+   * kept on the refused turn so the refusal names the real reason instead of blaming an upstream turn.
+   */
+  unverifiedReason?: TurnOriginUnverifiedReason;
+  /**
+   * A phone call from the operator's own number (`telephonyTurn === true && senderIsOwner === true` at the door).
+   * Keeps `origin: "phone"` so `turnIsInside` stays false and the paired computer and coding harnesses stay refused
+   * (Frank, 24 Nov 2026), while letting the outside-turn dispatch gate preserve owner tools on the call. Never copied
+   * by `turnProvenanceStamp`.
+   */
+  ownerPhoneTurn?: true;
+  /**
+   * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for
+   * a `hook` ingress turn (T-1210). Checked alongside the stored ingress row
+   * against per-agent `trustedRelayHooks`. Never copied by `turnProvenanceStamp`.
+   */
+  hookSourceId?: string;
 };
 
 /**
@@ -249,12 +286,16 @@ export type TurnOrigin = {
  * stamps, copied, never recomputed. Every send that stamps a message from its
  * sending turn spreads this, so none is dropped on the way.
  *
- * A turn the inside rule refuses for its marks (`unreadable`, `doorDefault`), or whose session may not pass an inside
- * origin on (`sessionRefused`), passes on no inside origin: the message
+ * A turn the inside rule refuses for its marks (`unreadable`, `doorDefault`, `unverifiedReason`), or whose session may
+ * not pass an inside origin on (`sessionRefused`), passes on no inside origin: the message
  * carries none, which is outside, so an unknown turn never becomes inside one hop on. An outside origin is kept.
  */
 export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: MessageOrigin } & ScheduledJobsStamp {
-  const unproven = turn?.unreadable === true || turn?.doorDefault === true || turn?.sessionRefused === true;
+  const unproven =
+    turn?.unreadable === true ||
+    turn?.doorDefault === true ||
+    turn?.sessionRefused === true ||
+    turn?.unverifiedReason !== undefined;
   const origin = unproven && isInsideOrigin(turn?.origin) ? undefined : turn?.origin;
   return { ...originStamp(origin), ...scheduledJobsStamp(turn) };
 }
@@ -298,6 +339,12 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
   if (facts.fromAnotherSession) {
     return { passedOn: true };
   }
+  if (facts.turnlessSessionStep) {
+    if (facts.sessionOrigin !== undefined) {
+      return { origin: facts.sessionOrigin, passedOn: false };
+    }
+    return { passedOn: true };
+  }
   if (facts.systemEntry) {
     if (facts.scheduledEntry) {
       return { passedOn: true };
@@ -319,7 +366,14 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
     }
     return { origin: systemEntryOrigin(facts.entry), passedOn: false, doorDefault: true };
   }
-  return { origin: resolveEntryOrigin(facts.entry), passedOn: false };
+  const origin = resolveEntryOrigin(facts.entry);
+  return {
+    origin,
+    passedOn: false,
+    ...(origin === "phone" && facts.entry.telephonyTurn === true && facts.entry.senderIsOwner === true
+      ? { ownerPhoneTurn: true as const }
+      : {}),
+  };
 }
 
 /**
@@ -393,6 +447,9 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
     ...(stated.doorDefault || held.doorDefault ? { doorDefault: true as const } : {}),
     ...(stated.sessionRefused || held.sessionRefused ? { sessionRefused: true as const } : {}),
     ...(stated.unreadable || held.unreadable ? { unreadable: true as const } : {}),
+    ...((held.unverifiedReason ?? stated.unverifiedReason)
+      ? { unverifiedReason: held.unverifiedReason ?? stated.unverifiedReason }
+      : {}),
     // Both lists: a job either names is one whose maker is judged, by a stamp only where both agree on it.
     ...mergeScheduledJobsCarriers(stated, held),
     // And a job the held origin only received stays received, so nothing the turn passes on carries it (A-1125-28).
@@ -412,4 +469,32 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
  */
 export function originToRecord(startingTurn: TurnOrigin): MessageOrigin | undefined {
   return turnProvenanceStamp(startingTurn).origin;
+}
+
+/**
+ * Pure. Whether a typed system entry carries its own origin rather than continuing the receiving session's previous
+ * turn: a timer's callback, a session-end notice, or a post-roll runtime notice carrying `data.originRecorded`
+ * (`run-result`, `wait-ended`, `open-wait`, `scheduled-task-alert`). Shared by idle turn resolution
+ * (`agents/turn-origin.ts`) and mid-turn steering (`agents/steering.ts`) so a stampless self-originating notice never
+ * falls back to or joins an operator turn.
+ */
+export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
+  if (typeof entry !== "object" || entry === null) {
+    return false;
+  }
+  const type = (entry as { type?: unknown }).type;
+  if (
+    type === "timer-callback" ||
+    type === "session-end" ||
+    type === "job-completion" ||
+    type === "job-cancelled" ||
+    type === "job-cancelled-stop"
+  ) {
+    return true;
+  }
+  if (type === "run-result" || type === "wait-ended" || type === "open-wait" || type === "scheduled-task-alert") {
+    const data = (entry as { data?: unknown }).data;
+    return typeof data === "object" && data !== null && (data as { originRecorded?: unknown }).originRecorded === true;
+  }
+  return false;
 }

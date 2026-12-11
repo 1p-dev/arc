@@ -3,18 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { SkillNoteWriterRow } from "../agents/memory/skill-note-writers.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { insertTeamRecord } from "../teams/store.js";
 import type { VaultItemMetadata } from "../vault/types.js";
+import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION } from "./census.js";
 import {
   FRESH_CHECK_STORE_KEYS,
   UNREADABLE_STORE_EXAMPLE,
   checkFresh,
+  hasUsableProviderCredentials,
   isBootDefault,
   operatorProviderAccountIds,
   operatorProviderConnections,
   operatorRoutingEntries,
+  providerManagementVaultItemIds,
+  providerVaultItemIdsFromProfiles,
   type FreshCheckSources,
   type WorkspaceFacts,
 } from "./fresh-check.js";
@@ -47,7 +52,9 @@ function newTenant(): {
   channels: unknown;
   providerAccounts: string[];
   apiKeys: Array<{ name: string; revokedAt: number | null }>;
-  vault: Array<{ title: string; metadata: VaultItemMetadata }>;
+  vault: Array<{ id?: string; title: string; metadata: VaultItemMetadata }>;
+  noteWriters: SkillNoteWriterRow[];
+  skillFolders: Map<string, { files: string[]; notesSha256: string | null }>;
   listed: Record<(typeof LISTED)[number], string[]>;
 } {
   const workspaces = new Map<string, WorkspaceFacts>([
@@ -69,6 +76,8 @@ function newTenant(): {
     providerAccounts: [],
     apiKeys: [{ name: "search-indexer history reader", revokedAt: null }],
     vault: [],
+    noteWriters: [],
+    skillFolders: new Map(),
     listed: {
       hostedSites: [],
       dynamicTools: [],
@@ -109,6 +118,8 @@ function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources
     providerAccountIds: async () => world.providerAccounts,
     apiKeys: () => world.apiKeys,
     vaultItems: async () => world.vault,
+    noteWriters: () => world.noteWriters,
+    skillFolder: (id) => world.skillFolders.get(id) ?? null,
     hostedSites: () => world.listed.hostedSites,
     dynamicTools: async () => world.listed.dynamicTools,
     installedHooks: () => world.listed.installedHooks,
@@ -320,6 +331,75 @@ describe("the databases a restore replaces whole", () => {
         "the provider order",
         "ignored old/model",
       ]);
+    } finally {
+      done();
+    }
+  });
+
+  it("ignores an empty auto-seeded Default Pool, and detects customized pools and agent_pools bindings", () => {
+    const { db, done } = database(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE account_pools (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        account_order_json TEXT NOT NULL,
+        disabled_kinds_json TEXT,
+        strategy_json TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE agent_pools (
+        agent_id TEXT PRIMARY KEY,
+        pool_id TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      INSERT INTO account_pools VALUES ('default', 'Default Pool', 1, '[]', NULL, '{"kind":"inherit"}', 0, 1, 1);
+    `);
+    try {
+      expect(operatorRoutingEntries(db)).toEqual([]);
+
+      // The one-time pool seed (D-1207) puts a new hosted tenant's plan account in Default: still fresh.
+      db.exec(
+        `UPDATE account_pools SET account_order_json = '["player-one-provider:plan-trial"]' WHERE id = 'default';`,
+      );
+      expect(operatorRoutingEntries(db)).toEqual([]);
+
+      db.exec(`
+        UPDATE account_pools SET account_order_json = '["anthropic:direct"]' WHERE id = 'default';
+        INSERT INTO account_pools VALUES ('studio', 'Studio', 0, '["openai:work"]', NULL, '{"kind":"inherit"}', 1, 2, 2);
+        INSERT INTO agent_pools VALUES ('coder', 'studio', 2);
+      `);
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool", "pool Studio", "agent pool coder"]);
+    } finally {
+      done();
+    }
+  });
+
+  it("treats a Default Pool placement override as operator-customized and NULL placement as fresh", () => {
+    const { db, done } = database(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE account_pools (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        account_order_json TEXT NOT NULL,
+        disabled_kinds_json TEXT,
+        strategy_json TEXT NOT NULL,
+        placement TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      INSERT INTO account_pools VALUES ('default', 'Default Pool', 1, '[]', NULL, '{"kind":"inherit"}', NULL, 0, 1, 1);
+    `);
+    try {
+      expect(operatorRoutingEntries(db)).toEqual([]);
+      db.exec(`UPDATE account_pools SET placement = 'fill' WHERE id = 'default';`);
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool"]);
     } finally {
       done();
     }
@@ -707,5 +787,524 @@ describe("a full restore is decided by the plan, never the selection", () => {
   it("treats a manifest too old for a plan as a full restore when the archive holds the part", () => {
     expect(planAppliesInstance(null, diff)).toBe(true);
     expect(planAppliesInstance(null, diff.slice(0, 1))).toBe(false);
+  });
+});
+
+describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
+  const userMeta = (title: string): VaultItemMetadata => ({
+    title,
+    kind: "secret-text" as const,
+    tags: [],
+    aliases: [],
+  });
+
+  it("exempts only the exact asking chat and recorded unlock Vault item, never subagents, second chats, or other Vault items", async () => {
+    const world = newTenant();
+    world.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    world.vault = [{ id: "v-unlock-1", title: "Backup unlock code", metadata: userMeta("Backup unlock code") }];
+
+    // Without ownTraces (Backups page), both findings still fail freshness.
+    const pageFindings = findings(await checkFresh(sources(world), at));
+    expect(pageFindings.map((f) => f.area)).toEqual([
+      { kind: "entity", entityType: "chat" },
+      { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+    ]);
+
+    // With exact ownTraces (asking chat + recorded unlock Vault item), the Arc is fresh.
+    expect(
+      await checkFresh(sources(world), at, {
+        chatSessionKey: "agent:main:main",
+        unlockVaultItemId: "v-unlock-1",
+      }),
+    ).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+
+    // A subagent chat of the asking chat is NOT exempted.
+    const withSubagent = newTenant();
+    withSubagent.candidates.chat = [
+      { id: "agent:main:main", name: "Restore chat" },
+      { id: "agent:main:main:subagent:helper-1", name: "Helper" },
+    ];
+    expect(findings(await checkFresh(sources(withSubagent), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Helper"] },
+    ]);
+
+    // A second chat is NOT exempted.
+    const withSecondChat = newTenant();
+    withSecondChat.candidates.chat = [
+      { id: "agent:main:main", name: "Restore chat" },
+      { id: "agent:main:aa:other", name: "Other chat" },
+    ];
+    expect(findings(await checkFresh(sources(withSecondChat), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Other chat"] },
+    ]);
+
+    // A second Vault item or a mismatched id is NOT exempted.
+    const withTwoVaultItems = newTenant();
+    withTwoVaultItems.vault = [
+      { id: "v-unlock-1", title: "Backup unlock code", metadata: userMeta("Backup unlock code") },
+      { id: "v-other-2", title: "Stripe key", metadata: userMeta("Stripe key") },
+    ];
+    expect(findings(await checkFresh(sources(withTwoVaultItems), at, { unlockVaultItemId: "v-unlock-1" }))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Stripe key"],
+      },
+    ]);
+    expect(
+      findings(
+        await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main", unlockVaultItemId: "v-different" }),
+      ),
+    ).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Backup unlock code"],
+      },
+    ]);
+
+    // An unreadable/locked Vault is NEVER exempted even when unlockVaultItemId is present.
+    const lockedVault = await checkFresh(
+      {
+        ...sources(newTenant()),
+        vaultItems: async () => {
+          throw new Error("vault locked");
+        },
+      },
+      at,
+      { chatSessionKey: "agent:main:main", unlockVaultItemId: "v-unlock-1" },
+    );
+    expect(findings(lockedVault)).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: [UNREADABLE_STORE_EXAMPLE],
+      },
+    ]);
+  });
+
+  describe("T-1207: old backup codes and the asking chat's own notes", () => {
+    const vaultArea = { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" } as const;
+    const codeMeta = (title: string, sourceType: string, tag: string): VaultItemMetadata => ({
+      title,
+      kind: "secret-text",
+      tags: [tag],
+      aliases: [],
+      provenance: { sourceType },
+    });
+
+    it("does not count an old backup code, but still counts any other Vault item and the page path", async () => {
+      const world = newTenant();
+      world.vault = [
+        {
+          id: "old-export",
+          title: "Arc backup unlock code",
+          metadata: codeMeta("a", "backup-export", "backup-unlock-code"),
+        },
+        { id: "old-move", title: "Arc backup move code", metadata: codeMeta("b", "backup-move", "backup-move-code") },
+      ];
+      expect(await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main" })).toEqual({
+        fresh: true,
+        checkedAt: "2026-09-30T12:00:00.000Z",
+      });
+      // The Backups page passes no own traces and stays strict.
+      expect(findings(await checkFresh(sources(world), at)).map((f) => f.area)).toEqual([vaultArea]);
+      // The sourceType alone, or the tag alone, is not a minted code.
+      world.vault.push(
+        { id: "forged-1", title: "Looks like a code", metadata: codeMeta("c", "backup-export", "other") },
+        { id: "forged-2", title: "Tag only", metadata: codeMeta("d", "user-prompt", "backup-unlock-code") },
+        { id: "plain", title: "Stripe key", metadata: userMeta("Stripe key") },
+      );
+      expect(findings(await checkFresh(sources(world), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+        { area: vaultArea, count: 3, examples: ["Looks like a code", "Tag only", "Stripe key"] },
+      ]);
+    });
+
+    const skillArea = { kind: "entity", entityType: "skill" } as const;
+    const ASKING = "agent:main:main";
+    const row = (sessionKey: string, sha256: string, writtenAt: number): SkillNoteWriterRow => ({
+      skill: "website-builder",
+      sessionKey,
+      sha256,
+      writtenAt,
+    });
+    function worldWithNote(): ReturnType<typeof newTenant> {
+      const world = newTenant();
+      world.candidates.skill = [{ id: "website-builder", name: "website-builder" }];
+      world.skillFolders.set("website-builder", { files: ["NOTES.md"], notesSha256: "sha-1" });
+      return world;
+    }
+    const run = (world: ReturnType<typeof newTenant>) => checkFresh(sources(world), at, { chatSessionKey: ASKING });
+
+    it("does not count a note only the asking chat saved", async () => {
+      const world = worldWithNote();
+      world.noteWriters = [row(ASKING, "sha-1", 1)];
+      expect(await run(world)).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+    });
+
+    it("counts a note another chat saved, one with no stamp, and the note when the page asks", async () => {
+      const other = worldWithNote();
+      other.noteWriters = [row("agent:main:aa:other", "sha-1", 1)];
+      expect(findings(await run(other))).toEqual([{ area: skillArea, count: 1, examples: ["website-builder"] }]);
+      const mixed = worldWithNote();
+      mixed.noteWriters = [row("agent:main:aa:other", "sha-0", 1), row(ASKING, "sha-1", 2)];
+      expect(findings(await run(mixed)).map((f) => f.area)).toEqual([skillArea]);
+      const unstamped = worldWithNote();
+      expect(findings(await run(unstamped)).map((f) => f.area)).toEqual([skillArea]);
+      const stamped = worldWithNote();
+      stamped.noteWriters = [row(ASKING, "sha-1", 1)];
+      expect(findings(await checkFresh(sources(stamped), at)).map((f) => f.area)).toEqual([skillArea]);
+      // A subagent of the asking chat is another session.
+      const sub = worldWithNote();
+      sub.noteWriters = [row(`${ASKING}:subagent:helper-1`, "sha-1", 1)];
+      expect(findings(await run(sub)).map((f) => f.area)).toEqual([skillArea]);
+    });
+
+    it("counts a note changed since the stamp, a taint row, a real skill folder and an unreadable table", async () => {
+      const edited = worldWithNote();
+      edited.noteWriters = [row(ASKING, "sha-0", 1)];
+      expect(findings(await run(edited)).map((f) => f.area)).toEqual([skillArea]);
+      const tainted = worldWithNote();
+      tainted.noteWriters = [row(ASKING, "sha-0", 1), row("", "sha-1", 2)];
+      expect(findings(await run(tainted)).map((f) => f.area)).toEqual([skillArea]);
+      const realSkill = worldWithNote();
+      realSkill.noteWriters = [row(ASKING, "sha-1", 1)];
+      realSkill.skillFolders.set("website-builder", { files: ["NOTES.md", "SKILL.md"], notesSha256: "sha-1" });
+      expect(findings(await run(realSkill)).map((f) => f.area)).toEqual([skillArea]);
+      const unreadable = worldWithNote();
+      unreadable.noteWriters = [row(ASKING, "sha-1", 1)];
+      const result = await checkFresh(
+        {
+          ...sources(unreadable),
+          noteWriters: () => {
+            throw new Error("db locked");
+          },
+        },
+        at,
+        { chatSessionKey: ASKING },
+      );
+      expect(findings(result).map((f) => f.area)).toEqual([skillArea]);
+    });
+  });
+
+  it("Gate B fresh-after-setup world passes as fresh with ownTraces, stays strict on the Backups page, and flips to not_fresh on each single extra item", async () => {
+    const askingKey = "agent:main:webchat:move-chat";
+    const providerKeyId = "v-provider-key-1";
+    const moveCodeId = "v-move-code-1";
+    const unlockCodeId = "v-unlock-code-1";
+
+    const gateBWorld = () => {
+      const world = newTenant();
+      // Auto-created empty personal Notes workspace from UI connect.
+      world.workspaces.set("ws_notes", {
+        slug: "notes",
+        agentId: null,
+        kind: "workspace",
+        description: PERSONAL_NOTES_WORKSPACE_DESCRIPTION,
+        isManual: false,
+        isEmpty: true,
+      });
+      world.candidates.workspace = [...(world.candidates.workspace ?? []), { id: "ws_notes", name: "Notes" }];
+      // Auto-started onboarding chat + the asking chat.
+      world.candidates.chat = [
+        { id: "agent:main:aa:onboarding", name: "Onboarding" },
+        { id: askingKey, name: "Move to new Arc" },
+      ];
+      // Provider account, connection, and routing created during onboarding.
+      world.providerAccounts = ["player-one-provider:default"];
+      world.listed.providerConnections = ["player-one-provider"];
+      world.listed.modelRouting = ["the default models", "the provider order", "pool Default Pool"];
+      // Three Vault items: provider's referenced key + move code + unlock code.
+      world.vault = [
+        { id: providerKeyId, title: "router live-check key D", metadata: userMeta("provider key") },
+        { id: moveCodeId, title: "Move code", metadata: userMeta("move code") },
+        { id: unlockCodeId, title: "Unlock code", metadata: userMeta("unlock code") },
+      ];
+      return world;
+    };
+
+    const gateBSources = (world: ReturnType<typeof newTenant>): Partial<FreshCheckSources> => ({
+      ...sources(world),
+      providerVaultItemIds: async () => new Set([providerKeyId]),
+    });
+
+    const ownTraces = {
+      chatSessionKey: askingKey,
+      unlockVaultItemId: unlockCodeId,
+      moveCodeVaultItemId: moveCodeId,
+      allowSetupTraces: true,
+    };
+
+    // 1. Exact Gate B world passes as fresh on the agent path.
+    expect(await checkFresh(gateBSources(gateBWorld()), at, ownTraces)).toEqual({
+      fresh: true,
+      checkedAt: "2026-09-30T12:00:00.000Z",
+    });
+
+    // 2. Without ownTraces (Backups page), the same world stays strict and fails freshness.
+    const pageResult = await checkFresh(gateBSources(gateBWorld()), at);
+    expect(pageResult.fresh).toBe(false);
+    const pageAreas = findings(pageResult).map((f) => (f.area.kind === "entity" ? f.area.entityType : f.area.store));
+    expect(pageAreas).toEqual(
+      expect.arrayContaining(["chat", "providerAccounts", "vaultItems", "providerConnections", "modelRouting"]),
+    );
+
+    // 3. A manual workspace named "Notes" (not auto-created __personal_notes__) STILL refuses.
+    const withManualNotes = gateBWorld();
+    withManualNotes.workspaces.set("ws_manual_notes", {
+      slug: "notes-2",
+      agentId: null,
+      kind: "workspace",
+      description: null,
+      isManual: true,
+      isEmpty: true,
+    });
+    withManualNotes.candidates.workspace = [
+      ...(withManualNotes.candidates.workspace ?? []),
+      { id: "ws_manual_notes", name: "Notes" },
+    ];
+    expect(findings(await checkFresh(gateBSources(withManualNotes), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "workspace" }, count: 1, examples: ["Notes"] },
+    ]);
+
+    // 4. An auto-created __personal_notes__ workspace with one note file (isEmpty: false) STILL refuses.
+    const withNonEmptyNotes = gateBWorld();
+    withNonEmptyNotes.workspaces.set("ws_notes", {
+      slug: "notes",
+      agentId: null,
+      kind: "workspace",
+      description: PERSONAL_NOTES_WORKSPACE_DESCRIPTION,
+      isManual: false,
+      isEmpty: false,
+    });
+    expect(findings(await checkFresh(gateBSources(withNonEmptyNotes), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "workspace" }, count: 1, examples: ["Notes"] },
+    ]);
+
+    // 5. A child/subagent of onboarding (`agent:main:aa:onboarding:sub`) STILL refuses.
+    const withOnboardingSub = gateBWorld();
+    withOnboardingSub.candidates.chat = [
+      ...(withOnboardingSub.candidates.chat ?? []),
+      { id: "agent:main:aa:onboarding:sub", name: "Onboarding helper" },
+    ];
+    expect(findings(await checkFresh(gateBSources(withOnboardingSub), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Onboarding helper"] },
+    ]);
+
+    // 6. A second ordinary chat (e.g. Ops' Gate B probe turn) STILL refuses.
+    const withSecondChat = gateBWorld();
+    withSecondChat.candidates.chat = [
+      ...(withSecondChat.candidates.chat ?? []),
+      { id: "agent:general:ops-gateb-proof", name: "Ops probe" },
+    ];
+    expect(findings(await checkFresh(gateBSources(withSecondChat), at, ownTraces))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Ops probe"] },
+    ]);
+
+    // 7. An unreferenced extra Vault item STILL refuses.
+    const withExtraVault = gateBWorld();
+    withExtraVault.vault.push({ id: "v-unreferenced", title: "Personal API key", metadata: userMeta("extra") });
+    expect(findings(await checkFresh(gateBSources(withExtraVault), at, ownTraces))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Personal API key"],
+      },
+    ]);
+
+    // 8. Another import's moveCodeVaultItemId does NOT exempt this import's move code item.
+    expect(
+      findings(
+        await checkFresh(gateBSources(gateBWorld()), at, {
+          ...ownTraces,
+          moveCodeVaultItemId: "v-some-other-import-code",
+        }),
+      ),
+    ).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Move code"],
+      },
+    ]);
+
+    // 9. An unreadable providerVaultItemIds reader fails closed and exempts zero provider Vault items.
+    const unreadableProviderVault = await checkFresh(
+      {
+        ...sources(gateBWorld()),
+        providerVaultItemIds: async () => {
+          throw new Error("auth-profiles unreadable");
+        },
+      },
+      at,
+      ownTraces,
+    );
+    expect(findings(unreadableProviderVault)).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["router live-check key D"],
+      },
+    ]);
+  });
+
+  it("extracts Vault item IDs only from active (non-revoked, non-deleted) provider profiles and providers.db router management keys", () => {
+    const ids = providerVaultItemIdsFromProfiles(
+      {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-active-api" },
+        },
+        "anthropic:token": {
+          type: "token",
+          provider: "anthropic",
+          tokenRef: { source: "vault", provider: "player-one", id: "v-active-token" },
+        },
+        "google:oauth": {
+          type: "oauth",
+          provider: "google",
+          expires: Date.now() + 60_000,
+          oauthRef: { source: "vault", provider: "player-one", id: "v-active-oauth" },
+        },
+        "revoked:permanent": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "vault", provider: "player-one", id: "v-revoked" },
+        },
+        "revoked:terminal-oauth": {
+          type: "oauth",
+          provider: "google",
+          expires: 0,
+          oauthRef: { source: "vault", provider: "player-one", id: "v-terminal-oauth" },
+        },
+        "env:only": {
+          type: "api_key",
+          provider: "openai",
+          keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+        },
+      },
+      {
+        "revoked:permanent": { disabledReason: "auth_permanent" },
+        "revoked:terminal-oauth": {
+          oauthRefreshFailure: {
+            credentialHash: "abc",
+            kind: "terminal",
+            attemptCount: 1,
+            failedAt: Date.now(),
+          },
+        },
+      },
+    );
+    expect([...ids].toSorted()).toEqual(["v-active-api", "v-active-oauth", "v-active-token"]);
+
+    // providers.db router management key lookup.
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE providers (id TEXT PRIMARY KEY, meta_json TEXT)");
+      db.prepare("INSERT INTO providers (id, meta_json) VALUES (?, ?)").run(
+        "openrouter",
+        JSON.stringify({ routerPanel: { managementKeyVaultItemId: "v-router-mgmt" } }),
+      );
+      db.prepare("INSERT INTO providers (id, meta_json) VALUES (?, ?)").run(
+        "plain",
+        JSON.stringify({ label: "Plain" }),
+      );
+      expect(providerManagementVaultItemIds(db)).toEqual(["v-router-mgmt"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("evaluates hasUsableProviderCredentials accurately for vault-ref, inline, missing-vault, and revoked credentials", () => {
+    const vaultProfile = {
+      "openai:default": {
+        type: "api_key" as const,
+        provider: "openai",
+        keyRef: { source: "vault" as const, provider: "player-one", id: "v-key-1" },
+      },
+    };
+    expect(hasUsableProviderCredentials(vaultProfile, new Set(["v-key-1"]))).toBe(true);
+    expect(hasUsableProviderCredentials(vaultProfile, new Set(["v-other"]))).toBe(false);
+    expect(hasUsableProviderCredentials(vaultProfile, new Set())).toBe(false);
+    expect(
+      hasUsableProviderCredentials(vaultProfile, new Set(["v-key-1"]), {
+        "openai:default": { disabledReason: "auth_permanent" },
+      }),
+    ).toBe(false);
+    expect(
+      hasUsableProviderCredentials(
+        { "openai:inline": { type: "api_key", provider: "openai", key: "sk-test-inline" } },
+        new Set(),
+      ),
+    ).toBe(true);
+    expect(hasUsableProviderCredentials({}, new Set(["v-key-1"]))).toBe(false);
+  });
+
+  it("yields between checks and hoists noteWriters once across many custom skills", async () => {
+    const world = newTenant();
+    world.candidates.skill = Array.from({ length: 80 }, (_, index) => ({
+      id: `custom-skill-${index}`,
+      name: `custom-skill-${index}`,
+    }));
+    const burnMs = (ms: number): void => {
+      const until = performance.now() + ms;
+      while (performance.now() < until) {
+        // simulate synchronous disk/SQLite read on a busy host
+      }
+    };
+    let noteWritersCalls = 0;
+    const baseSources = sources(world);
+    const slowSources: Partial<FreshCheckSources> = {
+      ...baseSources,
+      noteWriters: () => {
+        noteWritersCalls += 1;
+        return world.noteWriters;
+      },
+      hostedSites: () => {
+        burnMs(25);
+        return [];
+      },
+      installedHooks: () => {
+        burnMs(25);
+        return [];
+      },
+      installedPlugins: () => {
+        burnMs(25);
+        return [];
+      },
+      phoneLines: () => {
+        burnMs(25);
+        return [];
+      },
+      teamChat: () => {
+        burnMs(25);
+        return [];
+      },
+      modelRouting: () => {
+        burnMs(25);
+        return [];
+      },
+      providerConnections: () => {
+        burnMs(25);
+        return [];
+      },
+      teams: () => {
+        burnMs(25);
+        return [];
+      },
+    };
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+    }, 5);
+    try {
+      const result = await checkFresh(slowSources, at, { chatSessionKey: "agent:main:aa:asking" });
+      expect(result.fresh).toBe(false);
+    } finally {
+      clearInterval(timer);
+    }
+    expect(noteWritersCalls).toBe(1);
+    expect(ticks).toBeGreaterThan(0);
   });
 });

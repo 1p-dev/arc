@@ -451,8 +451,11 @@ describe("tts", () => {
     // The summary model is the router's default (no model is written in code),
     // so each case routes one; the fresh module graph gets a fresh store.
     const routed = realCatalogue.recommended("openai");
+    // The routed model's provider is connected through an auth profile: the router
+    // keeps only connected providers' rows, and a curated id has no config row that counts.
     const baseCfg: PlayerOneConfig = {
       messages: { tts: {} },
+      auth: { profiles: { [`${routed.provider}:default`]: { provider: routed.provider, mode: "api_key" } } },
     };
     let seedRoute: (models: string[]) => void;
 
@@ -493,8 +496,15 @@ describe("tts", () => {
       ({ resolveModelAsync: resolveModelAsyncForTest } = await import("../agents/pi-embedded-runner/model.js"));
       ({ ensureCustomApiRegistered: ensureCustomApiRegisteredForTest } =
         await import("../agents/custom-api-registry.js"));
+      const fsMod = await import("node:fs");
+      const osMod = await import("node:os");
+      const pathMod = await import("node:path");
       const { writeRoutingTable } = await import("../agents/routing/store.js");
+      const { setProvidersDbPathForTests, upsertProvider } = await import("../agents/providers/store.js");
       const { flushRouterCaches } = await import("../agents/routing/router.js");
+      const providersDir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "tts-providers-"));
+      setProvidersDbPathForTests(pathMod.join(providersDir, "providers.db"));
+      upsertProvider({ id: routed.provider, type: routed.provider, enabled: true, discovery: false }, "operator");
       seedRoute = (models) => {
         writeRoutingTable({ default: { models } });
         flushRouterCaches();

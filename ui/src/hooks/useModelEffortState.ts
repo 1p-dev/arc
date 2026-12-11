@@ -1,6 +1,14 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { getModelCatalogRevision, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { useChatModelOptional, type ModelFallbackNotice } from "@/contexts/ChatModelContext";
+import {
+  formatModelRefLabel,
+  sanitizeUiModelLabel,
+  type ModelRefusalNotice,
+  type RepinNotice,
+  type RouteDecisionInfo,
+  type TemporaryFallbackNotice,
+} from "@/lib/chatModelNotices";
 import type { ModelChosenBy } from "@/lib/modelChosenBy";
 import {
   splitModelRef,
@@ -8,7 +16,8 @@ import {
   type ModelChoice,
   type ModelEffortSpec,
 } from "@/monitors/hooks";
-import { displayModelName } from "@/components/modelProviders";
+import { displayModelName, stripEffortFromModelName } from "@/components/modelProviders";
+import { modelRowMatchesRef, resolveEffortVariantRef } from "@/lib/foldedModelRef";
 import {
   harnessEffortOn,
   harnessEffortSpec,
@@ -49,6 +58,8 @@ export interface ModelEffortState {
   activeModel: string | null;
   /** What following routing gives this chat. */
   routingModel: string | null;
+  /** Active account pool id for this chat (from `routing.test` `route.poolId`), or null for default/unknown. */
+  poolId?: string | null;
   /** The effective model's catalogue row (`models.get`), once known. */
   current: ModelChoice | null;
   /** The route has answered and the row lookup has settled: the label is
@@ -73,6 +84,18 @@ export interface ModelEffortState {
   pendingApply: boolean;
   /** "Selected X, running on Y", with display names, or null. */
   fallback: (ModelFallbackNotice & { selectedLabel: string; activeLabel: string }) | null;
+  /** Per-turn temporary fallback while keeping the session pin intact. */
+  temporaryFallback?: (TemporaryFallbackNotice & { pinnedLabel: string; fallbackLabel: string }) | null;
+  /** Authoritative route decision explaining which model will run and why. */
+  routeDecision?: RouteDecisionInfo | null;
+  /** One-time notice when a disabled/removed pin was repinned to an enabled default. */
+  repinNotice?: (RepinNotice & { oldLabel: string; newLabel: string }) | null;
+  /** Dismiss the active repin notice. */
+  dismissRepinNotice?: () => void;
+  /** Structured soft refusal from sessions.patch (`payload.modelRefused`). */
+  modelRefusal?: ModelRefusalNotice | null;
+  /** Dismiss the active refusal notice. */
+  dismissModelRefusal?: () => void;
   /**
    * "Pay per use" while the model serving the chat (the fallback's while one serves, else the chat's own) bills for
    * each use, from its `models.get` billing phrase; absent otherwise. A turn never bills silently (T-01ba3cb8b672).
@@ -162,6 +185,8 @@ interface PickedModel {
   ref: string;
   label: string;
   spec: ModelEffortSpec | undefined;
+  effortVariants?: Record<string, string>;
+  foldedIds?: string[];
 }
 
 let pickedModel: PickedModel | null = null;
@@ -268,11 +293,20 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       (ctx?.isChatStarted?.() === false && ctx.activeEffortIsOverride === true ? ctx.activeEffort : null) ??
       harness?.effort ??
       null);
+  const chatPoolId = onHarness ? null : (ctx?.poolId ?? null);
   const [provider, modelId] = splitModelRef(effectiveModel);
-  const lookup = useSingleModelLookup(provider, modelId);
+  const lookup = useSingleModelLookup(provider, modelId, chatPoolId);
   const fallbackNotice = ctx?.modelFallback ?? null;
   const [fbProvider, fbModelId] = splitModelRef(fallbackNotice?.active ?? null);
-  const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId);
+  const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId, chatPoolId);
+  const tempFallbackNotice = ctx?.temporaryFallback?.active ? ctx.temporaryFallback : null;
+  const [tempFbProvider, tempFbModelId] = splitModelRef(tempFallbackNotice?.fallbackModel ?? null);
+  const tempFallbackLookup = useSingleModelLookup(tempFbProvider, tempFbModelId, chatPoolId);
+  const repinRaw = ctx?.repinNotice ?? null;
+  const [repinOldProvider, repinOldId] = splitModelRef(repinRaw?.oldModel ?? null);
+  const [repinNewProvider, repinNewId] = splitModelRef(repinRaw?.newModel ?? null);
+  const repinOldLookup = useSingleModelLookup(repinOldProvider, repinOldId, chatPoolId);
+  const repinNewLookup = useSingleModelLookup(repinNewProvider, repinNewId, chatPoolId);
 
   const routeThinking = ctx?.routeThinking ?? null;
   const routedEntryEfforts = ctx?.routedEntryEfforts ?? null;
@@ -304,31 +338,48 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   // confirmed; while a pick of this tab waits (optimistic, or queued for the
   // turn boundary) it describes the previous one.
   const effortDescribesEffective = (ctx?.activeModel ?? null) === (ctx?.confirmedModel ?? null);
+  // The model just picked from the list stands in for its row until the new
+  // model's own lookup answers (PickedModel above).
+  const picked = useSyncExternalStore(subscribePickedModel, getPickedModel, getPickedModel);
+  const current = lookup.model;
+  const interim = !current && !lookup.settled && picked && picked.ref === effectiveModel ? picked : null;
+  const decisionEffective = ctx?.routeDecision?.effectiveModel;
+  const decisionMatchesEffective =
+    decisionEffective &&
+    `${decisionEffective.provider}/${decisionEffective.model}` === effectiveModel &&
+    decisionEffective.label;
+  const label = sanitizeUiModelLabel(
+    stripEffortFromModelName(
+      current
+        ? labelFor(current, effectiveModel)
+        : interim
+          ? interim.label
+          : decisionMatchesEffective
+            ? decisionEffective.label!
+            : labelFor(null, effectiveModel),
+    ),
+  );
+  const spec = current?.effort ?? interim?.spec;
+  const activeEffortVariants = current?.effortVariants ?? interim?.effortVariants;
   const levelFor = useCallback(
-    (ref: string, spec: ModelEffortSpec | undefined, configuredEffort: string | null | undefined): string | null =>
+    (ref: string, rowSpec: ModelEffortSpec | undefined, configuredEffort: string | null | undefined): string | null =>
       chatEffortFor({
-        spec,
+        spec: rowSpec,
         activeEffort,
         activeEffortIsOverride,
-        effortDescribesModel: effortDescribesEffective && ref === effectiveModel,
+        effortDescribesModel:
+          effortDescribesEffective &&
+          (ref === effectiveModel || (current != null && modelRowMatchesRef(current, ref))),
         routeLevel: landingLevelFor(ref),
         configuredEffort,
       }),
-    [activeEffort, activeEffortIsOverride, effectiveModel, effortDescribesEffective, landingLevelFor],
+    [activeEffort, activeEffortIsOverride, current, effectiveModel, effortDescribesEffective, landingLevelFor],
   );
   const levelOn = useCallback(
     (ref: string, row: ModelChoice | undefined): string | null =>
       levelFor(ref, row?.effort, row?.configuredEffort),
     [levelFor],
   );
-
-  // The model just picked from the list stands in for its row until the new
-  // model's own lookup answers (PickedModel above).
-  const picked = useSyncExternalStore(subscribePickedModel, getPickedModel, getPickedModel);
-  const current = lookup.model;
-  const interim = !current && !lookup.settled && picked && picked.ref === effectiveModel ? picked : null;
-  const label = current ? labelFor(current, effectiveModel) : interim ? interim.label : labelFor(null, effectiveModel);
-  const spec = current?.effort ?? interim?.spec;
   const level = effectiveModel
     ? levelFor(effectiveModel, spec, current?.configuredEffort)
     : null;
@@ -345,20 +396,34 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       // The model and its level go as one change (B53): the chosen level
       // when the new model has it, else none, so a chosen level still waiting
       // comes off the request rather than being clamped onto the new model.
+      // For a folded effort-variant row, dispatch the Option A sibling id for
+      // the chosen/landing level so the router runs the right id without clamping.
       const switchTo = (next: string | null, nextRef: string | null) => {
         const nextRow = nextRef ? rowOf(nextRef) : undefined;
+        const chosenEffort = onHarness ? effort : (effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
+        const targetLevel = chosenEffort ?? nextRow?.effort?.default;
+        const dispatchModel =
+          next !== null && nextRow && !onHarness
+            ? resolveEffortVariantRef(nextRow, targetLevel, next)
+            : next;
+        const rememberedRef = dispatchModel ?? nextRef;
         // Before the switch, so the render that moves the chat to the new
         // model already finds its row, in every instance.
         rememberPickedModel(
-          nextRef && nextRow ? { ref: nextRef, label: displayModelName(nextRow), spec: nextRow.effort } : null,
+          rememberedRef && nextRow
+            ? {
+                ref: rememberedRef,
+                label: displayModelName(nextRow),
+                spec: nextRow.effort,
+                ...(nextRow.effortVariants ? { effortVariants: nextRow.effortVariants } : {}),
+                ...(nextRow.foldedIds ? { foldedIds: nextRow.foldedIds } : {}),
+              }
+            : null,
         );
         // A harness chat's switch names a level only when one was set for the new model in the picker; with none,
         // the runtime puts it on the agent's default where the model takes it.
         if (onHarness && effort && harness) rememberPickedHarnessEffort({ models: harness, level: effort });
-        selectModel(
-          next,
-          onHarness ? effort : (effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort)),
-        );
+        selectModel(dispatchModel, chosenEffort);
       };
       const follow = (): "unpinned" | "unchanged" => {
         // A new chat on Auto has no pin, but following routing still takes Auto off.
@@ -396,6 +461,33 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       activeLabel: labelFor(fallbackLookup.model, fallbackNotice.active),
     };
   }, [effectiveModel, fallbackLookup.model, fallbackNotice, label]);
+
+  const temporaryFallback = useMemo(() => {
+    if (!tempFallbackNotice) return null;
+    return {
+      ...tempFallbackNotice,
+      pinnedLabel:
+        tempFallbackNotice.pinnedModel === effectiveModel
+          ? label
+          : formatModelRefLabel(tempFallbackNotice.pinnedModel),
+      fallbackLabel: tempFallbackLookup.model
+        ? sanitizeUiModelLabel(displayModelName(tempFallbackLookup.model))
+        : formatModelRefLabel(tempFallbackNotice.fallbackModel),
+    };
+  }, [effectiveModel, label, tempFallbackLookup.model, tempFallbackNotice]);
+
+  const repinNotice = useMemo(() => {
+    if (!repinRaw) return null;
+    return {
+      ...repinRaw,
+      oldLabel: repinOldLookup.model
+        ? sanitizeUiModelLabel(displayModelName(repinOldLookup.model))
+        : formatModelRefLabel(repinRaw.oldModel),
+      newLabel: repinNewLookup.model
+        ? sanitizeUiModelLabel(displayModelName(repinNewLookup.model))
+        : formatModelRefLabel(repinRaw.newModel),
+    };
+  }, [repinNewLookup.model, repinOldLookup.model, repinRaw]);
 
   if (!ctx) return null;
   if (onHarness) {
@@ -440,8 +532,9 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     effectiveModel,
     activeModel,
     routingModel,
+    poolId: chatPoolId,
     current,
-    ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null),
+    ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null || Boolean(decisionMatchesEffective)),
     label: autoModel ? "Auto" : label,
     spec,
     shape,
@@ -451,6 +544,13 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     fast: ctx.activeFast === true && spec?.toggles?.fast === true,
     pendingApply: ctx.pendingApply,
     fallback,
+    temporaryFallback,
+    routeDecision:
+      !autoModel && ctx.routeDecision && ctx.routeDecision.source !== "auto" ? ctx.routeDecision : null,
+    repinNotice,
+    dismissRepinNotice: () => ctx.dismissRepinNotice?.(),
+    modelRefusal: ctx.modelRefusal ?? null,
+    dismissModelRefusal: () => ctx.dismissModelRefusal?.(),
     ...servedBillingField(
       fallback ? fallbackLookup.model : lookup.model,
       servedAccountBilling(fallback ? fbProvider : provider, fallback ? fbModelId : modelId, ctx.accountBilling),
@@ -458,7 +558,22 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     routeLevelFor,
     levelOn,
     pickModel,
-    pickEffort: (next) => selectEffort?.(next),
+    pickEffort: (next) => {
+      const targetId = activeEffortVariants?.[next];
+      if (targetId && provider && targetId !== modelId && selectModel) {
+        const nextRef = `${provider}/${targetId}`;
+        rememberPickedModel({
+          ref: nextRef,
+          label,
+          spec,
+          ...(activeEffortVariants ? { effortVariants: activeEffortVariants } : {}),
+          ...(current?.foldedIds ?? interim?.foldedIds ? { foldedIds: current?.foldedIds ?? interim?.foldedIds } : {}),
+        });
+        selectModel(nextRef, next);
+        return;
+      }
+      selectEffort?.(next);
+    },
     setFast: (on) => selectFast?.(on),
     autoModel,
     needsSelection: ctx.needsModelSelection === true && activeModel === null,

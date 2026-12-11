@@ -16,6 +16,7 @@ export type {
   ConnectionAccess,
   ConnectionCapabilityManifest,
   ConnectionFormField,
+  ConnectionMailboxTokenPurpose,
   ConnectionManifest,
   ConnectionPrepareUseResult,
   ConnectionRef,

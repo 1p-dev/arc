@@ -1,45 +1,51 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
+import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.js";
+import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
+import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
+import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
-import { isRouterDerivedProfile } from "../agents/providers/router-management-view.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
+import { routerConnectionOf } from "../agents/providers/router-credential-binding.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
+import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
+import { readAccountPool } from "../agents/routing/pools-store.js";
+import type { AvailabilityCaller } from "../canon/availability-verdict.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { ModelApi } from "../config/types.models.js";
+import type { TurnUseContext } from "../sessions/turn-use-context.js";
 
 /**
  * Which account serves a forwarded model request, one account at a time: the walk every model endpoint that forwards
- * a caller's request on the provider's own wire shares (the strict Anthropic endpoint, the OpenAI Responses forward).
- * It knows no provider's wire: it hands out credentials, and the endpoint puts them on its own wire.
+ * a caller's request on the provider's own wire shares (the strict Anthropic endpoint, the OpenAI Responses forward,
+ * and the Gemini forward). It knows no provider's wire: it hands out credentials, and the endpoint puts them on its own wire.
  *
- * The operator's ruling of 2026-09-04 is that a proxy request must resolve the same way a chat turn does: the
- * operator's own ordering of their accounts, rotation, cooldown and usage-limit benching, and a walk to the next
- * account when one cannot serve.
- *
- * So nothing here decides an order. `selectAuthProfile` is the runtime's single cooldown-aware account selector -- the
- * same call the embedded runner makes for its initial pick and its in-run rotation -- and it is driven here exactly as
- * the runner drives it, with a growing `exclude` set. `resolveApiKeyForProvider` then turns the chosen profile into
- * bytes, refreshing an expired OAuth access token under the global lock on the way. Whether a failure is worth another
- * account is the canon reason policy's answer (`rotationWorthy`), read from the same table the model-fallback walk
- * reads.
- *
- * A forwarded body goes upstream as the caller wrote it, so the walk is over ACCOUNTS ONLY: the next account for the
- * same model, never a different model. Ruling 27 ("every usable account before the next model") is the whole of the
- * walk here, because there is no next model to reach.
+ * Synced virtual accounts (`profile.via`) already carry their real upstream provider and servedModels, so one unified
+ * walk handles both direct and virtual accounts:
+ * - Candidate filtering honours `evaluateAvailability({ kind: "chat", modelRef, poolId, caller })` when a pool is bound.
+ * - Direct accounts resolve credentials via `resolveApiKeyForProvider`.
+ * - Virtual accounts resolve outbound transport via `resolveOutboundTransport` + `adapter.connectionHealth` + per-model cooldowns.
  */
 
 /** One account attempt: the credential, and who it came from. */
 export type AccountAttempt = {
   /** Absent when the credential came from the environment or inline config. */
   profileId?: string;
+  /** The account's own stored provider (e.g. `"anthropic"`, `"openai-codex"`, `"google"`). */
+  provider?: string;
   apiKey: string;
   /** True when every eligible account was cooled and this is the one probe. */
   isProbe: boolean;
+  /** Present for a real-upstream `profile.via` virtual account resolved via `resolveOutboundTransport`. */
+  virtualTransport?: ResolvedVirtualTransport;
 };
 
 export type AccountWalk = {
@@ -52,6 +58,10 @@ export type AccountWalk = {
   agentDir: string;
   /** Stop holding the walk to one account (`restrictTo`): what it held back may be offered after all. */
   liftRestriction: () => void;
+  /** Skip all remaining virtual accounts sharing connection `from` for the rest of this walk. */
+  skipRouterConnection?: (from: string) => void;
+  /** True when the walk skipped at least one virtual account because its router connection was backed off. */
+  routerUnreachable?: () => boolean;
 };
 
 /** What a harness's pool asks of the walk (`harness-pool/pool.ts`); an ordinary caller passes none and gets the plain walk. */
@@ -73,63 +83,136 @@ export type AccountWalkPreferences = {
    * empty list offers nothing.
    */
   listed?: readonly string[];
+  /** Optional Account Pool ID evaluated through `evaluateAvailability` (Mode 1 endpoint-routed harnesses). */
+  poolId?: string;
+  /** Caller authority for `evaluateAvailability` (defaults to `"automatic"`). */
+  caller?: AvailabilityCaller;
+  /**
+   * The turn the walk serves (`sessions/turn-use-context.ts`): an account its switches keep from such a turn
+   * (`accountUseRefusal`) is never offered (Use in Arc, T-1206).
+   */
+  turnContext?: Partial<TurnUseContext>;
 };
 
-/**
- * The accounts for a provider, in the runtime's own order, one at a time.
- *
- * Healthy accounts come first in the operator's configured order (or round-robin
- * by last use when they configured none). When they are exhausted, ONE cooled
- * account is offered as a probe -- the same one-shot best-effort the runner
- * allows -- and then the walk ends: hammering every benched account on every
- * proxy request is how a rate limit becomes an outage.
- *
- * A provider with no profiles at all still has the environment and inline-config
- * ladder inside `resolveApiKeyForProvider`, so that is tried once. It is not a
- * second ordering: it is the remaining rungs of the same function.
- */
 export function createAccountWalk(
   params: {
     provider: string;
-    /**
-     * The row the walk's credentials are sent with, on its connection's wire: a sign-in that may not go there
-     * (`sign-in-destination.ts`) is passed over like an account that will not resolve, so a refusal from a host the
-     * config names never hands the next account's sign-in to it.
-     */
     model: SignInTarget;
     cfg?: PlayerOneConfig;
     agentDir?: string;
     store?: AuthProfileStore;
-    /**
-     * The wire carries API keys only (`carriesNonApiKeyCredential`): a sign-in is never handed out, and is not the
-     * probe either.
-     */
     apiKeyOnly?: boolean;
+    /** Requested model id (plain, without provider prefix). Required to resolve `profile.via` virtual accounts. */
+    modelId?: string;
+    /** Preferred wire API for `profile.via` virtual accounts (e.g. `"anthropic-messages"`, `"openai-responses"`, `"google-generative-ai"`). */
+    api?: ModelApi;
+    /** Optional clock override for deterministic tests. */
+    now?: () => number;
   } & AccountWalkPreferences,
 ): AccountWalk {
   const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
   const store = params.store ?? ensureAuthProfileStore(agentDir);
   const keysOnly = params.apiKeyOnly === true;
-  // Accounts the wire cannot carry are never offered: they count as tried from the start. So are the accounts derived
-  // from the accounts behind a router (cliproxy:a1, full-integration S5): a proxy forwards the caller's body with its
-  // plain model id, which the router serves from its pool, so the call is the connection's own account's, never
-  // booked (usage, cooldowns) to one account behind the router that may not have served it.
-  const tried = new Set<string>(
-    Object.keys(store.profiles).filter(
-      (id) => (keysOnly && store.profiles[id]?.type !== "api_key") || isRouterDerivedProfile(store.profiles, id),
-    ),
+  const requestedModelId = params.modelId?.trim();
+
+  // When a Mode 1 poolId is bound and modelId is known, consult the single availability verdict engine
+  // so pool `disabledKinds` and per-pool account membership govern candidate eligibility cleanly.
+  const normalizedBoundPoolId = params.poolId?.trim().toLowerCase() || undefined;
+  const isNonDefaultBoundPool = Boolean(normalizedBoundPoolId && normalizedBoundPoolId !== "default");
+  const initialExcluded = new Set<string>(
+    Object.keys(store.profiles).filter((id) => {
+      const cred = store.profiles[id];
+      if (keysOnly && cred?.type !== "api_key") {
+        return true;
+      }
+      // An account switched off for this kind of turn (unattended, from outside) is never offered (T-1206).
+      if (params.turnContext && accountUseRefusal(store, id, params.turnContext) !== undefined) {
+        return true;
+      }
+      // Legacy router-derived accounts (pre-D-1203 `metadata.routerDerivedFrom`) are never walked as
+      // plain router connection accounts.
+      const meta = (cred as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+      return typeof meta?.routerDerivedFrom === "string" && meta.routerDerivedFrom.trim().length > 0;
+    }),
   );
+  let poolDisabledForChat = false;
+  let poolDerivedListed: string[] | undefined;
+  if (normalizedBoundPoolId && requestedModelId) {
+    const verdict = evaluateAvailability(
+      {
+        kind: "chat",
+        modelRef: { provider: normalizeProviderId(params.provider), model: requestedModelId },
+        poolId: normalizedBoundPoolId,
+        caller: params.caller ?? "automatic",
+        ...(params.turnContext ? { context: params.turnContext } : {}),
+        ...(params.now ? { now: params.now() } : {}),
+      },
+      { store, agentDir },
+    );
+    if (
+      verdict.reason === "disabled_capability_for_pool" ||
+      (isNonDefaultBoundPool && verdict.reason === "not_in_pool")
+    ) {
+      poolDisabledForChat = true;
+    } else if (verdict.accounts.length > 0) {
+      const inPoolOrder: string[] = [];
+      for (const account of verdict.accounts) {
+        if (account.status === "not_in_pool") {
+          initialExcluded.add(account.profileId);
+        } else {
+          inPoolOrder.push(account.profileId);
+        }
+      }
+      if (isNonDefaultBoundPool && inPoolOrder.length === 0) {
+        poolDisabledForChat = true;
+      } else if (params.listed === undefined) {
+        const routableSet = new Set(
+          resolveAuthProfileOrder({
+            cfg: params.cfg,
+            store,
+            provider: params.provider,
+            routableFor: "chat",
+            ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+          }),
+        );
+        poolDerivedListed = inPoolOrder.filter((id) => routableSet.has(id));
+      }
+    }
+  } else if (isNonDefaultBoundPool && normalizedBoundPoolId) {
+    const boundPool = (() => {
+      try {
+        return readAccountPool(normalizedBoundPoolId);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (!boundPool || boundPool.disabledKinds?.chat === true) {
+      poolDisabledForChat = true;
+    } else if (params.listed === undefined) {
+      const routableSet = new Set(
+        resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store,
+          provider: params.provider,
+          routableFor: "chat",
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        }),
+      );
+      poolDerivedListed = boundPool.accountOrder.filter((id) => routableSet.has(id));
+    }
+  }
+  const effectiveListed = params.listed ?? poolDerivedListed;
+
+  const tried = new Set<string>(initialExcluded);
   let handedOut = 0;
   let probeSpent = false;
   let ladderTried = false;
-  let done = false;
-  // The accounts a restricted walk holds back: every account of the order but the one it is held to.
+  let done = poolDisabledForChat;
+  const unreachableRouters = new Set<string>();
+  let skippedUnreachableRouter = false;
   let held: Set<string> | undefined;
   let narrowed = false;
-  // The walk passed an account over because the caller's pool says so (resting until a stated reset, or held to one
-  // account), not because no account exists: the environment ladder below is for the second case only, and would hand
-  // a resting account back. A harness's list is the whole pool: nothing outside it is offered.
-  let endedByPool = params.listed !== undefined;
+  let endedByPool = effectiveListed !== undefined || isNonDefaultBoundPool || poolDisabledForChat;
 
   const narrow = (): void => {
     if (narrowed) {
@@ -143,9 +226,9 @@ export function createAccountWalk(
       cfg: params.cfg,
       store,
       provider: params.provider,
-      ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+      ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
     });
-    // A restriction names an account of this provider's order; one that is not there restricts nothing.
     if (!order.includes(params.restrictTo)) {
       return;
     }
@@ -153,8 +236,6 @@ export function createAccountWalk(
     endedByPool = true;
   };
 
-  // Stop holding the walk to one account. The walk goes on to what it held back, though the held account ended it as
-  // the one probe: the others were never looked at.
   const release = (): void => {
     if (held) {
       held = undefined;
@@ -162,57 +243,165 @@ export function createAccountWalk(
     }
   };
 
-  // A credential the walk may hand out: a real one, and, for a sign-in, one the row's address and API may carry.
-  const usable = (auth: { apiKey?: string; mode: string }): string | undefined => {
+  const usable = (auth: { apiKey?: string; mode: string }, target: SignInTarget = params.model): string | undefined => {
     const trimmed = auth.apiKey?.trim();
     if (!trimmed || isNonSecretApiKeyMarker(trimmed)) {
       return undefined;
     }
-    return signInDestinationRefusal(params.model, auth.mode) ? undefined : trimmed;
+    return signInDestinationRefusal(target, auth.mode) ? undefined : trimmed;
   };
 
   const next = async (): Promise<AccountAttempt | undefined> => {
     narrow();
+    const walkNow = params.now?.() ?? Date.now();
+    const targetProvider = normalizeProviderIdForAuth(params.provider);
+    for (const [id, cred] of Object.entries(store.profiles)) {
+      if (
+        isVirtualAccountCredential(cred) &&
+        normalizeProviderIdForAuth(cred.provider) === targetProvider &&
+        isVirtualConnectionUnreachable(store, id, walkNow).unreachable
+      ) {
+        skippedUnreachableRouter = true;
+        unreachableRouters.add(cred.via.connectionProfileId);
+      }
+    }
     while (!done) {
+      const exclude = held ? new Set([...tried, ...held]) : tried;
       const selection = selectAuthProfile({
         cfg: params.cfg,
         store,
         provider: params.provider,
-        exclude: held ? new Set([...tried, ...held]) : tried,
-        // A cooled account is worth one best-effort attempt rather than a
-        // refusal that reads as "no account connected", which would be a lie.
+        exclude,
         allowCooldownProbe: !probeSpent,
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
-        // A harness's own list, else chat's order: a key kept out of automatic use is not handed out by itself.
-        ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+        ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
       });
       if (!selection.profileId) {
         break;
       }
-      // The one probe is spent: a second resting account is not called.
       if (selection.allInCooldown && probeSpent) {
         break;
       }
       tried.add(selection.profileId);
+
+      const storedCred = store.profiles[selection.profileId];
+      const accountProvider = normalizeProviderId(storedCred?.provider ?? params.provider);
+      const isVirtual = isVirtualAccountCredential(storedCred);
+      // A router account id whose credential is not a router account (no via) holds only the router's client
+      // key: never hand it out for a direct send. A direct sign-in stored under such an id stays usable (T-1206).
+      if (
+        !isVirtual &&
+        isVirtualAccountProfileId(selection.profileId) &&
+        storedCred?.type !== "oauth" &&
+        storedCred?.type !== "token"
+      ) {
+        release();
+        continue;
+      }
+
+      // Real-upstream virtual accounts (`profile.via`, D-1203 §3): resolve through the single
+      // `resolveOutboundTransport` seam, honouring per-model cooldowns and 20 s connectionHealth holds.
+      if (isVirtual) {
+        if (!requestedModelId) {
+          release();
+          continue;
+        }
+        const now = params.now?.() ?? Date.now();
+        if (unreachableRouters.has(storedCred.via.connectionProfileId)) {
+          skippedUnreachableRouter = true;
+          release();
+          continue;
+        }
+        if (isProfileModelInCooldown(store, selection.profileId, requestedModelId, now)) {
+          release();
+          continue;
+        }
+        if (storedCred.display?.status === "not_serving") {
+          release();
+          continue;
+        }
+        if (storedCred.servedModels.length > 0 && !storedCred.servedModels.includes(requestedModelId)) {
+          release();
+          continue;
+        }
+        let clientApiKey: string | undefined;
+        try {
+          const auth = await resolveApiKeyForProvider({
+            provider: accountProvider,
+            cfg: params.cfg,
+            profileId: selection.profileId,
+            store,
+            agentDir,
+            allowProviderPlugins: false,
+            apiKeyOnly: true,
+          });
+          const trimmedKey = auth.apiKey?.trim();
+          clientApiKey = trimmedKey && !isNonSecretApiKeyMarker(trimmedKey) ? trimmedKey : undefined; // secret-scan-ok: resolved runtime credential
+        } catch {
+          clientApiKey = undefined;
+        }
+        if (!clientApiKey) {
+          release();
+          continue;
+        }
+        const transport = resolveOutboundTransport(
+          store,
+          selection.profileId,
+          `${accountProvider}/${requestedModelId}`,
+          "chat",
+          {
+            api: params.api ?? (params.model.api as ModelApi | undefined),
+            clientToken: clientApiKey, // secret-scan-ok: resolved runtime credential
+            cfg: params.cfg,
+            now: () => now,
+          },
+        );
+        if (!transport.ok) {
+          if (transport.reason === "connection_unhealthy") {
+            skippedUnreachableRouter = true;
+            unreachableRouters.add(storedCred.via.connectionProfileId);
+          }
+          release();
+          continue;
+        }
+        if (transport.mode === "virtual") {
+          if (selection.allInCooldown) {
+            if (
+              params.probeStatedRest === false &&
+              isProviderStatedUsageCooldownActive(store.usageStats?.[selection.profileId], now)
+            ) {
+              endedByPool = true;
+              continue;
+            }
+            probeSpent = true;
+            done = true;
+          }
+          handedOut += 1;
+          return {
+            profileId: selection.profileId,
+            provider: accountProvider,
+            apiKey: transport.token, // secret-scan-ok: resolved runtime credential
+            isProbe: selection.allInCooldown,
+            virtualTransport: transport,
+          };
+        }
+      }
+
       if (selection.allInCooldown) {
-        // Its provider said when it returns, and the caller will say so: not called, and the walk looks on for an
-        // account whose rest is only the runtime's inference.
         if (
           params.probeStatedRest === false &&
-          isProviderStatedUsageCooldownActive(store.usageStats?.[selection.profileId], Date.now())
+          isProviderStatedUsageCooldownActive(store.usageStats?.[selection.profileId], params.now?.() ?? Date.now())
         ) {
           endedByPool = true;
           continue;
         }
-        // The probe is the last attempt of the walk either way: a second cooled
-        // account is another request against a limit that is already known hit.
         probeSpent = true;
         done = true;
       }
       let apiKey: string | undefined;
       try {
         const auth = await resolveApiKeyForProvider({
-          provider: params.provider,
+          provider: accountProvider,
           cfg: params.cfg,
           profileId: selection.profileId,
           store,
@@ -220,20 +409,21 @@ export function createAccountWalk(
           allowProviderPlugins: false,
           ...(keysOnly ? { apiKeyOnly: true } : {}),
         });
-        apiKey = usable(auth); // secret-scan-ok: a resolved credential, never logged
+        apiKey = usable(auth, params.model); // secret-scan-ok: a resolved credential, never logged
       } catch {
         apiKey = undefined;
       }
       if (!apiKey) {
-        // A profile whose credential will not resolve is not an attempt; the
-        // walk moves on rather than spending the caller's request on it. That
-        // holds for the one account a walk is held to as well: it cannot
-        // serve, so the walk is held to it no longer.
         release();
         continue;
       }
       handedOut += 1;
-      return { profileId: selection.profileId, apiKey, isProbe: selection.allInCooldown };
+      return {
+        profileId: selection.profileId,
+        provider: accountProvider,
+        apiKey,
+        isProbe: selection.allInCooldown,
+      };
     }
     if (ladderTried || handedOut > 0 || endedByPool) {
       return undefined;
@@ -248,30 +438,67 @@ export function createAccountWalk(
         allowProviderPlugins: false,
         routableFor: "chat",
         ...(keysOnly ? { apiKeyOnly: true } : {}),
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });
+      // The ladder sends direct, with no account id, so it never hands out a router's key: the walk above already
+      // offered every router account through its router, and a router it skipped (unreachable, cooled, not serving)
+      // is no reason to send that router's key to the provider's own host (T-1206, review of #1008).
+      const ladderCred = auth.profileId ? store.profiles[auth.profileId] : undefined;
+      const directSignIn = ladderCred?.type === "oauth" || ladderCred?.type === "token";
+      if (
+        auth.profileId &&
+        ((isVirtualAccountProfileId(auth.profileId) && !directSignIn) || routerConnectionOf(store, auth.profileId))
+      ) {
+        return undefined;
+      }
       const apiKey = usable(auth); // secret-scan-ok: a resolved credential, never logged
       if (!apiKey) {
         return undefined;
       }
       handedOut += 1;
-      return { apiKey, isProbe: false };
+      return { provider: normalizeProviderId(params.provider), apiKey, isProbe: false };
     } catch {
       return undefined;
     }
   };
 
-  return { next, attempts: () => handedOut, store, agentDir, liftRestriction: release };
+  const skipRouterConnection = (from: string): void => {
+    const key = from.trim();
+    if (!key) {
+      return;
+    }
+    unreachableRouters.add(key);
+    release();
+  };
+
+  return {
+    next,
+    attempts: () => handedOut,
+    store,
+    agentDir,
+    liftRestriction: release,
+    skipRouterConnection,
+    routerUnreachable: () => {
+      if (skippedUnreachableRouter) {
+        return true;
+      }
+      const now = params.now?.() ?? Date.now();
+      const targetProvider = normalizeProviderId(params.provider);
+      for (const [profileId, cred] of Object.entries(store.profiles)) {
+        if (normalizeProviderId(cred.provider) !== targetProvider) {
+          continue;
+        }
+        if (isVirtualConnectionUnreachable(store, profileId, now).unreachable) {
+          return true;
+        }
+      }
+      return false;
+    },
+  };
 }
 
 /**
  * Whether an upstream refusal is worth trying the caller's next account.
- *
- * Read from the canon reason table rather than a status list of this module's
- * own: `rotationWorthy` is the column that says "THIS ACCOUNT cannot serve the
- * request", and the classifier behind it already carries the corrections that
- * cost incidents -- a bare 404 is `model_not_found` and rotates nothing (#686),
- * a 429 whose body says "recharge" is `billing`, a 403 naming a model is not an
- * auth failure.
  */
 export function shouldTryNextAccount(status: number, body?: string): boolean {
   const reason = classifyFailoverReasonFromHttpStatus(status, body);

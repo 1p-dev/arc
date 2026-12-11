@@ -1,8 +1,8 @@
 import { vi, type Mock } from "vitest";
 
 type MockResolvedModel = {
-  model: { provider: string; api: string; id: string; input: unknown[] };
-  error: null;
+  model: { provider: string; api: string; id: string; input: unknown[] } | null;
+  error: string | null;
   authStorage: { setRuntimeApiKey: Mock<(provider?: string, apiKey?: string) => void> };
   modelRegistry: Record<string, never>;
 };
@@ -411,6 +411,7 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../session-file-repair.js", () => ({
     repairSessionFileIfNeeded: vi.fn(async () => {}),
+    refreshAndPersistSessionFileRepairWatermark: vi.fn(async () => {}),
   }));
 
   vi.doMock("../session-write-lock.js", () => ({

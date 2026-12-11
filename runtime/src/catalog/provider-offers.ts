@@ -1,6 +1,7 @@
 import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
 import {
   ACCOUNT_USE_KINDS,
+  isLiveDiscoveredChatProvider,
   type RoutingKind,
   SIGN_IN_KINDS,
   signInServesImageGeneration,
@@ -44,7 +45,12 @@ function offers(provider: string, kind: ProviderOfferKind): boolean {
   switch (kind) {
     case "chat":
       // A row chat can dispatch: an image generator or a decision model is graded out of chat.
-      return curatedRowsForProvider(provider).some((row) => row.api && !isCuratedChatUnsupported(provider, row.id));
+      // Built-in providers with `curated: false` (e.g. Groq) discover chat models live from
+      // `/models` even though their catalogue file keeps `models: []` alongside non-chat blocks.
+      return (
+        isLiveDiscoveredChatProvider(provider) ||
+        curatedRowsForProvider(provider).some((row) => row.api && !isCuratedChatUnsupported(provider, row.id))
+      );
     case "image-generation":
       return curatedImageModelIdsForProvider(provider).length > 0;
     case "judgement":
@@ -144,6 +150,74 @@ export function curatedProviderRoutingKinds(provider: string): RoutingKind[] {
  * plan makes images, as every other key is.
  */
 const CUSTOM_ENDPOINT_KEY_KINDS: readonly RoutingKind[] = ["chat", "image-generation"];
+
+/**
+ * The kinds Arc can dispatch through a router connection (chat, chat-backed
+ * vision and PDF reading, and image generation where the upstream offers it).
+ * Non-chat dedicated endpoints (embeddings, voice, search, decisions) are not
+ * dispatched through a router's chat/images surface.
+ */
+const ROUTER_DISPATCHABLE_KINDS: ReadonlySet<RoutingKind> = new Set([
+  "chat",
+  "image-generation",
+  "image-description",
+  "pdf-reading",
+]);
+
+/**
+ * Map a router-derived account's credential type (`claude`, `antigravity`,
+ * `codex`, `gemini`, `xai`, `kimi`, ...) to its curated catalogue provider id,
+ * or undefined for generic OpenAI-compatible/unmapped accounts.
+ */
+export function routerAccountCatalogueProviderId(type: string | undefined): string | undefined {
+  const kind = type?.trim().toLowerCase();
+  if (!kind) {
+    return undefined;
+  }
+  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
+    return "anthropic";
+  }
+  if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
+    return "openai-codex";
+  }
+  if (kind === "openai") {
+    return "openai";
+  }
+  if (
+    kind === "antigravity" ||
+    kind === "gemini" ||
+    kind.startsWith("gemini-") ||
+    kind === "vertex" ||
+    kind.startsWith("vertex-") ||
+    kind === "google" ||
+    kind.startsWith("google-")
+  ) {
+    return "google";
+  }
+  if (kind === "xai" || kind.startsWith("xai-") || kind === "grok" || kind.startsWith("grok-")) {
+    return "xai";
+  }
+  if (kind === "kimi" || kind.startsWith("kimi-") || kind.startsWith("kimi_")) {
+    return "kimi-coding";
+  }
+  return undefined;
+}
+
+/**
+ * The kinds ONE account behind a router serves, determined from its upstream
+ * service and credential type rather than the custom-endpoint fallback:
+ * Claude and Antigravity sign-ins serve chat, describing images and reading
+ * PDFs (never Making images); Codex sign-ins also serve Making images.
+ */
+export function kindsServedByRouterAccount(params: { type: string | undefined; signIn: boolean }): RoutingKind[] {
+  const upstream = routerAccountCatalogueProviderId(params.type);
+  if (!upstream) {
+    return params.signIn ? ["chat"] : [...CUSTOM_ENDPOINT_KEY_KINDS];
+  }
+  return kindsServedByAccount({ provider: upstream, signIn: params.signIn }).filter((kind) =>
+    ROUTER_DISPATCHABLE_KINDS.has(kind),
+  );
+}
 
 /**
  * The kinds ONE account serves: a key serves every kind its provider offers; a

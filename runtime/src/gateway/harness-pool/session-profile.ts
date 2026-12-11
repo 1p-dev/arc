@@ -17,8 +17,8 @@ import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readHarnessPoolProviders } from "./providers.js";
 
-/** A model as `provider`, the id the endpoint serves it by, and the entry's `[level]` when written. */
-export type HarnessModelCandidate = { provider: string; id: string; thinking?: EffortLevel };
+/** A model as `provider`, the id the endpoint serves it by, the entry's `[level]` when written, and optional `@profileId` payer pin. */
+export type HarnessModelCandidate = { provider: string; id: string; thinking?: EffortLevel; profileId?: string };
 
 export type HarnessSessionCandidates = {
   /** The profile the session reads, when its harness has one (every harness Arc knows does). */
@@ -52,7 +52,11 @@ const defaultReads: SessionProfileReads = {
   profileModels: (id, cfg) => readRoutingProfile(id, cfg ? { cfg } : {})?.models,
   ruleModel: (harness, cfg) => {
     const routed = resolveHarnessRoute(harness, cfg ? { cfg } : undefined);
-    return routed ? formatChainEntry(routed.model, routed.thinking) : undefined;
+    if (!routed) {
+      return undefined;
+    }
+    const base = routed.profileId ? `${routed.model}@${routed.profileId}` : routed.model;
+    return formatChainEntry(base, routed.thinking);
   },
   poolProviders: readHarnessPoolProviders,
 };
@@ -60,13 +64,16 @@ const defaultReads: SessionProfileReads = {
 /** A chain entry (`provider/model[@account][ [level] ]`) as a candidate; undefined for one that names no provider. */
 export function chainEntryCandidate(entry: string): HarnessModelCandidate | undefined {
   const parsed = splitTrailingThinkingLevel(entry);
-  const ref = splitTrailingAuthProfile(parsed.ref).model.trim();
+  const { model: rawRef, profile } = splitTrailingAuthProfile(parsed.ref);
+  const ref = rawRef.trim();
+  const profileId = profile?.trim() || undefined;
   const slash = ref.indexOf("/");
   return slash > 0 && slash < ref.length - 1
     ? {
         provider: normalizeProviderId(ref.slice(0, slash)),
         id: ref.slice(slash + 1),
         ...(parsed.thinking ? { thinking: parsed.thinking } : {}),
+        ...(profileId ? { profileId } : {}),
       }
     : undefined;
 }

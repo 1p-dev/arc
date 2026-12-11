@@ -1,4 +1,5 @@
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { accountServiceLabel, accountServiceLogoId } from "@/lib/accountPoolDisplay";
 
 /**
  * A `harness-pool` permission request's change, as the card reads it off the wire: the `harness_pools` tool's add of an
@@ -18,6 +19,10 @@ export interface HarnessPoolChange {
   phrase: BillingPhrase;
   /** Where it goes in the list, from 0; absent: the end. */
   position?: number;
+  /** Upstream service type behind a router ("claude", "codex", ...), when router-derived. */
+  routerType?: string;
+  /** Router display name ("CLIProxyAPI"), when router-derived. */
+  routerLabel?: string;
 }
 
 const line = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -32,7 +37,59 @@ export function readHarnessPoolChange(raw: Record<string, unknown>): HarnessPool
   const phrase = billingPhraseFromWire(raw.phrase);
   if (!harness || !harnessLabel || !profileId || !provider || !label || !phrase) return undefined;
   const position = typeof raw.position === "number" && Number.isInteger(raw.position) && raw.position >= 0 ? raw.position : undefined;
-  return { kind: "harness-pool", harness, harnessLabel, profileId, provider, label, phrase, ...(position !== undefined ? { position } : {}) };
+  const routerType = line(raw.routerType) || undefined;
+  const routerLabel = line(raw.routerLabel) || undefined;
+  return {
+    kind: "harness-pool",
+    harness,
+    harnessLabel,
+    profileId,
+    provider,
+    label,
+    phrase,
+    ...(position !== undefined ? { position } : {}),
+    ...(routerType ? { routerType } : {}),
+    ...(routerLabel ? { routerLabel } : {}),
+  };
+}
+
+const LEGACY_ROUTER_TYPE_PROVIDER: Record<string, string> = {
+  claude: "anthropic",
+  anthropic: "anthropic",
+  codex: "openai-codex",
+  chatgpt: "openai-codex",
+  openai: "openai",
+  antigravity: "google-antigravity",
+  "google-antigravity": "google-antigravity",
+  gemini: "google",
+  google: "google",
+  xai: "xai",
+  grok: "xai",
+  kimi: "kimi",
+};
+
+function resolveUpstreamProvider(provider: string, routerType?: string): string {
+  const mapped = routerType ? LEGACY_ROUTER_TYPE_PROVIDER[routerType.trim().toLowerCase()] : undefined;
+  if (mapped && (provider === "cliproxy" || provider.startsWith("cliproxy-"))) {
+    return mapped;
+  }
+  return provider;
+}
+
+/** Provider logo id for a `harness-pool` card: upstream service logo. */
+export function harnessPoolChangeLogoId(change: Pick<HarnessPoolChange, "provider" | "routerType">): string {
+  return accountServiceLogoId({ provider: resolveUpstreamProvider(change.provider, change.routerType) });
+}
+
+/** Who bills, as shown on the `harness-pool` permission card: `<Service> via CLIProxyAPI` or provider name. */
+export function harnessPoolChangeBiller(
+  change: Pick<HarnessPoolChange, "provider" | "routerType" | "routerLabel">,
+): string {
+  const service = accountServiceLabel({ provider: resolveUpstreamProvider(change.provider, change.routerType) });
+  if (change.routerLabel) {
+    return `${service} via ${change.routerLabel}`;
+  }
+  return service;
 }
 
 /** Where the account goes, as the card says it: the end of the list, or a place in it (from 1, as a person counts). */

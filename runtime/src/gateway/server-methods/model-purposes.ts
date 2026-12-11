@@ -1,6 +1,10 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
+import {
+  getAuthProfileStoreFileStamp,
+  getAuthProfileStoreGeneration,
+  withAuthProfileStoreReadScope,
+} from "../../agents/auth-profiles/store.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import {
@@ -8,18 +12,27 @@ import {
   ownerBillingPhraseOfProvider,
   providerDrawsPaidExtra,
 } from "../../agents/model-billing.js";
+import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
-import { getProvider } from "../../agents/providers/store.js";
+import { getProvider, providersStoreRevision } from "../../agents/providers/store.js";
 import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { KindSources } from "../../agents/routing/kind-sources.js";
+import { routingStoreRevision } from "../../agents/routing/store.js";
 import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
+import { runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
-import { realtimeCallProviders, speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import {
+  realtimeCallProviders,
+  speaksOnLiveCalls,
+  VOICE_CALL_PROVIDERS,
+  VOICE_TUNNEL_CAPABILITY_REALTIME_XAI,
+  VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
+} from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
@@ -41,6 +54,7 @@ import { embeddingKindOrder } from "../../embeddings/kind.js";
 import { imageGenerationProviderAccess } from "../../image-generation/access.js";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
+import { recordLoopHolder } from "../../infra/loop-holders.js";
 import {
   decisionsEndpointFor,
   judgementDefaultFor,
@@ -67,6 +81,7 @@ import { transcribesFiles } from "../../media-understanding/transcribes-files.js
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
@@ -74,7 +89,7 @@ import { callListeningKindOrder } from "../../voice/call-listening-kind.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { realtimeKindOrder } from "../../voice/realtime-kind.js";
 import { AUDIO_SAY_PROVIDERS } from "../../voice/resolver/audio-say.js";
-import { voiceBotSupports } from "../../voice/tunnel-slot.js";
+import { voiceBotSupports, voiceTunnelSlot } from "../../voice/tunnel-slot.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -151,7 +166,13 @@ export type PurposeUnusableReason =
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
   | "unavailable"
   /** Connected only by a sign-in, and this use needs an API key on the same provider (the provider access seam's answer). */
-  | "needs-api-key";
+  | "needs-api-key"
+  /** Every account that could serve is off for other people's use, and the turn came from outside (T-1207). */
+  | "not-for-others"
+  /** Every account that could serve is off for unattended work, and nobody is watching the turn (T-1207). */
+  | "not-for-unattended"
+  /** The account placed for this use can't serve, and the others are only used when picked (T-1207). */
+  | "only-when-picked";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
@@ -285,56 +306,130 @@ export type ModelPurposesDeps = {
   transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
 
-function productionDeps(): ModelPurposesDeps {
-  const cfg = loadConfig();
-  const agentDir = resolvePlayerOneCodingAgentDir();
+function productionDeps(
+  cfg: PlayerOneConfig = loadConfig(),
+  agentDir = resolvePlayerOneCodingAgentDir(),
+): ModelPurposesDeps {
+  const hasAuthMemo = new Map<string, boolean>();
+  const switchedOffMemo = new Map<string, boolean>();
+  const connectionAccessMemo = new Map<string, { usable: true } | { usable: false; reason: PurposeUnusableReason }>();
+  const accountKindMemo = new Map<string, AccountKind | undefined>();
+  const chargedApartMemo = new Map<string, boolean>();
+  const ownerBillingMemo = new Map<string, BillingPhrase | undefined>();
+  const voiceProvidersMemo = new Map<string, readonly string[]>();
+  let mediaProvidersMemo: MediaUnderstandingProvider[] | undefined;
+  let platformProvidersMemo: readonly string[] | undefined;
+
   return {
     cfg,
     autoHasRoutableChoice,
     hasProviderAuth: (provider) => {
-      try {
-        return hasStaticProviderAuth({ provider, cfg, agentDir });
-      } catch {
-        return false;
+      const cached = hasAuthMemo.get(provider);
+      if (cached !== undefined) {
+        return cached;
       }
+      let result: boolean;
+      try {
+        result = hasStaticProviderAuth({ provider, cfg, agentDir });
+      } catch {
+        result = false;
+      }
+      hasAuthMemo.set(provider, result);
+      return result;
     },
     isSwitchedOff: (provider) => {
+      const cached = switchedOffMemo.get(provider);
+      if (cached !== undefined) {
+        return cached;
+      }
+      let result: boolean;
       try {
-        return getProvider(provider)?.enabled === false;
+        result = getProvider(provider)?.enabled === false;
       } catch {
         // No providers store (embedded and test contexts): no operator override.
-        return false;
+        result = false;
       }
+      switchedOffMemo.set(provider, result);
+      return result;
     },
-    mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
-    platformProviders: listManagedInfrastructureProviders,
-    voiceProviders: voiceProvidersFor,
+    mediaProviders: () => {
+      if (!mediaProvidersMemo) {
+        mediaProvidersMemo = [...buildMediaUnderstandingRegistry().values()];
+      }
+      return mediaProvidersMemo;
+    },
+    platformProviders: () => {
+      if (!platformProvidersMemo) {
+        platformProvidersMemo = listManagedInfrastructureProviders();
+      }
+      return platformProvidersMemo;
+    },
+    voiceProviders: (purpose) => {
+      const key = purpose ?? "";
+      const cached = voiceProvidersMemo.get(key);
+      if (cached) {
+        return cached;
+      }
+      const result = voiceProvidersFor(purpose);
+      voiceProvidersMemo.set(key, result);
+      return result;
+    },
     embeddingAdapters: () => REMOTE_EMBEDDING_PROVIDERS,
     connectionAccess: (provider) => {
+      const cached = connectionAccessMemo.get(provider);
+      if (cached) {
+        return cached;
+      }
       const status = providerAccessStatus({ provider, cfg, agentDir });
-      return status.ok ? { usable: true } : { usable: false, reason: connectionReasonOf(status.reason) };
+      const result = status.ok
+        ? ({ usable: true } as const)
+        : ({ usable: false, reason: connectionReasonOf(status.reason) } as const);
+      connectionAccessMemo.set(provider, result);
+      return result;
     },
     judgementProviders: judgementAdapterProviders,
     accountKind: (provider, kind) => {
-      try {
-        return accountKindServingKind(provider, kind);
-      } catch {
-        return undefined;
+      const key = `${provider}\0${kind}`;
+      if (accountKindMemo.has(key)) {
+        return accountKindMemo.get(key);
       }
+      let result: AccountKind | undefined;
+      try {
+        result = accountKindServingKind(provider, kind);
+      } catch {
+        result = undefined;
+      }
+      accountKindMemo.set(key, result);
+      return result;
     },
     chargedApart: (provider, kind) => {
-      try {
-        return providerDrawsPaidExtra(provider, kind);
-      } catch {
-        return false;
+      const key = `${provider}\0${kind}`;
+      const cached = chargedApartMemo.get(key);
+      if (cached !== undefined) {
+        return cached;
       }
+      let result: boolean;
+      try {
+        result = providerDrawsPaidExtra(provider, kind);
+      } catch {
+        result = false;
+      }
+      chargedApartMemo.set(key, result);
+      return result;
     },
     ownerBillingPhrase: (provider, kind, modelId) => {
-      try {
-        return ownerBillingPhraseOfProvider(provider, kind, modelId);
-      } catch {
-        return undefined;
+      const key = `${provider}\0${kind}\0${modelId ?? ""}`;
+      if (ownerBillingMemo.has(key)) {
+        return ownerBillingMemo.get(key);
       }
+      let result: BillingPhrase | undefined;
+      try {
+        result = ownerBillingPhraseOfProvider(provider, kind, modelId);
+      } catch {
+        result = undefined;
+      }
+      ownerBillingMemo.set(key, result);
+      return result;
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
   };
@@ -551,14 +646,131 @@ function imageGenerationAccess(
 /** What a use on the provider access seam runs on: an API-key account, whatever the provider's chat accounts are. */
 const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
+const MODEL_PURPOSES_CACHE_TTL_MS = 5_000;
+
+type ModelPurposesCacheEntry = {
+  cfg: PlayerOneConfig;
+  agentDir: string;
+  catalogueRevision: number;
+  catalogChangeGeneration: number;
+  routingRevision: number;
+  providersRevision: number;
+  authGeneration: number;
+  authFileStamp: string;
+  voiceClient: unknown;
+  voiceCapabilitiesMask: number;
+  builtAtMs: number;
+  payload: ModelPurposesPayload;
+};
+
+type ModelPurposesCacheState = {
+  entry: ModelPurposesCacheEntry | null;
+  buildCount: number;
+};
+
+function modelPurposesCache(): ModelPurposesCacheState {
+  return resolveGlobalSingleton<ModelPurposesCacheState>(Symbol.for("player-one.gateway.model-purposes-cache"), () => ({
+    entry: null,
+    buildCount: 0,
+  }));
+}
+
+function voiceCapabilitiesMask(): number {
+  return (
+    (voiceBotSupports(VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE) ? 1 : 0) |
+    (voiceBotSupports(VOICE_TUNNEL_CAPABILITY_REALTIME_XAI) ? 2 : 0)
+  );
+}
+
+/** Test helper: drop the cached `models.purposes` payload and reset its build counter. */
+export function clearModelPurposesCacheForTests(): void {
+  const cache = modelPurposesCache();
+  cache.entry = null;
+  cache.buildCount = 0;
+}
+
+/** Test/diagnostic helper: how many times the production `models.purposes` payload was built. */
+export function getModelPurposesCacheBuildCountForTests(): number {
+  return modelPurposesCache().buildCount;
+}
+
 /**
  * Synchronous, and it asks the accounts store per purpose, provider and kind:
  * open a read scope here so every caller (`models.purposes`, `kind-positions`,
  * `provider-readd-notice`, `needs-ok-boot-check`) loads the accounts store once
  * per payload (reentrant when a caller already holds an outer scope).
+ *
+ * Production (no-arg) calls share one installation-wide revision-keyed cache
+ * (catalogue, config object identity, agentDir, auth store generation + file
+ * stamp, routing store revision, providers store revision, voice-bot tunnel
+ * capabilities, and a 5 s safety TTL for cooldown expiry). Multi-tab bursts at
+ * the same revision pay one build and serve the rest in <0.1 ms.
  */
 export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPayload {
-  return withAuthProfileStoreReadScope(() => buildModelPurposesPayload(deps ?? productionDeps()));
+  // The operator's model pages, for no turn: a run that asks (an agent's tool) never shapes the shared cache (T-1207).
+  return runOutsideAnyTurn(() => modelPurposesPayloadForNoTurn(deps));
+}
+
+function modelPurposesPayloadForNoTurn(deps?: ModelPurposesDeps): ModelPurposesPayload {
+  if (deps) {
+    return withAuthProfileStoreReadScope(() => buildModelPurposesPayload(deps));
+  }
+  const cache = modelPurposesCache();
+  const cfg = loadConfig();
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  const now = Date.now();
+  const catalogueRevision = curatedCatalogueRevision();
+  const catalogChangeGeneration = getCatalogChangeGeneration();
+  const routingRevision = routingStoreRevision();
+  const providersRevision = providersStoreRevision();
+  const authGeneration = getAuthProfileStoreGeneration();
+  const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
+  const voiceClient = voiceTunnelSlot().client;
+  const voiceMask = voiceCapabilitiesMask();
+  const cached = cache.entry;
+  if (
+    cached &&
+    authFileStamp !== undefined &&
+    now - cached.builtAtMs < MODEL_PURPOSES_CACHE_TTL_MS &&
+    cached.cfg === cfg &&
+    cached.agentDir === agentDir &&
+    cached.catalogueRevision === catalogueRevision &&
+    cached.catalogChangeGeneration === catalogChangeGeneration &&
+    cached.routingRevision === routingRevision &&
+    cached.providersRevision === providersRevision &&
+    cached.authGeneration === authGeneration &&
+    cached.authFileStamp === authFileStamp &&
+    cached.voiceClient === voiceClient &&
+    cached.voiceCapabilitiesMask === voiceMask
+  ) {
+    return cached.payload;
+  }
+  const startedAt = Date.now();
+  const payload = withAuthProfileStoreReadScope(() => buildModelPurposesPayload(productionDeps(cfg, agentDir)));
+  recordLoopHolder("rpc:models.purposes", Date.now() - startedAt);
+  cache.buildCount += 1;
+  // Skip caching while `auth-profiles.json` is inside the settle window (`authFileStamp === undefined`).
+  // Keep the pre-read `authFileStamp` so a concurrent write during the build invalidates on next read,
+  // while reading post-build SQLite revisions so lazy store open (0 -> 1) serves as a hit on call #2.
+  if (authFileStamp !== undefined) {
+    cache.entry = {
+      cfg,
+      agentDir,
+      catalogueRevision: curatedCatalogueRevision(),
+      catalogChangeGeneration: getCatalogChangeGeneration(),
+      routingRevision: routingStoreRevision(),
+      providersRevision: providersStoreRevision(),
+      authGeneration: getAuthProfileStoreGeneration(),
+      authFileStamp,
+      voiceClient: voiceTunnelSlot().client,
+      voiceCapabilitiesMask: voiceCapabilitiesMask(),
+      builtAtMs: Date.now(),
+      payload,
+    };
+  } else {
+    cache.entry = null;
+  }
+  return payload;
 }
 
 function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayload {
@@ -755,13 +967,25 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
 
   // Image generation: the models `image_generate` draws with, in the Image Models Generation list. A row is a model
   // on an image adapter (the ChatGPT sign-in's included); the first row the operator placed is the old pick.
+  const imageGenAccessMemo = new Map<string, { ok: true } | { ok: false; reason: PurposeUnusableReason } | undefined>();
+  const resolveImageGenAccess = (provider: string) => {
+    if (deps.imageGenerationAccess) {
+      return deps.imageGenerationAccess(provider);
+    }
+    if (imageGenAccessMemo.has(provider)) {
+      return imageGenAccessMemo.get(provider);
+    }
+    const result = imageGenerationAccess(cfg, provider);
+    imageGenAccessMemo.set(provider, result);
+    return result;
+  };
   const imageGenerationOrder =
     deps.imageGenerationOrder?.(cfg) ??
     imageGenerationKindOrder({
       cfg,
       ...(deps.kindSources ? { sources: deps.kindSources("image-generation") } : {}),
       accessOf: (adapter) => {
-        const answer = deps.imageGenerationAccess?.(adapter.id) ?? imageGenerationAccess(cfg, adapter.id);
+        const answer = resolveImageGenAccess(adapter.id);
         return answer ?? { ok: false as const, reason: "not-connected" };
       },
     });
@@ -781,14 +1005,13 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
         .filter((row) => row.provider === provider)
         .map((row) => row.key.slice(provider.length + 1));
       const known = curatedRowsForProvider(provider);
-      const access = deps.imageGenerationAccess?.(provider) ??
-        imageGenerationAccess(cfg, provider) ?? { ok: false as const, reason: "not-connected" as const };
+      const access = resolveImageGenAccess(provider) ?? { ok: false as const, reason: "not-connected" as const };
       const fallback = generationDefaults.get(provider) ?? rows[0];
       const base: PurposeProvider = {
         provider,
         rows: rows.map((id) => {
           const row = known.find((candidate) => candidate.id === id);
-          return row ? chatRow(row) : { id, name: id };
+          return row ? { ...chatRow(row), id } : { id, name: id };
         }),
         ...(fallback ? { default: fallback } : {}),
         usable: access.ok,
@@ -1105,12 +1328,9 @@ function autoAnswer(deps: ModelPurposesDeps): Pick<ModelPurposesPayload, "auto">
 export const modelPurposesHandlers: GatewayRequestHandlers = {
   "models.purposes": ({ respond }) => {
     try {
-      // Synchronous, and it asks the accounts store per purpose, provider and kind: one store for the whole answer
-      // (whole-scan audit, row 14).
-      respond(
-        true,
-        withAuthProfileStoreReadScope(() => modelPurposesPayload()),
-      );
+      // `modelPurposesPayload()` opens a read scope on cache misses and serves
+      // same-revision multi-tab requests from its installation-wide cache.
+      respond(true, modelPurposesPayload());
     } catch (error) {
       respond(false, undefined, {
         code: "models_purposes_error",

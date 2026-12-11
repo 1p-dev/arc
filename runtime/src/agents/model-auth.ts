@@ -1,13 +1,17 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../canon/account-routability.js";
+import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
-import { resolveOwningPluginIdsForProvider } from "../plugins/providers.js";
+import {
+  isProviderCatalogWithoutAuthFromManifests,
+  resolveMissingAuthMessagePluginScope,
+} from "../plugins/providers.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
@@ -27,18 +31,40 @@ import {
   resolveAuthProfileOrderForUse,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
-import { AccountKeptOutError, type AccountUse } from "./auth-profiles/routability.js";
+import {
+  accountUseRefusal,
+  accountUseRefusalMessage,
+  firstTurnRefusalOf,
+} from "./auth-profiles/account-use-refusal.js";
+import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
+import {
+  formatMissingExtensionError,
+  isAbsentDirectSubscriptionProfile,
+  isCredentialExtensionInstalled,
+  signInModeOfCredential,
+} from "./auth-profiles/extension-ready.js";
+import { AccountKeptOutError, type AccountUse, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
+import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
+import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
-import { normalizeProviderId } from "./model-selection.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
+import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+} from "./routing/pool-fence-seen.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_PROVIDER_ID,
   isTestHarnessProviderEnabled,
 } from "./test-harness/catalog.js";
+import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 export { AccountKeptOutError } from "./auth-profiles/routability.js";
@@ -100,7 +126,10 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
     return false;
   }
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-  return listProfilesForProvider(store, params.provider).length > 0;
+  return listProfilesForProvider(store, params.provider).some((id) => {
+    const cred = store.profiles[id];
+    return Boolean(cred) && !isManagedInfrastructureCredential(cred) && isCredentialExtensionInstalled(cred);
+  });
 }
 
 function resolveProviderAuthOverride(
@@ -160,10 +189,10 @@ function resolveSyntheticLocalProviderAuth(params: {
   }
 
   const normalizedProvider = normalizeProviderId(params.provider);
-  if (normalizedProvider === "ollama") {
+  if (isProviderCatalogWithoutAuthFromManifests({ provider: normalizedProvider, config: params.cfg })) {
     return {
-      apiKey: OLLAMA_LOCAL_AUTH_MARKER,
-      source: "models.providers.ollama (synthetic local key)",
+      apiKey: normalizedProvider === "ollama" ? OLLAMA_LOCAL_AUTH_MARKER : CUSTOM_LOCAL_AUTH_MARKER, // secret-scan-ok: synthetic local auth marker
+      source: `models.providers.${normalizedProvider} (synthetic local key)`,
       mode: "api-key",
     };
   }
@@ -221,7 +250,11 @@ function resolveAwsSdkAuthInfo(): { mode: "aws-sdk"; source: string } {
  * request carries it.
  */
 function hasBedrockHostAuth(provider: string, cfg: PlayerOneConfig | undefined): boolean {
-  return normalizeProviderId(provider) === "amazon-bedrock" && bedrockHostCredentialsEnabled(cfg);
+  return (
+    normalizeProviderId(provider) === "amazon-bedrock" &&
+    isProviderExtensionInstalled("amazon-bedrock") &&
+    bedrockHostCredentialsEnabled(cfg)
+  );
 }
 
 export type ResolvedProviderAuth = {
@@ -264,6 +297,8 @@ export function hasVaultCutoverForProvider(
 // auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
+  /** Optional model id; when set, derived router accounts that do not serve it are skipped. */
+  modelId?: string;
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
@@ -280,6 +315,16 @@ export async function resolveApiKeyForProvider(params: {
    */
   routableFor?: RoutableKind;
   /**
+   * Hard payer-affinity allowlist of profile IDs permitted for this call.
+   * When provided, credentials outside this list and env/host fallbacks are never used.
+   */
+  allowedProfiles?: readonly string[];
+  /**
+   * Optional active account pool ID (D-1203). When set to a non-default or unreadable pool,
+   * restricts credential resolution strictly to accounts in that pool with zero env/host fallback.
+   */
+  poolId?: string;
+  /**
    * Who chose the provider, with `routableFor` (`AccountUse`). Every kind but
    * chat is `automatic` unless the caller says otherwise, the safe answer:
    * with no account the kind may use by itself it throws
@@ -291,8 +336,19 @@ export async function resolveApiKeyForProvider(params: {
    * a kept-out account must still find its key there.
    */
   use?: AccountUse;
+  /**
+   * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from it is not used. Joined with
+   * the run's own scope, never wider. `OUTSIDE_ANY_TURN` for a caller outside any turn, named in the guard.
+   */
+  turnContext?: TurnContextInput;
+  /** Refuse platform-managed infrastructure credentials (always on for chat and `getApiKeyForModel`). */
+  excludeManagedInfrastructure?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+  // The turn the key is for, on every path (T-1207): what the caller passed joined with the run's scope, else an
+  // unknown turn. No context is never no check.
+  const turnContext = effectiveTurnUseContext(params.turnContext);
+  const excludeManagedInfrastructure = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
       apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
@@ -301,13 +357,104 @@ export async function resolveApiKeyForProvider(params: {
     };
   }
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
+  const providerAuthKey = normalizeProviderIdForAuth(provider);
+
+  // Red-Alert 3 (D-1205 Choice #3): an explicit profileId whose extension or
+  // virtual-account adapter is unmounted MUST fail closed immediately instead
+  // of failing `explicitProfileInPool` and silently spilling onto another
+  // profile (such as a paid API key on the same shared provider ID).
+  if (profileId) {
+    const explicitCred = store.profiles?.[profileId];
+    if (excludeManagedInfrastructure && explicitCred && isManagedInfrastructureCredential(explicitCred)) {
+      throw new FailoverError(
+        `Profile "${profileId}" is a platform-managed infrastructure credential and cannot be used for chat or model inference.`,
+        {
+          reason: "auth",
+          provider,
+          profileId,
+          ...(params.modelId ? { model: params.modelId } : {}),
+        },
+      );
+    }
+    // The backstop of Use in Arc (T-1206, review of #1020): an account its switches refuse gets no key when a call
+    // names it, whoever names it (side jobs, the spoken-reply summary, image understanding, Test). The order and the
+    // verdict already leave it out; this is where a path that skips them still meets the one decider. It sits here and
+    // not in resolveApiKeyForProfile, so the router's own discovery and management reads keep the router connection's
+    // key while that connection reads off because an account behind it is.
+    // With the turn's context, the switches for unattended work and other people's use answer too (step 7).
+    const useRefusal = explicitCred ? accountUseRefusal(store, profileId, turnContext) : undefined;
+    if (useRefusal) {
+      throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal, turnContext), {
+        reason: "no_usable_account",
+        code: useRefusal,
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+    if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
+      throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
+        reason: "auth",
+        code: "extension_not_installed",
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+  }
+  // Likewise, a request pinned via `preferredProfile` to a direct subscription
+  // profile (`oauth`/`token`) whose subscription extension is unmounted must
+  // never silently spill onto a paid `api_key` profile on the same provider.
+  if (preferredProfile) {
+    const preferredCred = store.profiles?.[preferredProfile];
+    if (preferredCred && isAbsentDirectSubscriptionProfile(preferredCred, providerAuthKey)) {
+      throw new FailoverError(formatMissingExtensionError(preferredCred, preferredProfile), {
+        reason: "auth",
+        code: "extension_not_installed",
+        provider,
+        profileId: preferredProfile,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+  }
+
   const vaultCutover = hasVaultCutoverForProvider(store, provider);
   const authOverride = resolveProviderAuthOverride(cfg, provider);
   if (params.apiKeyOnly && authOverride !== undefined && authOverride !== "api-key") {
     throw new Error(`Provider "${provider}" does not use an API-key credential.`);
   }
 
-  if (profileId) {
+  const hasHardPoolFence = isHardPoolFenceId(params.poolId);
+  const explicitProfileAllowed =
+    !params.allowedProfiles || (profileId ? params.allowedProfiles.includes(profileId) : false);
+  const explicitProfileInPool = (() => {
+    if (!profileId) {
+      return true;
+    }
+    const effectivePoolId = params.poolId?.trim();
+    if (!effectivePoolId && (isRoutingStoreAvailable() || !isPoolFenceSeen())) {
+      return true;
+    }
+    const poolOrder = resolveAuthProfileOrder({
+      cfg,
+      store,
+      provider,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID,
+      ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+      ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
+      turnContext,
+      ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
+    });
+    return poolOrder.includes(profileId);
+  })();
+  const explicitProfileNotServing =
+    profileId && params.modelId
+      ? !virtualAccountServesModel(store.profiles[profileId], params.modelId) ||
+        accountListsModel(profileId, params.modelId) === false
+      : false;
+
+  if (profileId && explicitProfileAllowed && explicitProfileInPool && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
     }
@@ -329,25 +476,86 @@ export async function resolveApiKeyForProvider(params: {
     };
   }
 
-  if (authOverride === "aws-sdk") {
+  if (authOverride === "aws-sdk" && !hasHardPoolFence && params.allowedProfiles === undefined) {
     return resolveAwsSdkAuthInfo();
   }
 
   // With keys only, the order is narrowed to keys before the kind leaves out the kept-out accounts, so a call that
   // may use a kept-out key still finds it where the provider's routable account is a sign-in it cannot carry.
   const use = params.use ?? (params.routableFor && params.routableFor !== "chat" ? "automatic" : undefined);
-  const { order, refused } = resolveAuthProfileOrderForUse({
+  const { order, refused, onlyWhenPicked, poolFenced, storeUnavailableFenced } = resolveAuthProfileOrderForUse({
     cfg,
     store,
     provider,
-    preferredProfile,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    preferredProfile:
+      preferredProfile && (!params.allowedProfiles || params.allowedProfiles.includes(preferredProfile))
+        ? preferredProfile
+        : undefined,
+    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
+    turnContext,
+    ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
+  // "Only when you pick it" is never a fallback (T-1207): refused before any key, with the plain reason.
+  if (onlyWhenPicked) {
+    throw new FailoverError(onlyWhenPickedMessage(store, onlyWhenPicked, turnContext), {
+      reason: "no_usable_account",
+      code: onlyWhenPicked.code,
+      provider,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
+  }
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
   }
-  for (const candidate of order) {
+  if (order.length === 0) {
+    // Every account the call could take is refused for this turn by its own switch (T-1207): refused, naming the
+    // account and the one switch, never the keyless answer that follows (a host's cloud identity, a local marker).
+    const turnRefused = firstTurnRefusalOf(
+      store,
+      params.allowedProfiles ?? listProfilesForProvider(store, provider),
+      turnContext,
+    );
+    if (turnRefused) {
+      throw new FailoverError(
+        accountUseRefusalMessage(store, turnRefused.profileId, turnRefused.refusal, turnContext),
+        {
+          reason: "no_usable_account",
+          code: turnRefused.refusal,
+          provider,
+          profileId: turnRefused.profileId,
+          ...(params.modelId ? { model: params.modelId } : {}),
+        },
+      );
+    }
+  }
+  const nonServing =
+    params.modelId && order.length > 0
+      ? new Set(
+          virtualProfilesNotServingModel({
+            profiles: store.profiles,
+            profileIds: order,
+            modelId: params.modelId,
+          }),
+        )
+      : undefined;
+  const servingOrder = nonServing && nonServing.size > 0 ? order.filter((id) => !nonServing.has(id)) : order;
+  // The order already left out every account whose own list lacks the model (a per-key router): when that left none,
+  // the same refusal names the model, rather than a missing key or another key of the provider.
+  const providerProfiles = params.modelId && order.length === 0 ? listProfilesForProvider(store, provider) : [];
+  const listedOut =
+    providerProfiles.length > 0 && providerProfiles.every((id) => accountListsModel(id, params.modelId) === false);
+  if (params.modelId && (listedOut || (order.length > 0 && servingOrder.length === 0))) {
+    throw new FailoverError(`No account on "${provider}" serves model "${params.modelId}".`, {
+      reason: "model_unavailable_on_account",
+      provider,
+      model: params.modelId,
+    });
+  }
+  for (const candidate of servingOrder) {
     try {
       const resolved = await resolveApiKeyForProfile({
         cfg,
@@ -369,6 +577,46 @@ export async function resolveApiKeyForProvider(params: {
     }
   }
 
+  if (servingOrder.length === 0) {
+    const scopedIds = params.allowedProfiles ?? listProfilesForProvider(store, provider);
+    const absentId = scopedIds.find((id) => {
+      const cred = store.profiles?.[id];
+      return (
+        Boolean(cred) &&
+        normalizeProviderIdForAuth(cred.provider) === providerAuthKey &&
+        !isCredentialExtensionInstalled(cred)
+      );
+    });
+    if (
+      absentId &&
+      (params.allowedProfiles !== undefined ||
+        !listProfilesForProvider(store, provider).some((id) => isCredentialExtensionInstalled(store.profiles[id])))
+    ) {
+      throw new FailoverError(formatMissingExtensionError(store.profiles[absentId], absentId), {
+        reason: "auth",
+        code: "extension_not_installed",
+        provider,
+        profileId: absentId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+  }
+
+  if (params.allowedProfiles !== undefined || hasHardPoolFence || poolFenced) {
+    throw new FailoverError(
+      params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+        ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+        : hasHardPoolFence || poolFenced
+          ? `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`
+          : `No eligible allowed auth profile found for provider "${provider}".`,
+      {
+        reason: "auth",
+        provider,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      },
+    );
+  }
+
   if (vaultCutover) {
     throw new Error(`Vault-backed credentials for provider "${provider}" are unavailable.`);
   }
@@ -385,6 +633,14 @@ export async function resolveApiKeyForProvider(params: {
     if (authOverride === undefined && hasBedrockHostAuth(provider, cfg)) {
       return resolveAwsSdkAuthInfo();
     }
+  }
+
+  if (storeUnavailableFenced) {
+    throw new FailoverError(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL, {
+      reason: "auth",
+      provider,
+      ...(params.modelId ? { model: params.modelId } : {}),
+    });
   }
 
   // Nothing resolved from the auth store or a keyless source. If the canonical
@@ -406,13 +662,13 @@ export async function resolveApiKeyForProvider(params: {
   if (params.allowProviderPlugins !== false) {
     const providerConfig = resolveProviderConfig(cfg, provider);
     const hasInlineConfiguredModels = Array.isArray(providerConfig?.models) && providerConfig.models.length > 0;
-    const owningPluginIds = !hasInlineConfiguredModels
-      ? resolveOwningPluginIdsForProvider({
+    const missingAuthScope = !hasInlineConfiguredModels
+      ? resolveMissingAuthMessagePluginScope({
           provider,
           config: cfg,
         })
       : undefined;
-    if (owningPluginIds?.length) {
+    if (missingAuthScope?.pluginIds.length) {
       const pluginMissingAuthMessage = buildProviderMissingAuthMessageWithPlugin({
         provider,
         config: cfg,
@@ -554,12 +810,16 @@ export async function getApiKeyForModel(params: {
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
+  allowedProfiles?: readonly string[];
+  poolId?: string;
   store?: AuthProfileStore;
   agentDir?: string;
   allowProviderPlugins?: boolean;
   apiKeyOnly?: boolean;
   routableFor?: RoutableKind;
   use?: AccountUse;
+  /** The turn the key is for: an account its switches keep from it is not used (`resolveApiKeyForProvider`). */
+  turnContext?: TurnContextInput;
 }): Promise<ResolvedProviderAuth> {
   // The Player One AI row runs on its plan's account alone, even when a caller names another (a pin, a probe): it is
   // priced at $0, and an operator's own key of the provider bills per use. Without the plan's account, the row fails.
@@ -568,18 +828,38 @@ export async function getApiKeyForModel(params: {
       `Player One AI runs only on its Player One plan's account, not on "${params.profileId}". Use Check again on the Player One Provider card, or pick another model.`,
     );
   }
-  const auth = await resolveApiKeyForProvider({
-    provider: params.model.provider,
-    cfg: params.cfg,
-    profileId: params.profileId,
-    preferredProfile: params.preferredProfile,
-    store: params.store,
-    agentDir: params.agentDir,
-    allowProviderPlugins: params.allowProviderPlugins,
-    apiKeyOnly: params.apiKeyOnly,
-    routableFor: params.routableFor,
-    ...(params.use ? { use: params.use } : {}),
-  });
+  let auth: ResolvedProviderAuth;
+  try {
+    auth = await resolveApiKeyForProvider({
+      provider: params.model.provider,
+      modelId: params.model.id,
+      cfg: params.cfg,
+      profileId: params.profileId,
+      preferredProfile: params.preferredProfile,
+      ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      store: params.store,
+      agentDir: params.agentDir,
+      allowProviderPlugins: params.allowProviderPlugins,
+      apiKeyOnly: params.apiKeyOnly,
+      routableFor: params.routableFor,
+      ...(params.use ? { use: params.use } : {}),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+      excludeManagedInfrastructure: true,
+    });
+  } catch (err) {
+    // Never mask a sign-in destination security refusal (e.g. a rogue baseUrl or
+    // wire API override on an OAuth/token profile) behind extension_not_installed.
+    if (err instanceof FailoverError && err.code === "extension_not_installed") {
+      const store = params.store ?? ensureAuthProfileStore(params.agentDir);
+      const refusedProfileId = err.profileId ?? params.profileId ?? params.preferredProfile;
+      const signInMode = signInModeOfCredential(refusedProfileId ? store.profiles?.[refusedProfileId] : undefined);
+      if (signInMode) {
+        assertSignInDestination(params.model, signInMode);
+      }
+    }
+    throw err;
+  }
   assertBedrockKeyDestination(params.model, auth);
   // A sign-in goes only to its provider's own service, over its own API; an API key follows a configured address.
   assertSignInDestination(params.model, auth.mode);

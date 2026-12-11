@@ -55,6 +55,8 @@ export type HarnessEndpointModels = {
   served: HarnessEndpointModel[];
   /** The routing profile the session reads (`agents/routing/profiles.ts`), bound to its key and named in its address. */
   profile?: string;
+  /** Optional payer-affinity allowlist per normalized provider from `@<viaProfileId>` candidates. */
+  profilePins?: Readonly<Record<string, readonly string[]>>;
   /**
    * The endpoint surface the session is pointed at, when it is not its harness's own: the translating surface of the
    * same wire for a model outside the own surface's family (Claude Code on a GPT model: `anthropic-any`).

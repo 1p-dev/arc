@@ -1,0 +1,332 @@
+import { describe, expect, it, vi } from "vitest";
+import { applyPoolAssignRequest } from "../agents/routing/pool-assign-request.js";
+import type { AccountPool } from "../agents/routing/pools-store.js";
+import { PermissionRequestStaleError } from "../permission-requests/registry.js";
+import {
+  describePermissionChangeAsked,
+  describePermissionRequestOutcome,
+  normalizePermissionRequestChange,
+  PERMISSION_REQUEST_KINDS,
+} from "./permission-requests.js";
+
+describe("pool-assign permission request (cross-payer confirm card)", () => {
+  const validRaw = {
+    kind: "pool-assign",
+    poolId: "client-x",
+    poolName: "Client X",
+    payerSummary: "Client X (client-x)",
+    targetKind: "session",
+    targetId: "agent:main:aa:chat-1",
+    coversChildren: true,
+    projectId: "proj-studio",
+    projectName: "Studio",
+  };
+
+  it("is registered in PERMISSION_REQUEST_KINDS and validates cleanly", () => {
+    expect(PERMISSION_REQUEST_KINDS).toContain("pool-assign");
+    const norm = normalizePermissionRequestChange(validRaw);
+    expect(norm.ok).toBe(true);
+    if (!norm.ok) {
+      return;
+    }
+    expect(norm.change).toEqual(validRaw);
+    const asked = describePermissionChangeAsked(norm.change);
+    expect(asked).toContain("Client X");
+    expect(asked).toContain("paid by Client X (client-x)");
+    expect(asked).toContain("project Studio's allowed pools");
+    expect(asked).toContain("this task and its children");
+
+    const approved = describePermissionRequestOutcome(
+      { requester: "Main", target: "Main", self: true },
+      norm.change,
+      "approved",
+    );
+    expect(approved).toContain("Client X");
+    expect(approved).toContain("this task and its children");
+  });
+
+  it("rejects malformed poolId, missing payerSummary, or non-boolean coversChildren", () => {
+    expect(normalizePermissionRequestChange({ ...validRaw, poolId: "BAD SPACE" }).ok).toBe(false);
+    expect(normalizePermissionRequestChange({ ...validRaw, payerSummary: "" }).ok).toBe(false);
+    expect(normalizePermissionRequestChange({ ...validRaw, coversChildren: "yes" }).ok).toBe(false);
+  });
+
+  it("applies approved assignment and fails stale if pool was deleted or renamed", async () => {
+    const writeSessionPool = vi.fn(async () => {});
+    const writeAgentPool = vi.fn();
+    const livePool: AccountPool = {
+      id: "client-x",
+      name: "Client X",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    };
+
+    const norm = normalizePermissionRequestChange(validRaw);
+    if (!norm.ok || norm.change.kind !== "pool-assign") {
+      throw new Error("expected valid pool-assign");
+    }
+
+    await applyPoolAssignRequest(norm.change, {
+      readPool: () => livePool,
+      writeSessionPool,
+      writeAgentPool,
+    });
+    expect(writeSessionPool).toHaveBeenCalledWith("agent:main:aa:chat-1", "client-x", true);
+    expect(writeAgentPool).not.toHaveBeenCalled();
+
+    // coversChildren: false ("this chat/task only") is persisted onto the session entry (P1-4).
+    await applyPoolAssignRequest(
+      { ...norm.change, coversChildren: false },
+      { readPool: () => livePool, writeSessionPool, writeAgentPool },
+    );
+    expect(writeSessionPool).toHaveBeenLastCalledWith("agent:main:aa:chat-1", "client-x", false);
+
+    // Deleted pool -> stale error, nothing written.
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: () => undefined,
+        writeSessionPool,
+        writeAgentPool,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+
+    // Renamed pool -> stale error, nothing written.
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: () => ({ ...livePool, name: "Different Company" }),
+        writeSessionPool,
+        writeAgentPool,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+  });
+
+  it("validates, describes, and applies targetKind='project' with stale checks", async () => {
+    const projectRaw = {
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "project",
+      targetId: "proj-local-one",
+      coversChildren: true,
+      projectId: "proj-local-one",
+      projectName: "Example Org",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+      allowedPoolNames: { g1: "G1" },
+      allowedPoolPayers: { g1: "G1 (g1)" },
+      previousAllowedPools: ["default"],
+    };
+
+    const norm = normalizePermissionRequestChange(projectRaw);
+    expect(norm.ok).toBe(true);
+    if (!norm.ok || norm.change.kind !== "pool-assign") {
+      throw new Error("expected valid project pool-assign");
+    }
+    expect(norm.change).toEqual(projectRaw);
+
+    const asked = describePermissionChangeAsked(norm.change);
+    expect(asked).toContain("Example Org");
+    expect(asked).toContain("G1");
+    expect(asked).toContain("paid by G1 (g1)");
+    expect(asked).toContain("from default to G1 (paid by G1 (g1))");
+    expect(asked).not.toContain("restrict");
+
+    const approved = describePermissionRequestOutcome(
+      { requester: "Main", target: "Main", self: true },
+      norm.change,
+      "approved",
+    );
+    expect(approved).toContain("Example Org");
+    expect(approved).toContain("G1");
+
+    // Reject project pool-assign with neither defaultPoolId nor allowedPools.
+    expect(
+      normalizePermissionRequestChange({
+        ...projectRaw,
+        defaultPoolId: undefined,
+        allowedPools: undefined,
+      }).ok,
+    ).toBe(false);
+
+    const g1Pool: AccountPool = {
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    };
+    const assignProjectPools = vi.fn(() => ({ ok: true as const }));
+    await applyPoolAssignRequest(norm.change, {
+      readPool: (id) => (id === "g1" ? g1Pool : undefined),
+      getProject: (id) => (id === "proj-local-one" ? { id, name: "Example Org" } : null),
+      assignProjectPools,
+    });
+    expect(assignProjectPools).toHaveBeenCalledWith({
+      projectId: "proj-local-one",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+    });
+
+    // Missing project -> stale error, nothing written.
+    assignProjectPools.mockClear();
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: (id) => (id === "g1" ? g1Pool : undefined),
+        getProject: () => null,
+        assignProjectPools,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+    expect(assignProjectPools).not.toHaveBeenCalled();
+
+    // Renamed allowed pool -> stale error, nothing written.
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: (id) => (id === "g1" ? { ...g1Pool, name: "Other Co" } : undefined),
+        getProject: (id) => (id === "proj-local-one" ? { id, name: "Example Org" } : null),
+        assignProjectPools,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+    expect(assignProjectPools).not.toHaveBeenCalled();
+  });
+
+  it("names every pool's own payer on mixed-payer lists, avoids 'restrict' on widening, and warns on Default Project (P2 / P3)", () => {
+    // Mixed-payer allowedPools only (no defaultPoolId).
+    const allowedOnly = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "studio",
+      poolName: "Studio Pool",
+      payerSummary: "Studio Pool (studio)",
+      targetKind: "project",
+      targetId: "proj-local-one",
+      coversChildren: true,
+      projectId: "proj-local-one",
+      projectName: "Example Org",
+      allowedPools: ["studio", "g1"],
+      allowedPoolNames: { studio: "Studio Pool", g1: "G1" },
+      allowedPoolPayers: { studio: "Studio Pool (studio)", g1: "G1 (g1)" },
+      previousAllowedPools: ["default"],
+    });
+    expect(allowedOnly.ok).toBe(true);
+    if (!allowedOnly.ok) {
+      return;
+    }
+    const allowedOnlyText = describePermissionChangeAsked(allowedOnly.change);
+    expect(allowedOnlyText).toContain("Studio Pool (paid by Studio Pool (studio))");
+    expect(allowedOnlyText).toContain("G1 (paid by G1 (g1))");
+    expect(allowedOnlyText).toContain("from default to");
+    expect(allowedOnlyText).not.toContain("restrict");
+
+    // Widening default + allowed pools from default -> [g1, studio].
+    const widening = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "project",
+      targetId: "proj-local-one",
+      coversChildren: true,
+      projectId: "proj-local-one",
+      projectName: "Example Org",
+      defaultPoolId: "g1",
+      allowedPools: ["g1", "studio"],
+      allowedPoolNames: { g1: "G1", studio: "Studio Pool" },
+      allowedPoolPayers: { g1: "G1 (g1)", studio: "Studio Pool (studio)" },
+      previousAllowedPools: ["default"],
+    });
+    expect(widening.ok).toBe(true);
+    if (!widening.ok) {
+      return;
+    }
+    const wideningText = describePermissionChangeAsked(widening.change);
+    expect(wideningText).toContain("G1 (paid by G1 (g1))");
+    expect(wideningText).toContain("Studio Pool (paid by Studio Pool (studio))");
+    expect(wideningText).toContain("change allowed pools from default to");
+    expect(wideningText).not.toContain("restrict");
+
+    // Default Project warns that it affects every chat with no project.
+    const defaultProj = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "project",
+      targetId: "00000000-0000-0000-0000-000000000000",
+      coversChildren: true,
+      projectId: "00000000-0000-0000-0000-000000000000",
+      projectName: "Default Project",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+      allowedPoolNames: { g1: "G1" },
+      allowedPoolPayers: { g1: "G1 (g1)" },
+      previousAllowedPools: ["default"],
+    });
+    expect(defaultProj.ok).toBe(true);
+    if (!defaultProj.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(defaultProj.change)).toContain("applies to every chat with no project");
+  });
+
+  it("normalizes and describes placement pool-assign requests", () => {
+    const fill = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "placement",
+      targetId: "g1",
+      coversChildren: true,
+      placement: "fill",
+    });
+    expect(fill.ok).toBe(true);
+    if (!fill.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(fill.change)).toContain("set account placement for account pool G1");
+    expect(describePermissionChangeAsked(fill.change)).toContain("to fill");
+
+    const reset = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "placement",
+      targetId: "g1",
+      coversChildren: true,
+      placement: null,
+    });
+    expect(reset.ok).toBe(true);
+    if (!reset.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(reset.change)).toContain("inherit the install setting");
+
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "g1",
+        poolName: "G1",
+        payerSummary: "G1 (g1)",
+        targetKind: "placement",
+        targetId: "other",
+        coversChildren: true,
+        placement: "fill",
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      normalizePermissionRequestChange({
+        kind: "pool-assign",
+        poolId: "g1",
+        poolName: "G1",
+        payerSummary: "G1 (g1)",
+        targetKind: "placement",
+        targetId: "g1",
+        coversChildren: true,
+        placement: "bogus",
+      }).ok,
+    ).toBe(false);
+  });
+});

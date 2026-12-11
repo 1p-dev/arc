@@ -48,7 +48,7 @@ The switch and the rebuild are the operator's to press on this page; you cannot 
 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Embedding Models, the order it starts on -- `/admin/embedding-models`
+- Memory search (Routing & Models), the order it starts on -- `/admin/routing/other/embeddings`
 - Accounts, to fix a paused account -- `/admin/accounts`
 - Background Tasks, where the back-fill job runs -- `/admin/background-tasks`
 

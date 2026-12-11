@@ -321,61 +321,24 @@ describe("providers: the provider-level switch", () => {
     });
   });
 
-  it("appears once for a multi-account provider, above its cards", async () => {
+  it("offers Switch <Provider> on for every row of a switched-off multi-account provider with zero forced group headers", async () => {
     state.accountLabels = [PROFILE_ID, SECOND_ID];
+    state.providerOff = true;
     render(<ProvidersSection />);
 
-    await screen.findAllByText(/ChatGPT/);
-    // One switch for the GROUP, not one per account.
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
-  });
-
-  it("writes the operator's intent through providers.setEnabled", async () => {
-    state.accountLabels = [PROFILE_ID, SECOND_ID];
-    render(<ProvidersSection />);
-
-    fireEvent.click(await screen.findByRole("switch"));
-
+    const buttons = await screen.findAllByRole("button", { name: /^Switch ChatGPT on$/ });
+    expect(buttons).toHaveLength(2);
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    fireEvent.click(buttons[0]);
     await waitFor(() => {
       expect(state.request).toHaveBeenCalledWith("providers.setEnabled", {
         id: "openai-codex",
-        enabled: false,
+        enabled: true,
       });
     });
-    // Optimistic, so the label does not lag a round trip.
-    expect(await screen.findByText("Off")).toBeInTheDocument();
   });
 
-  it("says Off once at the group, and takes the account tags down (operator ruling)", async () => {
-    state.accountLabels = [PROFILE_ID, SECOND_ID];
-    state.providerOff = true;
-    // An account carrying its OWN disable as well: the operator ruled the
-    // per-row tags come down while the whole provider is off, so the group
-    // states it once rather than repeating it on every row.
-    state.disabled = { until: null, setAt: Date.now() };
-
-    render(<ProvidersSection />);
-
-    expect(await screen.findAllByText("Off")).toHaveLength(1);
-  });
-
-  it("gives the group label the same weight as an account row's", async () => {
-    state.accountLabels = [PROFILE_ID, SECOND_ID];
-    state.providerOff = true;
-
-    render(<ProvidersSection />);
-
-    // Operator: "use the 'off' you use for the provider account rows" -- the
-    // solid intent chip, not a quieter text-only cousin.
-    const label = await screen.findByText("Off");
-    const chip = label.closest("span");
-    expect(chip?.className).toContain("bg-destructive");
-    expect(chip?.className).toContain("text-destructive-foreground");
-  });
-
-  it("restores an account's own tag when the provider comes back on", async () => {
-    // The suppression is presentational only: the account disable is untouched
-    // underneath, so nothing is silently forgotten when the group returns.
+  it("restores an account's own Off tag when the provider comes back on", async () => {
     state.accountLabels = [PROFILE_ID, SECOND_ID];
     state.providerOff = false;
     state.disabled = { until: null, setAt: Date.now() };
@@ -383,53 +346,42 @@ describe("providers: the provider-level switch", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Off")).toBeInTheDocument();
-    expect(screen.queryByRole("switch")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Switch ChatGPT on$/ })).not.toBeInTheDocument();
   });
 
-  it("greys the group with muted tokens, never opacity, and blocks nothing", async () => {
+  it("greys switched-off rows with muted tokens, never opacity, and keeps recovery live", async () => {
     state.accountLabels = [PROFILE_ID, SECOND_ID];
     state.providerOff = true;
 
     render(<ProvidersSection />);
-    await screen.findByRole("switch");
+    const buttons = await screen.findAllByRole("button", { name: /^Switch ChatGPT on$/ });
 
-    // The account rows, not the placeholder of an empty list.
     const cards = document.querySelectorAll("div[role='listitem'][data-reorder-item]");
-    expect(cards.length).toBeGreaterThan(0);
+    expect(cards.length).toBe(2);
     for (const card of Array.from(cards)) {
-      // Asserted against the exported constant, not its literal value: a
-      // switched-off GROUP wears the heavier of the two weights, and pinning
-      // the class string here would just have to be chased again the next time
-      // the palette moves.
       for (const cls of GROUP_SWITCHED_OFF_ROW_CLASSES.split(" ")) {
         expect(card.className).toContain(cls);
       }
-      // Opacity would cascade and wash out the state labels inside.
       expect(card.className).not.toContain("opacity-");
     }
-    // Grey informs; the control that undoes the state stays live.
-    expect(screen.getByRole("switch")).not.toBeDisabled();
+    expect(buttons[0]).not.toBeDisabled();
   });
 
   it("treats a provider with no store row as ON — absence is not off", async () => {
-    // The store is not an allowlist: a config-only instance has no rows, and
-    // reading absence as off would show every provider switched off.
     state.accountLabels = [PROFILE_ID, SECOND_ID];
     state.providerOff = false;
     render(<ProvidersSection />);
 
-    await screen.findByRole("switch");
+    await screen.findAllByText(/ChatGPT/);
+    expect(screen.queryByRole("button", { name: /^Switch ChatGPT on$/ })).not.toBeInTheDocument();
     expect(screen.queryByText("Off")).not.toBeInTheDocument();
   });
 
   it("consumes the projection as given, without re-deriving it", async () => {
-    // My earlier local read matched ids by a plain lowercase compare and would
-    // have shown an ALIASED switched-off provider as on. The runtime now
-    // normalises once (kimi-code -> kimi) and the UI consumes the answer.
     state.accountLabels = [PROFILE_ID, SECOND_ID];
-    state.providerOff = true; // alias-normalised runtime-side now
+    state.providerOff = true;
     render(<ProvidersSection />);
-    expect(await screen.findByText("Off")).toBeInTheDocument();
+    expect(await screen.findAllByRole("button", { name: /^Switch ChatGPT on$/ })).toHaveLength(2);
   });
 });
 

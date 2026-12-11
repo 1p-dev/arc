@@ -45,6 +45,7 @@ import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { REPORT_PRUNE_SEED_SQL } from "../trash/report-prune.js";
+import { bumpTrashStoreRevision } from "../trash/store.js";
 import { normalizeInputProvenance, readHttpApiSourceChannel } from "./input-provenance.js";
 import { leadLinkOf } from "./session-lineage.js";
 import { isMidTurnMessageCustomType } from "./transcript-records.js";
@@ -1006,6 +1007,9 @@ function deleteMetadataExact(
           )`,
     ).run(sessionKey, sessionKey, sessionKey);
     db.exec("COMMIT");
+    if (trashDeleted) {
+      bumpTrashStoreRevision();
+    }
     return { catalogueDeleted, trashDeleted };
   } catch (error) {
     db.exec("ROLLBACK");

@@ -13,6 +13,8 @@ import {
   deleteProviderVaultCredentials,
   linkProviderVaultCredential,
   ProviderVaultCredentialInputError,
+  readRouterMintedClientKey,
+  replaceRouterMintedClientKey,
   routerMintedClientKeyExists,
   routerMintedVaultSourceId,
   storeRouterMintedClientKey,
@@ -215,6 +217,51 @@ describe("router-minted client keys", () => {
       { service, context: operator },
     );
     expect(removed).toContain(item.id);
+  });
+
+  it("reads the minted key server-side and rotates it in place on the SAME Vault item", async () => {
+    const { item } = await mint();
+    const before = await readRouterMintedClientKey(
+      { provider: "cliproxy", label: "default", expectedEndpoint: ROUTER },
+      { service, context: operator },
+    );
+    expect(before).toMatchObject({ ok: true, value: FAKE_CLIENT_KEY, boundEndpoint: ROUTER });
+
+    const rotatedValue = "rotated-client-key-material-67890"; // secret-scan-ok: test fake
+    const replaced = await replaceRouterMintedClientKey(
+      { provider: "cliproxy", label: "default", value: rotatedValue, boundEndpoint: ROUTER, projectId: "project-a" },
+      { service, context: { ...operator, projectId: "project-a" } },
+    );
+    // Same Vault item id so auth-profile bindings, Used for places, order, and billing stay intact.
+    expect(replaced.ref.id).toBe(item.id);
+    expect(replaced.item.id).toBe(item.id);
+    expect(replaced.item.metadata.provenance?.sourceType).toBe(ROUTER_MINTED_SOURCE_TYPE);
+    expect(replaced.item.metadata.provenance?.boundEndpoint).toBe(ROUTER);
+
+    const after = await readRouterMintedClientKey(
+      { provider: "cliproxy", label: "default", expectedEndpoint: ROUTER },
+      { service, context: operator },
+    );
+    expect(after).toMatchObject({ ok: true, value: rotatedValue, boundEndpoint: ROUTER });
+
+    // Refuses to read or rotate against a different endpoint.
+    const mismatch = await readRouterMintedClientKey(
+      { provider: "cliproxy", label: "default", expectedEndpoint: "https://other.example/v1" },
+      { service, context: operator },
+    );
+    expect(mismatch).toMatchObject({ ok: false, reason: "endpoint_mismatch" });
+    await expect(
+      replaceRouterMintedClientKey(
+        {
+          provider: "cliproxy",
+          label: "default",
+          value: "third-key",
+          boundEndpoint: "https://other.example/v1",
+          projectId: "project-a",
+        },
+        { service, context: { ...operator, projectId: "project-a" } },
+      ),
+    ).rejects.toThrow(/bound to/);
   });
 
   describe("only the gateway makes or moves one", () => {

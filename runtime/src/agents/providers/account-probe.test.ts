@@ -15,12 +15,6 @@ vi.mock("../../plugins/providers.runtime.js", () => ({
   resolvePluginProviders: () => [],
 }));
 
-const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
-vi.mock("./router-account-route.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./router-account-route.js")>()),
-  resolveRouterAccountRouteForAgent: (params: unknown) => routerRoute(params),
-}));
-
 const originalDeps = { ...accountProbeDeps };
 
 const completeSimple = vi.fn();
@@ -54,6 +48,7 @@ beforeEach(() => {
   prepareProviderRuntimeAuth.mockReset().mockResolvedValue(undefined);
   resolveModelWithRegistry.mockReset().mockReturnValue(MODEL);
   Object.assign(accountProbeDeps, {
+    usableInArc: () => true,
     discoverAuthStorage: vi.fn(() => ({}) as never),
     discoverModels: vi.fn(async () => ({}) as never),
     resolveModelWithRegistry,
@@ -116,6 +111,25 @@ describe("probeProviderAccount (slim, #500)", () => {
     const result = await probe();
     expect(result.status).not.toBe("ok");
     expect(result.error).toContain("boom");
+  });
+
+  it("refuses an account off in Arc before its credential resolves or anything is sent (Use in Arc 03 row 6)", async () => {
+    const asked: string[] = [];
+    Object.assign(accountProbeDeps, {
+      usableInArc: (profileId: string) => {
+        asked.push(profileId);
+        return false;
+      },
+    });
+    const result = await probe();
+    expect(asked).toEqual(["zai:default"]);
+    expect(result).toMatchObject({
+      status: "unknown",
+      reason: "no_usable_account",
+      error: "zai:default is not used in Arc. Turn on Use in Arc to test it.",
+    });
+    expect(getApiKeyForModel).not.toHaveBeenCalled();
+    expect(completeSimple).not.toHaveBeenCalled();
   });
 
   it("reports an unknown model as model_not_found without touching the wire", async () => {
@@ -190,28 +204,6 @@ describe("probeProviderAccount (slim, #500)", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-// Full-integration S5 (review re-read P3): testing a derived router account tests that account, not the pool.
-describe("probeProviderAccount on a derived router account", () => {
-  async function sent(route: unknown) {
-    routerRoute.mockReset().mockReturnValue(route);
-    await probe({ profileId: "zai:a1" });
-    const options = completeSimple.mock.calls.at(-1)?.[2] as {
-      onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
-    };
-    const body: Record<string, unknown> = { model: MODEL.id };
-    await options?.onPayload?.(body, MODEL);
-    return body.model;
-  }
-
-  it("names the account's prefix when the probed account is derived, and the plain id otherwise", async () => {
-    expect(await sent({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
-      `a1/${MODEL.id}`,
-    );
-    expect(routerRoute).toHaveBeenCalledWith(expect.objectContaining({ provider: "zai", modelId: MODEL.id }));
-    expect(await sent(undefined)).toBe(MODEL.id);
   });
 });
 

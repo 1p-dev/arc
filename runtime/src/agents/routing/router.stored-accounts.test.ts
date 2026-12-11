@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveConfiguredModelRef, resolveDefaultModelForAgent } from "../model-selection.js";
 import { setProvidersDbPathForTests } from "../providers/store.js";
 import { flushRouterCaches, primeRouterCatalog, resolveProviderConnectivity, resolveRoute } from "./router.js";
-import { setRoutingDbPathForTests } from "./store.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 const accounts = vi.hoisted(() => ({
   profiles: {} as Record<string, { type: string; provider: string }>,
@@ -76,5 +76,25 @@ describe("routing with an account only in the credential store", () => {
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.primary).toBeUndefined();
     expect(route.source).toBe("none");
+  });
+
+  it("treats a stale 1p.json auth.profiles row with no credential in auth-profiles.json as provider_not_connected", async () => {
+    await freshStores();
+    accounts.profiles = {
+      "anthropic:default": { type: "oauth", provider: "anthropic" },
+    };
+    const cfg = {
+      auth: {
+        profiles: {
+          "openai:oauth-stale": { provider: "openai", mode: "oauth" as const },
+        },
+      },
+    };
+    expect(resolveProviderConnectivity(cfg).ids).toEqual(["anthropic"]);
+
+    writeRoutingTable({ default: { models: ["openai/gpt-test-4", "anthropic/claude-test-opus"] } });
+    const route = resolveRoute({ cfg, context: {} });
+    expect(`${route.primary?.provider}/${route.primary?.model}`).toBe("anthropic/claude-test-opus");
+    expect(route.dropped).toEqual([{ ref: "openai/gpt-test-4", reason: "provider_not_connected", wasPrimary: true }]);
   });
 });

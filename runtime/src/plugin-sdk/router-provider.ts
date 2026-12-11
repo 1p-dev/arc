@@ -41,18 +41,6 @@ export type {
   RouterUpstreamSource,
 } from "../agents/providers/router-provider.types.js";
 export {
-  exportCliProxyModelAliases,
-  operatorRouterModelMapPath,
-  parseRouterModelMapConfig,
-  readOperatorRouterModelMap,
-  resolveRouterModelMapping,
-  splitCanonicalRef,
-  stripRouterThinkingSuffix,
-  type RouterCanonicalModelRow,
-  type RouterCatalogueLookup,
-  type RouterIdentityHint,
-} from "../agents/providers/router-model-map.js";
-export {
   formatRouterDegradationNotices,
   getCachedRouterCapabilities,
   probeRouterCapabilitiesDefault,
@@ -69,4 +57,3 @@ export {
   parseCliProxyTraceId,
   type CliProxyRouterTrace,
 } from "../agents/providers/cliproxy-trace.js";
-export { stripRouterAccountPrefix, withRouterAccountPrefix } from "../agents/providers/router-account-prefix.js";

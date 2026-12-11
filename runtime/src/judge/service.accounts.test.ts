@@ -350,6 +350,28 @@ describe("the judge with an account switched off", () => {
     });
   });
 
+  // T-1207: an outsider's turn, with the lead's only account off for other people's use.
+  const refusedForTurn: JudgementAccount = {
+    usable: false,
+    reason: "accounts-refused-for-turn",
+    message: "Lead (Work key) is not used for other people's work. Turn it on in its account window.",
+  };
+
+  it("passes over a provider whose accounts are refused for this turn, and the chain moves on (T-1207)", async () => {
+    const answer = await judge({ state, questions }, deps({ [LEAD]: refusedForTurn }));
+    expect(answer.provider).toBe(OTHER);
+  });
+
+  it("refuses naming the account when no provider can serve this turn (T-1207)", async () => {
+    const none = deps({ [LEAD]: refusedForTurn, [OTHER]: { usable: false, reason: "accounts-unavailable" } }, placed);
+    await expect(judge({ state, questions }, none)).rejects.toMatchObject({
+      message:
+        `no decision model provider can be used: ${LEAD} is refused for this turn: ` +
+        `Lead (Work key) is not used for other people's work. Turn it on in its account window; ` +
+        `${OTHER} has no account that can serve now`,
+    });
+  });
+
   it("reads only the chosen account's key", async () => {
     const resolveApiKey = vi.fn(async (_provider: string, _profileId?: string, _use?: unknown) => "k");
     await judge(

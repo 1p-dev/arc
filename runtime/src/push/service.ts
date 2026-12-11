@@ -33,6 +33,8 @@ export type PushServiceLogger = {
 
 export type PushServiceDeps = {
   listRegistrations: () => Promise<PushRegistration[]>;
+  /** Live Activity tokens, when present, so device status reflects phones that registered one. */
+  listLiveActivities?: () => Promise<Array<Pick<PushRegistration, "deviceId" | "kind">>>;
   /** Drop the row that holds this token: the provider said it is gone. */
   pruneToken: (registration: Pick<PushRegistration, "token" | "kind">) => Promise<boolean>; // secret-scan-ok: the caller's value passed on, no literal
   providers: PushProviders;
@@ -75,6 +77,8 @@ export type PushTestResult = {
   reason?: string;
 };
 
+export type DevicePushStatus = "ready" | "not-configured";
+
 export type PushService = {
   /** Queue a routed notification (request, notice, or reply). Returns at once; false when no phone is registered. */
   operatorRequest: (request: OperatorPushRequest) => Promise<boolean>;
@@ -84,11 +88,17 @@ export type PushService = {
   sendTest: (deviceId: string) => Promise<PushTestResult[]>;
   /** One line saying which providers are configured, for the gateway's start. */
   logProviders: () => Promise<void>;
+  /** Per-device push delivery status for devices that registered a push token. */
+  devicePushStatus: () => Promise<Map<string, DevicePushStatus>>;
 };
 
 export const PUSH_NOT_CONFIGURED_REASON = "not-configured";
+const MAX_UNCONFIGURED_LOGGED = 512;
 
 export function createPushService(deps: PushServiceDeps): PushService {
+  /** `${deviceId}:${family}` keys already warned about while their family is off. */
+  const unconfiguredLogged = new Set<string>();
+
   const instanceFacts = (): PushInstanceFacts => ({
     instanceOrigin: deps.instanceOrigin(),
     allowPreviews: deps.allowPreviews(),
@@ -102,10 +112,28 @@ export function createPushService(deps: PushServiceDeps): PushService {
     facts: PushInstanceFacts,
   ): Promise<PushSendOutcome | { ok: false; unconfigured: true; error: string }> => {
     const family: PushProviderFamily = pushFamilyOf(registration.kind);
+    const familyKey = `${registration.deviceId}:${family}`;
     const sender = await deps.providers.resolve(family);
     if (!sender.ok) {
+      if (!unconfiguredLogged.has(familyKey)) {
+        if (unconfiguredLogged.size >= MAX_UNCONFIGURED_LOGGED) {
+          const oldest = unconfiguredLogged.values().next().value;
+          if (oldest !== undefined) {
+            unconfiguredLogged.delete(oldest);
+          }
+        }
+        unconfiguredLogged.add(familyKey);
+        deps.log.warn("phone notification skipped: push family is not configured", {
+          evt: "push-family-off",
+          device: registration.deviceId,
+          family,
+          kind: registration.kind,
+          reason: sender.error.slice(0, 200),
+        });
+      }
       return { ok: false, unconfigured: true, error: sender.error };
     }
+    unconfiguredLogged.delete(familyKey);
     const message =
       family === "apns"
         ? buildApnsPushMessage(notification, registration, facts)
@@ -199,6 +227,45 @@ export function createPushService(deps: PushServiceDeps): PushService {
         ...(apns.ok ? {} : { apnsWhy: apns.error }),
         ...(fcm.ok ? {} : { fcmWhy: fcm.error }),
       });
+    },
+
+    devicePushStatus: async () => {
+      const [registrations, activities] = await Promise.all([
+        deps.listRegistrations(),
+        deps.listLiveActivities ? deps.listLiveActivities() : Promise.resolve([]),
+      ]);
+      const familiesByDevice = new Map<string, Set<PushProviderFamily>>();
+      for (const row of [...registrations, ...activities]) {
+        const family = pushFamilyOf(row.kind);
+        let families = familiesByDevice.get(row.deviceId);
+        if (!families) {
+          families = new Set();
+          familiesByDevice.set(row.deviceId, families);
+        }
+        families.add(family);
+      }
+      if (familiesByDevice.size === 0) {
+        return new Map();
+      }
+      const needed = new Set<PushProviderFamily>();
+      for (const families of familiesByDevice.values()) {
+        for (const family of families) {
+          needed.add(family);
+        }
+      }
+      const configured = new Map<PushProviderFamily, boolean>();
+      await Promise.all(
+        [...needed].map(async (family) => {
+          const sender = await deps.providers.resolve(family);
+          configured.set(family, sender.ok);
+        }),
+      );
+      const result = new Map<string, DevicePushStatus>();
+      for (const [deviceId, families] of familiesByDevice) {
+        const allReady = [...families].every((family) => configured.get(family) === true);
+        result.set(deviceId, allReady ? "ready" : "not-configured");
+      }
+      return result;
     },
   };
 }

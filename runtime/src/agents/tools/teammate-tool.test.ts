@@ -76,6 +76,7 @@ describe("teammate tool", () => {
       "move",
       "reparent",
       "place",
+      "queue",
     ]);
     expect(schema.properties).toHaveProperty("hours");
     expect(tool.description).toContain("wait returns at once and never blocks");
@@ -349,7 +350,7 @@ describe("teammate tool", () => {
 
     it("spells each action as action=<name> in the tool's description, which the fields' bare words rest on", () => {
       const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
-      for (const action of ["start", "send", "wait", "move", "reparent", "place"]) {
+      for (const action of ["start", "send", "wait", "move", "reparent", "place", "queue"]) {
         expect(tool.description).toContain(`action=${action}`);
       }
     });

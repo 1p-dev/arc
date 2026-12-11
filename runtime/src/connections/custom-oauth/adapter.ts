@@ -1049,12 +1049,10 @@ export function createCustomOAuthConnectionAdapter(
     }
   }
 
-  async function useForItem(input: {
-    item: ConnectionItemView;
+  function validateCustomOAuthItemUse(input: {
     capability: string;
     access?: string;
-    transport?: "structured" | "proxy";
-  }): Promise<ConnectionUseSpec> {
+  }): "readonly" | "readwrite" | undefined {
     const capability = input.capability.trim().toLowerCase();
     if (capability !== "api") {
       throw new ConnectionFailure(
@@ -1063,7 +1061,6 @@ export function createCustomOAuthConnectionAdapter(
         CUSTOM_OAUTH_ADAPTER_ID,
       );
     }
-    const bundle = await loadConnectedBundle(input.item);
     const requestedAccess = input.access?.trim().toLowerCase();
     if (requestedAccess && requestedAccess !== "readonly" && requestedAccess !== "readwrite") {
       throw new ConnectionFailure(
@@ -1072,6 +1069,17 @@ export function createCustomOAuthConnectionAdapter(
         CUSTOM_OAUTH_ADAPTER_ID,
       );
     }
+    return requestedAccess === "readonly" || requestedAccess === "readwrite" ? requestedAccess : undefined;
+  }
+
+  async function useForItem(input: {
+    item: ConnectionItemView;
+    capability: string;
+    access?: string;
+    transport?: "structured" | "proxy";
+  }): Promise<ConnectionUseSpec> {
+    const requestedAccess = validateCustomOAuthItemUse(input);
+    const bundle = await loadConnectedBundle(input.item);
     if (requestedAccess === "readwrite" && bundle.access === "readonly") {
       throw new ConnectionFailure(
         "missing_capability",
@@ -1163,6 +1171,9 @@ export function createCustomOAuthConnectionAdapter(
         "Custom OAuth use requires a specific connected item.",
         CUSTOM_OAUTH_ADAPTER_ID,
       );
+    },
+    validateItemUse: (input) => {
+      validateCustomOAuthItemUse(input);
     },
     useForItem,
     describeAccount,

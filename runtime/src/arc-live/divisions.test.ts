@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { humaniseDivisionId, placeRows, summariseDivisions, type DivisionRow } from "./divisions.js";
+import {
+  divisionDisplayName,
+  humaniseDivisionId,
+  placeRows,
+  summariseDivisions,
+  type DivisionRow,
+} from "./divisions.js";
 
 /**
  * A live arc's divisions, read from the tree's rows: each session's division
@@ -20,6 +26,13 @@ describe("humaniseDivisionId", () => {
 
   it("gives the id back when nothing readable is left", () => {
     expect(humaniseDivisionId("0f868447db37")).toBe("0f868447db37");
+  });
+
+  it("prefers a stored display name over the id-derived name", () => {
+    const stored = new Map([["example-division-0a1b2c3d4e5f", "Platform"]]);
+    expect(divisionDisplayName("example-division-0a1b2c3d4e5f", stored)).toBe("Platform");
+    expect(divisionDisplayName("arc-000000000000", stored)).toBe("Arc UI");
+    expect(divisionDisplayName("example-division-0a1b2c3d4e5f", new Map([["example-division-0a1b2c3d4e5f", "   "]]))).toBe("G1 Local");
   });
 });
 
@@ -94,5 +107,11 @@ describe("summariseDivisions", () => {
         counts: { sessions: 0, managers: 0, workers: 0, running: 0 },
       },
     ]);
+  });
+
+  it("uses stored division display names in summaries while keeping division ids intact", () => {
+    const stored = new Map([["arc-ui-1a2b3c4d5e6f", "Platform"]]);
+    const [ui] = summariseDivisions(ROWS, placeRows(ROWS), stored);
+    expect(ui).toMatchObject({ id: "arc-ui-1a2b3c4d5e6f", name: "Platform" });
   });
 });

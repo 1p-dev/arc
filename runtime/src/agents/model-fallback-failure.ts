@@ -7,11 +7,14 @@ import {
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
+import { hostCloudAccountHint } from "./host-cloud-hint.js";
 import type { KeyThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
+import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
+import { parseVendorSuspension } from "./providers/virtual-account-adapter.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
 const LIMIT_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded"]);
@@ -35,6 +38,11 @@ export type TerminalModelFailurePresentation = {
   title: string;
   message: string;
   action: TerminalModelFailureAction;
+  /**
+   * Further ways on beside `action`, each an https page outside Arc or an Arc path. Only the Player One AI used-up
+   * card has them today ("Buy a plan", `player-one-plan-used-up.ts`); the UI draws them with the action.
+   */
+  links?: Array<{ label: string; href: string }>;
   attempts: FallbackAttempt[];
   availableProviders: AvailableFallbackProvider[];
   /**
@@ -130,6 +138,67 @@ export class ModelFallbackFailureError extends FailoverError {
 
 export function isModelFallbackFailureError(error: unknown): error is ModelFallbackFailureError {
   return error instanceof ModelFallbackFailureError;
+}
+
+const MAX_COOLDOWN_WAIT_MS = 32 * 24 * 60 * 60 * 1000;
+
+/**
+ * When every eligible candidate in a fallback walk failed or skipped purely due
+ * to account/model rate-limit cooldown with a known future reset time, return
+ * the earliest reset epoch ms so the session can enter `waiting` instead of
+ * `failed` and resume at the reset (T-1210).
+ *
+ * Returns undefined for auth/billing/plan-used-up/model/unknown faults or when
+ * no future reset timestamp is known.
+ */
+export function resolveCooldownWaitResetAt(
+  error: ModelFallbackFailureError,
+  now: number = Date.now(),
+): number | undefined {
+  if (error.presentation.reason !== "rate_limit" || (error.presentation.links?.length ?? 0) > 0) {
+    return undefined;
+  }
+  const attempts = error.attempts;
+  if (attempts.length === 0) {
+    return undefined;
+  }
+  const rateLimitAttempts: FallbackAttempt[] = [];
+  for (const attempt of attempts) {
+    const reason = attemptReason(attempt);
+    if (reason === "rate_limit") {
+      rateLimitAttempts.push(attempt);
+      continue;
+    }
+    // Pre-dispatch pool/payer skips for other providers in a fallback chain
+    // (e.g. OpenAI has no account in pool g1) do not disqualify a cooldown wait
+    // on the eligible provider(s) that were actually tried/cooled.
+    const isUndispatchedPoolSkip = attempt.dispatched !== true && (reason === "auth" || reason === "no_usable_account");
+    if (!isUndispatchedPoolSkip) {
+      return undefined;
+    }
+  }
+  if (rateLimitAttempts.length === 0) {
+    return undefined;
+  }
+  let resetAt: number | undefined;
+  if (typeof error.retryAfterMs === "number" && Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0) {
+    resetAt = Math.round(now + error.retryAfterMs);
+  } else {
+    let earliest: number | undefined;
+    for (const attempt of rateLimitAttempts) {
+      if (typeof attempt.until !== "number" || !Number.isFinite(attempt.until) || attempt.until <= now) {
+        return undefined;
+      }
+      earliest = earliest === undefined ? attempt.until : Math.min(earliest, attempt.until);
+    }
+    if (earliest !== undefined) {
+      resetAt = Math.round(earliest);
+    }
+  }
+  if (resetAt === undefined || resetAt <= now || resetAt - now > MAX_COOLDOWN_WAIT_MS) {
+    return undefined;
+  }
+  return resetAt;
 }
 
 /**
@@ -252,7 +321,7 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
   }
   const additional =
     providers.length > 1 ? ` ${providers.length - 1} other connected providers are also available.` : "";
-  return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Settings → Models.${additional}`;
+  return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
 }
 
 /**
@@ -263,12 +332,19 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
  * Said in the card's own sentence, so a reader of the entry as text (a
  * harness's `chat_read`) learns when to try again without opening the trace.
  */
+const MAX_RESET_DISPLAY_SPAN_MS = 366 * 24 * 60 * 60 * 1_000;
+
 function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
   const soonest = attempts
     .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
-    // A value no clock can show (Infinity, past the Date range) is no time.
+    // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
+    // such as a 285-year one-off trial window) is not a real reset clock.
     .filter(
-      (until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()),
+      (until): until is number =>
+        typeof until === "number" &&
+        until > now &&
+        until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
+        !Number.isNaN(new Date(until).getTime()),
     )
     .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
   if (soonest === undefined) {
@@ -285,6 +361,14 @@ function appendHint(message: string, hint: string | undefined): string {
 
 const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
 
+/** Refusals by the operator's own settings: their attempt's words are the card's (T-1207). */
+const REFUSED_BY_CHOICE: ReadonlySet<string> = new Set([
+  "only_when_picked",
+  "not_used_in_arc",
+  "not_for_unattended",
+  "not_for_others",
+]);
+
 /**
  * The sentence a limit card adds when a key could have answered: it names the
  * key, says why it was not used, and gives both ways on, in the pages' words
@@ -300,10 +384,16 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
   const subject = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const verb = keys.length === 1 ? "is" : "are";
   const one = keys.length === 1;
+  const ref = first.ref.trim();
+  const profileId = first.profileId.trim();
+  const pickTarget = ref && profileId ? `${ref}@${profileId}` : ref;
+  const pickSentence = pickTarget
+    ? `To use ${one ? "it" : "one"} for this chat, pick it with /model ${pickTarget}. `
+    : "";
   return (
     `${subject} ${verb} connected and could answer now, but ${one ? "it bills" : "they bill"} per use ` +
     `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
-    `To use ${one ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
+    pickSentence +
     `To let Arc use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
     `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Admin → Accounts.`
   );
@@ -312,7 +402,7 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
 export function presentTerminalModelFailure(
   params: Parameters<typeof presentTerminalModelFailureBase>[0],
 ): TerminalModelFailurePresentation {
-  const presented = presentTerminalModelFailureBase(params);
+  const presented = withRouterKeyRejection(presentTerminalModelFailureBase(params), params.attempts);
   if (!LIMIT_CARD_REASONS.has(presented.reason)) {
     return presented;
   }
@@ -320,6 +410,34 @@ export function presentTerminalModelFailure(
   return sentence
     ? { ...presented, message: `${presented.message} ${sentence}`, why: `${presented.why} ${sentence}` }
     : presented;
+}
+
+/**
+ * A router that refused Arc's own key is a fault to fix, not a limit to wait out (T-1206): on 6 Dec 2026 a router
+ * answered 401 for two accounts while two others were on a usage limit, and the card said "Every configured provider
+ * is rate-limited". When any candidate's router refused the key, the card says the connection needs attention and
+ * names the router first; the rest of its message (a reset to wait for, another provider) still holds for the others.
+ * The reason is unchanged, so nothing that routes on it moves.
+ */
+function withRouterKeyRejection(
+  presented: TerminalModelFailurePresentation,
+  attempts: readonly FallbackAttempt[],
+): TerminalModelFailurePresentation {
+  const routers = Array.from(new Set(attempts.flatMap((attempt) => attempt.keyRejectedBy ?? [])));
+  if (routers.length === 0 || AUTH_REASONS.has(presented.reason)) {
+    return presented;
+  }
+  const names = routers.length === 1 ? routers[0] : `${routers.slice(0, -1).join(", ")} and ${routers.at(-1)}`;
+  const sentence =
+    `${names} rejected Arc's key, so the accounts behind ${routers.length === 1 ? "it" : "them"} fail auth until ` +
+    `the key is fixed under Admin → Accounts.`;
+  return {
+    ...presented,
+    title: "Provider connections need attention",
+    message: `${sentence} ${presented.message}`,
+    why: `${sentence} ${presented.why}`,
+    action: { label: "Review accounts", path: "/admin/accounts" },
+  };
 }
 
 function presentTerminalModelFailureBase(params: {
@@ -391,6 +509,31 @@ function presentTerminalModelFailureBase(params: {
     };
   }
 
+  // A vendor suspension: no "try again", no reconnect. Name the vendor's own appeal page when an attempt carried it
+  // (checked by parseVendorSuspension: https only), else say where the owner appeals (#997 review P2-1).
+  if (reason === "suspended") {
+    const appealUrl = attempts.map((attempt) => parseVendorSuspension(attempt.error)?.appealUrl).find(Boolean);
+    const label = provider ? providerDisplayName(provider) : formatProviderList(providers);
+    return {
+      reason,
+      provider,
+      title: providerIssue?.title ?? `${label} suspended this account`,
+      message: appendHint(
+        `${label} suspended this account, so reconnecting will not help. The account owner can appeal ${
+          appealUrl ? `at ${appealUrl}` : `with ${label}`
+        }; until then Arc uses your other accounts.`,
+        hint,
+      ),
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
   if (reason === "billing") {
     return {
       reason,
@@ -413,6 +556,51 @@ function presentTerminalModelFailureBase(params: {
 
   if (reason === "rate_limit") {
     const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+    const modelScoped = attempts.filter((attempt) => attempt.limitScope === "model");
+    if (modelScoped.length > 0 && modelScoped.length === attempts.length) {
+      const uniqueRefs = Array.from(new Set(modelScoped.map((attempt) => `${attempt.provider}/${attempt.model}`)));
+      if (uniqueRefs.length === 1) {
+        const only = modelScoped[0];
+        const modelRef = uniqueRefs[0];
+        const providerLabel = providerDisplayName(only.provider);
+        const acct = only.accountLabel ? ` on ${providerLabel} (${only.accountLabel})` : ` on ${providerLabel}`;
+        return {
+          reason,
+          provider,
+          title: `Usage limit reached for ${modelRef}`,
+          message: appendHint(
+            `${modelRef}${acct} hit its usage limit${resetAt ? ` and resets ${resetAt}` : ""}. ` +
+              `Other models on ${providerLabel} can still serve — pick another model, or wait for it to reset.`,
+            hint,
+          ),
+          action: { label: "Review model routing", path: "/admin/models" },
+          attempts,
+          availableProviders,
+          trace,
+          why,
+          errors,
+          remedy,
+        };
+      }
+      const list = uniqueRefs.join(", ");
+      return {
+        reason,
+        provider,
+        title: "Configured models hit their usage limits",
+        message: appendHint(
+          `${list} hit their usage limits${resetAt ? ` (the first resets ${resetAt})` : ""}. ` +
+            `Other models on the same connection may still serve — pick another model, or wait for a reset.`,
+          hint,
+        ),
+        action: { label: "Review model routing", path: "/admin/models" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
     return {
       reason,
       provider,
@@ -487,6 +675,24 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "no_usable_account") {
+    // Refused by the operator's own settings (Use in Arc, its turn switches, "only when you pick it"): the refusal's own
+    // plain words, never a credentials fault or "reconnect" (T-1207; Dev check step 08, 7 Dec).
+    const byChoice = attempts.find((attempt) => attempt.code !== undefined && REFUSED_BY_CHOICE.has(attempt.code));
+    if (byChoice) {
+      return {
+        reason,
+        provider,
+        title: "Not used by your account settings",
+        message: byChoice.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
     return {
       reason,
       provider,
@@ -615,7 +821,7 @@ function presentTerminalModelFailureBase(params: {
       // genuinely useful to mention -- unlike on the reasons above, where the
       // same hint sent a customer looking for a Groq account they never had.
       message: appendHint(
-        "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Settings → Models.",
+        "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Admin → Routing & Models.",
         hint,
       ),
       action: { label: "Review model routing", path: "/admin/models" },
@@ -641,12 +847,14 @@ function presentTerminalModelFailureBase(params: {
     const leading = leadingCauseReason(errors);
     const causes = errors.filter((error) => error.cause);
     if (everyAttemptClassified && leading && causes.length > 0) {
+      const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+      const resetSentence = resetAt ? ` Next reset ${resetAt}.` : "";
       return {
         reason: leading,
         provider,
         title: TERMINAL_WALK_HEADLINE,
         message: appendHint(
-          `${causes.map((cause) => cause.text).join("; ")}. Review this agent's model chain under Settings → Models.`,
+          `${causes.map((cause) => cause.text).join("; ")}.${resetSentence} Review this agent's model chain under Admin → Routing & Models.`,
           hint,
         ),
         action: { label: "Review model routing", path: "/admin/models" },
@@ -681,7 +889,7 @@ function presentTerminalModelFailureBase(params: {
     // be classified, so the customer is not being asked to fix a config fault.
     title: provider ? unclassifiedFailureHeadlineFor(providerDisplayName(provider)) : UNCLASSIFIED_FAILURE_HEADLINE,
     message: appendHint(
-      "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
+      "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Admin → Routing & Models.",
       hint,
     ),
     action: { label: "Review model routing", path: "/admin/models" },
@@ -726,9 +934,11 @@ export function createModelFallbackFailureError(params: {
     keysThatCouldServe: params.keysThatCouldServe,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
+  // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3).
+  const usedUp = isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
   return new ModelFallbackFailureError(params.message, {
     attempts: params.attempts,
-    presentation,
+    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl, usedUp.tier) } : presentation,
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,
@@ -738,17 +948,37 @@ export function createModelFallbackFailureError(params: {
 /**
  * The refusal for a turn with no model to run on: nothing pinned, nothing
  * routed, and no connected provider with a model to lead with, which is an
- * instance with no provider connected. It is the terminal failure's auth arm,
- * the card an unconnected headless turn already reached after failing to
- * dispatch, raised before any model is tried, so nothing is dispatched and no
- * provider is named. The UI never gets here: with no provider connected it
- * shows provider setup instead of a chat.
+ * instance with no provider connected. It is the terminal failure's auth arm
+ * in its own words ("No model provider is connected", Open Accounts), raised
+ * before any model is tried, so nothing is dispatched and no provider is
+ * named. The UI never gets here: with no provider connected it
+ * shows provider setup instead of a chat. When the host holds AWS or Google
+ * credentials, which routing does not count as a connection, the message names
+ * the account to add (host-cloud-hint.ts).
  */
-export function noConnectedProviderFailure(): ModelFallbackFailureError {
-  return createModelFallbackFailureError({
-    message: "No model to run on: no model provider is connected",
+export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env): ModelFallbackFailureError {
+  // Host cloud credentials (AWS, Google) are not a connection; when the host holds some, name the fix.
+  const hint = hostCloudAccountHint(env);
+  const failure = createModelFallbackFailureError({
+    message: `No model to run on: no model provider is connected${hint ? `. ${hint}` : ""}`,
     attempts: [],
     reason: "auth",
+  });
+  // Its own words, not the auth arm's "Reconnect your provider": an install
+  // that never had an account has nothing to reconnect.
+  const fix = hint ?? "Connect a model provider on the Accounts page.";
+  return new ModelFallbackFailureError(failure.message, {
+    attempts: [],
+    presentation: {
+      ...failure.presentation,
+      title: "No model provider is connected",
+      message: fix,
+      action: { label: "Open Accounts", path: "/admin/accounts" },
+      why: hint
+        ? "No model provider is connected. This computer's own cloud credentials are not an account until you add one."
+        : "No model provider is connected.",
+      remedy: `What you can do: ${fix}`,
+    },
   });
 }
 
@@ -787,6 +1017,7 @@ export function formatTerminalModelFailureForUser(error: ModelFallbackFailureErr
 export function serializeTerminalModelFailure(error: ModelFallbackFailureError): TerminalModelFailurePresentation {
   return {
     ...error.presentation,
+    ...(error.presentation.links ? { links: error.presentation.links.map((link) => ({ ...link })) } : {}),
     attempts: error.presentation.attempts.map((attempt) => ({ ...attempt })),
     availableProviders: error.presentation.availableProviders.map((provider) => ({
       ...provider,

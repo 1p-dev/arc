@@ -18,6 +18,7 @@ const setAuthoritativeSessionTitle = vi.hoisted(() => vi.fn());
 const readAutoTitleSessionRow = vi.hoisted(() => vi.fn());
 const readAutoTitleMessages = vi.hoisted(() => vi.fn());
 const resolveAgentDir = vi.hoisted(() => vi.fn());
+const readSessionLastTurnUseContext = vi.hoisted(() => vi.fn());
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
@@ -31,10 +32,14 @@ vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
 vi.mock("../../sessions/session-title-authority.js", () => ({ setAuthoritativeSessionTitle }));
 vi.mock("./session-row.js", () => ({ readAutoTitleSessionRow }));
 vi.mock("./transcript.js", () => ({ readAutoTitleMessages }));
+vi.mock("../../agents/turn-use-context-of-run.js", () => ({ readSessionLastTurnUseContext }));
 
-import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
 
@@ -66,6 +71,22 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+/**
+ * Connect the dev fake provider in this test's own providers.db (a fresh temp
+ * path per test, so it cannot leak): the router keeps only connected providers' rows.
+ */
+function connectDevFake(): void {
+  upsertProvider(
+    { id: "player-one-dev-fake", type: "player-one-dev-fake", enabled: true, discovery: false },
+    "operator",
+  );
+  // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows each fake model.
+  for (const id of ["echo-32k", "echo-64k", "echo-128k"]) {
+    setModelSwitch("chat", `player-one-dev-fake/${id}`, "always");
+  }
+  flushRouterCaches();
+}
+
 describe("scheduleAutoTitle", () => {
   beforeEach(() => {
     // The Model Router is REAL here, not mocked, so its store must be this
@@ -80,6 +101,7 @@ describe("scheduleAutoTitle", () => {
     loadConfig.mockReset().mockReturnValue({});
     resolveAgentDir.mockReset().mockReturnValue("/state/agents/main/agent");
     completeSimpleText.mockReset().mockResolvedValue("Exporting invoices");
+    readSessionLastTurnUseContext.mockReset().mockReturnValue({ unattended: false, outside: false });
     setAuthoritativeSessionTitle.mockReset().mockResolvedValue({ state: "changed", current: null });
     readAutoTitleSessionRow
       .mockReset()
@@ -93,6 +115,20 @@ describe("scheduleAutoTitle", () => {
     setRoutingDbPathForTests(null);
     setProvidersDbPathForTests(null);
     flushRouterCaches();
+  });
+
+  it("titles a chat in the turn it follows: an outsider's chat is titled as outside (T-1207)", async () => {
+    readSessionLastTurnUseContext.mockReturnValue({ unattended: false, outside: true });
+    let seen: unknown = "not called";
+    completeSimpleText.mockImplementation(async () => {
+      seen = currentTurnUseScope() ?? null;
+      return "Exporting invoices";
+    });
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(readSessionLastTurnUseContext).toHaveBeenCalledWith(CHAT);
+    expect(seen).toEqual({ unattended: false, outside: true });
   });
 
   it("titles an eligible chat and saves it through the authority as 'auto'", async () => {
@@ -113,6 +149,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("uses the model the operator's 'Chat titles' routing rule names", async () => {
+    connectDevFake();
     // The rule the Model Router settings page offers: scope = auto-title.
     writeRoutingTable({
       rules: [
@@ -136,6 +173,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("stays on the account the chat uses, with its pinned credential", async () => {
+    connectDevFake();
     // No rule: the need tier picks on the chat's own account, which has no row
     // for the need here, so the title runs on the chat's own model and profile.
     readAutoTitleSessionRow.mockReturnValue({
@@ -158,6 +196,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("follows the chat to the account it moved to at a limit (A-1125-18)", async () => {
+    connectDevFake();
     // The run wrote the move on the row when it left the limited account, so the title asks the new one.
     readAutoTitleSessionRow.mockReturnValue({
       agentId: "main",
@@ -176,6 +215,7 @@ describe("scheduleAutoTitle", () => {
   });
 
   it("hands each model the level its route entry carries", async () => {
+    connectDevFake();
     writeRoutingTable({
       rules: [
         {
@@ -200,6 +240,7 @@ describe("scheduleAutoTitle", () => {
   // its second would have served, and only the first was ever asked.
   describe("a rule with more than one model", () => {
     beforeEach(() => {
+      connectDevFake();
       writeRoutingTable({
         rules: [
           {
@@ -442,5 +483,114 @@ describe("scheduleAutoTitle", () => {
     expect(() => scheduleAutoTitle({ sessionKey: CHAT })).not.toThrow();
     await flush();
     expect(readAutoTitleStateForTest().inFlight).toBe(0);
+  });
+
+  it("parses @<viaProfileId> cleanly on pinned title fallbacks without garbling modelRef.model", async () => {
+    connectDevFake();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "chat-titles-pinned",
+          when: [{ provider: "scope", value: "auto-title" }],
+          use: {
+            models: [
+              "player-one-dev-fake/echo-32k@player-one-dev-fake:work",
+              "player-one-dev-fake/echo-128k@player-one-dev-fake:backup",
+            ],
+          },
+        },
+      ],
+    });
+    flushRouterCaches();
+    completeSimpleText.mockRejectedValueOnce(new Error("primary busy"));
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({
+      modelRef: { provider: "player-one-dev-fake", model: "echo-32k" },
+      profileId: "player-one-dev-fake:work",
+      allowedProfileIds: ["player-one-dev-fake:work"],
+    });
+    expect(completeSimpleText.mock.calls[1]?.[0]).toMatchObject({
+      modelRef: { provider: "player-one-dev-fake", model: "echo-128k" },
+      profileId: "player-one-dev-fake:backup",
+      allowedProfileIds: ["player-one-dev-fake:backup"],
+    });
+  });
+
+  it("threads the chat's poolId into auto-title completion and fails closed on a missing named pool", async () => {
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auto-title-pool-state-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    try {
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      saveAuthProfileStore({
+        version: 1,
+        profiles: {
+          "anthropic:work": { type: "api_key", provider: "anthropic", key: "test-work-key" },
+        },
+        accountPlace: {
+          "anthropic:work": "routable",
+        },
+      });
+      writeAccountPool({
+        id: "pool-client-b",
+        name: "Client B",
+        isDefault: false,
+        accountOrder: ["anthropic:work"],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        rules: [
+          {
+            id: "chat-titles-pooled",
+            when: [{ provider: "scope", value: "auto-title" }],
+            use: { models: ["anthropic/claude-haiku-4-5@anthropic:work"] },
+          },
+        ],
+      });
+      flushRouterCaches();
+      readAutoTitleSessionRow.mockReturnValue({
+        agentId: "main",
+        transcriptPath: "/state/x.jsonl",
+        title: null,
+        titleSource: null,
+        poolId: "pool-client-b",
+        poolAssignedBy: "operator",
+      });
+
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).toHaveBeenCalledTimes(1);
+      expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({
+        poolId: "pool-client-b",
+        allowedProfileIds: ["anthropic:work"],
+      });
+
+      completeSimpleText.mockClear();
+      resetAutoTitleStateForTest();
+      readAutoTitleSessionRow.mockReturnValue({
+        agentId: "main",
+        transcriptPath: "/state/x.jsonl",
+        title: null,
+        titleSource: null,
+        poolId: "pool-deleted",
+        poolAssignedBy: "operator",
+      });
+
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).not.toHaveBeenCalled();
+    } finally {
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

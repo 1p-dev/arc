@@ -1,9 +1,19 @@
+import type { AccountKind } from "../../canon/account-kind.js";
 import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
+import type { AccountUseSetting } from "../../canon/account-use.js";
 import type { AgentUseSetting } from "../../canon/agent-use.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
+import type {
+  VirtualAccountDisplay,
+  VirtualAccountDisplayStatus,
+  VirtualAccountFields,
+  VirtualAccountVia,
+} from "../providers/virtual-account-adapter.js";
+
+export type { VirtualAccountDisplay, VirtualAccountDisplayStatus, VirtualAccountFields, VirtualAccountVia };
 
 export type ApiKeyCredential = {
   type: "api_key";
@@ -13,7 +23,22 @@ export type ApiKeyCredential = {
   email?: string;
   /** Optional provider-specific metadata (e.g., account IDs, runtime IDs). */
   metadata?: Record<string, string>;
+  /** True canon account kind when backed by a VirtualAccountAdapter (`"api" | "subscription" | "included"`, NEVER `"api_key"`). */
+  accountKind?: AccountKind;
+  /** Canonical model IDs currently served by this virtual account (empty when 0-model / not serving). */
+  servedModels?: string[];
+  /** Routing kinds this virtual account can actually serve over its adapter wire. */
+  servedKinds?: RoutableKind[];
+  /** Optional map when adapter wire ID differs from canonical ID (e.g. Antigravity suffixes). */
+  wireModelIds?: Record<string, string>;
+  /** Standard non-secret display profile for virtual accounts (redacted at non-operator read boundaries). */
+  display?: VirtualAccountDisplay;
+  /** Generic transport binding for virtual accounts (absent on direct accounts). */
+  via?: VirtualAccountVia;
 };
+
+/** An `ApiKeyCredential` backed by a `VirtualAccountAdapter` carrying all required virtual-account fields. */
+export type VirtualAccountCredential = ApiKeyCredential & VirtualAccountFields;
 
 export type TokenCredential = {
   /**
@@ -173,6 +198,20 @@ export type ProfileUsageStats = {
   nextProbeAt?: number;
   /** Provider refresh backoff/suppression for the current OAuth credential. */
   oauthRefreshFailure?: OAuthRefreshFailureState;
+  /**
+   * Bounded per-model cooldowns on this account, separate from account-wide
+   * `cooldownUntil` and connection-level `connectionHealth`. Expired entries are
+   * pruned on read/write.
+   */
+  modelCooldowns?: Record<string, ProfileModelCooldown>;
+};
+
+/** One per-model cooldown window recorded under `ProfileUsageStats.modelCooldowns`. */
+export type ProfileModelCooldown = {
+  until: number;
+  reason: string;
+  traceId?: string;
+  upstreamError?: string;
 };
 
 /**
@@ -265,6 +304,23 @@ export type AuthProfileStore = {
    * it. An account with no entry takes its provider's default. Written only by `agent-use.ts` in this folder.
    */
   agentUse?: Record<string, AgentUseSetting>;
+  /**
+   * Each account's "Use in Arc" switch, where somebody set it (canon `account-use.ts`, T-1206): off, Arc never uses the
+   * account, for any kind or caller, picked or not. Kept beside `agentUse`, never on the credential, for the same
+   * reasons. An account with no entry takes its provider's default. Written only by `account-use.ts` in this folder and
+   * the upgrade (`account-use-upgrade.ts`).
+   */
+  arcUse?: Record<string, AccountUseSetting>;
+  /** Each account's "Unattended work" switch, where somebody set it (canon `account-use.ts`). As `arcUse`. */
+  unattendedUse?: Record<string, AccountUseSetting>;
+  /** Each account's "Other people's use" switch, where somebody set it (canon `account-use.ts`). As `arcUse`. */
+  othersUse?: Record<string, AccountUseSetting>;
+  /**
+   * When the upgrade to the account-use switches ran (ms): it recorded, once, "Use in Arc" off for every account whose
+   * provider's default is off, and "Unattended work" and "Other people's use" on for every account that carries them
+   * (`account-use-upgrade.ts`). Absent: not yet run.
+   */
+  accountUseSince?: number;
   /**
    * Operator-set billing mode for router and custom connections, with optional per-model overrides (A-1129-01, D-1130,
    * canon `owner-billing.ts`). Kept here beside `accountPlace` and `agentUse` so reconnects, token refreshes and

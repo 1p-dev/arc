@@ -104,5 +104,54 @@ describe("whether a session was compacted since its last request", () => {
         "unknown",
       );
     });
+
+    it("finds the reply at the leaf of a >7.3 MB tail in one small tail read (770d24dd shape)", () => {
+      const manager = SessionManager.open(transcriptPath);
+      const pad = "x".repeat(30 * 1024);
+      for (let index = 0; index < 256; index += 1) {
+        manager.appendMessage({
+          role: "user",
+          content: [{ type: "text", text: `${index}:${pad}` }],
+          timestamp: STARTED_AT - (260 - index) * 1_000,
+        });
+      }
+      writeTurn(manager, STARTED_AT);
+      expect(fs.statSync(transcriptPath).size).toBeGreaterThan(7.3 * 1024 * 1024);
+
+      const rchar = (): number | undefined => {
+        try {
+          const match = /^rchar:\s*(\d+)$/m.exec(fs.readFileSync("/proc/self/io", "utf8"));
+          return match ? Number(match[1]) : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+
+      const before = rchar();
+      const result = readCompactedSinceRequest({ transcriptPath, startedAt: STARTED_AT });
+      const after = rchar();
+
+      expect(result).toBe(false);
+      if (before !== undefined && after !== undefined) {
+        const bytesRead = after - before;
+        // First 4 KiB header read + 1 tail byte + 64 KiB tail window (~68 KiB), far below the 7.3 MB tail.
+        expect(bytesRead).toBeLessThan(128 * 1024);
+      }
+    });
+
+    it("finds the reply past 256 subsequent small entries without hitting the old 256-entry walk cap (d49d3ed0 shape)", () => {
+      const manager = SessionManager.open(transcriptPath);
+      const replyId = writeTurn(manager, STARTED_AT);
+      for (let index = 0; index < 270; index += 1) {
+        manager.appendMessage({
+          role: "user",
+          content: [{ type: "text", text: `followup-${index}` }],
+          timestamp: STARTED_AT + (index + 1) * 1_000,
+        });
+      }
+      expect(readCompactedSinceRequest({ transcriptPath, startedAt: STARTED_AT })).toBe(false);
+      manager.appendCompaction("summary", replyId, 100_000);
+      expect(readCompactedSinceRequest({ transcriptPath, startedAt: STARTED_AT })).toBe(true);
+    });
   });
 });

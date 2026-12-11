@@ -77,6 +77,8 @@ describe("dispatchAcceptedEmail", () => {
     const context = harness.finalizeInboundContext.mock.calls[0]?.[0];
     expect(context.SessionKey).toBe("central:support:alice@example.com");
     expect(context.AccountId).toBe("support");
+    expect(context.CommandAuthorized).toBe(false);
+    expect(context.SenderIsExternalUser).toBe(true);
     expect(harness.dispatchReplyFromConfig).toHaveBeenCalledOnce();
   });
 

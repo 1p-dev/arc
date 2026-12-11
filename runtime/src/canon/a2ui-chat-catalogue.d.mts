@@ -153,7 +153,11 @@ export type ComponentName =
   | "Rating"
   | "Mark"
   | "Table"
-  | "Chart";
+  | "Chart"
+  | "OrgChart"
+  | "Flow"
+  | "Timeline"
+  | "Meter";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
 
@@ -301,8 +305,25 @@ export function resolveBindingPath(path: string, data: unknown, scope: string): 
  */
 export function readCollapsedFields(components: unknown): Map<string, Array<{ id: string; label: string }>>;
 
-/** The most points a Chart draws, by kind (DECISIONS 92): a refusal past it, written or bound, never a cut. */
-export const CHART_MAX_POINTS: Readonly<{ bar: 12; line: 60 }>;
+/** All five Chart kinds (DECISIONS 92; D-1204). */
+export type ChartKind = "bar" | "line" | "groupedBar" | "stackedBar" | "sparkline";
+export const CHART_KINDS: readonly ["bar", "line", "groupedBar", "stackedBar", "sparkline"];
+
+/** The most points a Chart draws, by kind (DECISIONS 92; D-1204): a refusal past it, written or bound, never a cut. */
+export const CHART_MAX_POINTS: Readonly<{
+  bar: 12;
+  line: 60;
+  groupedBar: 8;
+  stackedBar: 12;
+  sparkline: 30;
+}>;
+
+/** The most series a multi-series Chart draws, by kind (D-1204). */
+export const CHART_MAX_SERIES: Readonly<{
+  line: 2;
+  groupedBar: 4;
+  stackedBar: 5;
+}>;
 
 /** One Chart point as `readChart` reads it: its label on one line, its value, and on a two-line chart the second line's value there. */
 export interface ChartPoint {
@@ -312,22 +333,194 @@ export interface ChartPoint {
   compare?: number;
 }
 
-/** A Chart as the card draws it and a channel reads it (DECISIONS 92), from its props with any binding resolved. */
+/** One category group on `groupedBar` or `stackedBar` as `readChart` reads it. */
+export interface ChartGroup {
+  label: string;
+  values: Array<number | null>;
+  total: number;
+  /** Whole-percent shares summing to 100 on `stackedBar` (largest-remainder rounding). */
+  shares?: number[];
+}
+
+/** A Chart as the card draws it and a channel reads it (DECISIONS 92; D-1204), from its props with any binding resolved. */
 export interface ChartReading {
-  kind: "bar" | "line";
+  kind: ChartKind;
   points: ChartPoint[];
-  /** The index of the highlighted point, or -1. */
+  /** The index of the highlighted point (or category group on multi-series bar kinds), or -1. */
   mark: number;
   /** The two lines' names, points' first, when a line draws a second series; else null. */
   names: [string, string] | null;
+  /** Multi-series category groups on `groupedBar` and `stackedBar`; absent on `bar`/`line`/`sparkline`. */
+  groups?: ChartGroup[];
+  /** Series names for `groupedBar` and `stackedBar`; absent on `bar`/`line`/`sparkline`. */
+  series?: string[];
+  /** Validated accent tone on `sparkline` (defaults to `"brand"`); absent on other kinds. */
+  tone?: Tone;
 }
 
 export function readChart(
   chart:
-    | { kind?: unknown; points?: unknown; highlight?: unknown; compare?: unknown; series?: unknown }
+    | {
+        kind?: unknown;
+        points?: unknown;
+        highlight?: unknown;
+        compare?: unknown;
+        series?: unknown;
+        tone?: unknown;
+      }
     | null
     | undefined,
 ): ChartReading;
+
+/** OrgChart caps (T-1204 / D-1204). */
+export const ORG_CHART_MAX_DEPTH: 4;
+export const ORG_CHART_MAX_NODES: 30;
+export const ORG_CHART_MAX_CHILDREN: 12;
+export const ORG_CHART_BADGE_MAX_CHARS: 24;
+
+/** One recursive node in an `OrgChart` as `readOrgChart` reads it. */
+export interface OrgChartNode {
+  title: string;
+  subtitle?: string;
+  note?: string;
+  badge?: string;
+  tone?: Tone;
+  children?: OrgChartNode[];
+}
+
+/** Read and normalise an `OrgChart` root tree; returns null when absent or invalid. */
+export function readOrgChart(root: unknown): OrgChartNode | null;
+
+/** Flow caps and vocabularies (T-1204 / D-1204). */
+export const FLOW_MAX_NODES: 16;
+export const FLOW_MAX_EDGES: 28;
+export const FLOW_NODE_LABEL_MAX_CHARS: 48;
+export const FLOW_NODE_SUBLABEL_MAX_CHARS: 72;
+export const FLOW_EDGE_LABEL_MAX_CHARS: 32;
+export const FLOW_NODE_ID_PATTERN: RegExp;
+export type FlowNodeStatus = "todo" | "active" | "done" | "error" | "skipped";
+export const FLOW_NODE_STATUSES: readonly ["todo", "active", "done", "error", "skipped"];
+export type FlowEdgeStyle = "solid" | "dashed";
+export const FLOW_EDGE_STYLES: readonly ["solid", "dashed"];
+export type FlowDirection = "lr" | "tb";
+export const FLOW_DIRECTIONS: readonly ["lr", "tb"];
+
+export interface FlowNodeReading {
+  id: string;
+  label: string;
+  sublabel?: string;
+  tone?: Tone;
+  /** Effective tone: explicit `tone`, else derived from `status`, else `"neutral"`. */
+  resolvedTone: Tone;
+  status?: FlowNodeStatus;
+  icon?: string;
+}
+
+export interface FlowEdgeReading {
+  from: string;
+  to: string;
+  label?: string;
+  tone: Tone;
+  style: FlowEdgeStyle;
+  /** True when DFS classifies this edge as cycle-closing (retry/return back-edge). */
+  backEdge: boolean;
+}
+
+export interface FlowReading {
+  direction: FlowDirection;
+  nodes: FlowNodeReading[];
+  edges: FlowEdgeReading[];
+  /** Node ids in topological forward-layer order. */
+  order: string[];
+  /** Forward longest-path layer index (0-based) by node id. */
+  layers: Record<string, number>;
+}
+
+/** Read and classify a `Flow` diagram; never throws on malformed data. */
+export function readFlow(
+  flow: { nodes?: unknown; edges?: unknown; direction?: unknown } | null | undefined,
+): FlowReading;
+
+/** Timeline caps (T-1204 / D-1204). */
+export const TIMELINE_MAX_ROWS: 24;
+export const TIMELINE_MAX_MILESTONES: 8;
+export const TIMELINE_LABEL_MAX_CHARS: 48;
+export const TIMELINE_SUBLABEL_MAX_CHARS: 48;
+export const TIMELINE_GROUP_MAX_CHARS: 32;
+export const TIMELINE_MILESTONE_LABEL_MAX_CHARS: 32;
+export const TIMELINE_TODAY_LABEL_MAX_CHARS: 24;
+export const TIMELINE_UNIT_MAX_CHARS: 16;
+
+export type TimelineMode = "date" | "numeric";
+
+export interface TimelineRowReading {
+  label: string;
+  sublabel?: string;
+  group?: string;
+  /** Plotted start coordinate (UTC epoch ms or numeric offset). */
+  start: number;
+  /** Plotted end coordinate (inclusive day-end UTC ms for date-only bars, else exact end). */
+  end: number;
+  /** Exact parsed start coordinate (00:00 UTC ms or numeric offset), for label formatting. */
+  rawStart: number;
+  /** Exact parsed end coordinate (00:00 UTC ms or numeric offset), for label formatting. */
+  rawEnd: number;
+  hasTime: boolean;
+  progress?: number;
+  tone: Tone;
+  milestone: boolean;
+}
+
+export interface TimelineMilestoneReading {
+  label: string;
+  at: number;
+  hasTime: boolean;
+  tone: Tone;
+}
+
+export interface TimelineReading {
+  mode: TimelineMode;
+  hasTime: boolean;
+  rows: TimelineRowReading[];
+  milestones: TimelineMilestoneReading[];
+  today: number | null;
+  todayLabel: string;
+  unit: string;
+  min: number;
+  max: number;
+  todayPosition: "in" | "before" | "after" | null;
+}
+
+/** Read a `Timeline` using pure UTC ISO parsing or non-negative numeric offsets; never throws. */
+export function readTimeline(
+  timeline:
+    | { rows?: unknown; milestones?: unknown; today?: unknown; todayLabel?: unknown; unit?: unknown }
+    | null
+    | undefined,
+): TimelineReading;
+
+/** A `Meter` as `readMeter` reads it (T-1204 / D-1204). */
+export interface MeterReading {
+  value: number;
+  max: number;
+  target: number | null;
+  percent: number;
+  scaleMax: number;
+  fillRatio: number;
+  tickRatio: number | null;
+  exceeded: boolean;
+  tone: Tone;
+  label: string;
+  targetLabel: string;
+}
+
+/** Read a `Meter`; returns null when `value` or `max` is missing or invalid so empty tile slots collapse cleanly. */
+export function readMeter(
+  meter:
+    | { value?: unknown; max?: unknown; target?: unknown; tone?: unknown; label?: unknown; targetLabel?: unknown }
+    | null
+    | undefined,
+): MeterReading | null;
 
 /**
  * A Chart's value as written on a bar and in a channel's list: the figures in `locale`, at most two decimals, a
@@ -467,6 +660,16 @@ export function countRenderedNodes(card: unknown, data: unknown): number;
  * value each (DECISIONS 86, 88). At most eight; never throws.
  */
 export function checkBoundLists(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/** Validate bound `OrgChart` trees in `card` against `data` (also invoked by `checkBoundLists`). */
+export function orgChartInData(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/** Validate bound/mixed `Flow` diagrams in `card` against `data` (also invoked by `checkBoundLists`). */
+export function flowInData(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/** Validate bound/mixed `Chart` components in `card` against `data` (also invoked by `checkBoundLists`). */
+export function chartInData(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/** Validate bound/mixed `Timeline` components in `card` against `data` (also invoked by `checkBoundLists`). */
+export function timelineInData(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/** Validate bound `Meter` components in `card` against `data` (also invoked by `checkBoundLists`). */
+export function meterInData(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 
 /** `https:`, `mailto:`, `tel:`, a Player One path (`/...`) or `workspace://`. The renderer asks this before opening a bound href. */
 export function isAllowedLinkHref(value: unknown): boolean;

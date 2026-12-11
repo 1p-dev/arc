@@ -114,6 +114,7 @@ const kept = (facts: (Fact | null)[]): Fact[] =>
 
 export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   const d = account.details ?? {};
+  const service = account.provider;
   const consumed = new Set<string>();
   const str = (k: string): string | undefined => {
     consumed.add(k);
@@ -127,7 +128,8 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   };
   const drop = (...keys: string[]) => keys.forEach((k) => consumed.add(k));
   // The account id shows once, under Identifiers; the runtime's copy in the details must not come back under "Other".
-  drop("accountId");
+  // `viaRef` is an internal router sync hash stored by the runtime on virtual accounts; keep it out of human-facing "Other".
+  drop("accountId", "viaRef");
 
   const text = (label: string, value: string | undefined, mono = false): Fact | null =>
     value ? { label, value, mono } : null;
@@ -146,12 +148,14 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   };
   let billing: Fact[] = [];
 
-  if (isClaude(account.provider)) {
+  if (isClaude(service)) {
     // Redundant with the plan / usually empty -- keep them out of "Other".
     drop("hasClaudePro", "hasClaudeMax", "seatTier");
+    const displayName = str("displayName");
+    const rateLimitTier = str("rateLimitTier");
     group("Account", [
       text("Email", account.email),
-      text("Name", account.name ?? str("displayName")),
+      text("Name", account.name ?? displayName),
       text("Plan", account.planLabel),
       text("Status", prettify(str("subscriptionStatus"))),
       text("Member since", fmtDate(str("createdAt"))),
@@ -163,13 +167,13 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
       text("Organisation ID", str("organizationUuid"), true),
     ]);
     billing = kept([
-      text("Rate tier", account.rateTier ?? str("rateLimitTier"), true),
+      text("Rate tier", account.rateTier ?? rateLimitTier, true),
       yesNo("Extra usage", bool("hasExtraUsageEnabled")),
       text("Billing type", prettify(str("billingType"))),
       text("Application", str("application")),
     ]);
     group("Identifiers", [text("Account ID", account.accountId ?? str("accountId"), true)]);
-  } else if (isChatGPT(account.provider)) {
+  } else if (isChatGPT(service)) {
     drop("accountUserId");
     const verified = bool("emailVerified");
     group("Account", [
@@ -225,7 +229,7 @@ export function buildCredentialFacts(
     ? address
       ? "The key, where it came from and the address it goes to."
       : "The key and where it came from."
-    : "How Player One connects to it.";
+    : "How Arc connects to it.";
   return facts.length ? [{ title: "Credential", description, facts }] : [];
 }
 

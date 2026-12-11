@@ -1,8 +1,8 @@
 # Player One Trademark Policy
 
-The Player One software is released under the MIT licence. You may use, modify and redistribute the code freely, including commercially.
+The Player One software is released under the Apache License 2.0. You may use, modify and redistribute the code freely, including commercially.
 
-This policy covers something different: the **Player One name and logo**. Trademarks are not granted by the MIT licence, and this page sets out how you may and may not use ours.
+This policy covers something different: the **Player One name and logo**. Trademarks are not granted by the Apache License 2.0 (section 6 says so), and this page sets out how you may and may not use ours.
 
 The purpose is narrow. When someone sees the name Player One, they should know what they are getting and who stands behind it.
 
@@ -31,7 +31,7 @@ The purpose is narrow. When someone sees the name Player One, they should know w
 
 ## Hosting Player One for others
 
-You may run Player One as a service, including commercially. That is what the MIT licence permits and we have no wish to stop it.
+You may run Player One as a service, including commercially. That is what the Apache License 2.0 permits and we have no wish to stop it.
 
 What you may not do is present that service as Player One itself. Name your service your own name, and describe its relationship to us truthfully: "powered by Player One", "an unofficial Player One host". If your service runs a modified build, say so.
 
@@ -57,4 +57,4 @@ We will ask first. Almost every issue we expect to see is a misunderstanding, an
 
 Player One and the Player One logo are trademarks of Player One. This policy may be updated; the current version always lives in this repository.
 
-Nothing here restricts your rights under the MIT licence to use, modify or distribute the software itself.
+Nothing here restricts your rights under the Apache License 2.0 to use, modify or distribute the software itself.

@@ -27,6 +27,8 @@ export type ShellSimpleCommand = {
   redirects: ShellRedirect[];
   /** Here-document bodies and here-strings: text the program reads. */
   input: string[];
+  /** True only when every input redirection was a quoted here-document (`<<'EOF'`, `<<"EOF"`, `<<\EOF`). */
+  inputQuoted?: boolean;
   /** Inside a substitution, or a loop or conditional (the strict reading only). */
   nested?: "substitution" | "compound";
   /** Where it starts in the line (the strict reading only; null when it can't be found). */
@@ -39,13 +41,20 @@ export type ShellReading = {
   nested: string[];
   /** False when a quote, substitution or here-document was left open. */
   complete: boolean;
+  /** True only when the strict POSIX shell parser accepted the command line. */
+  parseOk?: boolean;
   /** The variables the line settles for its command at each index (the strict reading only). */
   variablesAt?: (index: number) => Map<string, string[]>;
 };
 
 type WordFlags = { opaque?: boolean; glob?: boolean; quoted?: boolean };
 
-type PendingHeredoc = { delimiter: string; stripTabs: boolean; quoted: boolean; command: ShellSimpleCommand };
+type PendingHeredoc = {
+  delimiter: string;
+  stripTabs: boolean;
+  quoted: boolean;
+  command: ShellSimpleCommand;
+};
 
 const NAME_START = /[A-Za-z_]/u;
 const NAME_CHAR = /[A-Za-z0-9_]/u;
@@ -150,7 +159,12 @@ export function readShellCommand(source: string): ShellReading {
     const op = redirectOp;
     redirectOp = null;
     if (op === "<<" || op === "<<-") {
-      heredocs.push({ delimiter: done.text, stripTabs: op === "<<-", quoted: done.quoted, command: current });
+      heredocs.push({
+        delimiter: done.text,
+        stripTabs: op === "<<-",
+        quoted: done.quoted,
+        command: current,
+      });
     } else if (op === "<<<") {
       current.input.push(done.text);
     } else if (op) {

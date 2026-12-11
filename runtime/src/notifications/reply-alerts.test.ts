@@ -7,7 +7,7 @@ import type { PushRegistration } from "../infra/push-registrations.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { type BuiltPushMessage, pushChatRef } from "../push/notification.js";
 import { createPushOutbox } from "../push/outbox.js";
-import type { PushProviders } from "../push/providers.js";
+import type { PushProviders, PushSendTarget } from "../push/providers.js";
 import { createPushService } from "../push/service.js";
 import {
   clearNotificationChannelsForTests,
@@ -81,7 +81,7 @@ function createRoutedWorld() {
   };
 
   const webAlerts: WebUiAlertPayload[] = [];
-  const pushSent: Array<{ registration: PushRegistration; message: BuiltPushMessage }> = [];
+  const pushSent: Array<{ registration: PushSendTarget; message: BuiltPushMessage }> = [];
   const telegramSent: NotificationDeliveryInput[] = [];
   const warn = vi.fn<(message: string, meta?: Record<string, unknown>) => void>();
   const info = vi.fn<(message: string, meta?: Record<string, unknown>) => void>();
@@ -193,6 +193,9 @@ describe("decideReplyAlert (channel-agnostic eligibility and active-reader check
 
   it.each([
     ["a run that said nothing", { text: "  \n" }, "no-reply-text"],
+    ["a NO_REPLY silent token", { text: "NO_REPLY" }, "no-reply-text"],
+    ["a whitespace-padded NO_REPLY silent token", { text: "  NO_REPLY\n" }, "no-reply-text"],
+    ["a truncated NO_RE silent fragment", { text: "NO_RE" }, "no-reply-text"],
     ["a run the person stopped", { aborted: true }, "stopped"],
     ["a helper's chat", { chatKind: "helper" }, "not-a-persons-chat"],
     ["a scheduled run", { chatKind: "scheduled" }, "not-a-persons-chat"],
@@ -556,5 +559,74 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     });
     await Promise.all(pending);
     expect(routed).toHaveLength(1);
+  });
+
+  it("never alerts on any channel in Current mode for NO_REPLY or truncated NO_RE turns", async () => {
+    const { operator, service, webAlerts, pushSent, telegramSent, settleAll } = createRoutedWorld();
+    switchContactMode({ contactId: operator.id, modeId: "current", now: START });
+
+    service.replyFinished({ sessionKey: CHAT, runId: "run-silent-1", text: "NO_REPLY", aborted: false });
+    service.replyFinished({ sessionKey: CHAT, runId: "run-silent-2", text: "  NO_REPLY  ", aborted: false });
+    service.replyFinished({ sessionKey: CHAT, runId: "run-silent-3", text: "NO_RE", aborted: false });
+    await settleAll();
+
+    expect(webAlerts).toEqual([]);
+    expect(pushSent).toEqual([]);
+    expect(telegramSent).toEqual([]);
+  });
+
+  it("passes initiatorConnId to chatViewers so an active chat-UI turn never alerts in Current mode", async () => {
+    const seenOpts: Array<{ initiatorConnId?: string } | undefined> = [];
+    const routed: unknown[] = [];
+    const pending: Array<Promise<void>> = [];
+    const service = createReplyAlertService({
+      outbox: {
+        submit: (_key, task) => {
+          pending.push(task(new AbortController().signal));
+          return true;
+        },
+      },
+      chatFacts: () => ({
+        chatKind: "chat",
+        agentId: "main",
+        agentName: "Mai",
+        onChannel: false,
+        startedElsewhere: false,
+        voiceCallLive: false,
+      }),
+      chatViewers: (_sessionKey, opts) => {
+        seenOpts.push(opts);
+        return opts?.initiatorConnId === "conn-live-ui" ? [{ deviceId: "franks-browser", userId: "frank" }] : [];
+      },
+      log: { warn: () => {} },
+      route: async (params) => {
+        routed.push(params);
+        return {
+          modeId: "current",
+          modeName: "Current",
+          strategy: "all-at-once",
+          level: "normal",
+          notifiedChannels: ["telegram"],
+          failedChannels: [],
+          skippedChannels: [],
+          hasMoreSteps: false,
+          nextStepIndex: null,
+          stepWaitMs: 600_000,
+          deliveries: [],
+        } as unknown as RouteNotificationResult;
+      },
+    });
+
+    service.replyFinished({
+      sessionKey: CHAT,
+      runId: "run-active-ui",
+      text: "Here is your answer.",
+      aborted: false,
+      initiatorConnId: "conn-live-ui",
+    });
+    await Promise.all(pending);
+
+    expect(seenOpts).toEqual([{ initiatorConnId: "conn-live-ui" }]);
+    expect(routed).toEqual([]);
   });
 });

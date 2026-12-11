@@ -7,6 +7,7 @@ import type { EnqueueCommandOptions } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { UiResponseStamp } from "../../ui-cards/stamp.js";
 
 /** Image content block for Claude API multimodal messages. */
@@ -67,6 +68,11 @@ export type AgentRunContext = {
 
 export type AgentCommandOpts = {
   message: string;
+  /**
+   * Called with the turn's context for the accounts it may use, as the run reads it, so a side call the caller makes
+   * with the reply after the run returns (a Discord voice channel speaking it, T-1207) is judged by the same turn.
+   */
+  onTurnUseContext?: (context: TurnUseContext) => void;
   /** Optional image attachments for multimodal messages. */
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */

@@ -29,6 +29,7 @@
  */
 
 import type { NotRoutableReason } from "../../canon/account-routability.js";
+import type { AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import {
   type DecidingLevel,
   type ModelSwitch,
@@ -36,6 +37,7 @@ import {
   type NotRoutableDropReason,
 } from "../../canon/model-routability.js";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
+import { deriveProviderOrderFromPool } from "./pools-store.js";
 
 /** The kinds that have two lists so far. A kind joins with its phase. */
 export const LISTED_KINDS = [
@@ -70,19 +72,19 @@ export function isListedKind(value: unknown): value is ListedKind {
 
 /** The page, and its tab where it has one, where each listed kind's lists are drawn, in the words the pages use. */
 export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
-  judgement: "Decision Models",
-  "web-search": "Web Search",
-  "image-generation": "Image Models > Generation",
-  "image-description": "Image Models > Vision > Images",
-  "video-description": "Image Models > Vision > Video",
-  "pdf-reading": "Image Models > Vision > PDFs",
-  transcription: "Voice Models > Transcription",
-  "spoken-replies": "Voice Models > Speech",
-  "live-voice": "Voice Models > Calls",
+  judgement: "Routing & Models → Other Uses → Decisions",
+  "web-search": "Routing & Models → Other Uses → Web Search",
+  "image-generation": "Routing & Models → Other Uses → Images",
+  "image-description": "Routing & Models → Other Uses → Vision & PDFs → Images",
+  "video-description": "Routing & Models → Other Uses → Vision & PDFs → Video",
+  "pdf-reading": "Routing & Models → Other Uses → Vision & PDFs → PDFs",
+  transcription: "Routing & Models → Other Uses → Voice & Audio → Transcription",
+  "spoken-replies": "Routing & Models → Other Uses → Voice & Audio → Speech",
+  "live-voice": "Routing & Models → Other Uses → Voice & Audio → Calls",
   // The Live calls tab is Calls, with the Realtime list on it (voice routing phase 3).
-  "call-listening": "Voice Models > Transcription > Listening on calls",
-  realtime: "Voice Models > Calls > Realtime",
-  embedding: "Embedding Models",
+  "call-listening": "Routing & Models → Other Uses → Voice & Audio → Transcription → Listening on calls",
+  realtime: "Routing & Models → Other Uses → Voice & Audio → Calls → Realtime",
+  embedding: "Routing & Models → Other Uses → Memory search",
 };
 
 export type KindRow = {
@@ -100,6 +102,13 @@ export type KindRow = {
 export type KindFacts = {
   /** The operator's provider order (routing store `providerOrder`), best first. */
   providerOrder: readonly string[];
+  /**
+   * Optional active pool flat accountOrder: when supplied, provider tie-break order is derived
+   * from the first occurrence of each provider in this order ahead of legacy `providerOrder` (D-1203).
+   */
+  poolAccountOrder?: readonly string[];
+  /** Optional unified availability verdict per row (`evaluateAvailability`). */
+  availability?: (row: KindRow) => AvailabilityVerdict | undefined;
   /** Why the row's provider cannot serve now, as a value the caller words (the provider access seam's reason), or undefined when it can. */
   providerBlock?: (row: KindRow) => string | undefined;
   /** The model is ignored: off for every kind. */
@@ -408,9 +417,14 @@ export function resolveKindOrder(params: {
       standIns.add(standIn.key);
     }
   }
+  const poolProviders = facts.poolAccountOrder?.length ? deriveProviderOrderFromPool(facts.poolAccountOrder) : [];
+  const effectiveProviderOrder =
+    poolProviders.length > 0
+      ? [...poolProviders, ...facts.providerOrder.filter((provider) => !poolProviders.includes(provider))]
+      : facts.providerOrder;
   const defaults = defaultOrder(
     rest.filter((row) => !row.offeredOnly || allowedKeys.has(row.key) || standIns.has(row.key)),
-    facts.providerOrder,
+    effectiveProviderOrder,
   );
   const offered = rest.filter((row) => row.offeredOnly && !allowedKeys.has(row.key) && !standIns.has(row.key));
 
@@ -426,6 +440,19 @@ export function resolveKindOrder(params: {
   const switchOf = (key: string): ModelSwitch | undefined =>
     allowedKeys.has(key) ? "always" : blockedKeys.has(key) ? "never" : undefined;
   const stateOf = (row: KindRow): { state: KindRowState; accountOut: boolean } => {
+    const avail = facts.availability?.(row);
+    const availUnavailable =
+      avail &&
+      !avail.enabled &&
+      (avail.reason === "disabled_provider" ||
+        avail.reason === "disabled_account" ||
+        avail.reason === "disabled_upstream" ||
+        avail.reason === "disabled_capability_for_pool" ||
+        avail.reason === "not_in_pool" ||
+        avail.reason === "model_not_served_by_account" ||
+        avail.reason === "not_connected")
+        ? avail.explanation
+        : undefined;
     const accountReason = facts.accountReason?.(row);
     const verdict = resolveRowRoutability({
       kind,
@@ -449,7 +476,7 @@ export function resolveKindOrder(params: {
     if (needsOk) {
       facts.noteNeedsOk?.(row);
     }
-    const blocked = facts.providerBlock?.(row) ?? facts.modelUnserved?.(row);
+    const blocked = facts.providerBlock?.(row) ?? facts.modelUnserved?.(row) ?? availUnavailable;
     const off = blocked ? ({ drop: "provider_unavailable", detail: blocked } as const) : undefined;
     const ignored = facts.ignored?.(row) ? ({ drop: "model_ignored" } as const) : undefined;
     const kept: KindDrop | undefined = off ?? ignored ?? (verdict.routable ? undefined : { drop: verdict.drop });

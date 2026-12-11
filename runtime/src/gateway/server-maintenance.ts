@@ -1,6 +1,7 @@
 import path from "node:path";
 import { maintainRoutingStoreAsync } from "../agents/routing/store.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
+import { runOutsideAnyTurn } from "../agents/turn-use-scope.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
@@ -18,6 +19,7 @@ import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js
 import { runOrphanIndexSweep } from "./chat-history-index.js";
 import { harnessHeartbeatJob } from "./harness-heartbeat.js";
 import { type MaintenanceJob, type MaintenanceScheduler, startMaintenanceScheduler } from "./maintenance-scheduler.js";
+import { routerBackgroundSyncJob } from "./router-panel/background-sync.js";
 import type { ChatRunEntry } from "./server-chat.js";
 import {
   DEDUPE_MAX,
@@ -33,6 +35,25 @@ import { formatError } from "./server-utils.js";
 import { setBroadcastHealthUpdate } from "./server/health-state.js";
 import { notifyInstanceOverviewChanged, setInstanceOverviewEmitter } from "./server/instance-overview-events.js";
 import { pruneUsageEvents } from "./usage-db/store.js";
+
+export const PENDING_CONNECTIONS_SWEEP_INTERVAL_MS = 2 * 60_000;
+
+export function pendingConnectionsSweepJob(
+  sweep: () => Promise<number>,
+  onError?: (err: unknown) => void,
+): MaintenanceJob {
+  return {
+    name: "pending-connections-sweep",
+    label: "Pending connection cleanup",
+    description: "Revokes and deletes unfinished sign-in connections whose 10-minute confirmation window has expired.",
+    intervalMs: PENDING_CONNECTIONS_SWEEP_INTERVAL_MS,
+    initialDelayMs: 0,
+    run: async () => {
+      await sweep();
+    },
+    ...(onError ? { onError } : {}),
+  };
+}
 
 export function startGatewayMaintenanceTimers(params: {
   broadcast: (
@@ -60,6 +81,8 @@ export function startGatewayMaintenanceTimers(params: {
   agentRunSeq: Map<string, number>;
   nodeSendToSession: (sessionKey: string, event: string, payload: unknown) => void;
   mediaCleanupTtlMs?: number;
+  /** Sweeps expired pending brokered connections (10-minute confirmation window) at startup and every 2 minutes. */
+  sweepExpiredPendingConnections?: () => Promise<number>;
 }): {
   tickInterval: ReturnType<typeof setInterval>;
   /**
@@ -379,13 +402,28 @@ export function startGatewayMaintenanceTimers(params: {
     description:
       "While Search chats by meaning is on, embeds the titles and summaries of chats that are not embedded yet, newest first.",
     intervalMs: CHAT_MEANING_BACKFILL_INTERVAL_MS,
-    run: () => runScheduledChatMeaningRound(productionChatMeaningDeps),
+    // The operator's own index of the install's chats, for no turn (T-1207).
+    run: () => runOutsideAnyTurn(() => runScheduledChatMeaningRound(productionChatMeaningDeps)),
   });
 
   // A coding harness that died without anyone knowing, or waited for an account
   // limit to reset, is found and sent on again once (`gateway/harness-heartbeat.ts`).
   // The first run is a full interval after boot, so boot recovery comes first.
   jobs.push(harnessHeartbeatJob());
+
+  // Connected CLIProxyAPI routers get one low-rate management read every 10 minutes
+  // (`gateway/router-panel/background-sync.ts`), so idle installs catch accounts
+  // added outside Arc's panel. Does nothing when no router is connected; first run
+  // is a full interval after boot since boot discovery runs at startup.
+  jobs.push(routerBackgroundSyncJob());
+
+  if (params.sweepExpiredPendingConnections) {
+    jobs.push(
+      pendingConnectionsSweepJob(params.sweepExpiredPendingConnections, (err) =>
+        params.logHealth.error(`pending connection cleanup failed: ${formatError(err)}`),
+      ),
+    );
+  }
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;
   // The media directory is the gateway's in this process, with or without a

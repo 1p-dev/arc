@@ -20,6 +20,7 @@ import type {
   PreviewItemProblem,
   RestoreHold,
 } from "./full-contracts.js";
+import { emitImportEvent } from "./job-events.js";
 import { isPullImport, pullPreview, pullSourceHost } from "./move/readers.js";
 import { getImport, updateImportRestoreJson, type ImportRecord } from "./registry.js";
 
@@ -45,6 +46,16 @@ export interface ImportRestoreState {
   checklist: FinishChecklistItem[];
   /** When the import was first unlocked: a later ask for its passphrase is asking again (a restart forgot it). */
   unlockedAt?: string;
+  /** Exact Vault item id that unlocked this import through `unlockForAgent` (never set by params or the page). */
+  unlockVaultItemId?: string | null;
+  /** Exact Vault item id that supplied the move code in `runAgentPull` (never set by params, typed codes, failed pulls, or the page). */
+  moveCodeVaultItemId?: string | null;
+  /** Set only by an agent's verified full-restore apply; cleared one-shot when post-restart Go live runs. */
+  autoGoLive?: { actor: string } | null;
+  /** Total staged part bytes recorded as parts arrive, so status reads never stat disk. */
+  bytesReceived?: number;
+  /** Final item counts recorded when apply commits (`import-background.ts`). */
+  applyResult?: { applied: number; skipped: number };
 }
 
 function derivedPhase(status: ImportRecord["status"]): ImportPhase {
@@ -114,6 +125,9 @@ export function patchRestoreState(
   const current = readRestoreState(rec);
   const next = typeof patch === "function" ? patch(current) : { ...current, ...patch, v: 1 as const };
   updateImportRestoreJson(importId, JSON.stringify(next));
+  if (next.phase !== current.phase) {
+    emitImportEvent({ kind: "phaseChanged", importId, status: rec.status, phase: next.phase });
+  }
   return next;
 }
 
@@ -162,7 +176,8 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
   const state = readRestoreState(rec);
   const pull = isPullImport(rec.id);
   const sourceHost = pull ? pullSourceHost(rec.id) : null;
-  const locked = await needsPassphrase(rec);
+  const hasError = typeof rec.error === "string" && rec.error.trim().length > 0;
+  const locked = !hasError && (await needsPassphrase(rec));
   return {
     importId: rec.id,
     status: rec.status,

@@ -121,6 +121,7 @@ describe("a rule the operator wrote", () => {
 
   it("keeps a model kept out as the rule's first model (a choice on purpose) and drops it as a fallback", () => {
     freshStore();
+    connect("anthropic", "openai");
     setModelNotRoutable(A, true);
     setModelNotRoutable(C, true);
     writeRoutingTable(rule({ models: [A, B, C] }));
@@ -132,6 +133,7 @@ describe("a rule the operator wrote", () => {
 
   it("passes over a leading model kept out when the rule is an Auto pick: Auto chooses by itself", () => {
     freshStore();
+    connect("anthropic");
     setModelNotRoutable(A, true);
     writeRoutingTable(rule({ auto: true, models: [A, B] }));
     const route = resolveRoute({ cfg: {}, context: { agentId: "nova" } });
@@ -141,7 +143,11 @@ describe("a rule the operator wrote", () => {
 
   it("passes over a role's models kept out, since a role is the catalogue's pick and not the operator's", () => {
     freshStore();
-    const coders = curatedModelsForRole("coding");
+    // The core chat providers connected (an extension-backed one serves only while its plugin is loaded), so the
+    // role's list is its rows on them, in catalogue order.
+    const core = ["anthropic", "openai", "openai-codex"];
+    connect(...core);
+    const coders = curatedModelsForRole("coding").filter((ref) => core.includes(ref.split("/")[0] ?? ""));
     writeRoutingTable({
       rules: [{ id: "coding-role", when: [{ provider: "scope", value: "coding" }], use: { role: "coding" } }],
       default: { models: [B] },
@@ -155,7 +161,11 @@ describe("a rule the operator wrote", () => {
 
   it("passes over the built-in capability fallback's models kept out", () => {
     freshStore();
-    const coders = curatedModelsForRole("coding");
+    // The core chat providers connected (an extension-backed one serves only while its plugin is loaded), so the
+    // role's list is its rows on them, in catalogue order.
+    const core = ["anthropic", "openai", "openai-codex"];
+    connect(...core);
+    const coders = curatedModelsForRole("coding").filter((ref) => core.includes(ref.split("/")[0] ?? ""));
     setModelNotRoutable(coders[0], true);
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("capability");
@@ -166,6 +176,7 @@ describe("a rule the operator wrote", () => {
 describe("only the first entry the operator wrote is a choice on purpose", () => {
   it("does not keep a fallback that became the leading row because the written first entry was dropped", () => {
     freshStore();
+    connect("anthropic", "openai");
     setModelIgnored(A, true);
     setModelNotRoutable(B, true);
     writeRoutingTable({

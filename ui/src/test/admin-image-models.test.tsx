@@ -41,8 +41,10 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import AdminImages from "@/pages/admin/AdminImages";
+import AdminRouting from "@/pages/admin/AdminRouting";
 import { IMAGES_TAB_INFO, IMAGES_TABS, imagesTabPath } from "@/components/settings/image-tabs";
+import { OTHER_USES_TABS } from "@/components/settings/routing-tabs";
+import { adminRouteForLegacyPath } from "@/lib/legacy-routes";
 import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 function patches(): Array<Record<string, unknown>> {
@@ -53,18 +55,20 @@ function patches(): Array<Record<string, unknown>> {
 
 const GENERATION_PATH = imagesTabPath("generation");
 const VISION_PATH = imagesTabPath("vision");
+const ROUTING_IMAGES_PATH = "/admin/routing/other/images";
+const ROUTING_VISION_PATH = "/admin/routing/other/vision";
 
 function Where() {
   return <output data-testid="path">{useLocation().pathname}</output>;
 }
 
-/** The page at an address, routed as App.tsx routes it. */
+/** The page at an address, routed as App.tsx routes it (with legacy /admin/images* mapped onto /admin/routing/other/*). */
 function renderPage(path: string) {
+  const mapped = adminRouteForLegacyPath(path) ?? path;
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[mapped]}>
       <Routes>
-        <Route path={GENERATION_PATH} element={<AdminImages />} />
-        <Route path={VISION_PATH} element={<AdminImages />} />
+        <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
       </Routes>
       <Where />
     </MemoryRouter>,
@@ -126,27 +130,30 @@ function assistIds(): string[] {
 }
 
 describe("Image Models: two tabs, Generation and Vision", () => {
-  it("puts Generation at the bare route and Vision at its own, and App and Layout know both", () => {
+  it("redirects legacy /admin/images routes onto /admin/routing/other/* and App and Layout know both", () => {
     expect(IMAGES_TABS.map((tab) => [IMAGES_TAB_INFO[tab].label, imagesTabPath(tab)])).toEqual([
       ["Generation", "/admin/images"],
       ["Vision", "/admin/images/vision"],
     ]);
+    expect(adminRouteForLegacyPath(GENERATION_PATH)).toBe(ROUTING_IMAGES_PATH);
+    expect(adminRouteForLegacyPath(VISION_PATH)).toBe(ROUTING_VISION_PATH);
     const app = readFileSync("src/App.tsx", "utf8");
     const layout = readFileSync("src/components/Layout.tsx", "utf8");
-    for (const path of [GENERATION_PATH, VISION_PATH]) {
-      expect(app).toContain(`<Route path="${path}" element={<AdminImages />} />`);
-      expect(layout).toContain(`"${path}": { title: "Image Models"`);
+    expect(app).toContain('<Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />');
+    for (const path of [ROUTING_IMAGES_PATH, ROUTING_VISION_PATH]) {
+      expect(layout).toContain(`"${path}": { title: "Routing & Models"`);
     }
   });
 
-  it("opens Generation at /admin/images, with its explanation under the page title", async () => {
+  it("opens Images at /admin/routing/other/images, with its explanation under the page title", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => generation());
     expect(document.querySelector('[data-kind="image-description"]')).toBeNull();
-    expect(screen.getByRole("heading", { level: 1, name: "Image Models" })).toBeTruthy();
-    expect(screen.getByText(IMAGES_TAB_INFO.generation.description)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Generation" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Vision" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Routing & Models" })).toBeTruthy();
+    const imagesMeta = OTHER_USES_TABS.find((t) => t.key === "images")!;
+    expect(screen.getByText(imagesMeta.description)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Images" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Vision & PDFs" }).getAttribute("aria-current")).toBeNull();
     expect(assistIds()).toContain("settings-images");
     expect(assistIds()).not.toContain("settings-images-vision");
   });
@@ -159,12 +166,13 @@ describe("Image Models: two tabs, Generation and Vision", () => {
     );
   });
 
-  it("opens Vision from a deep link to /admin/images/vision", async () => {
+  it("opens Vision & PDFs from a deep link to /admin/images/vision", async () => {
     renderPage(VISION_PATH);
     await waitFor(() => understanding());
     expect(document.querySelector('[data-kind="image-generation"]')).toBeNull();
-    expect(screen.getByText(IMAGES_TAB_INFO.vision.description)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Vision" }).getAttribute("aria-current")).toBe("page");
+    const visionMeta = OTHER_USES_TABS.find((t) => t.key === "vision")!;
+    expect(screen.getByText(visionMeta.description)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Vision & PDFs" }).getAttribute("aria-current")).toBe("page");
     expect(assistIds()).toContain("settings-images-vision");
     expect(assistIds()).not.toContain("settings-images");
   });
@@ -172,24 +180,25 @@ describe("Image Models: two tabs, Generation and Vision", () => {
   it("moves between the tabs by their links, each to its own address", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => generation());
-    fireEvent.click(screen.getByRole("link", { name: "Vision" }));
+    fireEvent.click(screen.getByRole("link", { name: "Vision & PDFs" }));
     await waitFor(() => understanding());
-    expect(screen.getByTestId("path").textContent).toBe(VISION_PATH);
+    expect(screen.getByTestId("path").textContent).toBe(ROUTING_VISION_PATH);
     expect(document.querySelector('[data-kind="image-generation"]')).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: "Generation" }));
+    fireEvent.click(screen.getByRole("link", { name: "Images" }));
     await waitFor(() => generation());
-    expect(screen.getByTestId("path").textContent).toBe(GENERATION_PATH);
+    expect(screen.getByTestId("path").textContent).toBe(ROUTING_IMAGES_PATH);
   });
 });
 
 /**
  * The skills say the page's addresses again in prose, for an agent that cannot
- * read the source. Every `/admin/images...` address they name must be a tab's,
- * and the page's own skill and the Admin directory must name both. Read from
- * the repository, relative to `ui/`, where vitest runs.
+ * read the source. Every `/admin/routing/other/images...` or `.../vision...`
+ * address they name must be a tab's, and the page's own skill and the Admin
+ * directory must name both. Read from the repository, relative to `ui/`, where
+ * vitest runs.
  */
 describe("Image Models: the skills name the tabs' routes", () => {
-  const routes = [GENERATION_PATH, VISION_PATH];
+  const routes = [ROUTING_IMAGES_PATH, ROUTING_VISION_PATH];
   const skills = [
     "../runtime/assets/skill-data/ui-images/SKILL.md",
     "../runtime/assets/skills/admin-ui-pages/SKILL.md",
@@ -202,9 +211,10 @@ describe("Image Models: the skills name the tabs' routes", () => {
 
   it.each(skills)("%s names only the tabs' routes, and names Vision's", (file) => {
     const text = readFileSync(file, "utf8");
-    const named = [...text.matchAll(/`(\/admin\/images[^`\s]*)`/g)].map((match) => match[1]!);
+    const named = [...text.matchAll(/`(\/admin\/routing\/other\/(?:images|vision)[^`\s]*)`/g)].map((match) => match[1]!);
     expect(named.filter((route) => !routes.includes(route))).toEqual([]);
-    expect(named).toContain(VISION_PATH);
+    expect(named).toContain(ROUTING_IMAGES_PATH);
+    expect(named.includes(ROUTING_VISION_PATH) || text.includes("`.../vision`")).toBe(true);
   });
 });
 
@@ -281,7 +291,7 @@ describe("Image Models: image generation, on the Generation tab", () => {
   it("says why a key's model is below the line, and asks before it is used automatically", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
-    expect(within(rowIn("image-generation", GOOGLE.key)).getByText(/Its account is off for this use/)).toBeTruthy();
+    expect(within(rowIn("image-generation", GOOGLE.key)).getByText(/Its account is used only when you pick it/)).toBeTruthy();
     chooseIn("image-generation", GOOGLE.key, "Imagen 5", "Use automatically");
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Imagen 5, for making images/)).toBeTruthy();
@@ -386,7 +396,7 @@ describe("Image Models: images, video and PDFs, on the Vision tab", () => {
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("video-description"));
     expect(within(rowIn("video-description", VIDEO_A.key)).getByText(/^Connected by a sign-in\./)).toBeTruthy();
-    expect(within(rowIn("video-description", VIDEO_B.key)).getByText(/^Ignored/)).toBeTruthy();
+    expect(within(rowIn("video-description", VIDEO_B.key)).getByText(/^You've ignored Kimi video\./)).toBeTruthy();
     expect(within(rowIn("video-description", VIDEO_B.key)).queryByRole("link", { name: "Open Accounts" })).toBeNull();
   });
 

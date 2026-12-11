@@ -1,3 +1,13 @@
+import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
+/**
+ * The vendor suspended this account (Google's 403 `TOS_VIOLATION`):
+ * not a credential fault, so it must win over the auth matchers -- the body also
+ * says PERMISSION_DENIED, which reads as a dead key. Machine code only.
+ */
+export function isVendorSuspensionErrorMessage(raw: string): boolean {
+  return parseVendorSuspension(raw) !== undefined;
+}
+
 type ErrorPattern = RegExp | string;
 
 const PERIODIC_USAGE_LIMIT_RE =
@@ -58,6 +68,8 @@ const ERROR_PATTERNS = {
     // own); 0.82.0's message is just "Server requested Ns retry delay (max: Ms)".
     /server requested \d+(?:\.\d+)?s? retry delay/i,
     "model_cooldown",
+    "auth_unavailable",
+    "individual quota reached",
     "exceeded your current quota",
     "resource has been exhausted",
     "quota exceeded",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { AlertCircle, RefreshCw, SquareCode } from "lucide-react";
+import { AlertCircle, Laptop, PlugZap, RefreshCw, SquareCode } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -20,28 +20,42 @@ import { useGateway } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { saveRoutingProfile } from "@/gateway/routingProfiles";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { cn } from "@/lib/utils";
+import Endpoints from "@/pages/Endpoints";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { HarnessAccountsSection } from "./harnesses/HarnessAccountsSection";
 import { HarnessLimitSection } from "./harnesses/HarnessLimitSection";
+import { HarnessMachinesSection } from "./harnesses/HarnessMachinesSection";
 import { HarnessModelSection } from "./harnesses/HarnessModelSection";
+import { HarnessPoolBindingSection } from "./harnesses/HarnessPoolBindingSection";
 import { HarnessReportingSection } from "./harnesses/HarnessReportingSection";
 import { HarnessSessionsSection } from "./harnesses/HarnessSessionsSection";
 import { HarnessesSkeleton } from "./harnesses/HarnessesSkeleton";
+import {
+  endpointHarnessTabs,
+  ENDPOINTS_TAB_PATH,
+  harnessFromPath,
+  harnessLabel,
+  harnessPath,
+  harnessTransportMode,
+  HARNESSES_ROUTE,
+  isEndpointsTab,
+  MACHINE_HARNESSES,
+  nextDeadline,
+} from "./harnesses/model";
 import { useDeadlineTick } from "./harnesses/use-deadline-tick";
-import { harnessFromPath, harnessLabel, harnessPath, harnessTabs, isProfilesPath, nextDeadline, PROFILES_PATH } from "./harnesses/model";
-import { RoutingProfilesSection } from "./harnesses/RoutingProfilesSection";
 
 /**
- * Admin > AI Providers > Harnesses (`/admin/harnesses`): the coding harnesses Arc runs (Claude Code, Codex, Kimi Code,
- * OpenCode, and any other with a rule of its own), a tab each, at its own address. Each tab is that harness's own list of accounts (the
- * operator adds, takes out and orders them) and where each stands, what it does at a limit, its model, whether it
- * reports to its maker (and, for Claude Code, loads the claude.ai connectors), and its live sessions. It reads `harnesses.pool.get`, edits the list through `harnesses.pool.add`, `.remove` and `.order`, and
- * saves the harness's model and option at a limit on its built-in routing profile (its rule, scope `harness:<name>`)
- * through `routing.profiles.set`, the call the routing tool makes, and its reporting settings through
- * `harnesses.settings.set`. A last tab, Profiles (`/admin/harnesses/profiles`),
- * lists every routing profile and edits the custom ones. Accounts is where accounts are connected, renamed and turned off.
+ * Admin > AI Providers > Harnesses (`/admin/harnesses`):
+ * - Tab 1: Harnesses, split cleanly by technical transport mode:
+ *   - Endpoint-routed (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot):
+ *     binds to an Account Pool + Routing Profile with a read-only preview of ready accounts.
+ *   - Machine-signed-in (Antigravity): lists paired Sidekick machines, sign-in & quota state,
+ *     active vs stale sessions, and default machine selection.
+ *   Preserves `/admin/harnesses/:harness` deep-links.
+ * - Tab 2: LLM Endpoints (`/admin/harnesses?tab=endpoints`; `/admin/endpoints` redirects here).
+ *   Shared routing profiles live at `/admin/routing/profiles` (`/admin/harnesses/profiles` redirects there).
  */
 const HARNESSES_ASSIST = defineAssist({
   id: "admin-harnesses",
@@ -49,21 +63,18 @@ const HARNESSES_ASSIST = defineAssist({
   coverage: {
     level: "full",
     notes:
-      "The agent can explain the list and what cooling and waiting mean, and do what the page does: add, remove and reorder the harness's accounts with the harness_pools tool, change the option at a limit and the model with the routing tool, lift one account's cooldown with the providers tool, and turn Reporting and connectors on or off with the harness_pools tool, but only when the operator asks in their own message. The one thing it cannot do for the operator is say yes to an account that bills: it raises a card in the chat, and the operator's Allow there (or Add account on this page) is the yes. Connecting, renaming and turning accounts off are Accounts'.",
+      "The agent can explain both technical harness modes (endpoint-routed vs machine-signed-in), inspect assigned pools, routing profiles, paired machines, and live sessions, and update harness settings when asked.",
   },
   summary:
-    "Admin > AI Providers > Harnesses: a tab for each coding harness Arc runs, such as Claude Code and Codex. A tab shows the harness's " +
-    "Accounts (its own list, tried in order with a cooling account last; each Ready or Cooling with the reason and when it returns, " +
-    "with Clear cooldown, Add account, Remove in a row's menu, drag or the grip's menu to reorder, a Pay per use mark on an account that bills " +
-    "and the operator's yes before one is added, Joined by itself on a plan account of the harness's own family, and Allow on one that needs the operator's OK), " +
-    "At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, " +
-    "Reporting (whether the harness sends its maker usage and error reports, off by default for every harness, with what off also stops; " +
-    "and for Claude Code, Load my claude.ai connectors, off by default too), and its Sessions " +
-    "(what each is doing, the account it is on, and whether it waits for an account to come back). " +
-    "A last tab, Profiles, lists every routing profile (a named list of models with its option at a limit that harness agents run on): " +
-    "the built-in one of each harness, edited on that harness's tab, and the custom ones, made, edited and deleted there.",
+    "Admin > AI Providers > Harnesses has two tabs: Harnesses and LLM Endpoints. Harnesses splits coding " +
+    "harnesses by technical mode: Endpoint-routed harnesses (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, " +
+    "GitHub Copilot) pick a shared Account Pool and a Routing Profile (managed under Routing & Models > Profiles) " +
+    "with a read-only preview of ready accounts, At a limit behavior, Model, Reporting, and Sessions; " +
+    "Machine-signed-in harnesses (Antigravity) show paired Sidekick machines, online and sign-in status, quota state, " +
+    "active vs stale sessions, and the default machine for new sessions. LLM Endpoints lists the OpenAI- and " +
+    "Anthropic-compatible direct HTTP endpoints.",
   skills: ["ui-harnesses"],
-  panel: { title: "Harnesses", placeholder: "Ask about harnesses…" },
+  panel: { title: "Harnesses", placeholder: "Ask about harnesses or endpoints…" },
   prompts: [
     {
       id: "why-waiting",
@@ -73,14 +84,31 @@ const HARNESSES_ASSIST = defineAssist({
   ],
 });
 
-export default function AdminHarnesses() {
-  useAssistDefinition(HARNESSES_ASSIST, "page");
-  const { pathname } = useLocation();
-  return isProfilesPath(pathname) ? <ProfilesTab /> : <HarnessTab harness={harnessFromPath(pathname)} />;
+type TopTab = "harnesses" | "endpoints";
+
+function HarnessesTopTabs({ activeTab }: { activeTab: TopTab }) {
+  return (
+    <ResponsiveTabHeader>
+      <ResponsiveTab asChild active={activeTab === "harnesses"}>
+        <Link to={HARNESSES_ROUTE} aria-current={activeTab === "harnesses" ? "page" : undefined} data-harnesses-tab="harnesses">
+          Harnesses
+        </Link>
+      </ResponsiveTab>
+      <ResponsiveTab asChild active={activeTab === "endpoints"}>
+        <Link to={ENDPOINTS_TAB_PATH} aria-current={activeTab === "endpoints" ? "page" : undefined} data-harnesses-tab="endpoints">
+          LLM Endpoints
+        </Link>
+      </ResponsiveTab>
+    </ResponsiveTabHeader>
+  );
 }
 
-/** The tabs: a harness each (the ones the page always has, then those the routing table names), then Profiles. */
-function HarnessesTabs({ open }: { open: string | null }) {
+/**
+ * Two-mode harness selector bar inside Tab 1:
+ * - Endpoint-routed harnesses (use an Account Pool + Routing Profile)
+ * - Machine-signed-in harnesses (Antigravity — run on paired Sidekick machines)
+ */
+function HarnessModeSelector({ open }: { open: string }) {
   const routingApi = useRoutingApi();
   const [inTable, setInTable] = useState<string[]>([]);
   useEffect(() => {
@@ -88,52 +116,83 @@ function HarnessesTabs({ open }: { open: string | null }) {
       .getTable()
       .then((table) => setInTable(harnessesInTable(table)))
       .catch(() => {
-        /* the standing tabs stay */
+        /* standing tabs stay */
       });
   }, [routingApi]);
-  const tabs = harnessTabs(inTable, open ?? undefined);
+
+  const endpointHarnesses = endpointHarnessTabs(inTable, open);
+
   return (
-    <ResponsiveTabHeader>
-      {tabs.map((tab) => (
-        <ResponsiveTab key={tab} asChild active={tab === open}>
-          <Link to={harnessPath(tab)} aria-current={tab === open ? "page" : undefined}>
-            {harnessLabel(tab)}
-          </Link>
-        </ResponsiveTab>
-      ))}
-      <ResponsiveTab asChild active={open === null}>
-        <Link to={PROFILES_PATH} aria-current={open === null ? "page" : undefined}>
-          Profiles
-        </Link>
-      </ResponsiveTab>
-    </ResponsiveTabHeader>
+    <div
+      className="flex flex-col gap-3 rounded-2xl bg-card p-3.5 shadow-surface sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+      data-harness-mode-selector
+    >
+      <div className="min-w-0 space-y-1.5" data-harness-group="endpoint-routed">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <PlugZap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Endpoint-routed</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {endpointHarnesses.map((id) => {
+            const active = id === open;
+            return (
+              <Link
+                key={id}
+                to={harnessPath(id)}
+                aria-current={active ? "page" : undefined}
+                data-harness-chip={id}
+                className={cn(
+                  "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-10",
+                  active
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                {harnessLabel(id)}
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="shrink-0 space-y-1.5 sm:border-l sm:border-border/60 sm:pl-5" data-harness-group="machine-signed-in">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Machine-signed-in</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {MACHINE_HARNESSES.map((id) => {
+            const active = id === open;
+            return (
+              <Link
+                key={id}
+                to={harnessPath(id)}
+                aria-current={active ? "page" : undefined}
+                data-harness-chip={id}
+                className={cn(
+                  "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-10",
+                  active
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                {harnessLabel(id)}
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
-function ProfilesTab() {
-  return (
-    <PageShell
-      stickyHeader={<HarnessesTabs open={null} />}
-      fullBleedHeader
-      pageHeader={(
-        <PageHeader
-          icon={SquareCode}
-          title="Routing profiles"
-          titleAction={
-            <AssistExplainButton
-              prompt="Explain routing profiles: what a profile is, how a harness agent uses one, which accounts it reaches, and what happens at a limit."
-              title="Help with this page"
-            />
-          }
-          description="Named lists of models your harness agents run on, first model first, with what each does when an account reaches its limit."
-        />
-      )}
-    >
-      <div className="max-w-4xl space-y-10" data-admin-harnesses-page data-assist-surface="Admin › Harnesses › Profiles">
-        <RoutingProfilesSection />
-      </div>
-    </PageShell>
-  );
+export default function AdminHarnesses() {
+  useAssistDefinition(HARNESSES_ASSIST, "page");
+  const { pathname, search } = useLocation();
+  if (isEndpointsTab(search)) {
+    return <Endpoints stickyHeader={<HarnessesTopTabs activeTab="endpoints" />} />;
+  }
+  return <HarnessTab harness={harnessFromPath(pathname)} />;
 }
 
 function HarnessTab({ harness }: { harness: string }) {
@@ -144,11 +203,9 @@ function HarnessTab({ harness }: { harness: string }) {
   const now = Date.now() + skewMs;
   useDeadlineTick(view ? nextDeadline(view, now) : null, skewMs, () => void reload());
   const showSkeleton = useDelayedTrue(view === null && error === null, LOADER_DELAY_MS);
+  const mode = harnessTransportMode(harness, view);
+  const isMachineMode = mode === "machine-signed-in";
 
-  /**
-   * The harness's model or option at a limit, saved on its built-in routing profile (its rule) by the one call the
-   * routing tool makes, which changes that and nothing else of the rule.
-   */
   const saveRule = useCallback(
     async (patch: { models?: string[]; onLimit?: HarnessOnLimit }, done: string) => {
       try {
@@ -191,7 +248,7 @@ function HarnessTab({ harness }: { harness: string }) {
     }
   };
 
-  const stickyHeader = <HarnessesTabs open={harness} />;
+  const stickyHeader = <HarnessesTopTabs activeTab="harnesses" />;
 
   let body: ReactNode;
   if (view === null && error === null) {
@@ -213,6 +270,24 @@ function HarnessTab({ harness }: { harness: string }) {
         />
       </div>
     );
+  } else if (isMachineMode) {
+    body = (
+      <>
+        {error ? (
+          <Notice role="status" tone="warning" accent>
+            <AlertCircle aria-hidden="true" />
+            <NoticeText>{error} What is shown is from the last answer.</NoticeText>
+            <NoticeEnd>
+              <Button type="button" size="sm" variant="outline" className={ADMIN_ACTION_BUTTON_CLASS} onClick={() => void reload()}>
+                Try again
+              </Button>
+            </NoticeEnd>
+          </Notice>
+        ) : null}
+        <HarnessMachinesSection key={harness} view={view} reload={reload} />
+        <HarnessSessionsSection view={view} now={now} />
+      </>
+    );
   } else {
     body = (
       <>
@@ -227,7 +302,7 @@ function HarnessTab({ harness }: { harness: string }) {
             </NoticeEnd>
           </Notice>
         ) : null}
-        <HarnessAccountsSection key={harness} view={view} now={now} reload={reload} />
+        <HarnessPoolBindingSection key={harness} view={view} now={now} reload={reload} />
         <HarnessLimitSection view={view} now={now} onChange={saveOnLimit} />
         <HarnessModelSection view={view} onSave={saveModels} />
         <HarnessReportingSection view={view} onChange={saveSetting} />
@@ -242,19 +317,24 @@ function HarnessTab({ harness }: { harness: string }) {
       fullBleedHeader
       pageHeader={(
         <PageHeader
-          icon={SquareCode}
+          icon={isMachineMode ? Laptop : SquareCode}
           title={name}
           titleAction={
             <AssistExplainButton
-              prompt={`Explain the ${name} page: how Arc picks the account ${name} runs on, what a cooling account and a waiting session mean, and what switching account or waiting at a limit changes.`}
+              prompt={`Explain the ${name} page: how Arc runs ${name}, its transport mode, and what its sessions show.`}
               title="Help with this page"
             />
           }
-          description={`How Arc runs ${name} for your agents: the accounts it uses, what it does at a limit, its model, and its sessions.`}
+          description={
+            isMachineMode
+              ? `Machine-signed-in harness: runs on paired Sidekick computers using each machine's own sign-in.`
+              : `Endpoint-routed harness: consumes an Account Pool and Routing Profile through Arc's endpoint.`
+          }
         />
       )}
     >
-      <div className="max-w-4xl space-y-10" data-admin-harnesses-page data-assist-surface={`Admin › Harnesses › ${name}`}>
+      <div className="max-w-4xl space-y-8" data-admin-harnesses-page data-harness-mode={mode} data-assist-surface={`Admin › Harnesses › ${name}`}>
+        <HarnessModeSelector open={harness} />
         {body}
       </div>
     </PageShell>

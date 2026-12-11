@@ -12,7 +12,7 @@ import {
   resetModelCatalogCacheForTest,
 } from "../model-catalog.js";
 import { discoveredModelFromRaw, parseOpenAICompatModelEntry } from "../models-config.providers.discovery.js";
-import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "../providers/router-feature-carry.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "../providers/discovered-model-metadata.js";
 import { flushRouterCaches, resolveProviderFlagships } from "./router.js";
 
 // Bundled plugins through vitest's own import, not the plugin loader: loadModelCatalog's

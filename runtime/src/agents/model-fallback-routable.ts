@@ -18,6 +18,7 @@
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
+import { rowDropReason } from "../canon/model-routability.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
 import { resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
@@ -47,13 +48,41 @@ export function passOverNotRoutableFallbacks(params: {
   for (const candidate of params.candidates) {
     const key = modelKey(candidate.provider, candidate.model);
     if (key !== requestedKey) {
+      if (candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0) {
+        const routableProfiles: string[] = [];
+        let firstNonRoutable: ReturnType<ChatRowJudge> | undefined;
+        for (const profileId of candidate.allowedProfileIds) {
+          const verdict = params.judge({ provider: candidate.provider, model: candidate.model, profileId });
+          if (verdict.routable) {
+            routableProfiles.push(profileId);
+          } else {
+            firstNonRoutable ??= verdict;
+          }
+        }
+        if (routableProfiles.length === 0 && firstNonRoutable && !firstNonRoutable.routable) {
+          passedOver.push({
+            ref: `${candidate.provider}/${candidate.model}`,
+            outcome: "skipped",
+            reason: rowDropReason(firstNonRoutable),
+            ...(firstNonRoutable.level === "account" && firstNonRoutable.needsOk ? { needsOk: true as const } : {}),
+          });
+          passedOverCandidates.push(candidate);
+          continue;
+        }
+        candidates.push(
+          routableProfiles.length === candidate.allowedProfileIds.length
+            ? candidate
+            : { ...candidate, allowedProfileIds: routableProfiles },
+        );
+        continue;
+      }
       // The one rule for a row, the router's too: allowed, then the account, then blocked.
       const verdict = params.judge(candidate);
       if (!verdict.routable) {
         passedOver.push({
           ref: `${candidate.provider}/${candidate.model}`,
           outcome: "skipped",
-          reason: verdict.drop,
+          reason: rowDropReason(verdict),
           // A row the operator allowed on an account never allowed for chat: the trace says it needs their OK.
           ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
         });

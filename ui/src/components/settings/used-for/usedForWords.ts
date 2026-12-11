@@ -26,8 +26,9 @@ export function choiceWords(position: number): string {
 export const USED_FOR_WORDS = {
   on: "Used automatically.",
   off: "Only when you pick it.",
-  held: "Off until you choose what it is used for.",
+  held: "Waiting for your OK: not used automatically until you allow it.",
   needsOk: "Needs your OK: it can bill, so switch it on to use it automatically.",
+  notUsedInArc: "Not used: this account is switched off in Arc.",
 } as const;
 
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -65,6 +66,7 @@ export function usedForNote(
   on: boolean,
   nameOf: (profileId: string) => string | undefined,
   inStep = false,
+  routerName?: string,
 ): string {
   if (on) {
     const position = row.routable ? row.position : undefined;
@@ -73,15 +75,22 @@ export function usedForNote(
     const yes = row.routable && !inStep ? allowedWords(row) : undefined;
     return yes ? `${lead} ${yes}` : lead;
   }
+  if (row.why === "not_used_in_arc") return USED_FOR_WORDS.notUsedInArc;
   if (row.why === "needs_ok" && !inStep) return USED_FOR_WORDS.needsOk;
+  if (row.why === "held" && !inStep) return USED_FOR_WORDS.held;
+  const trimmedRouter = routerName?.trim();
+  if (trimmedRouter && !inStep) {
+    return `${trimmedRouter} covers ${ROUTING_KIND_LABELS[row.kind]}.`;
+  }
   if (row.why === "plan_covers") {
     const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
     const kind = ROUTING_KIND_LABELS[row.kind];
-    if (names.length > 0) return `Off: ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind}.`;
-    return `Off: a plan you have covers ${kind}.`;
+    if (names.length > 0) {
+      return `Only when you pick it. ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind} automatically.`;
+    }
+    return `Only when you pick it. A plan you have covers ${kind} automatically.`;
   }
-  if (row.why === "held" && !inStep) return USED_FOR_WORDS.held;
-  return inStep ? USED_FOR_WORDS.off : `Off: ${USED_FOR_WORDS.off.charAt(0).toLowerCase()}${USED_FOR_WORDS.off.slice(1)}`;
+  return USED_FOR_WORDS.off;
 }
 
 /** The closed panel's one line: "Used for Chat, Describing images and Reading PDFs. All in your plan." */

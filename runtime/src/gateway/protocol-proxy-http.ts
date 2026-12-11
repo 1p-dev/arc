@@ -21,7 +21,7 @@ import {
   type ProtocolProxyWire,
 } from "./protocol-proxy-endpoints.js";
 import { handleProtocolProxyGoogleModelsRequest } from "./protocol-proxy-google-models.js";
-import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-path.js";
+import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-wire.js";
 import { handleProtocolProxyGoogleRequest } from "./protocol-proxy-google.js";
 import { sendProtocolError } from "./protocol-proxy-http-errors.js";
 import {
@@ -183,7 +183,7 @@ export async function handleProtocolProxyHttpRequest(
       if (wire === "anthropic") {
         await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint, apiKey });
       } else if (wire === "google") {
-        await handleProtocolProxyGoogleModelsRequest(res, { cfg: opts.cfg });
+        await handleProtocolProxyGoogleModelsRequest(res, { cfg: opts.cfg, apiKey });
       } else {
         await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg, apiKey });
       }

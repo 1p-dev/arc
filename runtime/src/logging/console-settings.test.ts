@@ -86,4 +86,15 @@ describe("getConsoleSettings", () => {
     expect(loadConfigCalls).toBe(0);
     state.loggingState.resolvingConsoleSettings = false;
   });
+
+  it("skips config fallback while file logger settings are resolving config", () => {
+    const { logging, state } = loadLogging();
+    state.loggingState.resolvingLoggerSettings = true;
+    logging.setConsoleTimestampPrefix(true);
+    logging.enableConsoleCapture();
+    logging.getConsoleSettings();
+    expect(loadConfigCalls).toBe(0);
+    expect(state.loggingState.cachedConsoleSettings).toBeNull();
+    state.loggingState.resolvingLoggerSettings = false;
+  });
 });

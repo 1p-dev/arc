@@ -21,12 +21,6 @@ vi.mock("./auth-profiles.js", async (importOriginal) => ({
   ensureAuthProfileStore,
 }));
 
-const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
-vi.mock("./providers/router-account-route.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./providers/router-account-route.js")>()),
-  resolveRouterAccountRouteForAgent: (params: unknown) => routerRoute(params),
-}));
-
 import { completeSimpleText } from "./simple-completion.js";
 
 const OLLAMA_ROW = { provider: "cloud-ollama", id: "deepseek-v4.1-flash", api: "ollama" };
@@ -375,50 +369,38 @@ describe("completeSimpleText", () => {
     expect(markProfileProbeFloor.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
     expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
-});
 
-// Full-integration S5 (review P2-3): a one-shot completion (auto-title, a topic label, a helper chat) that resolved a
-// derived router account names its prefix, so the account Arc books it to is the one that served it.
-describe("completeSimpleText on a derived router account", () => {
-  beforeEach(() => {
-    routerRoute.mockReset();
+  it("threads poolId into resolveModelForJob and getApiKeyForModel alongside allowedProfiles", async () => {
+    resolveModelForJob.mockReturnValue({
+      ref: { provider: "anthropic", model: "claude-haiku-4-5" },
+      profileId: "anthropic:via:cliproxy:b1",
+      allowedProfileIds: ["anthropic:via:cliproxy:b1"],
+    });
     resolveModelAsync.mockResolvedValue({ model: ANTHROPIC_ROW });
-    getApiKeyForModel.mockResolvedValue({ apiKey: "key", mode: "api-key", profileId: "cliproxy:a1" });
-    completeSimple.mockResolvedValue({ content: [{ type: "text", text: "ranked" }] });
-  });
 
-  async function sentModel(): Promise<unknown> {
-    await completeSimpleText({
-      message: "hi",
+    const text = await completeSimpleText({
+      message: "summarize",
       cfg: {},
       agentId: "main",
-      modelRef: { provider: ANTHROPIC_ROW.provider, model: ANTHROPIC_ROW.id },
-      maxTokens: 100,
+      need: "fast",
+      poolId: "pool-client-b",
+      maxTokens: 128,
       timeoutMs: 1000,
-      logLabel: "test",
-    } as never);
-    const options = completeSimple.mock.calls.at(-1)?.[2] as {
-      onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
-    };
-    const body: Record<string, unknown> = { model: ANTHROPIC_ROW.id };
-    await options?.onPayload?.(body, ANTHROPIC_ROW);
-    return body.model;
-  }
+      logLabel: "helper-test",
+    });
 
-  it("asks for the route of the account it resolved, and names its prefix", async () => {
-    routerRoute.mockReturnValue({ route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" });
-    expect(await sentModel()).toBe(`a1/${ANTHROPIC_ROW.id}`);
-    expect(routerRoute).toHaveBeenCalledWith(
+    expect(text).toBe("ranked");
+    expect(resolveModelForJob).toHaveBeenCalledWith(
       expect.objectContaining({
-        provider: ANTHROPIC_ROW.provider,
-        profileId: "cliproxy:a1",
-        modelId: ANTHROPIC_ROW.id,
+        need: "fast",
+        poolId: "pool-client-b",
       }),
     );
-  });
-
-  it("sends the plain id for any other account", async () => {
-    routerRoute.mockReturnValue(undefined);
-    expect(await sentModel()).toBe(ANTHROPIC_ROW.id);
+    expect(getApiKeyForModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        poolId: "pool-client-b",
+        allowedProfiles: ["anthropic:via:cliproxy:b1"],
+      }),
+    );
   });
 });

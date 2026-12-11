@@ -15,11 +15,13 @@ import { providersHandlers } from "./providers.js";
 
 const plans = vi.hoisted(() => ({
   runPlayerOnePlanCheck: vi.fn(async () => ({ status: "ok", plans: [], added: [], removed: [], rotated: [] })),
+  usePlayerOnePlan: vi.fn(async () => ({ status: "ok", plans: [], added: ["trial"], removed: [], rotated: [] })),
   profiles: {} as Record<string, unknown>,
 }));
 vi.mock("../../agents/providers/player-one-plans.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/providers/player-one-plans.js")>()),
   runPlayerOnePlanCheck: plans.runPlayerOnePlanCheck,
+  usePlayerOnePlan: plans.usePlayerOnePlan,
 }));
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
@@ -65,7 +67,7 @@ async function call(method: string, params: Record<string, unknown>): Promise<Re
 }
 
 const CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 describe("providers.* and Player One AI plans", () => {
   let root: string;
@@ -75,6 +77,7 @@ describe("providers.* and Player One AI plans", () => {
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     plans.profiles = { "player-one-provider:plan-trial": { type: "api_key", provider: "player-one-provider" } };
     plans.runPlayerOnePlanCheck.mockClear();
+    plans.usePlayerOnePlan.mockClear();
     authProfiles.deleteForProvider.mockClear();
     gate.disconnectGate.mockReset().mockResolvedValue({ go: true });
     upsertProvider(
@@ -101,6 +104,22 @@ describe("providers.* and Player One AI plans", () => {
     expect(plans.runPlayerOnePlanCheck).toHaveBeenCalledWith({ trigger: "request" });
     expect(answer?.[0]).toBe(true);
     expect(answer?.[1]).toMatchObject({ status: "ok" });
+  });
+
+  it("providers.plans.use brings back the named plan and answers the check it ran", async () => {
+    const answer = await call("providers.plans.use", { planId: "trial" });
+    expect(plans.usePlayerOnePlan).toHaveBeenCalledWith("trial");
+    expect(answer?.[0]).toBe(true);
+    expect(answer?.[1]).toMatchObject({ status: "ok", added: ["trial"] });
+  });
+
+  it("providers.plans.use refuses a missing or unusable plan id, or anything else beside it", async () => {
+    for (const params of [{}, { planId: "../../etc" }, { planId: 7 }, { planId: "trial", force: true }]) {
+      const answer = await call("providers.plans.use", params);
+      expect(answer?.[0]).toBe(false);
+      expect(answer?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    }
+    expect(plans.usePlayerOnePlan).not.toHaveBeenCalled();
   });
 
   it("removing Player One Provider with a plan account asks to confirm in plain words and removes nothing", async () => {
@@ -155,6 +174,50 @@ describe("providers.* and Player One AI plans", () => {
       okRevision: 10,
       removedPlanIds: ["pro"],
     });
+  });
+
+  // T-1207 two extensions: the marker lives on Player One Provider's row while the trial's accounts are Player One
+  // Trial's. Removing Player One Provider (its key) asks no plan confirm and keeps both the marker and the trial.
+  it("removing Player One Provider beside a trial account keeps the marker and the trial account", async () => {
+    plans.profiles = {
+      "player-one-trial:plan-trial": { type: "api_key", provider: "player-one-trial" },
+      "player-one-provider:default": { type: "api_key", provider: "player-one-provider" },
+    };
+    authProfiles.deleteForProvider.mockImplementationOnce(async () => {
+      delete plans.profiles["player-one-provider:default"];
+      return { status: "updated" as const, removedProfiles: ["player-one-provider:default"] };
+    });
+    const answer = await call("providers.delete", { id: "player-one-provider" });
+    expect(answer?.[0]).toBe(true);
+    expect(Object.keys(plans.profiles)).toEqual(["player-one-trial:plan-trial"]);
+    expect(getProvider("player-one-provider")?.meta?.planCheck).toEqual({
+      at: 1,
+      outcome: "ok",
+      trigger: "claim",
+      okRevision: 10,
+      removedPlanIds: ["pro"],
+    });
+  });
+
+  it("removing Player One Trial asks the plan confirm for its own accounts, and records the removal on the marker", async () => {
+    plans.profiles = {
+      "player-one-trial:plan-trial": { type: "api_key", provider: "player-one-trial" },
+      "player-one-provider:default": { type: "api_key", provider: "player-one-provider" },
+    };
+    upsertProvider({ id: "player-one-trial", type: "player-one-trial", enabled: true, discovery: false }, "plan-check");
+    const asked = await call("providers.delete", { id: "player-one-trial" });
+    expect(asked?.[2]).toMatchObject({
+      code: "player_one_plan_remove_confirm",
+      details: { planProfiles: ["player-one-trial:plan-trial"] },
+    });
+    authProfiles.deleteForProvider.mockImplementationOnce(async () => {
+      delete plans.profiles["player-one-trial:plan-trial"];
+      return { status: "updated" as const, removedProfiles: ["player-one-trial:plan-trial"] };
+    });
+    const answer = await call("providers.delete", { id: "player-one-trial", confirmPlayerOnePlanRemove: true });
+    expect(answer?.[0]).toBe(true);
+    expect(getProvider("player-one-provider")?.meta?.planCheck).toMatchObject({ removedPlanIds: ["pro", "trial"] });
+    expect(plans.profiles["player-one-provider:default"]).toBeDefined();
   });
 
   it("leaves no row behind for a Player One Provider that never had a marker", async () => {

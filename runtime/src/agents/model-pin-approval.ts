@@ -29,9 +29,11 @@
  * words the operator is recorded as writing name the model (agents/agent-model-choice.ts).
  */
 
+import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import type { NotRoutableLevel } from "../canon/model-routability.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { evaluateAvailability } from "./availability/evaluate.js";
 import { modelKey } from "./model-key.js";
 import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
 import { readChatRowJudge } from "./routing/chat-row-routability.js";
@@ -45,6 +47,10 @@ export type AgentNotRoutablePinRefusal = {
   kind: "MODEL_NOT_ROUTABLE";
   /** Provider-qualified model id. */
   candidate: string;
+  /** Structured availability reason from `evaluateAvailability`. */
+  reason?: AvailabilityReasonCode;
+  /** True only when the model's account(s) can actually add to a bill. */
+  canBill?: boolean;
   message: string;
 };
 
@@ -58,6 +64,7 @@ export function formatNotRoutablePinRefusal(
   agentsMayAsk = true,
   /** The operator allowed it, but its account bills and was never allowed for chat (canon `needsOk`). */
   needsOk = false,
+  canBill?: boolean,
 ): string {
   if (needsOk) {
     return (
@@ -68,7 +75,7 @@ export function formatNotRoutablePinRefusal(
     );
   }
   if (!agentsMayAsk) {
-    return outsideRoutingSwitchOffRefusal(`Model "${candidate}"`);
+    return outsideRoutingSwitchOffRefusal(`Model "${candidate}"`, { canBill });
   }
   const why =
     level === "account"
@@ -99,6 +106,25 @@ export function resolveAgentNotRoutablePinRefusal(params: {
 }): AgentNotRoutablePinRefusal | null {
   const candidate = modelKey(params.provider, params.model);
   try {
+    const availVerdict = evaluateAvailability({
+      kind: "chat",
+      modelRef: { provider: params.provider, model: params.model },
+      caller: "agent",
+    });
+    if (
+      !availVerdict.enabled &&
+      (availVerdict.reason === "disabled_model_for_kind" ||
+        availVerdict.reason === "disabled_provider" ||
+        availVerdict.reason === "disabled_capability_for_pool")
+    ) {
+      return {
+        kind: "MODEL_NOT_ROUTABLE",
+        candidate,
+        reason: availVerdict.reason,
+        canBill: availVerdict.canBill,
+        message: availVerdict.explanation,
+      };
+    }
     const verdict = readChatRowJudge()(params);
     if (verdict.routable) {
       return null;
@@ -108,14 +134,18 @@ export function resolveAgentNotRoutablePinRefusal(params: {
     if (agentsMayAsk && hasModelPinGrant(candidate)) {
       return null;
     }
+    const knownCanBill = availVerdict.accounts.length > 0 ? availVerdict.canBill : undefined;
     return {
       kind: "MODEL_NOT_ROUTABLE",
       candidate,
+      reason: availVerdict.reason,
+      canBill: availVerdict.canBill,
       message: formatNotRoutablePinRefusal(
         candidate,
         verdict.level,
         agentsMayAsk,
         verdict.level === "account" && verdict.needsOk === true,
+        knownCanBill,
       ),
     };
   } catch {

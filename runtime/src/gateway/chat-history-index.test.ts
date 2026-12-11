@@ -152,7 +152,7 @@ function roles(messages: unknown[]): string[] {
 }
 
 describe("gateway chat history index seq-equivalence with readSessionMessages", () => {
-  it("returns transcript statistics from the memory-bounded locator index", () => {
+  it("returns transcript statistics from the memory-bounded locator index", async () => {
     writeTranscript([
       sessionHeader(),
       msg("e1", null, "user", "hello"),
@@ -168,7 +168,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     ]);
 
     expect(
-      getSessionTranscriptStats({
+      await getSessionTranscriptStats({
         sessionId: SESSION,
         transcriptPath,
         sessionKey: "agent:main:aa:stats",
@@ -1506,6 +1506,80 @@ describe("gateway chat history index certified append fast path", () => {
     expect(reset.resetReason).toBe("history_rewritten");
     expect(reset.lineage).not.toBe(initial.lineage);
     expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits);
+  });
+
+  it("keeps the persisted index and lineage on unseeded_append, proving the prefix and appending incrementally", () => {
+    writeTranscript([msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "two")]);
+    const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const initialSize = nodeFs.statSync(transcriptPath).size;
+    const statsBefore = getMessageOffsetIndexCacheStatsForTests();
+
+    nodeFs.appendFileSync(transcriptPath, `${JSON.stringify(msg("e3", "e2", "user", "three"))}\n`, "utf8");
+    recordSessionTranscriptMutation({
+      kind: "invalidate",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 1,
+      reason: "unseeded_append",
+    });
+
+    expect(getPlayerOneDb().prepare(`SELECT lineage FROM chat_history_index WHERE sessionId = ?`).get(SESSION)).toEqual(
+      { lineage: initial.lineage },
+    );
+
+    const delta = readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      after: initial.latestSeq,
+      afterLineage: initial.lineage!,
+    });
+    const statsAfter = getMessageOffsetIndexCacheStatsForTests();
+
+    expect(seqs(delta.messages)).toEqual([3]);
+    expect(delta.lineage).toBe(initial.lineage);
+    expect(delta.resetRequired).toBe(false);
+    expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits);
+    expect(statsAfter.fallbackPrefixBytesHashed).toBe(statsBefore.fallbackPrefixBytesHashed + initialSize);
+  });
+
+  it("rebuilds and rotates lineage after unseeded_append when the persisted prefix digest mismatches", () => {
+    const second = msg("e2", "e1", "assistant", "two");
+    writeTranscript([msg("e1", null, "user", "one"), second]);
+    const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const statsBefore = getMessageOffsetIndexCacheStatsForTests();
+
+    // Rewrite the existing prefix while growing the file so size > header.fileSize,
+    // then emit unseeded_append. Dropping in-memory trust must force the persisted
+    // SHA-256 prefix check, which catches the mismatch and falls back to buildFull.
+    writeTranscript([msg("e1", null, "user", "six"), second, msg("e3", "e2", "user", "three")]);
+    recordSessionTranscriptMutation({
+      kind: "invalidate",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 1,
+      reason: "unseeded_append",
+    });
+
+    const reset = readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      after: initial.latestSeq,
+      afterLineage: initial.lineage!,
+    });
+    const statsAfter = getMessageOffsetIndexCacheStatsForTests();
+
+    expect(reset.messages).toEqual([]);
+    expect(reset.latestSeq).toBe(3);
+    expect(reset.resetRequired).toBe(true);
+    expect(reset.resetReason).toBe("history_rewritten");
+    expect(reset.lineage).not.toBe(initial.lineage);
+    expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits);
+
+    const rebuilt = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    expect(
+      rebuilt.messages.map((item) => {
+        const content = (item as { content?: Array<{ text?: string }> }).content;
+        return content?.[0]?.text;
+      }),
+    ).toEqual(["six", "two", "three"]);
   });
 
   it("falls back when the exact old Hash state was evicted", () => {

@@ -1,7 +1,17 @@
 import { PlatformRefusalError } from "../agents/tools/tool-refusal.js";
+import type { ConnectionClientCapability, ConnectionClientRegistration } from "../plugins/types.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
+import {
+  BROKERED_CLIENT_TAG,
+  BROKERED_PENDING_TAG,
+  isBrokeredConnectionBundle,
+  parseBrokeredConnectionBundle,
+} from "./brokered/bundle.js";
+import { findConnectionClientById, findConnectionClientForAdapter } from "./brokered/client-registry.js";
+import { disconnectBrokeredConnection, startBrokeredConnection } from "./brokered/flow.js";
+import { BrokeredAccessTokenProjector } from "./brokered/projector.js";
 import { aggregateDriveReadiness } from "./cloud-drive/readiness.js";
 import { ConnectionFailure } from "./failures.js";
 import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from "./google-workspace-api-targets.js";
@@ -23,6 +33,7 @@ import {
   googleSetupContext,
   googleWorkspaceIntentOptions,
   grantedGoogleWorkspaceAccess,
+  hasGmailSendScope,
   isGoogleWorkspaceCapability,
   isGoogleWorkspaceService,
   isReadOnlyGoogleWorkspaceService,
@@ -42,6 +53,7 @@ import {
   GOOGLE_WORKSPACE_TOKEN_ENV,
   GoogleWorkspaceAccessTokenProjector,
   parseGoogleWorkspaceOAuthBundle,
+  setActiveGoogleWorkspaceBrokerProjector,
 } from "./google-workspace-oauth.js";
 import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
@@ -49,14 +61,17 @@ import { reconnectAccountHint } from "./reconnect-hint.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAccess,
+  ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
   ConnectionDelivery,
+  ConnectionGives,
   ConnectionItemView,
   ConnectionManifest,
   ConnectionUseSpec,
   CloudDriveAccessToken,
   ConnectionMailboxAccessToken,
+  ConnectionMailboxTokenPurpose,
   CloudDriveReadiness,
 } from "./types.js";
 
@@ -65,10 +80,56 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 const GOOGLE_DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
 
+function brokeredGoogleGrantsCapability(
+  capabilities: readonly ConnectionClientCapability[],
+  capability: string,
+): boolean {
+  if (capability === "gmail") {
+    return capabilities.includes("email.send");
+  }
+  if (capability === "calendar") {
+    return capabilities.includes("calendar");
+  }
+  if (capability === "drive") {
+    return capabilities.includes("drive.picked");
+  }
+  return false;
+}
+
+function brokeredGoogleGives(capabilities: readonly ConnectionClientCapability[]): ConnectionGives[] {
+  const gives: ConnectionGives[] = [];
+  if (capabilities.includes("email.send")) {
+    gives.push("email");
+  }
+  if (capabilities.includes("calendar")) {
+    gives.push("calendar");
+  }
+  if (capabilities.includes("drive.picked")) {
+    gives.push("storage");
+  }
+  return gives;
+}
+
+function brokeredGoogleCallableCapabilities(
+  capabilities: readonly ConnectionClientCapability[],
+): Array<{ id: string; label: string }> {
+  const result: Array<{ id: string; label: string }> = [];
+  if (capabilities.includes("email.send")) {
+    result.push({ id: "gmail", label: GOOGLE_WORKSPACE_API_TARGETS.gmail.label });
+  }
+  if (capabilities.includes("calendar")) {
+    result.push({ id: "calendar", label: GOOGLE_WORKSPACE_API_TARGETS.calendar.label });
+  }
+  if (capabilities.includes("drive.picked")) {
+    result.push({ id: "drive", label: GOOGLE_WORKSPACE_API_TARGETS.drive.label });
+  }
+  return result;
+}
+
 export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
   id: GOOGLE_WORKSPACE_ADAPTER_ID,
   label: "Google Workspace",
-  description: "Connect one Google account for selected Workspace APIs.",
+  description: "Connect one Google account, Gmail or Workspace, for the Google apps you choose.",
   auth: { kind: "oauth2", bringYourOwnClient: true },
   setup: {
     steps: [
@@ -76,33 +137,33 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         id: "options",
         stage: "options",
         form: {
-          title: "Connect Google Workspace",
+          title: "Connect your Google account",
           description: "Sign in once, and your agents can use the Google apps you choose.",
           fields: [
             {
               type: "choice",
               id: "administrator",
-              label: "Google Cloud setup",
-              description: "Who can create the Google Cloud project and Web OAuth client?",
+              label: "Who does the Google page",
+              description: "For your own Gmail or Google account, that's you.",
               required: true,
               chatOnly: true,
               options: [
                 { value: "self", label: "I can do this" },
-                { value: "another", label: "Another administrator" },
+                { value: "another", label: "Someone else, such as your admin" },
                 { value: "unsure", label: "I am not sure" },
               ],
             },
             {
               type: "choice",
               id: "instanceScope",
-              label: "Player One instances",
-              description: "Is this Google setup for this Player One instance only or several instances?",
+              label: "Arc installs",
+              description: "Just this Arc, or several?",
               required: true,
               chatOnly: true,
               default: "current",
               options: [
-                { value: "current", label: "This instance only" },
-                { value: "multiple", label: "Several instances" },
+                { value: "current", label: "Just this one" },
+                { value: "multiple", label: "Several" },
               ],
             },
             {
@@ -139,6 +200,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: GMAIL_SETTINGS.label,
               description: GMAIL_SETTINGS.description,
               required: false,
+              default: false,
               advanced: true,
               showWhen: { field: "services", includes: GMAIL_SETTINGS.service },
               confirmLabel: "Turn on",
@@ -151,6 +213,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               description: GMAIL_MAILBOX.description,
               afterConnect: { ...GMAIL_MAILBOX.afterConnect },
               required: false,
+              default: false,
               showWhen: { field: "services", includes: GMAIL_MAILBOX.service },
               confirmLabel: "Turn on",
               denyLabel: "Leave off",
@@ -164,16 +227,15 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         id: "credentials",
         stage: "credentials",
         form: {
-          title: "Make your Google key",
+          title: "Add the file from Google",
           description:
-            "Make a key for Player One in Google Cloud with the steps below, then add the file Google gives you. It goes straight to the encrypted vault.",
+            "After the steps below, add the file you downloaded from Google. It goes straight to Arc's encrypted vault, and the assistant never sees it.",
           fields: [
             {
               type: "secret",
               id: "credentialRef",
-              label: "Google Web OAuth client JSON",
-              description:
-                "Choose the downloaded Web OAuth client JSON file, or paste all of it. It goes directly to this tenant's encrypted Vault and is not shown to the agent.",
+              label: "The file from Google",
+              description: "Choose the file, or paste all of it.",
               required: true,
               // The downloaded file: the long vault field takes it with Choose file, exactly as it is.
               variant: "longText",
@@ -329,6 +391,7 @@ export type GoogleWorkspaceConnectionAdapterDependencies = {
   stateToken?: () => string;
   requestTimeoutMs?: number;
   accessTokenProjector?: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
+  connectionClients?: readonly ConnectionClientRegistration[];
 };
 
 export type GoogleWorkspaceConnectionAdapter = ConnectionAdapter & {
@@ -353,6 +416,15 @@ async function authorizeGoogleWorkspaceUse(
   let material: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(input.item.projectId), input.item.id);
+    if (isBrokeredConnectionBundle(material)) {
+      const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+      if (!brokeredGoogleGrantsCapability(bundle.capabilities, selection.capability)) {
+        throw new PlatformRefusalError(
+          `${selection.label} was not granted to this Google Workspace connection. Do not retry this command. Reconnect on the Connections page to add it, or connect with your own app if it is not offered in one-click sign-in.`,
+        );
+      }
+      return;
+    }
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
     const granted = grantedGoogleWorkspaceAccess(bundle.scopes, selection.capability);
     if (granted === "none" || (granted === "readonly" && selection.access === "readwrite")) {
@@ -495,9 +567,16 @@ async function probeGoogleDriveAccount(
   let accessToken: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
-    const bundle = parseGoogleWorkspaceOAuthBundle(material);
-    if (!bundle.scopes.includes(GOOGLE_DRIVE_SCOPE)) {
-      return { status: "missing_scope", ...account };
+    if (isBrokeredConnectionBundle(material)) {
+      const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+      if (!bundle.capabilities.includes("drive.picked")) {
+        return { status: "missing_scope", ...account };
+      }
+    } else {
+      const bundle = parseGoogleWorkspaceOAuthBundle(material);
+      if (!bundle.scopes.includes(GOOGLE_DRIVE_SCOPE)) {
+        return { status: "missing_scope", ...account };
+      }
     }
     const projected = await deps.accessTokenProjector.projectBundle({
       material,
@@ -566,9 +645,19 @@ async function driveAccessToken(
   let projectedToken: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
-    const bundle = parseGoogleWorkspaceOAuthBundle(material);
-    if (!bundle.scopes.includes(GOOGLE_DRIVE_SCOPE)) {
-      throw new Error("Google Workspace Drive read/write access is required");
+    let bundleAccountEmail: string | undefined;
+    if (isBrokeredConnectionBundle(material)) {
+      const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+      if (!bundle.capabilities.includes("drive.picked")) {
+        throw new Error("Google Workspace Drive access is required");
+      }
+      bundleAccountEmail = bundle.accountEmail;
+    } else {
+      const bundle = parseGoogleWorkspaceOAuthBundle(material);
+      if (!bundle.scopes.includes(GOOGLE_DRIVE_SCOPE)) {
+        throw new Error("Google Workspace Drive read/write access is required");
+      }
+      bundleAccountEmail = bundle.accountEmail;
     }
     const projected = await deps.accessTokenProjector.projectBundle({
       material,
@@ -577,7 +666,7 @@ async function driveAccessToken(
       ...(input.forceRefresh ? { forceRefresh: true } : {}),
     });
     projectedToken = projected.token; // secret-scan-ok -- short-lived projected token
-    const accountEmail = bundle.accountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
+    const accountEmail = bundleAccountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
     return {
       accessToken: projectedToken.toString("utf8"), // secret-scan-ok: short-lived rclone projection
       expiresAt: projected.expiresAt,
@@ -590,11 +679,12 @@ async function driveAccessToken(
 }
 
 /**
- * A token for the email channel to sign in to Gmail's IMAP and SMTP. It reads as the gateway, not as
- * an agent, as a mailbox runs with no chat behind it; the account's config names the connection.
+ * A token for the email channel to sign in to Gmail's IMAP (`purpose: "mailbox"`, default) or send
+ * through the Gmail API (`purpose: "send"`). It reads as the gateway, not as an agent, as a mailbox
+ * runs with no chat behind it; the account's config names the connection.
  */
 async function mailboxAccessToken(
-  input: { connectionId: string; forceRefresh?: boolean },
+  input: { connectionId: string; forceRefresh?: boolean; purpose?: ConnectionMailboxTokenPurpose },
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
@@ -603,19 +693,60 @@ async function mailboxAccessToken(
   if (!id) {
     throw new Error("Google Workspace connection reference is invalid");
   }
+  const purpose: ConnectionMailboxTokenPurpose = input.purpose ?? "mailbox";
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(connectionOperatorContext(), id);
   if (!isConnectedGoogleWorkspaceItem(item)) {
-    throw new Error("Google Workspace connection needs to be reconnected");
+    throw new ConnectionFailure(
+      "needs_reconnect",
+      "Google Workspace connection needs to be reconnected",
+      GOOGLE_WORKSPACE_ADAPTER_ID,
+    );
   }
   let material: Buffer | undefined;
   let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
-    const bundle = parseGoogleWorkspaceOAuthBundle(material);
-    if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
-      // Google would refuse the sign-in; reconnecting with the option on is what fixes it.
-      throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
+    let bundleAccountEmail: string | undefined;
+    let bundleScopes: string[];
+    if (isBrokeredConnectionBundle(material)) {
+      const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+      if (purpose !== "send") {
+        throw new ConnectionFailure(
+          "needs_reconnect",
+          "Google Workspace connection needs to be reconnected with the inbox option on",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
+      }
+      if (!bundle.capabilities.includes("email.send") || !hasGmailSendScope(bundle.scopes)) {
+        throw new ConnectionFailure(
+          "missing_capability",
+          "Google Workspace connection lacks permission to send; needs to be reconnected with sending allowed",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
+      }
+      bundleAccountEmail = bundle.accountEmail;
+      bundleScopes = [...bundle.scopes];
+    } else {
+      const bundle = parseGoogleWorkspaceOAuthBundle(material);
+      if (purpose === "send") {
+        if (!hasGmailSendScope(bundle.scopes)) {
+          throw new ConnectionFailure(
+            "missing_capability",
+            "Google Workspace connection lacks permission to send; needs to be reconnected with sending allowed",
+            GOOGLE_WORKSPACE_ADAPTER_ID,
+          );
+        }
+      } else if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
+        // Google would refuse the IMAP sign-in; reconnecting with the inbox option on is what fixes it.
+        throw new ConnectionFailure(
+          "needs_reconnect",
+          "Google Workspace connection needs to be reconnected with the inbox option on",
+          GOOGLE_WORKSPACE_ADAPTER_ID,
+        );
+      }
+      bundleAccountEmail = bundle.accountEmail;
+      bundleScopes = [...bundle.scopes];
     }
     projected = await deps.accessTokenProjector.projectBundle({
       material,
@@ -623,10 +754,11 @@ async function mailboxAccessToken(
       itemVersion: item.currentVersion,
       ...(input.forceRefresh ? { forceRefresh: true } : {}),
     });
-    const accountEmail = bundle.accountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
+    const accountEmail = bundleAccountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
     return {
       accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
       expiresAt: projected.expiresAt,
+      scopes: bundleScopes,
       ...(accountEmail ? { accountEmail } : {}),
     };
   } finally {
@@ -649,15 +781,44 @@ async function startConnection(
   const projectId = optionalText(input.caller.projectId, 200);
   const origin = normalizeConnectionOrigin(input.caller.origin);
   const ref = parseVaultRef(input.credentialRef);
-  const requirements = getGoogleWorkspaceConnectionRequirements(input.options, {
-    callbackUrl: callbackUrl(deps),
-  });
+  const brokeredClientRegistered = Boolean(
+    findConnectionClientForAdapter(GOOGLE_WORKSPACE_ADAPTER_ID, deps.connectionClients),
+  );
+  // Keep main's own-app error order (requirements and callbackUrl before Vault) when no brokered
+  // Google client is registered. When one is registered, defer until we know the item is not a
+  // brokered reconnect (which passes `capabilities` rather than `services`).
+  let requirements = brokeredClientRegistered
+    ? undefined
+    : getGoogleWorkspaceConnectionRequirements(input.options, {
+        callbackUrl: callbackUrl(deps),
+      });
   const now = (deps.now ?? Date.now)();
   const expiresAt = now + INTENT_TTL_MS;
   const service = deps.service ?? (await getVaultService());
   const authorisedItem = await requireVaultUse(service, input.caller, ref.id);
   const management = connectionOperatorContext(authorisedItem.projectId);
   const item = await service.getManagedItem(management, authorisedItem.id);
+  if (item.metadata.tags.includes(BROKERED_CLIENT_TAG) && isConnectedGoogleWorkspaceItem(item)) {
+    return await startBrokeredConnection({
+      adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
+      options: input.options,
+      caller: input.caller,
+      existingItem: item,
+      deps: {
+        store: deps.store,
+        clients: deps.connectionClients,
+        callbackUrlOverride: deps.callbackUrl,
+        env: deps.env,
+        now: deps.now,
+        stateToken: deps.stateToken,
+        requestTimeoutMs: deps.requestTimeoutMs,
+        logger: deps.logger,
+      },
+    });
+  }
+  requirements ??= getGoogleWorkspaceConnectionRequirements(input.options, {
+    callbackUrl: callbackUrl(deps),
+  });
   const clientSource = assertGoogleOAuthClientSource(item);
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,
@@ -733,6 +894,26 @@ async function status(
     if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) {
       return { status: "not_found" };
     }
+    if (intent.options.clientKind === "brokered") {
+      const capabilities = Array.isArray(intent.options.capabilities)
+        ? intent.options.capabilities.filter((entry): entry is string => typeof entry === "string")
+        : [];
+      const services = Array.isArray(intent.options.services)
+        ? intent.options.services.filter((entry): entry is string => typeof entry === "string")
+        : [];
+      return {
+        status: intent.status,
+        connectionId: intent.id,
+        clientKind: "brokered",
+        ...(intent.status === "complete" && intent.credentialItemId
+          ? { connectionRef: googleWorkspaceConnectionRef(intent.credentialItemId) }
+          : {}),
+        ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
+        ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
+        ...(services.length > 0 ? { services } : {}),
+        ...(capabilities.length > 0 ? { capabilities } : {}),
+      };
+    }
     const options = parseGoogleWorkspaceIntentOptions(intent.options);
     return {
       status: intent.status,
@@ -769,11 +950,38 @@ async function status(
 async function grantedCapabilities(
   service: VaultService,
   item: VaultSearchResult,
-): Promise<{ capabilities?: ReturnType<typeof describeGoogleWorkspaceGrant> }> {
+): Promise<{
+  clientKind?: "own-app" | "brokered";
+  grantedCapabilities?: ConnectionClientCapability[];
+  capabilities?: ReturnType<typeof describeGoogleWorkspaceGrant>;
+}> {
   let material: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
-    return { capabilities: describeGoogleWorkspaceGrant(parseGoogleWorkspaceOAuthBundle(material).scopes) };
+    if (isBrokeredConnectionBundle(material)) {
+      const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+      const capabilities = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.flatMap((entry) =>
+        isGoogleWorkspaceCapability(entry.id)
+          ? [
+              {
+                capability: entry.id,
+                access: brokeredGoogleGrantsCapability(bundle.capabilities, entry.id)
+                  ? ("readwrite" as const)
+                  : ("none" as const),
+              },
+            ]
+          : [],
+      );
+      return {
+        clientKind: "brokered",
+        grantedCapabilities: bundle.capabilities,
+        capabilities,
+      };
+    }
+    return {
+      clientKind: "own-app",
+      capabilities: describeGoogleWorkspaceGrant(parseGoogleWorkspaceOAuthBundle(material).scopes),
+    };
   } catch {
     return {};
   } finally {
@@ -781,9 +989,41 @@ async function grantedCapabilities(
   }
 }
 
-async function disconnect(
-  input: { credentialRef: VaultRef; caller: ConnectionCallerContext },
+async function describeGoogleAccount(
+  item: ConnectionItemView,
   deps: GoogleWorkspaceConnectionAdapterDependencies,
+): Promise<
+  Partial<Pick<ConnectionAccount, "clientKind" | "clientAvailable" | "grantedCapabilities" | "gives" | "capabilities">>
+> {
+  if (!item.tags.includes(BROKERED_CLIENT_TAG)) {
+    return {};
+  }
+  const service = deps.service ?? (await getVaultService());
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+    if (!isBrokeredConnectionBundle(material)) {
+      return {};
+    }
+    const bundle = parseBrokeredConnectionBundle(material, GOOGLE_WORKSPACE_ADAPTER_ID);
+    const clientPresent = Boolean(findConnectionClientById(bundle.clientId, deps.connectionClients));
+    return {
+      clientKind: "brokered",
+      ...(clientPresent ? {} : { clientAvailable: false }),
+      grantedCapabilities: bundle.capabilities,
+      gives: brokeredGoogleGives(bundle.capabilities),
+      capabilities: brokeredGoogleCallableCapabilities(bundle.capabilities),
+    };
+  } catch {
+    return { clientKind: "brokered" };
+  } finally {
+    material?.fill(0);
+  }
+}
+
+async function disconnect(
+  input: { credentialRef: VaultRef; caller: ConnectionCallerContext; localOnly?: boolean },
+  deps: GoogleWorkspaceConnectionAdapterDependencies & { brokeredProjector?: BrokeredAccessTokenProjector },
 ): Promise<Record<string, unknown>> {
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
@@ -805,6 +1045,21 @@ async function disconnect(
   let clientMaterial: Buffer | undefined;
   try {
     material = await service.resolveForIntegration(googleSetupContext(item.projectId), item.id);
+    if (isBrokeredConnectionBundle(material)) {
+      return await disconnectBrokeredConnection({
+        adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
+        service,
+        item,
+        material,
+        ref,
+        localOnly: input.localOnly,
+        clients: deps.connectionClients,
+        projector: deps.brokeredProjector,
+        revokeIntegrationGrants: async () => await revokeGoogleIntegrationGrants(service, management, item.id),
+        requestTimeoutMs: deps.requestTimeoutMs,
+        logger: deps.logger,
+      });
+    }
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
     const remoteRevocation = await revokeGoogleRefreshToken({
       fetch: deps.fetch ?? globalThis.fetch,
@@ -844,11 +1099,16 @@ function googleWorkspaceItemProvenance(item: GoogleWorkspaceItemView) {
   return "metadata" in item ? item.metadata.provenance : item.provenance;
 }
 
+function googleWorkspaceItemTags(item: GoogleWorkspaceItemView): readonly string[] {
+  return "metadata" in item ? (item.metadata.tags ?? []) : (item.tags ?? []);
+}
+
 export function isConnectedGoogleWorkspaceItem(item: GoogleWorkspaceItemView): boolean {
   return (
     item.status === "active" &&
     googleWorkspaceItemKind(item) === "oauth-bundle" &&
-    googleWorkspaceItemProvenance(item)?.provider === GOOGLE_WORKSPACE_BROKER_CONSUMER
+    googleWorkspaceItemProvenance(item)?.provider === GOOGLE_WORKSPACE_BROKER_CONSUMER &&
+    !googleWorkspaceItemTags(item).includes(BROKERED_PENDING_TAG)
   );
 }
 
@@ -883,16 +1143,40 @@ async function connectionAccessToken(
 export function createGoogleWorkspaceConnectionAdapter(
   dependencies: GoogleWorkspaceConnectionAdapterDependencies,
 ): GoogleWorkspaceConnectionAdapter {
+  const brokeredProjector = new BrokeredAccessTokenProjector({
+    clients: dependencies.connectionClients,
+    now: dependencies.now,
+    requestTimeoutMs: dependencies.requestTimeoutMs,
+    logger: dependencies.logger,
+    writeBack: async ({ itemId, material }) => {
+      const service = dependencies.service ?? (await getVaultService());
+      const item = await service.getManagedItem(connectionOperatorContext(), itemId);
+      if (!isConnectedGoogleWorkspaceItem(item)) {
+        throw new Error("connection is no longer active");
+      }
+      await service.replaceItem(connectionOperatorContext(item.projectId), item.id, {
+        metadata: item.metadata,
+        material,
+      });
+    },
+  });
+  const ownProjector =
+    dependencies.accessTokenProjector ??
+    new GoogleWorkspaceAccessTokenProjector({
+      fetch: dependencies.fetch,
+      now: dependencies.now,
+      requestTimeoutMs: dependencies.requestTimeoutMs,
+      brokeredProjector,
+      logger: dependencies.logger,
+    });
+  if (ownProjector instanceof GoogleWorkspaceAccessTokenProjector) {
+    setActiveGoogleWorkspaceBrokerProjector(ownProjector);
+  }
   const deps = {
     ...dependencies,
     store: dependencies.store ?? new ConnectionOAuthIntentStore(),
-    accessTokenProjector:
-      dependencies.accessTokenProjector ??
-      new GoogleWorkspaceAccessTokenProjector({
-        fetch: dependencies.fetch,
-        now: dependencies.now,
-        requestTimeoutMs: dependencies.requestTimeoutMs,
-      }),
+    accessTokenProjector: ownProjector,
+    brokeredProjector,
   };
   return {
     id: GOOGLE_WORKSPACE_ADAPTER_ID,
@@ -902,9 +1186,26 @@ export function createGoogleWorkspaceConnectionAdapter(
       return { ...requirements, guide: googleWorkspaceSetupGuide(requirements) };
     },
     start: async (input) => await startConnection(input, deps),
+    startWithoutCredential: async (input) =>
+      await startBrokeredConnection({
+        adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
+        options: input.options,
+        caller: input.caller,
+        deps: {
+          store: deps.store,
+          clients: deps.connectionClients,
+          callbackUrlOverride: deps.callbackUrl,
+          env: deps.env,
+          now: deps.now,
+          stateToken: deps.stateToken,
+          requestTimeoutMs: deps.requestTimeoutMs,
+          logger: deps.logger,
+        },
+      }),
     status: async (input) => await status(input, deps),
     disconnect: async (input) => await disconnect(input, deps),
     acceptsConnectionItem: (item: ConnectionItemView) => isConnectedGoogleWorkspaceItem(item),
+    describeAccount: async ({ item }) => await describeGoogleAccount(item, deps),
     use: googleWorkspaceUse,
     requestToken: async ({ item }) => await connectionAccessToken(item, deps),
     checkUsable: async ({ item }) => {

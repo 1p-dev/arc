@@ -10,7 +10,7 @@ This directory is the runtime of the Player One platform, maintained as part of 
 
 ## Licence
 
-The upstream project is MIT-licensed. The licence and its copyright notice are preserved in [LICENSE](LICENSE) and must travel with this code wherever it is copied or distributed (including published container images). Modifications made for the Player One platform are proprietary and are not published under an open-source licence.
+The upstream project is MIT-licensed. The licence and its copyright notice are preserved in [LICENSE](LICENSE) and must travel with this code wherever it is copied or distributed (including published container images). Player One's own code, including every change made to the forked code, is released under the Apache License 2.0 in the repository root's [LICENSE](../LICENSE).
 
 ## Naming
 

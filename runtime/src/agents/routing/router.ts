@@ -1,17 +1,32 @@
+import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
-import { orderSubscriptionsFirst } from "../../canon/provider-preference.js";
-import { curatedModelsForRole, isCuratedManualOnly } from "../../catalog/curated-models.js";
+import { rowDropReason } from "../../canon/model-routability.js";
+import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
+import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
+import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isManagedInfrastructureCredential } from "../auth-profiles/credential-state.js";
+import {
+  isCredentialExtensionInstalled,
+  isProviderExtensionAvailableForRouter,
+} from "../auth-profiles/extension-ready.js";
+import {
+  providerAccountsAllOffInArc,
+  readAccountPlace,
+  servedKindsOfStoredProfile,
+} from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { createBatchAvailabilityEvaluator } from "../availability/evaluate.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import {
   bareModelRefError,
   buildModelAliasIndex,
@@ -20,12 +35,20 @@ import {
   modelKey,
   normalizeProviderIdForAuth,
   resolveModelRefFromString,
-  subscriptionAlternativeFor,
   type ThinkLevel,
 } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
+import {
+  type ActivePoolSource,
+  emptyDefaultFailClosedPool,
+  emptyFailClosedPool,
+  type ResolvedActivePool,
+  resolveActivePoolForContext,
+  UNREADABLE_ACTIVE_POOL_ID,
+} from "./active-pool.js";
+import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
@@ -37,6 +60,21 @@ import {
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+  warnRoutingDbDegraded,
+} from "./pool-fence-seen.js";
+import {
+  type AccountPool,
+  DEFAULT_ACCOUNT_POOL_ID,
+  deriveProviderOrderFromPool,
+  isHardPoolFenceId,
+  listAccountPools,
+  readAccountPool,
+  readDefaultAccountPool,
+} from "./pools-store.js";
+import {
   type CompiledPredicate,
   compilePredicate,
   matchesPredicate,
@@ -44,6 +82,7 @@ import {
   type RoutingContext,
 } from "./providers.js";
 import { assessModelForRole, isKnownRole } from "./roles.js";
+import { buildRouteDecisionFromRoute, type RouteDecision } from "./route-decision.js";
 import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import {
   flagModelUnavailable,
@@ -138,7 +177,15 @@ export type RouteDroppedModel = {
     /** The model is in the Not routable list on Agent Models (canon/model-routability.ts): the default, a
      * role, a need, Auto and a fallback never pick it, and a choice on purpose (a pin, the first model of a
      * rule the operator wrote) still serves on it. */
-    | "model_not_routable";
+    | "model_not_routable"
+    /** The entry names its account by `@profile`, and that account is no longer in the credential store: it was
+     * removed (router sync, account removal). Checked before the catalogue, never recorded as unavailable (T-1206). */
+    | "account_removed"
+    /** Off in Arc, switched off in its account window (Use in Arc, T-1206): every account that could serve the model
+     * is off, so it serves nothing, picked or not. Or the entry names such an account by `@profile`, and stays in the
+     * rule, so turning the account back on restores it as written. Never worded as `account_not_routable`, whose
+     * accounts still serve when picked. No semicolon here: dropped-reason-mirror.test.ts reads the union up to one. */
+    | "not_used_in_arc";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
   /**
@@ -154,8 +201,20 @@ export type RoutedRoute = {
   /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "pool_strategy" | "need" | "capability" | "default" | "platform";
   matchedRuleId?: string;
+  /** Active account pool id when resolved under a pool. */
+  poolId?: string;
+  /** Active account pool display name when resolved under a pool. */
+  poolName?: string;
+  /** Which tier of the pool hierarchy chose the pool (`resolveActivePoolForContext`); set on every resolved route. */
+  poolSource?: ActivePoolSource;
+  /** False when the chosen pool id is not in `account_pools` (fail-closed: it never reads as Default Pool). */
+  poolExists?: boolean;
+  /** True when a store could not be read on a fenced install and the pool fell to an empty Default Pool fence. */
+  poolStoreUnavailableFenced?: true;
+  /** Transparent "What decided this?" metadata for UI and `chat.activity`. */
+  routeDecision?: RouteDecision;
   /**
    * This live-voice run matched routing that explicitly targets voice. The
    * agent runner uses this to bypass, but preserve, the chat's sticky model
@@ -187,6 +246,12 @@ export type RoutedRoute = {
   needPick?: { account: { provider: string; profileId?: string }; source: NeedPicked["source"]; fellBack?: string };
   /** The auth profile a pick by need runs on, so the job uses the chat's own credential. */
   authProfile?: string;
+  /**
+   * Optional hard payer-affinity profile ID carried on the winning primary chain entry
+   * (`provider/model@profileId`). Distinct from soft `authProfile` preferences so dispatch
+   * never widens a migrated router choice onto a direct or other-router account.
+   */
+  primaryProfileId?: string;
   refused?: undefined;
   /**
    * The rule or default that serves this context is an Auto pick: a chat with
@@ -213,15 +278,27 @@ export type NoRoute = {
   source: "none";
   role?: undefined;
   matchedRuleId?: undefined;
+  poolId?: string;
+  poolName?: string;
+  poolSource?: ActivePoolSource;
+  poolExists?: boolean;
+  poolStoreUnavailableFenced?: true;
+  routeDecision?: undefined;
   voiceSpecific?: undefined;
   dropped?: RouteDroppedModel[];
   thinking?: undefined;
   restoredQuarantined?: undefined;
   needPick?: undefined;
   authProfile?: undefined;
+  primaryProfileId?: undefined;
   autoPick?: undefined;
   /** Why there is no model, in words: every empty answer says why, Simulate's included. */
   reason: string;
+  /**
+   * True when routing intentionally failed closed on an active pool boundary (disabled chat capability,
+   * missing/empty named pool, or unreadable pool binding) so callers surface `reason` directly to the operator.
+   */
+  poolRefused?: true;
   /**
    * A job by need that has no model: one no person watches, on an account
    * whose terms rule out background use, or one naming an account with
@@ -239,6 +316,79 @@ export type NoRoute = {
 
 export type ResolvedRoute = RoutedRoute | NoRoute;
 
+/**
+ * Format a resolved route's primary model as a chain entry string, preserving
+ * its hard payer-affinity `@profileId` suffix when present.
+ */
+export function formatRoutePrimaryEntry(route: ResolvedRoute | undefined): string | undefined {
+  if (!route || route.source === "none" || !route.primary) {
+    return undefined;
+  }
+  const base = modelKey(route.primary.provider, route.primary.model);
+  return route.primaryProfileId ? `${base}@${route.primaryProfileId}` : base;
+}
+
+/**
+ * Fallback chain handed to `runWithModelFallback` for a turn whose primary may
+ * have been overridden by a session pin or an explicit run override.
+ *
+ * By router contract (precedence #1 above), a session pin replaces the route's
+ * primary and `route.fallbacks` still apply (preserving fail-closed `[]` when a
+ * route has no fallbacks, and avoiding unrequested retries of an unrelated
+ * `route.primary`). However, when a route splits its primary model across
+ * multiple `@profileId` accounts (e.g. `[neon@a8, neon@a2, carbon@a8]`, where
+ * `route.primary` carries `primaryProfileId = a8` while `route.fallbacks` still
+ * carries `neon@a2`), dropping `route.primary` behind a session pin severs `@a8`
+ * off the same-model fallback entry and leaves only `@a2`. In that case, insert
+ * `formatRoutePrimaryEntry(route)` directly ahead of its same-model fallback
+ * sibling so `createModelCandidateCollector` merges `[a8, a2]` cleanly.
+ */
+export function resolveRouteFallbacksForTurn(params: {
+  route: ResolvedRoute | undefined;
+  primaryProvider?: string;
+  primaryModel?: string;
+  primaryAllowedProfileIds?: readonly string[];
+}): string[] | undefined {
+  const route = params.route;
+  if (!route) {
+    return undefined;
+  }
+  const primaryEntry = formatRoutePrimaryEntry(route);
+  if (!primaryEntry || !route.primary || !route.primaryProfileId || route.fallbacks.length === 0) {
+    return route.fallbacks;
+  }
+  const primaryProvider = params.primaryProvider?.trim();
+  const primaryModel = params.primaryModel?.trim();
+  if (!primaryProvider || !primaryModel) {
+    return route.fallbacks;
+  }
+  const routeKey = modelKey(route.primary.provider, route.primary.model);
+  const sameModel = modelKey(primaryProvider, primaryModel) === routeKey;
+  if (
+    sameModel &&
+    (!params.primaryAllowedProfileIds ||
+      params.primaryAllowedProfileIds.length === 0 ||
+      params.primaryAllowedProfileIds.includes(route.primaryProfileId))
+  ) {
+    return route.fallbacks;
+  }
+  if (route.fallbacks.includes(primaryEntry)) {
+    return route.fallbacks;
+  }
+  const siblingIndex = route.fallbacks.findIndex((raw) => {
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(raw).ref).model;
+    const slash = bare.indexOf("/");
+    if (slash <= 0 || slash >= bare.length - 1) {
+      return false;
+    }
+    return modelKey(bare.slice(0, slash), bare.slice(slash + 1)) === routeKey;
+  });
+  if (siblingIndex < 0) {
+    return route.fallbacks;
+  }
+  return [...route.fallbacks.slice(0, siblingIndex), primaryEntry, ...route.fallbacks.slice(siblingIndex)];
+}
+
 /** The route with no model, saying why and reporting any configured chain that collapsed on the way. */
 function noRoute(dropped: RouteDroppedModel[], reason: string, refused?: NoRoute["refused"]): NoRoute {
   return {
@@ -252,8 +402,10 @@ function noRoute(dropped: RouteDroppedModel[], reason: string, refused?: NoRoute
 
 type CompiledChain = {
   refs: ModelRef[];
-  /** Normalised "provider/model" strings of `refs`. */
+  /** Normalised "provider/model" (or "provider/model@profileId" when pinned) strings of `refs`. */
   raw: string[];
+  /** Optional per-entry pinned profile IDs parallel to `refs` (present only when at least one entry carried `@profileId`). */
+  profiles?: Array<string | undefined>;
   /** Configured entries this chain lost at compile time. */
   dropped: RouteDroppedModel[];
   /**
@@ -301,6 +453,8 @@ type CompiledRule = {
 
 type CompiledRoutes = {
   cacheKey: string;
+  /** What `@profile` entries meet in the credential store (chain-accounts.ts), its key part of `cacheKey`. */
+  chainAccounts: ChainAccountFacts;
   rules: CompiledRule[];
   lists: Map<string, CompiledChain>;
   defaultChain: CompiledChain | null;
@@ -378,6 +532,11 @@ type PrimedCatalog = {
   /** Keys marked `manualOnly` in the catalogue (explicit selection only; excluded from implicit defaults). */
   manualOnlyKeys?: Set<string>;
   signature: string;
+  /**
+   * The catalogue array this prime was built from. `loadModelCatalog` hands back the same memoised array until the
+   * catalogue is reset, so the same array means nothing a prime reads has changed. Absent on a fixture's prime.
+   */
+  source?: readonly unknown[];
 };
 
 /**
@@ -428,6 +587,9 @@ function isNonAgentic(caps: Record<string, ModelCapabilityGrade> | undefined): b
 }
 
 let primedCatalog: PrimedCatalog | null = null;
+let modelCatalogRuntime: Promise<typeof import("../model-catalog.runtime.js")> | null = null;
+/** The change handling (purge, superseded-chain migration) of the latest prime, which a caller that skips awaits. */
+let primeSettled: Promise<void> = Promise.resolve();
 
 /**
  * Load the model catalogue and remember the known-model set for sync
@@ -442,8 +604,19 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     // module; a static edge to model-catalog would drag the provider-plugin
     // runtime into the core chunk graph (the build's
     // INEFFECTIVE_DYNAMIC_IMPORT guard rejects exactly that).
-    const { loadModelCatalog } = await import("../model-catalog.runtime.js");
+    // One import for the process, shared by concurrent primes rather than one per caller.
+    modelCatalogRuntime ??= import("../model-catalog.runtime.js").catch((err: unknown) => {
+      modelCatalogRuntime = null;
+      throw err;
+    });
+    const { loadModelCatalog } = await modelCatalogRuntime;
     const catalog = await loadModelCatalog({ config: cfg });
+    // Already primed from this catalogue: nothing to rebuild. Every open UI's routing.test primes, and after a
+    // catalogue reset they all arrive together; only the first rebuilds the maps (T-1207).
+    if (primedCatalog?.source === catalog) {
+      await primeSettled;
+      return;
+    }
     const known = new Set<string>();
     const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();
     const contextWindows = new Map<string, number>();
@@ -517,6 +690,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       costUnknownKeys,
       manualOnlyKeys,
       signature,
+      source: catalog,
     };
     if (changed) {
       const purged = purgeStaleUnavailable(signature);
@@ -525,12 +699,16 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       }
       // A catalogue change is also when a row may have been superseded: move
       // every stored chain naming it onto its successor before recompiling.
-      try {
-        await migrateSupersededRoutingChains();
-      } catch (err) {
-        log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      compiledCache = null;
+      const settled = (async () => {
+        try {
+          await migrateSupersededRoutingChains();
+        } catch (err) {
+          log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        compiledCache = null;
+      })();
+      primeSettled = settled;
+      await settled;
     }
   } catch (err) {
     // Keep whatever prime we had; resolution stays lenient without one.
@@ -602,6 +780,7 @@ const announcedQuarantineFailOpen = new Set<string>();
 
 export function flushRouterCaches(): void {
   resetKeptOutProviderCache();
+  resetChainAccountFacts();
   compiledCache = null;
   primedCatalog = null;
   announcedProblems.clear();
@@ -639,20 +818,26 @@ function compileChain(params: {
   /** The operator-off set, so a flagged ref whose provider is switched off
    * reports provider_disabled over operator_ignored (ladder: provider > model). */
   disabledProviders?: ReadonlySet<string>;
+  /** An entry naming a removed account, or one off in Arc, leaves with that reason, before the catalogue test. */
+  chainAccounts?: ChainAccountFacts;
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
+  const profiles: Array<string | undefined> = [];
   const dropped: RouteDroppedModel[] = [];
   const thinking = new Map<string, ThinkLevel>();
   const seen = new Set<string>();
   const skipped: SkippedModel[] = [];
   let firstEntryKey: string | undefined;
+  let hasProfiles = false;
   for (const [index, value] of params.models.entries()) {
     // The entry's own thinking level comes off first (canon/chain-entry.ts),
     // so aliasing, dedupe and every drop reason below see the plain ref. A
     // token outside the vocabulary makes the entry unparseable, the reason
     // that already exists for an entry the router cannot read.
     const entry = splitTrailingThinkingLevel(value ?? "");
+    const { profile: rawProfile } = splitTrailingAuthProfile(entry.ref);
+    const profileId = rawProfile?.trim() || undefined;
     // A bare entry reads through the catalogue alone: the one model that
     // answers to it. Compile never depends on which providers are connected
     // (see CompiledRoutes.connectedProviders), so a bare id several providers
@@ -675,15 +860,27 @@ function compileChain(params: {
       continue;
     }
     const key = modelKey(resolved.ref.provider, resolved.ref.model);
+    const entryRaw = profileId ? `${key}@${profileId}` : key;
     if (index === 0) {
-      firstEntryKey = key;
+      firstEntryKey = entryRaw;
     }
-    if (seen.has(key)) {
+    if (seen.has(entryRaw)) {
       continue;
     }
-    seen.add(key);
-    if (entry.thinking) {
+    seen.add(entryRaw);
+    if (entry.thinking && !thinking.has(key)) {
       thinking.set(key, entry.thinking);
+    }
+    // The entry's own account first (Use in Arc, T-1206): a removed account is the true reason, whatever the
+    // catalogue says of a model only that account served, and it never marks the model unavailable.
+    const accountRefusal = profileId ? params.chainAccounts?.refusal(profileId) : undefined;
+    if (accountRefusal) {
+      dropped.push({
+        ref: entryRaw,
+        reason: accountRefusal,
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
+      continue;
     }
     if (primedCatalog && !primedCatalog.known.has(key)) {
       const cause = skippedModelCause(resolved.ref.provider, params.connectedProviders);
@@ -735,7 +932,7 @@ function compileChain(params: {
         params.disabledProviders !== undefined &&
         isProviderSwitchedOff(resolved.ref.provider, params.disabledProviders, normalizeProviderIdForAuth);
       dropped.push({
-        ref: key,
+        ref: entryRaw,
         reason: switchedOff
           ? "provider_disabled"
           : params.operatorIgnored?.has(key)
@@ -746,7 +943,11 @@ function compileChain(params: {
       continue;
     }
     refs.push(resolved.ref);
-    raw.push(key);
+    raw.push(entryRaw);
+    profiles.push(profileId);
+    if (profileId) {
+      hasProfiles = true;
+    }
   }
   // One line for the whole order, after the loop, naming each skipped model and why (skipped-models.ts).
   const skippedProblem = skippedModelsProblem(skipped);
@@ -756,6 +957,7 @@ function compileChain(params: {
   return {
     refs,
     raw,
+    ...(hasProfiles ? { profiles } : {}),
     dropped,
     ...(firstEntryKey ? { firstEntryKey } : {}),
     ...(thinking.size > 0 ? { thinking } : {}),
@@ -802,6 +1004,7 @@ function resolveListRef(params: {
         operatorIgnored: params.compiled.operatorIgnored,
         connectedProviders: params.compiled.connectedProviders,
         disabledProviders: params.compiled.disabledProviders,
+        chainAccounts: params.compiled.chainAccounts,
       }),
       auto: true,
     };
@@ -835,6 +1038,7 @@ function resolveListRef(params: {
       operatorIgnored: params.compiled.operatorIgnored,
       connectedProviders: params.compiled.connectedProviders,
       disabledProviders: params.compiled.disabledProviders,
+      chainAccounts: params.compiled.chainAccounts,
     });
     // A role ref is catalogue-derived: curated models the operator doesn't
     // have are EXPECTED filtering, not a configured chain shrinking. Reporting
@@ -850,6 +1054,7 @@ function resolveListRef(params: {
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
     disabledProviders: params.compiled.disabledProviders,
+    chainAccounts: params.compiled.chainAccounts,
   });
 }
 
@@ -894,7 +1099,8 @@ function liveVoiceRouteHasPriority(context: RoutingContext): boolean {
 }
 
 function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
-  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
+  const chainAccounts = readChainAccountFacts();
+  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}|${chainAccounts.key}`;
   if (compiledCache?.cacheKey === cacheKey) {
     return compiledCache;
   }
@@ -903,6 +1109,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
   const unavailable = readUnavailableModelKeys();
   const compiled: CompiledRoutes = {
     cacheKey,
+    chainAccounts,
     rules: [],
     lists: new Map(),
     defaultChain: null,
@@ -933,6 +1140,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
         operatorIgnored: compiled.operatorIgnored,
         connectedProviders: compiled.connectedProviders,
         disabledProviders: compiled.disabledProviders,
+        chainAccounts: compiled.chainAccounts,
       }),
     );
   }
@@ -1037,20 +1245,21 @@ function isConnectedConfigProvider(providerId: string): boolean {
  * rewriter), or the equivalent pick primed from the catalogue. Subsequent
  * providers' flagships form the implicit fallback chain. Catalogue presence
  * alone does not make a provider eligible: the provider must have a config
- * connection, an enabled providers-store row, or registered auth-profile
- * metadata. When none of the connected providers has a flagship model (in
+ * connection, an enabled providers-store row, or a credential in the auth
+ * store. When none of the connected providers has a flagship model (in
  * practice: nothing is connected) the chain is EMPTY and the route has no
  * model at all. No model id is written in code to fall back on.
  */
 /**
  * Every provider this instance can actually dispatch to, in discovery order:
- * credentialed config rows, then enabled providers-store rows, then registered
- * auth profiles, then the accounts in the credential store itself. The signals
- * are independent by design and none of them implies the others --
- * `providers.connect` writes only the store row, and subscription OAuth
- * registers only the auth profile (and the registration can be lost from the
- * config while the account stays in the store), so filtering on
- * `cfg.models.providers` alone collapses a real connection (2026-07-22).
+ * credentialed config rows, then enabled providers-store rows, then the
+ * accounts in the credential store itself. The signals are independent by
+ * design and none of them implies the others -- `providers.connect` writes
+ * only the store row, and subscription OAuth writes the credential store
+ * directly (while 1p.json `auth.profiles` is non-secret metadata that can
+ * outlive a deleted credential and therefore never counts as connected on its
+ * own), so filtering on `cfg.models.providers` alone collapses a real
+ * connection (2026-07-22).
  *
  * They are independent as SIGNALS, not as permissions: an explicit
  * `enabled: false` on the store row is the operator's provider-wide intent and
@@ -1102,11 +1311,10 @@ export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
       .filter(([id]) => isConnectedConfigProvider(id) && notDisabled(id))
       .map(([id]) => id),
     ...storeProviders.filter((provider) => provider.enabled).map((provider) => provider.id),
-    ...Object.values(cfg.auth?.profiles ?? {})
-      .map((profile) => normalizeProviderIdForAuth(profile.provider))
-      .filter(notDisabled),
     // The credential store's own accounts: the connection, whether or not the
-    // config still registers them (auth-profiles/stored-providers.ts).
+    // config still registers them (auth-profiles/stored-providers.ts). Stale
+    // `cfg.auth.profiles` metadata in 1p.json holds no credential and must not
+    // mark a provider connected when auth-profiles.json has no account for it.
     ...providersWithStoredAccounts().filter(notDisabled),
   ].filter((id, index, ids) => id && ids.indexOf(id) === index);
   return { ids, disabled };
@@ -1123,10 +1331,15 @@ function connectedProviderIds(cfg: PlayerOneConfig): string[] {
  * never dispatch, and the run dies at startup instead of falling through to a
  * provider the operator actually connected (old tracker #345).
  *
- * FAIL-OPEN on an empty connected set. No visible connection means the signals
- * are missing, not that the instance has no providers, and filtering every
- * chain there would strand the tenant on the platform constant -- the exact
- * collapse the first attempt at the implicit-chain fix caused (2026-07-22).
+ * No exception for an empty connected set, and none for Default Pool: every
+ * pool runs this same filter (D-1205). The 2026-07-22 collapse that once
+ * justified failing open came from reading `cfg.models.providers` alone;
+ * `resolveProviderConnectivity` now reads config rows, providers.db, auth
+ * profiles and stored accounts, so an empty set means nothing is connected,
+ * and the route ends in "no provider is connected" rather than a pick on a
+ * provider with no account. One kind is not read: host cloud credentials
+ * (the AWS chain for amazon-bedrock, ADC for google-vertex and
+ * anthropic-vertex) count only through a config or providers.db row.
  *
  * `report` OFF for capability chains: those are catalogue-derived, so curated
  * models the operator never connected are EXPECTED filtering, and reporting
@@ -1149,21 +1362,28 @@ type RowDrop = { reason: RouteDroppedModel["reason"]; once?: string; needsOk?: t
 function filterChain(params: {
   chain: CompiledChain;
   report: boolean;
-  drop: (ref: ModelRef, key: string, index: number) => RowDrop | undefined;
+  drop: (ref: ModelRef, key: string, index: number, profileId?: string) => RowDrop | undefined;
 }): CompiledChain {
   if (params.chain.refs.length === 0) {
     return params.chain;
   }
   const refs: ModelRef[] = [];
   const raw: string[] = [];
+  const profiles: Array<string | undefined> = [];
+  let hasProfiles = false;
   const dropped: RouteDroppedModel[] = [...params.chain.dropped];
   const reported = new Set<string>();
   for (const [index, ref] of params.chain.refs.entries()) {
     const key = params.chain.raw[index];
-    const drop = params.drop(ref, key, index);
+    const profileId = params.chain.profiles?.[index];
+    const drop = params.drop(ref, key, index, profileId);
     if (!drop) {
       refs.push(ref);
       raw.push(key);
+      profiles.push(profileId);
+      if (profileId) {
+        hasProfiles = true;
+      }
       continue;
     }
     if (params.report || (drop.once !== undefined && !reported.has(drop.once))) {
@@ -1183,6 +1403,7 @@ function filterChain(params: {
     : {
         refs,
         raw,
+        ...(hasProfiles ? { profiles } : {}),
         dropped,
         ...(params.chain.firstEntryKey ? { firstEntryKey: params.chain.firstEntryKey } : {}),
         ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}),
@@ -1196,15 +1417,41 @@ function filterChain(params: {
  * operator wrote): a blocked MODEL leading it stays. An account kept out is
  * dropped from the first row too, as before; only an allowed model lifts it.
  */
+type RowAvailabilityCheck = (
+  ref: ModelRef,
+  profileId?: string,
+) => "not_in_pool" | "extension_not_installed" | "managed_only" | undefined;
+
 function notRoutableDrop(params: {
   judge: ChatRowJudge;
   chain: CompiledChain;
   ref: ModelRef;
   key: string;
   index: number;
+  profileId?: string;
+  activePool?: AccountPool;
+  checkAvailability?: RowAvailabilityCheck;
   firstRowOnPurpose?: boolean;
 }): RowDrop | undefined {
-  const verdict = params.judge(params.ref);
+  // Unified availability check runs identically across Default Pool and every
+  // named pool (zero `.isDefault` bypasses, D-1205).
+  const unavailableReason = params.checkAvailability?.(params.ref, params.profileId);
+  if (unavailableReason === "managed_only") {
+    return { reason: "provider_not_connected" };
+  }
+  if (unavailableReason === "extension_not_installed" || unavailableReason === "not_in_pool") {
+    return {
+      reason: "account_not_routable",
+      once: params.profileId ? `account:${params.ref.provider}:${params.profileId}` : `account:${params.ref.provider}`,
+    };
+  }
+  if (params.profileId && params.activePool && !params.activePool.accountOrder.includes(params.profileId)) {
+    return {
+      reason: "account_not_routable",
+      once: `account:${params.ref.provider}:${params.profileId}`,
+    };
+  }
+  const verdict = params.judge(params.profileId ? { ...params.ref, profileId: params.profileId } : params.ref);
   if (verdict.routable) {
     return undefined;
   }
@@ -1219,11 +1466,11 @@ function notRoutableDrop(params: {
     return undefined;
   }
   return {
-    reason: verdict.drop,
+    reason: rowDropReason(verdict),
     // A held row is its own line: the card names the model that waits for the operator's OK.
     once:
       verdict.level === "account"
-        ? `account:${params.ref.provider}${verdict.needsOk ? `:${params.key}` : ""}`
+        ? `account:${params.ref.provider}${params.profileId ? `:${params.profileId}` : ""}${verdict.needsOk ? `:${params.key}` : ""}`
         : `model:${params.key}`,
     ...(verdict.level === "account" && verdict.needsOk ? { needsOk: true as const } : {}),
   };
@@ -1244,15 +1491,18 @@ function restrictToConnectedProviders(params: {
    * chain. Absent: connection only.
    */
   judge?: ChatRowJudge;
+  /** Active pool for checking named-pool membership of `@profileId` entries. */
+  activePool?: AccountPool;
+  /** Unified availability check for absent extensions / pool membership across all pools. */
+  checkAvailability?: RowAvailabilityCheck;
   /** The chain's first row is a choice on purpose (`notRoutableDrop`). */
   firstRowOnPurpose?: boolean;
 }): CompiledChain {
   return filterChain({
     chain: params.chain,
     report: params.report,
-    drop: (ref, key, index) => {
-      const noConnectionData = params.connected.size === 0;
-      if (noConnectionData || params.connected.has(ref.provider)) {
+    drop: (ref, key, index, profileId) => {
+      if (params.connected.has(ref.provider)) {
         return params.judge
           ? notRoutableDrop({
               judge: params.judge,
@@ -1260,6 +1510,9 @@ function restrictToConnectedProviders(params: {
               ref,
               key,
               index,
+              profileId,
+              activePool: params.activePool,
+              checkAvailability: params.checkAvailability,
               firstRowOnPurpose: params.firstRowOnPurpose,
             })
           : undefined;
@@ -1294,15 +1547,27 @@ function judgeWrittenRoute(params: {
   chain: CompiledChain;
   use: RoutingListRef;
   judge: ChatRowJudge;
+  activePool?: AccountPool;
+  checkAvailability?: RowAvailabilityCheck;
   firstRow: WrittenFirstRow;
 }): CompiledChain {
   const written = !("auto" in params.use) && ("models" in params.use || "list" in params.use);
   return filterChain({
     chain: params.chain,
     report: !("role" in params.use),
-    drop: (ref, key, index) => {
+    drop: (ref, key, index, profileId) => {
       const writtenFirst = written && index === 0 && key === params.chain.firstEntryKey;
       if (writtenFirst && params.firstRow === "chosen") {
+        const unavailableReason = params.checkAvailability?.(ref, profileId);
+        if (unavailableReason === "managed_only") {
+          return { reason: "provider_not_connected" };
+        }
+        if (unavailableReason === "extension_not_installed" || unavailableReason === "not_in_pool") {
+          return {
+            reason: "account_not_routable",
+            once: profileId ? `account:${ref.provider}:${profileId}` : `account:${ref.provider}`,
+          };
+        }
         return undefined;
       }
       return notRoutableDrop({
@@ -1311,6 +1576,9 @@ function judgeWrittenRoute(params: {
         ref,
         key,
         index,
+        profileId,
+        activePool: params.activePool,
+        checkAvailability: params.checkAvailability,
         firstRowOnPurpose: written && params.firstRow === "blocked-only",
       });
     },
@@ -1329,13 +1597,11 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
   // stale order entry or a catalogue-only provider must not become routable.
   const operatorOrder = (providerOrder ?? []).filter((id) => connectedProviders.has(id));
   const remaining = (id: string) => !operatorOrder.includes(id);
-  return [
-    ...operatorOrder,
-    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => connectedProviders.has(id) && remaining(id)),
-    ...connectedIds.filter(
-      (id) => remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
-    ),
-  ];
+  const preferred = IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
+    (id) => isProviderExtensionInstalled(id) && connectedProviders.has(id) && remaining(id),
+  );
+  const preferredSet = new Set<string>(preferred);
+  return [...operatorOrder, ...preferred, ...connectedIds.filter((id) => remaining(id) && !preferredSet.has(id))];
 }
 
 /**
@@ -1378,9 +1644,37 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
     }
     return keptOut().get(row.provider);
   };
+  // Every account of the provider is off in Arc, by the one decider (`accountUseRefusal`), whatever places the store
+  // holds: such a row serves nothing, so it is never the route's choice, also on a store with no place and no yes kept,
+  // where the kept-out providers keep nothing out (Use in Arc, T-1206). The kept-out reading itself is unchanged.
+  const offInArc = new Map<string, boolean>();
+  const allOffInArc = (provider: string): boolean => {
+    let off = offInArc.get(provider);
+    if (off === undefined) {
+      try {
+        store ??= ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+        off = providerAccountsAllOffInArc(store, provider);
+      } catch {
+        // A store that cannot be read keeps nothing out here, as the kept-out reading fails open.
+        off = false;
+      }
+      offInArc.set(provider, off);
+    }
+    return off;
+  };
   return chatRowJudge({
-    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOutFor(row)?.reason),
-    accountCanBill: (row) => (row.profileId ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true)),
+    accountReason: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountReason(row)
+        : (keptOutFor(row)?.reason ?? (allOffInArc(row.provider) ? "placed_not_routable" : undefined)),
+    accountNotUsedInArc: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountNotUsedInArc?.(row) === true
+        : keptOutFor(row)?.notUsedInArc === true || allOffInArc(row.provider),
+    accountCanBill: (row) =>
+      named.hasNamedAccount?.(row)
+        ? named.accountCanBill(row)
+        : allOffInArc(row.provider) || (keptOutFor(row)?.canBill ?? true),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
     noteNeedsOk: noteChatNeedsOk,
@@ -1395,24 +1689,173 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
  * asked (`routable`), so a kept-out provider offers only the models the
  * operator allowed one by one, as the implicit default does.
  */
-export function autoProvidersInRoutingOrder(cfg: PlayerOneConfig): {
+export type AutoRowQuery = {
+  provider: string;
+  model: string;
+  /** Optional `@profileId` payer-affinity subset when an Auto list pins specific accounts. */
+  allowedProfileIds?: readonly string[];
+};
+
+export type AutoProvidersOrderResult = {
   providers: string[];
-  routable: (row: { provider: string; model: string }) => boolean;
-} {
-  return withAuthProfileStoreReadScope(() => autoProvidersInRoutingOrderInScope(cfg));
+  routable: (row: AutoRowQuery) => boolean;
+  /** Ready profiles in active pool order for this `(provider, model, allowedProfileIds?)` row. */
+  readyProfiles: (row: AutoRowQuery) => readonly string[];
+  /** Active account pool metadata, when resolved. */
+  pool?: { id: string; name: string; isDefault: boolean };
+  /** Effective provider order derived from the active pool's accountOrder (with legacy fallback). */
+  effectiveProviderOrder?: readonly string[];
+};
+
+function isTemporaryAvailabilityReason(reason: AvailabilityReasonCode): boolean {
+  return reason === "cooldown_account" || reason === "cooldown_account_model" || reason === "connection_unreachable";
 }
 
-function autoProvidersInRoutingOrderInScope(cfg: PlayerOneConfig): {
-  providers: string[];
-  routable: (row: { provider: string; model: string }) => boolean;
-} {
+export function autoProvidersInRoutingOrder(
+  cfg: PlayerOneConfig,
+  opts?: {
+    poolId?: string;
+    agentId?: string;
+    projectId?: string;
+    /** "live" (default) excludes cooling/unreachable accounts; "structural" keeps temporary holds eligible for UI availability. */
+    availability?: "live" | "structural";
+  },
+): AutoProvidersOrderResult {
+  return withAuthProfileStoreReadScope(() => autoProvidersInRoutingOrderInScope(cfg, opts));
+}
+
+function autoProvidersInRoutingOrderInScope(
+  cfg: PlayerOneConfig,
+  opts?: {
+    poolId?: string;
+    agentId?: string;
+    projectId?: string;
+    availability?: "live" | "structural";
+  },
+): AutoProvidersOrderResult {
+  const activePool =
+    opts && (opts.poolId !== undefined || opts.agentId !== undefined || opts.projectId !== undefined)
+      ? resolveEffectivePoolWithMeta(opts).pool
+      : (() => {
+          try {
+            const def = readDefaultAccountPool();
+            if (def) {
+              return def;
+            }
+            if (!isRoutingStoreAvailable()) {
+              if (isPoolFenceSeen()) {
+                return emptyDefaultFailClosedPool();
+              }
+              warnRoutingDbDegraded();
+            }
+            return undefined;
+          } catch {
+            if (isPoolFenceSeen()) {
+              return emptyDefaultFailClosedPool();
+            }
+            warnRoutingDbDegraded();
+            return undefined;
+          }
+        })();
+  const poolMeta = activePool
+    ? { id: activePool.id, name: activePool.name, isDefault: activePool.isDefault }
+    : undefined;
+  if (activePool?.disabledKinds?.chat === true) {
+    return {
+      providers: [],
+      routable: () => false,
+      readyProfiles: () => [],
+      ...(poolMeta ? { pool: poolMeta } : {}),
+    };
+  }
   const ids = resolveProviderConnectivity(cfg).ids;
   const compiled = compileRoutes(cfg);
+  const store = (() => {
+    try {
+      return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    } catch {
+      return null;
+    }
+  })();
+  const scopedIds = ids.filter((id) => providerServesChatInPool(id, activePool, store));
+  const poolProviderOrder = effectiveProviderOrderForPool(activePool, compiled.providerOrder, store);
+  const providersWithProfiles = new Set<string>();
+  if (store?.profiles) {
+    for (const cred of Object.values(store.profiles)) {
+      if (isManagedInfrastructureCredential(cred) || cred.type === "machine") {
+        continue;
+      }
+      providersWithProfiles.add(normalizeProviderIdForAuth(cred.provider));
+    }
+  }
+  const evaluateRow = createBatchAvailabilityEvaluator({
+    kind: "chat",
+    ...(activePool ? { poolId: activePool.id } : {}),
+    caller: "automatic",
+    deps: {
+      store,
+      readPool: (id) => (activePool && id === activePool.id ? activePool : readAccountPool(id)),
+    },
+  });
+  const verdictCache = new Map<string, AvailabilityVerdict | null>();
+  const verdictFor = (row: AutoRowQuery): AvailabilityVerdict | null => {
+    const normProvider = normalizeProviderIdForAuth(row.provider);
+    if (!providersWithProfiles.has(normProvider) && row.allowedProfileIds === undefined) {
+      if (!providerServesChatInPool(row.provider, activePool, store)) {
+        return evaluateRow({ provider: row.provider, model: row.model });
+      }
+      return null;
+    }
+    const allowedKey = row.allowedProfileIds ? row.allowedProfileIds.join("\0") : "";
+    const cacheKey = `${row.provider}\0${row.model}\0${allowedKey}`;
+    let verdict = verdictCache.get(cacheKey);
+    if (verdict === undefined) {
+      verdict = evaluateRow(
+        { provider: row.provider, model: row.model },
+        row.allowedProfileIds !== undefined ? { allowedProfileIds: row.allowedProfileIds } : undefined,
+      );
+      verdictCache.set(cacheKey, verdict);
+    }
+    return verdict;
+  };
+  const mode = opts?.availability ?? "live";
   let keptOut: KeptOutProviders | undefined;
-  const judge = routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: ids })));
+  const judge = routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: scopedIds })));
   return {
-    providers: orderConnectedProviders(ids, compiled.providerOrder),
-    routable: (row) => judge(row).routable,
+    providers: orderConnectedProviders(scopedIds, poolProviderOrder),
+    ...(poolMeta ? { pool: poolMeta } : {}),
+    ...(poolProviderOrder ? { effectiveProviderOrder: poolProviderOrder } : {}),
+    routable: (row) => {
+      if (!judge({ provider: row.provider, model: row.model }).routable) {
+        return false;
+      }
+      const verdict = verdictFor(row);
+      if (!verdict) {
+        return true;
+      }
+      if (verdict.automatic) {
+        return true;
+      }
+      if (mode === "structural") {
+        const key = modelKey(row.provider, row.model);
+        const explicitlyAllowed = compiled.allowedModels.has(key);
+        return verdict.accounts.some(
+          (account) =>
+            isTemporaryAvailabilityReason(account.status) &&
+            (explicitlyAllowed ||
+              !store ||
+              readAccountPlace(store, account.profileId, "chat", row.model) === "routable"),
+        );
+      }
+      return false;
+    },
+    readyProfiles: (row) => {
+      if (!judge({ provider: row.provider, model: row.model }).routable) {
+        return [];
+      }
+      const verdict = verdictFor(row);
+      return verdict?.automatic ? verdict.readyProfiles : [];
+    },
   };
 }
 
@@ -1425,28 +1868,233 @@ function autoProvidersInRoutingOrderInScope(cfg: PlayerOneConfig): {
  * no provider, the route has no model and the chat reads "Select a model":
  * routing does not fall back to a row kept out.
  */
+function resolveEffectivePoolWithMeta(
+  ctx: Pick<RoutingContext, "poolId" | "sessionPoolAssignedBy" | "agentId" | "projectId">,
+): ResolvedActivePool {
+  const explicitPoolId = ctx.poolId?.trim().toLowerCase();
+  try {
+    return resolveActivePoolForContext(
+      {
+        sessionPoolId: ctx.poolId,
+        sessionPoolAssignedBy: ctx.sessionPoolAssignedBy,
+        agentId: ctx.agentId,
+        projectId: ctx.projectId,
+      },
+      {
+        readPool: readAccountPool,
+        readDefaultPool: readDefaultAccountPool,
+      },
+    );
+  } catch {
+    const sessionSource: ActivePoolSource =
+      ctx.sessionPoolAssignedBy === "inherited" ? "session_inherited" : "session_explicit";
+    const poolSource: ActivePoolSource = explicitPoolId ? sessionSource : "default";
+    if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
+      return {
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: poolSource,
+        exists: false,
+      };
+    }
+    if (isPoolFenceSeen()) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: emptyDefaultFailClosedPool(),
+        source: poolSource,
+        exists: true,
+        storeUnavailableFenced: true,
+      };
+    }
+    warnRoutingDbDegraded();
+    return {
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      pool: undefined,
+      source: poolSource,
+      exists: true,
+    };
+  }
+}
+
+function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefined {
+  const pool = resolved.pool;
+  if (!pool) {
+    return undefined;
+  }
+  if (pool.disabledKinds?.chat === true) {
+    return `Chat is turned off for ${pool.name}. Turn chat back on for that pool or choose another pool.`;
+  }
+  if (pool.id === UNREADABLE_ACTIVE_POOL_ID) {
+    return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+  }
+  if (isHardPoolFenceId(pool.id) && !resolved.exists) {
+    if (!isRoutingStoreAvailable()) {
+      return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
+    }
+    return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
+  }
+  // Default's empty list may still serve a keyless provider (no stored profile) through its payer policy.
+  if (isHardPoolFenceId(pool.id) && pool.accountOrder.length === 0) {
+    return `Account pool "${pool.name}" has no accounts configured for chat. Add an account to that pool or choose another pool.`;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a provider with no stored account serves in `pool` (D-1207 review P2-6). Its config-defined account
+ * (`<provider>:config`, an Accounts row) is a real member: once that row sits in some pool, the provider serves only
+ * the pools that list it. A keyless provider with no such row anywhere (a fixture, the test harness) keeps the payer
+ * policy: outside a hard fence only.
+ */
+export function keylessProviderInPool(providerId: string, pool: AccountPool | undefined): boolean {
+  if (!pool) {
+    return true;
+  }
+  const configIds = new Set([`${providerId}:config`, `${normalizeProviderIdForAuth(providerId)}:config`]);
+  if (pool.accountOrder.some((id) => configIds.has(id))) {
+    return true;
+  }
+  let listedElsewhere = false;
+  try {
+    listedElsewhere = listAccountPools().some((other) => other.accountOrder.some((id) => configIds.has(id)));
+  } catch {
+    listedElsewhere = true;
+  }
+  return !listedElsewhere && !isHardPoolFenceId(pool.id);
+}
+
+function providerServesChatInPool(
+  providerId: string,
+  pool: AccountPool | undefined,
+  store: AuthProfileStore | null,
+): boolean {
+  if (pool?.disabledKinds?.chat === true) {
+    return false;
+  }
+  // Payer policy, not membership (D-1207): outside a hard fence a provider with no stored profile at all (keyless,
+  // fixture, custom endpoint) may serve, as env keys and managed infrastructure may. A stored profile is reached only
+  // through the active pool's own list, Default's included.
+  const payerFallback = !isHardPoolFenceId(pool?.id);
+  if (!store?.profiles) {
+    return payerFallback && isProviderExtensionAvailableForRouter(providerId);
+  }
+  const normalizedTarget = normalizeProviderIdForAuth(providerId);
+  const matchingIds: string[] = [];
+  let sawProviderProfile = false;
+  for (const [id, cred] of Object.entries(store.profiles)) {
+    if (normalizeProviderIdForAuth(cred.provider) !== normalizedTarget) {
+      continue;
+    }
+    sawProviderProfile = true;
+    if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
+      continue;
+    }
+    if (!pool || pool.accountOrder.includes(id)) {
+      matchingIds.push(id);
+    }
+  }
+  if (matchingIds.length === 0) {
+    if (sawProviderProfile) {
+      // Stored profiles exist for this provider, but none are eligible operator chat accounts
+      // (e.g. machine-only, platform-managed infrastructure, or outside a named pool).
+      return false;
+    }
+    // Keyless, fixture, or custom operator-defined provider without stored credentials:
+    // rely on catalogue chat capability once the provider extension is available.
+    if (!isProviderExtensionAvailableForRouter(providerId)) {
+      return false;
+    }
+    return keylessProviderInPool(providerId, pool);
+  }
+  return matchingIds.some((id) => {
+    const cred = store.profiles[id];
+    return (
+      Boolean(cred) && isCredentialExtensionInstalled(cred) && servedKindsOfStoredProfile(store, id).includes("chat")
+    );
+  });
+}
+
+function effectiveProviderOrderForPool(
+  activePool: AccountPool | undefined,
+  legacyProviderOrder: readonly string[] | undefined,
+  store: AuthProfileStore | null,
+): string[] | undefined {
+  if (!activePool || activePool.accountOrder.length === 0) {
+    return legacyProviderOrder ? [...legacyProviderOrder] : undefined;
+  }
+  const fromPool = deriveProviderOrderFromPool(
+    activePool.accountOrder,
+    (profileId) => store?.profiles?.[profileId]?.provider,
+  );
+  if (fromPool.length === 0) {
+    return legacyProviderOrder ? [...legacyProviderOrder] : undefined;
+  }
+  const seen = new Set(fromPool);
+  const merged = [...fromPool];
+  for (const provider of legacyProviderOrder ?? []) {
+    if (!seen.has(provider)) {
+      seen.add(provider);
+      merged.push(provider);
+    }
+  }
+  return merged;
+}
+
 function implicitDefaultChain(params: {
   cfg: PlayerOneConfig;
   connectedIds: string[];
   providerOrder?: string[];
   unavailable?: ReadonlySet<string>;
   judge?: ChatRowJudge;
+  activePool?: AccountPool;
 }): CompiledChain {
-  const { cfg, judge } = params;
+  const { cfg, judge, activePool } = params;
+  if (activePool?.disabledKinds?.chat === true) {
+    return { refs: [], raw: [], dropped: [] };
+  }
+  let store: AuthProfileStore | null = null;
+  try {
+    store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  } catch {
+    store = null;
+  }
   const unavailable = params.unavailable ?? NO_MODELS;
-  const orderedIds = orderConnectedProviders(params.connectedIds, params.providerOrder);
+  const effectiveOrder = effectiveProviderOrderForPool(activePool, params.providerOrder, store);
+  // Providers the active pool's own list holds, Default's included (D-1207). Outside a hard payer fence a provider
+  // with no stored profile at all (keyless) also counts, as `providerServesChatInPool` says.
+  const poolProviderSet = activePool
+    ? new Set(
+        deriveProviderOrderFromPool(activePool.accountOrder, (profileId) => store?.profiles?.[profileId]?.provider).map(
+          (id) => normalizeProviderIdForAuth(id),
+        ),
+      )
+    : undefined;
+  const storedProviders = new Set(
+    Object.values(store?.profiles ?? {}).map((cred) => normalizeProviderIdForAuth(cred.provider)),
+  );
+  const candidateIds = poolProviderSet
+    ? params.connectedIds.filter((id) => {
+        const key = normalizeProviderIdForAuth(id);
+        return poolProviderSet.has(key) || (!storedProviders.has(key) && keylessProviderInPool(id, activePool));
+      })
+    : params.connectedIds;
+  const orderedIds = orderConnectedProviders(candidateIds, effectiveOrder);
   const refs: ModelRef[] = [];
   const dropped: RouteDroppedModel[] = [];
   for (const providerId of orderedIds) {
     if (refs.length >= IMPLICIT_DEFAULT_CHAIN_CAP) {
       break;
     }
+    // Skip non-chat providers/accounts (e.g. ElevenLabs, Voyage, Brave) so they never break chat routing.
+    if (!providerServesChatInPool(providerId, activePool, store)) {
+      continue;
+    }
     const top = flagshipForProvider(cfg, providerId);
     const topVerdict = top && judge ? judge({ provider: providerId, model: top }) : undefined;
     if (top && topVerdict && !topVerdict.routable) {
       dropped.push({
         ref: modelKey(providerId, top),
-        reason: topVerdict.drop,
+        reason: rowDropReason(topVerdict),
         ...(topVerdict.level === "account" && topVerdict.needsOk ? { needsOk: true as const } : {}),
       });
     }
@@ -1476,6 +2124,14 @@ function flagshipForProvider(
   /** Models never to answer with (rows the rule keeps out); the next best row answers instead. */
   exclude?: (model: string) => boolean,
 ): string | undefined {
+  // Built-in uncurated live-discovery providers (e.g. Groq) mix audio/TTS/guard
+  // models into their live `/models` list with no chat-capability grading, so
+  // automatic flagship selection must never guess a default chat model for them.
+  // Their chat models run only where the operator explicitly names them (chain,
+  // rule, fallback, or pin).
+  if (isLiveDiscoveredChatProvider(providerId)) {
+    return undefined;
+  }
   const configured = cfg.models?.providers?.[providerId]?.models;
   const models =
     exclude && Array.isArray(configured)
@@ -1500,6 +2156,9 @@ function flagshipForProvider(
       const caps =
         (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
         primedCatalog?.capabilities.get(key);
+      if (caps?.chat === "unsupported" || isCuratedChatUnsupported(providerId, id)) {
+        continue;
+      }
       const costUnknown =
         (m as { costUnknown?: boolean }).costUnknown === true || primedCatalog?.costUnknownKeys?.has(key) === true;
       const tier = flagshipTier({
@@ -1521,7 +2180,10 @@ function flagshipForProvider(
     }
   }
   const isManualOnly = (id: string) =>
-    primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true || isCuratedManualOnly(providerId, id);
+    primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true ||
+    isCuratedManualOnly(providerId, id) ||
+    isCuratedChatUnsupported(providerId, id) ||
+    primedCatalog?.capabilities.get(modelKey(providerId, id))?.chat === "unsupported";
   const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);
   if (ranked) {
     const eligible = ranked.filter((id) => !isManualOnly(id) && (!exclude || !exclude(id)));
@@ -1618,15 +2280,16 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
   // about routing's configuration, not about the credentials.
   const judge = modelSwitchJudge(compiled);
   const routedRow = (key: string, onPurpose: boolean): boolean => {
-    const slash = key.indexOf("/");
-    const verdict = judge({ provider: key.slice(0, slash), model: key.slice(slash + 1) });
+    const bare = splitTrailingAuthProfile(key).model;
+    const slash = bare.indexOf("/");
+    const verdict = judge({ provider: bare.slice(0, slash), model: bare.slice(slash + 1) });
     return verdict.routable || onPurpose;
   };
   for (const rule of compiled.rules) {
     for (const [index, key] of reachable(rule.chain).entries()) {
       const writtenFirst = index === 0 && key === rule.chain.firstEntryKey;
       if (routedRow(key, writtenFirst && !rule.catalogueDerived && !rule.chain.auto)) {
-        keys.add(key);
+        keys.add(splitTrailingAuthProfile(key).model);
       }
     }
   }
@@ -1634,7 +2297,7 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
   if (defaultKeys.length > 0) {
     for (const key of defaultKeys) {
       if (routedRow(key, false)) {
-        keys.add(key);
+        keys.add(splitTrailingAuthProfile(key).model);
       }
     }
   } else {
@@ -1684,6 +2347,8 @@ function resolveNeedChain(params: {
   /** The route the context gets without its need: its primary is the job's account and own model. */
   base: () => ResolvedRoute;
   judge: ChatRowJudge;
+  activePool?: AccountPool;
+  checkAvailability?: RowAvailabilityCheck;
 }): { chain: CompiledChain; pick?: NeedPick } {
   const empty: CompiledChain = { refs: [], raw: [], dropped: [] };
   const named = params.account?.provider?.trim() ? params.account : undefined;
@@ -1707,14 +2372,34 @@ function resolveNeedChain(params: {
           return { ref: primary, ...(thinking ? { thinking } : {}) };
         })()
       : undefined;
+  // An account outside the pool's connected set has nothing to pick from, whichever pool and however few are
+  // connected: say why, not that its models miss the need. The set is the pool's, so a provider connected on the
+  // instance but with no account in this pool is told that. With a model of its own, the job keeps it as before.
+  const account = normalizeProviderId(provider);
+  if (!sessionModel && !params.connected.set.has(account)) {
+    const connectedElsewhere =
+      params.activePool !== undefined &&
+      resolveProviderConnectivity(params.cfg).ids.some((id) => normalizeProviderId(id) === account);
+    return {
+      chain: empty,
+      pick: {
+        need: params.need,
+        account: { provider: account, ...(named?.profileId ? { profileId: named.profileId } : {}) },
+        source: "none",
+        refused: connectedElsewhere
+          ? `${account} has no account in ${params.activePool?.name ?? "this pool"}`
+          : `${account} is not connected`,
+        refusedBy: "no-model",
+      },
+    };
+  }
   const pick = pickFor(params.need, {
     cfg: params.cfg,
     account: { provider, ...(named?.profileId ? { profileId: named.profileId } : {}) },
     ...(sessionModel ? { sessionModel } : {}),
     attended: params.attended,
     usable: (ref) =>
-      (params.connected.set.size === 0 || params.connected.set.has(ref.provider)) &&
-      !params.compiled.unavailable.has(modelKey(ref.provider, ref.model)),
+      params.connected.set.has(ref.provider) && !params.compiled.unavailable.has(modelKey(ref.provider, ref.model)),
     // A need is a choice Player One makes by itself: the rule, on the job's own account.
     routable: (ref) =>
       params.judge({
@@ -1736,17 +2421,21 @@ function resolveNeedChain(params: {
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
     disabledProviders: params.compiled.disabledProviders,
+    chainAccounts: params.compiled.chainAccounts,
   });
   const chain = restrictToConnectedProviders({
     chain: { ...compiled, dropped: [] },
     connected: params.connected.set,
     disabled: params.connected.disabled,
     report: false,
+    ...(params.activePool ? { activePool: params.activePool } : {}),
+    ...(params.checkAvailability ? { checkAvailability: params.checkAvailability } : {}),
   });
   return {
     chain: {
       refs: chain.refs.slice(0, NEED_CHAIN_CAP),
       raw: chain.raw.slice(0, NEED_CHAIN_CAP),
+      ...(chain.profiles ? { profiles: chain.profiles.slice(0, NEED_CHAIN_CAP) } : {}),
       dropped: [],
       ...(chain.thinking ? { thinking: chain.thinking } : {}),
     },
@@ -1765,6 +2454,9 @@ export function resolveNeedPickOnAccount(params: {
   need: RoutingNeed;
   account: NonNullable<RoutingContext["account"]>;
   attended: boolean;
+  poolId?: string;
+  agentId?: string;
+  projectId?: string;
 }): { pick?: NeedPick; refs: ModelRef[]; thinking?: Record<string, ThinkLevel> } {
   return withAuthProfileStoreReadScope(() => resolveNeedPickOnAccountInScope(params));
 }
@@ -1774,6 +2466,17 @@ function resolveNeedPickOnAccountInScope(params: Parameters<typeof resolveNeedPi
   refs: ModelRef[];
   thinking?: Record<string, ThinkLevel>;
 } {
+  const hasPoolScope = Boolean(params.poolId || params.agentId || params.projectId);
+  const resolvedPool = hasPoolScope
+    ? resolveActivePoolForContext({
+        ...(params.poolId ? { sessionPoolId: params.poolId } : {}),
+        ...(params.agentId ? { agentId: params.agentId } : {}),
+        ...(params.projectId ? { projectId: params.projectId } : {}),
+      })
+    : undefined;
+  if (resolvedPool && formatPoolRefusalReason(resolvedPool)) {
+    return { refs: [] };
+  }
   const compiled = compileRoutes(params.cfg);
   const connectivity = resolveProviderConnectivity(params.cfg);
   const connected = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
@@ -1786,7 +2489,15 @@ function resolveNeedPickOnAccountInScope(params: Parameters<typeof resolveNeedPi
     account: params.account,
     attended: params.attended,
     base: () => noRoute([], "the job names its account"),
-    judge: routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: connected.ids }))),
+    judge: routerChatJudge(
+      compiled,
+      () =>
+        (keptOut ??= resolveKeptOutProviders({
+          connectedIds: connected.ids,
+          ...(resolvedPool ? { poolId: resolvedPool.poolId } : {}),
+        })),
+    ),
+    ...(resolvedPool?.pool ? { activePool: resolvedPool.pool } : {}),
   });
   return {
     ...(pick ? { pick } : {}),
@@ -1801,6 +2512,8 @@ function toResolved(params: {
   source: RoutedRoute["source"];
   role?: string;
   matchedRuleId?: string;
+  poolId?: string;
+  poolName?: string;
   voiceSpecific?: boolean;
   sessionId?: string;
   needPick?: NeedPicked;
@@ -1813,15 +2526,19 @@ function toResolved(params: {
   // next model when EVERY account is cooled. See agents/cooldown + auth-profiles.
   const chain = params.chain;
   const primary = chain.refs[0];
+  const primaryProfileId = chain.profiles?.[0];
   const route: RoutedRoute = {
     primary,
     fallbacks: chain.raw.slice(1),
     role: params.role,
     source: params.source,
     matchedRuleId: params.matchedRuleId,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.poolName ? { poolName: params.poolName } : {}),
     ...(params.voiceSpecific ? { voiceSpecific: true } : {}),
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
     ...(chain.thinking && chain.thinking.size > 0 ? { thinking: Object.fromEntries(chain.thinking) } : {}),
+    ...(primaryProfileId ? { primaryProfileId } : {}),
     ...(params.needPick
       ? {
           needPick: {
@@ -1833,7 +2550,9 @@ function toResolved(params: {
             ? { authProfile: params.needPick.account.profileId }
             : {}),
         }
-      : {}),
+      : primaryProfileId
+        ? { authProfile: primaryProfileId }
+        : {}),
   };
   if (params.quiet) {
     return route;
@@ -1874,8 +2593,10 @@ export function resolveRoute(params: { cfg: PlayerOneConfig | undefined; context
 function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
-  const facts = resolutionFacts(cfg, compiled);
-  const route = resolveRouteTier({ cfg, context: params.context, compiled, facts });
+  const resolvedPool = resolveEffectivePoolWithMeta(params.context);
+  const activePool = resolvedPool.pool;
+  const facts = resolutionFacts(cfg, compiled, activePool);
+  const route = resolveRouteTier({ cfg, context: params.context, compiled, facts, resolvedPool });
   const restored = appendLastResortQuarantined({
     route,
     retryable: compiled.retryableUnavailable,
@@ -1883,36 +2604,79 @@ function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context
     cfg,
     judge: facts.judge,
   });
+  // Which tier chose the pool and whether it exists, kept beside poolId so a caller can say why this pool is in force
+  // and tell a deleted pool from Default. Reported only: nothing here decides a route.
+  const poolMeta = {
+    poolSource: resolvedPool.source,
+    poolExists: resolvedPool.exists,
+    ...(resolvedPool.storeUnavailableFenced ? { poolStoreUnavailableFenced: true as const } : {}),
+  };
   if (!restored.primary) {
-    return restored;
+    return activePool
+      ? {
+          ...restored,
+          poolId: restored.poolId ?? activePool.id,
+          poolName: restored.poolName ?? activePool.name,
+          ...poolMeta,
+        }
+      : { ...restored, ...poolMeta };
   }
-  const resolved = putSubscriptionsFirst({ route: restored, cfg, compiled, facts });
-  const autoPick = autoPickFor(compiled, params.context, resolved.source);
-  return autoPick ? { ...resolved, autoPick } : resolved;
+  const autoPick = autoPickFor(compiled, params.context, restored.source, activePool);
+  const withPool: RoutedRoute = {
+    ...restored,
+    ...(autoPick ? { autoPick } : {}),
+    ...(activePool ? { poolId: restored.poolId ?? activePool.id, poolName: restored.poolName ?? activePool.name } : {}),
+    ...poolMeta,
+  };
+  const routeDecision = buildRouteDecisionFromRoute({
+    route: withPool,
+    rules: compiled.rules,
+    poolName: withPool.poolName,
+  });
+  return routeDecision ? { ...withPool, routeDecision } : withPool;
 }
 
 /** What one resolution reads lazily and shares between its tiers. */
 type ResolutionFacts = {
   /** The connected providers, read on first ask. */
-  connected: () => { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
+  connected: () => {
+    ids: string[];
+    set: ReadonlySet<string>;
+    disabled: ReadonlySet<string>;
+  };
   /** The providers kept out for chat among them, read on first ask. */
   keptOut: () => KeptOutProviders;
   /** The one rule for a chat row (routerChatJudge). */
   judge: ChatRowJudge;
+  /** Unified availability check for absent extensions and pool membership across all pools. */
+  checkAvailability: RowAvailabilityCheck;
 };
 
-function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): ResolutionFacts {
+function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes, activePool?: AccountPool): ResolutionFacts {
   // Resolved lazily and reused: the activation and session tiers return before
   // any connection check, and this reads the providers store. Deliberately NOT
   // folded into compileRoutes -- that cache keys on the routing-store revision
   // and the catalogue signature, and a provider connect bumps neither, so a
   // compile-time filter would ignore a provider until an unrelated routing
   // write (the same reason the implicit chain is computed per call).
+  let storeMemo: AuthProfileStore | null | undefined;
+  const readStoreOnce = (): AuthProfileStore | null => {
+    if (storeMemo === undefined) {
+      try {
+        storeMemo = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      } catch {
+        storeMemo = null;
+      }
+    }
+    return storeMemo;
+  };
   let connections: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> } | undefined;
   const connected = () => {
     if (!connections) {
       const connectivity = resolveProviderConnectivity(cfg);
-      connections = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
+      const store = readStoreOnce();
+      const ids = connectivity.ids.filter((id) => providerServesChatInPool(id, activePool, store));
+      connections = { ids, set: new Set(ids), disabled: connectivity.disabled };
     }
     return connections;
   };
@@ -1920,76 +2684,62 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): Resolu
   // and only when a row asks.
   let keptOutMemo: KeptOutProviders | undefined;
   const keptOut = (): KeptOutProviders => (keptOutMemo ??= resolveKeptOutProviders({ connectedIds: connected().ids }));
-  return { connected, keptOut, judge: routerChatJudge(compiled, keptOut) };
-}
-
-/**
- * The subscription step (canon/provider-preference.ts), the one place it is
- * taken: no per-token row is tried before a subscription that serves the same
- * model and that the operator's provider order puts first; the row stays in
- * the chain after it. The subscription must itself be one the rule lets run
- * by itself for chat (`subscriptionAlternativeFor`), so a subscription
- * switched off for chat is never put ahead. A subscription put ahead takes the
- * level written on the row it serves. A pick by need is left as it is, so its
- * route keeps the job's account and credential (`authProfile`); the walk
- * cannot tell a need's chain from another and may still put a judged
- * subscription ahead of it, as it did before.
- */
-function putSubscriptionsFirst(params: {
-  route: RoutedRoute;
-  cfg: PlayerOneConfig;
-  compiled: CompiledRoutes;
-  facts: ResolutionFacts;
-}): RoutedRoute {
-  const { route } = params;
-  if (route.source === "need") {
-    return route;
-  }
-  type Row = { ref: ModelRef; raw: string };
-  const rows: Row[] = [{ ref: route.primary, raw: modelKey(route.primary.provider, route.primary.model) }];
-  for (const raw of route.fallbacks) {
-    const ref = splitRouteKey(raw);
-    if (!ref) {
-      return route;
+  let batchEvaluator: ReturnType<typeof createBatchAvailabilityEvaluator> | undefined;
+  let providersWithProfilesMemo: ReadonlySet<string> | undefined;
+  let managedOnlyProvidersMemo: ReadonlySet<string> | undefined;
+  const checkAvailability: RowAvailabilityCheck = (ref, profileId) => {
+    const store = readStoreOnce();
+    if (!store?.profiles) {
+      return undefined;
     }
-    rows.push({ ref, raw });
-  }
-  const servedFor = new Map<string, string>();
-  const facts = {
-    judge: params.facts.judge,
-    connectivity: () => params.facts.connected(),
-    unavailable: params.compiled.unavailable,
-    providerOrder: params.compiled.providerOrder ?? [],
-  };
-  const ordered = orderSubscriptionsFirst(rows, {
-    key: (row) => row.raw,
-    subscriptionFor: (row) => {
-      const alternative = subscriptionAlternativeFor(row.ref, params.cfg, facts);
-      if (!alternative) {
+    if (!providersWithProfilesMemo || !managedOnlyProvidersMemo) {
+      const operatorProviders = new Set<string>();
+      const managedProviders = new Set<string>();
+      for (const cred of Object.values(store.profiles)) {
+        if (cred.type === "machine") {
+          continue;
+        }
+        const normalized = normalizeProviderIdForAuth(cred.provider);
+        if (isManagedInfrastructureCredential(cred)) {
+          managedProviders.add(normalized);
+          continue;
+        }
+        operatorProviders.add(normalized);
+      }
+      providersWithProfilesMemo = operatorProviders;
+      managedOnlyProvidersMemo = new Set([...managedProviders].filter((provider) => !operatorProviders.has(provider)));
+    }
+    if (profileId) {
+      const pinnedCred = store.profiles[profileId];
+      if (!pinnedCred) {
         return undefined;
       }
-      const raw = modelKey(alternative.provider, alternative.model);
-      servedFor.set(raw, row.raw);
-      return { ref: alternative, raw };
-    },
-  });
-  if (ordered.every((row, index) => row.raw === rows[index]?.raw) && ordered.length === rows.length) {
-    return route;
-  }
-  const thinking = { ...route.thinking };
-  for (const [subscription, row] of servedFor) {
-    const level = route.thinking?.[row];
-    if (level && !thinking[subscription]) {
-      thinking[subscription] = level;
+      if (isManagedInfrastructureCredential(pinnedCred)) {
+        return "managed_only";
+      }
     }
-  }
-  const [primary, ...rest] = ordered;
-  return {
-    ...route,
-    primary: primary.ref,
-    fallbacks: rest.map((row) => row.raw),
-    ...(Object.keys(thinking).length > 0 ? { thinking } : {}),
+    const normProvider = normalizeProviderIdForAuth(ref.provider);
+    if (!profileId && managedOnlyProvidersMemo.has(normProvider)) {
+      return "managed_only";
+    }
+    if (!profileId && !providersWithProfilesMemo.has(normProvider)) {
+      return undefined;
+    }
+    batchEvaluator ??= createBatchAvailabilityEvaluator({
+      kind: "chat",
+      ...(activePool ? { poolId: activePool.id } : {}),
+      caller: "automatic",
+      deps: {
+        store,
+        readPool: (id) => (activePool && id === activePool.id ? activePool : readAccountPool(id)),
+      },
+    });
+    const verdict = batchEvaluator(ref, profileId ? { profileId } : undefined);
+    return verdict.reason === "extension_not_installed" || verdict.reason === "not_in_pool"
+      ? verdict.reason
+      : undefined;
   };
+  return { connected, keptOut, judge: routerChatJudge(compiled, keptOut), checkAvailability };
 }
 
 /** `provider/model` as a reference, split at the first slash, or undefined when either half is missing. */
@@ -2010,8 +2760,9 @@ function autoPickFor(
   compiled: CompiledRoutes,
   ctx: RoutingContext,
   source: RoutedRoute["source"],
+  activePool?: AccountPool,
 ): RoutedRoute["autoPick"] {
-  if (source !== "rule" && source !== "default" && source !== "platform") {
+  if (source !== "rule" && source !== "pool_strategy" && source !== "default" && source !== "platform") {
     return undefined;
   }
   for (const rule of compiled.rules) {
@@ -2022,6 +2773,12 @@ function autoPickFor(
       continue;
     }
     return rule.chain.auto ? { models: rule.chain.raw, ruleId: rule.id } : undefined;
+  }
+  if (activePool?.strategy.kind === "auto") {
+    return { models: activePool.strategy.models ?? [] };
+  }
+  if (source === "pool_strategy") {
+    return undefined;
   }
   return compiled.defaultChain?.auto ? { models: compiled.defaultChain.raw } : undefined;
 }
@@ -2067,19 +2824,33 @@ function appendLastResortQuarantined(params: {
   if (params.retryable.size === 0 || !route.dropped?.length) {
     return route;
   }
-  const inChain = new Set([
-    ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
+  const inChainRaw = new Set([
+    ...(route.primary
+      ? [
+          route.primaryProfileId
+            ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
+            : modelKey(route.primary.provider, route.primary.model),
+        ]
+      : []),
     ...route.fallbacks,
+  ]);
+  const inChainBare = new Set([
+    ...(route.primary && !route.primaryProfileId ? [modelKey(route.primary.provider, route.primary.model)] : []),
+    ...route.fallbacks.filter((fb) => !splitTrailingAuthProfile(fb).profile),
   ]);
   const candidates: string[] = [];
   for (const entry of route.dropped) {
-    if (entry.reason !== "flagged_unavailable" || !params.retryable.has(entry.ref)) {
+    const { model: bareKey, profile: entryProfileId } = splitTrailingAuthProfile(entry.ref);
+    if (entry.reason !== "flagged_unavailable" || !params.retryable.has(bareKey)) {
       continue;
     }
-    if (inChain.has(entry.ref)) {
+    if (inChainRaw.has(entry.ref) || (!entryProfileId && inChainBare.has(bareKey))) {
       continue;
     }
-    inChain.add(entry.ref);
+    inChainRaw.add(entry.ref);
+    if (!entryProfileId) {
+      inChainBare.add(bareKey);
+    }
     candidates.push(entry.ref);
   }
   if (candidates.length === 0) {
@@ -2088,12 +2859,15 @@ function appendLastResortQuarantined(params: {
   // Reached only when there is something to restore, so the providers read
   // stays off the per-message path. Provider connectivity is a hard fact
   // rather than a cached guess: retrying a model whose provider is not
-  // connected cannot succeed. An empty set means "no connection data", which
-  // restrictToConnectedProviders also treats as "do not filter".
+  // connected cannot succeed, and an empty set means nothing is: nothing is
+  // restored.
   const connected = new Set(connectedProviderIds(params.cfg));
-  const restored = candidates.filter((key) => {
-    const ref = splitRouteKey(key);
-    return ref !== undefined && (connected.size === 0 || connected.has(ref.provider)) && params.judge(ref).routable;
+  const restored = candidates.filter((entryRef) => {
+    const { model: bareKey, profile: profileId } = splitTrailingAuthProfile(entryRef);
+    const ref = splitRouteKey(bareKey);
+    return (
+      ref !== undefined && connected.has(ref.provider) && params.judge(profileId ? { ...ref, profileId } : ref).routable
+    );
   });
   if (restored.length === 0) {
     return route;
@@ -2119,10 +2893,12 @@ function appendLastResortQuarantined(params: {
     // chain: the first leads and the rest follow, as they would have trailed a
     // healthy primary.
     const [first, ...rest] = restored;
-    const slash = first.indexOf("/");
+    const { model: firstBare, profile: firstProfileId } = splitTrailingAuthProfile(first);
+    const slash = firstBare.indexOf("/");
     return {
-      primary: { provider: first.slice(0, slash), model: first.slice(slash + 1) },
+      primary: { provider: firstBare.slice(0, slash), model: firstBare.slice(slash + 1) },
       fallbacks: rest,
+      ...(firstProfileId ? { primaryProfileId: firstProfileId, authProfile: firstProfileId } : {}),
       source: "platform",
       ...(route.dropped ? { dropped: route.dropped } : {}),
       restoredQuarantined: restored,
@@ -2140,10 +2916,17 @@ function resolveRouteTier(params: {
   context: RoutingContext;
   compiled: CompiledRoutes;
   facts: ResolutionFacts;
+  resolvedPool: ResolvedActivePool;
 }): ResolvedRoute {
-  const { cfg, compiled, facts } = params;
+  const { cfg, compiled, facts, resolvedPool } = params;
+  const activePool = resolvedPool.pool;
   const ctx = params.context;
-  const { connected, judge } = facts;
+  const { connected, judge, checkAvailability } = facts;
+
+  const poolRefusal = formatPoolRefusalReason(resolvedPool);
+  if (poolRefusal) {
+    return { ...noRoute([], poolRefusal), poolRefused: true as const };
+  }
 
   // Drops carried down from higher-precedence tiers that FULLY collapsed
   // (e.g. a per-chat /model pin whose model got flagged): the fall-through is
@@ -2166,13 +2949,26 @@ function resolveRouteTier(params: {
       compiled,
       connected,
       judge,
+      checkAvailability,
       withBypassed: (chain) => chain,
       bypassed: [],
       liveNeedDefault: () => null,
+      activePool,
       quiet: true,
     }));
   const needChain = (need: RoutingNeed) =>
-    resolveNeedChain({ cfg, need, compiled, connected: connected(), account: ctx.account, attended, base, judge });
+    resolveNeedChain({
+      cfg,
+      need,
+      compiled,
+      connected: connected(),
+      account: ctx.account,
+      attended,
+      base,
+      judge,
+      activePool,
+      checkAvailability,
+    });
   // A `{ need }` ref's chain, resolved for this call (it already keeps to the
   // connected providers); any other chain as it was compiled.
   const liveChain = (chain: CompiledChain | null): CompiledChain | null =>
@@ -2186,7 +2982,9 @@ function resolveRouteTier(params: {
     if (!chain) {
       return null;
     }
-    return chain.need ? needChain(chain.need).chain : judgeWrittenRoute({ chain, use, judge, firstRow });
+    return chain.need
+      ? needChain(chain.need).chain
+      : judgeWrittenRoute({ chain, use, judge, activePool, checkAvailability, firstRow });
   };
 
   const activation = getRouteActivation(ctx.sessionId);
@@ -2260,6 +3058,8 @@ function resolveRouteTier(params: {
           disabled: connected().disabled,
           report: !rule.catalogueDerived,
           judge,
+          activePool,
+          checkAvailability,
           // The first model of a rule the operator wrote is a choice on purpose.
           firstRowOnPurpose: !rule.catalogueDerived && !rule.chain.auto,
         });
@@ -2300,6 +3100,8 @@ function resolveRouteTier(params: {
       attended,
       base,
       judge,
+      activePool,
+      checkAvailability,
     });
     if (pick?.source === "none") {
       const label = job?.label ?? "this background job";
@@ -2324,38 +3126,55 @@ function resolveRouteTier(params: {
     }
   }
 
-  return resolveBelowNeedTiers({
+  const below = resolveBelowNeedTiers({
     cfg,
     ctx,
     compiled,
     connected,
     judge,
+    checkAvailability,
     withBypassed,
     bypassed,
     liveNeedDefault: (chain) => liveChain(chain),
+    activePool,
   });
+  if (below.source === "none" && resolvedPool.storeUnavailableFenced) {
+    return { ...noRoute(below.dropped ?? [], ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL), poolRefused: true as const };
+  }
+  return below;
 }
 
 /**
- * The tiers below the need tier: the built-in capability fallback, the
- * configured default chain, and the implicit default. The need tier reads the
- * same answer quietly for a job's base route, whose primary is the account a
- * pick by need stays on; a default chain written by need is then skipped
- * (`liveNeedDefault` answers null), because a need cannot name its own account.
+ * The tiers below the need tier: the built-in capability fallback, the active
+ * pool's strategy (D-1203 step 6), the configured default chain (step 7), and
+ * the implicit default from the active pool's account order (step 8). The need
+ * tier reads the same answer quietly for a job's base route, whose primary is
+ * the account a pick by need stays on; a default chain written by need is then
+ * skipped (`liveNeedDefault` answers null), because a need cannot name its own
+ * account.
  */
 function resolveBelowNeedTiers(params: {
   cfg: PlayerOneConfig;
   ctx: RoutingContext;
   compiled: CompiledRoutes;
-  connected: () => { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
+  connected: () => {
+    ids: string[];
+    set: ReadonlySet<string>;
+    disabled: ReadonlySet<string>;
+  };
   judge: ChatRowJudge;
+  checkAvailability: RowAvailabilityCheck;
   withBypassed: (chain: CompiledChain) => CompiledChain;
   bypassed: RouteDroppedModel[];
   liveNeedDefault: (chain: CompiledChain) => CompiledChain | null;
+  activePool?: AccountPool;
   quiet?: boolean;
 }): ResolvedRoute {
-  const { cfg, ctx, compiled, connected, judge, withBypassed, bypassed } = params;
+  const { cfg, ctx, compiled, connected, judge, checkAvailability, withBypassed, bypassed, activePool } = params;
   const quiet = params.quiet ? { quiet: true } : {};
+  if (activePool?.disabledKinds?.chat === true) {
+    return noRoute(bypassed, `Chat is disabled in ${activePool.name}.`);
+  }
   // Built-in capability fallback: a run scoped to a capability the catalogue
   // knows (e.g. routingScope "coding"/"reasoning") routes to that role's
   // graded, agentic-filtered models WITHOUT any seeded rule — model-agnostic,
@@ -2375,6 +3194,8 @@ function resolveBelowNeedTiers(params: {
         disabled: connected().disabled,
         report: false,
         judge,
+        activePool,
+        checkAvailability,
       });
     if (chain && chain.refs.length > 0) {
       return toResolved({
@@ -2390,6 +3211,40 @@ function resolveBelowNeedTiers(params: {
     }
   }
 
+  // Step 6: Active pool's optional strategy (profile or Auto) sits between Advanced Routing rules and default strategy.
+  if (activePool && activePool.strategy.kind !== "inherit") {
+    const poolUse: RoutingListRef =
+      activePool.strategy.kind === "profile"
+        ? { list: activePool.strategy.profileId }
+        : { auto: true, ...(activePool.strategy.models?.length ? { models: activePool.strategy.models } : {}) };
+    const resolvedPoolChain = resolveListRef({ use: poolUse, compiled, where: `pool:${activePool.id}` });
+    const poolChain =
+      resolvedPoolChain && resolvedPoolChain.refs.length > 0
+        ? restrictToConnectedProviders({
+            chain: resolvedPoolChain,
+            connected: connected().set,
+            disabled: connected().disabled,
+            report: true,
+            judge,
+            activePool,
+            checkAvailability,
+          })
+        : null;
+    if (poolChain && poolChain.refs.length > 0) {
+      return toResolved({
+        chain: withBypassed(poolChain),
+        source: "pool_strategy",
+        poolId: activePool.id,
+        poolName: activePool.name,
+        sessionId: ctx.sessionId,
+        ...quiet,
+      });
+    }
+    if (poolChain) {
+      bypassed.push(...poolChain.dropped);
+    }
+  }
+
   const defaultChain = compiled.defaultChain?.need
     ? params.liveNeedDefault(compiled.defaultChain)
     : compiled.defaultChain
@@ -2399,12 +3254,15 @@ function resolveBelowNeedTiers(params: {
           disabled: connected().disabled,
           report: true,
           judge,
+          activePool,
+          checkAvailability,
         })
       : null;
   if (defaultChain && defaultChain.refs.length > 0) {
     return toResolved({
       chain: withBypassed(defaultChain),
       source: "default",
+      ...(activePool ? { poolId: activePool.id, poolName: activePool.name } : {}),
       sessionId: ctx.sessionId,
       ...quiet,
     });
@@ -2420,6 +3278,7 @@ function resolveBelowNeedTiers(params: {
     providerOrder: compiled.providerOrder,
     unavailable: compiled.unavailable,
     judge,
+    activePool,
   });
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
@@ -2450,6 +3309,7 @@ function resolveBelowNeedTiers(params: {
 /** @internal -- unit tests only */
 export const _routerInternals = {
   compileRoutes,
+  formatPoolRefusalReason,
   get compiledCache() {
     return compiledCache;
   },

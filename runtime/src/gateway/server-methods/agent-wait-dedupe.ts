@@ -5,6 +5,10 @@ export type AgentWaitTerminalSnapshot = {
   startedAt?: number;
   endedAt?: number;
   error?: string;
+  /** Why every model failed, when that ended the run (`AgentRunSnapshot.failoverReason`). */
+  failoverReason?: string;
+  /** Epoch ms when the first cooling account resets (`AgentRunSnapshot.cooldownResetAt`). */
+  cooldownResetAt?: number;
 };
 
 const AGENT_WAITERS_BY_RUN_ID = new Map<string, Set<() => void>>();
@@ -70,6 +74,8 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
         endedAt?: unknown;
         error?: unknown;
         summary?: unknown;
+        failoverReason?: unknown;
+        cooldownResetAt?: unknown;
       }
     | undefined;
   const status = typeof payload?.status === "string" ? payload.status : undefined;
@@ -95,11 +101,15 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
     };
   }
   if (status === "error" || !entry.ok) {
+    const failoverReason = typeof payload?.failoverReason === "string" ? payload.failoverReason : undefined;
+    const cooldownResetAt = asFiniteNumber(payload?.cooldownResetAt);
     return {
       status: "error",
       startedAt,
       endedAt,
       error: errorMessage,
+      ...(failoverReason ? { failoverReason } : {}),
+      ...(cooldownResetAt !== undefined && cooldownResetAt > 0 ? { cooldownResetAt } : {}),
     };
   }
   return null;

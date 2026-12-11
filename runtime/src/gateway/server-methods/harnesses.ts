@@ -1,13 +1,17 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
+import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "../../agents/routing/pools-store.js";
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
+import { listDevicePairing } from "../../infra/device-pairing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
+import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -126,22 +130,160 @@ const SETTING_VALUES = ["on", "off", "default"] as const;
 const setSetting: GatewayRequestHandler = async ({ params, respond, client }) => {
   const harness = harnessOf(params);
   const definition = harness ? harnessDefinitionOf(harness) : undefined;
+  if (!harness || !definition) {
+    respond(
+      false,
+      undefined,
+      errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        !harness
+          ? "harnesses.settings.set needs a harness name, such as claude or codex"
+          : `harnesses.settings.set: Arc defines no harness ${harness}`,
+      ),
+    );
+    return;
+  }
+
+  // Unified binding fields (D-1203): poolId, routingProfile (Mode 1), defaultMachineId (Mode 2).
+  // Global harness bindings alter payer/routing/machine boundaries across sessions, so direct RPC
+  // mutations require trusted operator provenance (`isOperatorCaller`); agents request binding
+  // changes via a `harness-binding` operator confirmation card (`harness_pools` action="set").
+  const hasBindingPatch =
+    params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
+  if (hasBindingPatch) {
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        {
+          code: "needs_operator_confirmation",
+          requiresConfirmation: true,
+          harness,
+        },
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `Changing ${definition.displayName}'s pool, routing profile, or default machine requires the operator's own connection or approval on a confirmation card.`,
+        ),
+      );
+      return;
+    }
+    let poolId: string | null | undefined;
+    if ("poolId" in params && params.poolId !== undefined) {
+      if (definition.transportMode !== "endpoint-routed") {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `${definition.displayName} runs in machine-signed-in mode and cannot bind to an account pool.`,
+          ),
+        );
+        return;
+      }
+      if (params.poolId === null || params.poolId === "") {
+        poolId = null;
+      } else {
+        try {
+          poolId = normalizeAccountPoolId(params.poolId);
+        } catch {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.settings.set: invalid poolId"));
+          return;
+        }
+        if (poolId !== DEFAULT_ACCOUNT_POOL_ID && !readAccountPool(poolId)) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.settings.set: account pool "${poolId}" does not exist`),
+          );
+          return;
+        }
+      }
+    }
+    let routingProfile: string | null | undefined;
+    if ("routingProfile" in params && params.routingProfile !== undefined) {
+      if (params.routingProfile === null || params.routingProfile === "") {
+        routingProfile = null;
+      } else if (typeof params.routingProfile === "string" && params.routingProfile.trim().length <= 120) {
+        routingProfile = params.routingProfile.trim();
+      } else {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.settings.set: invalid routingProfile"),
+        );
+        return;
+      }
+    }
+    let defaultMachineId: string | null | undefined;
+    if ("defaultMachineId" in params && params.defaultMachineId !== undefined) {
+      if (definition.transportMode !== "machine-signed-in") {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `${definition.displayName} runs in endpoint-routed mode and does not use defaultMachineId.`,
+          ),
+        );
+        return;
+      }
+      if (params.defaultMachineId === null || params.defaultMachineId === "") {
+        defaultMachineId = null;
+      } else if (typeof params.defaultMachineId === "string" && params.defaultMachineId.trim().length <= 200) {
+        defaultMachineId = params.defaultMachineId.trim();
+      } else {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.settings.set: invalid defaultMachineId"),
+        );
+        return;
+      }
+    }
+    try {
+      const updated = writeHarnessBinding(harness, {
+        ...(poolId !== undefined ? { poolId } : {}),
+        ...(routingProfile !== undefined ? { routingProfile } : {}),
+        ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+      });
+      // Optional reporting/connectors setting alongside binding fields.
+      const setting = SETTINGS.find((one) => one === params.setting);
+      const value = SETTING_VALUES.find((one) => one === params.value);
+      if (setting && value) {
+        writeHarnessSetting(harness, setting, value);
+      }
+      log.info(
+        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=operator`,
+      );
+      respond(
+        true,
+        {
+          ok: true,
+          harness,
+          transportMode: definition.transportMode,
+          ...(updated.poolId ? { poolId: updated.poolId } : {}),
+          ...(updated.routingProfile ? { routingProfile: updated.routingProfile } : {}),
+          ...(updated.defaultMachineId ? { defaultMachineId: updated.defaultMachineId } : {}),
+        },
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+    return;
+  }
+
   const setting = SETTINGS.find((one) => one === params.setting);
   const value = SETTING_VALUES.find((one) => one === params.value);
-  const problem = !harness
-    ? "harnesses.settings.set needs a harness name, such as claude or codex"
-    : !definition
-      ? `harnesses.settings.set: Arc defines no harness ${harness}`
-      : !setting
-        ? "harnesses.settings.set needs setting: reporting or connectors"
-        : !value
-          ? "harnesses.settings.set needs value: on, off, or default"
-          : setting === "reporting" && !("off" in definition.reporting)
-            ? `${definition.displayName} sends no reports of its own: there is nothing to turn off`
-            : setting === "connectors" && !definition.connectors
-              ? `${definition.displayName} loads no connectors of its own: there is nothing to turn off`
-              : undefined;
-  if (problem || !harness || !setting || !value) {
+  const problem = !setting
+    ? "harnesses.settings.set needs setting: reporting or connectors (or poolId, routingProfile, defaultMachineId)"
+    : !value
+      ? "harnesses.settings.set needs value: on, off, or default"
+      : setting === "reporting" && !("off" in definition.reporting)
+        ? `${definition.displayName} sends no reports of its own: there is nothing to turn off`
+        : setting === "connectors" && !definition.connectors
+          ? `${definition.displayName} loads no connectors of its own: there is nothing to turn off`
+          : undefined;
+  if (problem || !setting || !value) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, problem ?? "harnesses.settings.set: bad params"));
     return;
   }
@@ -161,7 +303,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
-  "harnesses.pool.get": async ({ params, respond }) => {
+  "harnesses.pool.get": async ({ params, respond, context }) => {
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
     if (!HARNESS_NAME_PATTERN.test(harness)) {
       respond(
@@ -185,6 +327,48 @@ export const harnessesHandlers: GatewayRequestHandlers = {
             ),
           seatKeysOf: (sessionKey) => listLiveSeatKeys({ sessionKey }).map((seat) => seat.keyId),
           hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
+          nodes: async (): Promise<NodeListNode[]> => {
+            try {
+              const pairedList = await listDevicePairing();
+              const connected = context?.nodeRegistry?.listConnected?.() ?? [];
+              const liveById = new Map(connected.map((node) => [node.nodeId, node]));
+              const merged = new Map<string, NodeListNode>();
+              for (const paired of pairedList.paired) {
+                const live = liveById.get(paired.deviceId);
+                merged.set(paired.deviceId, {
+                  nodeId: paired.deviceId,
+                  displayName: live?.displayName ?? paired.displayName,
+                  label: live?.label ?? paired.label,
+                  platform: live?.platform ?? paired.platform,
+                  hardware: live?.hardware ?? paired.hardware,
+                  machineId: live?.machineId ?? paired.machineId,
+                  caps: live?.caps ?? [],
+                  commands: live?.commands ?? [],
+                  paired: true,
+                  connected: Boolean(live),
+                });
+              }
+              for (const live of connected) {
+                if (!merged.has(live.nodeId)) {
+                  merged.set(live.nodeId, {
+                    nodeId: live.nodeId,
+                    displayName: live.displayName,
+                    label: live.label,
+                    platform: live.platform,
+                    hardware: live.hardware,
+                    machineId: live.machineId,
+                    caps: live.caps,
+                    commands: live.commands,
+                    paired: false,
+                    connected: true,
+                  });
+                }
+              }
+              return [...merged.values()];
+            } catch {
+              return [];
+            }
+          },
         }),
       );
       respond(true, view, undefined);

@@ -8,38 +8,54 @@ import {
   HARNESS_NAME,
   type HarnessOnLimit,
   type HarnessPoolAccount,
-  type HarnessPoolEntryState,
   type HarnessPoolListEntry,
   type HarnessPoolSession,
   type HarnessPoolView,
+  type HarnessReadyAccount,
+  type HarnessTransportMode,
 } from "@/gateway/harnessPool";
 import type { RoutingListRef } from "@/gateway/routing";
 import { catalogueRouteLabel } from "@/gateway/routing";
 
 /**
- * What Admin > Harnesses says about a harness, a pool and a session, worked out from the one answer
- * `harnesses.pool.get` gives. Nothing here names a provider: the words come from the runtime's data and the product's
- * own tables (`providerDisplayName`, `acpHarnessDisplayName`).
+ * Pure presentation and routing helpers for Admin > Harnesses.
+ *
+ * Splits harnesses cleanly by technical transport mode:
+ * - Mode 1 (`endpoint-routed`): consumes an Account Pool + Routing Profile.
+ * - Mode 2 (`machine-signed-in`): runs on paired Sidekick machines (Antigravity).
  */
 
 /** The harness the bare `/admin/harnesses` opens. */
 export const DEFAULT_HARNESS = "claude";
 
 /**
- * The harnesses the page always has a tab for: the ones Arc runs through its own endpoint, whose list and model are set
- * here (the runtime's `ENDPOINT_HARNESS_IDS`, held to it by `harnesses.ui-parity.test.ts`). Others appear once the
- * routing table has a rule for them.
+ * The endpoint-routed harnesses the page always offers (held to runtime
+ * `ENDPOINT_HARNESS_IDS` by `runtime/src/canon/harnesses/harnesses.ui-parity.test.ts`).
  */
 export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
 
+/** Harnesses that technically run using a paired machine's own sign-in (Mode 2). */
+export const MACHINE_HARNESSES = ["antigravity"] as const;
+
 export const HARNESSES_ROUTE = "/admin/harnesses";
 
-/** The Profiles tab's address: every routing profile, after the harnesses' tabs. */
-export const PROFILES_PATH = `${HARNESSES_ROUTE}/profiles`;
+/** The shared Profiles tab's canonical address under Routing & Models (P5-1). */
+export const PROFILES_PATH = "/admin/routing/profiles";
 
-/** Whether the address is the Profiles tab's, not a harness's. */
+/** The LLM Endpoints tab's address inside Harnesses. */
+export const ENDPOINTS_TAB_PATH = `${HARNESSES_ROUTE}?tab=endpoints`;
+
 export function isProfilesPath(pathname: string): boolean {
-  return pathname.replace(/\/+$/, "") === PROFILES_PATH;
+  const normalized = pathname.replace(/\/+$/, "");
+  return normalized === PROFILES_PATH || normalized === `${HARNESSES_ROUTE}/profiles`;
+}
+
+export function isEndpointsTab(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get("tab") === "endpoints";
+  } catch {
+    return false;
+  }
 }
 
 /** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */
@@ -48,18 +64,37 @@ export function harnessFromPath(pathname: string): string {
   return HARNESS_NAME.test(segment) ? segment : DEFAULT_HARNESS;
 }
 
-/** A harness's tab address: the default at the bare path, never a query. */
+/** A harness's deep-link address: the default at the bare path, never a query. */
 export function harnessPath(harness: string): string {
   return harness === DEFAULT_HARNESS ? HARNESSES_ROUTE : `${HARNESSES_ROUTE}/${harness}`;
 }
 
-/**
- * Every harness's tab, in order: the ones the page always has, then the harnesses the routing table names, then the open
- * one (none on the Profiles tab).
- */
-export function harnessTabs(inTable: readonly string[], open?: string): string[] {
+/** Resolve technical transport mode for a harness (wire answer wins; falls back to canon lists). */
+export function harnessTransportMode(harness: string, view?: Pick<HarnessPoolView, "transportMode"> | null): HarnessTransportMode {
+  if (view?.transportMode === "machine-signed-in" || view?.transportMode === "endpoint-routed") {
+    return view.transportMode;
+  }
+  return (MACHINE_HARNESSES as readonly string[]).includes(harness.toLowerCase())
+    ? "machine-signed-in"
+    : "endpoint-routed";
+}
+
+/** Endpoint-routed harnesses in order: canon defaults, then any custom table harnesses (excluding Mode 2). */
+export function endpointHarnessTabs(inTable: readonly string[], open?: string): string[] {
+  const machineSet = new Set<string>(MACHINE_HARNESSES);
   const tabs: string[] = [...ALWAYS_HARNESSES];
-  for (const name of [...inTable, ...(open ? [open] : [])]) if (!tabs.includes(name)) tabs.push(name);
+  for (const name of [...inTable, ...(open ? [open] : [])]) {
+    if (!machineSet.has(name) && !tabs.includes(name)) tabs.push(name);
+  }
+  return tabs;
+}
+
+/** Every harness tab in order (endpoint-routed + machine-signed-in). */
+export function harnessTabs(inTable: readonly string[], open?: string): string[] {
+  const tabs = endpointHarnessTabs(inTable, open);
+  for (const name of MACHINE_HARNESSES) {
+    if (!tabs.includes(name)) tabs.push(name);
+  }
   return tabs;
 }
 
@@ -71,71 +106,59 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
   return `${count} ${count === 1 ? one : many}`;
 }
 
-// ── Accounts ────────────────────────────────────────────────────────────────
+// ── Cooldown & account display helpers ──────────────────────────────────────
 
-/** The account as Admin > Accounts names it: its own name, else the provider's. */
-export function poolAccountName(account: Pick<HarnessPoolAccount, "label">, provider: string): string {
-  return accountDisplayName({ accountName: account.label, providerName: providerDisplayName(provider) });
-}
-
-/**
- * Cooling now, which is Accounts' word for an account at its limit (the runtime's `restingUntil`). A cooldown whose time
- * has passed is spent: the runtime fires no event at the deadline (ui-design).
- */
 export function isCooling(account: Pick<HarnessPoolAccount, "restingUntil">, now: number): boolean {
   return typeof account.restingUntil === "number" && account.restingUntil > now;
 }
 
-/**
- * Where a listed account stands now. The runtime says `cooling` while it holds a `restingUntil`, and fires no event when
- * it passes, so a cooldown whose time has gone reads Ready here until the next read (ui-design).
- */
-export function standingOf(entry: HarnessPoolListEntry, now: number): HarnessPoolEntryState {
+export type EffectivePoolStanding =
+  | HarnessReadyAccount["state"];
+
+export function standingOf(
+  entry:
+    | Pick<HarnessReadyAccount, "state" | "restingUntil" | "reason">
+    | Pick<HarnessPoolListEntry, "state" | "restingUntil" | "reason" | "routerAccount">,
+  now: number,
+): EffectivePoolStanding {
+  if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc") return "not-used-in-arc";
+  if (entry.state === "needs-ok") return "needs-ok";
+  if (entry.state === "parked") return "parked";
+  if (entry.state === "extension-not-installed") return "extension-not-installed";
+  if ("routerAccount" in entry && entry.routerAccount) {
+    if (entry.routerAccount.disabledInRouter) return "disabled-in-router";
+    if (entry.routerAccount.routerDown) return "router-down";
+    if (entry.routerAccount.notServing) return "not-serving";
+  }
+  if (entry.state === "disabled-in-router" || entry.state === "router-down" || entry.state === "not-serving") {
+    return entry.state;
+  }
   if (entry.state !== "cooling") return entry.state;
   return isCooling(entry, now) ? "cooling" : "ready";
 }
 
-/** How many of the list's accounts are cooling now. */
-export function coolingCount(view: HarnessPoolView, now: number): number {
-  return view.list.filter((entry) => isCooling(entry, now)).length;
-}
-
-export function accountCount(view: HarnessPoolView): number {
-  return view.list.length;
-}
-
-/** The listed account with this id, as the page draws it. */
-export function listedAccount(view: HarnessPoolView, profileId: string): HarnessPoolListEntry | undefined {
-  return view.list.find((entry) => entry.profileId === profileId);
-}
-
-/** The list in the order a drag or a menu move left it (ids the order does not name keep their place after). */
-export function inOrder(list: readonly HarnessPoolListEntry[], order: readonly string[] | null): HarnessPoolListEntry[] {
-  if (!order) return [...list];
-  const named = order.flatMap((id) => list.find((entry) => entry.profileId === id) ?? []);
-  return [...named, ...list.filter((entry) => !order.includes(entry.profileId))];
-}
-
-/** The chip's words on a cooling account: "Cooling 2h 44m". */
 export function coolingChipText(until: number, now: number): string {
-  // Spelled as the Accounts rows spell a cooldown (`formatCooldownRemaining`): the time left, or "expiring" for a
-  // countdown that has run out.
   return `Cooling ${formatTimeUntil(until, now) || "expiring"}`;
 }
 
-/** Why an account is cooling, as a sentence: "Weekly usage limit reached. Back tomorrow at 10:00." */
-export function coolingLine(account: HarnessPoolAccount, now: number): string {
+export function coolingLine(account: Pick<HarnessPoolAccount, "reason" | "restingUntil">, now: number): string {
   return cooldownSentence(account.reason, account.restingUntil ?? now, now);
 }
 
-/** The sessions the pool has on one account. */
-export function sessionsOnAccount(view: HarnessPoolView, profileId: string): number {
-  return view.sessions.filter((session) => session.accounts.some((on) => on.profileId === profileId)).length;
+export function listedAccount(view: HarnessPoolView, profileId: string): { label?: string; provider: string } | undefined {
+  const fromReady = view.readyAccounts?.find((entry) => entry.profileId === profileId);
+  if (fromReady) return fromReady;
+  return view.list.find((entry) => entry.profileId === profileId);
 }
 
-/** What a session's account is called, from the list's own rows; the provider's name when the list no longer holds it. */
 export function sessionAccountNames(view: HarnessPoolView, session: HarnessPoolSession): string[] {
-  return session.accounts.map((on) => poolAccountName(listedAccount(view, on.profileId) ?? {}, on.provider));
+  return session.accounts.map((on) => {
+    const found = listedAccount(view, on.profileId);
+    return accountDisplayName({
+      accountName: found?.label,
+      providerName: providerDisplayName(on.provider),
+    });
+  });
 }
 
 // ── The option at a limit ───────────────────────────────────────────────────
@@ -156,7 +179,6 @@ export function onLimitHelp(onLimit: HarnessOnLimit, harness: string): string {
 
 export type SessionStanding = "waiting" | "error" | "cut-off" | "stopped" | "working" | "idle";
 
-/** One state wins the slot: a wait for an account first, then a fault, then what the session is doing. */
 export function sessionStanding(session: HarnessPoolSession): SessionStanding {
   if (session.waiting) return "waiting";
   if (session.state === "error") return "error";
@@ -184,8 +206,6 @@ export const STANDING_TITLES: Record<SessionStanding, string> = {
   idle: "Nothing is running. It answers when it is next asked.",
 };
 
-// Opaque tints on the card, so the words never sit on a translucent fill (ui-tokens). A wait or a cut-off arrived on
-// its own, so it wears the automatic tone; a fault the destructive tint, as a signed-out account does.
 export const STANDING_CLASSES: Record<SessionStanding, string> = {
   waiting: availabilityToneClasses("automatic"),
   "cut-off": availabilityToneClasses("automatic"),
@@ -199,12 +219,12 @@ export function waitingCount(view: HarnessPoolView): number {
   return view.sessions.filter((session) => session.waiting).length;
 }
 
-/** The earliest moment something on the page changes by the clock: a cooldown ending, or a wait's end. */
 export function nextDeadline(view: HarnessPoolView, now: number): number | null {
   let nearest: number | null = null;
   const consider = (at: number | undefined) => {
     if (typeof at === "number" && at > now && (nearest === null || at < nearest)) nearest = at;
   };
+  for (const entry of view.readyAccounts ?? []) consider(entry.restingUntil);
   for (const entry of view.list) consider(entry.restingUntil);
   for (const session of view.sessions) consider(session.waiting?.until);
   return nearest;
@@ -212,10 +232,6 @@ export function nextDeadline(view: HarnessPoolView, now: number): number | null 
 
 // ── The model ───────────────────────────────────────────────────────────────
 
-/**
- * How a rule that names no inline chain picks its model, as a phrase that follows "The rule for <harness>"; null for a
- * rule of models. The page reads such a rule and leaves its editing to Advanced Routing.
- */
 export function ruleUseLine(use: RoutingListRef): string | null {
   if ("auto" in use) return "chooses its model with Auto pick";
   if ("models" in use) return null;
