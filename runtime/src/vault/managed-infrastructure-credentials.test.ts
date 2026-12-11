@@ -452,6 +452,6 @@ describe("managed infrastructure credentials", () => {
     expect(authStore.profiles["groq:easy-infrastructure"]).toBeUndefined();
     expect(authStore.profiles["groq:operator-own"]).toBeDefined();
     expect(await service.findImportedItem(operator, MANAGED_GROQ_SOURCE_ID)).toBeUndefined();
-    expect(await service.getItem(operator, operatorItem.id)).toBeDefined();
+    expect(await service.getManagedItem(operator, operatorItem.id)).toBeDefined();
   });
 });
