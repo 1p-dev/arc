@@ -275,6 +275,10 @@
       "id": "gpt-6.3-astra",
       "name": "GPT-6.3 Astra",
       "family": "gpt-6.3-astra",
+      // Explicit selection only (no Auto, role chains, need picks, media chains or implicit defaults without operator
+      // approval); gated to 4.0.45+ (MANUAL_ONLY_MIN_RUNTIME).
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
       "api": "openai-codex-responses",
       "reasoning": true,
       // Live Codex list declares text, image and audio; flat INPUT_KINDS keeps ["text", "image"] like the other rows.

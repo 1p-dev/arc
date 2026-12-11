@@ -48,13 +48,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "af0cb52d9baf957b51885f5792adada8149336af2fe6409b6588fafbec0fc252",
-      "url": "openai.af0cb52d9baf957b.json"
+      "sha256": "14874a7861eb3c459b5d6bbe29addcbc2c33b948e28b0e55094951f79f582075",
+      "url": "openai.14874a7861eb3c45.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "6423904a377942d8766f715619df148c8b5d9ebca88b228e5fa0b63f86264022",
-      "url": "openai-codex.6423904a377942d8.json"
+      "sha256": "95a5711c85edcb17576089a83350ccd11057556c546c6d8bd92b931a6d5271cd",
+      "url": "openai-codex.95a5711c85edcb17.json"
     },
     {
       "id": "xai",
@@ -1743,6 +1743,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "gpt-6.3-astra",
       "name": "GPT-6.3 Astra",
       "family": "gpt-6.3-astra",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -2615,6 +2617,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "gpt-6.3-astra",
       "name": "GPT-6.3 Astra",
       "family": "gpt-6.3-astra",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": [
