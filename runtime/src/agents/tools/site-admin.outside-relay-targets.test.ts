@@ -616,4 +616,121 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
     }
     expect(persisted().agents.list.find((a: any) => a.id === "local-lead").trustedRelayHooks).toEqual([OTHER_HOOK]);
   });
+
+  it("T-1211: refuses mapping:gmail and mail-carrying mappings across update_agent, update_config, and batch while accepting Grafana webhook", async () => {
+    const GRAFANA_WHK = "webhook:whk_4ee1697683f520874409db9f";
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+        ],
+      },
+      hooks: {
+        presets: ["gmail"],
+        gmail: { hookUrl: "http://127.0.0.1:18789/hooks/mail-watch" },
+        mappings: [
+          { id: "grafana-alerts", match: { path: "grafana" }, action: "agent", messageTemplate: "Alert: {{alert}}" },
+          { id: "gmail-path", match: { path: "gmail" }, action: "agent", messageTemplate: "Hi: {{text}}" },
+          { id: "watcher-hook", match: { path: "mail-watch" }, action: "agent", messageTemplate: "Hi: {{text}}" },
+          { id: "mail-src", match: { path: "events", source: "gmail" }, action: "agent", messageTemplate: "Hi" },
+          {
+            id: "mail-tpl",
+            match: { path: "events-2" },
+            action: "agent",
+            messageTemplate: "Email: {{messages[0].body}}",
+          },
+          {
+            id: "transform-hook",
+            match: { path: "events-3" },
+            action: "agent",
+            transform: { module: "mail.js" },
+          },
+          { id: "catch-all", action: "agent", messageTemplate: "Any" },
+        ],
+      },
+    });
+
+    for (const disallowed of [
+      "mapping:gmail",
+      "mapping:GMAIL",
+      "mapping:gmail-path",
+      "mapping:watcher-hook",
+      "mapping:mail-src",
+      "mapping:mail-tpl",
+      "mapping:transform-hook",
+      "mapping:catch-all",
+      "mapping:not-defined",
+    ]) {
+      const upd = json(
+        await makeTool().execute("call-mail-upd", {
+          action: "update_agent",
+          agentId: "local-lead",
+          updates: { trustedRelayHooks: [disallowed] },
+        }),
+      );
+      expect(upd.error, disallowed).toBe("invalid_param");
+      expect(upd.message, disallowed).toMatch(/email|gmail/i);
+
+      const batchUpd = json(
+        await makeTool().execute("call-mail-batch", {
+          action: "batch",
+          ops: [{ action: "update_agent", agentId: "local-lead", updates: { trustedRelayHooks: [disallowed] } }],
+        }),
+      );
+      expect(batchUpd.error, disallowed).toBe("invalid_param");
+    }
+    expect(passiveEntries).toHaveLength(0);
+
+    // Real Grafana webhook raises a card stating hooks carrying email cannot be named and approves cleanly.
+    const okRes = json(
+      await makeTool().execute("call-grafana-ok", {
+        action: "update_agent",
+        agentId: "local-lead",
+        updates: { trustedRelayHooks: [GRAFANA_WHK, "mapping:grafana-alerts"] },
+      }),
+    );
+    expect(okRes.error).toBeUndefined();
+    expect(okRes.status).toBe("pending");
+    expect(okRes.question).toContain(GRAFANA_WHK);
+    expect(okRes.question).toContain("hooks carrying email cannot be named");
+
+    const approved = await resolvePermissionRequest({
+      id: okRes.requestId,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approved.ok).toBe(true);
+
+    // update_config and batch cannot retarget hooks.gmail.hookUrl onto an already-trusted mapping's path.
+    const retarget = json(
+      await makeTool().execute("call-retarget-gmail", {
+        action: "update_config",
+        section: "hooks",
+        updates: {
+          gmail: { hookUrl: "http://127.0.0.1:18789/hooks/grafana" },
+        },
+      }),
+    );
+    expect(retarget.error).toBe("invalid_param");
+    expect(retarget.message).toMatch(/gmail|email/i);
+    expect(persisted().hooks.gmail.hookUrl).toBe("http://127.0.0.1:18789/hooks/mail-watch");
+
+    const retargetBatch = json(
+      await makeTool().execute("call-retarget-batch", {
+        action: "batch",
+        ops: [
+          {
+            action: "update_config",
+            section: "hooks",
+            updates: {
+              gmail: { hookUrl: "http://127.0.0.1:18789/hooks/grafana" },
+            },
+          },
+        ],
+      }),
+    );
+    expect(retargetBatch.error).toBe("invalid_param");
+    expect(persisted().hooks.gmail.hookUrl).toBe("http://127.0.0.1:18789/hooks/mail-watch");
+  });
 });

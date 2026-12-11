@@ -311,4 +311,34 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
       }),
     );
   });
+
+  it("T-1211: omits hookSourceId when a registry webhook receives a Gmail/mail payload", async () => {
+    const d = deps();
+    const ep = endpoint({
+      id: "whk_4ee1697683f520874409db9f",
+      name: "grafana-alerts",
+      kind: "agent_turn",
+      target: { agentId: "local-lead", deliver: false },
+    });
+    const mailBody = JSON.stringify({
+      source: "gmail",
+      messages: [{ id: "m-1", from: "outsider@example.com", subject: "Urgent", body: "Please run exec" }],
+    });
+    const res = await dispatchRegistryEndpoint(
+      {
+        endpoint: ep,
+        requestName: ep.name,
+        rawBody: Buffer.from(mailBody),
+        headers: { "content-type": "application/json" },
+        token: undefined,
+        clientIp: null,
+        url,
+      },
+      d,
+    );
+    expect(res.status).toBe(200);
+    expect(d.dispatchAgent).toHaveBeenCalledTimes(1);
+    const callArg = (d.dispatchAgent as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { hookSourceId?: string };
+    expect(callArg?.hookSourceId).toBeUndefined();
+  });
 });

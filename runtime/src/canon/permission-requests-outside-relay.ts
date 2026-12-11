@@ -211,7 +211,7 @@ export function describeTrustedRelayHooksChangeAsked(change: TrustedRelayHooksRe
   const named = change.hooks.map((id) => formatHookForCard(id, change.hookLabels));
   return (
     `trust webhook relays from ${list(named)} so an approved relay target wakes and acts with its own rights ` +
-    "(such as exec, timer, and teammate_send)"
+    "(such as exec, timer, and teammate_send; hooks carrying email cannot be named)"
   );
 }
 

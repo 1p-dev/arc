@@ -16,6 +16,7 @@ import {
 import {
   changedOperatorOnlyOutsideRelayPaths,
   OUTSIDE_RELAY_AGENT_WRITE_REFUSAL,
+  trustedRelayHooksMailConfigRefusals,
 } from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
@@ -270,6 +271,30 @@ function requireAgentLeavesChannelExecApprovals(params: {
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${describePermissionChange(`${CHANNEL_EXEC_APPROVALS_LABEL} (${changed.join(", ")})`)}.`,
     ),
+  );
+  return false;
+}
+
+/**
+ * `trustedRelayHooks` may never name `mapping:gmail` or any hook mapping that
+ * carries email (or cannot be verified not to carry email, T-1211). Enforced
+ * for every caller (operator and agent) at write time so existing installs
+ * still load cleanly while no writer can store or retarget a mail hook.
+ */
+function requireNoMailTrustedRelayHooks(params: {
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  const refusals = trustedRelayHooksMailConfigRefusals(params.currentSource, params.next);
+  if (refusals.length === 0) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, `${params.methodName} refused: ${refusals.join("; ")}`),
   );
   return false;
 }
@@ -612,6 +637,16 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (
+      !requireNoMailTrustedRelayHooks({
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
       !requireAgentLeavesOperatorOnlyConfig({
         client,
         methodName: "config.set",
@@ -715,6 +750,16 @@ export const configHandlers: GatewayRequestHandlers = {
     if (
       !requireAgentLeavesChannelExecApprovals({
         client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireNoMailTrustedRelayHooks({
         methodName: "config.patch",
         currentSource: snapshot.config,
         next: validated.config,
@@ -898,6 +943,16 @@ export const configHandlers: GatewayRequestHandlers = {
     if (
       !requireAgentLeavesChannelExecApprovals({
         client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireNoMailTrustedRelayHooks({
         methodName: "config.apply",
         currentSource: snapshot.config,
         next: parsed.config,
