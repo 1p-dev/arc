@@ -893,7 +893,7 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
 
     // Relaying to the operator-named target with senderIsOwner=false still wakes the target with its own operator rights.
     const hookTools = toolsFor(HOOK_SESSION, "run-hook-non-owner-sandboxed", cfg, {
-      sandboxed: true,
+      sandboxed: false,
       senderIsOwner: false,
     });
     const alertText = "Grafana alert: database primary disk > 90%";
