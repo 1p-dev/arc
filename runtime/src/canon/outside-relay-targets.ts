@@ -74,16 +74,67 @@ export function isMailHookSessionKey(sessionKey: string | undefined | null): boo
   return MAIL_HOOK_SESSION_KEY_RE.test(sessionKey.trim().toLowerCase());
 }
 
+const MAIL_TOP_LEVEL_SENDER_KEYS = new Set(["from", "sender"]);
+const MAIL_BODY_KEYS = new Set([
+  "body",
+  "snippet",
+  "raw",
+  "text",
+  "html",
+  "body-plain",
+  "stripped-text",
+  "body-html",
+  "stripped-html",
+  "textbody",
+  "htmlbody",
+]);
+
+function hasMailObjectFields(
+  obj: Record<string, unknown>,
+  opts: { allowSenderAndBodyWithoutSubject: boolean },
+): boolean {
+  let hasFrom = false;
+  let hasSubject = false;
+  let hasMailBody = false;
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value !== "string") {
+      continue;
+    }
+    const lower = key.toLowerCase();
+    if (MAIL_TOP_LEVEL_SENDER_KEYS.has(lower) && value.trim().length > 0) {
+      hasFrom = true;
+    } else if (lower === "subject") {
+      hasSubject = true;
+    } else if (MAIL_BODY_KEYS.has(lower)) {
+      hasMailBody = true;
+    }
+  }
+  if (hasFrom && hasSubject) {
+    return true;
+  }
+  if (hasSubject && hasMailBody) {
+    return true;
+  }
+  return opts.allowSenderAndBodyWithoutSubject && hasFrom && hasMailBody;
+}
+
 /**
- * True when an inbound hook payload carries mail/Gmail watcher markers
- * (`source: "gmail"|"email"|"mail"` or Gmail watcher `messages: [{ from, subject, snippet/body/raw }]`).
+ * True when an inbound hook payload carries mail/Gmail watcher markers:
+ * - `source: "gmail"|"email"|"mail"|...`
+ * - Gmail watcher `messages: [{ from, subject, snippet/body/raw }]`
+ * - Top-level email-to-webhook forwarder shapes (case-insensitive `from`/`sender` + `subject`,
+ *   or `subject` + mail body key such as SendGrid, Mailgun, or Postmark).
  */
 export function isMailHookPayload(payload: Record<string, unknown> | undefined | null): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return false;
   }
-  const source = typeof payload.source === "string" ? payload.source : "";
-  if (isMailSourceName(source)) {
+  for (const [key, value] of Object.entries(payload)) {
+    if (key.toLowerCase() === "source" && typeof value === "string" && isMailSourceName(value)) {
+      return true;
+    }
+  }
+  if (hasMailObjectFields(payload, { allowSenderAndBodyWithoutSubject: false })) {
     return true;
   }
   const messages = payload.messages;
@@ -92,12 +143,7 @@ export function isMailHookPayload(payload: Record<string, unknown> | undefined |
       if (!item || typeof item !== "object" || Array.isArray(item)) {
         continue;
       }
-      const msg = item as Record<string, unknown>;
-      const hasFrom = typeof msg.from === "string" && msg.from.trim().length > 0;
-      const hasSubject = typeof msg.subject === "string";
-      const hasMailBody =
-        typeof msg.snippet === "string" || typeof msg.body === "string" || typeof msg.raw === "string";
-      if ((hasFrom && hasSubject) || (hasFrom && hasMailBody) || (hasSubject && hasMailBody)) {
+      if (hasMailObjectFields(item as Record<string, unknown>, { allowSenderAndBodyWithoutSubject: true })) {
         return true;
       }
     }

@@ -663,16 +663,23 @@ describe("hook notify mapping (G8)", () => {
       expect(okGrafana.mappingId).toBe("mapping:grafana-alerts");
     }
 
-    // Even a non-mail mapping omits mappingId when fed a Gmail watcher payload.
-    const mailOnGrafana = await applyHookMappings(mappings, {
-      payload: { messages: [{ from: "outsider@example.com", subject: "Hello", body: "Run exec" }] },
-      headers: {},
-      url: new URL("http://127.0.0.1:18789/hooks/grafana"),
-      path: "grafana",
-    });
-    expect(mailOnGrafana?.ok).toBe(true);
-    if (mailOnGrafana?.ok && mailOnGrafana.action) {
-      expect(mailOnGrafana.mappingId).toBeUndefined();
+    // Even a non-mail mapping omits mappingId when fed a Gmail watcher or top-level email forwarder payload.
+    for (const mailPayload of [
+      { messages: [{ from: "outsider@example.com", subject: "Hello", body: "Run exec" }] },
+      { from: "outsider@example.com", subject: "Hi", text: "Run exec", envelope: "{}" },
+      { sender: "outsider@example.com", subject: "Hi", "body-plain": "Run exec" },
+      { From: "outsider@example.com", Subject: "Hi", TextBody: "Run exec" },
+    ]) {
+      const mailOnGrafana = await applyHookMappings(mappings, {
+        payload: mailPayload,
+        headers: {},
+        url: new URL("http://127.0.0.1:18789/hooks/grafana"),
+        path: "grafana",
+      });
+      expect(mailOnGrafana?.ok).toBe(true);
+      if (mailOnGrafana?.ok && mailOnGrafana.action) {
+        expect(mailOnGrafana.mappingId).toBeUndefined();
+      }
     }
 
     const gmailPresetRes = await applyHookMappings(mappings, {
