@@ -290,4 +290,99 @@ describe("per-pool placement override (T-1210)", () => {
       }),
     ).toBe(A2);
   });
+
+  it("re-places a cold resumed auto session onto the first account in a fill pool while keeping warm, pinned, and spread unchanged (T-1211)", () => {
+    seedPools("fill");
+    const cold = NOW - MIN;
+    const warm = NOW + 10 * MIN;
+
+    // Cold Local lead on D1 (94%) resumes onto A2 (0%) in fill pool g1.
+    const coldLead = sessionRow({
+      authProfileOverride: D1,
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 1,
+      compactionCount: 2,
+    });
+    expect(
+      settleSessionAccountForTurn({
+        entry: coldLead,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: makeDeps({ [A2]: 0, [D1]: 94 }),
+      }),
+    ).toBe(A2);
+    expect(coldLead).toMatchObject({
+      authProfileOverride: A2,
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 2,
+      authProfileMove: { from: D1, to: A2, at: NOW, cause: "cache_cold" },
+      updatedAt: NOW,
+    });
+
+    // Stays on D1 when A2 is at 100% limit or cooling.
+    const coldWhileA2Full = sessionRow({ authProfileOverride: D1, authProfileOverrideSource: "auto" });
+    expect(
+      moveColdSessionAccount({
+        entry: coldWhileA2Full,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        cacheColdAt: cold,
+        now: NOW,
+        deps: makeDeps({ [A2]: 100, [D1]: 50 }),
+      }),
+    ).toBeUndefined();
+    expect(coldWhileA2Full.authProfileOverride).toBe(D1);
+
+    // Warm session on D1 stays on D1 under fill.
+    const warmLead = sessionRow({ authProfileOverride: D1, authProfileOverrideSource: "auto" });
+    expect(
+      settleSessionAccountForTurn({
+        entry: warmLead,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: makeDeps({ [A2]: 0, [D1]: 94 }),
+      }),
+    ).toBeUndefined();
+    expect(warmLead.authProfileOverride).toBe(D1);
+    expect(warmLead.authProfileMove).toBeUndefined();
+
+    // Pinned session on D1 stays on D1 under fill even when cold.
+    const pinnedLead = sessionRow({ authProfileOverride: D1, authProfileOverrideSource: "user" });
+    expect(
+      settleSessionAccountForTurn({
+        entry: pinnedLead,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: makeDeps({ [A2]: 0, [D1]: 94 }),
+      }),
+    ).toBeUndefined();
+    expect(pinnedLead.authProfileOverride).toBe(D1);
+    expect(pinnedLead.authProfileMove).toBeUndefined();
+
+    // Default Pool (spread) is unchanged: a cold session under stopNewAt on d1 stays on d1.
+    const spreadRow = sessionRow({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "auto" });
+    expect(
+      settleSessionAccountForTurn({
+        entry: spreadRow,
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: makeDeps({ "anthropic:d2": 0, "anthropic:d4": 0, "anthropic:d1": 50 }),
+      }),
+    ).toBeUndefined();
+    expect(spreadRow.authProfileOverride).toBe("anthropic:d1");
+    expect(spreadRow.authProfileMove).toBeUndefined();
+  });
 });
