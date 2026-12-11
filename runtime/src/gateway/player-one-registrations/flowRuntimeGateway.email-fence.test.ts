@@ -189,6 +189,8 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
         resolved: { channel: "email", address: "supplier@example.com" },
         pattern: "channel_send",
       },
+      idleTimeoutMs: 60_000,
+      hardTimeoutMs: 600_000,
     });
 
     const { api: parseApi, runSpy: parseRunSpy } = makeSubagentApi(JSON.stringify({ outcome: "yes" }));
