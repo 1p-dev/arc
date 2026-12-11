@@ -1,4 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveSessionProjectedInputTokens } from "../../config/sessions/types.js";
+import { deriveSessionTokenUsageSnapshot } from "../usage.js";
 import {
   loadRunOverflowCompactionHarness,
   mockedEnsureRuntimePluginsLoaded,
@@ -157,5 +159,120 @@ describe("runEmbeddedPiAgent usage reporting", () => {
     // Check if total matches the last turn's total (200)
     // If the bug exists, it will likely be 350
     expect(usage?.total).toBe(200);
+  });
+
+  it("preserves last real call usage when a multi-call run ends on a synthetic zero-usage error", async () => {
+    const lastRealCall = {
+      input: 4,
+      output: 11_920,
+      cacheRead: 228_645,
+      cacheWrite: 1_549,
+      total: 242_118,
+    };
+    const accumulated = {
+      input: 250,
+      output: 449_485,
+      cacheRead: 11_317_345,
+      cacheWrite: 231_134,
+      total: 11_998_214,
+    };
+
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce({
+      aborted: false,
+      promptError: null,
+      timedOut: false,
+      sessionIdUsed: "test-session",
+      assistantTexts: [],
+      lastAssistant: {
+        role: "assistant",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        stopReason: "error",
+        errorMessage:
+          "The router account anthropic:via:cliproxy:a2 isn't available right now; it was not sent anywhere.",
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      },
+      attemptUsage: accumulated,
+      lastCallUsage: lastRealCall,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    const result = await runEmbeddedPiAgent({
+      sessionId: "test-session",
+      sessionKey: "test-key",
+      sessionFile: "/tmp/session.json",
+      workspaceDir: "/tmp/workspace",
+      prompt: "hello",
+      timeoutMs: 30000,
+      runId: "run-zero-error-after-multi-call",
+    });
+
+    const meta = result.meta.agentMeta;
+    expect(meta?.usage).toMatchObject({
+      input: 250,
+      output: 449_485,
+      cacheRead: 11_317_345,
+      cacheWrite: 231_134,
+      total: 242_118,
+    });
+    expect(meta?.lastCallUsage).toEqual(lastRealCall);
+    expect(meta?.promptTokens).toBe(230_198);
+
+    // Persisting this snapshot must keep a fresh single-call projection (~242k),
+    // never the 11.5M accumulated multi-call sum.
+    const snapshot = deriveSessionTokenUsageSnapshot({
+      usage: meta?.usage,
+      lastCallUsage: meta?.lastCallUsage,
+      promptTokens: meta?.promptTokens, // secret-scan-ok -- token count
+      contextTokens: 1_000_000,
+      measuredOn: { provider: "anthropic", model: "claude-opus-5-5" },
+    });
+    expect(snapshot).toMatchObject({
+      totalTokens: 230_198,
+      totalTokensFresh: true,
+      lastCallOutputTokens: 11_920,
+      cacheRead: 228_645,
+      cacheWrite: 1_549,
+    });
+    expect(resolveSessionProjectedInputTokens(snapshot)).toBe(242_118);
+  });
+
+  it("does not promote accumulated attemptUsage to promptTokens when lastAssistant is a zero-usage error without lastCallUsage", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce({
+      aborted: false,
+      promptError: null,
+      timedOut: false,
+      sessionIdUsed: "test-session",
+      assistantTexts: [],
+      lastAssistant: {
+        role: "assistant",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        stopReason: "error",
+        errorMessage: "account removed",
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      },
+      attemptUsage: {
+        input: 250,
+        output: 449_485,
+        cacheRead: 11_317_345,
+        cacheWrite: 231_134,
+        total: 11_998_214,
+      },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    const result = await runEmbeddedPiAgent({
+      sessionId: "test-session",
+      sessionKey: "test-key",
+      sessionFile: "/tmp/session.json",
+      workspaceDir: "/tmp/workspace",
+      prompt: "hello",
+      timeoutMs: 30000,
+      runId: "run-zero-error-no-last-call",
+    });
+
+    expect(result.meta.agentMeta?.lastCallUsage).toBeUndefined();
+    expect(result.meta.agentMeta?.promptTokens).toBeUndefined();
   });
 });
