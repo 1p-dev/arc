@@ -138,6 +138,12 @@
       "why": "runtime/package.json, which forces every runtime lane full by itself"
     },
     {
+      "file": "runtime/src/infra/net/bound-credential-guard.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "undici from node_modules, loaded lazily when installing the guard"
+    },
+    {
       "file": "runtime/src/infra/net/undici-runtime.ts",
       "kind": "createRequire",
       "loads": [],
