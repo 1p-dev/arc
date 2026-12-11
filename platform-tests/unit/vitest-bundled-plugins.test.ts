@@ -23,9 +23,8 @@ describe("useVitestBundledPlugins (T-1204)", () => {
     expect(beforeReset).toBeDefined();
 
     vi.resetModules();
-    const { resolveVitestBundledPluginModule: resolveFresh } = await import(
-      "../../runtime/src/plugins/vitest-source-plugin-load.js"
-    );
+    const { resolveVitestBundledPluginModule: resolveFresh } =
+      await import("../../runtime/src/plugins/vitest-source-plugin-load.js");
     expect(resolveFresh(source)).toBe(beforeReset);
   });
 });
