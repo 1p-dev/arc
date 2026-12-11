@@ -648,7 +648,9 @@ describe("the gate against a published per-provider catalogue", () => {
     raiseRevision(dir);
     const refused = runCheck(dir, previous);
     expect(refused.status).toBe(1);
-    expect(refused.output).toContain(`newsHistory drops the published news item of revision ${oldest.revision}; keep it`);
+    expect(refused.output).toContain(
+      `newsHistory drops the published news item of revision ${oldest.revision}; keep it`,
+    );
 
     // Restoring all NEWS_HISTORY_KEEP items and clearing a newer published news item trims the oldest cleanly.
     const restored = readJsonc(indexFile) as Record<string, unknown>;
