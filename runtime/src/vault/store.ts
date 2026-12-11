@@ -2535,7 +2535,9 @@ export class VaultStore {
   listAudit(limit = 100): VaultAuditRecord[] {
     const boundedLimit = Math.max(1, Math.min(Math.trunc(limit), 1000));
     const rows = this.#db
-      .prepare("SELECT * FROM vault_audit ORDER BY timestamp DESC, id DESC LIMIT ?")
+      // Break same-millisecond timestamp ties by insertion order (`rowid DESC`),
+      // not random UUIDv4 `id DESC`, so fast sub-ms commits stay newest-first.
+      .prepare("SELECT * FROM vault_audit ORDER BY timestamp DESC, rowid DESC LIMIT ?")
       .all(boundedLimit) as Array<{
       id: string;
       timestamp: number;

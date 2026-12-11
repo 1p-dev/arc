@@ -88,3 +88,31 @@ it("opens vault.db in WAL mode with synchronous NORMAL so audit commits do not f
   });
   expect(store.listAudit(5).some((row) => row.id === appended.id)).toBe(true);
 });
+
+it("lists same-millisecond audit entries newest-first by insertion order rather than random UUID", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vault-store-audit-order-"));
+  tempDirs.push(dir);
+  const store = new VaultStore({
+    dbPath: path.join(dir, "vault.db"),
+    now: () => 1_700_000_000_000,
+  });
+  openStores.push(store);
+
+  const expectedIds: string[] = [];
+  for (let i = 0; i < 20; i += 1) {
+    const row = store.appendAudit({
+      action: "backup_code_reveal",
+      context: {
+        principalType: "integration",
+        principalId: `caller-${i}`,
+        consumer: "backup",
+        purpose: "same-ms ordering check",
+      },
+      outcome: "denied",
+      detailCode: "browser_operator_required",
+    });
+    expectedIds.unshift(row.id);
+  }
+
+  expect(store.listAudit(20).map((row) => row.id)).toEqual(expectedIds);
+});
