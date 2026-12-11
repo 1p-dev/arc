@@ -17,6 +17,7 @@ import {
   readCanonicalTrustedRelayHooks,
   sameOutsideRelayTargets,
   sameTrustedRelayHooks,
+  validateTrustedRelayHooksAgainstConfig,
 } from "../canon/outside-relay-targets.js";
 import type {
   OutsideRelayTargetsRequestChange,
@@ -326,6 +327,7 @@ export async function writeAgentTrustedRelayHooks(params: {
   const nextHooks = normalized.hooks;
 
   let notFound = false;
+  let invalidHooksReason: string | null = null;
   let staleReason: string | null = null;
   let unchanged = false;
 
@@ -337,6 +339,11 @@ export async function writeAgentTrustedRelayHooks(params: {
       const entry = list?.find((item) => typeof item?.id === "string" && normalizeAgentId(item.id) === agentId);
       if (!entry) {
         notFound = true;
+        return SKIP_WRITE;
+      }
+      const policy = validateTrustedRelayHooksAgainstConfig(nextHooks, fresh);
+      if (!policy.ok) {
+        invalidHooksReason = policy.reason;
         return SKIP_WRITE;
       }
       const current = readCanonicalTrustedRelayHooks(entry.trustedRelayHooks);
@@ -360,6 +367,9 @@ export async function writeAgentTrustedRelayHooks(params: {
 
   if (notFound) {
     return { ok: false, error: "agent_not_found", message: `No agent with id '${agentId}'.` };
+  }
+  if (invalidHooksReason) {
+    return { ok: false, error: "invalid_hooks", message: invalidHooksReason };
   }
   if (staleReason) {
     return { ok: false, error: "stale_request", message: staleReason };
@@ -388,6 +398,14 @@ export function checkTrustedRelayHooksRequest(
   const current = readAgentTrustedRelayHooks(agentId, cfg);
   if (!current.ok) {
     return current.message;
+  }
+  const normalized = normalizeTrustedRelayHooksValue(change.hooks);
+  if (!normalized.ok) {
+    return normalized.reason;
+  }
+  const policy = validateTrustedRelayHooksAgainstConfig(normalized.hooks, cfg);
+  if (!policy.ok) {
+    return policy.reason;
   }
   if (!sameTrustedRelayHooks(current.hooks, change.expectedPrevious)) {
     return `${current.agentId}'s trusted relay hooks changed since this was asked`;

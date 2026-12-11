@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { isCanonicalSubagentKey } from "../../canon/outside-relay-targets.js";
+import { isCanonicalSubagentKey, isMailHookSessionKey } from "../../canon/outside-relay-targets.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -359,7 +359,7 @@ function requesterSessionIsHookIngress(params: {
     return false;
   }
   const parsed = parseAgentSessionKey(key);
-  if (!parsed || !parsed.rest.startsWith("hook:")) {
+  if (!parsed || !parsed.rest.startsWith("hook:") || isMailHookSessionKey(key)) {
     return false;
   }
   let entry: SessionEntry | undefined;

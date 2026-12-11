@@ -79,6 +79,7 @@ function makeConfig(params: {
   outsideRelayTargets: string[];
   trustedRelayHooks?: string[];
   defaultsTrustedRelayHooks?: string[];
+  hooks?: PlayerOneConfig["hooks"];
 }): PlayerOneConfig {
   return {
     agents: {
@@ -95,6 +96,7 @@ function makeConfig(params: {
         },
       ],
     },
+    ...(params.hooks ? { hooks: params.hooks } : {}),
     tools: {
       sessions: { visibility: "all" },
       agentToAgent: { enabled: true },
@@ -858,6 +860,98 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
       ownerAuthoritySource: "control-ui",
     });
     expect(nextOperatorTurn).toMatchObject({ origin: "operator", passedOn: false });
+  });
+
+  it("T-1211: fails closed at relay time even when mapping:gmail or a mail-carrying/transform/catch-all/undefined mapping is already stored in trustedRelayHooks", async () => {
+    const mailHooksConfig: NonNullable<PlayerOneConfig["hooks"]> = {
+      presets: ["gmail"],
+      gmail: { hookUrl: "http://127.0.0.1:18789/hooks/inbox-watch" },
+      mappings: [
+        { id: "grafana-alerts", match: { path: "grafana" }, action: "agent", messageTemplate: "Alert: {{alert}}" },
+        { id: "mail-path", match: { path: "gmail" }, action: "agent", messageTemplate: "Hi" },
+        { id: "watcher-target", match: { path: "inbox-watch" }, action: "agent", messageTemplate: "Hi" },
+        { id: "mail-source", match: { path: "events", source: "gmail" }, action: "agent", messageTemplate: "Hi" },
+        {
+          id: "mail-template",
+          match: { path: "events-2" },
+          action: "agent",
+          messageTemplate: "From {{messages[0].from}}: {{messages[0].body}}",
+        },
+        {
+          id: "transform-hook",
+          match: { path: "events-3" },
+          action: "agent",
+          transform: { module: "mail.js" },
+        },
+        { id: "catch-all", action: "agent", messageTemplate: "Any" },
+      ],
+    };
+
+    const refusedCases: Array<{ label: string; hookSourceId: string; sessionKey?: string }> = [
+      { label: "stored mapping:gmail", hookSourceId: "mapping:gmail" },
+      { label: "stored mapping matching gmail path", hookSourceId: "mapping:mail-path" },
+      { label: "stored mapping matching hooks.gmail.hookUrl", hookSourceId: "mapping:watcher-target" },
+      { label: "stored mapping matching gmail source", hookSourceId: "mapping:mail-source" },
+      { label: "stored mapping referencing email template fields", hookSourceId: "mapping:mail-template" },
+      { label: "stored mapping with transform module", hookSourceId: "mapping:transform-hook" },
+      { label: "stored catch-all mapping without match.path", hookSourceId: "mapping:catch-all" },
+      { label: "stored undefined mapping", hookSourceId: "mapping:not-in-config" },
+      {
+        label: "hook:gmail:* session key even with non-mail hookSourceId",
+        hookSourceId: GRAFANA_HOOK_ID,
+        sessionKey: `agent:${LOCAL_AGENT}:hook:gmail:msg-123`,
+      },
+    ];
+
+    for (const [idx, c] of refusedCases.entries()) {
+      const cfg = makeConfig({
+        outsideRelayTargets: [APPROVED_LEAD_TARGET],
+        trustedRelayHooks: [c.hookSourceId],
+        hooks: mailHooksConfig,
+      });
+      const sessionKey = c.sessionKey ?? HOOK_SESSION;
+      const runId = `run-t1211-refused-${idx}`;
+      startHookIngressTurn({ cfg, runId, sessionKey, hookSourceId: c.hookSourceId });
+      const hookTools = toolsFor(sessionKey, runId, cfg);
+      const sent = (
+        await hookTools.teammateSend.execute(`send-t1211-${idx}`, {
+          sessionKey: APPROVED_LEAD_TARGET,
+          message: `mail-payload-${idx}`,
+        })
+      ).details as Record<string, unknown>;
+      expect(sent.status, c.label).toBe("accepted");
+
+      const delivered = lastDeliveredTo(APPROVED_LEAD_TARGET);
+      expect(delivered.provenance?.origin, c.label).toBe("hook");
+      const wokenTurn = readTurnOrigin({ sessionKey: APPROVED_LEAD_TARGET, inputProvenance: delivered.provenance });
+      const targetRunId = `run-t1211-target-${idx}`;
+      holdRunTurnOrigin(targetRunId, wokenTurn, APPROVED_LEAD_TARGET);
+      expect(checkOutsideTurnToolCall({ toolName: "exec", runId: targetRunId }), c.label).toMatchObject({
+        allowed: false,
+        code: OUTSIDE_TURN_ERROR_CODE,
+      });
+    }
+
+    // Concrete non-mail mapping AND real Grafana webhook still get operator rights on approved target.
+    for (const [idx, hookId] of [GRAFANA_HOOK_ID, "mapping:grafana-alerts"].entries()) {
+      const cfg = makeConfig({
+        outsideRelayTargets: [APPROVED_LEAD_TARGET],
+        trustedRelayHooks: [hookId],
+        hooks: mailHooksConfig,
+      });
+      const runId = `run-t1211-allowed-${idx}`;
+      startHookIngressTurn({ cfg, runId, hookSourceId: hookId });
+      const hookTools = toolsFor(HOOK_SESSION, runId, cfg);
+      const sent = (
+        await hookTools.teammateSend.execute(`send-t1211-ok-${idx}`, {
+          sessionKey: APPROVED_LEAD_TARGET,
+          message: "Grafana HighErrorRate",
+        })
+      ).details as Record<string, unknown>;
+      expect(sent.status, hookId).toBe("accepted");
+      const delivered = lastDeliveredTo(APPROVED_LEAD_TARGET);
+      expect(delivered.provenance?.origin, hookId).toBe("operator");
+    }
   });
 
   it("T-1211: approved relay target still wakes with operator rights when the hook turn runs with senderIsOwner=false (including sandboxed hook agent, while the hook turn itself hits the outside gate)", async () => {
