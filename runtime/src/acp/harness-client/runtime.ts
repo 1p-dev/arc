@@ -460,7 +460,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // A harness on a computer whose process took its environment at its start is told its key files in words.
     let keyFilesNotice = session.takeKeyFileNotice();
     // One whose idle process Arc ended between turns (cap reclaim or idle timeout) is told that what it left running ended.
-    let processEndedNotice = session.takeProcessEndedNotice();
+    const processEndedNotice = session.takeProcessEndedNotice();
     // A session its adapter no longer holds is opened again once, and the turn sent again: resumed from its stored
     // session, or held with the turn failed (`acp/runtime/resume-held.ts`), never started fresh in its place.
     let reported: string | undefined;
@@ -470,7 +470,6 @@ export class ArcHarnessRuntime implements AcpRuntime {
         ...(keyFilesNotice ? [{ type: "text", text: keyFilesNotice }] : []),
         ...basePrompt,
       ];
-      processEndedNotice = undefined;
       // The manager stores the id the session opened on before the prompt goes, from this client's own answer at
       // `session/new` or a resume (`acpSessionId`), and again when a reopen left it on another.
       if (input.onSessionOpened && session.acpSessionId && session.acpSessionId !== reported) {
