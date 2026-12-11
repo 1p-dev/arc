@@ -860,6 +860,8 @@ export function renderRankedResult(params: {
   rows: readonly RankedRow[];
   /** Lines after the list: an unresolved Fold root, what was not searched. */
   notes: readonly string[];
+  /** Prominent per-repo and timeout status lines shown near the top (never in the footer). */
+  statusLines?: readonly string[];
   /** Set when the rows are the best below this threshold (#855). */
   belowThreshold?: number;
   /** Set when named-source rows below this threshold were rescued alongside above-threshold unnamed rows. */
@@ -871,6 +873,9 @@ export function renderRankedResult(params: {
 }): string {
   const { candidateCount, rows } = params;
   const lines = [`Ranked by ${params.model}: ${rows.length} of ${candidateCount} shown.`];
+  if (params.statusLines && params.statusLines.length > 0) {
+    lines.push(...params.statusLines);
+  }
   if (rows.length > 0) {
     if (params.explain) {
       lines.push("Each number is the ranker's estimate that you need the item for your brief.");
@@ -904,8 +909,15 @@ export function renderRankedResult(params: {
 }
 
 /** Nothing retrieved: there was nothing to rank. */
-export function renderNothingFound(notes: readonly string[], explain: boolean): string {
+export function renderNothingFound(
+  notes: readonly string[],
+  explain: boolean,
+  statusLines?: readonly string[],
+): string {
   const lines = ["context_search: no candidates found, so nothing was ranked."];
+  if (statusLines && statusLines.length > 0) {
+    lines.push(...statusLines);
+  }
   for (const note of notes) {
     lines.push("");
     lines.push(note);

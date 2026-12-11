@@ -9,7 +9,7 @@ tags: [arc, coding, setup, readiness, repository, agents-md, dev-skills, build, 
 
 > **Experimental: arcs are not in production use yet.**
 
-Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. A medium or large repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.
+Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. Every repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.
 
 ## Who does it
 
@@ -46,7 +46,6 @@ The aim: a sensibly organised repo an agent can code in unattended. Whenever you
 - [ ] It works: a fresh agent given only the repo finds where to start and names the important rules
 - [ ] Dev skills for build, test, check and deploy, with the exact commands, that run without a person
 - [ ] Checks run before every merge: CI on each pull request, or the repo's own way if it is safe (no person needed, nothing unchecked reaches the main branch). The report says which
-- [ ] Medium and large repos (over 100 code files the team wrote; the owner may move the cut-off at setup): a repository memory space on every coding division's list
+- [ ] A repository memory space for every repo, whatever its size, on the pinned memory list of every division that works in it. A repo without one does not pass
 - [ ] Its index finished and healthy: a search returns the repo's files, current with the branch worked on. Setup waits: no fresh-agent test or pass before it; the report says how long it took
-- [ ] Small repos: the division's own space takes their lessons
 - [ ] Nothing of ours in the repo; one pull request; a note that setup is done

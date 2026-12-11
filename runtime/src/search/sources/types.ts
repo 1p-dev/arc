@@ -52,6 +52,8 @@ export type FanOutQuery = {
   query2?: string;
   keywords?: string;
   sources?: string[];
+  /** Repository names (`repo`, `owner/repo`, git URL, optional `@branch`) whose reachable repository spaces are searched too. */
+  repos?: string[];
   after?: string;
   before?: string;
   /** Also read public sandboxed agents' chats, fenced (`sessions/public-chat.ts`). */
@@ -151,6 +153,14 @@ export type SourceKind = {
 
 /** A source the plan runs, and how many rows it may give per angle. */
 export type PlannedSource = { source: SearchSource; limit: number };
+
+/** A source whose search timed out or was shed for backend capacity (never answered). */
+export type TimedOutSource = {
+  sourceId: string;
+  shownAs: string;
+  reason: "timeout" | "backpressure";
+  deadlineMs: number;
+};
 
 /** One query angle's results and failures, in the order the sources ran. */
 export type FanOutBucket = {

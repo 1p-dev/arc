@@ -54,6 +54,7 @@ import {
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
 import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
 import { foldSourceSlug, foldSourceTag } from "./sources/refs.js";
+import { buildSearchStatusLines, type RepoSearchCounts } from "./sources/repos.js";
 import { refsByFoldSlug } from "./sources/space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutProfile } from "./sources/types.js";
 import { shownCandidateId } from "./space-ref-ids.js";
@@ -72,6 +73,7 @@ export const RANKED_SEARCH_PARAMETERS = [
   "after",
   "before",
   "sources",
+  "repos",
   "providers",
   "limit",
   // Public sandboxed agents' chats, fenced, only on request (audit item A3).
@@ -283,7 +285,7 @@ export const NO_RANKER_REASON =
 const CATALOGUE_PROVIDERS = new Set(["skills", "tools", "toolsets", "flows", "triggers", "agents", "forge_templates"]);
 
 /** Past this many Fold sources, the Searched line names only those with hits. */
-export const SEARCHED_FOLD_LISTED = 8;
+export const SEARCHED_FOLD_LISTED = 10;
 
 export type SearchedSourceCount = {
   id: string;
@@ -424,6 +426,38 @@ export function searchedNoteOf(
 }
 
 /**
+ * Prominent top-of-answer status lines for named `repos` and any timed-out
+ * sources, shared by ranked and hydrated search results.
+ */
+export function searchStatusLinesOf(
+  fan: FanOutRan,
+  shown: readonly RankedCandidate[],
+  candidates: readonly Candidate[] = [],
+): string[] {
+  const sourceIdByTag = new Map(fan.foldSources.map((source) => [foldSourceTag(source), source.id]));
+  const shownCounts = countBySourceGroup(
+    shown.map(({ candidate }) => candidate),
+    sourceIdByTag,
+  );
+  const candidateCounts = countBySourceGroup(candidates, sourceIdByTag);
+  const countsBySourceId = new Map<string, RepoSearchCounts>();
+  for (const source of fan.foldSources) {
+    countsBySourceId.set(source.id, {
+      shown: shownCounts.get(source.id) ?? 0,
+      candidates: candidateCounts.get(source.id) ?? 0,
+    });
+  }
+  return buildSearchStatusLines({
+    repoMatches: fan.repoMatches,
+    timedOutSources: fan.timedOutSources,
+    ranSourceIds: fan.strandRan,
+    failedReasons: fan.failedReasons,
+    countsBySourceId,
+    spaceLabels: fan.spaceLabels,
+  });
+}
+
+/**
  * What the fan-out could not search, on one line. Sources skipped for the
  * same reason share it: `fold:a, fold:b (no natural-language query -- ...)`
  * rather than the reason once per source. A memory space shows with its title
@@ -554,10 +588,12 @@ export async function handleRankedSearch(
     deps.log(buildRankedSearchLog({ outcome: "empty", overBudget, unjudgeable }));
     const told = explain(true);
     const searched = searchedNoteOf(fan, [], []);
+    const statusLines = searchStatusLinesOf(fan, [], []);
     return withLead(
       renderNothingFound(
         [searched, notSearched].filter((note): note is string => !!note),
         told.header,
+        statusLines,
       ),
       lead(told),
     );
@@ -831,12 +867,14 @@ async function finishRankedSearch(input: {
     }),
   );
   const told = explain(true);
+  const statusLines = searchStatusLinesOf(fan, shown, [...sent, ...overBudget]);
   return withLead(
     renderRankedResult({
       candidateCount: sent.length,
       model: run.model,
       rows,
       notes,
+      ...(statusLines.length > 0 ? { statusLines } : {}),
       ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
       ...(namedBelowThreshold !== undefined ? { namedBelowThreshold } : {}),
       ...(cap === 0 ? { limitZero: true } : {}),

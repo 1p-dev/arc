@@ -350,6 +350,8 @@ export function formatResults(opts: {
   results: UnifiedResult[];
   /** Strands that did not run, each with its reason. */
   skipped: string[];
+  /** Prominent per-repo and timeout status lines shown near the top (never in the footer). */
+  statusLines?: readonly string[];
   /** Strands that ran and matched nothing (#676). A Fold source carries the
    *  project reference it was searched against. */
   emptyStrands?: string[];
@@ -442,6 +444,11 @@ export function formatResults(opts: {
 
   lines.push(`context_search: ${queryStr} | ${flags.join(" | ")}`);
   lines.push("");
+
+  if (opts.statusLines && opts.statusLines.length > 0) {
+    lines.push(...opts.statusLines);
+    lines.push("");
+  }
 
   if (opts.trimmedSources && opts.trimmedSources.length > 0) {
     const searched = opts.searchedSourceCount ?? MAX_SEARCH_SOURCES;

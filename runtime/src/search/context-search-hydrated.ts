@@ -24,6 +24,7 @@ import {
   ignoredParametersNote,
   memorySpaceTag,
   searchedNoteOf,
+  searchStatusLinesOf,
   withLead,
   type RankedSearchContext,
   type RankedSearchDeps,
@@ -189,6 +190,7 @@ export async function handleHydratedSearch(
   if (sent.length === 0) {
     deps.log(buildLog({ outcome: "empty", overBudget, unjudgeable }));
     const emptySearched = searchedNoteOf(fan, [], []);
+    const emptyStatusLines = searchStatusLinesOf(fan, [], []);
     return hydratedSearchResult(
       withLead(
         renderHydratedResult({
@@ -200,6 +202,7 @@ export async function handleHydratedSearch(
           skills: [],
           notes: [],
           pointers: [],
+          ...(emptyStatusLines.length > 0 ? { statusLines: emptyStatusLines } : {}),
           footer: [emptySearched, ...footer].filter((note): note is string => !!note),
           problems,
         }),
@@ -338,6 +341,7 @@ export async function handleHydratedSearch(
     }),
   );
 
+  const statusLines = searchStatusLinesOf(fan, shown, [...gathered.sent, ...overBudget]);
   const text = renderHydratedResult({
     model: merged.model,
     account: { ...plan.account, ...(notShown > 0 ? { pointersNotShown: notShown } : {}) },
@@ -347,6 +351,7 @@ export async function handleHydratedSearch(
     skills: done.skills,
     notes: done.notes,
     pointers,
+    ...(statusLines.length > 0 ? { statusLines } : {}),
     footer,
     thresholds,
     unjudged: merged.failed,

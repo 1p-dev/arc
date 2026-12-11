@@ -75,6 +75,7 @@ import {
 import { pointersOnly, readHydrateOptions } from "./hydrate/options.js";
 import { handleNamedSources } from "./sources/named-sources-list.js";
 import { foldSourceTag } from "./sources/refs.js";
+import { buildSearchStatusLines, type RepoSearchCounts } from "./sources/repos.js";
 import { refsByFoldSlug } from "./sources/space-refs.js";
 import type { ContextSearchCallerPolicy } from "./sources/types.js";
 
@@ -192,7 +193,12 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            'Fold source IDs to search, e.g. ["fold:player-one"]. Narrows within your access, never widens it. Max 8.',
+            'Fold source IDs to search, e.g. ["fold:player-one"]. Narrows within your access, never widens it. Max 10.',
+        },
+        repos: {
+          type: "array",
+          items: { type: "string" },
+          description: "Repositories you are working in, by name (`owner/repo`): their memory is searched too.",
         },
         providers: {
           type: "object",
@@ -608,10 +614,33 @@ export async function handleSearchWithHits(
   // indexer's header block, whose workspace lines come from here (#827).
   const workspaceHeaders = await fullTextWorkspaceHeaders(results);
 
+  const rawCountsBySourceId = new Map<string, RepoSearchCounts>();
+  if (fan.repoMatches && fan.repoMatches.length > 0) {
+    const sourceIdByTag = new Map(foldSources.map((source) => [foldSourceTag(source), source.id]));
+    for (const row of results) {
+      for (const part of row.provider.split("+")) {
+        const sourceId = sourceIdByTag.get(part);
+        if (sourceId) {
+          const prev = rawCountsBySourceId.get(sourceId);
+          rawCountsBySourceId.set(sourceId, { shown: (prev?.shown ?? 0) + 1 });
+        }
+      }
+    }
+  }
+  const statusLines = buildSearchStatusLines({
+    repoMatches: fan.repoMatches,
+    timedOutSources: fan.timedOutSources,
+    ranSourceIds: strandRan,
+    failedReasons: fan.failedReasons,
+    countsBySourceId: rawCountsBySourceId,
+    spaceLabels: fan.spaceLabels,
+  });
+
   const resultsText = formatResults({
     buckets,
     results,
     skipped,
+    ...(statusLines.length > 0 ? { statusLines } : {}),
     emptyStrands,
     droppedStrands,
     foldCappedStrands,
