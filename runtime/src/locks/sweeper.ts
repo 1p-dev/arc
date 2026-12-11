@@ -47,7 +47,7 @@ async function cancelEndedGrantNotices(endedHeld: readonly EndedHeldLockClaim[])
         idempotencyKey: lockNoticeIdempotencyKey(claim.id, "granted"),
       });
     } catch (error) {
-      log.debug?.(`evt=lock-grant-cancel-failed claim=${claim.id} error=${String(error)}`);
+      log.warn(`evt=lock-grant-cancel-failed claim=${claim.id} error=${String(error)}`);
     }
   }
 }

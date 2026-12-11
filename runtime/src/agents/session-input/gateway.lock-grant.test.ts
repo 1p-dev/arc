@@ -90,6 +90,7 @@ type GatewayServiceParams = Parameters<typeof createGatewaySessionInputDeliveryS
 function createService(overrides?: {
   runFromStoredAuthority?: GatewayServiceParams["runFromStoredAuthority"];
   waitForRun?: GatewayServiceParams["subagent"]["waitForRun"];
+  isLockClaimHeld?: GatewayServiceParams["isLockClaimHeld"];
 }) {
   const store = createSessionInputQueueStore(getPlayerOneDb());
   const runFromStoredAuthority = vi.fn<GatewayServiceParams["runFromStoredAuthority"]>(
@@ -105,6 +106,7 @@ function createService(overrides?: {
     logger,
     subagent: { waitForRun },
     runFromStoredAuthority,
+    isLockClaimHeld: overrides?.isLockClaimHeld,
   });
   services.push(service);
   return { service, store, runFromStoredAuthority, waitForRun, logger };
@@ -385,5 +387,52 @@ describe("lock grant wake delivery through session-input", () => {
       status: "processed",
     });
     expect(runFromStoredAuthority).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails closed without delivering when the claim check throws, then retries on a later drain", async () => {
+    let checkThrows = true;
+    const isLockClaimHeldMock = vi.fn((_claimId: string, _nowMs: number) => {
+      if (checkThrows) {
+        throw new Error("sqlite busy");
+      }
+      return true;
+    });
+    const { service, runFromStoredAuthority, logger } = createService({
+      isLockClaimHeld: isLockClaimHeldMock,
+    });
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim({ ttl_minutes: 5 }), { queue: false });
+    await claimLock(holder("b"), claim({ ttl_minutes: 5 }), { queue: true });
+    await releaseLock("agent:main:a", "machine:runner-host");
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    // First attempt failed closed: no steer, no turn, logged warning, queued for retry.
+    expect(mocks.steerSystemEntryIntoActiveRun).not.toHaveBeenCalled();
+    expect(runFromStoredAuthority).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("session input pre-delivery check failed"));
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "queued" });
+
+    // Once the check recovers and retry backoff elapses, the grant is delivered normally.
+    checkThrows = false;
+    now += 2_000;
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "processed" });
   });
 });
