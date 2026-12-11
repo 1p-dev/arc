@@ -196,4 +196,19 @@ describe("oc_vault_manage update and the provider a Vault item is for", () => {
     expect(after.metadata.provenance?.sourceType).toBe("agent-import");
     expect(after.metadata.tags).toEqual(["agent-import"]);
   });
+
+  it("returns invalid_request when retyping a multi-line item to a single-line kind", async () => {
+    const service = await getVaultService();
+    const key = await service.createItem(operator, {
+      metadata: { kind: "private-key", title: "Synthetic PEM", tags: [], aliases: [] },
+      material: Buffer.from("synthetic-line-1\nsynthetic-line-2\n"),
+    });
+    const result = await update(key.id);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]?.text ?? "{}")).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "multiline_not_allowed",
+    });
+  });
 });

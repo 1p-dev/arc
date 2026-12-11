@@ -16,7 +16,10 @@ const state = vi.hoisted(() => ({
 
 const mocks = vi.hoisted(() => ({
   saveUserPromptVaultCredential: vi.fn(),
+  saveAgentImportedVaultCredential: vi.fn(),
   vaultCaptureStoreConsume: vi.fn(),
+  vaultAgentImportStoreConsume: vi.fn(),
+  isDirectLoopbackVaultImport: vi.fn(),
   vaultRequestOrigin: vi.fn(),
   vaultCorsHeaders: vi.fn(),
   getVaultService: vi.fn(),
@@ -75,7 +78,7 @@ vi.mock("../../runtime/src/vault/secret-transport.js", () => ({
 
 vi.mock("../../runtime/src/vault/user-prompt-vault.js", () => ({
   InvalidCredentialNameError: class InvalidCredentialNameError extends Error {},
-  saveAgentImportedVaultCredential: vi.fn(),
+  saveAgentImportedVaultCredential: mocks.saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential: mocks.saveUserPromptVaultCredential,
 }));
 
@@ -110,7 +113,7 @@ vi.mock("../../runtime/src/vault/runtime.js", () => ({
 
 vi.mock("../../runtime/src/vault/capture.js", () => ({
   VAULT_CAPTURE_MAX_BYTES: 1024,
-  vaultAgentImportStore: {},
+  vaultAgentImportStore: { consume: mocks.vaultAgentImportStoreConsume },
   vaultCaptureStore: { consume: mocks.vaultCaptureStoreConsume },
 }));
 
@@ -120,9 +123,10 @@ vi.mock("../../runtime/src/vault/cors.js", () => ({
 }));
 
 vi.mock("../../runtime/src/vault/import-http.js", () => ({
-  isDirectLoopbackVaultImport: vi.fn(),
+  isDirectLoopbackVaultImport: mocks.isDirectLoopbackVaultImport,
 }));
 
+import { VaultInvalidMaterialError } from "../../runtime/src/vault/service.js";
 import { jobsHttpHandler } from "../../runtime/src/gateway/player-one-http/handler.js";
 
 const TOKEN = "vault-capture-test-token"; // secret-scan-ok: test fixture
@@ -244,5 +248,49 @@ describe("vault capture persistence", () => {
       ];
       expect(input.expiresAt).toBeUndefined();
     }
+  });
+
+  it("maps VaultInvalidMaterialError to 400 invalid_material on both capture and loopback import routes", async () => {
+    mocks.vaultCaptureStoreConsume.mockReturnValue(captureIntent({ name: "bad-key", kind: "api-key" }));
+    mocks.saveUserPromptVaultCredential.mockRejectedValueOnce(
+      new VaultInvalidMaterialError("api-key", "multiline_not_allowed"),
+    );
+
+    const captureResponse = await putCapture("nonce-invalid", Buffer.from("line1\nline2"));
+    expect(captureResponse.statusCode).toBe(400);
+    expect(JSON.parse(captureResponse.body.toString("utf8"))).toEqual({
+      error: "invalid_material",
+      message: "Vault api-key values must be a single line and cannot contain line breaks.",
+    });
+
+    mocks.isDirectLoopbackVaultImport.mockReturnValue(true);
+    mocks.vaultAgentImportStoreConsume.mockReturnValue({
+      captureId: "import-1",
+      intent: {
+        context: { agentId: "worker-a", projectId: "project-a" },
+        metadata: { name: "bad-import", kind: "api-key" },
+      },
+    });
+    mocks.saveAgentImportedVaultCredential.mockRejectedValueOnce(
+      new VaultInvalidMaterialError("api-key", "multiline_not_allowed"),
+    );
+
+    const importReq = Readable.from([Buffer.from("line1\nline2")]) as unknown as IncomingMessage;
+    importReq.method = "PUT";
+    importReq.url = "/__jobs__/vault/import";
+    importReq.headers = {
+      "content-type": "application/octet-stream",
+      "x-player-one-vault-import-capability": "agent-import:cap",
+      "x-player-one-vault-runtime-identity": "uid:22001",
+    };
+    const importResponse = new CaptureResponse();
+    await expect(
+      jobsHttpHandler(importReq, importResponse as unknown as ServerResponse),
+    ).resolves.toBe(true);
+    expect(importResponse.statusCode).toBe(400);
+    expect(JSON.parse(importResponse.body.toString("utf8"))).toEqual({
+      error: "invalid_material",
+      message: "Vault api-key values must be a single line and cannot contain line breaks.",
+    });
   });
 });
