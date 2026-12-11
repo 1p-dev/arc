@@ -37,6 +37,7 @@ import {
 import { findDueWakes, listOpenWaits, markMatched, markTimedOut } from "../../../flowdown/runtime/run-waits.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "../../../flowdown/runtime/types.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
+import { wrapExternalContent } from "../../../security/external-content.js";
 import { callAgent } from "../flowRuntimeGateway.js";
 import { resumeArtifactRun } from "./resumeRunner.js";
 
@@ -684,26 +685,37 @@ export async function parseReplyAgainstSchema(
   schema: unknown,
   replyText: string,
   ownerStep: string | null,
+  channel?: string,
 ): Promise<Record<string, unknown> | null> {
   const fixtureMarker = ownerStep ? `call_agent:conversation=human-reply:step=${ownerStep}` : null;
-  const res = await callAgent(api, {
-    runId: ownerRunId,
-    prompt:
-      "A person replied to a question in their own words. Extract their answer as JSON matching the schema, " +
-      'using ONLY what they actually said. If the schema offers an "unclear" option and they did not clearly ' +
-      "answer, use it.\n\nTheir reply:\n" +
-      replyText,
-    responseFormat: { type: "json_schema", name: "replyParse", schema: flattenDecisionSchema(schema) },
-    timeoutMs: 60_000,
-    maxValidationAttempts: 2,
-    metadata: fixtureMarker
-      ? {
-          __rt: { smokeKey: fixtureMarker },
-          conversationId: "human-reply",
-          step: ownerStep,
-        }
-      : null,
-  });
+  const isEmailReply = channel?.trim().toLowerCase() === "email";
+  // When an ask reply arrived by email, fence ONLY the reply text while keeping
+  // the schema-extraction instructions outside the fence (D-1211).
+  const formattedReply = isEmailReply
+    ? wrapExternalContent(replyText, { source: "email", includeWarning: true })
+    : replyText;
+  const res = await callAgent(
+    api,
+    {
+      runId: ownerRunId,
+      prompt:
+        "A person replied to a question in their own words. Extract their answer as JSON matching the schema, " +
+        'using ONLY what they actually said. If the schema offers an "unclear" option and they did not clearly ' +
+        "answer, use it.\n\nTheir reply:\n" +
+        formattedReply,
+      responseFormat: { type: "json_schema", name: "replyParse", schema: flattenDecisionSchema(schema) },
+      timeoutMs: 60_000,
+      maxValidationAttempts: 2,
+      metadata: fixtureMarker
+        ? {
+            __rt: { smokeKey: fixtureMarker },
+            conversationId: "human-reply",
+            step: ownerStep,
+          }
+        : null,
+    },
+    isEmailReply ? { skipFlowEmailFence: true } : undefined,
+  );
   const data = (res as { data?: unknown })?.data ?? res;
   return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
 }

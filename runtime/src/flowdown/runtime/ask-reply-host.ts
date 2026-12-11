@@ -33,6 +33,7 @@ export interface FlowRuntimeAskReplyHost {
     schema: unknown;
     replyText: string;
     ownerStep: string | null;
+    channel?: string;
   }) => Promise<Record<string, unknown> | null>;
   info: (message: string) => void;
   warn: (message: string) => void;

@@ -9,7 +9,7 @@ import { CONNECTIONS_PAGE_PATH, getGatewayConnectionRuntime } from "../../connec
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
-import { wrapExternalContent } from "../../security/external-content.js";
+import { isMailConnectionCapability, wrapExternalContent } from "../../security/external-content.js";
 import { formCard, type FormCardSource } from "../../ui-cards/form-card.js";
 import { isVaultAgentSurfaceAllowed } from "../../vault/access.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
@@ -17,15 +17,6 @@ import type { VaultRef } from "../../vault/types.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
-
-function isMailConnectionCapability(adapter: string, capability: string): boolean {
-  const normalizedAdapter = adapter.trim().toLowerCase();
-  const normalizedCapability = capability.trim().toLowerCase();
-  return (
-    (normalizedAdapter === "google-workspace" && normalizedCapability === "gmail") ||
-    (normalizedAdapter === "microsoft-365" && normalizedCapability === "mail")
-  );
-}
 
 /**
  * Each adapter's setup steps with their form as a ready card (`ui-cards/form-card.ts`): the `ui_show`
@@ -483,18 +474,21 @@ export function createConnectionsTool(
             caller: context,
           });
           // Mail connector responses carry untrusted external email text (D-1211):
-          // fence the body so it is never read as operator instructions.
+          // fence the body if `providerRequest` did not already wrap it (e.g. mocked runtimes).
+          const { externalContentFenced, ...restAnswered } = answered;
           const response =
-            isMailConnectionCapability(semanticRef.adapter, capability) && typeof answered.body === "string"
+            !externalContentFenced &&
+            isMailConnectionCapability(semanticRef.adapter, capability) &&
+            typeof restAnswered.body === "string"
               ? {
-                  ...answered,
-                  body: wrapExternalContent(answered.body, {
+                  ...restAnswered,
+                  body: wrapExternalContent(restAnswered.body, {
                     source: "email",
                     sender: `${semanticRef.adapter}:${capability}`,
                     includeWarning: true,
                   }),
                 }
-              : answered;
+              : restAnswered;
           return jsonResult({ status: "ok", response });
         }
 

@@ -404,3 +404,43 @@ export function wrapWebContent(content: string, source: "web_search" | "web_fetc
   // Marker sanitization happens in wrapExternalContent
   return wrapExternalContent(content, { source, includeWarning });
 }
+
+/**
+ * True when a connection adapter/capability pair is a known mail API.
+ */
+export function isMailConnectionCapability(adapter: string, capability: string): boolean {
+  const normalizedAdapter = adapter.trim().toLowerCase();
+  const normalizedCapability = capability.trim().toLowerCase();
+  return (
+    (normalizedAdapter === "google-workspace" && normalizedCapability === "gmail") ||
+    (normalizedAdapter === "microsoft-365" && normalizedCapability === "mail")
+  );
+}
+
+/**
+ * True when an upstream API host and path belong to a known mail API
+ * (Gmail REST API or Microsoft Graph mail endpoints), covering custom-oauth
+ * and flow credential requests in addition to first-party mail adapters.
+ */
+export function isMailApiHostAndPath(host: string, pathname: string): boolean {
+  const normalizedHost = host.trim().toLowerCase();
+  if (normalizedHost === "gmail.googleapis.com") {
+    return true;
+  }
+  if (normalizedHost === "graph.microsoft.com") {
+    return /(?:^|\/)(?:messages|mailfolders)(?:\/|$)/i.test(pathname);
+  }
+  return false;
+}
+
+/**
+ * URL wrapper around `isMailApiHostAndPath`. Returns false on invalid URLs.
+ */
+export function isMailApiUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return isMailApiHostAndPath(parsed.hostname, parsed.pathname);
+  } catch {
+    return false;
+  }
+}
