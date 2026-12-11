@@ -36,6 +36,11 @@ export function isOperatorChannelConfigSender(params: {
   senderId: string;
   readConfig?: typeof readOperatorChannelConfig;
 }): boolean {
+  // Inbound email never counts as the operator (D-1211): verified email rows on
+  // the operator card receive outbound alerts only, never approve actions.
+  if (params.channel.trim().toLowerCase() === "email") {
+    return false;
+  }
   let document: ReturnType<typeof readOperatorChannelConfig>;
   try {
     document = (params.readConfig ?? readOperatorChannelConfig)();
@@ -64,6 +69,9 @@ export function isChannelOwnerByIdentity(params: {
   senderId: string;
   isGroup: boolean;
 }): boolean {
+  if (params.channel.trim().toLowerCase() === "email") {
+    return false;
+  }
   try {
     const ctx = {
       Provider: params.channel,
@@ -86,5 +94,8 @@ export function isExecApprovalChatOperatorSender(params: {
   isGroup: boolean;
   readConfig?: typeof readOperatorChannelConfig;
 }): boolean {
+  if (params.channel.trim().toLowerCase() === "email") {
+    return false;
+  }
   return isOperatorChannelConfigSender(params) || isChannelOwnerByIdentity(params);
 }

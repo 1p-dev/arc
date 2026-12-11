@@ -307,10 +307,13 @@ export async function runReplyAgent(params: {
     !isStreaming &&
     webchatSteerHooks !== undefined &&
     isSessionTurnLaneBusy(followupRun.run.sessionId, webchatSteerHooks.sessionKey ?? sessionKey);
+  const isEmailInbound =
+    sessionCtx.Provider?.trim().toLowerCase() === "email" || sessionCtx.Surface?.trim().toLowerCase() === "email";
   const steerEligible =
     shouldSteer &&
     (isStreaming || joinsStartingTurn) &&
     !opts?.images?.length &&
+    !isEmailInbound &&
     sessionCtx.SenderIdentityUnverified !== true &&
     sessionCtx.SenderIsApp !== true &&
     sessionCtx.SenderIsSoftware !== true;

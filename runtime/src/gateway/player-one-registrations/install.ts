@@ -411,7 +411,14 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // retired the module-level `_gatewayApi` handle in flowRuntimeGateway.ts.
   registerFlowRuntimeAskReplyHost({
     parseReplyAgainstSchema: (params) =>
-      parseReplyAgainstSchema(api, params.ownerRunId, params.schema, params.replyText, params.ownerStep),
+      parseReplyAgainstSchema(
+        api,
+        params.ownerRunId,
+        params.schema,
+        params.replyText,
+        params.ownerStep,
+        params.channel,
+      ),
     info: (message: string) => api.logger?.info?.(message),
     warn: (message: string) => api.logger?.warn?.(message),
   });

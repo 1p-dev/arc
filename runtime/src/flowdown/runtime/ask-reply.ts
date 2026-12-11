@@ -47,6 +47,19 @@ export async function completeAskWithReply(
   source = "internal:reply",
 ): Promise<void> {
   const replyPayload: Record<string, unknown> = { text: replyText, ...basePayload };
+  const replyChannel = typeof basePayload.channel === "string" ? basePayload.channel.trim().toLowerCase() : "";
+  if (replyChannel === "email") {
+    try {
+      appendRuntimeEvent(
+        ask.ownerRunId,
+        "email_content_ingested",
+        { source: "ask_reply", channel: "email", correlationId: ask.correlationId },
+        "runtime",
+      );
+    } catch {
+      // Isolated unit tests may complete an ask without seeding a flow_runs row.
+    }
+  }
   if (replyText && schemaWantsStructuredParse(ask.schema)) {
     const host = getFlowRuntimeAskReplyHost();
     if (!host) {
@@ -74,6 +87,7 @@ export async function completeAskWithReply(
           schema: ask.schema,
           replyText,
           ownerStep,
+          ...(replyChannel ? { channel: replyChannel } : {}),
         });
         if (parsed && typeof parsed === "object") {
           for (const [k, v] of Object.entries(parsed)) {

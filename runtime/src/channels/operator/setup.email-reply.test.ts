@@ -171,7 +171,7 @@ afterEach(async () => {
 });
 
 describe("email operator alerts and inbound replies", () => {
-  it("delivers an email alert, matches In-Reply-To with clean numbered choice, and preserves flow headers", async () => {
+  it("delivers an email alert, refuses DMARC-passing In-Reply-To for operator questions (D-1211), and preserves flow headers", async () => {
     const { requestId, notifiedChannels, failedChannels } = await askOperator({
       question: "Deploy release 4.0.45?",
       options: ["Ship it", "Hold"],
@@ -201,12 +201,9 @@ describe("email operator alerts and inbound replies", () => {
 
     await expect(claimHandler(claimEvent as unknown as Record<string, unknown>)).resolves.toEqual({ handled: false });
 
-    // Clean numbered choice resolved from PlainBody, not polluted with Subject/From/Auth.
-    expect(getOperatorRequest(requestId)).toMatchObject({
-      status: "answered",
-      answer: "Ship it",
-      answeredVia: "email",
-    });
+    // Inbound email never counts as the operator (D-1211): even a DMARC-passing
+    // threaded reply from the operator's own address leaves the question pending.
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
 
     // Flow bridge still receives full header-prefixed content AND correspondent chatId.
     const emitted = mocks.emitProviderEvent.mock.calls.at(-1)?.[0] as {
@@ -217,7 +214,7 @@ describe("email operator alerts and inbound replies", () => {
     expect(emitted.payload.message.text).toContain("Auth: dmarc=pass spf=pass dkim=pass");
   });
 
-  it("matches via References when In-Reply-To points to a later message in the thread", async () => {
+  it("refuses References-matched email replies for operator questions (D-1211)", async () => {
     const { requestId } = await askOperator({
       question: "Deploy release 4.0.45?",
       options: ["Ship it", "Hold"],
@@ -233,11 +230,7 @@ describe("email operator alerts and inbound replies", () => {
     });
 
     await expect(claimHandler(claimEvent as unknown as Record<string, unknown>)).resolves.toEqual({ handled: false });
-    expect(getOperatorRequest(requestId)).toMatchObject({
-      status: "answered",
-      answer: "Hold",
-      answeredVia: "email",
-    });
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
   });
 
   it("refuses bare-From email replies without a matching In-Reply-To or References (no sole-pending fallback)", async () => {
@@ -406,17 +399,13 @@ describe("email operator alerts and inbound replies", () => {
     await claimHandler(bareFrom as unknown as Record<string, unknown>);
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
 
-    // Native In-Reply-To matching `<adapter-42@mail.example.org>` settles the ask.
+    // Native In-Reply-To matching `<adapter-42@mail.example.org>` still leaves operator ask pending (D-1211).
     const threadedReply = buildEmailInboundClaimEvent({
       from: "Frank <FRANK@example.com>",
       inReplyTo: "adapter-42@mail.example.org",
       plainBody: "1",
     });
     await claimHandler(threadedReply as unknown as Record<string, unknown>);
-    expect(getOperatorRequest(requestId)).toMatchObject({
-      status: "answered",
-      answer: "Approve",
-      answeredVia: "email",
-    });
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
   });
 });

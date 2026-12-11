@@ -480,6 +480,10 @@ export type FlowEventKind =
   // silently landing as raw text reads exactly like a schema that did not want
   // parsing, which is the reading this event exists to prevent.
   | "ask_reply_parse_unavailable"
+  // Recorded when a run receives external email text (an email ask reply or a
+  // mail API credential request), so subsequent agent wakes on the run or its
+  // child runs fence the email-carrying content (D-1211).
+  | "email_content_ingested"
   // What healing DID, recorded when the healing subagent settles (#479). Before
   // these, a run that healed and a run whose healing died a second after
   // handover left identical trails. `healing_timed_out` means the observer

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isMailApiHostAndPath, isMailConnectionCapability, wrapExternalContent } from "../security/external-content.js";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
 import { tokenFreeLinkKeys, withoutTokenFreeLinks, type TokenFreeLinkRule } from "./answer-links.js";
 import { ConnectionFailure } from "./failures.js";
@@ -223,11 +224,24 @@ export async function providerRequest(input: {
   }
   // Nor a link that opens a file with no token: from the agent it could go anywhere.
   let linksLeftOut = 0;
+  let externalContentFenced = false;
   if (text !== undefined) {
     const kept = withoutTokenFreeLinks(text, tokenFreeLinkKeys(input.tokenFreeLinks ?? [], input.input.path));
     text = kept.text;
     linksLeftOut = kept.leftOut;
     truncated ||= kept.cut;
+    // Mail API responses carry untrusted external email text (D-1211), including
+    // custom-oauth connections pointed at Gmail or Microsoft Graph mail.
+    const adapter = input.input.connectionRef.adapter;
+    const capability = input.input.capability;
+    if (isMailConnectionCapability(adapter, capability) || isMailApiHostAndPath(url.hostname, url.pathname)) {
+      text = wrapExternalContent(text, {
+        source: "email",
+        sender: `${adapter}:${capability}`,
+        includeWarning: true,
+      });
+      externalContentFenced = true;
+    }
   }
   return {
     status: response.status,
@@ -236,5 +250,6 @@ export async function providerRequest(input: {
     bytes: bytes.byteLength,
     truncated,
     ...(linksLeftOut > 0 ? { linksLeftOut } : {}),
+    ...(externalContentFenced ? { externalContentFenced: true } : {}),
   };
 }

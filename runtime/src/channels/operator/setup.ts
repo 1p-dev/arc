@@ -47,6 +47,7 @@ import {
   parseOperatorExplainValue,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
+import { channelCanAnswerAsOperator } from "./inbound-authority.js";
 import { pretendOriginOf } from "./pretend-origin.js";
 import {
   explainOperatorRequest as opExplainRequest,
@@ -214,9 +215,12 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         if (!channel) {
           return { handled: false };
         }
-        // A sender the channel could not verify answers nothing: an email
+        // A sender the channel could not verify answers nothing: a message
         // forged in the operator's name must not settle their questions or
         // approvals. It goes on to its conversation and to flows as before.
+        // Non-operator inbound channels (D-1211) never settle exec approvals,
+        // card buttons, or operator choice/explain values either.
+        const channelCanAnswerOperator = channelCanAnswerAsOperator(channel);
         const senderUnverified = event?.senderIdentityUnverified === true;
         if (senderUnverified) {
           api.logger.info(
@@ -246,6 +250,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // card answers, when the operator pressed it, and claimed either way.
         if (
           !senderUnverified &&
+          channelCanAnswerOperator &&
           (await answerExecApprovalChoice({
             content: answerContent,
             channel,
@@ -263,6 +268,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // the card's own path, and claimed either way (ui-cards/channels).
         if (
           !senderUnverified &&
+          channelCanAnswerOperator &&
           (await claimCardChoiceInbound({
             channel,
             content: answerContent,
@@ -281,7 +287,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // dispatch go to the handlers above). It answers the question it names
         // and is claimed, because a button press is not something to say to the
         // conversation's agent.
-        const choice = senderUnverified ? null : parseOperatorChoiceValue(answerContent);
+        const choice = senderUnverified || !channelCanAnswerOperator ? null : parseOperatorChoiceValue(answerContent);
         if (choice) {
           await answerOperatorChoice({
             api,
@@ -295,7 +301,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         }
         // A pressed "Explain more", the same way: it answers nothing, asks the
         // chat that asked to explain the question, and is claimed.
-        const explain = senderUnverified ? null : parseOperatorExplainValue(answerContent);
+        const explain = senderUnverified || !channelCanAnswerOperator ? null : parseOperatorExplainValue(answerContent);
         if (explain) {
           await explainFromButton({
             api,
