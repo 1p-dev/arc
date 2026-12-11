@@ -15,7 +15,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidateSandboxCache } from "../agents/sandbox/sandboxed-agents.js";
 import { VaultBrokerControlClient } from "./broker-control.js";
-import { resolveAgentExecVaultReferenceSecrets } from "./exec-use.js";
+import { prepareVaultExecReferenceSecrets } from "./exec-use.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import { BACKUP_EXPORT_SOURCE_TYPE, BACKUP_UNLOCK_CODE_TAG } from "./provenance.js";
 import * as vaultServiceModule from "./service.js";
@@ -233,7 +233,7 @@ describe("trimSingleLineVaultMaterialOnRead", () => {
         "-----BEGIN SYNTHETIC-----\nbody\n-----END SYNTHETIC-----\n",
       ]) {
         const input = Buffer.from(raw, "utf8");
-        const result = trimSingleLineVaultMaterialOnRead(kind, input);
+        const result = vaultServiceModule.trimSingleLineVaultMaterialOnRead(kind, input);
         expect(Buffer.compare(result, input)).toBe(0);
       }
     }
@@ -522,9 +522,10 @@ describe("VaultService read paths trim one trailing CR/LF on legacy single-line 
 
     const server = net.createServer((socket) => {
       brokerConn = socket;
-      let pending = Buffer.alloc(0);
+      let pending: Buffer = Buffer.alloc(0);
       socket.on("data", (chunk) => {
-        pending = Buffer.concat([pending, chunk]);
+        const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+        pending = Buffer.concat([pending, bytes]);
         const { frames, rest } = decodeFramesFromBuffer(pending);
         pending = rest;
         for (const frame of frames) {
@@ -553,7 +554,7 @@ describe("VaultService read paths trim one trailing CR/LF on legacy single-line 
           policy: { protocol: "command" },
         });
         const opened = await service.openUseSession(agentCtx, { bindingId: binding.id });
-        await client.register(opened, agentCtx, 22001);
+        await client.register(opened, agentCtx);
 
         const waitSecret = new Promise<Buffer>((resolve) => {
           const existing = receivedSecrets.get(streamId);
@@ -594,7 +595,7 @@ describe("VaultService read paths trim one trailing CR/LF on legacy single-line 
     }
   });
 
-  it("delivers trimmed secrets through paired-node exec substitution (resolveAgentExecVaultReferenceSecrets)", async () => {
+  it("delivers trimmed secrets through paired-node exec substitution (prepareVaultExecReferenceSecrets)", async () => {
     const apiKeyItem = await seedLegacyItem({
       kind: "api-key",
       title: "Legacy node exec api-key",
@@ -616,12 +617,12 @@ describe("VaultService read paths trim one trailing CR/LF on legacy single-line 
       });
     }
 
-    const resolved = await resolveAgentExecVaultReferenceSecrets(
+    const resolved = await prepareVaultExecReferenceSecrets(
       {
         agentId: "worker-a",
         sessionKey: "agent:worker-a:test:node-exec",
         workspaceRoot: root,
-        runtimeIdentity: "node:paired-1",
+        runtimeIdentity: "sidekick-node:paired-1",
         itemIds: [apiKeyItem.id, privateKeyItem.id],
       },
       { getService: async () => service },
@@ -646,7 +647,7 @@ describe("VaultService read paths trim one trailing CR/LF on legacy single-line 
         rawStoreCallMethods.push(currentMethod);
       }
     }
-    expect(rawStoreCallMethods.sort()).toEqual([
+    expect(rawStoreCallMethods.toSorted()).toEqual([
       "#readMaterial",
       "exportItemsForBackup",
       "updateItemMetadata",
