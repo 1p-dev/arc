@@ -157,16 +157,19 @@ function normalizeUseError(error: unknown, adapterId: string): ConnectionFailure
       );
 }
 
+type DiscoveredConnectionItem = {
+  item: ConnectionItemView;
+  /** Writes the owner/flow discover and use grant once every adapter check passes. */
+  grant?: () => Promise<ConnectionItemView>;
+};
+
 async function discoverConnectionItem(params: {
   vault: VaultService;
   adapter: ConnectionAdapter;
   ref: ConnectionRef;
-  capability: string;
-  access?: ConnectionAccess;
-  transport?: "structured" | "proxy";
   caller: ConnectionCallerContext;
   context: VaultAuthorizationContext;
-}) {
+}): Promise<DiscoveredConnectionItem> {
   let accessError: unknown;
   try {
     const access = await params.vault.checkItemAccess(params.context, {
@@ -174,7 +177,7 @@ async function discoverConnectionItem(params: {
       mode: "use",
     });
     if (access.allowed) {
-      return access;
+      return { item: access.item };
     }
     accessError = new VaultAccessDeniedError();
   } catch (error) {
@@ -212,37 +215,30 @@ async function discoverConnectionItem(params: {
   if (item.projectId !== projectId || !params.adapter.acceptsConnectionItem(view)) {
     throw accessError;
   }
-  if (params.adapter.validateItemUse) {
-    try {
-      params.adapter.validateItemUse({
-        item: view,
-        capability: params.capability,
-        access: params.access,
-        transport: params.transport,
-      });
-    } catch (error) {
-      throw normalizeUseError(error, params.ref.adapter);
-    }
-  }
-  try {
-    // Writing the same grant twice returns the first, so there is nothing to look up before it.
-    await params.vault.grantItem(management, {
-      itemId: item.id,
-      ...principal,
-      projectId,
-      actions: ["discover", "use"],
-    });
-    const upgraded = await params.vault.checkItemAccess(params.context, {
-      itemId: params.ref.id,
-      mode: "use",
-    });
-    if (!upgraded.allowed) {
-      throw accessError;
-    }
-    return upgraded;
-  } catch {
-    throw accessError;
-  }
+  return {
+    item: view,
+    grant: async () => {
+      try {
+        // Writing the same grant twice returns the first, so there is nothing to look up before it.
+        await params.vault.grantItem(management, {
+          itemId: item.id,
+          ...principal,
+          projectId,
+          actions: ["discover", "use"],
+        });
+        const upgraded = await params.vault.checkItemAccess(params.context, {
+          itemId: params.ref.id,
+          mode: "use",
+        });
+        if (!upgraded.allowed) {
+          throw accessError;
+        }
+        return upgraded.item;
+      } catch {
+        throw accessError;
+      }
+    },
+  };
 }
 
 export function createConnectionService(dependencies: ConnectionServiceDependencies) {
@@ -299,7 +295,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const authorizeUse = async (params: {
     connectionRef: ConnectionRef;
     capability: string;
-    access?: string;
+    access?: ConnectionAccess;
     transport?: "structured" | "proxy";
     caller: ConnectionCallerContext;
   }) => {
@@ -319,17 +315,14 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     }
     const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
     const vault = dependencies.service ?? (await getVaultService());
-    const access = await discoverConnectionItem({
+    const discovered = await discoverConnectionItem({
       vault,
       adapter,
       ref,
-      capability: params.capability,
-      access: params.access,
-      transport: params.transport,
       caller: params.caller,
       context: discovery,
     });
-    if (!adapter.acceptsConnectionItem(access.item)) {
+    if (!adapter.acceptsConnectionItem(discovered.item)) {
       throw new ConnectionFailure(
         "not_connected",
         `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
@@ -339,7 +332,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     if (adapter.validateItemUse) {
       try {
         adapter.validateItemUse({
-          item: access.item,
+          item: discovered.item,
           capability: params.capability,
           access: params.access,
           transport: params.transport,
@@ -351,7 +344,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     if (adapter.useForItem) {
       try {
         spec = await adapter.useForItem({
-          item: access.item,
+          item: discovered.item,
           capability: params.capability,
           access: params.access,
           transport: params.transport,
@@ -363,14 +356,15 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     if (!spec) {
       throw new ConnectionFailure("missing_capability", "That is not something this connection gives.", ref.adapter);
     }
-    await adapter.checkUsable?.({ item: access.item });
+    await adapter.checkUsable?.({ item: discovered.item });
     await adapter.authorizeUse?.({
-      item: access.item,
+      item: discovered.item,
       capability: params.capability,
       access: params.access,
       caller: params.caller,
     });
-    return { adapter, spec, item: access.item, vault, ref };
+    const item = discovered.grant ? await discovered.grant() : discovered.item;
+    return { adapter, spec, item, vault, ref };
   };
 
   const runtime: ConnectionRuntime = {

@@ -1495,6 +1495,57 @@ describe("custom OAuth validateItemUse before Vault grant", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("refuses readwrite on a read-only connection for an owner without a grant, never calling grantItem", async () => {
+    const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedCustomOAuthService({
+      alreadyGranted: false,
+    });
+    const ownerCaller = {
+      agentId: connectionOwnerAgentId(),
+      projectId: "project-1",
+      sessionKey: "agent:main:test-chat",
+    };
+    const expectedMessage = "YouTube Read-Only is read-only (GET/HEAD). A request cannot raise its access level.";
+
+    const useError = await service.runtime
+      .prepareUse({ connectionRef: CUSTOM_OAUTH_REF, capability: "api", access: "readwrite", caller: ownerCaller })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(useError).toBeInstanceOf(ConnectionFailure);
+    expect(useError).toMatchObject({
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: expectedMessage,
+    });
+
+    const requestError = await service.runtime
+      .request({
+        connectionRef: CUSTOM_OAUTH_REF,
+        capability: "api",
+        access: "readwrite",
+        method: "POST",
+        path: "/youtube/v3/subscriptions",
+        body: "{}",
+        caller: ownerCaller,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(requestError).toBeInstanceOf(ConnectionFailure);
+    expect(requestError).toMatchObject({
+      code: "missing_capability",
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      message: expectedMessage,
+    });
+
+    expect(grantItem).not.toHaveBeenCalled();
+    expect(resolveForIntegration).toHaveBeenCalled();
+    expect(requestUse).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses a non-api capability and invalid access for an owner with a grant already, without resolving material", async () => {
     const { service, grantItem, resolveForIntegration, requestUse, fetch } = connectedCustomOAuthService({
       alreadyGranted: true,
