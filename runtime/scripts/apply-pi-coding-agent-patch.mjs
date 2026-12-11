@@ -86,6 +86,33 @@ export const PI_AI_PATCH_TARGETS = [
   },
 ];
 
+export const JITI_VERSION = "2.7.0";
+export const JITI_PATCH_PATH = "patches/jiti@2.7.0.patch"; // pii-ok: package patch path
+// PINNED (1 of 3), like the two hashes above: pnpm-lock.yaml patchedDependencies
+// records the same value, and it is the hash of the patch file itself.
+export const JITI_PATCH_SHA256 = "d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d";
+
+// jiti is a runtime dependency (the plugin loader loads TypeScript plugins with
+// it), pinned EXACT in package.json: a bare-metal deploy installs without a
+// lockfile, and a range would take a newer jiti that this driver then refuses,
+// failing the deploy. It is also a dependency of pi-coding-agent, which pins
+// the same version, so npm
+// may nest a second copy there. The patch and why it exists: patches/jiti@2.7.0.patch.md. // pii-ok: patch note path
+const JITI_INSTALL_ROOTS = [
+  path.join("node_modules", "jiti"),
+  path.join("node_modules", "@earendil-works", "pi-coding-agent", "node_modules", "jiti"),
+];
+
+// PINNED per file: the registry's own jiti 2.7.0 dist/jiti.cjs (npm pack), and
+// what the patch makes of it. src/plugins/jiti-patch.test.ts checks both.
+export const JITI_PATCH_TARGETS = [
+  {
+    relativePath: "dist/jiti.cjs",
+    pristineSha256: "a0b3b8d5e06a0519c66b62179e29200533057920f6f11370546e979dacd24c49",
+    patchedSha256: "475e95c5fbf47e577eb8b58779085a28524607c4a955a327c1c7440b7ff9a1e0",
+  },
+];
+
 // PINNED per file, and NOT covered by check:pi-patch-pins -- verifying these
 // needs the patch applied to a pristine package, which this installer does. If
 // you change the patch payload, the patched hash of every file that hunk touches
@@ -240,6 +267,17 @@ export const PI_PATCH_MANIFEST = [
     installRoots: PI_AI_INSTALL_ROOTS,
     targets: PI_AI_PATCH_TARGETS,
     downstreamWriters: ["scripts/patch-pi-ai-oauth-urls.mjs"],
+    productionInstalled: true,
+  },
+  {
+    id: "jiti",
+    packageName: "jiti",
+    version: JITI_VERSION,
+    patchPath: JITI_PATCH_PATH,
+    patchSha256: JITI_PATCH_SHA256,
+    installRoots: JITI_INSTALL_ROOTS,
+    targets: JITI_PATCH_TARGETS,
+    downstreamWriters: [],
     productionInstalled: true,
   },
 ];

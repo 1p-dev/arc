@@ -21,6 +21,7 @@
     "dist/",
     "patches/@earendil-works__pi-ai@0.82.0.patch",
     "patches/@earendil-works__pi-coding-agent@0.82.0.patch",
+    "patches/jiti@2.7.0.patch",
     "scripts/apply-pi-coding-agent-patch.mjs",
     "scripts/patch-pi-ai-oauth-urls.mjs"
   ],
@@ -855,7 +856,7 @@
     "hono": "4.12.25",
     "http-message-signatures": "1.0.6",
     "ipaddr.js": "^2.4.0",
-    "jiti": "^2.7.0",
+    "jiti": "2.7.0",
     "jose": "6.2.12",
     "json5": "^2.2.3",
     "jszip": "^3.10.1",
@@ -965,7 +966,8 @@
     "patchedDependencies": {
       "@whiskeysockets/baileys@7.0.0-rc14": "patches/@whiskeysockets__baileys@7.0.0-rc14.patch",
       "@earendil-works/pi-coding-agent@0.82.0": "patches/@earendil-works__pi-coding-agent@0.82.0.patch",
-      "@earendil-works/pi-ai@0.82.0": "patches/@earendil-works__pi-ai@0.82.0.patch"
+      "@earendil-works/pi-ai@0.82.0": "patches/@earendil-works__pi-ai@0.82.0.patch",
+      "jiti@2.7.0": "patches/jiti@2.7.0.patch"
     }
   }
 }

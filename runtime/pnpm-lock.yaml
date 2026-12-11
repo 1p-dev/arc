@@ -37,6 +37,9 @@ patchedDependencies:
   '@whiskeysockets/baileys@7.0.0-rc14':
     hash: 506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa
     path: patches/@whiskeysockets__baileys@7.0.0-rc14.patch
+  jiti@2.7.0:
+    hash: d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d
+    path: patches/jiti@2.7.0.patch
 
 importers:
 
@@ -145,8 +148,8 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
       jiti:
-        specifier: ^2.7.0
-        version: 2.7.0
+        specifier: 2.7.0
+        version: 2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d)
       jose:
         specifier: 6.2.12
         version: 6.2.12
@@ -285,7 +288,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.8
-        version: 4.1.8(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@2.0.1))(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
+        version: 4.1.8(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@2.0.1))(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0))
     optionalDependencies:
       openshell:
         specifier: 0.1.0
@@ -7439,7 +7442,7 @@ snapshots:
       highlight.js: 10.7.3
       hosted-git-info: 9.0.3
       ignore: 7.0.5
-      jiti: 2.7.0
+      jiti: 2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d)
       minimatch: 10.2.4
       proper-lockfile: 4.1.2
       semver: 7.8.0
@@ -9701,7 +9704,7 @@ snapshots:
       obug: 2.1.2
       std-env: 4.1.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.8(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@2.0.1))(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
+      vitest: 4.1.8(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@2.0.1))(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0))
 
   '@vitest/expect@4.1.8':
     dependencies:
@@ -9712,13 +9715,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.0
 
-  '@vitest/mocker@4.1.8(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.8(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.8
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0)
+      vite: 8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0)
 
   '@vitest/pretty-format@4.1.8':
     dependencies:
@@ -11085,7 +11088,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  jiti@2.7.0: {}
+  jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d): {}
 
   jose@6.2.12: {}
 
@@ -12844,7 +12847,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0):
+  vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.4
@@ -12855,17 +12858,17 @@ snapshots:
       '@types/node': 25.9.3
       esbuild: 0.28.1
       fsevents: 2.3.3
-      jiti: 2.7.0
+      jiti: 2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d)
       tsx: 4.22.4
       yaml: 2.9.0
     transitivePeerDependencies:
       - '@emnapi/core'
       - '@emnapi/runtime'
 
-  vitest@4.1.8(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@2.0.1))(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0)):
+  vitest@4.1.8(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(@vitest/coverage-v8@4.1.8)(jsdom@29.1.1(@noble/hashes@2.0.1))(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.8
-      '@vitest/mocker': 4.1.8(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.8(vite@8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.8
       '@vitest/runner': 4.1.8
       '@vitest/snapshot': 4.1.8
@@ -12882,7 +12885,7 @@ snapshots:
       tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.0
-      vite: 8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0)
+      vite: 8.0.1(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.0)(@types/node@25.9.3)(esbuild@0.28.1)(jiti@2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d))(tsx@4.22.4)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.0
