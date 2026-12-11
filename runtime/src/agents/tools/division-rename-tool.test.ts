@@ -88,14 +88,13 @@ function seedArc(): void {
   mockTree.leads.set(OTHER_DIV, SIBLING_MGR);
 }
 
-function insideTool(sessionKey: string, runId = `run-${sessionKey}`) {
-  holdRunTurnOrigin(runId, { origin: "operator", passedOn: false }, sessionKey);
+function insideTool(sessionKey: string, runId = `run-${sessionKey}`, passedOn = false) {
+  holdRunTurnOrigin(runId, { origin: "operator", passedOn }, sessionKey);
   return createDivisionRenameTool({
     sessionKey,
     sandboxed: false,
     runId,
     senderIsOwner: true,
-    ownerAuthoritySource: "connection",
   });
 }
 
@@ -140,8 +139,10 @@ describe("division_rename tool", () => {
       const r2 = detailsOf(await insideTool(ABOVE_MGR).execute("c2", { arcDivision: DIVISION, name: "Core Platform" }));
       expect(r2).toMatchObject({ status: "renamed", displayName: "Core Platform", previousDisplayName: "Platform" });
 
-      // Division lead updates it
-      const r3 = detailsOf(await insideTool(LEAD).execute("c3", { arcDivision: DIVISION, name: "Local Platform" }));
+      // Division lead updates it on a passed-on inside turn (woken by an operator turn)
+      const r3 = detailsOf(
+        await insideTool(LEAD, "run-lead-passed", true).execute("c3", { arcDivision: DIVISION, name: "Local Platform" }),
+      );
       expect(r3).toMatchObject({
         status: "renamed",
         displayName: "Local Platform",
@@ -164,7 +165,7 @@ describe("division_rename tool", () => {
     }
   });
 
-  it("refuses workers, unrelated branch managers, and sandboxed or outside turns", async () => {
+  it("refuses workers, unrelated branch managers, and sandboxed, cross-instance, shared-chat, harness, unverified, or outside turns", async () => {
     expect(
       detailsOf(await insideTool(WORKER).execute("w1", { arcDivision: DIVISION, name: "Platform" })),
     ).toMatchObject({
@@ -181,11 +182,58 @@ describe("division_rename tool", () => {
       status: "forbidden",
     });
 
-    holdRunTurnOrigin("r-outside", { origin: "contact", passedOn: false }, ROOT);
-    const outside = createDivisionRenameTool({ sessionKey: ROOT, sandboxed: false, runId: "r-outside" });
-    expect(detailsOf(await outside.execute("out", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+    holdRunTurnOrigin("r-missing-sbx", { origin: "operator", passedOn: false }, ROOT);
+    const unknownSandbox = createDivisionRenameTool({ sessionKey: ROOT, runId: "r-missing-sbx" });
+    expect(detailsOf(await unknownSandbox.execute("nosbx", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject(
+      {
+        status: "forbidden",
+      },
+    );
+
+    const noRun = createDivisionRenameTool({ sessionKey: ROOT, sandboxed: false });
+    expect(detailsOf(await noRun.execute("norun", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
       status: "forbidden",
     });
+
+    const crossInstanceKey = "agent:main:a2a:peer-1";
+    holdRunTurnOrigin("r-a2a", { origin: "operator", passedOn: false }, crossInstanceKey);
+    const crossInstance = createDivisionRenameTool({
+      sessionKey: crossInstanceKey,
+      sandboxed: false,
+      runId: "r-a2a",
+    });
+    expect(detailsOf(await crossInstance.execute("a2a", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+      status: "forbidden",
+    });
+
+    const groupKey = "agent:main:telegram:group:-100123456";
+    holdRunTurnOrigin("r-group", { origin: "operator", passedOn: false }, groupKey);
+    const groupChat = createDivisionRenameTool({ sessionKey: groupKey, sandboxed: false, runId: "r-group" });
+    expect(detailsOf(await groupChat.execute("grp", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+      status: "forbidden",
+    });
+
+    const harnessKey = "agent:agy-pc:acp:11111111-1111-1111-1111-111111111111";
+    holdRunTurnOrigin("r-acp", { origin: "operator", passedOn: false }, harnessKey);
+    const harness = createDivisionRenameTool({ sessionKey: harnessKey, sandboxed: false, runId: "r-acp" });
+    expect(detailsOf(await harness.execute("acp", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+      status: "forbidden",
+    });
+
+    for (const [id, origin] of [
+      ["r-contact", { origin: "contact" as const, passedOn: false }],
+      ["r-hook", { origin: "hook" as const, passedOn: false }],
+      ["r-phone", { origin: "phone" as const, passedOn: false }],
+      ["r-door-default", { origin: "operator" as const, passedOn: false, doorDefault: true }],
+      ["r-unreadable", { origin: "operator" as const, passedOn: false, unreadable: true }],
+      ["r-unverified", { origin: "operator" as const, passedOn: true, unverifiedReason: "no-turn-start" as const }],
+    ] as const) {
+      holdRunTurnOrigin(id, origin, ROOT);
+      const tool = createDivisionRenameTool({ sessionKey: ROOT, sandboxed: false, runId: id });
+      expect(detailsOf(await tool.execute(id, { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+        status: "forbidden",
+      });
+    }
     expect(readArcDivisionName(ROOT, DIVISION)).toBeNull();
   });
 

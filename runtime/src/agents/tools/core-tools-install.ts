@@ -350,7 +350,6 @@ export function installCoreAgentTools(): void {
       sandboxed: ctx.sandboxed,
       runId: ctx.runId,
       senderIsOwner: ctx.senderIsOwner,
-      ownerAuthoritySource: ctx.ownerAuthoritySource,
     }),
   );
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice

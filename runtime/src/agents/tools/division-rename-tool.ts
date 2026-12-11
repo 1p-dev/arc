@@ -8,10 +8,11 @@ import { isManagerRole } from "../../sessions/session-role.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { factsConfirm } from "../confirm/facts-confirm.js";
-import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { jsonResult, type AnyAgentTool } from "./common.js";
-import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 import { readOldParameterNames } from "./old-parameter-names.js";
+import { insideTurnDrives } from "./policy/operator-devices.js";
 
 const log = createSubsystemLogger("agents/division-rename");
 
@@ -41,7 +42,6 @@ export type DivisionRenameToolContext = {
   sandboxed?: boolean;
   runId?: string;
   senderIsOwner?: boolean;
-  ownerAuthoritySource?: SessionOwnerAuthoritySource;
 };
 
 /** Whether any live session in `rootKey`'s tree leads or sits in `division`. */
@@ -75,24 +75,26 @@ export function createDivisionRenameTool(ctx: DivisionRenameToolContext): AnyAge
           error: "division_rename is called from a session, and this call has none.",
         });
       }
-      const turnRefusal = readInsideTurnRefusal({
-        sessionKey: callerKey,
-        sandboxed: ctx.sandboxed,
-        runId: ctx.runId,
-        senderIsOwner: ctx.senderIsOwner,
-        ownerAuthoritySource: ctx.ownerAuthoritySource,
-      });
-      if (turnRefusal === "reach") {
+      if (
+        resolveSubagentReach({
+          sessionKey: callerKey,
+          sandboxed: ctx.sandboxed,
+          runId: ctx.runId,
+          senderIsOwner: ctx.senderIsOwner,
+        }) !== "descendants"
+      ) {
         return jsonResult({
           status: "forbidden",
           error:
             "This turn cannot rename a division: it runs sandboxed, for another instance, or without its run's facts.",
         });
       }
-      if (turnRefusal === "outside") {
+      const turn = readRunTurnOrigin(ctx.runId);
+      if (!insideTurnDrives({ sessionKey: callerKey, turn })) {
         return jsonResult({
           status: "forbidden",
-          error: `${OUTSIDE_TURN_WHO}, so it cannot rename a division. ${INSIDE_TURN_WHO}`,
+          error:
+            "This turn cannot rename a division under the inside rule: only an inside turn in a local, non-shared, non-hosted session may rename divisions.",
         });
       }
 
