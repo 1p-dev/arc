@@ -1139,7 +1139,7 @@ export { flowRunInputProvenance };
  * origin (Frank, 27 Nov 2026), while fencing text sent into woken agent turns
  * so embedded email text is never read as the maker's word (D-1211).
  */
-export function isEmailTriggeredFlowRun(
+function isEmailTriggeredFlowRun(
   run: Pick<FlowRun, "id" | "inputs" | "parentRunId"> | null | undefined,
   readRun: (runId: string) => FlowRun | null = getRun,
 ): boolean {
