@@ -215,6 +215,8 @@ export type ConnectionRequestResult = {
   truncated: boolean;
   /** How many links that open content with no token were taken out of `body`. */
   linksLeftOut?: number;
+  /** True when `providerRequest` already wrapped `body` with `wrapExternalContent`. */
+  externalContentFenced?: boolean;
 };
 
 export type ConnectionPrepareUseResult = {

@@ -1,3 +1,4 @@
+import { getPrimaryContact, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
 import {
   findOperatorRequestForNativeReply,
   findSolePendingForChannelTarget,
@@ -21,10 +22,22 @@ export type ConversationReplyAdapterConfig = {
  * a configured operator target.
  */
 function isNonOperatorInboxRequest(request: OperatorRequest): boolean {
+  if (request.tags?.includes("recipient:operator")) {
+    return false;
+  }
+  const primaryOperator = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (primaryOperator && request.recipientContactId === primaryOperator.id) {
+    return false;
+  }
   if (request.tags?.includes("recipient:other")) {
     return true;
   }
-  return Boolean(request.tags?.some((tag) => tag.startsWith("recipient:contact:")));
+  return Boolean(
+    request.tags?.some(
+      (tag) =>
+        tag.startsWith("recipient:contact:") && (!primaryOperator || tag !== `recipient:contact:${primaryOperator.id}`),
+    ),
+  );
 }
 
 /** Correlate a reply while leaving the conversation owned by its channel agent. */

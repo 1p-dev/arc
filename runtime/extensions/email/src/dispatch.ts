@@ -232,7 +232,11 @@ export async function dispatchAcceptedEmail(params: {
     // Email has no concept of @-mention -- the message is always for "us"
     // by virtue of being delivered to our inbox.
     WasMentioned: true,
-    CommandAuthorized: true,
+    // No inbound email ever counts as the owner or carries command authority
+    // (D-1211): stamp every email turn external and unauthorized for commands
+    // at ingress, whatever DMARC or allowlists say.
+    CommandAuthorized: false,
+    SenderIsExternalUser: true,
     ...(senderUnverified ? { SenderIdentityUnverified: true } : {}),
     // The conversation a reply belongs to: the unverified one, so an email
     // answer threads and is recorded there, never in the owner's thread
