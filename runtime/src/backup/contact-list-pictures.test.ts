@@ -13,9 +13,8 @@ import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
-import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { a2aSharedAvatarPath, findA2aSharedAvatar, writeA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
 import { resolveAgentAvatarFile } from "../agents/identity-avatar.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -43,6 +42,19 @@ import { contactListPacker } from "./pack-knowledge.js";
 import type { ZipPartWriter } from "./zip-stream.js";
 
 useAgentCardStoreForTests();
+
+const contactAvatarKeyCalls = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock("../flowdown/runtime/contact-avatar-key.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../flowdown/runtime/contact-avatar-key.js")>();
+  return {
+    ...actual,
+    contactAvatarKey(contactId: string): string {
+      contactAvatarKeyCalls.count += 1;
+      return actual.contactAvatarKey(contactId);
+    },
+  };
+});
 
 const MAIN = "list_main";
 const SEGMENT = flowArchiveSegment(MAIN);
@@ -497,26 +509,116 @@ describe("Engram's card is the target's (review, 2026-10-27)", () => {
 
 describe("a crafted bundle costs linear time", () => {
   // Review, 2026-10-27: 5,000 copies of one self-merged row held the event
-  // loop for 37 s, and 100,000 tombstones for 62 s, through a quadratic walk.
-  // A second on the dev box, widened by the lane's scale on a loaded battery
-  // runner, where a healthy linear walk measured 1.4 s on two contended
-  // cores: still far from the regression's tens of seconds.
-  const LINEAR_BUDGET_MS = scaleTestTimeout(1_000);
+  // loop for 37 s, and 100,000 tombstones for 62 s, through a quadratic walk
+  // (`mergedIntoEach` copied an array per row; `ownKeys` hashed every merged
+  // id per row). Prove linearity without an absolute wall-clock bound:
+  // 1. Exact operation counts (SHA-256 key hashes and input-array reads).
+  // 2. Equal-total-work thread-CPU ratio: 1 call at `k * N` rows vs `k` calls
+  //    at `N` rows. O(N) does the same total work on both sides (ratio ~1x);
+  //    O(N^2) does k times more work on the larger input (ratio -> k).
+  const SCALE_FACTOR = 8;
+  const SMALL_N = 2_000;
+  const LARGE_N = SMALL_N * SCALE_FACTOR;
+  const RATIO_ROUNDS = 5;
+  const MAX_LINEAR_RATIO = 3.5;
 
-  it("answers 20,000 repeated self-merged rows and 100,000 tombstones in well under a second each", () => {
-    const repeated = Array.from({ length: 20_000 }, () => ({ id: "x", mergedInto: "x" }));
-    let started = performance.now();
-    const rows = withRestoredContactAvatars(repeated);
-    expect(performance.now() - started).toBeLessThan(LINEAR_BUDGET_MS);
-    expect(rows).toHaveLength(20_000);
+  function countArrayReads<T>(items: readonly T[]): { proxy: readonly T[]; reads: () => number } {
+    let count = 0;
+    const proxy = new Proxy(items, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          count += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    return { proxy, reads: () => count };
+  }
+
+  function measureThreadCpuUs(fn: () => void): number {
+    const before = process.threadCpuUsage();
+    fn();
+    const after = process.threadCpuUsage();
+    return after.user - before.user + (after.system - before.system);
+  }
+
+  function medianScaleRatio(small: readonly Record<string, unknown>[], large: readonly Record<string, unknown>[]): number {
+    // Warm up JIT on both sizes before sampling.
+    withRestoredContactAvatars(small);
+    withRestoredContactAvatars(large);
+
+    const ratios: number[] = [];
+    for (let round = 0; round < RATIO_ROUNDS; round += 1) {
+      const runSmall = () =>
+        measureThreadCpuUs(() => {
+          for (let i = 0; i < SCALE_FACTOR; i += 1) {
+            withRestoredContactAvatars(small);
+          }
+        });
+      const runLarge = () =>
+        measureThreadCpuUs(() => {
+          withRestoredContactAvatars(large);
+        });
+
+      // Alternate order across rounds so GC or cache drift cannot systematically favor one side.
+      let smallUs: number;
+      let largeUs: number;
+      if (round % 2 === 0) {
+        smallUs = runSmall();
+        largeUs = runLarge();
+      } else {
+        largeUs = runLarge();
+        smallUs = runSmall();
+      }
+      ratios.push(largeUs / Math.max(smallUs, 1));
+    }
+    ratios.sort((a, b) => a - b);
+    return ratios[Math.floor(ratios.length / 2)]!;
+  }
+
+  it("hashes each unique id once, scans input linearly, and scales linearly for repeated self-merged rows and tombstones", () => {
+    const otherRef = `/__avatars__/shared/${contactAvatarKey("other")}`;
+
+    const repeated = Array.from({ length: LARGE_N }, () => ({ id: "x", mergedInto: "x", avatarRef: otherRef }));
+    const repeatedProxy = countArrayReads(repeated);
+    contactAvatarKeyCalls.count = 0;
+    const repeatedRows = withRestoredContactAvatars(repeatedProxy.proxy);
+    expect(repeatedRows).toHaveLength(LARGE_N);
+    expect(repeatedRows.every((entry) => entry.avatarRef === null)).toBe(true);
+    // Deduplicated: 16,000 copies of "x" hash "x" exactly once, and read the input in O(N) passes.
+    expect(contactAvatarKeyCalls.count).toBe(1);
+    expect(repeatedProxy.reads()).toBeLessThanOrEqual(LARGE_N * 4);
 
     const tombstones = [
-      { id: "kept" },
-      ...Array.from({ length: 100_000 }, (_, index) => ({ id: `t${index}`, mergedInto: "kept" })),
+      { id: "kept", avatarRef: otherRef },
+      ...Array.from({ length: LARGE_N }, (_, index) => ({ id: `t${index}`, mergedInto: "kept", avatarRef: otherRef })),
     ];
-    started = performance.now();
-    withRestoredContactAvatars(tombstones);
-    expect(performance.now() - started).toBeLessThan(LINEAR_BUDGET_MS);
+    const tombstonesProxy = countArrayReads(tombstones);
+    contactAvatarKeyCalls.count = 0;
+    const tombstoneRows = withRestoredContactAvatars(tombstonesProxy.proxy);
+    expect(tombstoneRows).toHaveLength(LARGE_N + 1);
+    expect(tombstoneRows.every((entry) => entry.avatarRef === null)).toBe(true);
+    // One hash per unique contact row, never hashing merged ids per row.
+    expect(contactAvatarKeyCalls.count).toBe(LARGE_N + 1);
+    expect(tombstonesProxy.reads()).toBeLessThanOrEqual((LARGE_N + 1) * 4);
+
+    // Equal-total-work thread-CPU ratio: catches internal O(N^2) work (such as copying a merged-ids array per row).
+    const smallRepeated = Array.from({ length: SMALL_N }, () => ({ id: "x", mergedInto: "x", avatarRef: otherRef }));
+    const repeatedRatio = medianScaleRatio(smallRepeated, repeated);
+    expect(
+      repeatedRatio,
+      `repeated self-merged rows scale ratio ${repeatedRatio.toFixed(2)}x exceeded ${MAX_LINEAR_RATIO}x (${SMALL_N} vs ${LARGE_N})`,
+    ).toBeLessThan(MAX_LINEAR_RATIO);
+
+    const smallTombstones = [
+      { id: "kept", avatarRef: otherRef },
+      ...Array.from({ length: SMALL_N }, (_, index) => ({ id: `t${index}`, mergedInto: "kept", avatarRef: otherRef })),
+    ];
+    const tombstonesRatio = medianScaleRatio(smallTombstones, tombstones);
+    expect(
+      tombstonesRatio,
+      `tombstones scale ratio ${tombstonesRatio.toFixed(2)}x exceeded ${MAX_LINEAR_RATIO}x (${SMALL_N} vs ${LARGE_N})`,
+    ).toBeLessThan(MAX_LINEAR_RATIO);
   });
 
   it("counts a repeated id once and a self-merge as not merged, so neither claims another's picture", async () => {
