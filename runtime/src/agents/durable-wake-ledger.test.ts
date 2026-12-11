@@ -522,12 +522,75 @@ describe("rule e: expiry", () => {
     expect(summary).toMatchObject({ found: 2, rearmed: 1, parked: 0 });
     expect(canRecoverParked).toHaveBeenCalledTimes(1);
     expect(canRecoverParked.mock.calls[0]?.[0]?.idempotencyKey).toBe("wake:legacy-parked");
-    expect(getDurableWake("wake:legacy-parked")).toMatchObject({ state: "pending", attempts: 0 });
+    expect(getDurableWake("wake:legacy-parked")).toMatchObject({
+      state: "pending",
+      attempts: 0,
+      attemptsHealed: true,
+    });
     expect(getDurableWake("wake:attempts-parked")).toMatchObject({
       state: "parked",
       parkedReason: "attempts",
       attempts: 3,
     });
+  });
+
+  it("one-shot heals a legacy pending row at MAX_DURABLE_WAKE_ATTEMPTS, but still parks a crash-looping row after 3 more boots", async () => {
+    let shouldThrow = true;
+    installHandler({
+      canRecoverParked: () => true,
+      reload: () => {
+        if (shouldThrow) {
+          throw new Error("reload crash");
+        }
+        return {
+          action: "rearm",
+          preserveAttempts: true,
+          finished: new Promise<DurableWakeInput | undefined>(() => {}),
+        };
+      },
+    });
+    fs.writeFileSync(
+      ledgerFile,
+      JSON.stringify([
+        {
+          kind: KIND,
+          idempotencyKey: "wake:pending-at-3",
+          sessionKey: "agent:ops:main",
+          agentId: "ops",
+          createdAt: Date.now(),
+          attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+          state: "pending",
+          payload: {},
+        },
+      ]),
+    );
+
+    // Boot 1 heals once (attempts 3 -> 0, attemptsHealed: true) then burns attempt 1 on throw.
+    for (let boot = 0; boot < MAX_DURABLE_WAKE_ATTEMPTS; boot += 1) {
+      const s = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+      expect(s.failed).toBe(1);
+      expect(getDurableWake("wake:pending-at-3")).toMatchObject({
+        state: "pending",
+        attempts: boot + 1,
+        attemptsHealed: true,
+      });
+    }
+
+    // Boot 4 sees attempts === 3 with attemptsHealed: true -> never healed a second time -> parks.
+    const fourth = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+    expect(fourth.parked).toBe(1);
+    expect(getDurableWake("wake:pending-at-3")).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+      attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+      attemptsHealed: true,
+    });
+
+    // Boot 5 stays permanently parked even if reload stops throwing.
+    shouldThrow = false;
+    const fifth = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+    expect(fifth).toMatchObject({ rearmed: 0, delivered: 0 });
+    expect(getDurableWake("wake:pending-at-3")?.state).toBe("parked");
   });
 
   it("ages out a parked record too, so the list does not grow for ever", async () => {

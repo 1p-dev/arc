@@ -72,6 +72,8 @@ export type DurableWakeRecord = {
   state: DurableWakeState;
   /** Why this build parked the record. Absent on records written by older builds. */
   parkedReason?: DurableWakeParkedReason;
+  /** True once a legacy row has been one-shot healed, so a crash-looping row cannot heal twice. */
+  attemptsHealed?: true;
   /** Kind-specific JSON. Two keys are a ledger-wide convention, both optional:
    *  `label` (one short line for an operator surface) and `scopeKey` (the
    *  process tool's chat scope). A handler overrides both when registered. */
@@ -129,9 +131,11 @@ export type DurableWakeHandler = {
   /** Timestamp (ms) after which a record ages out on reload. Defaults to `record.createdAt + DURABLE_WAKE_MAX_AGE_MS`. */
   expiresAt?: (record: DurableWakeRecord) => number | undefined;
   /**
-   * True when a parked record (not parked by `parkedReason === "attempts"`)
-   * should be unparked before classification on boot — used to recover future
-   * scheduled waits parked by an older build's reload cap or re-arm counting.
+   * True when a legacy parked record (not parked by `parkedReason === "attempts"`)
+   * or a legacy pending record already at `MAX_DURABLE_WAKE_ATTEMPTS` should be
+   * one-shot healed (`state: "pending"`, `attempts: 0`, `attemptsHealed: true`)
+   * before classification on boot — used to recover future scheduled waits
+   * damaged by an older build's reload cap or re-arm counting.
    */
   canRecoverParked?: (record: DurableWakeRecord, now: number) => boolean;
   /** One short line for the park log and the process tool. */
@@ -664,11 +668,11 @@ export async function reloadDurableWakes(deps?: {
       summary.disabled += 1;
       continue;
     }
-    if (
-      record.state === "parked" &&
-      (record.parkedReason === undefined || record.parkedReason === "per-boot-cap") &&
-      handler?.canRecoverParked
-    ) {
+    const eligibleForLegacyHeal =
+      !record.attemptsHealed &&
+      ((record.state === "parked" && (record.parkedReason === undefined || record.parkedReason === "per-boot-cap")) ||
+        (record.state === "pending" && record.attempts >= MAX_DURABLE_WAKE_ATTEMPTS));
+    if (eligibleForLegacyHeal && handler?.canRecoverParked) {
       let recover = false;
       try {
         recover = handler.canRecoverParked(record, now);
@@ -677,7 +681,7 @@ export async function reloadDurableWakes(deps?: {
       }
       if (recover) {
         const { parkedReason: _ignored, ...rest } = record;
-        kept.push({ ...rest, state: "pending", attempts: 0 });
+        kept.push({ ...rest, state: "pending", attempts: 0, attemptsHealed: true });
         recoveredParked += 1;
         continue;
       }

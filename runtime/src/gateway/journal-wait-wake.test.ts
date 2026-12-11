@@ -684,4 +684,148 @@ describe("journal-wait time wakes", () => {
     expect(ctx.delivered[0]?.idempotencyKey).toBe(waitEndedIdempotencyKey(openFuture.id));
     expect(getDurableWake(waitEndedIdempotencyKey(openFuture.id))).toBeUndefined();
   });
+
+  it("one-shot heals a legacy pending future wait already at attempts=3 so it fires on time, while a crash-looping one parks after 3 more boots", async () => {
+    const ctx = setup();
+    const futureDueAt = T0 + 24 * 60 * 60_000;
+    const futureDueIso = new Date(futureDueAt).toISOString();
+
+    const healthyWait = await ctx.write({
+      taskId: "T-legacy-pending-at-3",
+      waitsOn: { kind: "time", ref: futureDueIso },
+    });
+    const crashingWait = await ctx.write({
+      taskId: "T-legacy-pending-crash",
+      waitsOn: { kind: "time", ref: futureDueIso },
+    });
+
+    let crashEntryId: number | null = crashingWait.id;
+    registerJournalWaitWakeHandler({
+      ...ctx.wakeDeps,
+      readOpenWait: (entryId) => {
+        if (entryId === crashEntryId) {
+          throw new Error("corrupt row");
+        }
+        return ctx.wakeDeps.readOpenWait(entryId);
+      },
+    });
+
+    const ledgerPath = path.join(dir!, "wake-ledger.json");
+    fs.writeFileSync(
+      ledgerPath,
+      JSON.stringify([
+        {
+          kind: JOURNAL_WAIT_WAKE_KIND,
+          idempotencyKey: waitEndedIdempotencyKey(healthyWait.id),
+          sessionKey: SESSION_A,
+          agentId: "worker1",
+          createdAt: T0,
+          attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+          state: "pending",
+          payload: {
+            entryId: healthyWait.id,
+            taskId: "T-legacy-pending-at-3",
+            project: PROJECT,
+            dueAtMs: futureDueAt,
+            dueAtIso: futureDueIso,
+          },
+        },
+        {
+          kind: JOURNAL_WAIT_WAKE_KIND,
+          idempotencyKey: waitEndedIdempotencyKey(crashingWait.id),
+          sessionKey: SESSION_A,
+          agentId: "worker1",
+          createdAt: T0,
+          attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+          state: "pending",
+          payload: {
+            entryId: crashingWait.id,
+            taskId: "T-legacy-pending-crash",
+            project: PROJECT,
+            dueAtMs: futureDueAt,
+            dueAtIso: futureDueIso,
+          },
+        },
+      ]),
+    );
+
+    // Boot 1: healthyWait heals once (attempts 3 -> 0, attemptsHealed: true) and re-arms.
+    // crashingWait cannot pass canRecoverParked while readOpenWait throws, so claim parks it immediately.
+    vi.setSystemTime(T0 + 60_000);
+    const boot1 = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(boot1).toMatchObject({ found: 2, rearmed: 1, parked: 1, delivered: 0 });
+    expect(getDurableWake(waitEndedIdempotencyKey(healthyWait.id))).toMatchObject({
+      state: "pending",
+      attempts: 0,
+      attemptsHealed: true,
+    });
+    expect(getDurableWake(waitEndedIdempotencyKey(crashingWait.id))).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+    });
+
+    // Advance to dueAt: healed healthyWait fires once and retires.
+    await vi.advanceTimersByTimeAsync(futureDueAt - Date.now());
+    expect(ctx.delivered).toHaveLength(1);
+    expect(ctx.delivered[0]?.idempotencyKey).toBe(waitEndedIdempotencyKey(healthyWait.id));
+    expect(getDurableWake(waitEndedIdempotencyKey(healthyWait.id))).toBeUndefined();
+
+    // Now test a legacy pending row at attempts=3 that passes canRecoverParked once, then crashes inside reload.
+    const crashAfterHeal = await ctx.write({
+      taskId: "T-legacy-heal-then-crash",
+      waitsOn: { kind: "time", ref: new Date(Date.now() + 24 * 60 * 60_000).toISOString() },
+    });
+    const laterDueAt = Date.now() + 24 * 60 * 60_000;
+    const laterDueIso = new Date(laterDueAt).toISOString();
+    let reads = 0;
+    crashEntryId = null;
+    registerJournalWaitWakeHandler({
+      ...ctx.wakeDeps,
+      readOpenWait: (entryId) => {
+        if (entryId === crashAfterHeal.id) {
+          reads += 1;
+          // First read (canRecoverParked) succeeds; subsequent reads (reload) throw.
+          if (reads > 1) {
+            throw new Error("reload throws after heal");
+          }
+        }
+        return ctx.wakeDeps.readOpenWait(entryId);
+      },
+    });
+    fs.writeFileSync(
+      ledgerPath,
+      JSON.stringify([
+        {
+          kind: JOURNAL_WAIT_WAKE_KIND,
+          idempotencyKey: waitEndedIdempotencyKey(crashAfterHeal.id),
+          sessionKey: SESSION_A,
+          agentId: "worker1",
+          createdAt: Date.now(),
+          attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+          state: "pending",
+          payload: {
+            entryId: crashAfterHeal.id,
+            taskId: "T-legacy-heal-then-crash",
+            project: PROJECT,
+            dueAtMs: laterDueAt,
+            dueAtIso: laterDueIso,
+          },
+        },
+      ]),
+    );
+
+    const crashKey = waitEndedIdempotencyKey(crashAfterHeal.id);
+    for (let i = 0; i < MAX_DURABLE_WAKE_ATTEMPTS; i += 1) {
+      const s = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+      expect(s.failed).toBe(1);
+    }
+    const parkBoot = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(parkBoot.parked).toBe(1);
+    expect(getDurableWake(crashKey)).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+      attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+      attemptsHealed: true,
+    });
+  });
 });
