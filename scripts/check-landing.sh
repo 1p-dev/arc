@@ -47,9 +47,9 @@
 #                      lanes (A-1125-33, 25 Nov 2026: #228's first-start config
 #                      write broke the wizard test, and a tool factory count was
 #                      left stale)
-#   CI tests           each ci-* platform test only when a path it reads
-#                      changed (CI_TEST_PATHS_JSON): they walk the repository,
-#                      so the rules select them for every change
+#   CI tests           each listed CI platform test (CI_TESTS) only when a path
+#                      it reads changed (CI_TEST_PATHS_JSON): they walk the
+#                      repository, so the rules select them for every change
 #
 # WHAT IT LEAVES OUT. `vitest related`, which stays its own step (AGENTS.md): on a
 # widely imported module it selects most of the runtime, and in this script it held
@@ -367,13 +367,16 @@ if runtime_changed:
 # The changed test files themselves.
 runtime_whole |= {p for p in runtime_changed if is_runnable(p)}
 platform_whole |= {p for p in live if p.startswith("platform-tests/") and is_runnable(p)}
-# The ci-* tests walk the repository, so the rules select them for every change.
-# Run each CI test only when a changed path matches its declared path list.
+# The listed CI_TESTS walk the repository, so the rules select them for every change.
+# Run each listed CI test only when a changed path matches its declared path list,
+# leaving other platform-tests/unit/ci-*.test.ts files (such as workflow pins) to the
+# normal reference, walker and changed-file rules.
 ci_selected = [
     test for test in ci_tests
     if any(lane_scope.matches_any(p, ci_test_paths.get(test, [])) for p in changed)
 ]
-platform_whole = {p for p in platform_whole if not os.path.basename(p).startswith("ci-")}
+ci_managed = {f"platform-tests/{test}" for test in ci_tests}
+platform_whole -= ci_managed
 # The smoke tests need .env.test and a live runtime (PLAYER_ONE_URL), and the unit
 # lane (`vitest run --dir unit`) never runs them; the rules' reference walk can
 # still reach one, and a path they cannot narrow adds every test under the tree.

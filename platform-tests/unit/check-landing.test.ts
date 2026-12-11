@@ -159,6 +159,29 @@ describe("check-landing", () => {
     }
   }, 240_000);
 
+  // T-1211 (11 Dec 2026): stripping every platform-tests `ci-*` basename dropped
+  // unit/ci-pr-check-workflow.test.ts and unit/ci-release-tag-on-main.test.ts on
+  // workflow changes even though CI_TESTS only manages the three whole-repo CI suites.
+  it("selects every workflow-reading test (runtime and platform) for a workflow-only change", () => {
+    const out = plan(".github/workflows/pr-check.yml");
+    for (const test of [
+      "src/scripts/ci-workflow-files-parse.test.ts",
+      "src/scripts/ci-workflow-runners.test.ts",
+      "unit/ci-pr-check-workflow.test.ts",
+      "unit/ci-release-tag-on-main.test.ts",
+      "unit/ci-battery-workflow.test.ts",
+    ]) {
+      expect(out, test).toContain(test);
+    }
+    expect(out).not.toContain("unit/ci-lane-scope.test.ts");
+    expect(out).not.toContain("unit/ci-affected-tests.test.ts");
+
+    // Editing an unlisted ci-* platform test itself must still select it.
+    const testOnly = plan("platform-tests/unit/ci-pr-check-workflow.test.ts");
+    expect(testOnly).toContain("unit/ci-pr-check-workflow.test.ts");
+    expect(testOnly).not.toContain("CI tests:");
+  }, 120_000);
+
   it("says what a battery would run whole, and runs the named whole-tree tests instead", () => {
     // The runtime reads this file from disk, so no import graph can narrow it.
     const out = plan("runtime/assets/docs/mcp-harness/SKILL.md");
