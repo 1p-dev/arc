@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import path from "node:path";
 
 export function loadJsonFile(pathname: string): unknown {
@@ -80,6 +81,63 @@ export function writeTextFileAtomicSync(pathname: string, body: string, options:
       fs.fsyncSync(dirFd);
     } finally {
       fs.closeSync(dirFd);
+    }
+  } catch {
+    // best effort
+  }
+}
+
+/**
+ * Off-loop equivalent of `saveJsonFileAtomic`: runs file write, fsync, atomic
+ * rename, and best-effort directory fsync through `node:fs/promises` so slow
+ * disk syncs do not block the event loop.
+ */
+export async function saveJsonFileAtomicAsync(pathname: string, data: unknown): Promise<void> {
+  await writeTextFileAtomicAsync(pathname, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
+ * Async crash-safe write behind `saveJsonFileAtomicAsync`, preserving the same
+ * temp-file + fsync + atomic-rename + directory-fsync contract as
+ * `writeTextFileAtomicSync` without holding the event loop during disk I/O.
+ */
+export async function writeTextFileAtomicAsync(
+  pathname: string,
+  body: string,
+  options: { mode?: number } = {},
+): Promise<void> {
+  const mode = options.mode ?? 0o600;
+  const dir = path.dirname(pathname);
+  await fsPromises.mkdir(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${pathname}.tmp-${process.pid}-${atomicWriteCounter++}`;
+  try {
+    const handle = await fsPromises.open(tmp, "w", mode);
+    try {
+      await handle.writeFile(body, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fsPromises.rename(tmp, pathname);
+  } catch (err) {
+    try {
+      await fsPromises.rm(tmp, { force: true });
+    } catch {
+      // best-effort temp cleanup; surface the original error
+    }
+    throw err;
+  }
+  try {
+    await fsPromises.chmod(pathname, mode);
+  } catch {
+    // best effort on platforms without chmod
+  }
+  try {
+    const dirHandle = await fsPromises.open(dir, "r");
+    try {
+      await dirHandle.sync();
+    } finally {
+      await dirHandle.close();
     }
   } catch {
     // best effort

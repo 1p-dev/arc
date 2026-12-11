@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
@@ -10,7 +11,7 @@ import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { fileChangeStamp } from "../../infra/file-change-stamp.js";
-import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
+import { loadJsonFile, saveJsonFileAtomic, saveJsonFileAtomicAsync } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { COPILOT_MODELS_METADATA_KEY } from "../providers/github-copilot-api.js";
@@ -296,6 +297,14 @@ function readAuthStoreMtimeMs(authPath: string): number | null {
   }
 }
 
+async function readAuthStoreMtimeMsAsync(authPath: string): Promise<number | null> {
+  try {
+    return (await fsPromises.stat(authPath)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
 function readCachedAuthProfileStore(authPath: string, mtimeMs: number | null): AuthProfileStore | null {
   const cached = loadedAuthStoreCache.get(authPath);
   if (!cached || cached.mtimeMs !== mtimeMs) {
@@ -358,7 +367,7 @@ export async function updateAuthProfileStoreWithLock(params: {
         const updaterChanged = await params.updater(store);
         if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
-          saveAuthProfileStore(store, params.agentDir);
+          await saveAuthProfileStoreAsync(store, params.agentDir);
           // A write that adds, removes or replaces an account drops the frozen runtime snapshots, as an OAuth sign-in
           // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
           // availability state and settings: without this, an account written while the gateway runs (a Player One
@@ -374,7 +383,7 @@ export async function updateAuthProfileStoreWithLock(params: {
           }
           if (loaded.legacyPathToDelete) {
             try {
-              fs.unlinkSync(loaded.legacyPathToDelete);
+              await fsPromises.unlink(loaded.legacyPathToDelete);
             } catch (err) {
               if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
                 log.warn("failed to delete legacy auth.json after migration", {
@@ -1604,7 +1613,10 @@ function overlayFreshAvailabilityState(
   }
 }
 
-export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string): void {
+function prepareAuthProfileStoreSave(
+  store: AuthProfileStore,
+  agentDir?: string,
+): { authPath: string; payload: AuthProfileStore } {
   reconcileAuthProfileStoreReferences(store);
   const authPath = resolveAuthStorePath(agentDir);
   const profiles = Object.fromEntries(
@@ -1658,9 +1670,25 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     accountUseSince: store.accountUseSince ?? undefined,
     ownerBilling: store.ownerBilling ?? undefined,
   } satisfies AuthProfileStore;
-  saveJsonFileAtomic(authPath, payload);
-  writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);
+  return { authPath, payload };
+}
+
+function finalizeAuthProfileStoreSave(authPath: string, mtimeMs: number | null, payload: AuthProfileStore): void {
+  writeCachedAuthProfileStore(authPath, mtimeMs, payload);
   authProfileStoreGeneration.generation += 1;
   // A save inside an open read scope: later readers in it load the saved store, never the one held before it.
   readScope?.stores.clear();
+}
+
+export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string): void {
+  const { authPath, payload } = prepareAuthProfileStoreSave(store, agentDir);
+  saveJsonFileAtomic(authPath, payload);
+  finalizeAuthProfileStoreSave(authPath, readAuthStoreMtimeMs(authPath), payload);
+}
+
+/** Off-loop atomic save for locked async writers (`updateAuthProfileStoreWithLock`). */
+export async function saveAuthProfileStoreAsync(store: AuthProfileStore, agentDir?: string): Promise<void> {
+  const { authPath, payload } = prepareAuthProfileStoreSave(store, agentDir);
+  await saveJsonFileAtomicAsync(authPath, payload);
+  finalizeAuthProfileStoreSave(authPath, await readAuthStoreMtimeMsAsync(authPath), payload);
 }
