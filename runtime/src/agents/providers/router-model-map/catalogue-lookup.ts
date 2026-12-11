@@ -46,6 +46,7 @@ function toRouterCanonicalRow(row: CuratedModel): RouterCanonicalModelRow {
     ...(typeof row.maxTokens === "number" && row.maxTokens > 0 ? { maxTokens: row.maxTokens } : {}), // secret-scan-ok: model output token limit
     ...(row.cost ? { cost: { ...row.cost } } : {}),
     ...(capabilities && Object.keys(capabilities).length > 0 ? { capabilities } : {}),
+    ...(row.manualOnly ? { manualOnly: true } : {}),
   };
 }
 

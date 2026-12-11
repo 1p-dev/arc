@@ -17,7 +17,8 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
-import { isCuratedManualOnly, recommendedModelForProvider } from "../../catalog/curated-models.js";
+import { isDelegatedManualOnly } from "../../agents/providers/discovered-model-metadata.js";
+import { recommendedModelForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { type HarnessPoolScope, readEffectiveHarnessListedAccounts } from "./effective-pool.js";
 import { pluginFamilyReader } from "./list-store.js";
@@ -84,7 +85,9 @@ export async function harnessArcDefaultModel(params: {
     return model ? { own: false, model } : { own: false };
   }
   for (const provider of providers) {
-    const ids = (served.get(provider) ?? []).filter((id) => !isCuratedManualOnly(provider, id));
+    const ids = (served.get(provider) ?? []).filter(
+      (id) => !isDelegatedManualOnly({ provider, modelId: id, cfg: params.cfg }),
+    );
     const flagship = recommendedModelForProvider(provider);
     const id = flagship && ids.includes(flagship) ? flagship : ids[0];
     if (id) {
