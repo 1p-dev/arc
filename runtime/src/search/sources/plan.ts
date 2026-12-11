@@ -13,6 +13,7 @@ import { searchCallBudgetMs, type FoldRootLocation } from "../context-search-sha
 import { formatNamedOnlySummary } from "./named-only-summary.js";
 import { resolvePolicySources, type FanOutRefused } from "./policy.js";
 import { SOURCE_KINDS } from "./registry.js";
+import type { RepoMatchResult } from "./repos.js";
 import type {
   ContextSearchCallerPolicy,
   FanOutProfile,
@@ -45,8 +46,10 @@ export type SearchPlan = {
   ignoredSourceIds: string[];
   /** The one line saying so, and what the chat can search instead. */
   sourceNote?: string;
-  /** The searched sources the call named in `sources` (`PolicySources`). */
+  /** The searched sources the call named in `sources` or matched via `repos` (`PolicySources`). */
   namedSourceIds: ReadonlySet<string>;
+  /** Outcome of each repository name passed in `repos` (`PolicySources`). */
+  repoMatches?: readonly RepoMatchResult[];
   /** Each Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it (`PolicySources`). */
@@ -170,6 +173,7 @@ export async function planSearch(
     ignoredSourceIds: policy.ignoredSourceIds,
     ...(policy.sourceNote ? { sourceNote: policy.sourceNote } : {}),
     namedSourceIds: policy.namedSourceIds,
+    ...(policy.repoMatches ? { repoMatches: policy.repoMatches } : {}),
     sourceRefs: policy.sourceRefs,
     spaceLabels: policy.spaceLabels,
     resourceSnapshot: policy.resourceSnapshot,

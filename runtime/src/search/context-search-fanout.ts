@@ -26,9 +26,16 @@ import { operatorCandidates, type SearchKind } from "./sources/operator-reach.js
 import { planSearch } from "./sources/plan.js";
 import { chatSearchScope, type FanOutRefused } from "./sources/policy.js";
 import { foldSourceTag } from "./sources/refs.js";
+import type { RepoMatchResult } from "./sources/repos.js";
 import { runPlannedSources } from "./sources/run.js";
 import { spaceRefsBySource } from "./sources/space-refs.js";
-import type { ContextSearchCallerPolicy, FanOutBucket, FanOutProfile, FanOutQuery } from "./sources/types.js";
+import type {
+  ContextSearchCallerPolicy,
+  FanOutBucket,
+  FanOutProfile,
+  FanOutQuery,
+  TimedOutSource,
+} from "./sources/types.js";
 
 export type FanOutRan = {
   kind: "ran";
@@ -40,6 +47,10 @@ export type FanOutRan = {
   strandReturnedRows: Set<string>;
   /** Refs of the sources whose search rejected, in fan-out order. */
   rejectedLabels: string[];
+  /** Sources that timed out or were shed for capacity without answering. */
+  timedOutSources?: readonly TimedOutSource[];
+  /** First failure reason per source id for strands that never answered. */
+  failedReasons?: ReadonlyMap<string, string>;
   backpressureSkips: number;
   foldSources: ContextSource[];
   trimmedSources: string[];
@@ -51,9 +62,11 @@ export type FanOutRan = {
   ignoredSourceIds: string[];
   /** The one line saying so, and what the chat can search instead. */
   sourceNote?: string;
-  /** The searched sources the call named in `sources`: their rows take the
+  /** The searched sources the call named in `sources` or matched via `repos`: their rows take the
    *  result budget first, and the rest fill what they leave. */
   namedSourceIds: ReadonlySet<string>;
+  /** Outcome of each repository name passed in `repos`, in call order. */
+  repoMatches?: readonly RepoMatchResult[];
   /** Each Fold source's id with the name answers show it by (`foldSourceRef`). */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it, for the lines that list spaces (`spaceLabelsOf`). */
@@ -91,6 +104,8 @@ export async function runContextSearchFanOut(
     strandRan: run.strandRan,
     strandReturnedRows: run.strandReturnedRows,
     rejectedLabels: run.rejectedLabels,
+    ...(run.timedOutSources.length > 0 ? { timedOutSources: run.timedOutSources } : {}),
+    ...(run.failedReasons.size > 0 ? { failedReasons: run.failedReasons } : {}),
     backpressureSkips: run.backpressureSkips,
     foldSources: plan.foldSources,
     trimmedSources: plan.trimmedSources,
@@ -100,6 +115,7 @@ export async function runContextSearchFanOut(
     ignoredSourceIds: plan.ignoredSourceIds,
     ...(plan.sourceNote ? { sourceNote: plan.sourceNote } : {}),
     namedSourceIds: plan.namedSourceIds,
+    ...(plan.repoMatches ? { repoMatches: plan.repoMatches } : {}),
     sourceRefs: plan.sourceRefs,
     spaceLabels: plan.spaceLabels,
     resourceSnapshot: plan.resourceSnapshot,

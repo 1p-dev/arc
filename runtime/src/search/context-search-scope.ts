@@ -53,16 +53,21 @@ import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import type { ProjectSearchMembership } from "./project-membership.js";
 
 /**
- * Max dynamic (Fold) sources one search fans out to, and the ceiling on a
- * project's standalone connections through this tool. Every Fold source is one remote request per query
- * per call against a ~0.2-CPU container; 8 sources x 2 queries = 16 remote
- * sub-searches is already generous against the skill's own 3-5 guidance.
- * Pinned `sources:[...]` beyond this fail fast; project-resolved lists are
- * trimmed by priority with a warning (resource links union in at search time,
- * outside the agent's control -- erroring mid-task would teach
+ * Max dynamic (Fold) sources one search fans out to. Every Fold source is one
+ * remote request per query per call against a ~0.2-CPU container; 10 covers a
+ * chat's automatic memory plus the repositories a job names in `repos`.
+ * Pinned `sources:[...]` or `repos:[...]` beyond this fail fast; resolved lists
+ * are trimmed by priority with a warning (resource links union in at search
+ * time, outside the agent's control -- erroring mid-task would teach
  * retry-thrash, not source hygiene).
  */
-export const MAX_SEARCH_SOURCES = 8;
+export const MAX_SEARCH_SOURCES = 10;
+
+/**
+ * Ceiling on a project's automatic standalone Fold connections (split from
+ * `MAX_SEARCH_SOURCES` when per-search fan-out grew to 10 for `repos`).
+ */
+export const MAX_PROJECT_AUTOMATIC_SOURCES = 8;
 
 export type ProjectContextSearchScope = ProjectSearchMembership & {
   projectId: string;

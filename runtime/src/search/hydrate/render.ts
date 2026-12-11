@@ -55,6 +55,8 @@ export type HydratedResult = {
   skills: readonly InlinedSkill[];
   notes: readonly InlinedNote[];
   pointers: readonly PointerRow[];
+  /** Prominent per-repo and timeout status lines shown near the top (never in the footer). */
+  statusLines?: readonly string[];
   /** Lines after everything: Searched, Not searched, an unresolved root. */
   footer: readonly string[];
   /** The bands the selector used; the judgement ranker's when absent. */
@@ -191,6 +193,10 @@ export function renderHydratedResult(result: HydratedResult, fenceToken?: string
     );
   } else {
     line(accountLine(result));
+  }
+
+  if (result.statusLines && result.statusLines.length > 0) {
+    line("", ...result.statusLines);
   }
 
   if (result.attached.length > 0 || result.refused.length > 0) {
