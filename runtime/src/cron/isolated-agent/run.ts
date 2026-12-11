@@ -336,11 +336,11 @@ export async function runCronIsolatedAgentTurn(params: {
   const effectiveMessageOrigin = isHookTurn
     ? "hook"
     : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
-  // Hook turns (any mapping, preset, or registry webhook) and outside-made cron
-  // jobs are outside and must never carry owner authority (T-1211). Scheduled
-  // cron jobs from the operator (and unstamped legacy/test cron runs with no
-  // hook signal) keep owner rights.
-  const senderIsOwner = !isHookTurn && (effectiveMessageOrigin === "operator" || effectiveMessageOrigin === "cron");
+  // Hook turns (any mapping, preset, or registry webhook) and any cron job whose
+  // effective origin is not positively "operator" (including explicit "cron" or
+  // unstamped jobs with no maker) are outside and must never carry owner
+  // authority (T-1211). Scheduled cron jobs from the operator keep owner rights.
+  const senderIsOwner = !isHookTurn && effectiveMessageOrigin === "operator";
 
   const workspaceDirRaw = resolveAgentWorkspaceDir(params.cfg, agentId);
   const agentDir = resolveAgentDir(params.cfg, agentId);

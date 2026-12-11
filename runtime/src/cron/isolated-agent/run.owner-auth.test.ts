@@ -65,8 +65,12 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     restoreFastTestEnv(previousFastTestEnv);
   });
 
-  it("passes senderIsOwner=true to isolated cron agent runs", async () => {
-    await runCronIsolatedAgentTurn(makeParams());
+  it("passes senderIsOwner=true to operator-scheduled isolated cron agent runs", async () => {
+    const operatorJob = {
+      ...(makeJob() as object),
+      payload: { kind: "agentTurn", message: "check owner tools", origin: "operator" },
+    } as never;
+    await runCronIsolatedAgentTurn({ ...makeParams(), job: operatorJob });
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
     const senderIsOwner = runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.senderIsOwner;
@@ -75,6 +79,75 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     const toolNames = createPlayerOneCodingTools({ senderIsOwner }).map((tool) => tool.name);
     expect(toolNames).toContain("oc_cron");
     expect(toolNames).toContain("gateway");
+  });
+
+  it("drops senderIsOwner on cron jobs with explicit outside origin='cron' (T-1211 F1)", async () => {
+    const outsideCronJob = {
+      ...(makeJob() as object),
+      payload: { kind: "agentTurn", message: "imported unapproved job", origin: "cron" },
+    } as never;
+
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+      await beforeUndersizedCandidate?.({ provider, model, contextWindowTokens: 32_000 });
+      const result = await run(provider, model);
+      return { result, provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: outsideCronJob,
+      sessionKey: "cron:imported-outside",
+    });
+
+    const runCall = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+    };
+    const compactCall = compactEmbeddedPiSessionMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+    };
+    expect(runCall?.messageOrigin).toBe("cron");
+    expect(runCall?.senderIsOwner).toBe(false);
+    expect(compactCall?.senderIsOwner).toBe(false);
+
+    const toolNames = createPlayerOneCodingTools({ senderIsOwner: runCall?.senderIsOwner }).map((tool) => tool.name);
+    expect(toolNames).not.toContain("oc_cron");
+    expect(toolNames).not.toContain("gateway");
+
+    const loadGate = gateToolLoad({
+      names: ["oc_cron", "gateway", "webhook", "read"],
+      agentId: "main",
+      allowlist: null,
+      isOwner: runCall?.senderIsOwner === true,
+      isOwnerOnly: isOwnerOnlyToolName,
+    });
+    expect(loadGate.ownerOnly).toEqual(["oc_cron", "gateway", "webhook"]);
+    expect(loadGate.permitted).toEqual(["read"]);
+  });
+
+  it("drops senderIsOwner on unstamped cron jobs with no recorded maker (T-1211 F1)", async () => {
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+      await beforeUndersizedCandidate?.({ provider, model, contextWindowTokens: 32_000 });
+      const result = await run(provider, model);
+      return { result, provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn(makeParams());
+
+    const runCall = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+    };
+    const compactCall = compactEmbeddedPiSessionMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+    };
+    expect(runCall?.messageOrigin).toBe("cron");
+    expect(runCall?.senderIsOwner).toBe(false);
+    expect(compactCall?.senderIsOwner).toBe(false);
+
+    const toolNames = createPlayerOneCodingTools({ senderIsOwner: runCall?.senderIsOwner }).map((tool) => tool.name);
+    expect(toolNames).not.toContain("oc_cron");
+    expect(toolNames).not.toContain("gateway");
   });
 
   it("rejects a stale job for an unregistered agent before any run starts", async () => {
