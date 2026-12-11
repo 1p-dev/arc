@@ -20,8 +20,8 @@ const { getOAuthApiKeyMock, refreshPiOAuthCredentialMock } = vi.hoisted(() => {
   };
 });
 
-const { saveJsonFileAtomicMock } = vi.hoisted(() => ({
-  saveJsonFileAtomicMock: vi.fn(),
+const { saveJsonFileAtomicAsyncMock } = vi.hoisted(() => ({
+  saveJsonFileAtomicAsyncMock: vi.fn(),
 }));
 
 const { writeOAuthDiagnosticEventMock } = vi.hoisted(() => ({
@@ -34,10 +34,10 @@ const { applyOAuthRefreshPostPersistSideEffectsMock } = vi.hoisted(() => ({
 
 vi.mock("../../infra/json-file.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../infra/json-file.js")>();
-  saveJsonFileAtomicMock.mockImplementation(actual.saveJsonFileAtomic);
+  saveJsonFileAtomicAsyncMock.mockImplementation(actual.saveJsonFileAtomicAsync);
   return {
     ...actual,
-    saveJsonFileAtomic: saveJsonFileAtomicMock,
+    saveJsonFileAtomicAsync: saveJsonFileAtomicAsyncMock,
   };
 });
 
@@ -121,7 +121,7 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
   let agentDir = "";
 
   beforeEach(async () => {
-    saveJsonFileAtomicMock.mockClear();
+    saveJsonFileAtomicAsyncMock.mockClear();
     writeOAuthDiagnosticEventMock.mockClear();
     applyOAuthRefreshPostPersistSideEffectsMock.mockClear();
     getOAuthApiKeyMock.mockClear();
@@ -665,11 +665,11 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
       expires: Date.now() + 60 * 60_000,
     });
     const persistError = new Error("auth store write unavailable");
-    const regularSave = saveJsonFileAtomicMock.getMockImplementation();
+    const regularSave = saveJsonFileAtomicAsyncMock.getMockImplementation();
     if (!regularSave) {
       throw new Error("save mock is missing its real implementation");
     }
-    saveJsonFileAtomicMock.mockImplementationOnce(regularSave).mockImplementationOnce(() => {
+    saveJsonFileAtomicAsyncMock.mockImplementationOnce(regularSave).mockImplementationOnce(async () => {
       throw persistError;
     });
 
