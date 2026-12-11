@@ -34,7 +34,8 @@ function isNonOperatorInboxRequest(request: OperatorRequest): boolean {
   }
   return Boolean(
     request.tags?.some(
-      (tag) => tag.startsWith("recipient:contact:") && (!primaryOperator || tag !== `recipient:contact:${primaryOperator.id}`),
+      (tag) =>
+        tag.startsWith("recipient:contact:") && (!primaryOperator || tag !== `recipient:contact:${primaryOperator.id}`),
     ),
   );
 }

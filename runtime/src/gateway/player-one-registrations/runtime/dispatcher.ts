@@ -649,8 +649,7 @@ function isOperatorAddressedFlowAsk(
     }
   }
   const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
-  const operatorRequestId =
-    typeof metadata?.operatorRequestId === "string" ? metadata.operatorRequestId.trim() : "";
+  const operatorRequestId = typeof metadata?.operatorRequestId === "string" ? metadata.operatorRequestId.trim() : "";
   if (operatorRequestId) {
     try {
       const req = getOperatorRequest(operatorRequestId);

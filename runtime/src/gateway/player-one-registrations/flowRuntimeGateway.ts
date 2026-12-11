@@ -1168,12 +1168,7 @@ function inputsIndicateEmailTrigger(inputs: unknown): boolean {
   const payload = isPlainObject(inputs.payload) ? inputs.payload : null;
   const payloadMessage = payload && isPlainObject(payload.message) ? payload.message : null;
 
-  const channels = [
-    declaration?.channel,
-    trigger?.channel,
-    payload?.channel,
-    payloadMessage?.channel,
-  ];
+  const channels = [declaration?.channel, trigger?.channel, payload?.channel, payloadMessage?.channel];
   if (channels.some((value) => typeof value === "string" && value.trim().toLowerCase() === "email")) {
     return true;
   }
