@@ -839,6 +839,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         log.info(
           `gateway: managed Groq credential synchronized (created=${managedGroq.created} rotated=${managedGroq.rotated} adoptedLegacy=${managedGroq.adoptedLegacy})`,
         );
+      } else if (managedGroq.status === "proxy-configured") {
+        log.info(
+          `gateway: Player One Voice configured via platform proxy; managed Groq key sync skipped (removedProfiles=${managedGroq.removedProfileIds.length} removedVaultItems=${managedGroq.removedVaultItemIds.length})`,
+        );
       }
     } catch (err) {
       // Credential synchronization must never turn a recoverable vault or auth

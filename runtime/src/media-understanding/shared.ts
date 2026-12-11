@@ -29,6 +29,7 @@ export async function fetchWithTimeoutGuarded(
     ssrfPolicy?: SsrFPolicy;
     lookupFn?: LookupFn;
     pinDns?: boolean;
+    maxRedirects?: number;
   },
 ): Promise<GuardedFetchResult> {
   return await fetchWithSsrFGuard({
@@ -39,6 +40,7 @@ export async function fetchWithTimeoutGuarded(
     policy: options?.ssrfPolicy,
     lookupFn: options?.lookupFn,
     pinDns: options?.pinDns,
+    ...(options?.maxRedirects !== undefined ? { maxRedirects: options.maxRedirects } : {}),
   });
 }
 
@@ -49,6 +51,7 @@ export async function postTranscriptionRequest(params: {
   timeoutMs: number;
   fetchFn: typeof fetch;
   allowPrivateNetwork?: boolean;
+  maxRedirects?: number;
 }) {
   return fetchWithTimeoutGuarded(
     params.url,
@@ -59,7 +62,10 @@ export async function postTranscriptionRequest(params: {
     },
     params.timeoutMs,
     params.fetchFn,
-    params.allowPrivateNetwork ? { ssrfPolicy: { allowPrivateNetwork: true } } : undefined,
+    {
+      ...(params.allowPrivateNetwork ? { ssrfPolicy: { allowPrivateNetwork: true } } : {}),
+      ...(params.maxRedirects !== undefined ? { maxRedirects: params.maxRedirects } : {}),
+    },
   );
 }
 

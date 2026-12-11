@@ -21,6 +21,11 @@ import { setCachedRouterCapabilities } from "../../agents/providers/router-capab
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
+import {
+  PLAYER_ONE_VOICE_PROFILE_ID,
+  PLAYER_ONE_VOICE_PROVIDER_ID,
+  resolvePlayerOneVoiceProxyConfig,
+} from "../../canon/player-one-voice.js";
 import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
 import type { CuratedModel } from "../../catalog/catalogue-format.js";
 import {
@@ -33,6 +38,7 @@ import { loadConfig } from "../../config/config.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolvePlayerOneVoiceProxyConnection } from "../../media-understanding/player-one-voice-provider.js";
 import { testMemoryAccount } from "../../memory-providers/accounts/test.js";
 import { isMemoryProviderId } from "../../memory-providers/types.js";
 import { probeProviderRouterCapabilities, resolveProviderWireBaseUrls } from "../../plugins/provider-runtime.js";
@@ -234,7 +240,12 @@ export const accountTestHandlers: GatewayRequestHandlers = {
       const serving = account
         ? undefined
         : providerAccessStatus({ provider, cfg, agentDir, turnContext: OUTSIDE_ANY_TURN });
-      const tested = account ?? (serving?.ok ? serving.profileId : listProfilesForProvider(store, provider).at(0));
+      const proxyVoice =
+        provider.trim().toLowerCase() === PLAYER_ONE_VOICE_PROVIDER_ID && resolvePlayerOneVoiceProxyConfig().configured;
+      const tested =
+        account ??
+        (serving?.ok ? serving.profileId : undefined) ??
+        (proxyVoice ? PLAYER_ONE_VOICE_PROFILE_ID : listProfilesForProvider(store, provider).at(0));
       const credential = tested ? store.profiles[tested] : undefined;
       const catalog = await context.loadGatewayModelCatalog();
       // The rows the page lists (models.list), so the test talks to a model the operator can see.
@@ -272,7 +283,10 @@ export const accountTestHandlers: GatewayRequestHandlers = {
           chatTest: ({ provider: modelProvider, model }) =>
             testChatAccount({ provider, modelProvider, model, profileId: tested, credential }),
           ownTest: (id) => findProviderOwnTest(id, cfg),
-          connection: (id, profileId) => resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
+          connection: (id, profileId) =>
+            id.trim().toLowerCase() === PLAYER_ONE_VOICE_PROVIDER_ID && resolvePlayerOneVoiceProxyConfig().configured
+              ? resolvePlayerOneVoiceProxyConnection()
+              : resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
           address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),
           ...(isVirtual
             ? {}

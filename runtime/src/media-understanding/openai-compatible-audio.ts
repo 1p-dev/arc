@@ -12,6 +12,8 @@ type OpenAiCompatibleAudioParams = AudioTranscriptionRequest & {
   defaultBaseUrl: string;
   /** The provider's transcription default from the model catalogue, read by the caller when it runs. */
   defaultModel: string | undefined;
+  maxRedirects?: number;
+  onErrorResponse?: (res: Response) => Promise<void>;
 };
 
 function resolveModel(model: string | undefined, fallback: string | undefined): string {
@@ -60,9 +62,13 @@ export async function transcribeOpenAiCompatibleAudio(
     timeoutMs: params.timeoutMs,
     fetchFn,
     allowPrivateNetwork: allowPrivate,
+    ...(params.maxRedirects !== undefined ? { maxRedirects: params.maxRedirects } : {}),
   });
 
   try {
+    if (!res.ok && params.onErrorResponse) {
+      await params.onErrorResponse(res);
+    }
     await assertOkOrThrowHttpError(res, "Audio transcription failed");
 
     const payload = (await res.json()) as { text?: string };
