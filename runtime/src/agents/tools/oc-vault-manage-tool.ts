@@ -26,7 +26,7 @@ import {
   isVaultMigrationComplete,
   reloadVaultKeyProviderFromEnvironment,
 } from "../../vault/runtime.js";
-import { VaultAccessDeniedError, VaultItemInUseError } from "../../vault/service.js";
+import { VaultAccessDeniedError, VaultInvalidMaterialError, VaultItemInUseError } from "../../vault/service.js";
 import {
   isVaultCapabilityId,
   VAULT_CAPABILITIES,
@@ -687,6 +687,12 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             reason: error.message,
             message:
               "This access request is stale or has an invalid recipient. Deny it or ask the agent to create a new request.",
+          });
+        }
+        if (error instanceof VaultInvalidMaterialError) {
+          return errorResult("invalid_request", {
+            reason: error.reason,
+            message: error.message,
           });
         }
         if (error instanceof VaultItemInUseError) {

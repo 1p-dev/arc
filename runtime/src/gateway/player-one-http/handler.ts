@@ -19,6 +19,7 @@ import { vaultCorsHeaders, vaultRequestOrigin } from "../../vault/cors.js";
 import { isDirectLoopbackVaultImport } from "../../vault/import-http.js";
 import { getVaultService } from "../../vault/runtime.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "../../vault/secret-transport.js";
+import { VaultInvalidMaterialError } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.js";
 import {
@@ -1566,6 +1567,9 @@ function captureRefusal(error: unknown): { status: number; error: string } | und
   if (error instanceof VaultCredentialKindChangeError) {
     return { status: 409, error: "kind_change" };
   }
+  if (error instanceof VaultInvalidMaterialError) {
+    return { status: 400, error: "invalid_material" };
+  }
   return undefined;
 }
 
@@ -1642,6 +1646,13 @@ async function handleAgentVaultImport(req: IncomingMessage, res: ServerResponse)
       commandRef: `vault:{${saved.ref.id}}`,
     });
   } catch (error) {
+    if (error instanceof VaultInvalidMaterialError) {
+      json(res, 400, {
+        error: "invalid_material",
+        message: error.message,
+      });
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     json(res, message === "body_too_large" ? 413 : 400, {
       error: message === "body_too_large" ? "import_too_large" : "import_failed",

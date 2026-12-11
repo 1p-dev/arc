@@ -124,6 +124,9 @@ function vaultRefusal(error: unknown): { reason: UiResponseRefusal["reason"]; va
   if (name === "InvalidCredentialNameError") {
     return { reason: "vault_refused", vault: "invalid_name", message: (error as Error).message };
   }
+  if (name === "VaultInvalidMaterialError") {
+    return { reason: "vault_refused", vault: "invalid_material", message: (error as Error).message };
+  }
   return {
     reason: "vault_unavailable",
     vault: "store_failed",
