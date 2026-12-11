@@ -61,7 +61,7 @@ function makeProjectCfg(home: string, storePath: string): PlayerOneConfig {
     ...base,
     agents: {
       ...base.agents,
-      list: [{ id: "main", default: true }, { id: "local-lead" }, { id: "local-lead-platform" }],
+      list: [{ id: "main", default: true }, { id: "local-lead" }, { id: "local-lead-platform" }, { id: "multi-lead" }],
     },
   };
 }
@@ -142,7 +142,8 @@ describe("runCronIsolatedAgentTurn hook session Project placement (T-1211)", () 
       const localOne = createProject({ name: "Example Org" });
       const localTwo = createProject({ name: "Local Two" });
       const forbidden = createProject({ name: "Forbidden" });
-      ensureEntityLinked("agent", "main", [localOne.id, localTwo.id]);
+      // multi-lead belongs to Example Org and Local Two, NOT Forbidden (whereas `main` is auto-linked to every Project).
+      ensureEntityLinked("agent", "multi-lead", [localOne.id, localTwo.id]);
 
       const okTurn = () =>
         Promise.resolve({
@@ -150,59 +151,59 @@ describe("runCronIsolatedAgentTurn hook session Project placement (T-1211)", () 
           meta: { durationMs: 5, agentMeta: { sessionId: "s", provider: "openai", model: "gpt-5.2" } },
         } as never);
 
-      // 1. Explicit authorized projectId files agent:main:hook:explicit into Local Two.
+      // 1. Explicit authorized projectId files agent:multi-lead:hook:explicit into Local Two.
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(okTurn);
       await runCronIsolatedAgentTurn({
         cfg,
         deps: createCliDeps(),
-        job: makeJob({ kind: "agentTurn", message: "m1", deliver: false }),
+        job: { ...makeJob({ kind: "agentTurn", message: "m1", deliver: false }), agentId: "multi-lead" },
         message: "m1",
         sessionKey: "hook:explicit",
         messageOrigin: "hook",
         projectId: localTwo.id,
       });
-      expect(getSessionProjectId("agent:main:hook:explicit")).toBe(localTwo.id);
+      expect(getSessionProjectId("agent:multi-lead:hook:explicit")).toBe(localTwo.id);
 
       // 2. Explicit unauthorized projectId fails closed (leaves unfiled / Default).
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(okTurn);
       await runCronIsolatedAgentTurn({
         cfg,
         deps: createCliDeps(),
-        job: makeJob({ kind: "agentTurn", message: "m2", deliver: false }),
+        job: { ...makeJob({ kind: "agentTurn", message: "m2", deliver: false }), agentId: "multi-lead" },
         message: "m2",
         sessionKey: "hook:unauthorized",
         messageOrigin: "hook",
         projectId: forbidden.id,
       });
-      expect(hasSessionProjectAssignment("agent:main:hook:unauthorized")).toBe(false);
-      expect(getSessionProjectId("agent:main:hook:unauthorized")).toBe(DEFAULT_PROJECT_ID);
+      expect(hasSessionProjectAssignment("agent:multi-lead:hook:unauthorized")).toBe(false);
+      expect(getSessionProjectId("agent:multi-lead:hook:unauthorized")).toBe(DEFAULT_PROJECT_ID);
 
       // 3. Mapping routing into a non-hook chat (`main`) does NOT stamp that chat's Project.
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(okTurn);
       await runCronIsolatedAgentTurn({
         cfg,
         deps: createCliDeps(),
-        job: makeJob({ kind: "agentTurn", message: "m3", deliver: false }),
+        job: { ...makeJob({ kind: "agentTurn", message: "m3", deliver: false }), agentId: "multi-lead" },
         message: "m3",
         sessionKey: "main",
         messageOrigin: "hook",
         projectId: localOne.id,
       });
-      expect(hasSessionProjectAssignment("agent:main:main")).toBe(false);
+      expect(hasSessionProjectAssignment("agent:multi-lead:main")).toBe(false);
 
       // 4. Manual move via project_sessions stands across later hook POSTs.
-      setSessionProjectId("agent:main:hook:explicit", localOne.id);
+      setSessionProjectId("agent:multi-lead:hook:explicit", localOne.id);
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(okTurn);
       await runCronIsolatedAgentTurn({
         cfg,
         deps: createCliDeps(),
-        job: makeJob({ kind: "agentTurn", message: "m4", deliver: false }),
+        job: { ...makeJob({ kind: "agentTurn", message: "m4", deliver: false }), agentId: "multi-lead" },
         message: "m4",
         sessionKey: "hook:explicit",
         messageOrigin: "hook",
         projectId: localTwo.id,
       });
-      expect(getSessionProjectId("agent:main:hook:explicit")).toBe(localOne.id);
+      expect(getSessionProjectId("agent:multi-lead:hook:explicit")).toBe(localOne.id);
     });
   });
 });
