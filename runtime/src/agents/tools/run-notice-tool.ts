@@ -104,7 +104,9 @@ export function createRunNoticeTool(
         url: minted.url,
         expiresAt: expiresAtIso,
         message:
-          "Give the URL to the run in its environment only. When it posts, its result reaches this chat as a notice: you need not wait for the run inside your turn.",
+          "Give the URL to the run in its environment only (or write it straight into the run's env file). " +
+          "The URL is shown live once in this turn only and appears redacted in saved history. " +
+          "When it posts, its result reaches this chat as a notice: you need not wait for the run inside your turn.",
       };
       const redactedMetadata = buildRedactedRunNoticeMetadata({
         id: minted.id,
