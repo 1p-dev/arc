@@ -4,7 +4,7 @@
  * dry run. The v4.0.18 tag battery (run 41521990877) failed on whole-tree checks
  * that `vitest related` cannot see: the first case names them.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -18,7 +18,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+
+// Asynchronous: each check-landing dry run invokes bash + python for 6-16 s on
+// runners, and calling execFileSync several times in one test starves Vitest
+// 3's 60 s worker RPC timer (T-1204). Mirrors unit/ci-lane-scope.test.ts.
+const execFileAsync = promisify(execFile);
 
 // vitest runs this suite with platform-tests/ as the working directory.
 const ROOT = resolve(process.cwd(), "..");
@@ -30,12 +36,18 @@ const SCRIPT = resolve(ROOT, "scripts/check-landing.sh");
 // over a fetch body stopped the runtime build on main with tsgo green.
 const DTS = "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts";
 
-const plan = (...paths: string[]): string =>
-  execFileSync("bash", [SCRIPT, "--list", ...paths], { cwd: ROOT, encoding: "utf8" });
+const plan = async (...paths: string[]): Promise<string> =>
+  (
+    await execFileAsync("bash", [SCRIPT, "--list", ...paths], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    })
+  ).stdout;
 
 describe("check-landing", () => {
-  it("runs the boundaries, lint and the tests that walk the tree for a runtime source file", () => {
-    const out = plan("runtime/src/browser/locate/read.runtime.ts");
+  it("runs the boundaries, lint and the tests that walk the tree for a runtime source file", async () => {
+    const out = await plan("runtime/src/browser/locate/read.runtime.ts");
     expect(out).toContain("boundaries: pnpm --dir runtime check:boundaries");
     expect(out).toContain(DTS);
     expect(out).toContain("lint (1):");
@@ -56,13 +68,13 @@ describe("check-landing", () => {
     expect(out).not.toContain("unit/ci-");
   });
 
-  it("runs the declaration build for the runtime's TypeScript config, and not for a test file alone", () => {
+  it("runs the declaration build for the runtime's TypeScript config, and not for a test file alone", async () => {
     // A test is not in the declaration build's program; the config decides how it compiles.
-    expect(plan("runtime/tsconfig.json")).toContain(DTS);
-    expect(plan("runtime/src/browser/locate/decide.test.ts")).not.toContain(DTS);
+    expect(await plan("runtime/tsconfig.json")).toContain(DTS);
+    expect(await plan("runtime/src/browser/locate/decide.test.ts")).not.toContain(DTS);
   }, 120_000);
 
-  it("runs the boundaries chain, with the RPC reference's check, for every file the generator reads", () => {
+  it("runs the boundaries chain, with the RPC reference's check, for every file the generator reads", async () => {
     // Nothing ran the RPC reference's check, and by 2026-11-18 the page was 29
     // methods behind the code. It is in the runtime's `check` chain now
     // (check:rpc-methods-doc), which the boundaries step runs: also for a test
@@ -72,22 +84,22 @@ describe("check-landing", () => {
       "runtime/src/gateway/server-methods-list.test.ts",
       "runtime/src/gateway/player-one-registrations/registration-order.json",
     ]) {
-      expect(plan(path), path).toContain("boundaries: pnpm --dir runtime check:boundaries");
+      expect(await plan(path), path).toContain("boundaries: pnpm --dir runtime check:boundaries");
     }
   }, 120_000);
 
-  it("leaves out of lint what oxlint itself ignores, and keeps the rest", () => {
+  it("leaves out of lint what oxlint itself ignores, and keeps the rest", async () => {
     // An app's own scripts (runtime/assets/) are in oxlint's ignorePatterns: a lint list of only those made oxlint
     // say "No files found to lint" and fail the landing (A-1123-01, 25 Nov 2026).
     const lintOf = (out: string): string => out.slice(out.indexOf("lint ("), out.indexOf("runtime whole-tree tests"));
-    expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/assets/apps/arc-live/model.js"))).toBe(
+    expect(lintOf(await plan("runtime/assets/apps/arc-live/app.js", "runtime/assets/apps/arc-live/model.js"))).toBe(
       "lint (0):\n",
     );
-    expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/src/browser/locate/read.runtime.ts"))).toBe(
+    expect(lintOf(await plan("runtime/assets/apps/arc-live/app.js", "runtime/src/browser/locate/read.runtime.ts"))).toBe(
       "lint (1):\n  src/browser/locate/read.runtime.ts\n",
     );
     // A pattern is taken from runtime/ only: skills/ is runtime/skills/, and src/agents/skills/ is still linted.
-    expect(lintOf(plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe(
+    expect(lintOf(await plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe(
       "lint (1):\n  src/agents/skills/bundled-dir.ts\n",
     );
   }, 120_000);
@@ -95,52 +107,52 @@ describe("check-landing", () => {
   // A-1125-33 (25 Nov 2026): two reds reached main and were first seen by the battery's gateway lanes: a first-start
   // config write (#228, gateway/server.impl.ts) broke the wizard test, and a tool factory count was left stale
   // (gateway/player-one-registrations). Both tests import what they check, so the rules never selected them.
-  it("runs the boot canaries for a change to gateway boot, the tool registry or config loading", () => {
+  it("runs the boot canaries for a change to gateway boot, the tool registry or config loading", async () => {
     for (const path of [
       "runtime/src/gateway/server.impl.ts",
       "runtime/src/gateway/turn-limit-seed.ts",
       "runtime/src/gateway/player-one-registrations/registration-order.json",
       "runtime/src/config/io.ts",
     ]) {
-      const out = plan(path);
+      const out = await plan(path);
       expect(out, path).toContain("  src/gateway/gateway.test.ts");
       expect(out, path).toContain("  src/gateway/player-one-registrations/install.test.ts");
     }
   }, 240_000);
 
-  it("runs the registration pin for every runtime change, and the boot canary only for boot code", () => {
-    const out = plan("runtime/src/browser/locate/read.runtime.ts");
+  it("runs the registration pin for every runtime change, and the boot canary only for boot code", async () => {
+    const out = await plan("runtime/src/browser/locate/read.runtime.ts");
     expect(out).toContain("src/gateway/player-one-registrations/install.test.ts");
     expect(out).not.toContain("  src/gateway/gateway.test.ts");
   }, 120_000);
 
-  it("has nothing to check for prose", () => {
+  it("has nothing to check for prose", async () => {
     // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
-    expect(plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");
+    expect(await plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");
   });
 
-  it("drops prose from a change that also holds code", () => {
-    const out = plan("AGENTS.md", "runtime/src/browser/locate/read.runtime.ts");
+  it("drops prose from a change that also holds code", async () => {
+    const out = await plan("AGENTS.md", "runtime/src/browser/locate/read.runtime.ts");
     expect(out).toContain("1 changed file(s)");
     expect(out).toContain("lint (1):");
   });
 
-  it("runs only the CI test(s) whose path list covers a changed CI file, and skips them for unrelated scripts", () => {
+  it("runs only the CI test(s) whose path list covers a changed CI file, and skips them for unrelated scripts", async () => {
     // Battery summary is read only by ci-battery-workflow, not lane-scope or affected-tests.
-    const batteryOut = plan("scripts/ci/battery-summary.sh");
+    const batteryOut = await plan("scripts/ci/battery-summary.sh");
     expect(batteryOut).toContain("unit/ci-battery-workflow.test.ts");
     expect(batteryOut).not.toContain("unit/ci-lane-scope.test.ts");
     expect(batteryOut).not.toContain("unit/ci-affected-tests.test.ts");
     expect(batteryOut).not.toContain("boundaries:");
 
     // affected-tests.mjs is read only by ci-affected-tests.
-    const affectedOut = plan("scripts/ci/affected-tests.mjs");
+    const affectedOut = await plan("scripts/ci/affected-tests.mjs");
     expect(affectedOut).toContain("unit/ci-affected-tests.test.ts");
     expect(affectedOut).not.toContain("unit/ci-battery-workflow.test.ts");
     expect(affectedOut).not.toContain("unit/ci-lane-scope.test.ts");
 
     // opaque-edges.json is read by both ci-lane-scope and ci-affected-tests.
-    const opaqueOut = plan("scripts/ci/opaque-edges.json");
+    const opaqueOut = await plan("scripts/ci/opaque-edges.json");
     expect(opaqueOut).toContain("unit/ci-lane-scope.test.ts");
     expect(opaqueOut).toContain("unit/ci-affected-tests.test.ts");
     expect(opaqueOut).not.toContain("unit/ci-battery-workflow.test.ts");
@@ -153,7 +165,7 @@ describe("check-landing", () => {
       "ops/ci-runner/ci-box-slot.sh",
       "scripts/ci/ui-image-framing-smoke.sh",
     ]) {
-      const out = plan(unrelated);
+      const out = await plan(unrelated);
       expect(out, unrelated).not.toContain("CI tests:");
       expect(out, unrelated).not.toContain("unit/ci-");
     }
@@ -162,8 +174,8 @@ describe("check-landing", () => {
   // T-1211 (11 Dec 2026): stripping every platform-tests `ci-*` basename dropped
   // unit/ci-pr-check-workflow.test.ts and unit/ci-release-tag-on-main.test.ts on
   // workflow changes even though CI_TESTS only manages the three whole-repo CI suites.
-  it("selects every workflow-reading test (runtime and platform) for a workflow-only change", () => {
-    const out = plan(".github/workflows/pr-check.yml");
+  it("selects every workflow-reading test (runtime and platform) for a workflow-only change", async () => {
+    const out = await plan(".github/workflows/pr-check.yml");
     for (const test of [
       "src/scripts/ci-workflow-files-parse.test.ts",
       "src/scripts/ci-workflow-runners.test.ts",
@@ -177,14 +189,14 @@ describe("check-landing", () => {
     expect(out).not.toContain("unit/ci-affected-tests.test.ts");
 
     // Editing an unlisted ci-* platform test itself must still select it.
-    const testOnly = plan("platform-tests/unit/ci-pr-check-workflow.test.ts");
+    const testOnly = await plan("platform-tests/unit/ci-pr-check-workflow.test.ts");
     expect(testOnly).toContain("unit/ci-pr-check-workflow.test.ts");
     expect(testOnly).not.toContain("CI tests:");
   }, 120_000);
 
-  it("says what a battery would run whole, and runs the named whole-tree tests instead", () => {
+  it("says what a battery would run whole, and runs the named whole-tree tests instead", async () => {
     // The runtime reads this file from disk, so no import graph can narrow it.
-    const out = plan("runtime/assets/docs/mcp-harness/SKILL.md");
+    const out = await plan("runtime/assets/docs/mcp-harness/SKILL.md");
     expect(out).toContain("runtime-unit: non-module=runtime/assets/docs/mcp-harness/SKILL.md");
     expect(out).toContain("src/channels/message-log-privacy.guard.test.ts");
     expect(out).toContain("unit/tool-registry-advertised-list.test.ts");
@@ -206,9 +218,9 @@ describe("check-landing", () => {
     const missingFrom = (selected: Set<string>, wanted: Set<string>): string[] =>
       [...wanted].filter((test) => !selected.has(test));
 
-    it("keeps everything selected for a source path when an asset is named with it", () => {
-      const alone = tests(plan(source));
-      const out = plan(source, asset);
+    it("keeps everything selected for a source path when an asset is named with it", async () => {
+      const alone = tests(await plan(source));
+      const out = await plan(source, asset);
       const selected = tests(out);
 
       expect(out).toContain(`runtime-unit: non-module=${asset}`);
@@ -220,30 +232,30 @@ describe("check-landing", () => {
       expect(alone.has("src/agents/pi-embedded-runner.guard.test.ts")).toBe(false);
     }, 120_000);
 
-    it("narrows each lane on its own, when the two lanes go whole on different paths", () => {
+    it("narrows each lane on its own, when the two lanes go whole on different paths", async () => {
       // A Dockerfile is whole for the runtime lane only, a script for the platform lane only.
       const dockerfile = "runtime/Dockerfile";
       const script = "scripts/check-landing.sh";
-      const together = tests(plan(source, dockerfile, script));
+      const together = tests(await plan(source, dockerfile, script));
 
-      expect(missingFrom(together, tests(plan(source, dockerfile)))).toEqual([]);
-      expect(missingFrom(together, tests(plan(source, script)))).toEqual([]);
+      expect(missingFrom(together, tests(await plan(source, dockerfile)))).toEqual([]);
+      expect(missingFrom(together, tests(await plan(source, script)))).toEqual([]);
       // The same selection whatever order the paths are named in.
-      expect([...tests(plan(script, dockerfile, source))].toSorted()).toEqual([...together].toSorted());
+      expect([...tests(await plan(script, dockerfile, source))].toSorted()).toEqual([...together].toSorted());
     }, 240_000);
 
-    it("sets aside a path with a space in it, which the rules name with an underscore", () => {
-      const alone = tests(plan(source));
-      const selected = tests(plan(source, "runtime/assets/compaction/with space.md"));
+    it("sets aside a path with a space in it, which the rules name with an underscore", async () => {
+      const alone = tests(await plan(source));
+      const selected = tests(await plan(source, "runtime/assets/compaction/with space.md"));
 
       expect(missingFrom(selected, alone)).toEqual([]);
     }, 120_000);
   });
 
-  it("never selects a platform smoke test, which needs a live runtime", () => {
+  it("never selects a platform smoke test, which needs a live runtime", async () => {
     // v4.0.25: a change to a recovery tool and its test pulled in
     // smoke/compaction-harness.test.ts, which stops at "PLAYER_ONE_URL is required".
-    const out = plan(
+    const out = await plan(
       "runtime/src/agents/tools/sessions/session-recovery.ts",
       "platform-tests/unit/session-delete-trash.test.ts",
       "platform-tests/smoke/compaction-harness.test.ts",
@@ -255,47 +267,47 @@ describe("check-landing", () => {
   // A change to the system-entry catalogue gives runtime-whole-tree about 200 files, 2,300 to 3,600 cpu-seconds: on a
   // 2.6-cpu build slot that step stopped at the 15 minute limit five times on 25 Nov 2026, with no verdict. The two
   // whole-tree steps get a limit of their own; every other step keeps 15 minutes.
-  it("gives the whole-tree steps a longer limit than the others, which the caller may override", () => {
-    expect(plan("runtime/src/sessions/system-entry.ts")).toContain("step limits: 15m, the whole-tree steps 30m\n");
-    const overridden = execFileSync("bash", [SCRIPT, "--list", "runtime/src/sessions/system-entry.ts"], {
+  it("gives the whole-tree steps a longer limit than the others, which the caller may override", async () => {
+    expect(await plan("runtime/src/sessions/system-entry.ts")).toContain("step limits: 15m, the whole-tree steps 30m\n");
+    const { stdout: overridden } = await execFileAsync("bash", [SCRIPT, "--list", "runtime/src/sessions/system-entry.ts"], {
       cwd: ROOT,
       encoding: "utf8",
       env: { ...process.env, CHECK_LANDING_WHOLE_TREE_LIMIT: "45m" },
+      maxBuffer: 16 * 1024 * 1024,
     });
     expect(overridden).toContain("step limits: 15m, the whole-tree steps 45m\n");
   }, 120_000);
 
-  it("refuses paths and --since together", () => {
-    expect(() =>
-      execFileSync("bash", [SCRIPT, "--list", "--since", "HEAD", "AGENTS.md"], {
+  it("refuses paths and --since together", async () => {
+    await expect(
+      execFileAsync("bash", [SCRIPT, "--list", "--since", "HEAD", "AGENTS.md"], {
         cwd: ROOT,
         encoding: "utf8",
-        stdio: "pipe",
       }),
-    ).toThrow(/name paths or --since, not both/);
+    ).rejects.toThrow(/name paths or --since, not both/);
   });
 
   // T-1203 (3 Dec 2026): #846's afl check-landing run failed because host-site.content-origin.chromium.test.ts ran on
   // the default runner image, which lacks libglib-2.0.so.0. The plan names the browser image when any *.chromium.test.ts
   // is selected, and stays on default otherwise, mirroring the pool driver's rule.
-  it("reports the browser runner image when the plan includes a Chromium test, and default otherwise", () => {
-    const withChromium = plan("runtime/src/agents/tools/host-app/supervisor.ts");
+  it("reports the browser runner image when the plan includes a Chromium test, and default otherwise", async () => {
+    const withChromium = await plan("runtime/src/agents/tools/host-app/supervisor.ts");
     expect(withChromium).toContain("src/agents/tools/host-site.content-origin.chromium.test.ts");
     expect(withChromium).toContain("runner image: browser\n");
 
-    const withoutChromium = plan("runtime/src/browser/locate/read.runtime.ts");
+    const withoutChromium = await plan("runtime/src/browser/locate/read.runtime.ts");
     expect(withoutChromium).not.toMatch(/\.chromium\.test\.tsx?/);
     expect(withoutChromium).toContain("runner image: default\n");
   }, 120_000);
 
   describe("plugin-sdk-dts reuse under RUN_ON_DIST_TREE", () => {
-    const withFixture = (
+    const withFixture = async (
       fn: (ctx: {
         tmp: string;
         rtTree: string;
-        run: (env?: Record<string, string | undefined>) => { out: string; calls: string };
-      }) => void,
-    ): void => {
+        run: (env?: Record<string, string | undefined>) => Promise<{ out: string; calls: string }>;
+      }) => Promise<void>,
+    ): Promise<void> => {
       const tmp = mkdtempSync(join(tmpdir(), "check-landing-dts-"));
       try {
         mkdirSync(join(tmp, "scripts"), { recursive: true });
@@ -334,7 +346,9 @@ describe("check-landing", () => {
         }
 
         const callsLog = join(tmp, "calls.log");
-        const run = (extraEnv: Record<string, string | undefined> = {}): { out: string; calls: string } => {
+        const run = async (
+          extraEnv: Record<string, string | undefined> = {},
+        ): Promise<{ out: string; calls: string }> => {
           writeFileSync(callsLog, "");
           const env: NodeJS.ProcessEnv = {
             ...process.env,
@@ -347,23 +361,24 @@ describe("check-landing", () => {
             if (v === undefined) delete env[k];
             else env[k] = v;
           }
-          const out = execFileSync("bash", [join(tmp, "scripts/check-landing.sh"), "runtime/src/sample.ts"], {
+          const { stdout: out } = await execFileAsync("bash", [join(tmp, "scripts/check-landing.sh"), "runtime/src/sample.ts"], {
             cwd: tmp,
             encoding: "utf8",
             env,
+            maxBuffer: 16 * 1024 * 1024,
           });
           return { out, calls: readFileSync(callsLog, "utf8") };
         };
 
-        fn({ tmp, rtTree, run });
+        await fn({ tmp, rtTree, run });
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }
     };
 
-    it("skips plugin-sdk-dts when RUN_ON_DIST_TREE matches a clean HEAD:runtime with built declarations", () => {
-      withFixture(({ rtTree, run }) => {
-        const { out, calls } = run({ RUN_ON_DIST_TREE: rtTree });
+    it("skips plugin-sdk-dts when RUN_ON_DIST_TREE matches a clean HEAD:runtime with built declarations", async () => {
+      await withFixture(async ({ rtTree, run }) => {
+        const { out, calls } = await run({ RUN_ON_DIST_TREE: rtTree });
         expect(out).toContain(`PASS  plugin-sdk-dts  0s (built with the dist at runtime tree ${rtTree})`);
         expect(calls).not.toContain("build:plugin-sdk:dts");
         expect(calls).toContain("oxlint");
@@ -371,30 +386,30 @@ describe("check-landing", () => {
       });
     });
 
-    it("runs plugin-sdk-dts when RUN_ON_DIST_TREE is unset, mismatched, missing dist declarations, or runtime is dirty", () => {
-      withFixture(({ tmp, rtTree, run }) => {
-        const unset = run();
+    it("runs plugin-sdk-dts when RUN_ON_DIST_TREE is unset, mismatched, missing dist declarations, or runtime is dirty", async () => {
+      await withFixture(async ({ tmp, rtTree, run }) => {
+        const unset = await run();
         expect(unset.calls).toContain("build:plugin-sdk:dts");
         expect(unset.out).not.toContain("built with the dist");
 
-        const mismatched = run({ RUN_ON_DIST_TREE: "0".repeat(40) });
+        const mismatched = await run({ RUN_ON_DIST_TREE: "0".repeat(40) });
         expect(mismatched.calls).toContain("build:plugin-sdk:dts");
         expect(mismatched.out).not.toContain("built with the dist");
 
         rmSync(join(tmp, "runtime/dist/plugin-sdk/index.d.ts"));
-        const missingDist = run({ RUN_ON_DIST_TREE: rtTree });
+        const missingDist = await run({ RUN_ON_DIST_TREE: rtTree });
         expect(missingDist.calls).toContain("build:plugin-sdk:dts");
         expect(missingDist.out).not.toContain("built with the dist");
 
         writeFileSync(join(tmp, "runtime/dist/plugin-sdk/index.d.ts"), "export {};\n");
         writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 2;\n");
-        const dirtyTracked = run({ RUN_ON_DIST_TREE: rtTree });
+        const dirtyTracked = await run({ RUN_ON_DIST_TREE: rtTree });
         expect(dirtyTracked.calls).toContain("build:plugin-sdk:dts");
         expect(dirtyTracked.out).not.toContain("built with the dist");
 
         writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 1;\n");
         writeFileSync(join(tmp, "runtime/src/untracked.ts"), "export const extra = 1;\n");
-        const dirtyUntracked = run({ RUN_ON_DIST_TREE: rtTree });
+        const dirtyUntracked = await run({ RUN_ON_DIST_TREE: rtTree });
         expect(dirtyUntracked.calls).toContain("build:plugin-sdk:dts");
         expect(dirtyUntracked.out).not.toContain("built with the dist");
       });

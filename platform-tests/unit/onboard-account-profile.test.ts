@@ -1,4 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
+
+useVitestBundledPlugins(["anthropic", "anthropic-subscription", "openai-codex", "xai", "xai-subscription"]);
 
 // No `player-one/plugin-sdk/provider-auth` double here any more. It re-exported the
 // real runtime implementations -- a pass-through, not a stub -- and once these

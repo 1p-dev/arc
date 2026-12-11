@@ -39,14 +39,34 @@ const turn = () => new Promise<void>((done) => realSetImmediate(done));
 //
 // With this hook the longest stretch without a poll phase is one test and its
 // hooks: its beforeEach and afterEach hooks and, where a describe block ends
-// or starts, that block's afterAll or beforeAll. Each of those has its own
-// 60 s timeout, so one that long on its own still fails visibly, but a test and
-// its hooks that pass 60 s only together still trip the RPC timeout.
+// or starts, that block's afterAll or beforeAll. vitest.config.ts gives tests
+// and hooks 120 s (and some tests override to 240 s), while Vitest 3's worker
+// birpc timer is hardcoded at 60 s, so any single test that blocks the event
+// loop synchronously for > 60 s (e.g. execFileSync or cold jiti plugin loads)
+// still passes its own timeout and fails teardown with Timeout calling
+// "onTaskUpdate". Use async execFile and helpers/vitest-bundled-plugins.ts so
+// no single test starves the event loop past 60 s.
 // That holds for tests that run one at a time; describe.concurrent is not
 // covered. unit/vitest-event-loop-turns-between-tests.test.ts catches the
 // likely regressions (no hook, a microtask hook, one turn, a fakeable
 // setImmediate), though not every inadequate hook.
+
+// Mirrors SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY in runtime/src/plugins/vitest-source-plugin-load.ts,
+// read here by symbol so this file imports no runtime module.
+const SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY = Symbol.for("player-one.test.sourcePluginLoadViolations");
+
+/** In refuse mode, fails the test that loaded a bundled plugin from source through jiti, though the loader swallowed the throw. */
+function failOnSourcePluginLoad(): void {
+  const store = globalThis as Record<symbol, string[] | undefined>;
+  const refused = store[SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY];
+  if (refused && refused.length > 0) {
+    const messages = refused.splice(0, refused.length);
+    throw new Error(messages.join("\n"));
+  }
+}
+
 afterEach(async () => {
   await turn();
   await turn();
+  failOnSourcePluginLoad();
 });

@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
 import { chooseOAuthProfileId } from "../../runtime/src/agents/auth-profiles/accounts.js";
+
+useVitestBundledPlugins(["anthropic", "anthropic-subscription", "openai-codex", "xai", "xai-subscription"]);
 
 // Second-subscription overwrite regression: a second, DIFFERENT Anthropic
 // subscription connected while an identity-less `anthropic:default` exists must
@@ -24,7 +27,10 @@ const coreAuth = vi.hoisted(() => ({
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
-vi.mock("player-one/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...coreAuth,
+}));
 // The account write moved into the runtime in chunk 11 unit 3, and the runtime
 // module calls `upsertAuthProfileAccount` from `profiles.ts` directly rather
 // than through the seam above. Doubled only on the seam, the real store writer

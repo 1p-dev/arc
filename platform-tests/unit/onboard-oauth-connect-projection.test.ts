@@ -3,6 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
+
+useVitestBundledPlugins(["openai-codex"]);
 
 const paths = vi.hoisted(() => ({ root: "", canonicalDir: "", stateDir: "" }));
 const coreAuth = vi.hoisted(() => ({
@@ -12,7 +15,10 @@ const coreAuth = vi.hoisted(() => ({
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
-vi.mock("player-one/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...coreAuth,
+}));
 vi.mock("player-one/plugin-sdk/claude-cli", () => cliProjection);
 vi.mock("../../runtime/src/canon/paths.js", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
