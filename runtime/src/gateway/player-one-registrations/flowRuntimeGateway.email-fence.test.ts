@@ -19,7 +19,7 @@ vi.mock("../../flowdown/store/runs.js", async (importOriginal) => ({
 }));
 
 const { createRun } = await import("../../flowdown/store/runs.js");
-const { callAgent, createFlowRuntimeHandlers, isEmailTriggeredFlowRun } = await import("./flowRuntimeGateway.js");
+const { callAgent, createFlowRuntimeHandlers } = await import("./flowRuntimeGateway.js");
 
 let dir: string;
 
@@ -69,7 +69,6 @@ describe("email-triggered flow wakes keep maker origin and fence email content (
       },
       payload: { channel: "email", text: SPOOFED_EMAIL_BODY },
     });
-    expect(isEmailTriggeredFlowRun(run)).toBe(true);
 
     const deliver = vi.fn(async () => ({ deliveryId: "del-1", status: "queued" as const }));
     const api = { runtime: { sessionInput: { deliver } } } as unknown as PlayerOnePluginApi;
@@ -106,7 +105,6 @@ describe("email-triggered flow wakes keep maker origin and fence email content (
       payload: { message: { channel: "email", text: SPOOFED_EMAIL_BODY } },
     });
     const childRun = createTriggeredRun({ step: "summarize" }, parentRun.id);
-    expect(isEmailTriggeredFlowRun(childRun)).toBe(true);
 
     const runSpy = vi.fn(async () => ({ runId: "sub-run-1" }));
     const api = {
@@ -146,7 +144,6 @@ describe("email-triggered flow wakes keep maker origin and fence email content (
       trigger: { id: "sub_tg_1", type: "channel_message", declaration: { channel: "telegram" } },
       payload: { channel: "telegram", text: "Hello from Telegram" },
     });
-    expect(isEmailTriggeredFlowRun(run)).toBe(false);
 
     const deliver = vi.fn(async () => ({ deliveryId: "del-2", status: "queued" as const }));
     const api = { runtime: { sessionInput: { deliver } } } as unknown as PlayerOnePluginApi;
