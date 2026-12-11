@@ -37,7 +37,8 @@ const WORKFLOWS = [resolve(process.cwd(), ".github/workflows"), resolve(process.
   (dir) => existsSync(dir),
 );
 
-const BOX_LABELS = new Set(["runner-host", "runner-host"]);
+/** The build box's labels, all served by the NAS minter: runner-host is its PR-first label (pr-check.yml). */
+const BOX_LABELS = new Set(["runner-host", "runner-host", "runner-host"]);
 /** Jobs that are GitHub-hosted on purpose: they hold publishing rights the box must never have. */
 const HOSTED_BY_DESIGN = new Set([
   "player-one-vault-build.yml:build_and_publish",
