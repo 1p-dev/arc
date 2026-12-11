@@ -140,9 +140,8 @@ describe("division_rename tool", () => {
       expect(r2).toMatchObject({ status: "renamed", displayName: "Core Platform", previousDisplayName: "Platform" });
 
       // Division lead updates it on a passed-on inside turn (woken by an operator turn)
-      const r3 = detailsOf(
-        await insideTool(LEAD, "run-lead-passed", true).execute("c3", { arcDivision: DIVISION, name: "Local Platform" }),
-      );
+      const leadTool = insideTool(LEAD, "r-lead", true);
+      const r3 = detailsOf(await leadTool.execute("c3", { arcDivision: DIVISION, name: "Local Platform" }));
       expect(r3).toMatchObject({
         status: "renamed",
         displayName: "Local Platform",
@@ -165,7 +164,7 @@ describe("division_rename tool", () => {
     }
   });
 
-  it("refuses workers, unrelated managers, and sandboxed, cross-instance, shared, harness, or outside turns", async () => {
+  it("refuses workers, unrelated managers, and non-inside turns", async () => {
     expect(
       detailsOf(await insideTool(WORKER).execute("w1", { arcDivision: DIVISION, name: "Platform" })),
     ).toMatchObject({
