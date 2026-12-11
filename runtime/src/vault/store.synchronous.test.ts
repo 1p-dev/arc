@@ -37,13 +37,20 @@ it("opens vault.db in WAL mode with synchronous NORMAL so audit commits do not f
 
   const { DatabaseSync: DatabaseSyncCtor } = requireNodeSqlite();
   let openedDb: DatabaseSync | undefined;
-  const origExec = DatabaseSyncCtor.prototype.exec;
+  const captureDb = (db: DatabaseSync): void => {
+    openedDb ??= db;
+  };
+  const execDesc = Object.getOwnPropertyDescriptor(DatabaseSyncCtor.prototype, "exec");
+  if (!execDesc || typeof execDesc.value !== "function") {
+    throw new Error("expected DatabaseSync.prototype.exec to be a function");
+  }
+  const origExec = execDesc.value as (this: DatabaseSync, sql: string) => void;
   const execSpy = vi.spyOn(DatabaseSyncCtor.prototype, "exec").mockImplementation(function (
     this: DatabaseSync,
     sql: string,
   ) {
-    openedDb ??= this;
-    return origExec.call(this, sql);
+    captureDb(this);
+    Reflect.apply(origExec, this, [sql]);
   });
 
   let store: VaultStore;
@@ -74,6 +81,7 @@ it("opens vault.db in WAL mode with synchronous NORMAL so audit commits do not f
       principalType: "integration",
       principalId: "provider:anthropic",
       consumer: "provider:anthropic",
+      purpose: "vault synchronous pragma test",
     },
     outcome: "allowed",
     itemId: "item-1",
