@@ -4,8 +4,10 @@ import { isManagerRole } from "../sessions/session-role.js";
  * An arc's divisions as a live page shows them, read from the tree's own rows
  * (`sessions/arc-team.ts` holds the rules; this only reads what they wrote).
  *
- * A division has an id and no stored name: the readable name is the id's
- * prefix, humanised (`arc-000000000000` is "Arc UI").
+ * A division's id never changes: when a stored display name exists
+ * (`sessions/arc-division-names.ts`), it is shown in place of the id-derived
+ * name; otherwise the readable name is the id's prefix, humanised
+ * (`arc-000000000000` is "Arc UI").
  */
 
 /** A random part of a division id: 6 or more hex digits, at least one a digit. */
@@ -24,6 +26,15 @@ export function humaniseDivisionId(id: string): string {
       part.length <= 2 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
     );
   return words.length > 0 ? words.join(" ") : id;
+}
+
+/**
+ * A division's display name: its stored name when set (`arc_divisions`), else
+ * the id-derived `humaniseDivisionId(id)`.
+ */
+export function divisionDisplayName(id: string, storedNames?: ReadonlyMap<string, string>): string {
+  const stored = storedNames?.get(id)?.trim();
+  return stored || humaniseDivisionId(id);
 }
 
 /** The fields of a tree row the divisions are read from. */
@@ -61,7 +72,7 @@ export function placeRows(rows: readonly DivisionRow[]): Map<string, string | nu
 
 export type ArcDivisionView = {
   id: string;
-  /** Derived from the id (`humaniseDivisionId`); no stored name exists. */
+  /** Stored display name when set, else derived from the id (`humaniseDivisionId`). */
   name: string;
   /** The session that leads it (`arcTeamsLed`), when the answer holds it. */
   leadKey: string | null;
@@ -74,6 +85,7 @@ export type ArcDivisionView = {
 export function summariseDivisions(
   rows: readonly DivisionRow[],
   placed: ReadonlyMap<string, string | null>,
+  storedNames?: ReadonlyMap<string, string>,
 ): ArcDivisionView[] {
   const views = new Map<string, ArcDivisionView>();
   const viewOf = (id: string): ArcDivisionView => {
@@ -81,7 +93,7 @@ export function summariseDivisions(
     if (!view) {
       view = {
         id,
-        name: humaniseDivisionId(id),
+        name: divisionDisplayName(id, storedNames),
         leadKey: null,
         managerKeys: [],
         counts: { sessions: 0, managers: 0, workers: 0, running: 0 },

@@ -150,10 +150,17 @@ describe("lock tool", () => {
 });
 
 describe("the lock tool's place", () => {
-  it("is the last member of the arc toolset, so no other member's place moved, and every active agent may load it", () => {
+  it("keeps its place in the arc toolset, and every active agent may load it", () => {
     const arc = getToolset("arc")?.tools ?? [];
-    expect(arc.at(-1)).toBe(LOCK_TOOL_NAME);
-    expect(arc.slice(0, -1)).toEqual(["journal", "teammate", "oc_subagents", "timer", "pins", "teammate_send"]);
+    expect(arc.slice(0, 7)).toEqual([
+      "journal",
+      "teammate",
+      "oc_subagents",
+      "timer",
+      "pins",
+      "teammate_send",
+      LOCK_TOOL_NAME,
+    ]);
     expect(TOOLS_ANY_ACTIVE).toContain(LOCK_TOOL_NAME);
   });
 

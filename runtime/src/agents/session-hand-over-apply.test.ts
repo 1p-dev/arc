@@ -109,7 +109,15 @@ describe("teammate start's hand-over", () => {
     expect(entry?.loadedSkills).toEqual(["delegate"]);
     // An agent with no policy holds both of the teammate pair the toolset
     // names, and a session another started takes teammate_send of the two.
-    expect(entry?.loadedTools).toEqual(["journal", "oc_subagents", "timer", "pins", "teammate_send", "lock"]);
+    expect(entry?.loadedTools).toEqual([
+      "journal",
+      "oc_subagents",
+      "timer",
+      "pins",
+      "teammate_send",
+      "lock",
+      "division_rename",
+    ]);
     expect(new Set(entry?.pins?.map((pin) => JSON.stringify(pin.by)))).toEqual(
       new Set([JSON.stringify({ sessionKey: CREATOR, label: "lead" })]),
     );
@@ -117,6 +125,7 @@ describe("teammate start's hand-over", () => {
       "file",
       "text",
       "skill",
+      "tool",
       "tool",
       "tool",
       "tool",
@@ -146,11 +155,18 @@ describe("teammate start's hand-over", () => {
   // Review of pins, should-fix 1: a toolset behaves as tools_load treats it.
   it("a toolset loads what the agent may have, and the start names the tools it left out", async () => {
     await setUp();
-    allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins", "lock"]));
+    allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins", "lock", "division_rename"]));
     const applied = await handOver({ tools: ["arc"] });
 
     expect(applied).toMatchObject({ ok: true, toolsNotLoaded: [{ name: "teammate" }, { name: "teammate_send" }] });
-    expect(loadSessionEntry(NEW).entry?.loadedTools).toEqual(["journal", "oc_subagents", "timer", "pins", "lock"]);
+    expect(loadSessionEntry(NEW).entry?.loadedTools).toEqual([
+      "journal",
+      "oc_subagents",
+      "timer",
+      "pins",
+      "lock",
+      "division_rename",
+    ]);
   });
 
   // A coding agent holds teammate_send in place of teammate. Started with the
@@ -158,7 +174,9 @@ describe("teammate start's hand-over", () => {
   // that teammate was left out and is the operator's to add.
   it("a toolset equips a coding agent with teammate_send, and the start names nothing as left out", async () => {
     await setUp();
-    allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins", "teammate_send", "lock"]));
+    allowlistMock.mockResolvedValue(
+      new Set(["journal", "oc_subagents", "timer", "pins", "teammate_send", "lock", "division_rename"]),
+    );
     const applied = await handOver({ tools: ["arc"] });
 
     expect(applied).toEqual({ ok: true });
@@ -169,6 +187,7 @@ describe("teammate start's hand-over", () => {
       "pins",
       "teammate_send",
       "lock",
+      "division_rename",
     ]);
   });
 
@@ -176,7 +195,9 @@ describe("teammate start's hand-over", () => {
   // before teammate_send joined it, and names nothing as left out.
   it("a toolset loads teammate for an agent that holds it, and the start says nothing of teammate_send", async () => {
     await setUp();
-    allowlistMock.mockResolvedValue(new Set(["journal", "oc_subagents", "timer", "pins", "teammate", "lock"]));
+    allowlistMock.mockResolvedValue(
+      new Set(["journal", "oc_subagents", "timer", "pins", "teammate", "lock", "division_rename"]),
+    );
     const applied = await handOver({ tools: ["arc"] });
 
     expect(applied).toEqual({ ok: true });
@@ -187,6 +208,7 @@ describe("teammate start's hand-over", () => {
       "timer",
       "pins",
       "lock",
+      "division_rename",
     ]);
   });
 

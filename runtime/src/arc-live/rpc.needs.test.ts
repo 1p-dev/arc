@@ -86,6 +86,29 @@ describe("arc.needs", () => {
     });
   });
 
+  it("uses stored division display names on need items while keeping division ids intact", async () => {
+    const { deps } = await liveDeps([], {
+      requests: [
+        inboxRequest({
+          id: "req-platform",
+          question: "Ship Platform?",
+          source: { kind: "agent", agentId: "main", sessionKey: KEYS.mgr },
+          createdAt: "2026-11-24T10:01:00.000Z",
+        }),
+      ],
+    });
+    deps.readDivisionNames = (rootKey) => (rootKey === KEYS.main ? new Map([[DIVISION, "Platform"]]) : new Map());
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      NEEDS,
+      { sessionKey: KEYS.main },
+    );
+    expect(answer.payload).toMatchObject({
+      ok: true,
+      items: [{ id: "req-platform", divisionId: DIVISION, divisionName: "Platform" }],
+    });
+  });
+
   it("builds, from the inbox, the answer the pages' tests read", async () => {
     const { deps } = await liveDeps(
       [

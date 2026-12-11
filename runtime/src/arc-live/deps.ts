@@ -7,6 +7,7 @@ import { loadConfig } from "../config/config.js";
 import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { getJournalDb } from "../journal/database.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { readArcDivisionNames } from "../sessions/arc-division-names.js";
 import { newestArcChat } from "./newest-arc.js";
 import { isPretendProject, pretendProjectIdsOf, pretendSettingNotSetUp } from "./pretend.js";
 import { defaultRecordsSources, type RecordsSources } from "./records/sources.js";
@@ -39,6 +40,8 @@ export type ArcLiveDeps = {
   newestChatOf: (projectId: string) => string | null;
   /** The top chat of the arc that wrote to the journal last, in any project but a pretend one, or null (`arc.target`). */
   newestArcChat: () => string | null;
+  /** Stored display names for divisions in `rootKey`'s arc (`sessions/arc-division-names.ts`). */
+  readDivisionNames?: (rootKey: string) => ReadonlyMap<string, string>;
 };
 
 export function defaultArcLiveDeps(): ArcLiveDeps {
@@ -65,5 +68,6 @@ export function defaultArcLiveDeps(): ArcLiveDeps {
         order: "desc",
         limit: 1,
       })[0]?.sessionKey ?? null,
+    readDivisionNames: readArcDivisionNames,
   };
 }

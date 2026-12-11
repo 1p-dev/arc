@@ -668,6 +668,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "CREATE TABLE IF NOT EXISTS skill_note_writers, from the one migration owner at boot.",
   },
+  "player-one-db/arc-divisions-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "CREATE TABLE IF NOT EXISTS arc_divisions, from the one migration owner at boot.",
+  },
+  "sessions/arc-division-names.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "stored display names for arc divisions (arc_divisions): one short upsert or delete per division_rename tool call, agent-paced and rare.",
+  },
   "agents/memory/skill-note-writers.ts": {
     store: "1p.db",
     route: "sync",

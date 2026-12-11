@@ -3,7 +3,7 @@ import type { OperatorRequest, Urgency } from "../channels/operator/registry.js"
 import { operatorRequestSourceChat } from "../channels/operator/request-entries.js";
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
 import { normalizeNotificationLevel } from "../notifications/index.js";
-import { humaniseDivisionId, placeRows } from "./divisions.js";
+import { divisionDisplayName, placeRows } from "./divisions.js";
 import { divisionRowOf } from "./tree.js";
 
 /**
@@ -63,6 +63,7 @@ export function buildNeedItems(params: {
   limit: number;
   /** The caller's read of the inbox stopped at its own ceiling. */
   requestsCut?: boolean;
+  divisionNames?: ReadonlyMap<string, string>;
 }): { items: ArcNeedItem[]; truncated: boolean } {
   // Keys are compared as `sameChat` compares them, ignoring case; the item names the chat as the tree does.
   const byKey = new Map(params.rows.map((row) => [row.key.toLowerCase(), row]));
@@ -81,7 +82,7 @@ export function buildNeedItems(params: {
       sessionKey: row.key,
       label: row.label ?? row.displayName ?? null,
       divisionId,
-      divisionName: divisionId ? humaniseDivisionId(divisionId) : null,
+      divisionName: divisionId ? divisionDisplayName(divisionId, params.divisionNames) : null,
       question: request.question,
       context: request.context?.trim() ? request.context : null,
       options: Array.isArray(request.options) ? [...request.options] : [],

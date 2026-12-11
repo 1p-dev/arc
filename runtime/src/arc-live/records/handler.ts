@@ -68,18 +68,33 @@ function errorCodeOf(error: unknown): string {
 }
 
 /**
- * The asking arc's own divisions first, or none: a team tree that cannot be read leaves the plain newest-first order,
- * never a failed call (5d06abdb's look at #327). Its error's class only is logged.
+ * The asking arc's own divisions first and its stored division display names,
+ * or empty when the team tree cannot be read: never a failed call (5d06abdb's
+ * look at #327). Its error's class only is logged.
  */
-function ranksOrNone(live: ArcLiveDeps, sessionKey: string): DivisionRank | undefined {
+function treeContextOrNone(
+  live: ArcLiveDeps,
+  sessionKey: string,
+  needRanks: boolean,
+  needDivisionNames: boolean,
+): { rankOf?: DivisionRank; divisionNames?: ReadonlyMap<string, string> } {
+  if (!needRanks && !needDivisionNames) {
+    return {};
+  }
   try {
-    return divisionRanksFor(sessionKey, live.readTree(sessionKey, TREE_ROWS).rows.map(divisionRowOf));
+    const tree = live.readTree(sessionKey, needRanks ? TREE_ROWS : 1);
+    const rankOf = needRanks ? divisionRanksFor(sessionKey, tree.rows.map(divisionRowOf)) : undefined;
+    const divisionNames = needDivisionNames && tree.rootKey ? live.readDivisionNames?.(tree.rootKey) : undefined;
+    return {
+      ...(rankOf ? { rankOf } : {}),
+      ...(divisionNames && divisionNames.size > 0 ? { divisionNames } : {}),
+    };
   } catch (error) {
     log.warn("arc.records.list could not read the team tree: newest first, every division alike", {
       evt: "arc-records-tree-unread",
       errorClass: error instanceof Error ? error.constructor.name.slice(0, 60) : typeof error,
     });
-    return undefined;
+    return {};
   }
 }
 
@@ -202,8 +217,13 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
       }
       // The asking arc's own division and those below it first (A-1125-60), from the team tree as `arc.tree` reads it.
       // Not needed when one division is asked for, or plain newest first.
-      const rankOf =
-        divisionParam.value === undefined && order === undefined ? ranksOrNone(live, sessionKey.value) : undefined;
+      const trimmedText = typeof text === "string" && text.trim() ? text.trim().toLowerCase() : undefined;
+      const { rankOf, divisionNames } = treeContextOrNone(
+        live,
+        sessionKey.value,
+        divisionParam.value === undefined && order === undefined,
+        trimmedText !== undefined,
+      );
       const answer = await listRecords(
         {
           projectId,
@@ -218,7 +238,8 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           ...(typeof open === "boolean" ? { open } : {}),
           ...(Array.isArray(section) ? { sections: section as TaskSection[] } : {}),
           ...(Array.isArray(ids) ? { ids: ids as string[] } : {}),
-          ...(typeof text === "string" && text.trim() ? { text: text.trim().toLowerCase() } : {}),
+          ...(trimmedText ? { text: trimmedText } : {}),
+          ...(divisionNames ? { divisionNames } : {}),
         },
         sources,
       );

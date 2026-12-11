@@ -26,10 +26,10 @@ const mockedLoadTools = vi.mocked(loadTools);
 const mockedRow = vi.spyOn(SessionStore, "get");
 const mockedAllowlist = vi.mocked(readAgentToolAllowlist);
 const ARC_REST = ["journal", "oc_subagents", "timer", "pins"];
-const CODER = new Set(["tools_load", "read", ...ARC_REST, "teammate_send", "lock"]);
-const MANAGER = new Set(["tools_load", "read", ...ARC_REST, "teammate", "lock"]);
+const CODER = new Set(["tools_load", "read", ...ARC_REST, "teammate_send", "lock", "division_rename"]);
+const MANAGER = new Set(["tools_load", "read", ...ARC_REST, "teammate", "lock", "division_rename"]);
 // A worker-group agent holds both (TOOL_CONFIG_VERSION 20); its session picks.
-const GENERAL = new Set(["tools_load", "read", ...ARC_REST, "teammate", "teammate_send", "lock"]);
+const GENERAL = new Set(["tools_load", "read", ...ARC_REST, "teammate", "teammate_send", "lock", "division_rename"]);
 
 async function load(agentId: string, args: { tools?: string[]; toolsets?: string[] }) {
   const tool = createToolsLoadTool(`agent:${agentId}:aa:pair`, agentId, true);
@@ -70,7 +70,7 @@ describe("tools_load and the teammate pair", () => {
   it("equips a coding agent from the arc toolset with teammate_send, and says nothing of teammate", async () => {
     mockedAllowlist.mockResolvedValue(CODER);
     const result = await load("coder", { toolsets: ["arc"] });
-    expect(result).toMatchObject({ status: "ok", loaded: [...ARC_REST, "teammate_send", "lock"] });
+    expect(result).toMatchObject({ status: "ok", loaded: [...ARC_REST, "teammate_send", "lock", "division_rename"] });
     expect(result.unavailableTools).toBeUndefined();
     expect(result.message).not.toContain("NOT loaded");
     expect(result.message).not.toContain("not in your role's tool policy");
@@ -82,7 +82,7 @@ describe("tools_load and the teammate pair", () => {
     const result = await load("lead", { toolsets: ["arc"] });
     expect(result).toMatchObject({
       status: "ok",
-      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock"],
+      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock", "division_rename"],
     });
     expect(result.unavailableTools).toBeUndefined();
     expect(result.message).not.toContain("teammate_send");
@@ -95,7 +95,7 @@ describe("tools_load and the teammate pair", () => {
     mockedAllowlist.mockResolvedValue(GENERAL);
     mockedRow.mockReturnValue({ spawnedBy: "agent:general:subagent:lead", role: "worker" } as never);
     const result = await load("general", { toolsets: ["arc"] });
-    expect(result).toMatchObject({ status: "ok", loaded: [...ARC_REST, "teammate_send", "lock"] });
+    expect(result).toMatchObject({ status: "ok", loaded: [...ARC_REST, "teammate_send", "lock", "division_rename"] });
     expect(result.message).not.toContain("NOT loaded");
     expect(result.message).not.toContain("not in your role's tool policy");
   });
@@ -105,12 +105,12 @@ describe("tools_load and the teammate pair", () => {
     mockedRow.mockReturnValue({ spawnedBy: "agent:main:main", role: "manager" } as never);
     expect(await load("general", { toolsets: ["arc"] })).toMatchObject({
       status: "ok",
-      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock"],
+      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock", "division_rename"],
     });
     mockedRow.mockReturnValue({} as never);
     expect(await load("general", { toolsets: ["arc"] })).toMatchObject({
       status: "ok",
-      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock"],
+      loaded: ["journal", "teammate", "oc_subagents", "timer", "pins", "lock", "division_rename"],
     });
   });
 
@@ -120,7 +120,7 @@ describe("tools_load and the teammate pair", () => {
     expect(await load("general", { tools: ["teammate"] })).toMatchObject({ status: "ok", loaded: ["teammate"] });
     expect(await load("general", { tools: ["teammate"], toolsets: ["arc"] })).toMatchObject({
       status: "ok",
-      loaded: ["teammate", ...ARC_REST, "teammate_send", "lock"],
+      loaded: ["teammate", ...ARC_REST, "teammate_send", "lock", "division_rename"],
     });
   });
 
