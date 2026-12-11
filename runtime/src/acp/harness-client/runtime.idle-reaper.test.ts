@@ -26,10 +26,7 @@ import {
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
-import {
-  ensureRemoteHarnessKeyFiles,
-  resetHarnessKeyFileSinksForTests,
-} from "../../vault/harness-key-files-remote.js";
+import { ensureRemoteHarnessKeyFiles, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { DEFAULT_ACP_PROCESS_IDLE_MINUTES, resolveOwnProcessIdleMs } from "../control-plane/manager.utils.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
@@ -191,7 +188,11 @@ function seedSession(sessionKey: string, harness: "codex" | "claude"): void {
   ensureHarnessSessionCredential({ sessionKey, agent: harness });
 }
 
-async function turn(rt: ArcHarnessRuntime, handle: AcpRuntimeHandle, text = "hello"): Promise<AcpRuntimeEvent | undefined> {
+async function turn(
+  rt: ArcHarnessRuntime,
+  handle: AcpRuntimeHandle,
+  text = "hello",
+): Promise<AcpRuntimeEvent | undefined> {
   const events: AcpRuntimeEvent[] = [];
   for await (const event of rt.runTurn({ handle, text, mode: "prompt", requestId: "r" })) {
     events.push(event);

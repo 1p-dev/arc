@@ -29,10 +29,7 @@ import {
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
-import {
-  ensureRemoteHarnessKeyFiles,
-  resetHarnessKeyFileSinksForTests,
-} from "../../vault/harness-key-files-remote.js";
+import { ensureRemoteHarnessKeyFiles, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { ArcHarnessRuntime } from "./runtime.js";

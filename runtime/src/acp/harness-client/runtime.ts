@@ -169,7 +169,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private readonly ownProcessIdleMs: number;
   private readonly ownProcessIdleSweepMs: number;
   private readonly now: () => number;
-  private readonly ensureKeyFiles: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
+  private readonly ensureKeyFiles: (input: {
+    sessionKey: string;
+    harness: string;
+    workdir: string;
+  }) => Promise<unknown>;
   private idleSweepTimer: ReturnType<typeof setInterval> | undefined;
   private idleSweepRunning = false;
 
@@ -857,7 +861,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     let released = 0;
     try {
       const now = this.now();
-      for (const session of [...this.sessions.values()]) {
+      for (const session of Array.from(this.sessions.values())) {
         if (!harnessNeedsOwnProcess(session.plan.definition) || !session.connection) {
           continue;
         }
