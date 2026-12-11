@@ -38,6 +38,7 @@ const deliverSystemSessionInputMock = vi.hoisted(() =>
 vi.mock("../agents/session-input/system-delivery.js", () => ({
   deliverSystemSessionInput: deliverSystemSessionInputMock,
   deliverGatewaySessionInput: vi.fn(),
+  cancelSystemSessionInput: vi.fn(async () => ({ cancelled: false as const, reason: "missing" as const })),
 }));
 
 // Which chats are in the Trash, by key (`trash/store.ts`); none unless a test puts one there.
