@@ -148,7 +148,7 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
       jiti:
-        specifier: ^2.7.0
+        specifier: 2.7.0
         version: 2.7.0(patch_hash=d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d)
       jose:
         specifier: 6.2.12

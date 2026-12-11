@@ -64,6 +64,15 @@ describe("the tree's own jiti", () => {
     expect(installedPatched).toContain(FAST_PATH_MARKER);
   });
 
+  it("is pinned exact in package.json, because a bare-metal deploy installs without a lockfile", () => {
+    // A range (^2.7.0) lets that npm install take a newer jiti the moment one is
+    // published; the postinstall driver then refuses it and every deploy fails.
+    const pkg = JSON.parse(fs.readFileSync(path.join(runtimeRoot, "package.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    expect(pkg.dependencies.jiti).toBe(JITI_VERSION);
+  });
+
   it("reverses to the registry's own file", () => {
     expect(sha256(pristine)).toBe(target.pristineSha256);
     expect(pristine).not.toContain(FAST_PATH_MARKER);

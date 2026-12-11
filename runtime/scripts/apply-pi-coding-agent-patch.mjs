@@ -93,8 +93,11 @@ export const JITI_PATCH_PATH = "patches/jiti@2.7.0.patch"; // pii-ok: package pa
 export const JITI_PATCH_SHA256 = "d12f30d8f5cfdfa95e6af4f8ef91bf8ee8a319650cb93799bec424b2d879884d";
 
 // jiti is a runtime dependency (the plugin loader loads TypeScript plugins with
-// it) and a dependency of pi-coding-agent, which pins the same version, so npm
-// may nest a second copy there. The patch and why it exists: patches/jiti.md.
+// it), pinned EXACT in package.json: a bare-metal deploy installs without a
+// lockfile, and a range would take a newer jiti that this driver then refuses,
+// failing the deploy. It is also a dependency of pi-coding-agent, which pins
+// the same version, so npm
+// may nest a second copy there. The patch and why it exists: patches/jiti@2.7.0.patch.md. // pii-ok: patch note path
 const JITI_INSTALL_ROOTS = [
   path.join("node_modules", "jiti"),
   path.join("node_modules", "@earendil-works", "pi-coding-agent", "node_modules", "jiti"),
@@ -265,7 +268,8 @@ export const PI_PATCH_MANIFEST = [
     targets: PI_AI_PATCH_TARGETS,
     downstreamWriters: ["scripts/patch-pi-ai-oauth-urls.mjs"],
     productionInstalled: true,
-  },  {
+  },
+  {
     id: "jiti",
     packageName: "jiti",
     version: JITI_VERSION,
