@@ -2017,11 +2017,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Hold" });
   });
 
-  // Each channel's own reply construct, as its inbound mapping reports it in
+  // Each non-email channel's own reply construct, as its inbound mapping reports it in
   // `ReplyToId` (pinned in each extension: Telegram's reply_to_message, Slack's
   // thread_ts in threading.ts, WhatsApp's quoted stanza id, Discord's message
-  // reference, email's In-Reply-To in dispatch.ts), against the id its send
-  // reported. The routing is the same code for all of them.
+  // reference), against the id its send reported. Email is excluded under D-1211:
+  // inbound mail never carries operator authority and cannot answer operator asks.
   const constructs = [
     { channel: "telegram", target: { chat_id: "5551212" }, conversationId: "5551212", sent: "10976", replyTo: "10976" },
     {
@@ -2044,14 +2044,6 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       conversationId: "user:1100000000000000001",
       sent: "1287654321098765432",
       replyTo: "1287654321098765432",
-    },
-    // Email: the send reports the bracketed Message-ID; a reply's In-Reply-To may come either way.
-    {
-      channel: "email",
-      target: { address: "operator@example.com" },
-      conversationId: "operator@example.com",
-      sent: "<a1b2.c3@example.com>",
-      replyTo: "a1b2.c3@example.com",
     },
   ];
   for (const construct of constructs) {
@@ -2117,6 +2109,48 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
     });
   }
+
+  it("email: a native In-Reply-To reply never answers an operator question (D-1211)", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { email: [{ address: "operator@example.com" }] },
+    });
+    mocks.sendRuntimeChannelMessage.mockImplementation(
+      async (_api: unknown, params: { channel: string; to: string }) => ({
+        ok: true,
+        channel: params.channel,
+        to: params.to,
+        accountId: null,
+        conversationId: params.to,
+        messageId: "<a1b2.c3@example.com>",
+        sessionKey: conversationOf(params.channel),
+      }),
+    );
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      channels: ["email"],
+    });
+
+    const outcome = await hooks.inbound_claim.handler(
+      {
+        channel: "email",
+        content: "yes",
+        conversationId: "operator@example.com",
+        senderId: "operator@example.com",
+        messageId: freshMessageId(),
+        metadata: { replyToMessageId: "a1b2.c3@example.com" },
+      },
+      {
+        channelId: "email",
+        conversationId: "operator@example.com",
+        sessionKey: conversationOf("email"),
+      },
+    );
+
+    expect(outcome).toEqual({ handled: false });
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+    expect(delivered).toEqual([]);
+  });
 
   it("treats a native reply after the notice window as ordinary chat", async () => {
     await notifyOperator({
