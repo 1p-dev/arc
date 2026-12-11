@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isFailoverError } from "../agents/failover-error.js";
 import type { AccountTestOutcome } from "../agents/providers/account-test/contract.js";
-import { runAccountTest, type AccountTestDeps } from "../agents/providers/account-test/run.js";
+import { runAccountTest } from "../agents/providers/account-test/run.js";
 import { providerAccessStatus, type ProviderAccessDeps } from "../agents/providers/provider-access.js";
 import {
   hasPlayerOneVoiceInstanceOidcEnv,
