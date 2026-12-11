@@ -11,11 +11,11 @@ import { installGatewayTestHooks, onceMessage } from "./test-helpers.js";
 // the agent-event listener (agent events with seq) and the Sentry runner.
 installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 const HEALTH_E2E_TIMEOUT_MS = 20_000;
-// Scaled by PLAYER_ONE_TEST_TIMEOUT_SCALE like the other full-boot gateway tests: the shutdown
-// event's deadline covers the whole close, which took 1.2 to 2.1 s on an idle runner and passed
-// 3 s on a shared one (v4.0.34 Release battery, 16 Nov).
+// Scaled by PLAYER_ONE_TEST_TIMEOUT_SCALE like the other full-boot gateway tests.
+// Full-boot close stops boot jobs (up to 5 s) before broadcasting shutdown, so the
+// shutdown test waits on the event/socket close rather than a short fixed timer.
 const PRESENCE_EVENT_TIMEOUT_MS = scaleTestTimeout(6_000);
-const SHUTDOWN_EVENT_TIMEOUT_MS = scaleTestTimeout(3_000);
+const SHUTDOWN_CLOSE_TEST_TIMEOUT_MS = scaleTestTimeout(30_000);
 const FINGERPRINT_TIMEOUT_MS = scaleTestTimeout(3_000);
 const CLI_PRESENCE_TIMEOUT_MS = scaleTestTimeout(3_000);
 
@@ -157,18 +157,44 @@ describe("gateway server health/presence", () => {
     ws.close();
   });
 
-  test("shutdown event is broadcast on close", { timeout: PRESENCE_EVENT_TIMEOUT_MS }, async () => {
+  test("shutdown event is broadcast on close", { timeout: SHUTDOWN_CLOSE_TEST_TIMEOUT_MS }, async () => {
     const localHarness = await startGatewayServerHarness();
-    const { ws } = await localHarness.openClient();
-    const shutdownP = onceMessage<GatewayFrame>(
-      ws,
-      (o) => o.type === "event" && o.event === "shutdown",
-      SHUTDOWN_EVENT_TIMEOUT_MS,
-    );
-    await localHarness.close();
-    const evt = await shutdownP;
-    const evtPayload = evt.payload as { reason?: unknown } | undefined;
-    expect(evtPayload?.reason).toBeDefined();
+    let closed = false;
+    const closeOnce = async () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      await localHarness.close();
+    };
+    let ws: Awaited<ReturnType<GatewayServerHarness["openClient"]>>["ws"] | undefined;
+    try {
+      const client = await localHarness.openClient();
+      ws = client.ws;
+      const shutdownP = onceMessage<GatewayFrame>(
+        ws,
+        (o) => o.type === "event" && o.event === "shutdown",
+        Number.POSITIVE_INFINITY,
+      );
+      // Observe close() and shutdownP concurrently so a rejection while close() is
+      // in flight cannot surface as an unhandled rejection, and close() always finishes.
+      const closeP = closeOnce().catch((err: unknown) => {
+        ws?.close();
+        throw err;
+      });
+      const [closeResult, shutdownResult] = await Promise.allSettled([closeP, shutdownP]);
+      if (closeResult.status === "rejected") {
+        throw closeResult.reason;
+      }
+      if (shutdownResult.status === "rejected") {
+        throw shutdownResult.reason;
+      }
+      const evtPayload = shutdownResult.value.payload as { reason?: unknown } | undefined;
+      expect(evtPayload?.reason).toBeDefined();
+    } finally {
+      ws?.close();
+      await closeOnce();
+    }
   });
 
   test("presence broadcast reaches multiple clients", { timeout: PRESENCE_EVENT_TIMEOUT_MS }, async () => {
