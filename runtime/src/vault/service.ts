@@ -164,6 +164,14 @@ const LF_BYTE = 0x0a;
  */
 const STRICT_SINGLE_LINE_VAULT_KINDS: ReadonlySet<VaultItemKind> = new Set(["api-key", "password"]);
 
+/**
+ * Kinds eligible for read-time trimming of a single legacy trailing CR, LF, or
+ * CRLF (`api-key`, `password`, and single-line `secret-text`). Multi-line
+ * kinds (`private-key`, `certificate`, `secure-note`, `oauth-bundle`,
+ * `credential-bundle`) are never trimmed.
+ */
+const SINGLE_LINE_READ_TRIM_VAULT_KINDS: ReadonlySet<VaultItemKind> = new Set(["api-key", "password", "secret-text"]);
+
 export type VaultInvalidMaterialReason = "empty_after_trim" | "multiline_not_allowed";
 
 /**
@@ -226,6 +234,43 @@ export function normalizeVaultMaterialForKind(kind: VaultItemKind, material: Uin
     return material;
   }
   return end === material.length ? material : material.subarray(0, end);
+}
+
+/**
+ * Trim at most one trailing CR, LF, or CRLF when reading a single-line Vault
+ * secret so existing items stored before write-time normalization reach
+ * consumers cleanly without rewriting the stored bytes.
+ *
+ * - Eligible kinds: `api-key`, `password`, and single-line `secret-text`.
+ * - Multi-line kinds (`private-key`, `certificate`, `secure-note`,
+ *   `oauth-bundle`, `credential-bundle`) are returned untouched, byte-exact.
+ * - Removes at most one trailing `\r\n`, `\n`, or `\r`, and only when
+ *   non-empty single-line content precedes it (no interior or remaining CR/LF).
+ *   Multi-line `secret-text`, legacy multi-line payloads, repeated trailing
+ *   line breaks, newline-only payloads, and trailing spaces stay untouched.
+ */
+export function trimSingleLineVaultMaterialOnRead(kind: VaultItemKind, material: Buffer): Buffer {
+  if (!SINGLE_LINE_READ_TRIM_VAULT_KINDS.has(kind)) {
+    return material;
+  }
+  let end = material.length;
+  if (end >= 2 && material[end - 2] === CR_BYTE && material[end - 1] === LF_BYTE) {
+    end -= 2;
+  } else if (end >= 1 && (material[end - 1] === LF_BYTE || material[end - 1] === CR_BYTE)) {
+    end -= 1;
+  } else {
+    return material;
+  }
+  if (end === 0) {
+    return material;
+  }
+  for (let index = 0; index < end; index += 1) {
+    const byte = material[index];
+    if (byte === LF_BYTE || byte === CR_BYTE) {
+      return material;
+    }
+  }
+  return material.subarray(0, end);
 }
 
 export interface VaultSearchResult {
@@ -794,7 +839,7 @@ export class VaultService {
       // the mask: the rest are still listed.
       let material: Buffer;
       try {
-        material = await this.#store.getMaterial(item.id);
+        material = await this.#readMaterial(item);
       } catch {
         continue;
       }
@@ -1650,7 +1695,7 @@ export class VaultService {
       this.#useSessions.invalidateItem(item.id);
       this.#deny(context, "session_authorize", item.id, "session_stale");
     }
-    const material = await this.#store.getMaterial(item.id, session.itemVersion);
+    const material = await this.#readMaterial(item, session.itemVersion);
     // The broker authorizing a request is the binding's use: stamp it after the
     // checks above have already found the binding active, never before.
     this.#store.touchUseBinding(binding.id);
@@ -1739,7 +1784,7 @@ export class VaultService {
     this.#requireOperator(context, "credential_validation_read", itemId);
     const item = await this.#managedItemOrDeny(itemId, context, "credential_validation_read");
     this.#requireManagement(context, "manage", this.#store.listGrants(item.id), item.id);
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "credential_validation_read", "allowed", item.id);
     return value;
   }
@@ -2020,7 +2065,7 @@ export class VaultService {
       this.#audit(context, "get_use", "allowed", item.id);
       return { mode: "use", lease, item: this.#searchResult(item) };
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "get_read", "allowed", item.id);
     return {
       mode: "read",
@@ -2073,7 +2118,7 @@ export class VaultService {
     ) {
       this.#deny(context, "lease_consume", item.id, "lease_stale");
     }
-    const value = await this.#store.getMaterial(item.id, lease.itemVersion);
+    const value = await this.#readMaterial(item, lease.itemVersion);
     this.#audit(context, "lease_consume", "allowed", item.id);
     return value;
   }
@@ -2086,7 +2131,7 @@ export class VaultService {
     if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
       this.#deny(context, "integration_use", item.id, "policy_denied");
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "integration_use", "allowed", item.id);
     // A key the gateway made for a router goes to its bound address alone, whichever path sends it
     // (infra/net/bound-credential-guard.ts). The binding is read from the item as it is handed out.
@@ -2118,7 +2163,7 @@ export class VaultService {
     if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
       this.#deny(context, "harness_mcp_value", item.id, "policy_denied");
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "harness_mcp_value", "allowed", item.id);
     return value;
   }
@@ -2267,7 +2312,7 @@ export class VaultService {
     if (item.expiresAt !== undefined && item.expiresAt <= Date.now()) {
       this.#deny(context, "backup_code_reveal", item.id, "expired");
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "backup_code_reveal", "allowed", item.id);
     return value;
   }
@@ -2303,7 +2348,7 @@ export class VaultService {
     if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
       this.#deny(context, "backup_move_code", item.id, "policy_denied");
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "backup_move_code", "allowed", item.id);
     return value;
   }
@@ -2326,7 +2371,7 @@ export class VaultService {
     if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
       this.#deny(context, "backup_unlock", item.id, "policy_denied");
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "backup_unlock", "allowed", item.id);
     return value;
   }
@@ -2347,7 +2392,7 @@ export class VaultService {
     if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
       this.#deny(context, "harness_key_file", item.id, "policy_denied");
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "harness_key_file", "allowed", item.id, "remote");
     return value;
   }
@@ -2392,7 +2437,7 @@ export class VaultService {
     if (!item) {
       return undefined;
     }
-    const value = await this.#store.getMaterial(item.id);
+    const value = await this.#readMaterial(item);
     this.#audit(context, "migration_recovery_read", "allowed", item.id, sourceId);
     return value;
   }
@@ -2422,6 +2467,18 @@ export class VaultService {
     this.#useSessions.invalidateItem(canonicalItemId);
     this.#audit(context, "integration_replace", "allowed", canonicalItemId);
     return item;
+  }
+
+  /**
+   * Read material for a consumer, trimming at most one legacy trailing CR, LF,
+   * or CRLF on single-line kinds without modifying stored bytes. Raw storage
+   * paths (`exportItemsForBackup`, `updateItemMetadata`,
+   * `updateItemMetadataIfVersion`) call `this.#store.getMaterial` directly so
+   * stored bytes are preserved untouched.
+   */
+  async #readMaterial(item: VaultStoredItem, version?: number): Promise<Buffer> {
+    const raw = await this.#store.getMaterial(item.id, version);
+    return trimSingleLineVaultMaterialOnRead(item.metadata.kind, raw);
   }
 
   async #activeUseBindingOrDeny(
