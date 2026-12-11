@@ -653,7 +653,7 @@ describe("the gate against a published per-provider catalogue", () => {
     );
 
     // Restoring all NEWS_HISTORY_KEEP items and clearing a newer published news item trims the oldest cleanly.
-    const restored = readJsonc(indexFile) as Record<string, unknown>;
+    const restored = readJsonc(indexFile);
     fs.writeFileSync(
       indexFile,
       JSON.stringify({ ...restored, news: "## Next news\n\nFreshly published.", newsHistory: fullHistory }),
