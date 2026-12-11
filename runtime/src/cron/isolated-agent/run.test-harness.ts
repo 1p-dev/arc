@@ -41,6 +41,7 @@ export const resolveRouteMock = createMock();
 export const resolveHooksGmailModelMock = createMock();
 export const resolveThinkingDefaultMock = createMock();
 export const runWithModelFallbackMock = createMock();
+export const compactEmbeddedPiSessionMock = createMock();
 export const runEmbeddedPiAgentMock = createMock();
 export const runCliAgentMock = createMock();
 export const getCliSessionIdMock = createMock();
@@ -125,6 +126,14 @@ vi.mock("../../agents/model-fallback.js", async (importOriginal) => {
   return {
     ...actual,
     runWithModelFallback: runWithModelFallbackMock,
+  };
+});
+
+vi.mock("../../agents/pi-embedded-runner/compact.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/pi-embedded-runner/compact.js")>();
+  return {
+    ...actual,
+    compactEmbeddedPiSession: compactEmbeddedPiSessionMock,
   };
 });
 
@@ -396,6 +405,8 @@ export function resetRunCronIsolatedAgentTurnHarness(): void {
 
   runWithModelFallbackMock.mockReset();
   runWithModelFallbackMock.mockResolvedValue(makeDefaultModelFallbackResult());
+  compactEmbeddedPiSessionMock.mockReset();
+  compactEmbeddedPiSessionMock.mockResolvedValue({ ok: true, compacted: false });
   runEmbeddedPiAgentMock.mockReset();
   runEmbeddedPiAgentMock.mockResolvedValue(makeDefaultEmbeddedResult());
 
