@@ -5,6 +5,7 @@ import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
+import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   clearSessionStoreCacheForTest,
@@ -308,6 +309,7 @@ describe("T-1211 running session moves within its pool when its account is remov
     await fs.mkdir(workspaceDir, { recursive: true });
     closePlayerOneDb();
     clearSessionStoreCacheForTest();
+    clearCliProxyConnectionHealth();
     poolFenceSeen.resetRoutingDbDegradedWarnForTests();
     setRoutingDbPathForTests(routingDbPath);
     clearRuntimeAuthProfileStoreSnapshots();
@@ -317,6 +319,7 @@ describe("T-1211 running session moves within its pool when its account is remov
 
   afterEach(() => {
     clearVirtualAccountAdaptersForTests();
+    clearCliProxyConnectionHealth();
     clearRuntimeAuthProfileStoreSnapshots();
     clearSessionStoreCacheForTest();
     setRoutingDbPathForTests(null);
@@ -777,5 +780,118 @@ describe("T-1211 running session moves within its pool when its account is remov
       provider: "anthropic",
     });
     expect(movedFrom).toBe(A2_VIA);
+  });
+
+  it("transient connection_unhealthy mid-run rotates for this turn without moving the auto session row for good (review F1)", async () => {
+    poolsStore.writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [OUTSIDE_DEFAULT_POOL],
+      strategy: { kind: "inherit" },
+    });
+    poolsStore.writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [A2_VIA, A8_VIA, DIRECT_D1],
+      strategy: { kind: "inherit" },
+      placement: "fill",
+    });
+
+    const store = makeStore({ includeA2: true, includeA8: true, includeD1: true });
+    await writeAuthStore(store);
+
+    const sessionKey = "agent:local-dev:subagent:a2a-router-blip";
+    await upsertSessionStoreEntry({
+      storePath: sessionStorePath,
+      sessionKey,
+      entry: {
+        sessionId: "sess-t1211-removed",
+        updatedAt: Date.now() - 60_000,
+        authProfileOverride: A2_VIA,
+        authProfileOverrideSource: "auto",
+        poolId: "g1",
+      },
+    });
+
+    const adapter = createCliProxyVirtualAccountAdapter();
+    const attemptedProfiles: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const pid = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      attemptedProfiles.push(pid);
+      if (pid === A2_VIA) {
+        // Arm the router's real 20 s connection hold (e.g. a 5 s CLIProxyAPI restart), then hit prepareOutboundStreamCall.
+        adapter.classifyError(
+          {
+            connectionProfileId: "cliproxy:default",
+            providerId: "cliproxy",
+            baseUrl: "http://127.0.0.1:8317",
+          },
+          {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a2",
+            ref: "claude-a2.json",
+            label: "CLIProxyAPI",
+          },
+          { message: "connect ECONNREFUSED 127.0.0.1:8317", networkError: true },
+        );
+        let transportErr: OutboundTransportError | undefined;
+        try {
+          prepareOutboundStreamCall(TEST_MODEL, { apiKey: ROUTER_KEY } as never, {
+            store,
+            profileId: A2_VIA,
+          });
+        } catch (err) {
+          if (err instanceof OutboundTransportError) {
+            transportErr = err;
+          }
+        }
+        expect(transportErr).toBeInstanceOf(OutboundTransportError);
+        expect(transportErr?.reason).toBe("connection_unhealthy");
+        return makeAttemptResult(makeErrorAssistant(transportErr!.message), {
+          outboundTransportError: transportErr,
+        });
+      }
+      return makeAttemptResult(makeOkAssistant());
+    });
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: MODEL,
+      agentDir: tmpDir,
+      poolId: "g1",
+      fallbacksOverride: [],
+      runId: "run-g1-router-blip",
+      run: (provider, model) =>
+        runEmbeddedPiAgent({
+          sessionId: "sess-t1211-removed",
+          sessionKey,
+          sessionFile,
+          workspaceDir,
+          agentDir: tmpDir,
+          config: cfg,
+          prompt: "continue work during router restart",
+          provider,
+          model,
+          authProfileId: A2_VIA,
+          authProfileIdSource: "auto",
+          poolId: "g1",
+          timeoutMs: 10_000,
+          runId: "run-g1-router-blip",
+        }),
+    });
+
+    // Rotated off router accounts onto direct D1 in g1 for this turn (skipping sibling router copy a8).
+    expect(attemptedProfiles).toEqual([A2_VIA, DIRECT_D1]);
+    expect(result.result.payloads?.[0]?.text).toBe("ok");
+
+    // Auto session row stays on a2 with no persisted move, so it resumes on a2 once the 20 s hold clears.
+    const row = getSessionEntry(sessionStorePath, sessionKey);
+    expect(row?.authProfileOverride).toBe(A2_VIA);
+    expect(row?.authProfileOverrideSource).toBe("auto");
+    expect(row?.authProfileMove).toBeUndefined();
   });
 });

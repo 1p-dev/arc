@@ -64,7 +64,11 @@ import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
-import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
+import {
+  getAuthStoreLoadError,
+  loadAuthProfileStoreForRuntime,
+  resolveAuthProfileStoreIdentityForProfile,
+} from "../auth-profiles/store.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
@@ -836,7 +840,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const refreshAuthStore = (): void => {
               try {
                 const fresh = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-                if (fresh?.profiles) {
+                if (
+                  fresh?.profiles &&
+                  Object.keys(fresh.profiles).length > 0 &&
+                  !getAuthStoreLoadError(agentDir) &&
+                  !getAuthStoreLoadError(undefined)
+                ) {
                   authStore = fresh;
                 }
               } catch {
@@ -957,8 +966,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Accounts this run saw a genuine limit on: the move off one is kept even before its usage cooldown is
             // written (T-b9d12684d84c).
             const limitedProfiles = new Set<string>();
-            // Accounts removed or refused locally by outbound transport during this run (T-1211).
+            // Accounts removed during this run (T-1211): only permanent absence (`virtual_account_missing`, or an id
+            // still missing after store refresh) re-places via `placeMovingSession` and moves the auto session row for
+            // good. Transient holds (`connection_unhealthy`) and model/wire mismatches rotate for this turn only.
             const unavailableProfiles = new Set<string>();
+            const isRemovedAccountTransportError = (error: OutboundTransportError | undefined): boolean =>
+              error?.reason === "virtual_account_missing";
             const movesAtLimit = (profileId: string): boolean =>
               limitedProfiles.has(profileId) ||
               isProfileInUsageCooldown(authStore, profileId) ||
@@ -3184,7 +3197,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                   const promptOutboundError =
                     promptError instanceof OutboundTransportError ? promptError : attempt.outboundTransportError;
-                  if (promptOutboundError && attemptProfileId) {
+                  if (isRemovedAccountTransportError(promptOutboundError) && attemptProfileId) {
                     unavailableProfiles.add(attemptProfileId);
                   }
                   const promptFailureVerdict = await reportThroughSeam(
@@ -3328,7 +3341,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
 
                 const outboundTransportFailure =
                   lastAssistant?.stopReason === "error" ? attempt.outboundTransportError : undefined;
-                if (outboundTransportFailure && attemptProfileId) {
+                if (isRemovedAccountTransportError(outboundTransportFailure) && attemptProfileId) {
                   unavailableProfiles.add(attemptProfileId);
                 }
                 const authFailure = isAuthAssistantError(lastAssistant);
