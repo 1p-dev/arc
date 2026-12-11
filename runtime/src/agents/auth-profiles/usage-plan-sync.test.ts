@@ -44,16 +44,6 @@ function makeStore(): AuthProfileStore {
         expires: EXPIRES,
       },
     },
-    accounts: {
-      "anthropic:default": {
-        provider: "anthropic",
-        profileSource: "oauth",
-        email: "member@example.test", // pii-ok: synthetic fixture
-        plan: "max",
-        planLabel: "Claude Max 5x",
-        fetchedAt: T0,
-      },
-    },
   };
 }
 
