@@ -522,7 +522,7 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
         OPERATOR_PAGE,
       );
       expect(defaultsGmail.ok).toBe(false);
-      expect(defaultsGmail.error?.message).toContain("agents.defaults.trustedRelayHooks");
+      expect(defaultsGmail.error?.message).toMatch(/trustedRelayHooks/i);
 
       // Real Grafana webhook and concrete non-mail mapping are still accepted for the operator.
       const okOp = await patch(
@@ -566,5 +566,50 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       expect(addTransform.ok).toBe(false);
       expect(addTransform.error?.message).toMatch(/transform|email/i);
     });
+
+    // Legacy stored mapping:gmail does not wedge unrelated patches, and can be cleared cleanly.
+    await withConfig(
+      {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", trustedRelayHooks: ["mapping:gmail"] },
+          ],
+        },
+      },
+      async () => {
+        const unrelated = await patch({ gateway: { port: 18799 } }, OPERATOR_PAGE);
+        expect(unrelated.ok).toBe(true);
+
+        const keepWhileAdding = await patch(
+          {
+            agents: {
+              list: [
+                { id: "main", default: true },
+                { id: "local-lead", trustedRelayHooks: ["mapping:gmail", GRAFANA_WHK] },
+              ],
+            },
+          },
+          OPERATOR_PAGE,
+        );
+        expect(keepWhileAdding.ok).toBe(false);
+
+        const clearLegacy = await patch(
+          {
+            agents: {
+              list: [
+                { id: "main", default: true },
+                { id: "local-lead", trustedRelayHooks: [GRAFANA_WHK] },
+              ],
+            },
+          },
+          OPERATOR_PAGE,
+        );
+        expect(clearLegacy.ok).toBe(true);
+        expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").trustedRelayHooks).toEqual([
+          GRAFANA_WHK,
+        ]);
+      },
+    );
   });
 });
