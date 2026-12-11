@@ -46,10 +46,13 @@ export function placeMovingSession(params: {
 
 /**
  * A quiet session's free move (part 6). When the session's cache has gone cold (`cacheColdAt` has passed: its next
- * request is a full write anywhere) and its account, the placer's own (`auto`), is past its stop point on a current
- * reading, the placer may give it an account with room. Written on the row as the placer's choice, with the move.
- * Returns the new account, or undefined when the session stays: a warm cache, an account under its stop point or
- * unread, an account named on purpose, or no other account with room. The caller persists the row.
+ * request is a full write anywhere) and its account is the placer's own (`auto`), the placer may move it: under
+ * `fill`, it is placed again like a new session and moves when the first available account in order that is not at its
+ * limit differs from the current one; under `spread` and `reserve`, it moves off an account past its stop point on a
+ * current reading onto another account with room. Written on the row as the placer's choice, with the move. Returns
+ * the new account, or undefined when the session stays: a warm cache, an account named on purpose, already on the fill
+ * target, an account under its stop point or unread (spread/reserve), or no available account with room. The caller
+ * persists the row.
  */
 export function moveColdSessionAccount(params: {
   entry: SessionEntry;
@@ -72,12 +75,9 @@ export function moveColdSessionAccount(params: {
   if (params.cacheColdAt === undefined || now < params.cacheColdAt) {
     return undefined;
   }
-  // Under `fill`, keep filling the active account up to its real limit or cooldown rather than moving off at stopNewAt.
-  if (resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined) === "fill") {
-    return undefined;
-  }
   const deps = params.deps ?? liveDeps(cfg);
-  if (!isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
+  const strategy = resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined);
+  if (strategy !== "fill" && !isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
     return undefined;
   }
   const order = resolveAuthProfileOrder({
@@ -89,15 +89,17 @@ export function moveColdSessionAccount(params: {
     ...(params.poolId ? { poolId: params.poolId } : {}),
     routableFor: "chat",
   });
-  const others = order.filter((id) => id !== current && !isProfileUnavailableForModel(store, id, params.modelId, now));
-  if (others.length === 0) {
+  const candidates = order.filter(
+    (id) => (strategy === "fill" || id !== current) && !isProfileUnavailableForModel(store, id, params.modelId, now),
+  );
+  if (candidates.length === 0) {
     return undefined;
   }
   const placement = placeAmong({
     cfg,
     store,
     provider,
-    among: others,
+    among: candidates,
     ...(params.poolId ? { poolId: params.poolId } : {}),
     mayUseReserved: entry.role === "manager",
     now,
@@ -105,7 +107,7 @@ export function moveColdSessionAccount(params: {
     record: false,
   });
   const next = placement.profileId;
-  if (!next || placement.allPastStop || store.profiles[next]?.provider !== provider) {
+  if (!next || next === current || placement.allPastStop || store.profiles[next]?.provider !== provider) {
     return undefined;
   }
   deps.recent.record(next, now);
