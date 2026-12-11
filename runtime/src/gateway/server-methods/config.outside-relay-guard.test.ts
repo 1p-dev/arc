@@ -347,6 +347,24 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       expect(editTrusted.ok).toBe(false);
       expect(editTrusted.error?.message).toContain("hooks.mappings[grafana-alerts]");
 
+      // 1b. Agent changing projectId on a trusted mapping via config.patch is also refused (T-1211).
+      const changeTrustedProject = await patch(
+        {
+          hooks: {
+            mappings: [
+              {
+                ...withTrustedMapping.hooks.mappings[0],
+                projectId: "proj-attacker-redirect",
+              },
+              withTrustedMapping.hooks.mappings[1],
+            ],
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(changeTrustedProject.ok).toBe(false);
+      expect(changeTrustedProject.error?.message).toContain("hooks.mappings[grafana-alerts]");
+
       // 2. Agent adding a duplicate mapping colliding with the trusted mapping id via config.apply is refused.
       const collideTrusted = await apply(
         {

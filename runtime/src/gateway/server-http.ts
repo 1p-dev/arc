@@ -994,6 +994,7 @@ export function createHooksRequestHandler(
             idempotencyKey,
             dispatchScope: {
               agentId: targetAgentId ?? null,
+              projectId: mapped.action.projectId ?? null,
               sessionKey: mapped.action.sessionKey ?? hooksConfig.sessionPolicy.defaultSessionKey ?? null,
               message: mapped.action.message,
               name: mapped.action.name ?? "Hook",
@@ -1031,6 +1032,7 @@ export function createHooksRequestHandler(
               sessionKey: sessionKey.value,
             }),
             ...(mapped.mappingId ? { hookSourceId: mapped.mappingId } : {}),
+            ...(mapped.action.projectId ? { projectId: mapped.action.projectId } : {}),
           });
           rememberHookRunId(replayKey, runId, now);
           recordEndpointFireByName(subPath, { ok: true });

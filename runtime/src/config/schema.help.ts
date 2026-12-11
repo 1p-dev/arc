@@ -1219,6 +1219,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Human-readable mapping display name used in diagnostics and operator-facing config UIs. Keep names concise and descriptive so routing intent is obvious during incident review.",
   "hooks.mappings[].agentId":
     "Target agent ID for mapping execution when action routing should not use defaults. Use dedicated automation agents to isolate webhook behavior from interactive operator sessions.",
+  "hooks.mappings[].projectId":
+    "Optional Project ID to file the hook-created ingress session under when the target agent belongs to multiple Projects. Must name a Project the target agent belongs to; omit to use a single-Project agent's own Project automatically.",
   "hooks.mappings[].sessionKey":
     "Explicit session key override for mapping-delivered messages to control thread continuity. Use stable scoped keys so repeated events correlate without leaking into unrelated conversations.",
   "hooks.mappings[].messageTemplate":

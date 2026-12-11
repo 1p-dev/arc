@@ -250,6 +250,8 @@ export async function dispatchRegistryEndpoint(
       return { status: 400, body: { ok: false, error: sk.error } };
     }
     const sessionKey = normalizeHookDispatchSessionKey({ sessionKey: sk.value, targetAgentId });
+    const targetProjectId =
+      typeof target.projectId === "string" && target.projectId.trim() ? target.projectId.trim() : undefined;
     const runId = deps.dispatchAgent({
       message,
       name: endpoint.name,
@@ -268,6 +270,8 @@ export async function dispatchRegistryEndpoint(
       externalContentSource: "webhook",
       // Producer-stamped namespaced endpoint id (webhook:whk_...) from the server's registry row; never from the request body.
       hookSourceId: formatTrustedWebhookHookId(endpoint.id),
+      // Producer-configured Project id from the server's registry row; never from the request body.
+      ...(targetProjectId ? { projectId: targetProjectId } : {}),
     });
     if (replayKey) {
       deps.replay?.remember(replayKey, runId);
