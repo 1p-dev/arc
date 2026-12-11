@@ -443,6 +443,7 @@ export const PlayerOneSchema = z
         runtime: z
           .object({
             ttlMinutes: z.number().int().positive().optional(),
+            processIdleMinutes: z.number().int().nonnegative().optional(),
             installCommand: z.string().optional(),
           })
           .strict()

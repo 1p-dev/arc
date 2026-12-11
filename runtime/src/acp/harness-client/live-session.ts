@@ -130,6 +130,8 @@ export type LiveSessionDeps = {
    * (`gateway/harness-pool/reporting.ts`); both off, the default, when absent.
    */
   reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
+  /** Clock for idle tracking and process-ended notices; `Date.now` when absent. */
+  now?: () => number;
 };
 
 /** A turn's sink: what the session hears while a turn runs, and its mid-turn prompt steer when declared (`turn.ts`). */
@@ -184,6 +186,10 @@ export class HarnessLiveSession {
   private pending: { connection: HarnessConnection; poolKey: string | undefined } | undefined;
   /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
   private toldKeyFiles = "";
+  /** The connection currently serving `arcMcp`, so detaching a stale connection never drops a newer one. */
+  private attachedArcMcp: HarnessConnection | undefined;
+  /** Whether this session's remote key-file sink was invalidated after its stream ended and has not been rewritten yet. */
+  private remoteKeyFilesInvalidated = false;
   /** Its adapter answered that it holds no such session (ACP's `Resource not found`): it is opened again once. */
   private gone = false;
   /**
@@ -195,10 +201,10 @@ export class HarnessLiveSession {
   private readonly releaseOnClose: () => void;
   /** Arc's uses of it under way: a turn from its start (before it opens) to its end, a control (`beginUse`). */
   private uses = 0;
-  /** When it was last let go by a use, or made: how long it has been idle, for a reclaim at a computer's cap. */
-  private lastUsedAt = Date.now();
-  /** When a computer's full cap last let its process go, until its next turn is told (`takeReclaimNotice`). */
-  private reclaimedAt: number | undefined;
+  /** When it was last let go by a use, or made: how long it has been idle, for a reclaim or idle release. */
+  private lastUsedAt: number;
+  /** Why and when Arc last ended its idle process between turns, until its next turn is told (`takeProcessEndedNotice`). */
+  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" } | undefined;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -206,6 +212,7 @@ export class HarnessLiveSession {
     /** The adapter's ACP session id; empty until it opened. */
     private sessionId: string,
   ) {
+    this.lastUsedAt = this.now();
     if (plan.computer) {
       if (!deps.computer) {
         throw new AcpRuntimeError(
@@ -338,9 +345,13 @@ export class HarnessLiveSession {
     return this.opened?.connection;
   }
 
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
   /**
    * Arc is using it from now until the answer is called: a turn, from before it opens to its end, or a control. While
-   * any use is under way its process is never reclaimed (`idleSince`).
+   * any use is under way its process is never reclaimed or idle-released (`idleSince`).
    */
   beginUse(): () => void {
     this.uses += 1;
@@ -351,7 +362,7 @@ export class HarnessLiveSession {
       }
       ended = true;
       this.uses = Math.max(0, this.uses - 1);
-      this.lastUsedAt = Date.now();
+      this.lastUsedAt = this.now();
     };
   }
 
@@ -364,6 +375,19 @@ export class HarnessLiveSession {
       return undefined;
     }
     return this.lastUsedAt;
+  }
+
+  /**
+   * Ends an idle own-process session's adapter process while keeping its session resumable, and records the notice for
+   * its next turn. Never touches a session in use (`idleSince() === undefined`) or a shared-adapter session.
+   */
+  async releaseIdle(): Promise<boolean> {
+    if (!this.opened || !harnessNeedsOwnProcess(this.plan.definition) || this.idleSince() === undefined) {
+      return false;
+    }
+    this.processEndedNotice = { at: this.now(), reason: "idle" };
+    await this.endProcesses("idle");
+    return true;
   }
 
   /**
@@ -385,28 +409,37 @@ export class HarnessLiveSession {
         if (this.idleSince() === undefined) {
           return;
         }
-        this.reclaimedAt = Date.now();
+        this.processEndedNotice = { at: this.now(), reason: "reclaimed" };
         await this.endProcesses("reclaimed");
       },
     };
   }
 
   /**
-   * A line for the head of the next prompt after a paired computer's full cap let its process go (`streamHolder`):
-   * the harness resumes its conversation, but whatever it left running there ended with the process, and it is told
-   * so rather than left to think it still runs. Read once.
+   * A line for the head of the next prompt after Arc ended this session's idle process between turns (either because a
+   * paired computer hit its stream cap, or because the process sat idle past the configured timeout): the harness
+   * resumes its conversation, but whatever it left running ended with the process, and it is told so rather than left
+   * to think it still runs. Read once.
    */
-  takeReclaimNotice(): string | undefined {
-    const at = this.reclaimedAt;
-    if (at === undefined) {
+  takeProcessEndedNotice(): string | undefined {
+    const ended = this.processEndedNotice;
+    if (!ended) {
       return undefined;
     }
-    this.reclaimedAt = undefined;
-    const where = this.plan.computer?.name ?? "its computer";
+    this.processEndedNotice = undefined;
+    const at = new Date(ended.at).toISOString();
+    if (ended.reason === "reclaimed") {
+      const where = this.plan.computer?.name ?? "its computer";
+      return (
+        `Arc: at ${at} Arc ended your process on ${where} to free a slot there for another ` +
+        "session, and has resumed your conversation in a new one. Any command you left running there has ended; start " +
+        "it again if you still need it."
+      );
+    }
+    const place = this.plan.computer ? ` on ${this.plan.computer.name}` : "";
     return (
-      `Arc: at ${new Date(at).toISOString()} Arc ended your process on ${where} to free a slot there for another ` +
-      "session, and has resumed your conversation in a new one. Any command you left running there has ended; start " +
-      "it again if you still need it."
+      `Arc: at ${at} Arc ended your idle process${place}, and has resumed your conversation in a new one. ` +
+      "Any command you left running there has ended; start it again if you still need it."
     );
   }
 
@@ -522,10 +555,11 @@ export class HarnessLiveSession {
     if (!opened) {
       return;
     }
-    this.detach(opened);
+    const ownProcess = harnessNeedsOwnProcess(this.plan.definition);
+    this.detach(opened, { streamEnded: ownProcess });
     let ended = 0;
     try {
-      if (harnessNeedsOwnProcess(this.plan.definition)) {
+      if (ownProcess) {
         await opened.connection.stop();
       } else {
         if (opened.connection.hasSessionCapability("close")) {
@@ -556,7 +590,7 @@ export class HarnessLiveSession {
     const pending = this.pending;
     this.pending = undefined;
     if (pending) {
-      this.arcMcp?.detach();
+      this.leaveConnection(pending.connection, { streamEnded: !pending.poolKey });
       this.deps.release(pending.connection, pending.poolKey);
       if (!pending.poolKey) {
         await pending.connection.stop().catch(() => {});
@@ -567,7 +601,7 @@ export class HarnessLiveSession {
       return;
     }
     if (harnessNeedsOwnProcess(this.plan.definition)) {
-      this.detach(opened);
+      this.detach(opened, { streamEnded: true });
       await opened.connection.stop();
       return;
     }
@@ -590,25 +624,56 @@ export class HarnessLiveSession {
     return this.opened.connection;
   }
 
-  private detach(opened: Opened): void {
+  private detach(opened: Opened, options: { streamEnded?: boolean } = {}): void {
     opened.unlisten();
     if (this.opened === opened) {
       this.opened = undefined;
     }
-    this.leaveConnection();
+    this.leaveConnection(opened.connection, options);
     this.deps.release(opened.connection, opened.poolKey);
   }
 
   /** What the session serves on its connection, and the key verbs it uses there, are taken off it. */
-  private leaveConnection(): void {
-    this.arcMcp?.detach();
-    this.computerSide?.detach();
+  private leaveConnection(connection?: HarnessConnection, options: { streamEnded?: boolean } = {}): void {
+    if (!connection || this.attachedArcMcp === connection) {
+      this.attachedArcMcp = undefined;
+      this.arcMcp?.detach();
+    }
+    if (options.streamEnded) {
+      if (this.computerSide?.streamEnded(connection)) {
+        this.toldKeyFiles = "";
+        this.remoteKeyFilesInvalidated = true;
+      }
+      return;
+    }
+    this.computerSide?.detach(connection);
   }
 
   /** The session now runs on `connection`: its MCP is served there, and its keys go through it. */
   private joinConnection(connection: HarnessConnection): void {
+    this.attachedArcMcp = connection;
     this.arcMcp?.attach(connection);
     this.computerSide?.attach(connection);
+  }
+
+  /**
+   * Whether this session's remote key-file sink was invalidated (its own-process stream ended or was replaced) and
+   * holds no key files on the new stream yet, so the runtime should re-ensure key files before `takeKeyFileNotice`.
+   */
+  needsRemoteKeyFilesReprovision(): boolean {
+    if (!this.computerSide || !this.remoteKeyFilesInvalidated) {
+      return false;
+    }
+    if (Object.keys(this.computerSide.keyFileEnvironment()).length > 0) {
+      this.remoteKeyFilesInvalidated = false;
+      return false;
+    }
+    return true;
+  }
+
+  /** Marks remote key files checked/reprovisioned for the current stream. */
+  markRemoteKeyFilesReprovisioned(): void {
+    this.remoteKeyFilesInvalidated = false;
   }
 
   /**
@@ -617,8 +682,12 @@ export class HarnessLiveSession {
    * once, with the key's path in its environment.
    */
   private async openForKeys(): Promise<AcpChannelKeyFiles | null> {
-    const live = this.opened?.connection ?? this.pending?.connection;
-    if (live?.alive) {
+    const live = this.opened?.connection.alive
+      ? this.opened.connection
+      : this.pending?.connection.alive
+        ? this.pending.connection
+        : undefined;
+    if (live) {
       return live.keyFiles ?? null;
     }
     const { prepared, connection } = await this.connectPrepared(await this.prepare());
@@ -653,7 +722,7 @@ export class HarnessLiveSession {
       return pending.connection;
     }
     if (pending) {
-      this.leaveConnection();
+      this.leaveConnection(pending.connection, { streamEnded: !pending.poolKey });
       this.deps.release(pending.connection, pending.poolKey);
       if (!pending.poolKey) {
         await pending.connection.stop().catch(() => {});
@@ -694,7 +763,7 @@ export class HarnessLiveSession {
     if (previous) {
       // A session of its own starts again with the new facts; a shared adapter keeps running for the others.
       if (harnessNeedsOwnProcess(this.plan.definition)) {
-        this.detach(previous);
+        this.detach(previous, { streamEnded: true });
         await previous.connection.stop({ replaced: true }).catch(() => {});
       } else {
         if (!resume) {
@@ -769,7 +838,7 @@ export class HarnessLiveSession {
     let unlisten = () => {};
     try {
       if (params.resume) {
-        unlisten = connection.listen(this.sessionId, this.listener(prepared.folders));
+        unlisten = connection.listen(this.sessionId, this.listener(connection, prepared.folders));
         const method = connection.hasSessionCapability("resume") ? "session/resume" : "session/load";
         answer = await connection.request(method, { ...sessionParams, sessionId: this.sessionId });
       } else {
@@ -779,11 +848,11 @@ export class HarnessLiveSession {
           throw new Error("the adapter answered session/new with no session id");
         }
         this.sessionId = sessionId;
-        unlisten = connection.listen(sessionId, this.listener(prepared.folders));
+        unlisten = connection.listen(sessionId, this.listener(connection, prepared.folders));
       }
     } catch (error) {
       unlisten();
-      this.leaveConnection();
+      this.leaveConnection(connection, { streamEnded: !prepared.poolKey });
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
@@ -837,7 +906,7 @@ export class HarnessLiveSession {
     rememberOwnOfferedModels(agentId, { available, ...(names ? { names } : {}) });
   }
 
-  private listener(folders?: readonly string[]): SessionListener {
+  private listener(connection: HarnessConnection, folders?: readonly string[]): SessionListener {
     this.listenFolders = folders;
     return {
       readOnly: this.plan.readOnly,
@@ -877,7 +946,9 @@ export class HarnessLiveSession {
       },
       lost: (reason) => {
         this.lostReason = reason;
-        this.leaveConnection();
+        this.leaveConnection(connection, {
+          streamEnded: harnessNeedsOwnProcess(this.plan.definition) || !connection.alive,
+        });
         this.ownTurns.end("closed");
         this.subagents.closed();
         this.sink?.lost(reason);

@@ -201,6 +201,8 @@ export const FIELD_HELP: Record<string, string> = {
   "acp.stream.tagVisibility":
     "Per-sessionUpdate visibility overrides for ACP projection (for example usage_update, available_commands_update).",
   "acp.runtime.ttlMinutes": "Idle runtime TTL in minutes for ACP session workers before eligible cleanup.",
+  "acp.runtime.processIdleMinutes":
+    "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
   "acp.logins":
     "Retired and unread: harnesses that once signed in with a Vault token (GitHub Copilot CLI, Gemini CLI) now run through Arc's endpoint on an account from their list. Kept so an older config still loads.",
   "acp.runtime.installCommand":

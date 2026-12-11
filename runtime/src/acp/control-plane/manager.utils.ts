@@ -86,12 +86,29 @@ export function createUnsupportedControlError(params: { backend: string; control
   );
 }
 
+export const DEFAULT_ACP_PROCESS_IDLE_MINUTES = 20;
+
 export function resolveRuntimeIdleTtlMs(cfg: PlayerOneConfig): number {
   const ttlMinutes = cfg.acp?.runtime?.ttlMinutes;
   if (typeof ttlMinutes !== "number" || !Number.isFinite(ttlMinutes) || ttlMinutes <= 0) {
     return 0;
   }
   return Math.round(ttlMinutes * 60 * 1000);
+}
+
+/**
+ * Idle timeout in ms before a per-session harness adapter process is ended while keeping the session resumable.
+ * Defaults to 20 minutes when omitted; 0 disables idle reaping.
+ */
+export function resolveOwnProcessIdleMs(cfg: PlayerOneConfig): number {
+  const minutes = cfg.acp?.runtime?.processIdleMinutes;
+  if (minutes === undefined) {
+    return DEFAULT_ACP_PROCESS_IDLE_MINUTES * 60 * 1000;
+  }
+  if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) {
+    return 0;
+  }
+  return Math.round(minutes * 60 * 1000);
 }
 
 export function hasLegacyAcpIdentityProjection(meta: SessionAcpMeta): boolean {

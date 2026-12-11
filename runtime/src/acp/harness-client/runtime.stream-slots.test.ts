@@ -29,7 +29,11 @@ import {
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
-import { resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
+import {
+  ensureRemoteHarnessKeyFiles,
+  resetHarnessKeyFileSinksForTests,
+} from "../../vault/harness-key-files-remote.js";
+import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpTransport } from "./transport.js";
@@ -54,6 +58,7 @@ function standInSidekick(cap: number) {
   const live = new Map<string, ChildProcess>();
   const killed = new Set<string>();
   const written = new Map<string, number>();
+  const streamKeyFiles = new Map<string, string[]>();
   const deps: NodeProcessStreamDeps = {
     connected: () => true,
     renewMs: 60_000,
@@ -93,6 +98,10 @@ function standInSidekick(cap: number) {
         started.stderr?.on("data", () => {});
         started.once("exit", (code) => {
           live.delete(id);
+          for (const keyFile of streamKeyFiles.get(id) ?? []) {
+            fs.rmSync(keyFile, { force: true });
+          }
+          streamKeyFiles.delete(id);
           send(SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
             exitCode: code,
             signal: null,
@@ -133,6 +142,9 @@ function standInSidekick(cap: number) {
       if (command === "process.stream.key.put") {
         const file = path.join(dir, `key-${id.slice(0, 8)}-${p.name as string}`);
         fs.writeFileSync(file, Buffer.from(p.data as string, "base64"), { mode: 0o600 });
+        const list = streamKeyFiles.get(id) ?? [];
+        list.push(file);
+        streamKeyFiles.set(id, list);
         return { ok: true, payload: { streamId: id, path: file } };
       }
       return { ok: true, payload: { streamId: id, removed: true } };
@@ -396,6 +408,109 @@ describe("a paired computer's process streams, held by harness sessions", () => 
     release();
     release();
     expect(await runtime.endProcesses({ handle: held, reason: "halted" })).toBe(true);
+  });
+
+  it("rewrites remote key files onto the new stream and tells the new path after cap reclaim", async () => {
+    start(2);
+    const key: HarnessKeyRef = { itemId: "item-gh", env: "P1_KEY_FILE_GH", label: "GitHub" };
+    const ensureKeysFor = async (sessionKey: string) =>
+      await ensureRemoteHarnessKeyFiles({
+        sessionKey,
+        keys: [key],
+        context: {} as never,
+        service: {
+          harnessHoldsUse: async () => true,
+          resolveForRemoteHarnessKeyFile: async () => Buffer.from("gh-secret-fixture"),
+        } as never,
+      });
+
+    const olderKey = "agent:codex:acp:keyed-older";
+    const older = await onPc(olderKey);
+    // Exact manager.core.ts turn order: ensureRemoteHarnessKeyFiles runs BEFORE runtime.runTurn.
+    const turn1Keys = await ensureKeysFor(olderKey);
+    const path1 = turn1Keys.environment.P1_KEY_FILE_GH;
+    expect(path1).toBeDefined();
+    expect(fs.existsSync(path1)).toBe(true);
+    expect(await turn(older, "first")).toEqual({ type: "done", stopReason: "end_turn" });
+    const prompt1 = JSON.stringify(logged("session/prompt").at(-1)?.params.prompt);
+    expect(prompt1).toContain(`P1_KEY_FILE_GH is ${path1}`);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const newer = await onPc("agent:codex:acp:keyed-newer");
+    expect(await turn(newer)).toEqual({ type: "done", stopReason: "end_turn" });
+
+    // Third session hits cap=2 and reclaims `older`; Sidekick removes stream 1's key file on exit.
+    const third = await onPc("agent:codex:acp:keyed-third");
+    expect(await turn(third)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(fs.existsSync(path1)).toBe(false);
+
+    // Next turn on `older`: manager ensures key files BEFORE runtime.runTurn; the key must be written onto the new
+    // stream and the prompt must tell the agent the new path.
+    const turn2Keys = await ensureKeysFor(olderKey);
+    const path2 = turn2Keys.environment.P1_KEY_FILE_GH;
+    expect(path2).toBeDefined();
+    expect(path2).not.toBe(path1);
+    expect(fs.existsSync(path2)).toBe(true);
+    expect(fs.readFileSync(path2, "utf8")).toBe("gh-secret-fixture");
+
+    expect(await turn(older, "second")).toEqual({ type: "done", stopReason: "end_turn" });
+    const prompt2 = JSON.stringify(logged("session/prompt").at(-1)?.params.prompt);
+    expect(prompt2).toMatch(/Arc ended your process on pc to free a slot there for another session/u);
+    expect(prompt2).toContain(`P1_KEY_FILE_GH is ${path2}`);
+    expect(resumes()).toHaveLength(1);
+  });
+
+  it("rewrites multiple remote key files onto a single new stream after an unexpected adapter crash", async () => {
+    start(4);
+    const keys: HarnessKeyRef[] = [
+      { itemId: "item-a", env: "P1_KEY_FILE_A", label: "Key A" },
+      { itemId: "item-b", env: "P1_KEY_FILE_B", label: "Key B" },
+    ];
+    const ensureKeysFor = async (sessionKey: string) =>
+      await ensureRemoteHarnessKeyFiles({
+        sessionKey,
+        keys,
+        context: {} as never,
+        service: {
+          harnessHoldsUse: async () => true,
+          resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => Buffer.from(`val-${itemId}`),
+        } as never,
+      });
+
+    const sessionKey = "agent:codex:acp:keyed-crash";
+    const handle = await onPc(sessionKey);
+    const turn1Keys = await ensureKeysFor(sessionKey);
+    const pathA1 = turn1Keys.environment.P1_KEY_FILE_A;
+    const pathB1 = turn1Keys.environment.P1_KEY_FILE_B;
+    expect(fs.existsSync(pathA1)).toBe(true);
+    expect(fs.existsSync(pathB1)).toBe(true);
+    expect(await turn(handle, "first")).toEqual({ type: "done", stopReason: "end_turn" });
+
+    // Simulate the adapter crashing / being killed outside Arc (`adapter-gone`).
+    for (const child of sidekick.live.values()) {
+      child.kill("SIGTERM");
+    }
+    await vi.waitFor(() => expect(sidekick.live.size).toBe(0));
+    await vi.waitFor(() => expect(nodeProcessStreamCountForNode(NODE)).toBe(0));
+    expect(fs.existsSync(pathA1)).toBe(false);
+    expect(fs.existsSync(pathB1)).toBe(false);
+
+    // Next turn: both keys must go onto ONE new stream and both new paths must be told on the resumed prompt.
+    const turn2Keys = await ensureKeysFor(sessionKey);
+    const pathA2 = turn2Keys.environment.P1_KEY_FILE_A;
+    const pathB2 = turn2Keys.environment.P1_KEY_FILE_B;
+    expect(sidekick.live.size).toBe(1);
+    expect(pathA2).not.toBe(pathA1);
+    expect(pathB2).not.toBe(pathB1);
+    expect(fs.existsSync(pathA2)).toBe(true);
+    expect(fs.existsSync(pathB2)).toBe(true);
+
+    expect(await turn(handle, "second")).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(sidekick.live.size).toBe(1);
+    const prompt2 = JSON.stringify(logged("session/prompt").at(-1)?.params.prompt);
+    expect(prompt2).toContain(`P1_KEY_FILE_A is ${pathA2}`);
+    expect(prompt2).toContain(`P1_KEY_FILE_B is ${pathB2}`);
+    expect(resumes()).toHaveLength(1);
   });
 
   it("ends every stream the runtime holds when the gateway stops", async () => {

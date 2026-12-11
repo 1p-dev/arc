@@ -25,6 +25,8 @@ import { describeNodeProcessStreamSlots, nodeProcessStreamSlots } from "../../in
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
+import { ensureHarnessKeyFiles } from "../../vault/harness-key-files.js";
+import { DEFAULT_ACP_PROCESS_IDLE_MINUTES } from "../control-plane/manager.utils.js";
 import { arcMcpMissingError } from "../runtime/arc-mcp-missing.js";
 import { acpComputerStartupWaitMs } from "../runtime/backend-startup.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -45,7 +47,7 @@ import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
-import { deliverHarnessSession } from "./delivery.js";
+import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { GatewayPlace } from "./place/gateway-place.js";
@@ -75,6 +77,10 @@ const STEER_TURN_START_WAIT_MS = 10_000;
  * the relay. Healthy sessions are already attached when `ensureCurrent` returns, so this wait is only entered on a miss.
  */
 const DEFAULT_MCP_ATTACH_WAIT_MS = 1_500;
+/** Default idle timeout before an own-process harness adapter is ended while keeping the session resumable. */
+export const DEFAULT_OWN_PROCESS_IDLE_MS = DEFAULT_ACP_PROCESS_IDLE_MINUTES * 60_000;
+/** Maximum interval between idle-process sweeps. */
+const DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS = 60_000;
 
 async function waitForTurnStart(session: HarnessLiveSession, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -108,6 +114,17 @@ export type ArcHarnessRuntimeDeps = {
   /** How long to wait for a harness's MCP bridge attach signal after open (`DEFAULT_MCP_ATTACH_WAIT_MS`). */
   mcpAttachWaitMs?: number;
   idleMs?: number;
+  /**
+   * Idle timeout in ms before an own-process harness adapter (`acp.process: "per-session"`) is ended while keeping
+   * the session resumable (`DEFAULT_OWN_PROCESS_IDLE_MS`). Set `0` to disable idle reaping.
+   */
+  ownProcessIdleMs?: number;
+  /** How often the idle-process reaper scans open sessions; defaults to a fraction of `ownProcessIdleMs` (max 60 s). */
+  ownProcessIdleSweepMs?: number;
+  /** Clock for idle reaping and process-ended notices; `Date.now` when absent. */
+  now?: () => number;
+  /** Re-ensures Vault key files onto a freshly reopened remote stream; `ensureHarnessKeyFiles` when absent. */
+  ensureKeyFiles?: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
   /** How a paired computer is reached (the gateway's node registry); none reaches no computer. */
   computer?: HarnessComputerDeps;
   /** How an MCP-over-ACP request reaches Arc's MCP route (`mcp-over-acp.ts`); tests hand in their own. */
@@ -149,10 +166,29 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private readonly definitionOf: (agent: string | undefined) => HarnessDefinition | undefined;
   /** This installation as a place (`place/gateway-place.ts`). */
   private readonly gateway: GatewayPlace;
+  private readonly ownProcessIdleMs: number;
+  private readonly ownProcessIdleSweepMs: number;
+  private readonly now: () => number;
+  private readonly ensureKeyFiles: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
+  private idleSweepTimer: ReturnType<typeof setInterval> | undefined;
+  private idleSweepRunning = false;
 
   constructor(private readonly deps: ArcHarnessRuntimeDeps = {}) {
     this.definitionOf = deps.definitionOf ?? harnessDefinitionOf;
     this.gateway = new GatewayPlace(deps.transport ? { transport: deps.transport } : {});
+    this.now = deps.now ?? Date.now;
+    this.ensureKeyFiles = deps.ensureKeyFiles ?? ensureHarnessKeyFiles;
+    const rawOwnProcessIdleMs = deps.ownProcessIdleMs ?? DEFAULT_OWN_PROCESS_IDLE_MS;
+    this.ownProcessIdleMs =
+      typeof rawOwnProcessIdleMs === "number" && Number.isFinite(rawOwnProcessIdleMs) && rawOwnProcessIdleMs > 0
+        ? Math.round(rawOwnProcessIdleMs)
+        : 0;
+    this.ownProcessIdleSweepMs =
+      deps.ownProcessIdleSweepMs !== undefined &&
+      Number.isFinite(deps.ownProcessIdleSweepMs) &&
+      deps.ownProcessIdleSweepMs > 0
+        ? Math.round(deps.ownProcessIdleSweepMs)
+        : Math.min(DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS, Math.max(10, Math.floor(this.ownProcessIdleMs / 4)));
     this.pool = new HarnessConnectionPool({
       // This installation as a place (`place/gateway-place.ts`): the local transport, or the one a test gives.
       transport: this.gateway,
@@ -186,6 +222,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
+      now: this.now,
     };
   }
 
@@ -321,6 +358,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
     this.sessions.set(sessionKey, session);
     this.signInWatches.delete(sessionKey);
     this.signInWatch(plan);
+    if (harnessNeedsOwnProcess(plan.definition)) {
+      this.startIdleSweepIfNeeded();
+    }
     return this.handleOf(session);
   }
 
@@ -404,6 +444,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw error;
     }
     await this.ensureArcMcpAttached(session, signInWatch);
+    await this.reprovisionRemoteKeyFilesIfNeeded(session);
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
     const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
@@ -417,10 +458,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (keyFiles) {
       prompt.unshift({ type: "text", text: keyFiles });
     }
-    // One whose process a computer's full cap let go is told that what it left running there ended.
-    const reclaimed = session.takeReclaimNotice();
-    if (reclaimed) {
-      prompt.unshift({ type: "text", text: reclaimed });
+    // One whose idle process Arc ended between turns (cap reclaim or idle timeout) is told that what it left running ended.
+    const processEnded = session.takeProcessEndedNotice();
+    if (processEnded) {
+      prompt.unshift({ type: "text", text: processEnded });
     }
     // A session its adapter no longer holds is opened again once, and the turn sent again: resumed from its stored
     // session, or held with the turn failed (`acp/runtime/resume-held.ts`), never started fresh in its place.
@@ -470,6 +511,36 @@ export class ArcHarnessRuntime implements AcpRuntime {
       this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
       await session.reopenGone();
       await this.ensureArcMcpAttached(session, signInWatch);
+      await this.reprovisionRemoteKeyFilesIfNeeded(session);
+      const retryKeyFiles = session.takeKeyFileNotice();
+      if (retryKeyFiles) {
+        prompt.unshift({ type: "text", text: retryKeyFiles });
+      }
+    }
+  }
+
+  /**
+   * Re-ensures a paired-computer session's Vault key files when its own-process stream was replaced inside the turn
+   * (`facts-changed`, `session-gone`, `arc-mcp-missing` retry, or a drop after the manager's pre-turn key check), so
+   * `takeKeyFileNotice()` always sees the new stream's paths before the prompt is sent.
+   */
+  private async reprovisionRemoteKeyFilesIfNeeded(session: HarnessLiveSession): Promise<void> {
+    if (!session.needsRemoteKeyFilesReprovision()) {
+      return;
+    }
+    try {
+      await this.ensureKeyFiles({
+        sessionKey: session.plan.sessionKey,
+        harness: session.plan.definition.id,
+        workdir: session.workingFolder,
+      });
+      session.markRemoteKeyFilesReprovisioned();
+    } catch (error) {
+      throw new AcpRuntimeError(
+        "ACP_TURN_FAILED",
+        error instanceof Error ? error.message : "A key file could not be prepared.",
+        { cause: error },
+      );
     }
   }
 
@@ -767,12 +838,76 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const session = this.sessions.get(input.handle.sessionKey);
     this.sessions.delete(input.handle.sessionKey);
     this.signInWatches.delete(input.handle.sessionKey);
+    if (!this.hasOwnProcessSession()) {
+      this.stopIdleSweep();
+    }
     await session?.close();
     await closeArcMcpRelay(this.mcp, input.handle.sessionKey);
   }
 
+  /**
+   * Ends adapter processes of own-process harness sessions that have been idle for at least `ownProcessIdleMs`,
+   * keeping each session resumable at its next turn. Never touches a session in use (`idleSince() === undefined`).
+   */
+  async sweepIdleOwnProcesses(): Promise<number> {
+    if (this.idleSweepRunning || this.ownProcessIdleMs <= 0) {
+      return 0;
+    }
+    this.idleSweepRunning = true;
+    let released = 0;
+    try {
+      const now = this.now();
+      for (const session of [...this.sessions.values()]) {
+        if (!harnessNeedsOwnProcess(session.plan.definition) || !session.connection) {
+          continue;
+        }
+        const idleSince = session.idleSince();
+        if (idleSince === undefined || now - idleSince < this.ownProcessIdleMs) {
+          continue;
+        }
+        if (await session.releaseIdle()) {
+          released += 1;
+        }
+      }
+      return released;
+    } finally {
+      this.idleSweepRunning = false;
+    }
+  }
+
+  private hasOwnProcessSession(): boolean {
+    for (const session of this.sessions.values()) {
+      if (harnessNeedsOwnProcess(session.plan.definition)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private startIdleSweepIfNeeded(): void {
+    if (this.ownProcessIdleMs <= 0 || this.idleSweepTimer) {
+      return;
+    }
+    this.idleSweepTimer = setInterval(() => {
+      if (!this.hasOwnProcessSession()) {
+        this.stopIdleSweep();
+        return;
+      }
+      void this.sweepIdleOwnProcesses();
+    }, this.ownProcessIdleSweepMs);
+    this.idleSweepTimer.unref?.();
+  }
+
+  private stopIdleSweep(): void {
+    if (this.idleSweepTimer) {
+      clearInterval(this.idleSweepTimer);
+      this.idleSweepTimer = undefined;
+    }
+  }
+
   /** Ends every session and adapter process: the gateway is stopping. */
   async stop(): Promise<void> {
+    this.stopIdleSweep();
     // What the restart is about to end, kept for the next boot to tell each harness between turns
     // (`gateway/harness-work-lost.ts`). Synchronous, and never in the way of the stop.
     try {

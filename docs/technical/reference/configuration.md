@@ -85,6 +85,7 @@ Defaults for agents that run on an external ACP harness rather than the built-in
 | `acp.maxConcurrentSessions` | integer |  | Maximum concurrently active ACP sessions across this runtime process. | restart |
 | `acp.runtime` | object |  |  | restart |
 | `acp.runtime.installCommand` | string |  | Optional operator install/setup command shown by `/acp install` and `/acp doctor` when ACP backend wiring is missing. | restart |
+| `acp.runtime.processIdleMinutes` | integer | `20` | Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable (0 disables). | restart |
 | `acp.runtime.ttlMinutes` | integer |  | Idle runtime TTL in minutes for ACP session workers before eligible cleanup. | restart |
 | `acp.stream` | object |  | ACP streaming projection controls for chunk sizing, metadata visibility, and deduped delivery behavior. | restart |
 | `acp.stream.coalesceIdleMs` | integer |  | Coalescer idle flush window in milliseconds for ACP streamed text before block replies are emitted. | restart |

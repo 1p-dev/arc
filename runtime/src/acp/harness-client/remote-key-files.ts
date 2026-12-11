@@ -26,6 +26,12 @@ export type RemoteKeyFileSink = {
   environment(): Record<string, string>;
   /** The stream to write through now: the session's adapter's (`null` once it has gone). */
   use(keyFiles: AcpChannelKeyFiles | null): void;
+  /**
+   * The stream this session's key files lived on has ended (reclaim, idle release, adapter crash, or stop of an
+   * own-process adapter), so its files are gone on the computer: forget them and re-register with the Vault so the
+   * next turn writes them anew before the turn opens.
+   */
+  invalidate(): void;
   /** Lets the sink go: the session closed. */
   release(): void;
 };
@@ -43,6 +49,7 @@ export function registerRemoteKeyFileSink(params: {
   let current: AcpChannelKeyFiles | null = null;
   /** The last stream it wrote through, so a stream that replaced it, after a gap or not, is told apart. */
   let last: AcpChannelKeyFiles | null = null;
+  let released = false;
   const paths = new Map<string, string>();
   const channel = async (): Promise<AcpChannelKeyFiles> => {
     const keyFiles = current ?? (await params.open());
@@ -67,6 +74,13 @@ export function registerRemoteKeyFileSink(params: {
     },
   };
   let unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+  const resetForNewStream = () => {
+    paths.clear();
+    unregister();
+    if (!released) {
+      unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+    }
+  };
   return {
     environment: () => Object.fromEntries(paths),
     use: (keyFiles) => {
@@ -77,14 +91,21 @@ export function registerRemoteKeyFileSink(params: {
         for (const name of paths.keys()) {
           void old.removeKey(remoteKeyName(params.tag, name)).catch(() => false);
         }
-        paths.clear();
-        unregister();
-        unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+        resetForNewStream();
       }
       current = keyFiles;
       last = keyFiles ?? last;
     },
+    invalidate: () => {
+      if (released) {
+        return;
+      }
+      current = null;
+      last = null;
+      resetForNewStream();
+    },
     release: () => {
+      released = true;
       paths.clear();
       current = null;
       last = null;
