@@ -76,8 +76,8 @@ vi.mock("../../runtime/src/vault/secret-transport.js", () => ({
   vaultStore: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/vault/user-prompt-vault.js", () => ({
-  InvalidCredentialNameError: class InvalidCredentialNameError extends Error {},
+vi.mock("../../runtime/src/vault/user-prompt-vault.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   saveAgentImportedVaultCredential: mocks.saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential: mocks.saveUserPromptVaultCredential,
 }));
