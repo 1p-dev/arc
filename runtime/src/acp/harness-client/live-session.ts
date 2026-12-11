@@ -368,10 +368,16 @@ export class HarnessLiveSession {
 
   /**
    * Since when nothing has used it (epoch ms), or undefined while something does: one of Arc's uses, a turn's sink, a
-   * turn the harness started on its own, or an open under way.
+   * turn the harness started on its own, an open under way, or a remote key-file write in flight.
    */
   idleSince(): number | undefined {
-    if (this.uses > 0 || this.sink !== undefined || this.opening || this.ownTurns.running) {
+    if (
+      this.uses > 0 ||
+      this.sink !== undefined ||
+      this.opening ||
+      this.ownTurns.running ||
+      this.computerSide?.writingKeyFiles
+    ) {
       return undefined;
     }
     return this.lastUsedAt;
@@ -929,6 +935,9 @@ export class HarnessLiveSession {
           this.nudges?.turnHeard(update, this.turnToolCalls.count);
         } else if (!this.opening) {
           this.ownTurns.heard(update);
+          if (this.ownTurns.running) {
+            this.lastUsedAt = this.now();
+          }
         }
       },
       refused: (refusal) => {

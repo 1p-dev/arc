@@ -107,6 +107,8 @@ describe("a harness session's key files on its paired computer", () => {
     // Production order after reclaim / idle release / adapter crash: the old stream ends and its sink is invalidated
     // before the next turn arrives; the manager then runs ensureRemoteHarnessKeyFiles BEFORE the turn opens the new stream.
     sink.invalidate();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(first.files.size).toBe(0);
     expect(sink.environment()).toEqual({});
     currentStream = second;
 
@@ -116,6 +118,33 @@ describe("a harness session's key files on its paired computer", () => {
     expect(turn2.environment.P1_KEY_FILE_GH).toContain("/s2/");
     expect(sink.environment().P1_KEY_FILE_GH).toBe(turn2.environment.P1_KEY_FILE_GH);
     expect(sink.environment().P1_KEY_FILE_GH).not.toBe(turn1.environment.P1_KEY_FILE_GH);
+  });
+
+  it("reports writing() while a putKey write is in flight", async () => {
+    let releasePut: () => void = () => {};
+    const slow: AcpChannelKeyFiles = {
+      putKey: async (name) => {
+        await new Promise<void>((resolve) => {
+          releasePut = resolve;
+        });
+        return `/home/sam/.sidekick/keys/slow/${name}`;
+      },
+      removeKey: async () => true,
+    };
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:writing",
+      recipient: "robin",
+      tag: "a1".repeat(12),
+      open: async () => slow,
+    });
+    sink.use(slow);
+    expect(sink.writing()).toBe(false);
+    const pending = vaultWrites("agent:robin:acp:writing");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sink.writing()).toBe(true);
+    releasePut();
+    await pending;
+    expect(sink.writing()).toBe(false);
   });
 
   it("does not re-register with the Vault if invalidated after release", () => {

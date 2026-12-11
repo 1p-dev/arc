@@ -451,26 +451,26 @@ export class ArcHarnessRuntime implements AcpRuntime {
     await this.reprovisionRemoteKeyFilesIfNeeded(session);
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
-    const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
+    const basePrompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
     for (const attachment of input.attachments ?? []) {
       if (image && attachment.mediaType.startsWith("image/")) {
-        prompt.push({ type: "image", mimeType: attachment.mediaType, data: attachment.data });
+        basePrompt.push({ type: "image", mimeType: attachment.mediaType, data: attachment.data });
       }
     }
     // A harness on a computer whose process took its environment at its start is told its key files in words.
-    const keyFiles = session.takeKeyFileNotice();
-    if (keyFiles) {
-      prompt.unshift({ type: "text", text: keyFiles });
-    }
+    let keyFilesNotice = session.takeKeyFileNotice();
     // One whose idle process Arc ended between turns (cap reclaim or idle timeout) is told that what it left running ended.
-    const processEnded = session.takeProcessEndedNotice();
-    if (processEnded) {
-      prompt.unshift({ type: "text", text: processEnded });
-    }
+    let processEndedNotice = session.takeProcessEndedNotice();
     // A session its adapter no longer holds is opened again once, and the turn sent again: resumed from its stored
     // session, or held with the turn failed (`acp/runtime/resume-held.ts`), never started fresh in its place.
     let reported: string | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      const prompt: unknown[] = [
+        ...(processEndedNotice ? [{ type: "text", text: processEndedNotice }] : []),
+        ...(keyFilesNotice ? [{ type: "text", text: keyFilesNotice }] : []),
+        ...basePrompt,
+      ];
+      processEndedNotice = undefined;
       // The manager stores the id the session opened on before the prompt goes, from this client's own answer at
       // `session/new` or a resume (`acpSessionId`), and again when a reopen left it on another.
       if (input.onSessionOpened && session.acpSessionId && session.acpSessionId !== reported) {
@@ -516,10 +516,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
       await session.reopenGone();
       await this.ensureArcMcpAttached(session, signInWatch);
       await this.reprovisionRemoteKeyFilesIfNeeded(session);
-      const retryKeyFiles = session.takeKeyFileNotice();
-      if (retryKeyFiles) {
-        prompt.unshift({ type: "text", text: retryKeyFiles });
-      }
+      // Replace the earlier key-file notice so the retried prompt names only the new stream's paths, not removed ones.
+      keyFilesNotice = session.takeKeyFileNotice();
     }
   }
 

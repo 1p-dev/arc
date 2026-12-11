@@ -24,6 +24,8 @@ function remoteKeyName(tag: string, env: string): string {
 export type RemoteKeyFileSink = {
   /** The variable each key file is named by, and its path on the computer. */
   environment(): Record<string, string>;
+  /** Whether a `putKey` write is currently in flight through this sink. */
+  writing(): boolean;
   /** The stream to write through now: the session's adapter's (`null` once it has gone). */
   use(keyFiles: AcpChannelKeyFiles | null): void;
   /**
@@ -50,6 +52,7 @@ export function registerRemoteKeyFileSink(params: {
   /** The last stream it wrote through, so a stream that replaced it, after a gap or not, is told apart. */
   let last: AcpChannelKeyFiles | null = null;
   let released = false;
+  let writesInFlight = 0;
   const paths = new Map<string, string>();
   const channel = async (): Promise<AcpChannelKeyFiles> => {
     const keyFiles = current ?? (await params.open());
@@ -60,9 +63,14 @@ export function registerRemoteKeyFileSink(params: {
   };
   const sink = {
     putKey: async (name: string, data: Uint8Array): Promise<string> => {
-      const path = await (await channel()).putKey(remoteKeyName(params.tag, name), data);
-      paths.set(name, path);
-      return path;
+      writesInFlight += 1;
+      try {
+        const path = await (await channel()).putKey(remoteKeyName(params.tag, name), data);
+        paths.set(name, path);
+        return path;
+      } finally {
+        writesInFlight = Math.max(0, writesInFlight - 1);
+      }
     },
     // Through the stream the key was written to, even after the session left it: on a shared adapter that stream
     // lives on for its other sessions, and a key left there outlived a stop, a close and a withdrawn grant (security
@@ -83,6 +91,7 @@ export function registerRemoteKeyFileSink(params: {
   };
   return {
     environment: () => Object.fromEntries(paths),
+    writing: () => writesInFlight > 0,
     use: (keyFiles) => {
       if (keyFiles && last && keyFiles !== last) {
         // A new stream holds none of the old one's files: they leave the old one first (it may live on for other
@@ -99,6 +108,13 @@ export function registerRemoteKeyFileSink(params: {
     invalidate: () => {
       if (released) {
         return;
+      }
+      if (last) {
+        // Best-effort cleanup in case the replaced stream's stop failed and it survived on the computer.
+        const old = last;
+        for (const name of paths.keys()) {
+          void old.removeKey(remoteKeyName(params.tag, name)).catch(() => false);
+        }
       }
       current = null;
       last = null;

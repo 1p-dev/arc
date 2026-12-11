@@ -173,6 +173,11 @@ export class HarnessComputerSide {
     return this.keySink.environment();
   }
 
+  /** Whether a remote key-file write is currently in flight for this session. */
+  get writingKeyFiles(): boolean {
+    return this.keySink.writing();
+  }
+
   /** The session now runs on `connection`: its keys go through its stream. */
   attach(connection: HarnessConnection): void {
     this.attached = connection;

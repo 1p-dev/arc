@@ -393,6 +393,47 @@ describe("own-process idle reaper", () => {
     expect(await busyTurn).toMatchObject({ type: "done", stopReason: "cancelled" });
   });
 
+  it("does not reap while a remote key-file write is in flight", async () => {
+    let clock = 1_000_000;
+    const rt = createRuntime({ ownProcessIdleMs: 20 * 60_000, ownProcessIdleSweepMs: 60_000, now: () => clock });
+    const sessionKey = "agent:codex:acp:writing-key";
+    seedSession(sessionKey, "codex");
+    const handle = await rt.ensureSession({ sessionKey, agent: "codex", mode: "persistent", computer: PC });
+    expect(await turn(rt, handle, "turn 1")).toEqual({ type: "done", stopReason: "end_turn" });
+
+    // Hold a key-file write open past the 20-minute idle threshold without holdForTurn.
+    clock += 25 * 60_000;
+    let releasePut: () => void = () => {};
+    const origInvoke = sidekick.deps.invoke;
+    sidekick.deps.invoke = async (req) => {
+      if (req.command === "process.stream.key.put") {
+        await new Promise<void>((resolve) => {
+          releasePut = resolve;
+        });
+      }
+      return await origInvoke(req);
+    };
+
+    const key: HarnessKeyRef = { itemId: "item-mid", env: "P1_KEY_FILE_MID", label: "Mid" };
+    const writing = ensureRemoteHarnessKeyFiles({
+      sessionKey,
+      keys: [key],
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async () => true,
+        resolveForRemoteHarnessKeyFile: async () => Buffer.from("mid-secret"),
+      } as never,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await rt.sweepIdleOwnProcesses()).toBe(0);
+    expect(sidekick.live.size).toBe(1);
+
+    releasePut();
+    const written = await writing;
+    expect(written.environment.P1_KEY_FILE_MID).toBeDefined();
+    expect(fs.existsSync(written.environment.P1_KEY_FILE_MID)).toBe(true);
+  });
+
   it("does not reap when ownProcessIdleMs is 0", async () => {
     let clock = 1_000_000;
     const rt = createRuntime({ ownProcessIdleMs: 0, now: () => clock });
