@@ -286,7 +286,7 @@ describe("Player One Voice via platform proxy without GROQ_API_KEY (T-1211)", ()
         signal: AbortSignal.timeout(5_000),
         timeoutSeconds: 5,
       });
-      expect(testOutcome.ok).toBe(true);
+      expect(testOutcome).toMatchObject({ ok: true });
       expect(receivedAudiences).toEqual(["models"]);
       expect(receivedProxyPaths).toEqual(["POST /groq/openai/v1/audio/transcriptions", "GET /groq/openai/v1/models"]);
     } finally {
