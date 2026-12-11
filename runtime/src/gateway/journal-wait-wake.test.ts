@@ -4,7 +4,10 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DURABLE_WAKE_MAX_AGE_MS,
   getDurableWake,
+  MAX_DURABLE_WAKE_ATTEMPTS,
+  MAX_DURABLE_WAKE_RELOAD_ACTIONS,
   reloadDurableWakes,
   resetDurableWakeLedgerForTests,
   setDurableWakeLedgerPathForTests,
@@ -369,5 +372,316 @@ describe("journal-wait time wakes", () => {
     const summary = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
     expect(summary).toMatchObject({ found: 1, dropped: 1, delivered: 0 });
     expect(ctx.delivered).toHaveLength(0);
+  });
+
+  it("fires a ~24 h time wait once after four simulated gateway restarts", async () => {
+    const ctx = setup();
+    const waitMs = 24 * 60 * 60_000 + 15 * 60_000; // 24h 15m ahead (crosses MAX_TIMEOUT_MS and multiple restarts)
+    const dueAtIso = new Date(T0 + waitMs).toISOString();
+    const wait = await ctx.write({
+      taskId: "T-24h-restarts",
+      headline: "Re-read after Friday batch",
+      waitsOn: { kind: "time", ref: dueAtIso },
+    });
+
+    scheduleJournalTimeWait(
+      {
+        entryId: wait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-24h-restarts",
+        project: PROJECT,
+        at: wait.at,
+        dueAtIso,
+        headline: "Re-read after Friday batch",
+      },
+      ctx.wakeDeps,
+    );
+
+    const key = waitEndedIdempotencyKey(wait.id);
+    for (const hoursElapsed of [2, 8, 14, 20]) {
+      resetJournalWaitTimersForTests();
+      vi.setSystemTime(T0 + hoursElapsed * 60 * 60_000);
+      const summary = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+      expect(summary).toMatchObject({ found: 1, rearmed: 1, delivered: 0, parked: 0 });
+      expect(getDurableWake(key)).toMatchObject({ state: "pending", attempts: 0 });
+    }
+
+    const remainingMs = T0 + waitMs - Date.now();
+    await vi.advanceTimersByTimeAsync(remainingMs - 1);
+    expect(ctx.delivered).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ctx.delivered).toHaveLength(1);
+    expect(ctx.delivered[0]?.idempotencyKey).toBe(key);
+    expect(getDurableWake(key)).toBeUndefined();
+  });
+
+  it("re-arms all future time waits beyond the 20-turn boot cap while capping only overdue deliveries", async () => {
+    const ctx = setup();
+    const futureCount = MAX_DURABLE_WAKE_RELOAD_ACTIONS + 5;
+    const overdueCount = MAX_DURABLE_WAKE_RELOAD_ACTIONS + 2;
+    const futureDueAt = T0 + 24 * 60 * 60_000;
+    const futureDueIso = new Date(futureDueAt).toISOString();
+    const overdueDueIso = new Date(T0 + 60_000).toISOString();
+
+    // Write future waits FIRST (older createdAt) so the old 20-record slice would have parked all of them.
+    const futureKeys: string[] = [];
+    for (let i = 0; i < futureCount; i += 1) {
+      vi.setSystemTime(T0 + i * 10);
+      const wait = await ctx.write({
+        taskId: `T-future-${i}`,
+        waitsOn: { kind: "time", ref: futureDueIso },
+      });
+      scheduleJournalTimeWait(
+        {
+          entryId: wait.id,
+          sessionKey: SESSION_A,
+          taskId: `T-future-${i}`,
+          project: PROJECT,
+          at: wait.at,
+          dueAtIso: futureDueIso,
+        },
+        ctx.wakeDeps,
+      );
+      futureKeys.push(waitEndedIdempotencyKey(wait.id));
+    }
+
+    // Write overdue waits AFTER (newer createdAt) so they fill the 20-turn boot deliver cap first.
+    for (let i = 0; i < overdueCount; i += 1) {
+      vi.setSystemTime(T0 + 10_000 + i * 10);
+      const wait = await ctx.write({
+        taskId: `T-overdue-${i}`,
+        waitsOn: { kind: "time", ref: overdueDueIso },
+      });
+      scheduleJournalTimeWait(
+        {
+          entryId: wait.id,
+          sessionKey: SESSION_A,
+          taskId: `T-overdue-${i}`,
+          project: PROJECT,
+          at: wait.at,
+          dueAtIso: overdueDueIso,
+        },
+        ctx.wakeDeps,
+      );
+    }
+
+    resetJournalWaitTimersForTests();
+    vi.setSystemTime(T0 + 120_000);
+
+    const summary = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(summary).toMatchObject({
+      found: futureCount + overdueCount,
+      delivered: MAX_DURABLE_WAKE_RELOAD_ACTIONS,
+      rearmed: futureCount,
+      parked: 2,
+    });
+    expect(ctx.delivered).toHaveLength(MAX_DURABLE_WAKE_RELOAD_ACTIONS);
+
+    // Every future wait fires when its 24 h deadline arrives.
+    await vi.advanceTimersByTimeAsync(futureDueAt - Date.now());
+    expect(ctx.delivered).toHaveLength(MAX_DURABLE_WAKE_RELOAD_ACTIONS + futureCount);
+    const deliveredKeys = new Set(ctx.delivered.map((d) => d.idempotencyKey));
+    for (const key of futureKeys) {
+      expect(deliveredKeys.has(key)).toBe(true);
+      expect(getDurableWake(key)).toBeUndefined();
+    }
+  });
+
+  it("measures the 7-day ledger expiry from dueAt rather than createdAt", async () => {
+    const ctx = setup();
+    const almostSevenDaysMs = DURABLE_WAKE_MAX_AGE_MS - 60_000;
+    const dueAtIso = new Date(T0 + almostSevenDaysMs).toISOString();
+    const wait = await ctx.write({
+      taskId: "T-7day-edge",
+      waitsOn: { kind: "time", ref: dueAtIso },
+    });
+
+    scheduleJournalTimeWait(
+      {
+        entryId: wait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-7day-edge",
+        project: PROJECT,
+        at: wait.at,
+        dueAtIso,
+      },
+      ctx.wakeDeps,
+    );
+
+    // Gateway restarts 7d + 1m after createdAt (2m past dueAt): still fresh relative to dueAt.
+    resetJournalWaitTimersForTests();
+    vi.setSystemTime(T0 + DURABLE_WAKE_MAX_AGE_MS + 60_000);
+
+    const summary = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(summary).toMatchObject({ found: 1, expired: 0, delivered: 1 });
+    expect(ctx.delivered).toHaveLength(1);
+    expect(ctx.delivered[0]?.idempotencyKey).toBe(waitEndedIdempotencyKey(wait.id));
+
+    // A wait whose dueAt itself is more than 7 days in the past expires on reload.
+    vi.setSystemTime(T0);
+    const dueOldIso = new Date(T0 + 60_000).toISOString();
+    const oldWait = await ctx.write({
+      taskId: "T-7day-expired",
+      waitsOn: { kind: "time", ref: dueOldIso },
+    });
+    scheduleJournalTimeWait(
+      {
+        entryId: oldWait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-7day-expired",
+        project: PROJECT,
+        at: oldWait.at,
+        dueAtIso: dueOldIso,
+      },
+      ctx.wakeDeps,
+    );
+    resetJournalWaitTimersForTests();
+    vi.setSystemTime(T0 + 60_000 + DURABLE_WAKE_MAX_AGE_MS + 1);
+    const expiredSummary = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(expiredSummary).toMatchObject({ found: 1, expired: 1, delivered: 0 });
+  });
+
+  it("burns an attempt on a throwing journal-wait reload and permanently parks it without recovering", async () => {
+    const ctx = setup();
+    let shouldThrow = true;
+    registerJournalWaitWakeHandler({
+      ...ctx.wakeDeps,
+      readOpenWait: (entryId) => {
+        if (shouldThrow) {
+          throw new Error("journal db unreadable");
+        }
+        return ctx.wakeDeps.readOpenWait(entryId);
+      },
+    });
+    const dueAtIso = new Date(T0 + 24 * 60 * 60_000).toISOString();
+    const wait = await ctx.write({
+      taskId: "T-crash-reload",
+      waitsOn: { kind: "time", ref: dueAtIso },
+    });
+    scheduleJournalTimeWait(
+      {
+        entryId: wait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-crash-reload",
+        project: PROJECT,
+        at: wait.at,
+        dueAtIso,
+      },
+      ctx.wakeDeps,
+    );
+    const key = waitEndedIdempotencyKey(wait.id);
+
+    resetJournalWaitTimersForTests();
+    for (let i = 0; i < MAX_DURABLE_WAKE_ATTEMPTS; i += 1) {
+      const s = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+      expect(s.failed).toBe(1);
+    }
+    const fourth = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(fourth.parked).toBe(1);
+    expect(getDurableWake(key)).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+      attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+    });
+
+    // Even on a later boot where the DB works again, an attempts-exhausted record stays parked.
+    shouldThrow = false;
+    const fifth = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(fifth).toMatchObject({ rearmed: 0, delivered: 0 });
+    expect(getDurableWake(key)?.state).toBe("parked");
+  });
+
+  it("heals legacy parked future waits only when still open and live, never re-opening moved-on or past waits", async () => {
+    const ctx = setup();
+    const futureDueAt = T0 + 24 * 60 * 60_000;
+    const futureDueIso = new Date(futureDueAt).toISOString();
+    const pastDueAt = T0 + 60_000;
+    const pastDueIso = new Date(pastDueAt).toISOString();
+
+    const openFuture = await ctx.write({
+      taskId: "T-legacy-open-future",
+      waitsOn: { kind: "time", ref: futureDueIso },
+    });
+    const movedOnFuture = await ctx.write({
+      taskId: "T-legacy-moved-on",
+      waitsOn: { kind: "time", ref: futureDueIso },
+    });
+    await ctx.write({ taskId: "T-legacy-moved-on", status: "completed", note: "already done" });
+    const openPast = await ctx.write({
+      taskId: "T-legacy-past",
+      waitsOn: { kind: "time", ref: pastDueIso },
+    });
+
+    // Write legacy parked rows (no parkedReason, as written by older builds on mai).
+    const ledgerPath = path.join(dir!, "wake-ledger.json");
+    fs.writeFileSync(
+      ledgerPath,
+      JSON.stringify([
+        {
+          kind: JOURNAL_WAIT_WAKE_KIND,
+          idempotencyKey: waitEndedIdempotencyKey(openFuture.id),
+          sessionKey: SESSION_A,
+          agentId: "worker1",
+          createdAt: T0,
+          attempts: 3,
+          state: "parked",
+          payload: {
+            entryId: openFuture.id,
+            taskId: "T-legacy-open-future",
+            project: PROJECT,
+            dueAtMs: futureDueAt,
+            dueAtIso: futureDueIso,
+          },
+        },
+        {
+          kind: JOURNAL_WAIT_WAKE_KIND,
+          idempotencyKey: waitEndedIdempotencyKey(movedOnFuture.id),
+          sessionKey: SESSION_A,
+          agentId: "worker1",
+          createdAt: T0,
+          attempts: 0,
+          state: "parked",
+          payload: {
+            entryId: movedOnFuture.id,
+            taskId: "T-legacy-moved-on",
+            project: PROJECT,
+            dueAtMs: futureDueAt,
+            dueAtIso: futureDueIso,
+          },
+        },
+        {
+          kind: JOURNAL_WAIT_WAKE_KIND,
+          idempotencyKey: waitEndedIdempotencyKey(openPast.id),
+          sessionKey: SESSION_A,
+          agentId: "worker1",
+          createdAt: T0,
+          attempts: 2,
+          state: "parked",
+          payload: {
+            entryId: openPast.id,
+            taskId: "T-legacy-past",
+            project: PROJECT,
+            dueAtMs: pastDueAt,
+            dueAtIso: pastDueIso,
+          },
+        },
+      ]),
+    );
+
+    vi.setSystemTime(T0 + 120_000);
+    const summary = await reloadDurableWakes({ now: () => Date.now(), send: ctx.send, gapMs: 0 });
+    expect(summary).toMatchObject({ found: 3, rearmed: 1, delivered: 0, dropped: 0 });
+    expect(getDurableWake(waitEndedIdempotencyKey(openFuture.id))).toMatchObject({
+      state: "pending",
+      attempts: 0,
+    });
+    expect(getDurableWake(waitEndedIdempotencyKey(movedOnFuture.id))?.state).toBe("parked");
+    expect(getDurableWake(waitEndedIdempotencyKey(openPast.id))?.state).toBe("parked");
+
+    await vi.advanceTimersByTimeAsync(futureDueAt - Date.now());
+    expect(ctx.delivered).toHaveLength(1);
+    expect(ctx.delivered[0]?.idempotencyKey).toBe(waitEndedIdempotencyKey(openFuture.id));
+    expect(getDurableWake(waitEndedIdempotencyKey(openFuture.id))).toBeUndefined();
   });
 });

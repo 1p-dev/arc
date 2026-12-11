@@ -58,6 +58,7 @@ export const DURABLE_WAKE_RETRY_BACKOFF_MS = [30_000, 120_000] as const;
 const LEDGER_FILENAME = "wake-ledger.json";
 
 export type DurableWakeState = "pending" | "parked";
+export type DurableWakeParkedReason = "attempts" | "per-boot-cap";
 
 export type DurableWakeRecord = {
   /** What kind of wake this is; picks the handler. `exec-exit` is the first. */
@@ -69,6 +70,8 @@ export type DurableWakeRecord = {
   createdAt: number;
   attempts: number;
   state: DurableWakeState;
+  /** Why this build parked the record. Absent on records written by older builds. */
+  parkedReason?: DurableWakeParkedReason;
   /** Kind-specific JSON. Two keys are a ledger-wide convention, both optional:
    *  `label` (one short line for an operator surface) and `scopeKey` (the
    *  process tool's chat scope). A handler overrides both when registered. */
@@ -107,8 +110,13 @@ export type DurableWakeSend = (params: {
 export type DurableWakeAction =
   /** The subject already finished; deliver this now. */
   | { action: "deliver"; wake: DurableWakeInput }
-  /** The subject is still alive; `finished` resolves with the wake when it ends. */
-  | { action: "rearm"; finished: Promise<DurableWakeInput | undefined> }
+  /**
+   * The subject is still alive; `finished` resolves with the wake when it ends.
+   * When `preserveAttempts` is true, the reload classification attempt is
+   * released once `reload` returns cleanly so future scheduled waits survive
+   * repeated clean restarts while crashing reloads still burn an attempt.
+   */
+  | { action: "rearm"; finished: Promise<DurableWakeInput | undefined>; preserveAttempts?: boolean }
   /** Nothing to say about this record any more. */
   | { action: "drop" };
 
@@ -118,6 +126,14 @@ export type DurableWakeHandler = {
   enabled?: () => boolean | Promise<boolean>;
   /** What to do with one record on boot. */
   reload: (record: DurableWakeRecord) => DurableWakeAction | Promise<DurableWakeAction>;
+  /** Timestamp (ms) after which a record ages out on reload. Defaults to `record.createdAt + DURABLE_WAKE_MAX_AGE_MS`. */
+  expiresAt?: (record: DurableWakeRecord) => number | undefined;
+  /**
+   * True when a parked record (not parked by `parkedReason === "attempts"`)
+   * should be unparked before classification on boot — used to recover future
+   * scheduled waits parked by an older build's reload cap or re-arm counting.
+   */
+  canRecoverParked?: (record: DurableWakeRecord, now: number) => boolean;
   /** One short line for the park log and the process tool. */
   describe?: (record: DurableWakeRecord) => string;
   /** The process-tool scope this record belongs to. */
@@ -354,7 +370,7 @@ export function claimDurableWakeAttempt(idempotencyKey: string): DurableWakeClai
     return { ok: false, reason: "parked" };
   }
   if (record.attempts + 1 > MAX_DURABLE_WAKE_ATTEMPTS) {
-    const parked: DurableWakeRecord = { ...record, state: "parked" };
+    const parked: DurableWakeRecord = { ...record, state: "parked", parkedReason: "attempts" };
     records[index] = parked;
     writeRecords(records);
     logParked(parked);
@@ -366,6 +382,26 @@ export function claimDurableWakeAttempt(idempotencyKey: string): DurableWakeClai
   return { ok: true, record: claimed };
 }
 
+/**
+ * Release a pre-classification attempt once `reload` returns cleanly without
+ * delivering (e.g. re-arming a future scheduled wait or deferring an overflow
+ * delivery to parking). Only decrements when `attempts` still matches the
+ * claimed count so a concurrent retry or retirement is never clobbered.
+ */
+function releaseDurableWakeAttempt(idempotencyKey: string, expectedAttempts: number): void {
+  const records = readRecords();
+  const index = records.findIndex((r) => r.idempotencyKey === idempotencyKey);
+  if (index < 0) {
+    return;
+  }
+  const record = records[index];
+  if (record.state !== "pending" || record.attempts !== expectedAttempts || record.attempts <= 0) {
+    return;
+  }
+  records[index] = { ...record, attempts: record.attempts - 1 };
+  writeRecords(records);
+}
+
 function logParked(record: DurableWakeRecord, note?: string): void {
   logWarn(
     `wake ledger: parked ${describeDurableWake(record)} for ${record.sessionKey} after ${record.attempts} attempt(s)` +
@@ -373,8 +409,8 @@ function logParked(record: DurableWakeRecord, note?: string): void {
   );
 }
 
-/** Park a record without acting on it. Used by the per-boot cap. */
-function parkRecords(idempotencyKeys: string[], note: string): number {
+/** Park records without acting on them. Used by the per-boot cap and retry exhaustion. */
+function parkRecords(idempotencyKeys: string[], note: string, reason: DurableWakeParkedReason): number {
   if (idempotencyKeys.length === 0) {
     return 0;
   }
@@ -385,7 +421,7 @@ function parkRecords(idempotencyKeys: string[], note: string): number {
     if (!park.has(record.idempotencyKey) || record.state === "parked") {
       continue;
     }
-    records[index] = { ...record, state: "parked" };
+    records[index] = { ...record, state: "parked", parkedReason: reason };
     parked += 1;
   }
   if (parked > 0) {
@@ -546,7 +582,7 @@ function scheduleRetry(record: DurableWakeRecord, wake: DurableWakeInput, send: 
   if (delayMs === undefined || record.attempts >= MAX_DURABLE_WAKE_ATTEMPTS) {
     // The next claim would park it anyway; park it now so the operator sees
     // why, rather than after a wait that can never succeed.
-    parkRecords([record.idempotencyKey], "retry budget exhausted");
+    parkRecords([record.idempotencyKey], "retry budget exhausted", "attempts");
     return false;
   }
   clearRetryTimer(record.idempotencyKey);
@@ -601,12 +637,26 @@ export async function reloadDurableWakes(deps?: {
     return summary;
   }
 
-  const fresh = all.filter((record) => now - record.createdAt < DURABLE_WAKE_MAX_AGE_MS);
+  const fresh = all.filter((record) => {
+    const handler = ledgerState().handlers.get(record.kind);
+    let expiryMs: number | undefined;
+    if (handler?.expiresAt) {
+      try {
+        expiryMs = handler.expiresAt(record);
+      } catch {
+        expiryMs = undefined;
+      }
+    }
+    const effectiveExpiry =
+      typeof expiryMs === "number" && Number.isFinite(expiryMs) ? expiryMs : record.createdAt + DURABLE_WAKE_MAX_AGE_MS;
+    return now < effectiveExpiry;
+  });
   summary.expired = all.length - fresh.length;
 
   // A kind whose feature is switched off drops its whole queue, parked records
   // included: the operator has said this platform does not wake chats on exit.
   const kept: DurableWakeRecord[] = [];
+  let recoveredParked = 0;
   for (const record of fresh) {
     const handler = ledgerState().handlers.get(record.kind);
     const enabled = handler?.enabled ? await safeEnabled(handler) : true;
@@ -614,9 +664,27 @@ export async function reloadDurableWakes(deps?: {
       summary.disabled += 1;
       continue;
     }
+    if (
+      record.state === "parked" &&
+      (record.parkedReason === undefined || record.parkedReason === "per-boot-cap") &&
+      handler?.canRecoverParked
+    ) {
+      let recover = false;
+      try {
+        recover = handler.canRecoverParked(record, now);
+      } catch {
+        recover = false;
+      }
+      if (recover) {
+        const { parkedReason: _ignored, ...rest } = record;
+        kept.push({ ...rest, state: "pending", attempts: 0 });
+        recoveredParked += 1;
+        continue;
+      }
+    }
     kept.push(record);
   }
-  if (kept.length !== all.length) {
+  if (kept.length !== all.length || recoveredParked > 0) {
     writeRecords(kept);
   }
   if (summary.expired > 0) {
@@ -625,20 +693,21 @@ export async function reloadDurableWakes(deps?: {
   if (summary.disabled > 0) {
     logInfo(`wake ledger: dropped ${summary.disabled} record(s); exit notification is switched off`);
   }
+  if (recoveredParked > 0) {
+    logInfo(`wake ledger: recovered ${recoveredParked} parked record(s)`);
+  }
 
   const actionable = kept
     .filter((record) => record.state === "pending" && ledgerState().handlers.has(record.kind))
     // Most recent first: the newest exit is the one a chat is still waiting on.
     .toSorted((a, b) => b.createdAt - a.createdAt);
-  const take = actionable.slice(0, maxActions);
-  const overflow = actionable.slice(maxActions);
-  summary.parked += parkRecords(
-    overflow.map((record) => record.idempotencyKey),
-    `over the per-boot cap of ${maxActions}`,
-  );
 
+  // Per-boot cap applies only to immediate deliveries (turns opened on boot).
+  // Dropping closed waits and re-arming future timers open zero turns at boot
+  // and must never crowd out or park other pending waits.
+  const overflowDeliveries: string[] = [];
   let wakesSent = 0;
-  for (const record of take) {
+  for (const record of actionable) {
     const handler = ledgerState().handlers.get(record.kind);
     if (!handler) {
       continue;
@@ -664,6 +733,9 @@ export async function reloadDurableWakes(deps?: {
       continue;
     }
     if (action.action === "rearm") {
+      if (action.preserveAttempts) {
+        releaseDurableWakeAttempt(claim.record.idempotencyKey, claim.record.attempts);
+      }
       summary.rearmed += 1;
       const rearmSend = deps?.send ?? handler.send;
       void action.finished
@@ -679,6 +751,11 @@ export async function reloadDurableWakes(deps?: {
           });
         })
         .catch((err) => logWarn(`wake ledger: re-armed wake failed: ${errorText(err)}`));
+      continue;
+    }
+    if (wakesSent >= maxActions) {
+      releaseDurableWakeAttempt(claim.record.idempotencyKey, claim.record.attempts);
+      overflowDeliveries.push(claim.record.idempotencyKey);
       continue;
     }
     if (wakesSent > 0 && gapMs > 0) {
@@ -698,6 +775,7 @@ export async function reloadDurableWakes(deps?: {
       summary.failed += 1;
     }
   }
+  summary.parked += parkRecords(overflowDeliveries, `over the per-boot cap of ${maxActions}`, "per-boot-cap");
 
   return summary;
 }
