@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { moveColdSessionAccount, placeMovingSession, settleSessionAccountForTurn } from "./place-moving-session.js";
 import type { SessionPlacementDeps } from "./place-session-account.js";
@@ -381,5 +382,190 @@ describe("the account for a turn, on either path", () => {
     });
     expect(moved).toBe("anthropic:d4");
     expect(row.authProfileMove).toBeUndefined();
+  });
+});
+
+describe("a quiet session's free move under fill (T-1211)", () => {
+  const fillCfg = { auth: { placement: { strategy: "fill" } } } as PlayerOneConfig;
+  const spreadCfg = { auth: { placement: { strategy: "spread" } } } as PlayerOneConfig;
+  const cold = NOW - MIN;
+  const warm = NOW + 10 * MIN;
+
+  it("moves a cold auto session to the first available account in fill order and writes cache_cold", () => {
+    const recent = new RecentPlacements();
+    const row = entry({ authProfileOverride: "anthropic:d1", compactionCount: 3 });
+    const moved = settleSessionAccountForTurn({
+      entry: row,
+      cfg: fillCfg,
+      store: store(),
+      provider: "anthropic",
+      coldMove: { cacheColdAt: cold },
+      now: NOW,
+      deps: deps({ [FULL]: 0, "anthropic:d2": 10, "anthropic:d4": 20, "anthropic:d1": 94 }, recent),
+    });
+    expect(moved).toBe(FULL);
+    expect(row).toMatchObject({
+      authProfileOverride: FULL,
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 3,
+      authProfileMove: { from: "anthropic:d1", to: FULL, at: NOW, cause: "cache_cold" },
+      updatedAt: NOW,
+    });
+    expect(recent.count(FULL, NOW)).toBe(1);
+
+    // Moves back to first-in-order even when the current account is well below stopNewAt.
+    const lowUseRow = entry({ authProfileOverride: "anthropic:d1" });
+    expect(
+      moveColdSessionAccount({
+        entry: lowUseRow,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        cacheColdAt: NOW,
+        now: NOW,
+        deps: deps({ [FULL]: 40, "anthropic:d1": 10 }),
+      }),
+    ).toBe(FULL);
+    expect(lowUseRow.authProfileMove).toEqual({ from: "anthropic:d1", to: FULL, at: NOW, cause: "cache_cold" });
+  });
+
+  it("skips cooled or 100%-at-limit earlier accounts under fill and stays when already on the target", () => {
+    // First-in-order at 100% (fresh) and second in cooldown -> moves from d1 to d4.
+    const auth = store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
+    const row = entry({ authProfileOverride: "anthropic:d1" });
+    expect(
+      moveColdSessionAccount({
+        entry: row,
+        cfg: fillCfg,
+        store: auth,
+        provider: "anthropic",
+        cacheColdAt: cold,
+        now: NOW,
+        deps: deps({ [FULL]: 100, "anthropic:d2": 0, "anthropic:d4": 60, "anthropic:d1": 20 }),
+      }),
+    ).toBe("anthropic:d4");
+    expect(row.authProfileMove).toEqual({ from: "anthropic:d1", to: "anthropic:d4", at: NOW, cause: "cache_cold" });
+
+    // Already on the first-in-order account (even past stopNewAt, below 100%): stays with no move or placement count.
+    const recent = new RecentPlacements();
+    const firstRow = entry({ authProfileOverride: FULL });
+    expect(
+      moveColdSessionAccount({
+        entry: firstRow,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        cacheColdAt: cold,
+        now: NOW,
+        deps: deps({ [FULL]: 95, "anthropic:d2": 0, "anthropic:d4": 0, "anthropic:d1": 0 }, recent),
+      }),
+    ).toBeUndefined();
+    expect(firstRow.authProfileOverride).toBe(FULL);
+    expect(firstRow.authProfileMove).toBeUndefined();
+    expect(IDS.map((id) => recent.count(id, NOW))).toEqual([0, 0, 0, 0]);
+
+    // Every available account at 100% limit: stays on current.
+    const allAtLimitRow = entry({ authProfileOverride: "anthropic:d1" });
+    expect(
+      moveColdSessionAccount({
+        entry: allAtLimitRow,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        cacheColdAt: cold,
+        now: NOW,
+        deps: deps({ [FULL]: 100, "anthropic:d2": 100, "anthropic:d4": 100, "anthropic:d1": 100 }),
+      }),
+    ).toBeUndefined();
+    expect(allAtLimitRow.authProfileOverride).toBe("anthropic:d1");
+    expect(allAtLimitRow.authProfileMove).toBeUndefined();
+  });
+
+  it("keeps a warm session on its current account under fill", () => {
+    const row = entry({ authProfileOverride: "anthropic:d1" });
+    expect(
+      settleSessionAccountForTurn({
+        entry: row,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: deps({ [FULL]: 0, "anthropic:d2": 0, "anthropic:d4": 0, "anthropic:d1": 95 }),
+      }),
+    ).toBeUndefined();
+    expect(row.authProfileOverride).toBe("anthropic:d1");
+    expect(row.authProfileMove).toBeUndefined();
+
+    // Unknown cacheColdAt also stays.
+    expect(
+      moveColdSessionAccount({
+        entry: row,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        cacheColdAt: undefined,
+        now: NOW,
+        deps: deps({ [FULL]: 0, "anthropic:d1": 95 }),
+      }),
+    ).toBeUndefined();
+    expect(row.authProfileOverride).toBe("anthropic:d1");
+  });
+
+  it("keeps a hand-pinned session on its account under fill even when cold", () => {
+    for (const pinned of [
+      entry({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "user" }),
+      entry({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: undefined }),
+    ]) {
+      expect(
+        settleSessionAccountForTurn({
+          entry: pinned,
+          cfg: fillCfg,
+          store: store(),
+          provider: "anthropic",
+          coldMove: { cacheColdAt: cold },
+          now: NOW,
+          deps: deps({ [FULL]: 0, "anthropic:d2": 0, "anthropic:d4": 0, "anthropic:d1": 95 }),
+        }),
+      ).toBeUndefined();
+      expect(pinned.authProfileOverride).toBe("anthropic:d1");
+      expect(pinned.authProfileMove).toBeUndefined();
+    }
+  });
+
+  it("leaves spread unchanged: stays when under stopNewAt and moves to emptiest sibling when past stopNewAt", () => {
+    const underStop = entry({ authProfileOverride: "anthropic:d1" });
+    expect(
+      settleSessionAccountForTurn({
+        entry: underStop,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: deps({ [FULL]: 0, "anthropic:d2": 10, "anthropic:d4": 20, "anthropic:d1": 50 }),
+      }),
+    ).toBeUndefined();
+    expect(underStop.authProfileOverride).toBe("anthropic:d1");
+    expect(underStop.authProfileMove).toBeUndefined();
+
+    const pastStop = entry({ authProfileOverride: "anthropic:d1" });
+    expect(
+      settleSessionAccountForTurn({
+        entry: pastStop,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: deps({ [FULL]: 30, "anthropic:d2": 40, "anthropic:d4": 10, "anthropic:d1": 92 }),
+      }),
+    ).toBe("anthropic:d4");
+    expect(pastStop.authProfileMove).toEqual({
+      from: "anthropic:d1",
+      to: "anthropic:d4",
+      at: NOW,
+      cause: "cache_cold",
+    });
   });
 });
