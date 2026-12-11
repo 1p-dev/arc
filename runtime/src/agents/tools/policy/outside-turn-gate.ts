@@ -27,12 +27,14 @@ import { readRunTurnOrigin } from "../../turn-origin.js";
  * (`OUTSIDE_TURN_REFUSAL_MESSAGE`) and error code (`outside_turn`), naming no
  * policy, account, key or setting.
  *
- * Currently sandboxed/jailed agents are outside this gate: their own jail
- * already bounds them, and they serve strangers from their own workspace and
- * memory spaces. A sticky `public_agent_marks` entry alone never bypasses the
- * gate: once an agent is unjailed, its outside turns get the outside allowlist
- * like any other local agent. Coordinator-owned Engram sleep sessions likewise
- * keep their own admission boundary unchanged.
+ * Currently sandboxed/jailed agents are outside this gate for contact/visitor
+ * turns: their own jail already bounds them, and they serve strangers from
+ * their own workspace and memory spaces. Direct `api` and `hook` turns never
+ * bypass the gate, even on sandboxed/jailed or Engram agents (T-b491e53fd0ad,
+ * T-1211). A sticky `public_agent_marks` entry alone never bypasses the gate:
+ * once an agent is unjailed, its outside turns get the outside allowlist like
+ * any other local agent. Coordinator-owned Engram sleep sessions likewise keep
+ * their own admission boundary unchanged.
  */
 
 export const OUTSIDE_TURN_ERROR_CODE = "outside_turn" as const;
@@ -258,9 +260,9 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
   if (isToolAllowedOnOutsideTurn(ctx.toolName)) {
     return { allowed: true };
   }
-  const apiCheckTurn =
+  const explicitTurn =
     ctx.turnOrigin !== undefined ? ctx.turnOrigin : ctx.runId !== undefined ? readRunTurnOrigin(ctx.runId) : undefined;
-  if (apiCheckTurn?.origin === "api") {
+  if (explicitTurn?.origin === "api" || explicitTurn?.origin === "hook") {
     if (isAllowedInboundAttachmentRead(ctx)) {
       return { allowed: true };
     }

@@ -139,11 +139,17 @@ function startHookIngressTurn(params: {
   return turnOrigin;
 }
 
-function toolsFor(sessionKey: string, runId: string, cfg: PlayerOneConfig) {
+function toolsFor(
+  sessionKey: string,
+  runId: string,
+  cfg: PlayerOneConfig,
+  extra?: { sandboxed?: boolean; senderIsOwner?: boolean },
+) {
   const opts = {
     agentSessionKey: sessionKey,
     runId,
-    sandboxed: false,
+    sandboxed: extra?.sandboxed ?? false,
+    ...(extra?.senderIsOwner !== undefined ? { senderIsOwner: extra.senderIsOwner } : {}),
     config: cfg,
     callGateway: callGateway as never,
     loadSessionEntry: loadSessionEntry as never,
@@ -852,5 +858,74 @@ describe("T-1210 trusted webhook relay (Mai ruling b + F2/F3/F4)", () => {
       ownerAuthoritySource: "control-ui",
     });
     expect(nextOperatorTurn).toMatchObject({ origin: "operator", passedOn: false });
+  });
+
+  it("T-1211: approved relay target still wakes with operator rights when the hook turn runs with senderIsOwner=false (including sandboxed hook agent, while the hook turn itself hits the outside gate)", async () => {
+    const cfg = makeConfig({
+      outsideRelayTargets: [APPROVED_LEAD_TARGET],
+      trustedRelayHooks: [GRAFANA_HOOK_ID],
+    });
+    startHookIngressTurn({
+      cfg,
+      runId: "run-hook-non-owner-sandboxed",
+      hookSourceId: GRAFANA_HOOK_ID,
+    });
+
+    // Even when sandboxed, the hook turn itself hits the outside-turn gate for non-allowlisted tools.
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "exec",
+        agentId: LOCAL_AGENT,
+        sessionKey: HOOK_SESSION,
+        runId: "run-hook-non-owner-sandboxed",
+        sandboxed: true,
+      }),
+    ).toMatchObject({ allowed: false, code: OUTSIDE_TURN_ERROR_CODE });
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "teammate_send",
+        agentId: LOCAL_AGENT,
+        sessionKey: HOOK_SESSION,
+        runId: "run-hook-non-owner-sandboxed",
+        sandboxed: true,
+      }),
+    ).toEqual({ allowed: true });
+
+    // Relaying to the operator-named target with senderIsOwner=false still wakes the target with its own operator rights.
+    const hookTools = toolsFor(HOOK_SESSION, "run-hook-non-owner-sandboxed", cfg, {
+      sandboxed: false,
+      senderIsOwner: false,
+    });
+    const alertText = "Grafana alert: database primary disk > 90%";
+    const sendResult = (
+      await hookTools.teammateSend.execute("call-non-owner-relay", {
+        sessionKey: APPROVED_LEAD_TARGET,
+        message: alertText,
+      })
+    ).details as Record<string, unknown>;
+    expect(sendResult.status, JSON.stringify(sendResult)).toBe("accepted");
+
+    const delivered = lastDeliveredTo(APPROVED_LEAD_TARGET);
+    expect(delivered.provenance?.origin).toBe("operator");
+    expect(delivered.text).toContain("<<<EXTERNAL_UNTRUSTED_CONTENT id=");
+    expect(delivered.text).toContain(alertText);
+
+    const wokenLeadTurn = withSessionPassOnMark(
+      readTurnOrigin({
+        sessionKey: APPROVED_LEAD_TARGET,
+        inputProvenance: delivered.provenance,
+      }),
+      APPROVED_LEAD_TARGET,
+    );
+    expect(wokenLeadTurn.origin).toBe("operator");
+    holdRunTurnOrigin("run-lead-woken-non-owner-hook", wokenLeadTurn, APPROVED_LEAD_TARGET);
+    expect(
+      checkOutsideTurnToolCall({
+        toolName: "exec",
+        agentId: LOCAL_AGENT,
+        sessionKey: APPROVED_LEAD_TARGET,
+        runId: "run-lead-woken-non-owner-hook",
+      }),
+    ).toEqual({ allowed: true });
   });
 });
