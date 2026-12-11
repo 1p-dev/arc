@@ -1,6 +1,12 @@
 import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
 import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import {
+  isPlayerOneVoiceProxyReady,
+  PLAYER_ONE_VOICE_PROFILE_ID,
+  PLAYER_ONE_VOICE_PROVIDER_ID,
+  resolvePlayerOneVoiceProxyConfig,
+} from "../../canon/player-one-voice.js";
 import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -458,6 +464,14 @@ function accessStatusForTurn(
 ): ProviderAccessStatus {
   const provider = params.provider.trim().toLowerCase();
   const refuse = (reason: ProviderAccessReason): ProviderAccessStatus => ({ ok: false, provider, reason });
+  if (provider === PLAYER_ONE_VOICE_PROVIDER_ID && resolvePlayerOneVoiceProxyConfig().configured) {
+    if (isProviderSwitchedOff(provider, deps)) {
+      return refuse("switched-off");
+    }
+    return isPlayerOneVoiceProxyReady()
+      ? { ok: true, provider, profileId: PLAYER_ONE_VOICE_PROFILE_ID }
+      : refuse("unavailable");
+  }
   let store: AuthProfileStore;
   try {
     store = deps.authStore(params.agentDir);

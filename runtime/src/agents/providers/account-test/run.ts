@@ -197,7 +197,7 @@ export async function runAccountTest(target: AccountTestTarget, deps: AccountTes
           ok: false,
           method: `Tested this ${connectionProviderName(target.provider)} account`,
           reason: "unavailable",
-          message: connectionRefusal(target.provider, access.reason),
+          message: access.message ?? connectionRefusal(target.provider, access.reason),
         },
         deps.now() - started,
       );

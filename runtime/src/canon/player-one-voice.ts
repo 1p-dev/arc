@@ -55,6 +55,116 @@ export const PLAYER_ONE_VOICE_PURPOSES = ["transcription"] as const;
 /** Groq's OpenAI-compatible speech-to-text endpoint, which the platform key is for. */
 export const PLAYER_ONE_VOICE_UPSTREAM_BASE_URL = "https://api.groq.com/openai/v1";
 
+/**
+ * Optional base URL of the platform's model proxy for Player One Voice (for example
+ * `https://dev.example.com/groq`). When set, Player One Voice sends transcription and
+ * model-list requests there with the instance's own OIDC token for the `models` audience
+ * and does not need `GROQ_API_KEY`. When unset, today's direct Groq key path stays.
+ */
+export const PLAYER_ONE_VOICE_BASE_URL_ENV = "PLAYER_ONE_VOICE_BASE_URL";
+
+/** OIDC audience requested for the platform model proxy (1p-platform plan `per-tenant-secrets.md`, §6). */
+export const PLAYER_ONE_VOICE_MODELS_AUDIENCE = "models";
+
+/** Platform model proxy request body limit (matches Groq's 25 MB cap). */
+export const PLAYER_ONE_VOICE_PROXY_MAX_BYTES = 25 * 1024 * 1024;
+
+const PLAYER_ONE_VOICE_OPENAI_SUFFIX = "/openai/v1";
+const PLAYER_ONE_OIDC_ISSUER_ENV_NAME = "PLAYER_ONE_OIDC_ISSUER";
+const PLAYER_ONE_OIDC_CLIENT_ID_ENV_NAME = "PLAYER_ONE_OIDC_CLIENT_ID";
+const PLAYER_ONE_OIDC_CLIENT_SECRET_ENV_NAME = "PLAYER_ONE_OIDC_CLIENT_SECRET"; // secret-scan-ok: env var name
+
+export type PlayerOneVoiceProxyConfig =
+  | { configured: false }
+  | { configured: true; ok: true; baseUrl: string }
+  | { configured: true; ok: false; error: string };
+
+/**
+ * Resolve `PLAYER_ONE_VOICE_BASE_URL` into the OpenAI-compatible base URL whose
+ * `/audio/transcriptions` and `/models` paths the gateway calls. Accepts either
+ * the proxy root (`https://dev.example.com/groq`) or a value that already ends
+ * with `/openai/v1`, strips trailing slashes, and rejects non-HTTP(S) URLs,
+ * embedded credentials, query strings, and fragments.
+ */
+export function resolvePlayerOneVoiceProxyConfig(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): PlayerOneVoiceProxyConfig {
+  const raw = env[PLAYER_ONE_VOICE_BASE_URL_ENV]?.trim();
+  if (!raw) {
+    return { configured: false };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return {
+      configured: true,
+      ok: false,
+      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must be a valid http(s) URL.`,
+    };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return {
+      configured: true,
+      ok: false,
+      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must use http or https.`,
+    };
+  }
+  if (parsed.username || parsed.password) {
+    return {
+      configured: true,
+      ok: false,
+      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must not include credentials.`,
+    };
+  }
+  if (parsed.search || parsed.hash) {
+    return {
+      configured: true,
+      ok: false,
+      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must not include a query string or fragment.`,
+    };
+  }
+  const stripped = raw.replace(/\/+$/, "");
+  const baseUrl = stripped.endsWith(PLAYER_ONE_VOICE_OPENAI_SUFFIX)
+    ? stripped
+    : `${stripped}${PLAYER_ONE_VOICE_OPENAI_SUFFIX}`;
+  return { configured: true, ok: true, baseUrl };
+}
+
+/** The normalized OpenAI-compatible proxy base URL, or undefined when unset or invalid. */
+export function resolvePlayerOneVoiceProxyBaseUrl(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): string | undefined {
+  const config = resolvePlayerOneVoiceProxyConfig(env);
+  return config.configured && config.ok ? config.baseUrl : undefined;
+}
+
+/** Whether the instance has the OIDC client credentials needed to mint a platform token. */
+export function hasPlayerOneVoiceInstanceOidcEnv(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): boolean {
+  const issuer = env[PLAYER_ONE_OIDC_ISSUER_ENV_NAME]?.trim();
+  const clientId = env[PLAYER_ONE_OIDC_CLIENT_ID_ENV_NAME]?.trim();
+  const clientSecret = env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV_NAME]?.trim(); // secret-scan-ok: env lookup
+  if (!issuer || !clientId || !clientSecret) {
+    return false;
+  }
+  try {
+    const url = new URL(issuer);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+/** True when Player One Voice is configured to use the platform proxy and has instance OIDC credentials to call it. */
+export function isPlayerOneVoiceProxyReady(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): boolean {
+  const config = resolvePlayerOneVoiceProxyConfig(env);
+  return config.configured && config.ok && hasPlayerOneVoiceInstanceOidcEnv(env);
+}
+
 /** Is this provider id a voice-only provider, which no chat surface may use? */
 export function isVoiceOnlyProvider(provider: string | undefined | null): boolean {
   return (

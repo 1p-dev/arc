@@ -8,6 +8,11 @@ import type { KindOrder, KindStoredLists } from "../agents/routing/kind-resolver
 import { productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import type { TurnContextInput } from "../agents/turn-use-scope.js";
+import {
+  isPlayerOneVoiceProxyReady,
+  PLAYER_ONE_VOICE_PROVIDER_ID,
+  resolvePlayerOneVoiceProxyConfig,
+} from "../canon/player-one-voice.js";
 import { isPersistentProviderAuthReason, ROTATE_WORTHY_REASONS } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { defaultAudioModelFor } from "./defaults.js";
@@ -87,16 +92,30 @@ export type RecordingTranscriberDeps = {
   turnContext?: TurnContextInput;
 };
 
-/** The providers holding a key the platform supplies (Player One Voice, when present). */
-export function listManagedInfrastructureProviders(): string[] {
+/** The providers the platform supplies (Player One Voice via the model proxy or a synced platform key). */
+export function listManagedInfrastructureProviders(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): string[] {
+  const proxy = resolvePlayerOneVoiceProxyConfig(env);
+  let stored: string[] = [];
   try {
-    return Object.values(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)
+    stored = Object.values(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)
       .filter((credential) => isManagedInfrastructureCredential(credential))
       .map((credential) => credential.provider);
   } catch {
-    // No readable auth store: no platform-supplied key.
-    return [];
+    // No readable auth store: no stored platform-supplied key.
+    stored = [];
   }
+  if (!proxy.configured) {
+    return stored;
+  }
+  // Proxy mode replaces the synced Groq key for Player One Voice: never advertise
+  // a stale stored profile when the proxy setting is invalid or lacks OIDC credentials.
+  const providers = stored.filter((provider) => normalizeMediaProviderId(provider) !== PLAYER_ONE_VOICE_PROVIDER_ID);
+  if (isPlayerOneVoiceProxyReady(env)) {
+    providers.unshift(PLAYER_ONE_VOICE_PROVIDER_ID);
+  }
+  return providers;
 }
 
 /** The production readers: the bundled transcribers, the platform's key, the seam and the routing store. */
