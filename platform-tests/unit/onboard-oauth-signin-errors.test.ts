@@ -2,6 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
+
+useVitestBundledPlugins(["anthropic", "anthropic-subscription", "openai-codex", "xai", "xai-subscription"]);
 
 /**
  * Every way a subscription sign-in can fail answers with its own clear error.
