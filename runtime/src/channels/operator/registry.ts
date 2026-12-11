@@ -88,6 +88,7 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
+import { channelCanAnswerAsOperator } from "./inbound-authority.js";
 import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
@@ -3172,20 +3173,36 @@ export function listOpenOperatorQuestionsDeliveredTo(sessionKey: string): Operat
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT DISTINCT r.*
+      `SELECT DISTINCT r.*, d.channel AS deliveryChannel
        FROM operator_request_deliveries d
        JOIN operator_requests r ON r.id = d.requestId
        WHERE d.sessionKey = ?
-         AND LOWER(d.channel) != 'email'
          AND r.status = 'pending'
          AND ${R_BEFORE_DEADLINE}
          AND COALESCE(r.expectsReply, 1) = 1
          AND (d.expiresAt IS NULL OR d.expiresAt > ?)
-       ORDER BY r.createdAt ASC
-       LIMIT 20`,
+       ORDER BY r.createdAt ASC`,
     )
-    .all(...sqlParams(key, nowIsoString(), nowIsoString())) as Row[];
-  return hydrateRows(db, rows);
+    .all(...sqlParams(key, nowIsoString(), nowIsoString())) as Array<Row & { deliveryChannel?: unknown }>;
+  const seen = new Set<string>();
+  const allowed: Row[] = [];
+  for (const row of rows) {
+    if (!channelCanAnswerAsOperator(typeof row.deliveryChannel === "string" ? row.deliveryChannel : "")) {
+      continue;
+    }
+    const id = String(row.id ?? "");
+    if (id && seen.has(id)) {
+      continue;
+    }
+    if (id) {
+      seen.add(id);
+    }
+    allowed.push(row);
+    if (allowed.length >= 20) {
+      break;
+    }
+  }
+  return hydrateRows(db, allowed);
 }
 
 /**
@@ -3208,9 +3225,9 @@ export async function answerOperatorRequestFromConversation(params: {
   if (!delivery) {
     return { ok: false, sourceHandled: false, error: "not_delivered_here" };
   }
-  // Inbound email never counts as the operator (D-1211): refuse answering an
-  // operator question on the operator's behalf from an email conversation.
-  if (delivery.channel.trim().toLowerCase() === "email") {
+  // Channels that cannot carry operator authority (D-1211) cannot answer an
+  // operator question on the operator's behalf from a conversation.
+  if (!channelCanAnswerAsOperator(delivery.channel)) {
     return { ok: false, sourceHandled: false, error: "email_not_operator_channel" };
   }
   const request = getOperatorRequest(params.requestId);
@@ -3227,10 +3244,10 @@ export function isConfiguredOperatorChannelTarget(params: {
   accountId?: string;
   conversationId: string;
 }): boolean {
-  // Inbound email never counts as the operator (D-1211): verified email rows on
-  // the primary operator contact card still receive outbound alerts, but never
-  // authorize inbound operator answers, choices, or explanations.
-  if (params.channel.trim().toLowerCase() === "email") {
+  // Non-operator inbound channels (D-1211) still receive outbound alerts when
+  // verified on the primary operator contact card, but never authorize inbound
+  // operator answers, choices, or explanations.
+  if (!channelCanAnswerAsOperator(params.channel)) {
     return false;
   }
   const configuredTargets = readConfig().channels[params.channel];
