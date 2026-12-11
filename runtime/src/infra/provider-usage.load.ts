@@ -170,11 +170,18 @@ async function resolveProviderUsageSnapshotRaw(params: {
       now: () => params.now,
     });
     const storedFetchedAt = params.auth.account?.fetchedAt;
+    const backstopKey = `${params.auth.profileId ?? ""}\0${virtual.via.ref}`;
+    const lastBackstopAttempt = recentVirtualPlanBackstopAttempts.get(backstopKey);
     const planStaleForDailyBackstop =
       typeof storedFetchedAt === "number" &&
       Number.isFinite(storedFetchedAt) &&
       storedFetchedAt > 0 &&
-      params.now - storedFetchedAt >= PLAN_REFRESH_MAX_AGE_MS;
+      params.now - storedFetchedAt >= PLAN_REFRESH_MAX_AGE_MS &&
+      (lastBackstopAttempt === undefined || params.now - lastBackstopAttempt >= PLAN_REFRESH_MAX_AGE_MS);
+    const forcePlanRefresh = Boolean(params.refreshContext?.force || planStaleForDailyBackstop);
+    if (forcePlanRefresh) {
+      recentVirtualPlanBackstopAttempts.set(backstopKey, params.now);
+    }
     const conn: AdapterConnectionContext = {
       connectionProfileId: virtual.via.connectionProfileId,
       providerId: virtual.connectionProviderId,
@@ -190,7 +197,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
       upstreamProvider: virtual.upstreamProvider,
       accountKind: virtual.accountKind,
       ...(virtual.planHint ? { planHint: virtual.planHint } : {}),
-      ...(params.refreshContext?.force || planStaleForDailyBackstop ? { forcePlanRefresh: true } : {}),
+      ...(forcePlanRefresh ? { forcePlanRefresh: true } : {}),
     };
     return await adapter.fetchAccountUsage(conn, virtual.via);
   }
@@ -245,6 +252,7 @@ async function fetchProviderUsageSnapshot(params: {
 }
 
 const providerUsageOrchestrator = new ProviderUsageOrchestrator();
+const recentVirtualPlanBackstopAttempts = new Map<string, number>();
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -445,6 +453,7 @@ export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnaps
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
 export function resetProviderUsageSummaryCacheForTests(): void {
   providerUsageOrchestrator.reset();
+  recentVirtualPlanBackstopAttempts.clear();
   resetDirectAccountPlanRefreshStateForTests();
 }
 

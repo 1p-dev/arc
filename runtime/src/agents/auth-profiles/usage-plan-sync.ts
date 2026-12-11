@@ -241,9 +241,16 @@ export async function refreshDirectAccountPlanFromUsageSnapshot(
     return undefined;
   }
 
-  // Fallback for providers whose usage endpoint carries the current tier directly (e.g. Codex `/wham/usage`)
-  // even when identity lookup is unavailable: persist the fresher plan without wiping email/org metadata.
-  if (formattedSnapPlan && (snapshotPlanDiffers || isStaleOrMissing)) {
+  // Fallback for providers whose usage endpoint carries a live tier directly (e.g. Codex `/wham/usage`)
+  // even when identity lookup is unavailable. Never run on an echoed stored label stamped by
+  // `stampAccountIdentity` (where plan === storedPlan and planObservedAt === storedFetchedAt or absent),
+  // or a failing identity endpoint at >= 24h would fabricate `fetchedAt = now` for a label nobody read.
+  const hasExplicitFresherPlanObservation =
+    typeof snapshot.planObservedAt === "number" &&
+    Number.isFinite(snapshot.planObservedAt) &&
+    snapshot.planObservedAt > 0 &&
+    snapshot.planObservedAt > (storedFetchedAt ?? 0);
+  if (formattedSnapPlan && (snapshotPlanDiffers || (isStaleOrMissing && hasExplicitFresherPlanObservation))) {
     const patchAccount: StoredProviderAccount = {
       provider: auth.provider,
       profileSource: "oauth",

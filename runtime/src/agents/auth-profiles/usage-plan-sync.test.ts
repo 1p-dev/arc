@@ -327,20 +327,24 @@ describe("refreshDirectAccountPlanFromUsageSnapshot", () => {
     expect(fetchXai).toHaveBeenCalledTimes(1);
     expect(upsertXai).toHaveBeenCalledTimes(1);
 
-    // Case C: Stale Anthropic account whose /api/oauth/profile keeps failing (403) -> 1 read, 0 writes in 1h.
+    // Case C: Stale Anthropic account (>= 24h) whose /api/oauth/profile keeps failing (403),
+    // even when snapshot.plan carries the echoed stored planLabel + fetchedAt from stampAccountIdentity ->
+    // 1 read, 0 upserts across 1h (must never fabricate fetchedAt = now for an echoed label).
     const fetch403 = vi.fn(async () => undefined);
     const upsert403 = vi.fn();
     for (let i = 0; i < 12; i += 1) {
-      await refreshDirectAccountPlanFromUsageSnapshot(
+      const patch = await refreshDirectAccountPlanFromUsageSnapshot(
         {
           snapshot: {
             provider: "anthropic",
             displayName: "Claude",
             profileId: "anthropic:default",
+            plan: "Claude Max 5x",
+            planObservedAt: T0,
             windows: [{ label: "5h", usedPercent: 10 }],
           },
           auth: makeAuth(),
-          now: T0 + PLAN_REFRESH_MAX_AGE_MS + i * 5 * 60_000,
+          now: T0 + PLAN_REFRESH_MAX_AGE_MS + 60 * 60_000 + i * 5 * 60_000,
           agentDir: "/tmp/test-agent-dir",
           fetchFn: vi.fn() as unknown as typeof fetch,
         },
@@ -351,6 +355,7 @@ describe("refreshDirectAccountPlanFromUsageSnapshot", () => {
           upsertAccount: upsert403 as never,
         },
       );
+      expect(patch).toBeUndefined();
     }
     expect(fetch403).toHaveBeenCalledTimes(1);
     expect(upsert403).toHaveBeenCalledTimes(0);

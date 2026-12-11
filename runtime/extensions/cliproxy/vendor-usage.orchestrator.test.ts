@@ -599,4 +599,54 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
       planObservedAt: t0 + 2 * TEN_MINUTES_MS + 60_000,
     });
   });
+
+  it("gates the router daily plan backstop so a 403 /api/oauth/profile does not hammer every 10 minutes when fetchedAt >= 24h", async () => {
+    const t0 = Date.parse("2026-12-11T10:00:00Z");
+    const staleFetchedAt = t0 - 25 * 60 * 60 * 1000;
+    let profileCalls = 0;
+
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/auth-files")) {
+        return json({
+          files: [
+            {
+              auth_index: "idx-a8",
+              type: "claude",
+              status: "active",
+              email: "d3@example.com",
+            },
+          ],
+        });
+      }
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { url?: string };
+      if (parsed.url?.includes("/api/oauth/profile")) {
+        profileCalls += 1;
+        return json({ status_code: 403, body: JSON.stringify({ error: "forbidden" }) });
+      }
+      return json({
+        status_code: 200,
+        body: JSON.stringify({
+          five_hour: { utilization: 25, resets_at: "2026-12-11T15:00:00Z" },
+          seven_day: { utilization: 10, resets_at: "2026-12-18T10:00:00Z" },
+        }),
+      });
+    }) as unknown as typeof fetch;
+
+    const auth = routerAuths([{ ref: "idx-a8", type: "claude", prefix: "a8" }]).map((entry) => ({
+      ...entry,
+      account: {
+        ...entry.account,
+        plan: "Claude Max 5x",
+        fetchedAt: staleFetchedAt,
+      },
+    }));
+
+    // 6 polls across 1 hour (t0, +10m, +20m, +30m, +40m, +50m): the daily backstop triggers once at t0,
+    // then the 30-min miss cache holds so at most 2 profile calls occur in 60 min (<= 1 per 30 min).
+    for (let i = 0; i < 6; i += 1) {
+      await loadProviderUsageSummary({ config: {}, now: t0 + i * TEN_MINUTES_MS, auth, fetch: fetchFn });
+      await flushBackgroundRefresh();
+    }
+    expect(profileCalls).toBeLessThanOrEqual(2);
+  });
 });
