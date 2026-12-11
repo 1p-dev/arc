@@ -888,6 +888,7 @@ export class VaultStore {
   #unlockState: "unknown" | "unlocked" | "locked" = "unknown";
   #fingerprintKey?: Buffer;
   #fingerprintKeyPromise?: Promise<Buffer>;
+  #fullSyncDepth = 0;
   #closed = false;
 
   constructor(options: VaultStoreOptions = {}) {
@@ -924,8 +925,12 @@ export class VaultStore {
     // synchronous = NORMAL matches 1p.db, usage.db, journal.db, sessions.db,
     // orchestration.db, and resource-store: in WAL mode NORMAL cannot corrupt
     // the file and a process crash loses nothing, while removing an inline
-    // fdatasync from every vault_audit commit on the event loop (a host power
-    // cut may lose the last few commits).
+    // fdatasync from every vault_audit and grant commit on the event loop (a
+    // host power cut may lose the last few audit/grant commits). Rare
+    // item-material and key writes (`createItem`, `importItem`, `replaceItem`,
+    // `rewrapDataKeys`, and system fingerprint key creation) temporarily switch
+    // to `synchronous = FULL` via `#withFullSynchronous` so rotated OAuth
+    // refresh tokens and keys survive a power cut.
     this.#db.exec(
       "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
     );
@@ -1192,32 +1197,34 @@ export class VaultStore {
     const id = randomUUID();
     const now = this.#now();
     const encrypted = await this.#encryptItem(id, 1, metadata, material);
-    this.#db.exec("BEGIN IMMEDIATE");
-    try {
-      this.#db
-        .prepare(
-          `INSERT INTO vault_items
-             (id, project_id, access_mode, creator_type, creator_id, creator_project_id, status,
-              current_version, policy_epoch, created_at, updated_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'active', 1, 1, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          projectId ?? null,
-          accessMode,
-          creator.principalType,
-          creator.principalId ?? "",
-          creator.projectId ?? "",
-          now,
-          now,
-          input.expiresAt ?? null,
-        );
-      this.#insertVersion(id, 1, encrypted, fingerprint, now);
-      this.#db.exec("COMMIT");
-    } catch (error) {
-      this.#db.exec("ROLLBACK");
-      throw error;
-    }
+    this.#withFullSynchronous(() => {
+      this.#db.exec("BEGIN IMMEDIATE");
+      try {
+        this.#db
+          .prepare(
+            `INSERT INTO vault_items
+               (id, project_id, access_mode, creator_type, creator_id, creator_project_id, status,
+                current_version, policy_epoch, created_at, updated_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'active', 1, 1, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            projectId ?? null,
+            accessMode,
+            creator.principalType,
+            creator.principalId ?? "",
+            creator.projectId ?? "",
+            now,
+            now,
+            input.expiresAt ?? null,
+          );
+        this.#insertVersion(id, 1, encrypted, fingerprint, now);
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
+      }
+    });
     hardenDatabaseFiles(this.#dbPath);
     return {
       id,
@@ -1279,37 +1286,39 @@ export class VaultStore {
       const fingerprint = await this.fingerprintMaterial(material);
       const encrypted = await this.#encryptItem(id, 1, metadata, material);
       const now = this.#now();
-      this.#db.exec("BEGIN IMMEDIATE");
-      try {
-        this.#db
-          .prepare(
-            `INSERT INTO vault_items
-               (id, project_id, access_mode, creator_type, creator_id, creator_project_id, status,
-                current_version, policy_epoch, created_at, updated_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)`,
-          )
-          .run(
-            id,
-            projectId ?? null,
-            input.accessMode,
-            creator.principalType,
-            creator.principalId ?? "",
-            creator.projectId ?? "",
-            input.status,
-            now,
-            now,
-            input.expiresAt ?? null,
-          );
-        this.#insertVersion(id, 1, encrypted, fingerprint, now);
-        for (const grant of input.grants) {
-          const built = this.#buildGrant({ ...grant, itemId: id, createdBy: importedBy });
-          this.#writeGrantRow(built.grant, built.principal);
+      this.#withFullSynchronous(() => {
+        this.#db.exec("BEGIN IMMEDIATE");
+        try {
+          this.#db
+            .prepare(
+              `INSERT INTO vault_items
+                 (id, project_id, access_mode, creator_type, creator_id, creator_project_id, status,
+                  current_version, policy_epoch, created_at, updated_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)`,
+            )
+            .run(
+              id,
+              projectId ?? null,
+              input.accessMode,
+              creator.principalType,
+              creator.principalId ?? "",
+              creator.projectId ?? "",
+              input.status,
+              now,
+              now,
+              input.expiresAt ?? null,
+            );
+          this.#insertVersion(id, 1, encrypted, fingerprint, now);
+          for (const grant of input.grants) {
+            const built = this.#buildGrant({ ...grant, itemId: id, createdBy: importedBy });
+            this.#writeGrantRow(built.grant, built.principal);
+          }
+          this.#db.exec("COMMIT");
+        } catch (error) {
+          this.#db.exec("ROLLBACK");
+          throw error;
         }
-        this.#db.exec("COMMIT");
-      } catch (error) {
-        this.#db.exec("ROLLBACK");
-        throw error;
-      }
+      });
     } finally {
       material.fill(0);
     }
@@ -1345,23 +1354,25 @@ export class VaultStore {
     const itemId = current.id;
     const encrypted = await this.#encryptItem(itemId, version, metadata, material);
     const fingerprint = await this.fingerprintMaterial(material);
-    this.#db.exec("BEGIN IMMEDIATE");
-    try {
-      this.#insertVersion(itemId, version, encrypted, fingerprint, now);
-      const result = this.#db
-        .prepare(
-          `UPDATE vault_items SET current_version = ?, updated_at = ?, expires_at = ?
-           WHERE id = ? AND current_version = ?`,
-        )
-        .run(version, now, input.expiresAt ?? null, itemId, input.expectedCurrentVersion ?? current.currentVersion);
-      if (result.changes !== 1) {
-        throw new Error("Vault item changed during replacement");
+    this.#withFullSynchronous(() => {
+      this.#db.exec("BEGIN IMMEDIATE");
+      try {
+        this.#insertVersion(itemId, version, encrypted, fingerprint, now);
+        const result = this.#db
+          .prepare(
+            `UPDATE vault_items SET current_version = ?, updated_at = ?, expires_at = ?
+             WHERE id = ? AND current_version = ?`,
+          )
+          .run(version, now, input.expiresAt ?? null, itemId, input.expectedCurrentVersion ?? current.currentVersion);
+        if (result.changes !== 1) {
+          throw new Error("Vault item changed during replacement");
+        }
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
       }
-      this.#db.exec("COMMIT");
-    } catch (error) {
-      this.#db.exec("ROLLBACK");
-      throw error;
-    }
+    });
     return {
       ...current,
       currentVersion: version,
@@ -1531,43 +1542,45 @@ export class VaultStore {
         }),
       })),
     );
-    this.#db.exec("BEGIN IMMEDIATE");
-    try {
-      const updateVersion = this.#db.prepare(
-        `UPDATE vault_versions SET key_provider = ?, key_id = ?, key_algorithm = ?, wrapped_key = ?
-         WHERE item_id = ? AND version = ? AND key_id = ?`,
-      );
-      for (const { row, wrapped } of versionUpdates) {
-        updateVersion.run(
-          wrapped.provider,
-          wrapped.keyId,
-          wrapped.algorithm,
-          wrapped.data,
-          row.item_id,
-          row.version,
-          row.key_id,
+    this.#withFullSynchronous(() => {
+      this.#db.exec("BEGIN IMMEDIATE");
+      try {
+        const updateVersion = this.#db.prepare(
+          `UPDATE vault_versions SET key_provider = ?, key_id = ?, key_algorithm = ?, wrapped_key = ?
+           WHERE item_id = ? AND version = ? AND key_id = ?`,
         );
-      }
-      const updateSystem = this.#db.prepare(
-        `UPDATE vault_system_secrets SET key_provider = ?, key_id = ?, key_algorithm = ?, wrapped_key = ?
-         WHERE name = ? AND version = ? AND key_id = ?`,
-      );
-      for (const { row, wrapped } of systemUpdates) {
-        updateSystem.run(
-          wrapped.provider,
-          wrapped.keyId,
-          wrapped.algorithm,
-          wrapped.data,
-          row.name,
-          row.version,
-          row.key_id,
+        for (const { row, wrapped } of versionUpdates) {
+          updateVersion.run(
+            wrapped.provider,
+            wrapped.keyId,
+            wrapped.algorithm,
+            wrapped.data,
+            row.item_id,
+            row.version,
+            row.key_id,
+          );
+        }
+        const updateSystem = this.#db.prepare(
+          `UPDATE vault_system_secrets SET key_provider = ?, key_id = ?, key_algorithm = ?, wrapped_key = ?
+           WHERE name = ? AND version = ? AND key_id = ?`,
         );
+        for (const { row, wrapped } of systemUpdates) {
+          updateSystem.run(
+            wrapped.provider,
+            wrapped.keyId,
+            wrapped.algorithm,
+            wrapped.data,
+            row.name,
+            row.version,
+            row.key_id,
+          );
+        }
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
       }
-      this.#db.exec("COMMIT");
-    } catch (error) {
-      this.#db.exec("ROLLBACK");
-      throw error;
-    }
+    });
     return versionUpdates.length + systemUpdates.length;
   }
 
@@ -2812,27 +2825,54 @@ export class VaultStore {
       keyProvider: this.#requiredProvider(),
     });
     const now = this.#now();
-    this.#db
-      .prepare(
-        `INSERT INTO vault_system_secrets
-          (name, version, payload_algorithm, nonce, authentication_tag, ciphertext,
-           key_provider, key_id, key_algorithm, wrapped_key, created_at)
-         VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        FINGERPRINT_KEY_NAME,
-        encrypted.algorithm,
-        encrypted.nonce,
-        encrypted.authenticationTag,
-        encrypted.ciphertext,
-        encrypted.wrappedKey.provider,
-        encrypted.wrappedKey.keyId,
-        encrypted.wrappedKey.algorithm,
-        encrypted.wrappedKey.data,
-        now,
-      );
+    this.#withFullSynchronous(() => {
+      this.#db
+        .prepare(
+          `INSERT INTO vault_system_secrets
+            (name, version, payload_algorithm, nonce, authentication_tag, ciphertext,
+             key_provider, key_id, key_algorithm, wrapped_key, created_at)
+           VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          FINGERPRINT_KEY_NAME,
+          encrypted.algorithm,
+          encrypted.nonce,
+          encrypted.authenticationTag,
+          encrypted.ciphertext,
+          encrypted.wrappedKey.provider,
+          encrypted.wrappedKey.keyId,
+          encrypted.wrappedKey.algorithm,
+          encrypted.wrappedKey.data,
+          now,
+        );
+    });
     this.#fingerprintKey = value;
     return value;
+  }
+
+  /**
+   * Run a synchronous DB write under `PRAGMA synchronous = FULL` so secret
+   * material, rotated OAuth/router credentials, and wrapped keys survive a
+   * host power cut, then restore `NORMAL` for routine audit and grant writes.
+   *
+   * Must run outside any active transaction (SQLite forbids changing
+   * `synchronous` inside a transaction) and without `await`, so nothing can
+   * interleave while `FULL` is active.
+   */
+  #withFullSynchronous<T>(fn: () => T): T {
+    const switched = this.#fullSyncDepth === 0;
+    if (switched) {
+      this.#db.exec("PRAGMA synchronous = FULL");
+    }
+    this.#fullSyncDepth += 1;
+    try {
+      return fn();
+    } finally {
+      this.#fullSyncDepth -= 1;
+      if (switched) {
+        this.#db.exec("PRAGMA synchronous = NORMAL");
+      }
+    }
   }
 
   #getSystemSecret(name: string): SystemSecretRow | undefined {
