@@ -921,8 +921,13 @@ export class VaultStore {
     // trim frees, in steps (`reclaimFreePages`); an older one is turned over
     // once, by the audit trim's sweep and never here at boot
     // (`convertToIncrementalAutoVacuum`).
+    // synchronous = NORMAL matches 1p.db, usage.db, journal.db, sessions.db,
+    // orchestration.db, and resource-store: in WAL mode NORMAL cannot corrupt
+    // the file and a process crash loses nothing, while removing an inline
+    // fdatasync from every vault_audit commit on the event loop (a host power
+    // cut may lose the last few commits).
     this.#db.exec(
-      "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
+      "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
     );
     // A WAL that grew for a large write (the audit trim's first pass, the
     // one-off rewrite in `convertToIncrementalAutoVacuum`) is cut back to this
