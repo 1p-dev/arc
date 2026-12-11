@@ -165,7 +165,7 @@ describe("division_rename tool", () => {
     }
   });
 
-  it("refuses workers, unrelated branch managers, and sandboxed, cross-instance, shared-chat, harness, unverified, or outside turns", async () => {
+  it("refuses workers, unrelated managers, and sandboxed, cross-instance, shared, harness, or outside turns", async () => {
     expect(
       detailsOf(await insideTool(WORKER).execute("w1", { arcDivision: DIVISION, name: "Platform" })),
     ).toMatchObject({
@@ -183,12 +183,10 @@ describe("division_rename tool", () => {
     });
 
     holdRunTurnOrigin("r-missing-sbx", { origin: "operator", passedOn: false }, ROOT);
-    const unknownSandbox = createDivisionRenameTool({ sessionKey: ROOT, runId: "r-missing-sbx" });
-    expect(detailsOf(await unknownSandbox.execute("nosbx", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject(
-      {
-        status: "forbidden",
-      },
-    );
+    const noSbx = createDivisionRenameTool({ sessionKey: ROOT, runId: "r-missing-sbx" });
+    expect(detailsOf(await noSbx.execute("nosbx", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
+      status: "forbidden",
+    });
 
     const noRun = createDivisionRenameTool({ sessionKey: ROOT, sandboxed: false });
     expect(detailsOf(await noRun.execute("norun", { arcDivision: DIVISION, name: "Platform" }))).toMatchObject({
