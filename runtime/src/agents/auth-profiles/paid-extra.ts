@@ -379,7 +379,7 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
       ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
       plan: rawPlan,
       planLabel: formattedPlan,
-      fetchedAt: observedAt,
+      fetchedAt: explicitPlanObservedAt ?? (sameSlot ? (prev?.fetchedAt ?? 0) : 0),
       details: { ...(sameSlot && prev?.details ? prev.details : {}), viaRef: cred.via.ref },
     };
   }
