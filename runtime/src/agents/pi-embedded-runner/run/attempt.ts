@@ -152,7 +152,7 @@ import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveProviderCapabilities } from "../../provider-capabilities.js";
 import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
-import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
+import { createOutboundTransportStreamWrapper, OutboundTransportError } from "../../providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
 import { isVirtualAccountProfileId, type VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
@@ -3388,8 +3388,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.authProfileId ? { profileId: params.authProfileId } : undefined,
       );
       let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
+      let outboundTransportError: OutboundTransportError | undefined;
       if (params.authProfileId) {
-        activeSession.agent.streamFunction = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
+        const wrappedOutbound = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
           agentDir,
           profileId: params.authProfileId,
           kind: "chat",
@@ -3397,7 +3398,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           onFailureTrace: (trace) => {
             virtualAccountFailureTrace = trace;
           },
+          onOutboundTransportError: (error) => {
+            outboundTransportError = error;
+          },
         });
+        activeSession.agent.streamFunction = (streamModel, streamContext, streamOptions) => {
+          outboundTransportError = undefined;
+          try {
+            return wrappedOutbound(streamModel, streamContext, streamOptions);
+          } catch (error) {
+            if (error instanceof OutboundTransportError) {
+              outboundTransportError = error;
+            }
+            throw error;
+          }
+        };
       }
 
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
@@ -5295,6 +5310,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           : {}),
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
         ...(virtualAccountFailureTrace ? { virtualAccountFailureTrace } : {}),
+        ...(outboundTransportError ? { outboundTransportError } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.
