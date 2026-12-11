@@ -224,7 +224,7 @@ function foldHit(id: string, score: number, file: string) {
 }
 
 const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:repos-test");
-const RANKER_CHOICE: HelperChoice = { kind: "judgement", step: "default", provider: "test", model: "jev-test" };
+const RANKER_CHOICE: HelperChoice = { kind: "judgement", step: "judgement", provider: "test", model: "jev-test" };
 
 function rankedDeps(scoresByPath: Record<string, number>): RankedSearchDeps {
   return {
