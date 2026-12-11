@@ -29,6 +29,7 @@ export function formatPinYieldNotice(params: {
   servedProfileId: string;
   modelId?: string;
   inPool?: boolean;
+  unavailable?: boolean;
   now?: number;
 }): PinYieldNotice {
   const now = params.now ?? Date.now();
@@ -41,7 +42,9 @@ export function formatPinYieldNotice(params: {
   const why =
     resetUntil !== undefined
       ? `${fromLabel} hit its limit (resets ${utcClockWithDate(resetUntil, now)})`
-      : `${fromLabel} is cooling down`;
+      : params.unavailable || !params.store.profiles?.[params.pinnedProfileId]
+        ? `${fromLabel} is unavailable right now`
+        : `${fromLabel} is cooling down`;
   const text = `${why}; moved this turn to ${toLabel}${poolPhrase}. Your pin stays on ${fromLabel}.`;
   return {
     text,

@@ -245,7 +245,10 @@ export function settleSessionAccount(params: {
     if (sessionAccountSource(entry) === "user") {
       return undefined;
     }
-    if (!isProfileUnavailableForModel(params.store, current, params.modelId, params.now)) {
+    if (
+      params.store.profiles[current] &&
+      !isProfileUnavailableForModel(params.store, current, params.modelId, params.now)
+    ) {
       return undefined;
     }
   }
@@ -296,16 +299,28 @@ export function placedAccountMovedAtLimit(params: {
    * so the run's own verdict keeps the move on the first limit turn (T-b9d12684d84c).
    */
   limitedThisRun?: ReadonlySet<string>;
+  /**
+   * Accounts removed or refused locally by outbound transport during this run (T-1211): treated like a real limit so
+   * the auto session row moves to the replacement account at once even after the old profile leaves `store.profiles`.
+   */
+  unavailableThisRun?: ReadonlySet<string>;
+  /** Provider id fallback when `startedOn` has already been removed from `store.profiles`. */
+  provider?: string;
   now?: number;
 }): string | undefined {
   const { store, startedOn, servedOn } = params;
   if (params.startedOnSource !== "auto" || !startedOn || !servedOn || startedOn === servedOn) {
     return undefined;
   }
-  // A real limit only: a short throttle or a transient error moves nothing for good.
-  if (params.limitedThisRun?.has(startedOn) !== true && !isProfileInUsageCooldown(store, startedOn, params.now)) {
+  const unavailable = params.unavailableThisRun?.has(startedOn) === true || !store.profiles[startedOn];
+  // A real limit or an unavailable/removed account only: a short throttle or transient error moves nothing for good.
+  if (
+    !unavailable &&
+    params.limitedThisRun?.has(startedOn) !== true &&
+    !isProfileInUsageCooldown(store, startedOn, params.now)
+  ) {
     return undefined;
   }
-  const provider = store.profiles[startedOn]?.provider;
+  const provider = store.profiles[startedOn]?.provider ?? params.provider;
   return provider && store.profiles[servedOn]?.provider === provider ? startedOn : undefined;
 }
