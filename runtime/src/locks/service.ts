@@ -17,7 +17,7 @@ import { boardOf, mergeLockRows, type LockBoardEntry } from "./board.js";
 import { admits, breakRow, queuePosition, releaseRow, settleResource } from "./decide.js";
 import { lockServiceState as state } from "./service-state.js";
 import { changeResource, listActiveLockRows } from "./store.js";
-import { afterLockChange, sweepDueLocks } from "./sweeper.js";
+import { afterLockChange, sweepDueLocks, type EndedHeldLockClaim } from "./sweeper.js";
 import type { LockHolder, LockRow } from "./types.js";
 import type { LockClaimInput } from "./validate.js";
 
@@ -51,6 +51,13 @@ function entryOf(board: readonly LockBoardEntry[], id: string): LockBoardEntry {
  * call's result, and timed out here, it is claiming again right now, so
  * neither owes it a wake.
  */
+/** Held claims that ended in `settled` (timed out during settlement). */
+function expiredHeldClaims(settled: readonly LockRow[]): EndedHeldLockClaim[] {
+  return settled
+    .filter((row) => row.state === "ended" && row.endReason === "expired")
+    .map((row) => ({ id: row.id, sessionKey: row.sessionKey }));
+}
+
 export async function claimLock(
   holder: LockHolder,
   input: LockClaimInput,
@@ -58,16 +65,23 @@ export async function claimLock(
 ): Promise<LockClaimOutcome> {
   const now = state.deps.now();
   const id = state.deps.newId();
-  const outcome = await changeResource<LockClaimOutcome>(input.resource, (rows) => {
+  const { outcome, endedHeld } = await changeResource<{
+    outcome: LockClaimOutcome;
+    endedHeld: EndedHeldLockClaim[];
+  }>(input.resource, (rows) => {
     const mine = rows.find((row) => row.sessionKey === holder.sessionKey)?.id;
     const settled = settleResource(rows, now, mine).map((row) =>
       row.id === mine && row.state === "ended" ? { ...row, notice: undefined } : row,
     );
+    const endedHeld = expiredHeldClaims(settled);
     const current = mergeLockRows(rows, settled);
     const own = current.find((row) => row.sessionKey === holder.sessionKey);
     if (own && own.kind !== input.kind) {
       const board = boardOf(current);
-      return { write: { update: settled }, result: { status: "kind-mismatch", claim: entryOf(board, own.id), board } };
+      return {
+        write: { update: settled },
+        result: { outcome: { status: "kind-mismatch", claim: entryOf(board, own.id), board }, endedHeld },
+      };
     }
     if (own) {
       const renewed: LockRow = {
@@ -86,13 +100,19 @@ export async function claimLock(
         own.state === "held"
           ? { status: "held", claim, renewed: true, board }
           : { status: "queued", claim, position: queuePosition(after, own.id) ?? 1, board };
-      return { write: { update: [...settled.filter((row) => row.id !== own.id), renewed] }, result };
+      return {
+        write: { update: [...settled.filter((row) => row.id !== own.id), renewed] },
+        result: { outcome: result, endedHeld },
+      };
     }
     const holders = current.filter((row) => row.state === "held");
     const queueEmpty = !current.some((row) => row.state === "waiting");
     const free = queueEmpty && admits(holders, input);
     if (!free && !opts.queue) {
-      return { write: { update: settled }, result: { status: "busy", board: boardOf(current) } };
+      return {
+        write: { update: settled },
+        result: { outcome: { status: "busy", board: boardOf(current) }, endedHeld },
+      };
     }
     const row: LockRow = {
       id,
@@ -116,9 +136,9 @@ export async function claimLock(
     const result: LockClaimOutcome = free
       ? { status: "held", claim, renewed: false, board }
       : { status: "queued", claim, position: queuePosition(after, id) ?? 1, board };
-    return { write: { insert: [row], update: settled }, result };
+    return { write: { insert: [row], update: settled }, result: { outcome: result, endedHeld } };
   });
-  await afterLockChange();
+  await afterLockChange(endedHeld);
   return outcome;
 }
 
@@ -127,27 +147,40 @@ export type LockReleaseOutcome = { status: "released" | "left" | "not-held"; boa
 /** Give back `resource`, or leave its queue. The next waiter is served and woken. */
 export async function releaseLock(sessionKey: string, resource: string): Promise<LockReleaseOutcome> {
   const now = state.deps.now();
-  const outcome = await changeResource<LockReleaseOutcome>(resource, (rows) => {
+  const { outcome, endedHeld } = await changeResource<{
+    outcome: LockReleaseOutcome;
+    endedHeld: EndedHeldLockClaim[];
+  }>(resource, (rows) => {
     const own = rows.find((row) => row.sessionKey === sessionKey);
     if (!own) {
       const settled = settleResource(rows, now);
       return {
         write: { update: settled },
-        result: { status: "not-held", board: boardOf(mergeLockRows(rows, settled)) },
+        result: {
+          outcome: { status: "not-held", board: boardOf(mergeLockRows(rows, settled)) },
+          endedHeld: expiredHeldClaims(settled),
+        },
       };
     }
     const released = releaseRow(own, now);
     const rest = rows.filter((row) => row.id !== own.id);
     const settled = settleResource(rest, now);
+    const endedHeld = [
+      ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey }] : []),
+      ...expiredHeldClaims(settled),
+    ];
     return {
       write: { update: [released, ...settled] },
       result: {
-        status: own.state === "held" ? "released" : "left",
-        board: boardOf(mergeLockRows(rest, settled)),
+        outcome: {
+          status: own.state === "held" ? "released" : "left",
+          board: boardOf(mergeLockRows(rest, settled)),
+        },
+        endedHeld,
       },
     };
   });
-  await afterLockChange();
+  await afterLockChange(endedHeld);
   return outcome;
 }
 
@@ -219,18 +252,37 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
   }
   const now = state.deps.now();
   const ended: string[] = [];
+  const endedHeld: EndedHeldLockClaim[] = [];
   try {
     for (const resource of resources) {
-      const endedIt = await changeResource<boolean>(resource, (rows) => {
+      const { endedIt, endedHeldForResource } = await changeResource<{
+        endedIt: boolean;
+        endedHeldForResource: EndedHeldLockClaim[];
+      }>(resource, (rows) => {
         // Read again under the change: a wait granted since the read is held
         // now, and stays when only waits are being left.
         const own = rows.find((row) => row.sessionKey === sessionKey && states.has(row.state));
         if (!own) {
-          return { write: { update: settleResource(rows, now) }, result: false };
+          const settled = settleResource(rows, now);
+          return {
+            write: { update: settled },
+            result: { endedIt: false, endedHeldForResource: expiredHeldClaims(settled) },
+          };
         }
         const rest = rows.filter((row) => row.id !== own.id);
-        return { write: { update: [releaseRow(own, now), ...settleResource(rest, now)] }, result: true };
+        const settled = settleResource(rest, now);
+        return {
+          write: { update: [releaseRow(own, now), ...settled] },
+          result: {
+            endedIt: true,
+            endedHeldForResource: [
+              ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey }] : []),
+              ...expiredHeldClaims(settled),
+            ],
+          },
+        };
       });
+      endedHeld.push(...endedHeldForResource);
       if (endedIt) {
         ended.push(resource);
       }
@@ -238,7 +290,7 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
   } finally {
     // A change that failed part way still committed the ones before it, and
     // the grants they owe go now, not at the next lock change or tick.
-    await afterLockChange();
+    await afterLockChange(endedHeld);
   }
   return ended;
 }
@@ -256,7 +308,10 @@ export async function breakLock(params: {
   claimId?: string;
 }): Promise<LockBreakOutcome> {
   const now = state.deps.now();
-  const outcome = await changeResource<LockBreakOutcome>(params.resource, (rows) => {
+  const { outcome, endedHeld } = await changeResource<{
+    outcome: LockBreakOutcome;
+    endedHeld: EndedHeldLockClaim[];
+  }>(params.resource, (rows) => {
     const targets = rows.filter(
       (row) => row.state === "held" && (params.claimId === undefined || row.id === params.claimId),
     );
@@ -266,16 +321,22 @@ export async function breakLock(params: {
     return {
       write: { update: [...broken, ...settled] },
       result: {
-        status: broken.length > 0 ? "broken" : "not-held",
-        broken: boardOf(targets),
-        board: boardOf(mergeLockRows(rest, settled)),
+        outcome: {
+          status: broken.length > 0 ? "broken" : "not-held",
+          broken: boardOf(targets),
+          board: boardOf(mergeLockRows(rest, settled)),
+        },
+        endedHeld: [
+          ...targets.map((row) => ({ id: row.id, sessionKey: row.sessionKey })),
+          ...expiredHeldClaims(settled),
+        ],
       },
     };
   });
   if (outcome.status === "broken") {
     log.info(`evt=lock-broken resource=${params.resource} count=${outcome.broken.length}`);
   }
-  await afterLockChange();
+  await afterLockChange(endedHeld);
   return outcome;
 }
 

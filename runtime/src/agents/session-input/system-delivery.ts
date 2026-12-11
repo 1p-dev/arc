@@ -1,6 +1,8 @@
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import type {
+  CancelSessionInputParams,
+  CancelSessionInputResult,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   SessionInputDeliveryStatusParams,
@@ -34,6 +36,14 @@ export async function getSystemSessionInputDeliveryStatus(
   params: SessionInputDeliveryStatusParams,
 ): Promise<SessionInputDeliveryStatusResult> {
   return await getSessionInputRuntime().deliveryStatus(params);
+}
+
+/**
+ * Cancel a queued or armed delivery in the gateway's durable session-input
+ * queue before its turn starts.
+ */
+export async function cancelSystemSessionInput(params: CancelSessionInputParams): Promise<CancelSessionInputResult> {
+  return await getSessionInputRuntime().cancel(params);
 }
 
 /**

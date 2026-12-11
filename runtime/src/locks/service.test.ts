@@ -98,7 +98,7 @@ describe("claim and release", () => {
     expect(delivered).toEqual([]);
 
     expect((await releaseLock("agent:main:a", "test-runner")).status).toBe("released");
-    expect(events()).toEqual([["agent:main:b", "granted", undefined]]);
+    expect(events()).toEqual([["agent:main:b", "granted", "interrupt"]]);
     expect(delivered[0]?.idempotencyKey).toBe("lock:claim-2:granted");
     expect(delivered[0]?.input).toMatchObject({ kind: "system", type: "lock" });
     const board = await lockStatus("test-runner");
@@ -168,7 +168,7 @@ describe("a halt leaves the session's queues", () => {
     ]);
 
     await releaseLock("agent:main:a", "test-runner");
-    expect(events()).toEqual([["agent:main:c", "granted", undefined]]);
+    expect(events()).toEqual([["agent:main:c", "granted", "interrupt"]]);
   });
 
   it("with nobody behind it, a later release grants no one and wakes no one", async () => {
@@ -192,7 +192,7 @@ describe("shared seats", () => {
     expect(delivered).toEqual([]);
 
     await releaseLock("agent:main:a", "machine:box");
-    expect(events()).toEqual([["agent:main:c", "granted", undefined]]);
+    expect(events()).toEqual([["agent:main:c", "granted", "interrupt"]]);
   });
 
   it("a seat with no stated count shuts nobody out", async () => {
@@ -216,7 +216,7 @@ describe("time-outs", () => {
     await runLockTick();
     expect(events()).toEqual([
       ["agent:main:a", "expired", undefined],
-      ["agent:main:b", "granted", undefined],
+      ["agent:main:b", "granted", "interrupt"],
     ]);
     expect((await lockStatus("test-runner"))[0]).toMatchObject({
       sessionKey: "agent:main:b",
@@ -234,7 +234,7 @@ describe("time-outs", () => {
     await runLockTick();
     expect(events()).toEqual([
       [harnessKey, "expired", undefined],
-      ["agent:main:b", "granted", undefined],
+      ["agent:main:b", "granted", "interrupt"],
     ]);
     expect(lockTimerArmedFor()).toBe(now + 20 * MIN);
   });
@@ -286,7 +286,7 @@ describe("the operator's break", () => {
     expect(outcome.status).toBe("broken");
     expect(events()).toEqual([
       ["agent:main:a", "broken", undefined],
-      ["agent:main:b", "granted", undefined],
+      ["agent:main:b", "granted", "interrupt"],
     ]);
     expect(delivered[0]?.input.text).toContain("the runner is wedged");
     expect(listEndedLockRows("test-runner", 5)[0]).toMatchObject({
@@ -317,7 +317,7 @@ describe("across a restart", () => {
     await startLockService();
     expect(events()).toEqual([
       ["agent:main:a", "expired", undefined],
-      ["agent:main:b", "granted", undefined],
+      ["agent:main:b", "granted", "interrupt"],
     ]);
     expect((await lockStatus("test-runner"))[0]).toMatchObject({ sessionKey: "agent:main:b", state: "held" });
   });
@@ -414,5 +414,77 @@ describe("a wake the queue did not take", () => {
     failWith(new Error("queue unavailable"));
     await expect(releaseLock("agent:main:a", "test-runner")).resolves.toMatchObject({ status: "released" });
     await expect(claimLock(holder("c"), claim(), { queue: true })).resolves.toMatchObject({ status: "queued" });
+  });
+});
+
+describe("grant wakes: interrupt promptly, never deliver stale grants", () => {
+  it("cancels a held claim's grant notice on release, break, and expiry, and never on leaving a wait", async () => {
+    const cancelled: Array<{ sessionKey: string; idempotencyKey: string }> = [];
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => {
+        delivered.push(params);
+        return { deliveryId: `d${delivered.length}`, status: "queued" };
+      },
+      cancel: async (params) => {
+        cancelled.push(params);
+        return { cancelled: true };
+      },
+    });
+
+    await claimLock(holder("a"), claim({ ttl_minutes: 10 }), { queue: false });
+    await claimLock(holder("b"), claim({ ttl_minutes: 10 }), { queue: true });
+    await claimLock(holder("c"), claim({ ttl_minutes: 10 }), { queue: true });
+    await claimLock(holder("d"), claim({ ttl_minutes: 10 }), { queue: true });
+
+    // Leaving a wait never held a claim, so no grant cancel is issued.
+    await releaseLock("agent:main:d", "test-runner");
+    expect(cancelled).toEqual([]);
+
+    // Releasing a held claim cancels its grant idempotency key and promotes b.
+    await releaseLock("agent:main:a", "test-runner");
+    expect(cancelled).toEqual([{ sessionKey: "agent:main:a", idempotencyKey: "lock:claim-1:granted" }]);
+
+    // Breaking b's held claim cancels b's grant notice and promotes c.
+    cancelled.length = 0;
+    await breakLock({ resource: "test-runner", reason: "operator break" });
+    expect(cancelled).toEqual([{ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }]);
+
+    // Expiring c's held claim cancels c's grant notice.
+    cancelled.length = 0;
+    now += 10 * MIN;
+    await runLockTick();
+    expect(cancelled).toEqual([{ sessionKey: "agent:main:c", idempotencyKey: "lock:claim-3:granted" }]);
+  });
+
+  it("drops an owed granted notice instead of enqueueing it when the claim is no longer current", async () => {
+    await claimLock(holder("a"), claim({ ttl_minutes: 10 }), { queue: false });
+    await claimLock(holder("b"), claim({ ttl_minutes: 5 }), { queue: true });
+
+    // Queue rejects the grant when a releases, leaving locks.notice = 'granted' in 1p.db.
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async () => {
+        throw new Error("queue unavailable");
+      },
+    });
+    await releaseLock("agent:main:a", "test-runner");
+
+    // Advance past b's 5-minute TTL before the retry fires, without sweeping first.
+    now += 6 * MIN;
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => {
+        delivered.push(params);
+        return { deliveryId: `d${delivered.length}`, status: "queued" };
+      },
+    });
+
+    // Claiming another resource triggers afterLockChange -> deliverOwed without settling test-runner.
+    await claimLock(holder("other"), claim({ resource: "other-resource" }), { queue: false });
+    expect(delivered).toEqual([]);
   });
 });

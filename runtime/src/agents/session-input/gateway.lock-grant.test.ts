@@ -1,0 +1,389 @@
+/**
+ * End-to-end lock grant wake delivery through `createGatewaySessionInputDeliveryService`
+ * against a real SQLite 1p.db (`locks` + `session_input_queue`):
+ *
+ * 1. A waiting session that stays in a running FIFO turn receives its `granted`
+ *    notice immediately on the interrupt steer path instead of waiting behind
+ *    `inFlightSessions` until the turn finishes (10 Dec incident).
+ * 2. A queued `granted` notice whose claim was released, broken, or expired
+ *    before delivery is dropped with a receipt on both the interrupt and FIFO
+ *    paths — including if the claim ends while an armed steer waits — so no
+ *    stale grant ever steers or starts a turn (11 Dec incident).
+ * 3. Non-grant lock notices (`expired`, `broken`, `wait-expired`) and ordinary
+ *    deliveries are untouched.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLockServiceDepsForTests } from "../../locks/service-state.js";
+import { claimLock, releaseLock } from "../../locks/service.js";
+import { stopLockService } from "../../locks/sweeper.js";
+import { readLockClaim } from "../../locks/validate.js";
+import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { createSessionInputQueueStore } from "./store.js";
+
+const mocks = vi.hoisted(() => ({
+  loadSessionEntry: vi.fn((sessionKey: string) => ({
+    cfg: { agents: { list: [{ id: "main", default: true }] } },
+    entry: { sessionId: `sid:${sessionKey}` },
+    canonicalKey: sessionKey,
+    storePath: "missing-sessions.db",
+  })),
+  steerSystemEntryIntoActiveRun: vi.fn<(...args: unknown[]) => boolean>(() => false),
+  steerIntoActiveRun: vi.fn<(...args: unknown[]) => boolean>(() => false),
+  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+  appendInlineUserTurnRejectionSystemEntry: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock("../../gateway/session-utils.js", () => ({
+  loadSessionEntry: mocks.loadSessionEntry,
+}));
+
+vi.mock("../steering.js", () => ({
+  steerSystemEntryIntoActiveRun: mocks.steerSystemEntryIntoActiveRun,
+  steerIntoActiveRun: mocks.steerIntoActiveRun,
+  withdrawMidTurnSteer: () => "unknown",
+}));
+
+vi.mock("../../gateway/system-entry.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../gateway/system-entry.js")>();
+  return {
+    ...original,
+    appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
+  };
+});
+
+vi.mock("../../gateway/inline-user-turn-limit.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../gateway/inline-user-turn-limit.js")>();
+  return {
+    ...original,
+    appendInlineUserTurnRejectionSystemEntry: mocks.appendInlineUserTurnRejectionSystemEntry,
+  };
+});
+
+import { createGatewaySessionInputDeliveryService } from "./gateway.js";
+
+const MIN = 60_000;
+const START = Date.UTC(2026, 11, 11, 10, 0, 0);
+
+let scratch = "";
+let now = START;
+let ids = 0;
+let services: Array<ReturnType<typeof createGatewaySessionInputDeliveryService>> = [];
+
+function claim(over: Record<string, unknown> = {}) {
+  const input = readLockClaim({ resource: "machine:runner-host", reason: "runner-host run", ttl_minutes: 20, ...over });
+  if ("error" in input) {
+    throw new Error(input.error);
+  }
+  return input;
+}
+
+function holder(name: string) {
+  return { sessionKey: `agent:main:${name}`, agentId: "main" };
+}
+
+type GatewayServiceParams = Parameters<typeof createGatewaySessionInputDeliveryService>[0];
+
+function createService(overrides?: {
+  runFromStoredAuthority?: GatewayServiceParams["runFromStoredAuthority"];
+  waitForRun?: GatewayServiceParams["subagent"]["waitForRun"];
+}) {
+  const store = createSessionInputQueueStore(getPlayerOneDb());
+  const runFromStoredAuthority = vi.fn<GatewayServiceParams["runFromStoredAuthority"]>(
+    overrides?.runFromStoredAuthority ?? (async () => ({ runId: "run-1" })),
+  );
+  const waitForRun = vi.fn<GatewayServiceParams["subagent"]["waitForRun"]>(
+    overrides?.waitForRun ?? (async () => ({ status: "ok" as const })),
+  );
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
+  const service = createGatewaySessionInputDeliveryService({
+    store,
+    now: () => now,
+    logger,
+    subagent: { waitForRun },
+    runFromStoredAuthority,
+  });
+  services.push(service);
+  return { service, store, runFromStoredAuthority, waitForRun, logger };
+}
+
+beforeEach(() => {
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "session-input-lock-grant-"));
+  setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
+  now = START;
+  ids = 0;
+  services = [];
+  mocks.loadSessionEntry.mockClear();
+  mocks.steerSystemEntryIntoActiveRun.mockReset().mockReturnValue(false);
+  mocks.steerIntoActiveRun.mockReset().mockReturnValue(false);
+});
+
+afterEach(() => {
+  for (const service of services.splice(0)) {
+    service.stop();
+  }
+  stopLockService();
+  setLockServiceDepsForTests(null);
+  setPlayerOneDbPathForTests(null);
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+describe("lock grant wake delivery through session-input", () => {
+  it("steers a grant into a running FIFO turn promptly instead of waiting for the turn to end", async () => {
+    let finishBusyTurn!: () => void;
+    const busyTurn = new Promise<{ status: "ok" }>((resolve) => {
+      finishBusyTurn = () => resolve({ status: "ok" });
+    });
+    const waitForRun = vi.fn(() => busyTurn);
+    const { service, runFromStoredAuthority } = createService({ waitForRun });
+    service.start();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: async (params) => await service.cancel(params),
+    });
+
+    // Session B starts a long-running FIFO turn (occupying inFlightSessions).
+    await service.deliver({
+      sessionKey: "agent:main:b",
+      idempotencyKey: "busy-turn-1",
+      input: { kind: "user", text: "work while waiting" },
+    });
+    await vi.waitFor(() => expect(runFromStoredAuthority).toHaveBeenCalledTimes(1));
+
+    // A holds runner-host, B queues with default on_expire ("wake").
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+
+    // B's running turn is streaming and accepts mid-turn system steers.
+    mocks.steerSystemEntryIntoActiveRun.mockImplementation((_sessionId, _entry, opts) => {
+      const callbacks = opts as { onQueued?: () => void; onDrained?: () => void };
+      callbacks.onQueued?.();
+      callbacks.onDrained?.();
+      return true;
+    });
+
+    // A releases runner-host while B's FIFO turn is still in flight.
+    await releaseLock("agent:main:a", "machine:runner-host");
+
+    // The grant notice reaches B's active run immediately via interrupt steering.
+    await vi.waitFor(() => expect(mocks.steerSystemEntryIntoActiveRun).toHaveBeenCalledTimes(1));
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "processed" });
+    // No second turn was needed; B's original FIFO turn is still running.
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+
+    finishBusyTurn();
+    await service.waitForIdle();
+  });
+
+  it("drops a stale queued grant notice on the FIFO path after the claim was released", async () => {
+    const { service, store, runFromStoredAuthority, logger } = createService();
+
+    // Queue notices while the delivery service is not yet started (simulates a notice
+    // trapped behind a busy turn or surviving a restart without cancel having run).
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await claimLock(holder("c"), claim(), { queue: true });
+
+    // A releases -> B is granted claim-2, notice queued in session_input_queue.
+    await releaseLock("agent:main:a", "machine:runner-host");
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "queued" });
+
+    // B releases claim-2 (promoting C to claim-3) before B's grant notice is delivered.
+    await releaseLock("agent:main:b", "machine:runner-host");
+
+    // Start draining: B's stale grant must be dropped without steering or starting a turn,
+    // while C's current grant for claim-3 IS delivered.
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "dropped" });
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:c", idempotencyKey: "lock:claim-3:granted" }),
+    ).toMatchObject({ status: "processed" });
+    expect(mocks.steerSystemEntryIntoActiveRun).not.toHaveBeenCalledWith(
+      "sid:agent:main:b",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+    expect(runFromStoredAuthority).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: "agent:main:c", clientMessageId: "lock:claim-3:granted" }),
+      undefined,
+      undefined,
+      undefined,
+      expect.any(Number),
+    );
+    expect(store.countQueued()).toBe(0);
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("evt=session-input-dropped-before-delivery"));
+  });
+
+  it("drops a stale grant notice on the interrupt path without steering or falling back to FIFO", async () => {
+    const { service, runFromStoredAuthority } = createService();
+    service.start();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async () => ({ deliveryId: "noop", status: "queued" }),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await releaseLock("agent:main:a", "machine:runner-host");
+    // B releases claim-2 before the interrupt delivery is processed.
+    await releaseLock("agent:main:b", "machine:runner-host");
+
+    // Even if a live run would accept steering, the pre-delivery check drops the stale grant first.
+    mocks.steerSystemEntryIntoActiveRun.mockReturnValue(true);
+
+    await service.deliver({
+      sessionKey: "agent:main:b",
+      idempotencyKey: "lock:claim-2:granted",
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "lock",
+        text: 'You now hold the exclusive lock "machine:runner-host".',
+        data: { source: "lock", event: "granted", resource: "machine:runner-host", claimId: "claim-2", kind: "exclusive" },
+      },
+    });
+    await service.waitForIdle();
+
+    expect(mocks.steerSystemEntryIntoActiveRun).not.toHaveBeenCalled();
+    expect(runFromStoredAuthority).not.toHaveBeenCalled();
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "dropped" });
+  });
+
+  it("drops a grant notice whose claim has passed expiresAt even before the sweeper settles it", async () => {
+    const { service, runFromStoredAuthority } = createService();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim({ ttl_minutes: 10 }), { queue: false });
+    await claimLock(holder("b"), claim({ ttl_minutes: 10 }), { queue: true });
+    await releaseLock("agent:main:a", "machine:runner-host");
+
+    // Advance past B's 10-minute TTL without running sweepDueLocks.
+    now += 11 * MIN;
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(runFromStoredAuthority).not.toHaveBeenCalled();
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "dropped" });
+  });
+
+  it("re-checks currentness before runTurn if a claim ends while an armed steer waits", async () => {
+    const { service, runFromStoredAuthority } = createService();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await releaseLock("agent:main:a", "machine:runner-host");
+
+    let expireArmed!: () => void;
+    mocks.steerSystemEntryIntoActiveRun.mockImplementation((_sessionId, _entry, opts) => {
+      const nextRun = (opts as { nextRun?: { onArmed?: () => void; onExpired?: () => void } }).nextRun;
+      if (!nextRun?.onArmed || !nextRun.onExpired) {
+        return false;
+      }
+      nextRun.onArmed();
+      expireArmed = nextRun.onExpired;
+      return true;
+    });
+
+    service.start();
+    await service.drainNow();
+    await vi.waitFor(() => expect(expireArmed).toBeDefined());
+
+    // Claim is released while the armed steer is waiting.
+    await releaseLock("agent:main:b", "machine:runner-host");
+    expireArmed();
+    await service.waitForIdle();
+
+    expect(runFromStoredAuthority).not.toHaveBeenCalled();
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "dropped" });
+  });
+
+  it("leaves non-grant lock notices and other deliveries untouched", async () => {
+    const { service, runFromStoredAuthority } = createService();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim({ ttl_minutes: 5 }), { queue: false });
+    await releaseLock("agent:main:a", "machine:runner-host");
+
+    // Enqueue an `expired` lock notice for the already-ended claim plus a normal user message.
+    await service.deliver({
+      sessionKey: "agent:main:a",
+      idempotencyKey: "lock:claim-1:expired",
+      input: {
+        kind: "system",
+        type: "lock",
+        text: 'Your lock "machine:runner-host" timed out.',
+        data: { source: "lock", event: "expired", resource: "machine:runner-host", claimId: "claim-1", kind: "exclusive" },
+      },
+    });
+    await service.deliver({
+      sessionKey: "agent:main:other",
+      idempotencyKey: "user-msg-1",
+      input: { kind: "user", text: "hello" },
+    });
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:a", idempotencyKey: "lock:claim-1:expired" }),
+    ).toMatchObject({ status: "processed" });
+    expect(service.deliveryStatus({ sessionKey: "agent:main:other", idempotencyKey: "user-msg-1" })).toMatchObject({
+      status: "processed",
+    });
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(2);
+  });
+});

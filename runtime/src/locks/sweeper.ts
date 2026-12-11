@@ -12,11 +12,12 @@
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { settleResource } from "./decide.js";
-import { lockNoticeDelivery } from "./notice.js";
+import { lockNoticeDelivery, lockNoticeIdempotencyKey } from "./notice.js";
 import { lockServiceState as state } from "./service-state.js";
 import {
   changeResource,
   clearLockNotice,
+  isLockClaimHeld,
   listDueLockResources,
   listOwedLockNotices,
   nextLockDeadline,
@@ -31,16 +32,43 @@ const MAX_ARM_MS = 60 * 60 * 1000;
 /** After a delivery the queue did not accept, look again this soon. */
 const RETRY_MS = 30_000;
 
+export type EndedHeldLockClaim = Pick<LockRow, "id" | "sessionKey">;
+
+/** Best-effort cancel of any still-queued or armed grant wake for claims that just ended. */
+async function cancelEndedGrantNotices(endedHeld: readonly EndedHeldLockClaim[]): Promise<void> {
+  const cancel = state.deps.cancel;
+  if (!cancel || endedHeld.length === 0) {
+    return;
+  }
+  for (const claim of endedHeld) {
+    try {
+      await cancel({
+        sessionKey: claim.sessionKey,
+        idempotencyKey: lockNoticeIdempotencyKey(claim.id, "granted"),
+      });
+    } catch (error) {
+      log.debug?.(`evt=lock-grant-cancel-failed claim=${claim.id} error=${String(error)}`);
+    }
+  }
+}
+
 /** Settle every resource with a time-out due now. */
 export async function sweepDueLocks(): Promise<number> {
   const now = state.deps.now();
   let changed = 0;
+  const endedHeld: EndedHeldLockClaim[] = [];
   for (const resource of listDueLockResources(now)) {
     changed += await changeResource(resource, (rows) => {
       const settled = settleResource(rows, now);
+      for (const row of settled) {
+        if (row.state === "ended" && row.endReason === "expired") {
+          endedHeld.push({ id: row.id, sessionKey: row.sessionKey });
+        }
+      }
       return { write: { update: settled }, result: settled.length };
     });
   }
+  await cancelEndedGrantNotices(endedHeld);
   if (changed > 0) {
     await deliverOwed();
   }
@@ -52,6 +80,11 @@ const OWED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Deliver one owed notice. True when it must be tried again. */
 async function deliverOne(row: LockRow, notice: LockNotice): Promise<boolean> {
+  if (notice === "granted" && !isLockClaimHeld(row.id, state.deps.now())) {
+    log.info(`evt=lock-notice-dropped event=${notice} resource=${row.resource} claim=${row.id} reason=not-current`);
+    await clearLockNotice(row.id, notice);
+    return false;
+  }
   try {
     await state.deps.deliver(lockNoticeDelivery(row, notice));
     log.info(`evt=lock-notice event=${notice} resource=${row.resource} claim=${row.id}`);
@@ -97,8 +130,9 @@ function deliverOwed(): Promise<void> {
   return state.delivering;
 }
 
-/** After a change is committed: send what it owes, and arm for the next deadline. Never throws. */
-export async function afterLockChange(): Promise<void> {
+/** After a change is committed: cancel any ended claims' grant wakes, send what is owed, and arm. Never throws. */
+export async function afterLockChange(endedHeld: readonly EndedHeldLockClaim[] = []): Promise<void> {
+  await cancelEndedGrantNotices(endedHeld);
   await deliverOwed();
   try {
     arm();
