@@ -102,6 +102,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
         pattern: "channel_send",
       },
       goal: "Approve wire transfer?",
+      schema: {},
       idleTimeoutMs: 60_000,
       hardTimeoutMs: 600_000,
     });
@@ -109,7 +110,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
     const event = makeEmailEvent("frank@example.com", "Approved");
     const result = await tryCompletePendingAskFromInbound({ logger: { warn: vi.fn(), info: vi.fn() } } as never, event);
     expect(result).toBeNull();
-    expect(getAskByCorrelationId(ask.correlationId)?.status).toBe("pending");
+    expect(getAskByCorrelationId(ask.correlationId)?.status).toBe("open");
   });
 
   it("refuses a direct-channel or contact-id ask addressed to the operator's email (including +tag variants)", async () => {
@@ -128,6 +129,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
         pattern: "channel_send",
       },
       goal: "Confirm deploy?",
+      schema: {},
       idleTimeoutMs: 60_000,
       hardTimeoutMs: 600_000,
     });
@@ -136,7 +138,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
     await expect(
       tryCompletePendingAskFromInbound({ logger: { warn: vi.fn(), info: vi.fn() } } as never, plusReply),
     ).resolves.toBeNull();
-    expect(getAskByCorrelationId(contactAsk.correlationId)?.status).toBe("pending");
+    expect(getAskByCorrelationId(contactAsk.correlationId)?.status).toBe("open");
 
     const directAsk = createAsk({
       correlationId: "cor-op-direct",
@@ -152,6 +154,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
         pattern: "channel_send",
       },
       goal: "Direct email ask to operator address",
+      schema: {},
       idleTimeoutMs: 60_000,
       hardTimeoutMs: 600_000,
     });
@@ -160,7 +163,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
     await expect(
       tryCompletePendingAskFromInbound({ logger: { warn: vi.fn(), info: vi.fn() } } as never, exactReply),
     ).resolves.toBeNull();
-    expect(getAskByCorrelationId(directAsk.correlationId)?.status).toBe("pending");
+    expect(getAskByCorrelationId(directAsk.correlationId)?.status).toBe("open");
   });
 
   it("still completes a flow ask addressed to a non-operator contact over email", async () => {
@@ -179,6 +182,7 @@ describe("dispatcher flow ask completion over email (D-1211)", () => {
         pattern: "channel_send",
       },
       goal: "Send us the updated quote.",
+      schema: {},
       idleTimeoutMs: 60_000,
       hardTimeoutMs: 600_000,
     });

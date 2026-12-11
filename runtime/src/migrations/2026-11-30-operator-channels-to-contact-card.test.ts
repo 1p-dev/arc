@@ -1123,6 +1123,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         account: "acct_mail_primary",
       },
     ]);
+    // Even once promoted to verifiedBy='operator' for outbound alerts, inbound email never approves actions (D-1211).
     expect(
       isOperatorChannelConfigSender({
         channel: "email",
@@ -1130,6 +1131,6 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         senderId: "operator-secondary@example.com",
         readConfig: () => readOperatorChannelConfig(paths),
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
