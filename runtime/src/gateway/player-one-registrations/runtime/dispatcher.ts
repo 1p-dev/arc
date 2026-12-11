@@ -20,7 +20,6 @@ import {
   getPrimaryContact,
   MAIN_LIST_ID,
   touchContactLastSeen,
-  type Contact,
 } from "../../../flowdown/runtime/contacts.js";
 import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
@@ -35,6 +34,7 @@ import {
   touchIdleDeadline,
 } from "../../../flowdown/runtime/pending-asks.js";
 import { findDueWakes, listOpenWaits, markMatched, markTimedOut } from "../../../flowdown/runtime/run-waits.js";
+import type { Contact } from "../../../flowdown/runtime/types.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "../../../flowdown/runtime/types.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { wrapExternalContent } from "../../../security/external-content.js";

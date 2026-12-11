@@ -56,7 +56,7 @@ beforeEach(() => {
   const customer = createContact({
     listId: MAIN_LIST_ID,
     displayName: "Acme Supplier",
-    kind: "contact",
+    kind: "customer",
   });
   customerContactId = customer.id;
   addChannel({

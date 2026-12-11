@@ -75,7 +75,9 @@ function createTriggeredRun(
 }
 
 function makeSubagentApi(assistantText = "Done.") {
-  const runSpy = vi.fn(async () => ({ runId: "sub-run-1" }));
+  const runSpy = vi.fn<
+    (req: { message: string; inputProvenance: Record<string, unknown> }) => Promise<{ runId: string }>
+  >(async () => ({ runId: "sub-run-1" }));
   const api = {
     runtime: {
       subagent: {
@@ -88,6 +90,15 @@ function makeSubagentApi(assistantText = "Done.") {
     },
   } as unknown as PlayerOnePluginApi;
   return { api, runSpy };
+}
+
+function makeDeliverMock(deliveryId: string) {
+  return vi.fn<
+    (req: { input: { text: string; inputProvenance: Record<string, unknown> } }) => Promise<{
+      deliveryId: string;
+      status: "queued";
+    }>
+  >(async () => ({ deliveryId, status: "queued" }));
 }
 
 function expectFlowEmailFence(text: string, flowName: string) {
@@ -121,7 +132,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       payload: { channel: "email", text: SPOOFED_EMAIL_BODY },
     });
 
-    const deliver = vi.fn(async () => ({ deliveryId: "del-1", status: "queued" as const }));
+    const deliver = makeDeliverMock("del-1");
     const api = { runtime: { sessionInput: { deliver } } } as unknown as PlayerOnePluginApi;
     const inject = createFlowRuntimeHandlers(api).get("flow.runtime.injectIntoSession")!;
 
@@ -133,9 +144,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
     });
 
     expect(deliver).toHaveBeenCalledTimes(1);
-    const deliveredInput = (
-      deliver.mock.calls[0][0] as { input: { text: string; inputProvenance: Record<string, unknown> } }
-    ).input;
+    const deliveredInput = deliver.mock.calls[0][0].input;
     expect(deliveredInput.inputProvenance.origin).toBe("operator");
     expectFlowEmailFence(deliveredInput.text, "email-triage");
   });
@@ -164,7 +173,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
 
     expect(result.status).toBe("completed");
     expect(runSpy).toHaveBeenCalledTimes(1);
-    const req = runSpy.mock.calls[0][0] as { message: string; inputProvenance: Record<string, unknown> };
+    const req = runSpy.mock.calls[0][0];
     expect(req.inputProvenance.origin).toBe("operator");
     expectFlowEmailFence(req.message, "email-triage");
   });
@@ -217,7 +226,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
 
     // 1. parseReplyAgainstSchema puts instructions outside the fence and wraps ONLY the email reply.
     expect(parseRunSpy).toHaveBeenCalledTimes(1);
-    const parseMsg = (parseRunSpy.mock.calls[0][0] as { message: string }).message;
+    const parseMsg = parseRunSpy.mock.calls[0][0].message;
     const extractIdx = parseMsg.indexOf("Extract their answer as JSON");
     const fenceIdx = parseMsg.indexOf("<<<EXTERNAL_UNTRUSTED_CONTENT ");
     expect(extractIdx).toBeGreaterThan(-1);
@@ -227,7 +236,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
     expect(parseMsg.match(/<<<END_EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]+">>>/g)).toHaveLength(1);
 
     // 2. Later injectIntoSession and callAgent calls on that cron run (and its children) arrive fenced.
-    const deliver = vi.fn(async () => ({ deliveryId: "del-ask", status: "queued" as const }));
+    const deliver = makeDeliverMock("del-ask");
     const injectApi = { runtime: { sessionInput: { deliver } } } as unknown as PlayerOnePluginApi;
     const inject = createFlowRuntimeHandlers(injectApi).get("flow.runtime.injectIntoSession")!;
     await inject({
@@ -236,7 +245,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       message: `Supplier replied:\n${SPOOFED_EMAIL_BODY}`,
       __grantValidated: true,
     });
-    const deliveredInput = (deliver.mock.calls[0][0] as { input: { text: string } }).input;
+    const deliveredInput = deliver.mock.calls[0][0].input;
     expectFlowEmailFence(deliveredInput.text, "supplier-followup");
 
     const childRun = createTriggeredRun(
@@ -249,7 +258,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       { runId: childRun.id, agentId: "main", prompt: `Summarise reply:\n${SPOOFED_EMAIL_BODY}` },
       { provedRun: true },
     );
-    expectFlowEmailFence((laterRunSpy.mock.calls[0][0] as { message: string }).message, "supplier-followup");
+    expectFlowEmailFence(laterRunSpy.mock.calls[0][0].message, "supplier-followup");
   });
 
   it("keeps flow.runtime.credentials.request JSON parseable while tainting the run after Gmail/Graph mail reads (P2-3ii)", async () => {
@@ -270,7 +279,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
     const rawJson = JSON.stringify({ snippet: SPOOFED_EMAIL_BODY });
     setFlowRuntimeCredentialExecutor(async () => ({ statusCode: 200, headers: [], text: rawJson }));
 
-    const deliver = vi.fn(async () => ({ deliveryId: "del-cred", status: "queued" as const }));
+    const deliver = makeDeliverMock("del-cred");
     const api = { runtime: { sessionInput: { deliver } } } as unknown as PlayerOnePluginApi;
     const handlers = createFlowRuntimeHandlers(api);
     const credRequest = handlers.get("flow.runtime.credentials.request")!;
@@ -291,7 +300,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       message: `Digest item:\n${SPOOFED_EMAIL_BODY}`,
       __grantValidated: true,
     });
-    const deliveredInput = (deliver.mock.calls[0][0] as { input: { text: string } }).input;
+    const deliveredInput = deliver.mock.calls[0][0].input;
     expectFlowEmailFence(deliveredInput.text, "inbox-digest");
   });
 
@@ -309,7 +318,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
     });
     setFlowRuntimeCredentialExecutor(async () => ({ statusCode: 200, headers: [], text: '{"items":[]}' }));
 
-    const deliver = vi.fn(async () => ({ deliveryId: "del-2", status: "queued" as const }));
+    const deliver = makeDeliverMock("del-2");
     const api = { runtime: { sessionInput: { deliver } } } as unknown as PlayerOnePluginApi;
     const handlers = createFlowRuntimeHandlers(api);
     await handlers.get("flow.runtime.credentials.request")!({
@@ -325,9 +334,7 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       __grantValidated: true,
     });
 
-    const deliveredInput = (
-      deliver.mock.calls[0][0] as { input: { text: string; inputProvenance: Record<string, unknown> } }
-    ).input;
+    const deliveredInput = deliver.mock.calls[0][0].input;
     expect(deliveredInput.inputProvenance.origin).toBe("operator");
     expect(deliveredInput.text).toBe("Plain update");
   });

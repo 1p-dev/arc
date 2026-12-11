@@ -427,6 +427,9 @@ export function isMailApiHostAndPath(host: string, pathname: string): boolean {
   if (normalizedHost === "gmail.googleapis.com") {
     return true;
   }
+  if (normalizedHost === "www.googleapis.com") {
+    return /^\/gmail(?:\/|$)/i.test(pathname);
+  }
   if (normalizedHost === "graph.microsoft.com") {
     return /(?:^|\/)(?:messages|mailfolders)(?:\/|$)/i.test(pathname);
   }

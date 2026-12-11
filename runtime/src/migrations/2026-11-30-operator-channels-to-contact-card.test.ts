@@ -723,7 +723,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
 
     // Operator-verified primary email still routes outbound alerts (`readOperatorChannelConfig`),
     // but inbound email never counts as the operator (D-1211), so BOTH inbound gates return false.
-    expect(readOperatorChannelConfig(paths).channels.email).toEqual(
+    expect(normaliseChannelTargets(readOperatorChannelConfig(paths).channels).email).toEqual(
       expect.arrayContaining([expect.objectContaining({ address: "operator-primary@example.com" })]),
     );
     expect(

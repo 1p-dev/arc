@@ -5,7 +5,27 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { providerRequest } from "../../connections/provider-request.js";
+import type { VaultHttpUsePolicy } from "../../vault/types.js";
 import { createConnectionsTool } from "./connections-tool.js";
+
+function makeHttpPolicy(host: string, pathPrefixes: string[]): VaultHttpUsePolicy {
+  return {
+    protocol: "http",
+    transport: "structured",
+    scheme: "https",
+    host,
+    port: 443,
+    methods: ["GET"],
+    pathPrefixes,
+    injection: { type: "bearer" },
+    envAliases: [],
+    allowPrivateNetwork: false,
+    allowSameOriginRedirects: false,
+    maxRequestBytes: 1024,
+    maxResponseBytes: 1024 * 1024,
+    responseMode: "full",
+  };
+}
 
 function ownerTool(runtime: Record<string, unknown>) {
   return createConnectionsTool(
@@ -145,7 +165,7 @@ describe("connections tool mail fencing (D-1211)", () => {
     });
 
     const gmailCustom = await providerRequest({
-      policy: { host: "gmail.googleapis.com", pathPrefixes: ["/gmail/v1/"], methods: ["GET"] },
+      policy: makeHttpPolicy("gmail.googleapis.com", ["/gmail/v1/"]),
       input: {
         connectionRef: { source: "connection", provider: "player-one", adapter: "custom-oauth", id: "co-gmail" },
         capability: "custom-api",
@@ -182,7 +202,7 @@ describe("connections tool mail fencing (D-1211)", () => {
     expect(toolOut.response.body.match(/<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]+">>>/g)).toHaveLength(1);
 
     const graphMailCustom = await providerRequest({
-      policy: { host: "graph.microsoft.com", pathPrefixes: ["/v1.0/"], methods: ["GET"] },
+      policy: makeHttpPolicy("graph.microsoft.com", ["/v1.0/"]),
       input: {
         connectionRef: { source: "connection", provider: "player-one", adapter: "custom-oauth", id: "co-graph" },
         capability: "custom-api",
@@ -200,9 +220,29 @@ describe("connections tool mail fencing (D-1211)", () => {
     expect(graphMailCustom.externalContentFenced).toBe(true);
     expect(graphMailCustom.body).toContain("Source: Email");
 
+    // Alternate Gmail host (www.googleapis.com/gmail/v1/...) is also fenced.
+    const gmailAltHost = await providerRequest({
+      policy: makeHttpPolicy("www.googleapis.com", ["/gmail/v1/"]),
+      input: {
+        connectionRef: { source: "connection", provider: "player-one", adapter: "custom-oauth", id: "co-gmail-alt" },
+        capability: "custom-api",
+        method: "GET",
+        path: "/gmail/v1/users/me/messages/msg-2",
+        caller: { sessionKey: "agent:main:chat-1", agentId: "main" },
+      },
+      token: async () => "short-lived-token", // secret-scan-ok: test fixture
+      fetch: (async () =>
+        new Response('{"snippet":"Alt host"}', {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })) as never,
+    });
+    expect(gmailAltHost.externalContentFenced).toBe(true);
+    expect(gmailAltHost.body).toContain("Source: Email");
+
     // Control: custom-oauth hitting Graph calendar stays unfenced.
     const graphCalCustom = await providerRequest({
-      policy: { host: "graph.microsoft.com", pathPrefixes: ["/v1.0/"], methods: ["GET"] },
+      policy: makeHttpPolicy("graph.microsoft.com", ["/v1.0/"]),
       input: {
         connectionRef: { source: "connection", provider: "player-one", adapter: "custom-oauth", id: "co-graph" },
         capability: "custom-api",
