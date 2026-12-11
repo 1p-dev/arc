@@ -155,10 +155,11 @@ describe("PLAYER_ONE_VOICE_BASE_URL configuration (T-1211)", () => {
     });
   });
 
-  it("rejects malformed URLs, non-http(s) schemes, embedded credentials, queries and fragments", () => {
+  it("rejects malformed URLs, non-https remote URLs, embedded credentials, queries and fragments", () => {
     for (const bad of [
       "not-a-url",
       "ftp://dev.example.com/groq",
+      "http://dev.example.com/groq",
       "https://user:pass@dev.example.com/groq", // secret-scan-ok: unit-test dummy
       "https://dev.example.com/groq?foo=1",
       "https://dev.example.com/groq#frag",
@@ -166,6 +167,10 @@ describe("PLAYER_ONE_VOICE_BASE_URL configuration (T-1211)", () => {
       const resolved = resolvePlayerOneVoiceProxyConfig({ [PLAYER_ONE_VOICE_BASE_URL_ENV]: bad });
       expect(resolved.configured).toBe(true);
       expect(resolved.configured && resolved.ok).toBe(false);
+    }
+    for (const loopback of ["http://127.0.0.1:18080/groq", "http://localhost:18080/groq", "http://[::1]:18080/groq"]) {
+      const resolved = resolvePlayerOneVoiceProxyConfig({ [PLAYER_ONE_VOICE_BASE_URL_ENV]: loopback });
+      expect(resolved).toEqual({ configured: true, ok: true, baseUrl: `${loopback}/openai/v1` });
     }
   });
 

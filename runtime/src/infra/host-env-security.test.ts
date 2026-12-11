@@ -62,7 +62,7 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
     }
   });
 
-  it("names every phone-notification setting: a relay address, a relay credential, a provider key", () => {
+  it("names every phone-notification and voice-proxy setting: relay/proxy addresses, credentials, provider keys", () => {
     for (const name of [
       "PLAYER_ONE_APNS_RELAY_BASE_URL",
       "player_one_fcm_relay_base_url",
@@ -71,6 +71,8 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
       "PLAYER_ONE_APNS_TEAM_ID",
       "PLAYER_ONE_APNS_PRIVATE_KEY_PATH",
       "PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON",
+      "PLAYER_ONE_VOICE_BASE_URL",
+      "player_one_voice_base_url",
     ]) {
       expect(isOutboundTrustEnvVarName(name), name).toBe(true);
     }

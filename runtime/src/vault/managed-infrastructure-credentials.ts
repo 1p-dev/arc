@@ -48,7 +48,7 @@ const managementContext: VaultAuthorizationContext = {
 
 export type ManagedGroqCredentialSyncResult =
   | { status: "not-configured" }
-  | { status: "proxy-configured"; removedProfileIds: string[] }
+  | { status: "proxy-configured"; removedProfileIds: string[]; removedVaultItemIds: string[] }
   | {
       status: "synced";
       itemId: string;
@@ -262,8 +262,8 @@ function staleManagedGroqProfileIds(store: AuthProfileStore): string[] {
  *
  * When `PLAYER_ONE_VOICE_BASE_URL` is set, Player One Voice authenticates to
  * the platform's model proxy with the instance's own `models`-audience token
- * and needs no `GROQ_API_KEY`: sync is skipped and any stale managed Groq
- * profiles from an earlier release are removed.
+ * and needs no `GROQ_API_KEY`: sync is skipped, and any stale managed Groq
+ * profiles and vault items from an earlier release are removed.
  */
 export async function syncManagedGroqCredential(
   input: { env?: NodeJS.ProcessEnv | Record<string, string | undefined> } = {},
@@ -276,7 +276,23 @@ export async function syncManagedGroqCredential(
     if (removedProfileIds.length > 0 && !(await dependencies.removeAuthProfilesWithLock(removedProfileIds))) {
       throw new Error(`Unable to remove the platform key's old Groq profiles (${removedProfileIds.join(", ")})`);
     }
-    return { status: "proxy-configured", removedProfileIds };
+    const service = await dependencies.getVaultService();
+    const managedItems = await Promise.all(
+      [MANAGED_GROQ_SOURCE_ID, ...LEGACY_GROQ_SOURCE_IDS].map((sourceId) =>
+        service.findImportedItem(managementContext, sourceId),
+      ),
+    );
+    const removedVaultItemIds: string[] = [];
+    const seen = new Set<string>();
+    for (const candidate of managedItems) {
+      if (!candidate || seen.has(candidate.id)) {
+        continue;
+      }
+      seen.add(candidate.id);
+      await service.deleteItem(managementContext, candidate.id, { force: true });
+      removedVaultItemIds.push(candidate.id);
+    }
+    return { status: "proxy-configured", removedProfileIds, removedVaultItemIds };
   }
 
   const value = env[MANAGED_GROQ_ENV_NAME]?.trim(); // secret-scan-ok

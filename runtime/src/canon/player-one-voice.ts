@@ -79,12 +79,23 @@ export type PlayerOneVoiceProxyConfig =
   | { configured: true; ok: true; baseUrl: string }
   | { configured: true; ok: false; error: string };
 
+function isLoopbackVoiceProxyHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(normalized)
+  );
+}
+
 /**
  * Resolve `PLAYER_ONE_VOICE_BASE_URL` into the OpenAI-compatible base URL whose
  * `/audio/transcriptions` and `/models` paths the gateway calls. Accepts either
  * the proxy root (`https://dev.example.com/groq`) or a value that already ends
- * with `/openai/v1`, strips trailing slashes, and rejects non-HTTP(S) URLs,
- * embedded credentials, query strings, and fragments.
+ * with `/openai/v1`, strips trailing slashes, requires `https:` (allowing `http:`
+ * only for loopback hosts), and rejects embedded credentials, query strings, and
+ * fragments.
  */
 export function resolvePlayerOneVoiceProxyConfig(
   env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
@@ -100,14 +111,14 @@ export function resolvePlayerOneVoiceProxyConfig(
     return {
       configured: true,
       ok: false,
-      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must be a valid http(s) URL.`,
+      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must be a valid https URL.`,
     };
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopbackVoiceProxyHostname(parsed.hostname))) {
     return {
       configured: true,
       ok: false,
-      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must use http or https.`,
+      error: `${PLAYER_ONE_VOICE_BASE_URL_ENV} must use https (http is allowed only for loopback hosts).`,
     };
   }
   if (parsed.username || parsed.password) {

@@ -841,7 +841,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         );
       } else if (managedGroq.status === "proxy-configured") {
         log.info(
-          `gateway: Player One Voice configured via platform proxy; managed Groq key sync skipped (removedProfiles=${managedGroq.removedProfileIds.length})`,
+          `gateway: Player One Voice configured via platform proxy; managed Groq key sync skipped (removedProfiles=${managedGroq.removedProfileIds.length} removedVaultItems=${managedGroq.removedVaultItemIds.length})`,
         );
       }
     } catch (err) {

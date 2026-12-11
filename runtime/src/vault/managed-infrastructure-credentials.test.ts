@@ -397,25 +397,10 @@ describe("managed infrastructure credentials", () => {
     expect(getVaultService).not.toHaveBeenCalled();
   });
 
-  it("skips Groq key sync and clears stale managed profiles when PLAYER_ONE_VOICE_BASE_URL is set", async () => {
-    const getVaultService = vi.fn(async () => service);
+  it("skips Groq key sync and clears stale managed profiles and vault items when PLAYER_ONE_VOICE_BASE_URL is set", async () => {
     const authStore: AuthProfileStore = {
       version: 1,
       profiles: {
-        [PLAYER_ONE_VOICE_PROFILE_ID]: {
-          type: "api_key",
-          provider: PLAYER_ONE_VOICE_PROVIDER_ID,
-          keyRef: { source: "vault", provider: "player-one", id: "old-managed" },
-          metadata: {
-            vaultManaged: MANAGED_GROQ_PROFILE_MARKER,
-            vaultMigrationSource: MANAGED_GROQ_SOURCE_ID,
-          },
-        },
-        "groq:easy-infrastructure": {
-          type: "api_key",
-          provider: "groq",
-          keyRef: { source: "vault", provider: "player-one", id: "old-legacy" },
-        },
         "groq:operator-own": {
           type: "api_key",
           provider: "groq",
@@ -423,7 +408,29 @@ describe("managed infrastructure credentials", () => {
         },
       },
     };
-    const deps = { ...dependencies(authStore), getVaultService };
+    const deps = dependencies(authStore);
+    const synced = await syncManagedGroqCredential(
+      { env: { [MANAGED_GROQ_ENV_NAME]: "gsk_old_shared_key" } }, // secret-scan-ok: unit-test dummy
+      deps,
+    );
+    expect(synced.status).toBe("synced");
+    const syncedItemId = synced.status === "synced" ? synced.itemId : "";
+    const operatorItem = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        exposure: "secure-only",
+        title: "Operator Groq key",
+        tags: ["operator"],
+        aliases: [],
+      },
+      material: Buffer.from("gsk_operator_own_key", "utf8"), // secret-scan-ok: unit-test dummy
+    });
+    authStore.profiles["groq:easy-infrastructure"] = {
+      type: "api_key",
+      provider: "groq",
+      keyRef: { source: "vault", provider: "player-one", id: syncedItemId },
+    };
+    vi.mocked(deps.upsertAuthProfileWithLock).mockClear();
 
     const result = await syncManagedGroqCredential(
       {
@@ -438,11 +445,13 @@ describe("managed infrastructure credentials", () => {
     expect(result).toEqual({
       status: "proxy-configured",
       removedProfileIds: ["groq:easy-infrastructure", PLAYER_ONE_VOICE_PROFILE_ID],
+      removedVaultItemIds: [syncedItemId],
     });
-    expect(getVaultService).not.toHaveBeenCalled();
     expect(deps.upsertAuthProfileWithLock).not.toHaveBeenCalled();
     expect(authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID]).toBeUndefined();
     expect(authStore.profiles["groq:easy-infrastructure"]).toBeUndefined();
     expect(authStore.profiles["groq:operator-own"]).toBeDefined();
+    expect(await service.findImportedItem(operator, MANAGED_GROQ_SOURCE_ID)).toBeUndefined();
+    expect(await service.getItem(operator, operatorItem.id)).toBeDefined();
   });
 });
