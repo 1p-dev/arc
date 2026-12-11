@@ -42,6 +42,8 @@ const OIDC_ENV = {
 };
 const PROXY_URL = "https://dev.example.com/groq";
 const PROXY_OPENAI_URL = "https://dev.example.com/groq/openai/v1";
+const MOCK_PROXY_URL = "http://127.0.0.1:18080/groq";
+const MOCK_PROXY_OPENAI_URL = "http://127.0.0.1:18080/groq/openai/v1";
 const SAMPLE_AUDIO = Buffer.alloc(2048, 7);
 
 function fakeAuthServer(options: { status?: number; body?: Record<string, unknown> } = {}) {
@@ -192,7 +194,7 @@ describe("Retry-After parsing (T-1211)", () => {
 describe("Player One Voice through the platform model proxy (T-1211)", () => {
   it("mints a models-audience token, sends transcription to the proxy, and ignores hostile baseUrl and caller auth", async () => {
     const auth = fakeAuthServer();
-    const env = { ...OIDC_ENV, [PLAYER_ONE_VOICE_BASE_URL_ENV]: PROXY_URL };
+    const env = { ...OIDC_ENV, [PLAYER_ONE_VOICE_BASE_URL_ENV]: MOCK_PROXY_URL };
     const requests: Array<{
       url: string;
       auth: string | null;
@@ -249,13 +251,13 @@ describe("Player One Voice through the platform model proxy (T-1211)", () => {
     ]);
     expect(requests).toEqual([
       {
-        url: `${PROXY_OPENAI_URL}/audio/transcriptions`,
+        url: `${MOCK_PROXY_OPENAI_URL}/audio/transcriptions`,
         auth: "Bearer models-jwt-1",
         model: "whisper-large-v3-turbo",
         language: "en",
       },
       {
-        url: `${PROXY_OPENAI_URL}/audio/transcriptions`,
+        url: `${MOCK_PROXY_OPENAI_URL}/audio/transcriptions`,
         auth: "Bearer models-jwt-1",
         model: "whisper-large-v3-turbo",
         language: null,
@@ -288,7 +290,7 @@ describe("Player One Voice through the platform model proxy (T-1211)", () => {
     }) as unknown as typeof fetch;
 
     const provider = createPlayerOneVoiceMediaUnderstandingProvider({
-      env: { [PLAYER_ONE_VOICE_BASE_URL_ENV]: PROXY_URL },
+      env: { [PLAYER_ONE_VOICE_BASE_URL_ENV]: MOCK_PROXY_URL },
       tokenSource,
       now: () => nowMs,
     });
@@ -387,7 +389,7 @@ describe("Player One Voice through the platform model proxy (T-1211)", () => {
     ) as unknown as typeof fetch;
 
     const provider = createPlayerOneVoiceMediaUnderstandingProvider({
-      env: { [PLAYER_ONE_VOICE_BASE_URL_ENV]: PROXY_URL },
+      env: { [PLAYER_ONE_VOICE_BASE_URL_ENV]: MOCK_PROXY_URL },
       tokenSource,
     });
 

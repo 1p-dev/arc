@@ -138,12 +138,13 @@ function resolveModelsTokenSource(options: PlayerOneVoiceProxyOptions = {}): Pla
   if (!client) {
     return null;
   }
+  const now = options.now ?? Date.now;
   const key = `${client.issuer}\0${client.clientId}\0${client.clientSecret}`; // secret-scan-ok: in-memory cache key only
   if (
     cachedModelsToken &&
     cachedModelsToken.key === key &&
     cachedModelsToken.fetchImpl === options.fetchImpl &&
-    cachedModelsToken.now === options.now
+    cachedModelsToken.now === now
   ) {
     return cachedModelsToken.source;
   }
@@ -153,9 +154,9 @@ function resolveModelsTokenSource(options: PlayerOneVoiceProxyOptions = {}): Pla
       label: MODELS_PROXY_TOKEN_LABEL,
       fetchImpl: options.fetchImpl,
     }),
-    now: options.now,
+    now,
   });
-  cachedModelsToken = { key, fetchImpl: options.fetchImpl, now: options.now, source };
+  cachedModelsToken = { key, fetchImpl: options.fetchImpl, now, source };
   return source;
 }
 
