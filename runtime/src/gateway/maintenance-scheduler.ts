@@ -125,6 +125,7 @@ import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { REDACT_REGEX_CHUNK_THRESHOLD } from "../logging/redact-bounded.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { withoutPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   clipMaintenanceTaskFailureMessage,
@@ -751,7 +752,12 @@ export function startMaintenanceScheduler(opts: {
     if (!Number.isFinite(earliest)) {
       return;
     }
-    timer = setTimeout(onTimer, timerDelay(earliest - monotonicNow()));
+    // Detach the shared timer from any caller's gateway request scope (T-1211):
+    // a job registered or controlled inside a role: "node" handler must never
+    // poison subsequent maintenance runs with that request's client identity.
+    timer = withoutPluginRuntimeGatewayRequestScope(() =>
+      setTimeout(onTimer, timerDelay(earliest - monotonicNow())),
+    );
   };
 
   /**
@@ -784,16 +790,18 @@ export function startMaintenanceScheduler(opts: {
   };
 
   const onTimer = (): void => {
-    timer = null;
-    if (stopped || holder) {
-      return;
-    }
-    const next = pickNext(monotonicNow());
-    if (!next) {
-      arm();
-      return;
-    }
-    runJob(next);
+    withoutPluginRuntimeGatewayRequestScope(() => {
+      timer = null;
+      if (stopped || holder) {
+        return;
+      }
+      const next = pickNext(monotonicNow());
+      if (!next) {
+        arm();
+        return;
+      }
+      runJob(next);
+    });
   };
 
   const reportFailure = (record: JobRecord, err: unknown, durationMs: number): void => {
@@ -891,10 +899,14 @@ export function startMaintenanceScheduler(opts: {
         return;
       }
       const capMs = Math.max(record.ceilingMs, OVERRUN_REPORT_MAX_GAP_MS);
-      run.ceilingTimer = setTimeout(onCeiling, timerDelay(Math.min(Math.max(elapsedMs, record.ceilingMs), capMs)));
+      run.ceilingTimer = withoutPluginRuntimeGatewayRequestScope(() =>
+        setTimeout(onCeiling, timerDelay(Math.min(Math.max(elapsedMs, record.ceilingMs), capMs))),
+      );
       run.ceilingTimer.unref?.();
     };
-    run.ceilingTimer = setTimeout(onCeiling, timerDelay(record.ceilingMs));
+    run.ceilingTimer = withoutPluginRuntimeGatewayRequestScope(() =>
+      setTimeout(onCeiling, timerDelay(record.ceilingMs)),
+    );
     run.ceilingTimer.unref?.();
 
     let syncMs = 0;

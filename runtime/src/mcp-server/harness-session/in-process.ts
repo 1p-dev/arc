@@ -15,6 +15,7 @@
  */
 
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { MCP_BUDGET } from "../budget.js";
 import { spendMcpRequestBudget, spendMcpToolBudgets } from "../request-budget.js";
 import { type HarnessSessionPrincipal, readHarnessSessionMcpAccess, resolveHarnessSessionToken } from "./credential.js";
@@ -129,14 +130,19 @@ export async function answerHarnessSessionMcp(
   }
   const serve = deps.serve ?? (await import("../server.runtime.js")).serveHarnessSessionMessage;
   const changed = { tools: false };
-  const answer = await serve({
-    session,
-    message,
-    ...(params.signal ? { signal: params.signal } : {}),
-    onToolsChanged: () => {
-      changed.tools = true;
-    },
-  });
+  // A harness MCP call is authenticated by its own session credential, never by
+  // the ambient gateway request scope of the transport that carried it (such as
+  // a Sidekick role: "node" WS event; T-1211).
+  const answer = await withoutPluginRuntimeGatewayRequestScope(() =>
+    serve({
+      session,
+      message,
+      ...(params.signal ? { signal: params.signal } : {}),
+      onToolsChanged: () => {
+        changed.tools = true;
+      },
+    }),
+  );
   return {
     kind: "answer",
     ...(answer ? { message: answer } : {}),
