@@ -49,6 +49,7 @@ function standInSidekick(cap = 16) {
   const killed = new Set<string>();
   const written = new Map<string, number>();
   const streamKeyFiles = new Map<string, string[]>();
+  let beforePutKey: (() => Promise<void>) | undefined;
   const deps: NodeProcessStreamDeps = {
     connected: () => true,
     renewMs: 60_000,
@@ -130,6 +131,7 @@ function standInSidekick(cap = 16) {
         return { ok: true, payload: { streamId: id, ended: true } };
       }
       if (command === "process.stream.key.put") {
+        await beforePutKey?.();
         const file = path.join(dir, `key-${id.slice(0, 8)}-${p.name as string}`);
         fs.writeFileSync(file, Buffer.from(p.data as string, "base64"), { mode: 0o600 });
         const list = streamKeyFiles.get(id) ?? [];
@@ -140,7 +142,13 @@ function standInSidekick(cap = 16) {
       return { ok: true, payload: { streamId: id, removed: true } };
     },
   };
-  return { deps, live };
+  return {
+    deps,
+    live,
+    setBeforePutKey(fn?: () => Promise<void>) {
+      beforePutKey = fn;
+    },
+  };
 }
 
 function streamTransport(): AcpTransport {
@@ -403,16 +411,17 @@ describe("own-process idle reaper", () => {
 
     // Hold a key-file write open past the 20-minute idle threshold without holdForTurn.
     clock += 25 * 60_000;
+    let notifyPutStarted: () => void = () => {};
+    const putStarted = new Promise<void>((resolve) => {
+      notifyPutStarted = resolve;
+    });
     let releasePut: () => void = () => {};
-    const origInvoke = sidekick.deps.invoke;
-    sidekick.deps.invoke = async (req) => {
-      if (req.command === "process.stream.key.put") {
-        await new Promise<void>((resolve) => {
-          releasePut = resolve;
-        });
-      }
-      return await origInvoke(req);
-    };
+    sidekick.setBeforePutKey(async () => {
+      notifyPutStarted();
+      await new Promise<void>((resolve) => {
+        releasePut = resolve;
+      });
+    });
 
     const key: HarnessKeyRef = { itemId: "item-mid", env: "P1_KEY_FILE_MID", label: "Mid" };
     const writing = ensureRemoteHarnessKeyFiles({
@@ -424,10 +433,11 @@ describe("own-process idle reaper", () => {
         resolveForRemoteHarnessKeyFile: async () => Buffer.from("mid-secret"),
       } as never,
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await putStarted;
     expect(await rt.sweepIdleOwnProcesses()).toBe(0);
     expect(sidekick.live.size).toBe(1);
 
+    sidekick.setBeforePutKey(undefined);
     releasePut();
     const written = await writing;
     expect(written.environment.P1_KEY_FILE_MID).toBeDefined();
