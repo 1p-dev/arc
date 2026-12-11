@@ -136,6 +136,70 @@ describe("D-1211: email never carries owner authority", () => {
     expect(turnOriginHasOwnerFlag({ origin, passedOn: false })).toBe(false);
   });
 
+  it("preserves owner authority for non-email ingress turns that only deliver to email (P2-1 probes)", () => {
+    const cfg = {
+      commands: {
+        ownerAllowFrom: ["telegram:555000123"],
+      },
+      tools: {
+        elevated: {
+          enabled: true,
+          allowFrom: { webchat: ["*"] },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    // Probe A (sentry-runner.ts): scheduled owner cron job whose delivery target is email.
+    const cronDeliverToEmailCtx = {
+      Provider: "cron-event",
+      TrustedRunAuthority: "owner" as const,
+      OriginatingChannel: "email",
+      OriginatingTo: "owner@example.com",
+      From: "owner@example.com",
+      To: "owner@example.com",
+      SessionKey: "agent:main:main",
+    } as MsgContext;
+    const cronAuth = resolveCommandAuthorization({
+      ctx: cronDeliverToEmailCtx,
+      cfg,
+      commandAuthorized: false,
+    });
+    expect(cronAuth.senderIsOwner).toBe(true);
+    expect(cronAuth.ownerAuthoritySource).toBe("trusted_run");
+
+    // Probe B (chat.send deliver:true): operator's own webchat/CLI turn into an email-scoped chat.
+    const webchatDeliverToEmailCtx = {
+      Provider: "webchat",
+      Surface: "webchat",
+      OriginatingChannel: "email",
+      OriginatingTo: "owner@example.com",
+      ExplicitDeliverRoute: true,
+      GatewayClientScopes: ["operator.admin"],
+      From: "webchat:operator",
+      To: "owner@example.com",
+      ChatType: "direct",
+      CommandAuthorized: true,
+      SessionKey: "agent:main:email:assistant:direct:owner@example.com",
+    } as MsgContext;
+    const webchatAuth = resolveCommandAuthorization({
+      ctx: webchatDeliverToEmailCtx,
+      cfg,
+      commandAuthorized: true,
+    });
+    expect(webchatAuth.senderIsOwner).toBe(true);
+    expect(webchatAuth.ownerAuthoritySource).toBe("connection");
+    expect(webchatAuth.isAuthorizedSender).toBe(true);
+
+    // Elevated exec is also keyed on ingress, not OriginatingChannel.
+    const elevated = resolveElevatedPermissions({
+      cfg,
+      agentId: "main",
+      ctx: webchatDeliverToEmailCtx,
+      provider: "webchat",
+    });
+    expect(elevated.allowed).toBe(true);
+  });
+
   it("resolveElevatedPermissions refuses email even when tools.elevated.allowFrom.email allows the sender", () => {
     const cfg = {
       tools: {

@@ -308,10 +308,7 @@ export async function runReplyAgent(params: {
     webchatSteerHooks !== undefined &&
     isSessionTurnLaneBusy(followupRun.run.sessionId, webchatSteerHooks.sessionKey ?? sessionKey);
   const isEmailInbound =
-    replyToChannel === "email" ||
-    sessionCtx.Provider?.trim().toLowerCase() === "email" ||
-    sessionCtx.Surface?.trim().toLowerCase() === "email" ||
-    sessionCtx.OriginatingChannel?.trim().toLowerCase() === "email";
+    sessionCtx.Provider?.trim().toLowerCase() === "email" || sessionCtx.Surface?.trim().toLowerCase() === "email";
   const steerEligible =
     shouldSteer &&
     (isStreaming || joinsStartingTurn) &&

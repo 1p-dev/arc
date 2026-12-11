@@ -190,10 +190,9 @@ export function resolveElevatedPermissions(params: {
     return { enabled, allowed: false, failures };
   }
   if (
-    params.provider.trim().toLowerCase() === "email" ||
     params.ctx.Provider?.trim().toLowerCase() === "email" ||
     params.ctx.Surface?.trim().toLowerCase() === "email" ||
-    params.ctx.OriginatingChannel?.trim().toLowerCase() === "email"
+    (!params.ctx.Provider && !params.ctx.Surface && params.provider.trim().toLowerCase() === "email")
   ) {
     failures.push({ gate: "provider", key: "email.never_owner" });
     return { enabled, allowed: false, failures };

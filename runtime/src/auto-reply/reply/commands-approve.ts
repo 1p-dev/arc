@@ -97,11 +97,13 @@ export const NOT_OPERATOR_REPLY = "❌ Only the operator can answer approval car
  * could not verify matches neither.
  */
 function isApprovalOperator(params: Parameters<CommandHandler>[0]): boolean {
-  // Inbound email never counts as the operator (D-1211).
+  // Inbound email never counts as the operator (D-1211). Decide from ingress
+  // (`Provider`/`Surface`), never `OriginatingChannel`, so a webchat/CLI turn
+  // delivering into an email-scoped chat still carries operator authority.
   if (
-    params.command.channel.trim().toLowerCase() === "email" ||
     params.ctx.Provider?.trim().toLowerCase() === "email" ||
-    params.ctx.OriginatingChannel?.trim().toLowerCase() === "email"
+    params.ctx.Surface?.trim().toLowerCase() === "email" ||
+    (!params.ctx.Provider && !params.ctx.Surface && params.command.channel.trim().toLowerCase() === "email")
   ) {
     return false;
   }
