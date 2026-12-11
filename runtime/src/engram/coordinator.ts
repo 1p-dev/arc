@@ -13,6 +13,7 @@ import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { withoutPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { registerEngramCoreBridge, type RegisteredEngramCoreBridge } from "./adapter-registry.js";
 import {
   createEngramContinuationAdmission,
@@ -26,14 +27,17 @@ import {
   type EngramProviderReadinessDecision,
 } from "./capacity.js";
 import {
+  engramLaunchBindingChangedFailure,
+  engramLaunchRefusedFailure,
+  engramRunErroredFailure,
   engramRunSilentFailure,
+  engramSuspiciousCompletionFailure,
   engramUnverifiedCompletionFailure,
   isParkableMemorySpaceFailure,
   isPermanentMemorySpaceFailure,
   parseEngramFailureClassification,
   parseEngramFailureFromError,
   unclassifiedEngramFailureReason,
-  engramRunErroredFailure,
 } from "./failure-classification.js";
 import { flushEngramFoldNotifications } from "./fold-notify.js";
 import { inspectPendingWithinDeadline, PendingScanDeferrals, type PendingScanResult } from "./pending-scan.js";
@@ -89,9 +93,11 @@ import {
   recoverEngramLeases,
   recoverExpiredEngramLeases,
   reenableEngramCircuit,
+  requeueActiveEngramsForShutdown,
   syncEngramMemoryInventory,
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
+  type EngramMemoryParkCooldownProfile,
   type EngramMemorySpaceParkResult,
 } from "./store.js";
 import { sameEngramTargetBinding as sameTargetBinding } from "./target-binding.js";
@@ -387,14 +393,16 @@ export class EngramCoordinator {
     }
 
     // Through the periodic seam, so a block while either tick is open names it.
-    this.tickTimer = this.setIntervalFn(
-      () => runPeriodicTask(COORDINATOR_TICK_TASK, () => this.startTick()),
-      COORDINATOR_TICK_MS,
+    // Detach interval creation from any caller's gateway request scope (T-1211).
+    this.tickTimer = withoutPluginRuntimeGatewayRequestScope(() =>
+      this.setIntervalFn(() => runPeriodicTask(COORDINATOR_TICK_TASK, () => this.startTick()), COORDINATOR_TICK_MS),
     );
     this.tickTimer.unref?.();
-    this.healthTimer = this.setIntervalFn(
-      () => runPeriodicTask(HEALTH_TICK_TASK, () => this.startHealthTick()),
-      COORDINATOR_TICK_MS,
+    this.healthTimer = withoutPluginRuntimeGatewayRequestScope(() =>
+      this.setIntervalFn(
+        () => runPeriodicTask(HEALTH_TICK_TASK, () => this.startHealthTick()),
+        COORDINATOR_TICK_MS,
+      ),
     );
     this.healthTimer.unref?.();
     // The first scan runs now, as it always has, and the scan's job takes the
@@ -431,15 +439,19 @@ export class EngramCoordinator {
     }
     const active = this.activeQueueItems();
     if (active.length > 0) {
+      // Graceful shutdown (T-1211): abort active sessions and cleanly re-queue
+      // active runs at the head of the queue without tripping failSuspicious or
+      // opening a 24 h cooldown. The 5-minute startup grace still guards
+      // restarts, and the crash path (`recoverEngramLeases`) stays unchanged.
       try {
-        await this.failSuspicious(active[0], shutdownReason, "failed");
+        await this.abortSessionsBounded(shutdownReason, undefined, "Engram shutdown session abort");
+      } catch (abortError) {
+        log.warn(`failed to abort Engram sessions during shutdown: ${asError(abortError)}`);
+      }
+      try {
+        requeueActiveEngramsForShutdown(shutdownReason, this.now(), this.db);
       } catch (error) {
-        log.warn(`failed to record Engram shutdown failure: ${asError(error)}`);
-        try {
-          await this.abortSessionsBounded(shutdownReason, undefined, "Engram shutdown session abort");
-        } catch (abortError) {
-          log.warn(`failed to abort Engram sessions during shutdown: ${asError(abortError)}`);
-        }
+        log.warn(`failed to re-queue active Engrams during shutdown: ${asError(error)}`);
         for (const item of this.activeQueueItems()) {
           try {
             cancelActiveEngram(item.id, shutdownReason, this.db);
@@ -470,16 +482,21 @@ export class EngramCoordinator {
       return this.tickInFlight ?? undefined;
     }
     this.ticking = true;
-    const tick = this.tick()
-      .catch((error) => log.warn(`coordinator tick failed: ${asError(error)}`))
-      .finally(() => {
-        this.ticking = false;
-        this.tickInFlight = null;
-        if (this.kickPending) {
-          this.kickPending = false;
-          queueMicrotask(() => this.kick());
-        }
-      });
+    // Detach coordinator kicks from any ambient gateway request scope (T-1211):
+    // a kick triggered during a node or client RPC must never carry that
+    // caller's role into Engram's own `agent` launch or continuation.
+    const tick = withoutPluginRuntimeGatewayRequestScope(() =>
+      this.tick()
+        .catch((error) => log.warn(`coordinator tick failed: ${asError(error)}`))
+        .finally(() => {
+          this.ticking = false;
+          this.tickInFlight = null;
+          if (this.kickPending) {
+            this.kickPending = false;
+            queueMicrotask(() => this.kick());
+          }
+        }),
+    );
     this.tickInFlight = tick;
     return tick;
   }
@@ -617,17 +634,19 @@ export class EngramCoordinator {
       return this.healthTickInFlight ?? undefined;
     }
     this.healthTicking = true;
-    const tick = this.healthTick()
-      .catch((error) => this.failClosedCoordinator(error, "Engram health supervisor failed and was stopped"))
-      .catch((error) => log.warn(`coordinator health fail-safe failed: ${asError(error)}`))
-      .finally(() => {
-        this.healthTicking = false;
-        this.healthTickInFlight = null;
-        if (this.healthKickPending) {
-          this.healthKickPending = false;
-          queueMicrotask(() => this.kickHealth());
-        }
-      });
+    const tick = withoutPluginRuntimeGatewayRequestScope(() =>
+      this.healthTick()
+        .catch((error) => this.failClosedCoordinator(error, "Engram health supervisor failed and was stopped"))
+        .catch((error) => log.warn(`coordinator health fail-safe failed: ${asError(error)}`))
+        .finally(() => {
+          this.healthTicking = false;
+          this.healthTickInFlight = null;
+          if (this.healthKickPending) {
+            this.healthKickPending = false;
+            queueMicrotask(() => this.kickHealth());
+          }
+        }),
+    );
     this.healthTickInFlight = tick;
     return tick;
   }
@@ -1476,6 +1495,7 @@ export class EngramCoordinator {
         cancelActiveEngram(claimed.id, "No pending work remained at launch time.", this.db);
         return;
       }
+      const previousLastStartedAt = currentMemory.lastStartedAt;
       const sessionKey = `agent:${ENGRAM_AGENT_ID}:sleep:${claimed.slug}:${claimed.id}`;
       const launchLeaseExpiresAt = this.now() + LAUNCH_LEASE_MS;
       const prepared = prepareEngramLaunch(
@@ -1500,30 +1520,87 @@ export class EngramCoordinator {
         hasWork: prepared.pendingSnapshot.length > 0,
         pendingKeys: prepared.pendingSnapshot,
       };
-      const launched = await adapter.launch({
-        slug: claimed.slug,
-        sessionKey,
-        triggerKind: claimed.triggerKind,
-        reason: claimed.reason,
-        pending: admittedPending,
-        targetBinding,
-        admission: createEngramLaunchAdmission(
+      let launched: { agentRunId: string };
+      try {
+        launched = await adapter.launch({
+          slug: claimed.slug,
+          sessionKey,
+          triggerKind: claimed.triggerKind,
+          reason: claimed.reason,
+          pending: admittedPending,
+          targetBinding,
+          admission: createEngramLaunchAdmission(
+            {
+              queueId: claimed.id,
+              sessionKey,
+              leaseOwner: this.ownerId,
+              expiresAt: launchLeaseExpiresAt,
+              now: this.now,
+            },
+            this.db,
+          ),
+        });
+      } catch (error) {
+        const launchCancellation = this.launchCancellationReason(generation, claimed.slug);
+        if (launchCancellation) {
+          await this.cancelClaimWithoutFailure(claimed, launchCancellation, sessionMayExist);
+          return;
+        }
+        const parsed = parseEngramFailureFromError(error);
+        if (parsed?.scope === "system") {
+          await this.failSuspicious(prepared, `Engram launch failed: ${asError(error)}`, "failed", parsed);
+          return;
+        }
+        if (isPermanentMemorySpaceFailure(parsed)) {
+          await this.handlePreflightFailure({
+            slug: prepared.slug,
+            error,
+            context: "Engram launch failed",
+            trigger: prepared,
+          });
+          return;
+        }
+        // Pre-run launch refusal (T-1211): no run started, so park only this
+        // Space with a short retry backoff (5m -> 30m cap) while feeding the
+        // 4-Space systemic counter so a broken runtime still escalates.
+        const reason = `Engram launch failed: ${asError(error)}`;
+        await this.parkMemorySpace(
+          { slug: prepared.slug, trigger: prepared },
+          reason,
+          parsed ?? engramLaunchRefusedFailure(prepared.slug, asError(error)),
+          null,
           {
-            queueId: claimed.id,
-            sessionKey,
-            leaseOwner: this.ownerId,
-            expiresAt: launchLeaseExpiresAt,
-            now: this.now,
+            cooldownProfile: "short",
+            restoreLastStartedAt: previousLastStartedAt,
           },
-          this.db,
-        ),
-      });
+        );
+        return;
+      }
       const bindingAfterLaunch = await adapter.resolveTargetBinding(claimed.slug);
       if (!sameTargetBinding(targetBinding, bindingAfterLaunch)) {
-        await this.failSuspicious(
-          claimed,
-          "The target Memory Space binding changed while its Engram run was launching.",
-          "failed",
+        const reason = "The target Memory Space binding changed while its Engram run was launching.";
+        // Abort the launched session first; only if abort cannot be confirmed
+        // does this escalate to the global path (T-1211).
+        try {
+          await this.abortSessionsBounded(reason, new Set([sessionKey]), "Engram target-local session abort");
+        } catch (abortError) {
+          await this.failSuspicious(
+            prepared,
+            `${reason} Engram could not confirm termination of its launched session: ${asError(abortError)}`,
+            "failed",
+          );
+          return;
+        }
+        await this.parkMemorySpace(
+          { slug: prepared.slug, trigger: prepared },
+          reason,
+          engramLaunchBindingChangedFailure(prepared.slug),
+          null,
+          {
+            cooldownProfile: "short",
+            restoreLastStartedAt: previousLastStartedAt,
+            skipSessionAbort: true,
+          },
         );
         return;
       }
@@ -1556,7 +1633,8 @@ export class EngramCoordinator {
     if (this.runWatchers.has(queueId)) {
       return;
     }
-    const watcher = (async () => {
+    const watcher = withoutPluginRuntimeGatewayRequestScope(() =>
+      (async () => {
       let watchedAgentRunId = agentRunId;
       while (this.started) {
         const beforeWait = getActiveEngramBySession(sessionKey, this.db);
@@ -1691,7 +1769,8 @@ export class EngramCoordinator {
         this.kick();
         return;
       }
-    })().finally(() => this.runWatchers.delete(queueId));
+      })().finally(() => this.runWatchers.delete(queueId)),
+    );
     this.runWatchers.set(queueId, watcher);
   }
 
@@ -2194,6 +2273,11 @@ export class EngramCoordinator {
     reason: string,
     failure: EngramFailureClassification,
     pendingSnapshotAfter: readonly string[] | null = null,
+    options?: {
+      cooldownProfile?: EngramMemoryParkCooldownProfile;
+      restoreLastStartedAt?: string | null;
+      skipSessionAbort?: boolean;
+    },
   ): Promise<boolean> {
     const { slug, trigger } = target;
     if (this.failureEpisode) {
@@ -2204,7 +2288,15 @@ export class EngramCoordinator {
     try {
       parked = trigger
         ? recordEngramMemorySpaceCooldown(
-            { triggerQueueId: trigger.id, reason, failure, pendingSnapshotAfter, now: this.now() },
+            {
+              triggerQueueId: trigger.id,
+              reason,
+              failure,
+              pendingSnapshotAfter,
+              cooldownProfile: options?.cooldownProfile,
+              restoreLastStartedAt: options?.restoreLastStartedAt,
+              now: this.now(),
+            },
             this.db,
           )
         : recordEngramMemorySpaceScanCooldown({ slug, failure, now: this.now() }, this.db);
@@ -2224,7 +2316,7 @@ export class EngramCoordinator {
       await this.finishSystemicPause(slug, failure, parked.signature, parked.systemic);
       return false;
     }
-    if (trigger?.sessionKey) {
+    if (trigger?.sessionKey && !options?.skipSessionAbort) {
       try {
         await this.abortSessionsBounded(reason, new Set([trigger.sessionKey]), "Engram target-local session abort");
       } catch (error) {
@@ -2923,21 +3015,25 @@ export class EngramCoordinator {
     const cleanupRequired = firstSleepCleanupRequired || periodicCleanupRequired;
     const firstSleepCleanupStillDue = pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
     if (cleanupRequired && cleanupCompleted === undefined) {
+      const reason = "Engram omitted cleanup_completed for an admitted cleanup pass.";
       return accept({
         status: "faulted",
         pendingAfter,
         pendingSnapshotAfter: [...pending.pendingKeys],
         summary: input.summary,
-        message: "Engram omitted cleanup_completed for an admitted cleanup pass.",
+        message: reason,
+        failure: engramSuspiciousCompletionFailure("cleanup_attestation_missing", reason),
       });
     }
     if (firstSleepCleanupRequired && cleanupCompleted === true && firstSleepCleanupStillDue) {
+      const reason = "Engram reported cleanup complete while the first-sleep marker remains.";
       return accept({
         status: "faulted",
         pendingAfter,
         pendingSnapshotAfter: [...pending.pendingKeys],
         summary: input.summary,
-        message: "Engram reported cleanup complete while the first-sleep marker remains.",
+        message: reason,
+        failure: engramSuspiciousCompletionFailure("cleanup_marker_remains", reason),
       });
     }
     const isCleanupKey = (key: string) =>
@@ -2946,21 +3042,25 @@ export class EngramCoordinator {
     const pendingOrdinaryKeys = pending.pendingKeys.filter((key) => !isCleanupKey(key));
     if (cleanupRequired) {
       if (periodicCleanupRequired && admittedOrdinaryKeys.length === 0) {
+        const reason = "Engram periodic cleanup was admitted without ordinary pending work.";
         return accept({
           status: "faulted",
           pendingAfter,
           pendingSnapshotAfter: [...pending.pendingKeys],
           summary: input.summary,
-          message: "Engram periodic cleanup was admitted without ordinary pending work.",
+          message: reason,
+          failure: engramSuspiciousCompletionFailure("cleanup_admitted_without_work", reason),
         });
       }
       if (admittedOrdinaryKeys.length > 0 && !verifiedEngramProgress(admittedOrdinaryKeys, pendingOrdinaryKeys)) {
+        const reason = "Engram completed cleanup without reducing any admitted inbox or zone work from the same run.";
         return accept({
           status: "faulted",
           pendingAfter,
           pendingSnapshotAfter: [...pending.pendingKeys],
           summary: input.summary,
-          message: "Engram completed cleanup without reducing any admitted inbox or zone work from the same run.",
+          message: reason,
+          failure: engramSuspiciousCompletionFailure("completion_no_progress", reason),
         });
       }
     }
@@ -2983,6 +3083,7 @@ export class EngramCoordinator {
         pendingSnapshotAfter: [...pending.pendingKeys],
         summary: input.summary,
         message: reason,
+        failure: engramSuspiciousCompletionFailure("completion_no_progress", reason),
       });
     }
 

@@ -208,6 +208,21 @@ export function engramMemoryParkCooldownMs(consecutiveParks: number): number {
   const exponent = Math.max(0, Math.min(Math.trunc(consecutiveParks) - 1, 16));
   return Math.min(ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS * 2 ** exponent, ENGRAM_MEMORY_PARK_MAX_COOLDOWN_MS);
 }
+
+/**
+ * Short per-Space retry backoff for pre-run launch refusals (T-1211): starts at
+ * 5 minutes and doubles up to a 30-minute cap (well under an hour), burning
+ * zero model budget while still feeding the 4-Space systemic counter.
+ */
+export const ENGRAM_PRE_RUN_RETRY_BASE_COOLDOWN_MS = 5 * 60 * 1000;
+export const ENGRAM_PRE_RUN_RETRY_MAX_COOLDOWN_MS = 30 * 60 * 1000;
+
+export function engramMemoryPreRunRetryCooldownMs(consecutiveParks: number): number {
+  const exponent = Math.max(0, Math.min(Math.trunc(consecutiveParks) - 1, 16));
+  return Math.min(ENGRAM_PRE_RUN_RETRY_BASE_COOLDOWN_MS * 2 ** exponent, ENGRAM_PRE_RUN_RETRY_MAX_COOLDOWN_MS);
+}
+
+export type EngramMemoryParkCooldownProfile = "standard" | "short";
 export const ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES = 10;
 export const ENGRAM_HEALTH_REPLY_MINUTES = 5;
 const MINUTE_MS = 60_000;
@@ -2160,6 +2175,106 @@ export function cancelActiveEngram(
 }
 
 /**
+ * Cleanly settle every active Engram during a graceful coordinator shutdown
+ * and place each enabled Memory Space back at the head of `engram_queue`
+ * without recording a failure episode or opening any cooldown (T-1211).
+ *
+ * Active `engram_runs` rows are settled as `cancelled`, their old queue rows
+ * are removed (preserving `idx_engram_runs_queue` uniqueness), each Space's
+ * `last_started_at` is restored to its latest non-cancelled run so the
+ * interrupted run does not impose a 60-minute floor after restart, and fresh
+ * queued rows are inserted ahead of existing queued items in their original
+ * relative order. The 5-minute startup grace still guards restarts.
+ */
+export function requeueActiveEngramsForShutdown(
+  reason: string,
+  now = Date.now(),
+  db: DatabaseSync = getPlayerOneDb(),
+): { cancelledRunIds: string[]; requeuedIds: string[] } {
+  const shutdownReason = requireNonEmpty(reason, "cancellation_reason");
+  const finishedAt = requireTimestamp(now, "now");
+  const updatedAtIso = new Date(finishedAt).toISOString();
+  const cancelledRunIds: string[] = [];
+  const requeuedIds: string[] = [];
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const active = db
+      .prepare(
+        `SELECT * FROM engram_queue
+          WHERE status IN ('launching', 'running')
+          ORDER BY priority DESC, queued_at ASC, id ASC`,
+      )
+      .all() as QueueRow[];
+    if (active.length === 0) {
+      db.exec("COMMIT");
+      return { cancelledRunIds, requeuedIds };
+    }
+    const queuedBounds = db
+      .prepare(
+        `SELECT MAX(priority) AS max_priority, MIN(queued_at) AS min_queued_at
+           FROM engram_queue
+          WHERE status = 'queued'`,
+      )
+      .get() as { max_priority: number | null; min_queued_at: number | null };
+    const minActiveQueuedAt = Math.min(...active.map((row) => row.queued_at));
+    const headBaseQueuedAt =
+      queuedBounds.min_queued_at !== null
+        ? Math.min(queuedBounds.min_queued_at - active.length, minActiveQueuedAt)
+        : minActiveQueuedAt;
+    for (let index = 0; index < active.length; index += 1) {
+      const item = active[index];
+      cancelledRunIds.push(cancelQueueRowInTransaction(item, shutdownReason, finishedAt, db));
+      const previousRun = db
+        .prepare(
+          `SELECT MAX(started_at) AS prev_started_at
+             FROM engram_runs
+            WHERE slug = ? AND status != 'cancelled'`,
+        )
+        .get(item.slug) as { prev_started_at: number | null } | undefined;
+      const restoredLastStartedAt =
+        previousRun && previousRun.prev_started_at !== null
+          ? new Date(previousRun.prev_started_at).toISOString()
+          : null;
+      db.prepare("UPDATE engram_memory_settings SET last_started_at = ?, updated_at = ? WHERE slug = ?").run(
+        restoredLastStartedAt,
+        updatedAtIso,
+        item.slug,
+      );
+      const memory = db
+        .prepare("SELECT sleep_enabled FROM engram_memory_settings WHERE slug = ?")
+        .get(item.slug) as { sleep_enabled: number } | undefined;
+      if (!memory || memory.sleep_enabled !== 1) {
+        continue;
+      }
+      const nextId = randomUUID();
+      const headPriority = Math.max(item.priority, queuedBounds.max_priority ?? item.priority);
+      const headQueuedAt =
+        queuedBounds.min_queued_at !== null ? Math.max(0, headBaseQueuedAt + index) : item.queued_at;
+      const headNotBeforeAt = Math.min(item.not_before_at, finishedAt);
+      db.prepare(
+        `INSERT INTO engram_queue
+           (id, slug, trigger_kind, reason, priority, status, queued_at, not_before_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
+      ).run(
+        nextId,
+        item.slug,
+        item.trigger_kind,
+        item.reason,
+        headPriority,
+        headQueuedAt,
+        headNotBeforeAt,
+        finishedAt,
+      );
+      requeuedIds.push(nextId);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return { cancelledRunIds, requeuedIds };
+}
+
+/**
  * Remove a Memory Space from the coordinator: its `engram_memory_settings` row
  * and any queue row for the same slug, in ONE transaction.
  *
@@ -2668,10 +2783,16 @@ function notParked(): EngramMemorySpaceParkResult {
  * park reaches a systemic limit.
  */
 function parkMemorySpaceInTransaction(
-  params: { slug: string; failure: EngramFailureClassification; now: number },
+  params: {
+    slug: string;
+    failure: EngramFailureClassification;
+    now: number;
+    cooldownProfile?: EngramMemoryParkCooldownProfile;
+    restoreLastStartedAt?: string | null;
+  },
   db: DatabaseSync,
 ): EngramMemorySpacePark {
-  const { slug, failure, now } = params;
+  const { slug, failure, now, cooldownProfile = "standard", restoreLastStartedAt } = params;
   const memory = db.prepare("SELECT consecutive_parks FROM engram_memory_settings WHERE slug = ?").get(slug) as
     | { consecutive_parks: number }
     | undefined;
@@ -2679,15 +2800,30 @@ function parkMemorySpaceInTransaction(
     throw new Error("engram_memory_space_not_found");
   }
   const consecutiveParks = memory.consecutive_parks + 1;
-  const cooldownUntil = now + engramMemoryParkCooldownMs(consecutiveParks);
+  const cooldownMs =
+    cooldownProfile === "short"
+      ? engramMemoryPreRunRetryCooldownMs(consecutiveParks)
+      : engramMemoryParkCooldownMs(consecutiveParks);
+  const cooldownUntil = now + cooldownMs;
   const signature = engramFailureSignature(failure);
-  const parked = db
-    .prepare(
-      `UPDATE engram_memory_settings
-          SET cooldown_until = ?, park_signature = ?, parked_at = ?, consecutive_parks = ?, updated_at = ?
-        WHERE slug = ?`,
-    )
-    .run(cooldownUntil, signature, now, consecutiveParks, new Date(now).toISOString(), slug);
+  const updatedAtIso = new Date(now).toISOString();
+  const parked =
+    restoreLastStartedAt !== undefined
+      ? db
+          .prepare(
+            `UPDATE engram_memory_settings
+                SET cooldown_until = ?, park_signature = ?, parked_at = ?, consecutive_parks = ?,
+                    last_started_at = ?, updated_at = ?
+              WHERE slug = ?`,
+          )
+          .run(cooldownUntil, signature, now, consecutiveParks, restoreLastStartedAt, updatedAtIso, slug)
+      : db
+          .prepare(
+            `UPDATE engram_memory_settings
+                SET cooldown_until = ?, park_signature = ?, parked_at = ?, consecutive_parks = ?, updated_at = ?
+              WHERE slug = ?`,
+          )
+          .run(cooldownUntil, signature, now, consecutiveParks, updatedAtIso, slug);
   if (Number(parked.changes) !== 1) {
     throw new Error("engram_memory_space_not_found");
   }
@@ -2758,6 +2894,9 @@ export function recordEngramMemorySpaceCooldown(
     failure: EngramFailureClassification;
     /** What the run said was still pending, for a fault it accepted (#644). */
     pendingSnapshotAfter?: readonly string[] | null;
+    cooldownProfile?: EngramMemoryParkCooldownProfile;
+    /** When a launch failed before any run started, restore the prior `last_started_at` so the short retry is not blocked by the 60-minute start floor. */
+    restoreLastStartedAt?: string | null;
     now?: number;
   },
   db: DatabaseSync = getPlayerOneDb(),
@@ -2792,7 +2931,16 @@ export function recordEngramMemorySpaceCooldown(
     result = {
       applied: true,
       faultedRunIds: faulted.runIds,
-      ...parkMemorySpaceInTransaction({ slug: trigger.slug, failure, now }, db),
+      ...parkMemorySpaceInTransaction(
+        {
+          slug: trigger.slug,
+          failure,
+          now,
+          cooldownProfile: params.cooldownProfile,
+          restoreLastStartedAt: params.restoreLastStartedAt,
+        },
+        db,
+      ),
     };
     db.exec("COMMIT");
   } catch (error) {

@@ -1240,7 +1240,7 @@ describe("Engram coordinator safety loop", () => {
     internal.started = false;
   });
 
-  it("defers an accepted fault until settlement, then cancels sibling Engrams", async () => {
+  it("defers an accepted suspicious-completion fault until settlement, then parks only that Space", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const abortAll = vi.fn();
@@ -1296,20 +1296,26 @@ describe("Engram coordinator safety loop", () => {
     await flushMicrotasks();
 
     expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(abortAll).toHaveBeenCalledWith(
+      "Engram reported completion without a verified reduction in pending work.",
+      new Set([first.sessionKey]),
+    );
     expect(getEngramRun(first.id, db)?.status).toBe("failed");
-    expect(getEngramRun(sibling.id, db)?.status).toBe("cancelled");
+    expect(getEngramRun(sibling.id, db)?.status).toBe("running");
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
       enabled: true,
-      consecutiveFailures: 1,
-      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      consecutiveFailures: 0,
+      cooldownUntil: null,
     });
     expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
       sleepEnabled: true,
       faultReason: "Engram reported completion without a verified reduction in pending work.",
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
     });
     expect(getEngramMemorySettings("travel-memory", db)).toMatchObject({
       sleepEnabled: true,
       faultReason: null,
+      cooldownUntil: null,
     });
     internal.started = false;
   });
@@ -3922,14 +3928,19 @@ describe("Engram coordinator safety loop", () => {
     const queueId = launchRequest.sessionKey.split(":").at(-1)!;
     expect(abortAll).toHaveBeenCalledWith(
       "The target Memory Space binding changed while its Engram run was launching.",
+      new Set([launchRequest.sessionKey]),
     );
     expect(getEngramRun(`engram-launch:${queueId}`, db)).toMatchObject({
       status: "failed",
       error: "The target Memory Space binding changed while its Engram run was launching.",
     });
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      cooldownUntil: BASE_TIME + 5 * 60_000,
+      parkSignature: "target_binding/binding_changed_during_launch",
+    });
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
-      consecutiveFailures: 1,
-      cooldownUntil: expect.any(Number),
+      consecutiveFailures: 0,
+      cooldownUntil: null,
     });
     await coordinator.stop();
   });
@@ -4028,7 +4039,7 @@ describe("Engram coordinator safety loop", () => {
     await coordinator.stop();
   });
 
-  it("records a cautious failure when a launch resolves after coordinator stop", async () => {
+  it("cleanly re-queues and aborts a late launch after graceful coordinator stop without a safety cooldown", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);
     const launch = deferred<{ agentRunId: string }>();
@@ -4074,10 +4085,13 @@ describe("Engram coordinator safety loop", () => {
 
     expect(abortAll).toHaveBeenCalledTimes(2);
     expect(listEngramQueue({}, db).items).not.toContainEqual(expect.objectContaining({ id: launching.id }));
-    expect(getEngramRun(`engram-launch:${launching.id}`, db)?.status).toBe("failed");
+    expect(listEngramQueue({}, db).items).toContainEqual(
+      expect.objectContaining({ slug: "legal-memory", status: "queued" }),
+    );
+    expect(getEngramRun(`engram-cancel:${launching.id}`, db)?.status).toBe("cancelled");
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
-      consecutiveFailures: 1,
-      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      consecutiveFailures: 0,
+      cooldownUntil: null,
     });
   });
 
