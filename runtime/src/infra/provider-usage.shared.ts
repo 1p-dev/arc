@@ -1,6 +1,6 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { providerConsumerLabel } from "../canon/provider-account-subject.js";
-import type { UsageProviderId } from "./provider-usage.types.js";
+import type { UsageProviderId, UsageWindow } from "./provider-usage.types.js";
 
 export const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -124,3 +124,81 @@ export function resolveUsageProviderId(
 export const ignoredErrors = new Set(["No credentials", "No token", "No API key", "Not logged in", "No auth"]);
 
 export const clampPercent = (value: number) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+
+/** Maximum age before an account's stored plan label is refreshed on the usage cadence (daily backstop). */
+export const PLAN_REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const WINDOW_RESET_SHIFT_THRESHOLD_MS = 5 * 60 * 1000;
+
+export type UsagePlanRefreshObservation = {
+  windows?: readonly UsageWindow[];
+  plan?: string;
+  extraUsage?: { enabled: boolean };
+};
+
+/**
+ * Whether a fresh usage reading signals a window reset or tier/billing change compared with the
+ * previous successful observation — e.g. a 5h/weekly window dropping to 0% after an upgrade, a
+ * window reset timestamp rolling over or clearing, a sharp mid-window capacity jump, an extra-usage
+ * toggle, or a changed plan string.
+ */
+export function didUsageShowResetOrTierChange(
+  previous: UsagePlanRefreshObservation | undefined,
+  next: UsagePlanRefreshObservation,
+): boolean {
+  if (!previous) {
+    return false;
+  }
+  const prevPlan = typeof previous.plan === "string" ? previous.plan.trim().toLowerCase() : "";
+  const nextPlan = typeof next.plan === "string" ? next.plan.trim().toLowerCase() : "";
+  if (prevPlan && nextPlan && prevPlan !== nextPlan) {
+    return true;
+  }
+  if (
+    previous.extraUsage !== undefined &&
+    next.extraUsage !== undefined &&
+    previous.extraUsage.enabled !== next.extraUsage.enabled
+  ) {
+    return true;
+  }
+  const prevWindows = previous.windows ?? [];
+  const nextWindows = next.windows ?? [];
+  if (prevWindows.length === 0 || nextWindows.length === 0) {
+    return false;
+  }
+  const prevByLabel = new Map<string, UsageWindow>();
+  for (const window of prevWindows) {
+    const key = window.label.trim().toLowerCase();
+    if (key && !prevByLabel.has(key)) {
+      prevByLabel.set(key, window);
+    }
+  }
+  for (const nextWin of nextWindows) {
+    const key = nextWin.label.trim().toLowerCase();
+    const prevWin = prevByLabel.get(key);
+    if (!prevWin) {
+      continue;
+    }
+    // 1. Explicit reset to 0% from non-zero usage (fresh window or upgrade reset).
+    if (prevWin.usedPercent > 0 && nextWin.usedPercent === 0) {
+      return true;
+    }
+    // 2. Reset timestamp shifted materially (window rolled over) or cleared on a fresh window.
+    if (prevWin.resetAt !== undefined && nextWin.resetAt !== undefined) {
+      if (Math.abs(nextWin.resetAt - prevWin.resetAt) >= WINDOW_RESET_SHIFT_THRESHOLD_MS) {
+        return true;
+      }
+    } else if (
+      prevWin.resetAt !== undefined &&
+      nextWin.resetAt === undefined &&
+      nextWin.usedPercent <= prevWin.usedPercent
+    ) {
+      return true;
+    }
+    // 3. Sharp mid-window utilization drop (e.g. 5x -> 20x capacity jump without clearing window).
+    if (prevWin.usedPercent >= 20 && nextWin.usedPercent <= prevWin.usedPercent * 0.4) {
+      return true;
+    }
+  }
+  return false;
+}

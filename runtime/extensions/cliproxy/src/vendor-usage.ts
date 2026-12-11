@@ -10,6 +10,7 @@ import {
   buildUsageErrorSnapshot,
   buildUsageHttpErrorSnapshot,
   clampPercent,
+  didUsageShowResetOrTierChange,
   parseClaudeUsagePayload,
   parseCodexUsagePayload,
   withTimeout,
@@ -37,6 +38,7 @@ import {
   parseCliProxyQuotaFetch,
   recordTransientRouterAccountHints,
   settlePassedWindows,
+  updateTransientClaudePlanObservation,
   type RouterAccountProfileData,
   type TransientRouterAccountHints,
 } from "./usage.js";
@@ -993,6 +995,7 @@ async function readAntigravityAccountUsage(params: {
     windows: finalWindows,
     status: blocked ? "blocked" : "active",
     ...(plan ? { plan } : {}),
+    ...(tierPlan ? { planObservedAt: params.now } : {}),
   };
 }
 
@@ -1057,6 +1060,7 @@ async function readKimiAccountUsage(params: {
   }
 
   let plan = params.routerAccount.plan;
+  let planObservedAt: number | undefined;
   const meTarget: CliProxyVendorUsageTarget = succeededTarget === "kimiAi" ? "kimiAiMe" : "kimiComMe";
   const meRes = await callVendorTarget({
     root: params.root,
@@ -1072,7 +1076,11 @@ async function readKimiAccountUsage(params: {
     return meRes.snapshot;
   }
   if (meRes.kind === "ok" && meRes.jsonValid) {
-    plan = parseKimiMePlan(meRes.json) ?? plan;
+    const observedPlan = parseKimiMePlan(meRes.json);
+    if (observedPlan) {
+      plan = observedPlan;
+      planObservedAt = params.now;
+    }
   }
 
   if (!succeededResult.jsonValid) {
@@ -1102,6 +1110,7 @@ async function readKimiAccountUsage(params: {
     windows: finalWindows,
     status: blocked ? "blocked" : "active",
     ...(plan ? { plan } : {}),
+    ...(planObservedAt !== undefined ? { planObservedAt } : {}),
     ...(parsed.balance ? { balance: parsed.balance } : {}),
   };
 }
@@ -1205,7 +1214,8 @@ async function readXaiAccountUsage(params: {
       userRes.kind === "ok" && userRes.jsonValid
         ? pickFirstStringField(userRes.json, ["subscriptionTier", "subscription_tier"])
         : undefined;
-    plan = displayTier ?? rawTier ?? plan;
+    const observedPlan = displayTier ?? rawTier;
+    plan = observedPlan ?? plan;
 
     const settled = settlePassedWindows(parsed.windows, params.now);
     const { windows: finalWindows, blocked } = applyBlockingMarks(settled, parsed.extraUsage);
@@ -1216,6 +1226,7 @@ async function readXaiAccountUsage(params: {
       windows: finalWindows,
       status: blocked ? "blocked" : "active",
       ...(plan ? { plan } : {}),
+      ...(observedPlan ? { planObservedAt: params.now } : {}),
       ...(parsed.extraUsage ? { extraUsage: parsed.extraUsage } : {}),
       ...(parsed.balance ? { balance: parsed.balance } : {}),
     };
@@ -1285,6 +1296,7 @@ async function readVendorAccountUsage(params: {
   timeoutMs: number;
   now: () => number;
   heldUntil?: () => number | undefined;
+  forcePlanRefresh?: boolean;
 }): Promise<ProviderUsageSnapshot> {
   const wallStartMs = Date.now();
   const now = params.now();
@@ -1359,14 +1371,32 @@ async function readVendorAccountUsage(params: {
   let extraUsage: ProviderUsageExtraUsage | undefined;
   let limitsReached: ProviderUsageLimitReached[] | undefined;
   let plan: string | undefined;
+  let planObservedAt: number | undefined;
 
   if (params.routerAccount.type === "claude") {
     const parsed = parseClaudeUsagePayload(res.json);
     windows = parsed.windows;
     extraUsage = parsed.extraUsage;
     const cached = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
-    if (cached) {
+    const usageShowsResetOrChange = Boolean(
+      cached &&
+      didUsageShowResetOrTierChange(
+        {
+          windows: cached.lastWindows,
+          ...(cached.lastExtraUsageEnabled !== undefined
+            ? { extraUsage: { enabled: cached.lastExtraUsageEnabled } }
+            : {}),
+        },
+        { windows, extraUsage },
+      ),
+    );
+    if (cached && !params.forcePlanRefresh && !usageShowsResetOrChange) {
+      updateTransientClaudePlanObservation(root, params.routerAccount.ref, {
+        windows,
+        ...(extraUsage !== undefined ? { extraUsageEnabled: extraUsage.enabled } : {}),
+      });
       plan = cached.plan ?? params.routerAccount.plan;
+      planObservedAt = cached.plan !== undefined ? cached.at : undefined;
     } else {
       const remainingMs = params.timeoutMs - (Date.now() - wallStartMs);
       if (remainingMs >= MIN_CLAUDE_PROFILE_REMAINING_MS && !params.signal.aborted) {
@@ -1400,18 +1430,39 @@ async function readVendorAccountUsage(params: {
           }
           // Best-effort tier enrichment: own short timeout or transient error keeps valid usage windows.
         }
-        if (cacheOutcome) {
-          cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now, parsedProfile);
+        const observation = {
+          windows,
+          ...(extraUsage !== undefined ? { extraUsageEnabled: extraUsage.enabled } : {}),
+        };
+        if (parsedPlan) {
+          if (cacheOutcome) {
+            cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now, parsedProfile, observation);
+          }
+          plan = parsedPlan;
+          planObservedAt = now;
+        } else if (cached?.plan) {
+          // A transient profile read failure during a reset/forced refresh must not erase the last-good tier.
+          updateTransientClaudePlanObservation(root, params.routerAccount.ref, observation);
+          plan = cached.plan;
+          planObservedAt = cached.at;
+        } else {
+          if (cacheOutcome) {
+            cacheTransientClaudePlan(root, params.routerAccount.ref, undefined, now, parsedProfile, observation);
+          }
+          plan = params.routerAccount.plan;
         }
-        plan = parsedPlan ?? params.routerAccount.plan;
       } else {
-        plan = params.routerAccount.plan;
+        plan = cached?.plan ?? params.routerAccount.plan;
+        planObservedAt = cached?.plan !== undefined ? cached.at : undefined;
       }
     }
   } else {
     const parsed = parseCodexUsagePayload(res.json, now);
     windows = parsed.windows;
     plan = parsed.plan;
+    if (plan) {
+      planObservedAt = now;
+    }
     extraUsage = parsed.extraUsage;
     limitsReached = parsed.limitsReached;
   }
@@ -1425,6 +1476,7 @@ async function readVendorAccountUsage(params: {
     windows: finalWindows,
     status: blocked ? "blocked" : "active",
     ...(plan ? { plan } : {}),
+    ...(planObservedAt !== undefined ? { planObservedAt } : {}),
     ...(extraUsage ? { extraUsage } : {}),
     ...(limitsReached && limitsReached.length > 0 ? { limitsReached } : {}),
   };
@@ -1491,6 +1543,7 @@ export async function fetchCliProxyAccountUsageSnapshot(ctx: {
   timeoutMs: number;
   fetchFn: typeof fetch;
   now?: () => number;
+  forcePlanRefresh?: boolean;
 }): Promise<ProviderUsageSnapshot> {
   try {
     return await withTimeout(
@@ -1505,6 +1558,7 @@ export async function fetchCliProxyAccountUsageSnapshot(ctx: {
           timeoutMs: ctx.timeoutMs,
           now: ctx.now ?? Date.now,
           heldUntil: ctx.routerManagementHeldUntil,
+          ...(ctx.forcePlanRefresh ? { forcePlanRefresh: true } : {}),
         }),
       { timeoutMs: ctx.timeoutMs, label: "CLIProxyAPI account usage" },
     );

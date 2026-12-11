@@ -93,16 +93,30 @@ describe("the account from a session's turns", () => {
         change: { kind: "plan", name },
       });
     expect(plan(PLAN, NOW)).toBe(true);
-    expect(store.profiles[ID]).toMatchObject({ status: "signed-in", metadata: { plan: PLAN } });
+    expect(store.profiles[ID]).toMatchObject({
+      status: "signed-in",
+      metadata: { plan: PLAN, planAt: String(NOW) },
+    });
+    // Same plan within the 1h refresh throttle writes nothing.
     expect(plan(PLAN, NOW + 1)).toBe(false);
+    // Same plan after 1h refreshes planAt so last-read stays current.
+    expect(plan(PLAN, NOW + 60 * 60_000)).toBe(true);
+    expect(store.profiles[ID]).toMatchObject({
+      status: "signed-in",
+      metadata: { plan: PLAN, planAt: String(NOW + 60 * 60_000) },
+    });
     applyMachineSignIn(store, {
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
-      now: NOW + 2,
+      now: NOW + 60 * 60_000 + 2,
       change: { kind: "failed", status: "expired" },
     });
-    expect(plan("Google AI Pro", NOW + 3)).toBe(true);
-    expect(store.profiles[ID]).toMatchObject({ status: "expired", metadata: { plan: "Google AI Pro" } });
+    // Tier change updates plan and planAt immediately regardless of throttle.
+    expect(plan("Google AI Pro", NOW + 60 * 60_000 + 3)).toBe(true);
+    expect(store.profiles[ID]).toMatchObject({
+      status: "expired",
+      metadata: { plan: "Google AI Pro", planAt: String(NOW + 60 * 60_000 + 3) },
+    });
   });
 
   it("a later turn with nothing new writes nothing, and a new computer name is kept with the status time", () => {

@@ -42,6 +42,18 @@ describe("reading a machine sign-in row", () => {
       email: "a@example.com",
       emailUnchecked: true,
     });
+    expect(
+      parseMachineSignInRow({
+        nodeId: "n1",
+        status: "signed-in",
+        statusAt: 5,
+        plan: "Antigravity Starter Quota",
+        planAt: 1796940468746,
+      }),
+    ).toMatchObject({
+      plan: "Antigravity Starter Quota",
+      planAt: 1796940468746,
+    });
   });
 
   it("drops a row with no computer or a status this build cannot name", () => {

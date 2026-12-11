@@ -34,6 +34,7 @@ import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import {
   MACHINE_SIGN_IN_METADATA,
   machineSignInHarnessOfProvider,
+  parseMachineSignInPlanAt,
   type MachineSignInStatus,
 } from "../../canon/machine-sign-in.js";
 import type { OwnerBillingView } from "../../canon/owner-billing.js";
@@ -93,6 +94,7 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
   const facts = account.metadata ?? {};
   const computerName = facts[MACHINE_SIGN_IN_METADATA.computerName];
   const plan = facts[MACHINE_SIGN_IN_METADATA.plan];
+  const planAt = plan ? parseMachineSignInPlanAt(facts) : undefined;
   const onlyHarness = ownSignInHarnessOfProvider(account.provider) ?? machineSignInHarnessOfProvider(account.provider);
   return {
     nodeId: account.nodeId,
@@ -102,6 +104,7 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
     ...(account.email ? { email: account.email } : {}),
     ...(account.email && facts[MACHINE_SIGN_IN_METADATA.emailTold] === "1" ? { emailUnchecked: true as const } : {}),
     ...(plan ? { plan } : {}),
+    ...(planAt !== undefined ? { planAt } : {}),
     ...(onlyHarness ? { onlyHarness } : {}),
   };
 }
@@ -635,6 +638,8 @@ export type MachineSignInRow = {
   statusAt: number;
   /** The plan worked out from the limits the last read showed ("Pro or Ultra"), when known. */
   plan?: string;
+  /** When `plan` was last observed from a session (ms since epoch). */
+  planAt?: number;
   /** The one harness that uses it (`antigravity`): it serves nothing else in Arc. */
   onlyHarness?: string;
   /**

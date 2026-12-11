@@ -464,10 +464,15 @@ const transientRouterAccountHints = new Map<string, Map<string, TransientRouterA
 export const CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 /** How long a failed or unparseable Claude profile read is cached as a miss so refreshes do not hammer Anthropic. */
 export const CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS = 30 * 60 * 1000;
-const transientClaudePlans = new Map<
-  string,
-  { at: number; plan: string | undefined; profile?: RouterAccountProfileData }
->();
+type TransientClaudePlanEntry = {
+  at: number;
+  plan: string | undefined;
+  profile?: RouterAccountProfileData;
+  lastWindows?: UsageWindow[];
+  lastExtraUsageEnabled?: boolean;
+};
+
+const transientClaudePlans = new Map<string, TransientClaudePlanEntry>();
 
 function transientRootKey(root: URL): string {
   return `${root.origin}${root.pathname}`;
@@ -643,7 +648,16 @@ export function lookupTransientClaudePlan(
   root: URL,
   ref: string,
   now: number,
-): { hit: true; plan: string | undefined; profile?: RouterAccountProfileData } | undefined {
+):
+  | {
+      hit: true;
+      at: number;
+      plan: string | undefined;
+      profile?: RouterAccountProfileData;
+      lastWindows?: UsageWindow[];
+      lastExtraUsageEnabled?: boolean;
+    }
+  | undefined {
   const trimmedRef = text(ref);
   if (!trimmedRef) {
     return undefined;
@@ -658,7 +672,39 @@ export function lookupTransientClaudePlan(
     transientClaudePlans.delete(key);
     return undefined;
   }
-  return { hit: true, plan: entry.plan, ...(entry.profile ? { profile: entry.profile } : {}) };
+  return {
+    hit: true,
+    at: entry.at,
+    plan: entry.plan,
+    ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(entry.lastWindows ? { lastWindows: entry.lastWindows } : {}),
+    ...(entry.lastExtraUsageEnabled !== undefined ? { lastExtraUsageEnabled: entry.lastExtraUsageEnabled } : {}),
+  };
+}
+
+/**
+ * Update the cached usage baseline (windows and extra-usage state) for a router account without
+ * extending its plan cache TTL, so the next read can spot a window reset or tier jump.
+ */
+export function updateTransientClaudePlanObservation(
+  root: URL,
+  ref: string,
+  observation: { windows?: readonly UsageWindow[]; extraUsageEnabled?: boolean },
+): void {
+  const trimmedRef = text(ref);
+  if (!trimmedRef) {
+    return;
+  }
+  const key = `${transientRootKey(root)}\u0000${trimmedRef}`;
+  const entry = transientClaudePlans.get(key);
+  if (!entry) {
+    return;
+  }
+  transientClaudePlans.set(key, {
+    ...entry,
+    ...(observation.windows ? { lastWindows: [...observation.windows] } : {}),
+    ...(observation.extraUsageEnabled !== undefined ? { lastExtraUsageEnabled: observation.extraUsageEnabled } : {}),
+  });
 }
 
 /**
@@ -671,6 +717,7 @@ export function cacheTransientClaudePlan(
   plan: string | undefined,
   now: number,
   profile?: RouterAccountProfileData,
+  observation?: { windows?: readonly UsageWindow[]; extraUsageEnabled?: boolean },
 ): void {
   const trimmedRef = text(ref);
   if (!trimmedRef) {
@@ -684,7 +731,13 @@ export function cacheTransientClaudePlan(
       transientClaudePlans.delete(oldestKey);
     }
   }
-  transientClaudePlans.set(key, { at: now, plan: trimmedPlan, ...(profile ? { profile } : {}) });
+  transientClaudePlans.set(key, {
+    at: now,
+    plan: trimmedPlan,
+    ...(profile ? { profile } : {}),
+    ...(observation?.windows ? { lastWindows: [...observation.windows] } : {}),
+    ...(observation?.extraUsageEnabled !== undefined ? { lastExtraUsageEnabled: observation.extraUsageEnabled } : {}),
+  });
 }
 
 /** Test isolation only. */

@@ -2,6 +2,10 @@ import {
   syncProfilePaidExtraFromUsageSnapshot,
   syncVirtualAccountPlanFromUsageSnapshot,
 } from "../agents/auth-profiles/paid-extra.js";
+import {
+  refreshDirectAccountPlanFromUsageSnapshot,
+  resetDirectAccountPlanRefreshStateForTests,
+} from "../agents/auth-profiles/usage-plan-sync.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import {
   type AdapterConnectionContext,
@@ -14,11 +18,16 @@ import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runt
 import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
-import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
+import {
+  ProviderUsageOrchestrator,
+  type ProviderUsageInvalidationTarget,
+  type UsageRefreshContext,
+} from "./provider-usage.orchestrator.js";
 import {
   DEFAULT_TIMEOUT_MS,
   ignoredErrors,
   listUsageProviders,
+  PLAN_REFRESH_MAX_AGE_MS,
   resolveUsageProviderLabel,
 } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
@@ -54,6 +63,9 @@ function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAut
         ? { ...snapshot, ...(viaLabel ? { viaLabel } : {}), ...(viaRef ? { viaRef } : {}) }
         : snapshot;
   }
+  const fallbackPlan = auth.account?.planLabel ?? auth.account?.plan;
+  const plan = snapshot.plan ?? fallbackPlan;
+  const planObservedAt = snapshot.plan ? snapshot.planObservedAt : plan ? auth.account?.fetchedAt : undefined;
   return {
     ...snapshot,
     profileId: snapshot.profileId ?? auth.profileId,
@@ -61,7 +73,8 @@ function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAut
     ...(viaLabel ? { viaLabel } : {}),
     ...(viaRef ? { viaRef } : {}),
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
-    plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
+    plan,
+    ...(planObservedAt !== undefined ? { planObservedAt } : {}),
     ...(usageKind ? { usageKind } : {}),
   };
 }
@@ -99,6 +112,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
   timeoutMs: number;
   fetchFn: typeof fetch;
   now: number;
+  refreshContext?: UsageRefreshContext;
 }): Promise<ProviderUsageSnapshot> {
   // A connected account whose token couldn't be resolved has an empty token --
   // render a chip, don't hit the network. "Signed out" is a VERDICT and must
@@ -155,6 +169,12 @@ async function resolveProviderUsageSnapshotRaw(params: {
       fetchFn: params.fetchFn,
       now: () => params.now,
     });
+    const storedFetchedAt = params.auth.account?.fetchedAt;
+    const planStaleForDailyBackstop =
+      typeof storedFetchedAt === "number" &&
+      Number.isFinite(storedFetchedAt) &&
+      storedFetchedAt > 0 &&
+      params.now - storedFetchedAt >= PLAN_REFRESH_MAX_AGE_MS;
     const conn: AdapterConnectionContext = {
       connectionProfileId: virtual.via.connectionProfileId,
       providerId: virtual.connectionProviderId,
@@ -170,6 +190,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
       upstreamProvider: virtual.upstreamProvider,
       accountKind: virtual.accountKind,
       ...(virtual.planHint ? { planHint: virtual.planHint } : {}),
+      ...(params.refreshContext?.force || planStaleForDailyBackstop ? { forcePlanRefresh: true } : {}),
     };
     return await adapter.fetchAccountUsage(conn, virtual.via);
   }
@@ -215,6 +236,7 @@ async function fetchProviderUsageSnapshot(params: {
   timeoutMs: number;
   fetchFn: typeof fetch;
   now: number;
+  refreshContext?: UsageRefreshContext;
 }): Promise<ProviderUsageSnapshot> {
   return stampAccountIdentity(
     stampProviderIssue(await resolveProviderUsageSnapshotRaw(params), params.auth),
@@ -278,7 +300,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     auths,
     now,
     force: opts.force,
-    onCommit: async (snapshot, auth) => {
+    onCommit: async (snapshot, auth, refreshContext) => {
       if (!snapshot.profileId || snapshot.error || snapshot.refreshIssue || snapshot.stale === true) {
         return;
       }
@@ -303,9 +325,18 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
           expectedIdentity,
           now,
         }).catch(() => {});
+        return;
       }
+      return await refreshDirectAccountPlanFromUsageSnapshot({
+        snapshot,
+        auth,
+        context: refreshContext,
+        now,
+        agentDir: opts.agentDir,
+        fetchFn,
+      }).catch(() => undefined);
     },
-    read: async (auth) => {
+    read: async (auth, refreshContext) => {
       const displayName = resolveUsageProviderLabel(auth.provider, {
         config,
         workspaceDir: opts.workspaceDir,
@@ -339,6 +370,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
               timeoutMs,
               fetchFn,
               now,
+              refreshContext,
             });
           },
           { timeoutMs: timeoutMs + 1000, label: `${auth.provider} usage read` },
@@ -413,6 +445,7 @@ export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnaps
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
 export function resetProviderUsageSummaryCacheForTests(): void {
   providerUsageOrchestrator.reset();
+  resetDirectAccountPlanRefreshStateForTests();
 }
 
 export async function loadProviderUsageSummaryCached(

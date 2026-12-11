@@ -5,6 +5,7 @@
 
 import {
   MACHINE_SIGN_IN_METADATA,
+  parseMachineSignInPlanAt,
   type HarnessDefinition,
   type MachineSignInCredential,
   type ProviderHarnessSignInSetupCheck,
@@ -73,8 +74,12 @@ export function antigravityAccountCheck(
     };
   }
   const plan = account.metadata?.[MACHINE_SIGN_IN_METADATA.plan];
+  const planAt = plan ? parseMachineSignInPlanAt(account.metadata) : undefined;
   const email = ownSignInEmailWords(account);
-  const facts = [plan ? `plan ${plan}` : "", email ? `email ${email}` : ""].filter(Boolean).join(", ");
+  const planFact = plan
+    ? `plan ${plan}${planAt !== undefined ? ` (last read ${new Date(planAt).toISOString()})` : ""}`
+    : "";
+  const facts = [planFact, email ? `email ${email}` : ""].filter(Boolean).join(", ");
   const onAccounts = ` Accounts shows it as ${read.profileId}${facts ? ` (${facts})` : ""}.`;
   if (account.status === "expired") {
     return {

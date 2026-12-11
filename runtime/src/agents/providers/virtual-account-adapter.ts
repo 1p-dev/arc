@@ -136,6 +136,8 @@ export type AdapterConnectionContext = {
   accountKind?: AccountKind;
   /** Optional plan hint for usage reads. */
   planHint?: string;
+  /** Bypass short-lived in-memory plan caches during this usage read (manual refresh or daily backstop). */
+  forcePlanRefresh?: boolean;
 };
 
 /** Outcome of naming one account inside `VirtualAccountAdapter.nameAccounts`. */

@@ -586,4 +586,81 @@ describe("onboard.status: virtual account via binding, status flags, and plan ti
     expect(formatVirtualAccountPlanLabel("anthropic", "Claude")).toBeUndefined();
     expect(formatVirtualAccountPlanLabel("openai-codex", "ChatGPT")).toBeUndefined();
   });
+
+  it("refreshes stored fetchedAt on virtual plan reconfirmation and lets withVirtualUsagePlans supersede a stale persisted planLabel", async () => {
+    const tOld = Date.parse("2026-12-10T18:52:00Z");
+    const tFresh = Date.parse("2026-12-11T10:30:00Z");
+    writeAuthStore({
+      version: 1,
+      profiles: {
+        [ROUTER_PROFILE]: { type: "api_key", provider: "cliproxy", key: ROUTER_KEY },
+        "anthropic:via:cliproxy:a8": {
+          type: "api_key",
+          provider: "anthropic",
+          key: ROUTER_KEY,
+          accountKind: "subscription",
+          servedModels: ["claude-opus-5-5"],
+          servedKinds: ["chat"],
+          display: { email: "d3@example.test", status: "active" }, // pii-ok: fake
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: ROUTER_PROFILE,
+            prefix: "a8",
+            ref: "ref-claude-8",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      accounts: {
+        "anthropic:via:cliproxy:a8": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "d3@example.test", // pii-ok: fake
+          plan: "Claude Max 5x",
+          planLabel: "Claude Max 5x",
+          fetchedAt: tOld,
+          details: { viaRef: "ref-claude-8" },
+        },
+      },
+    });
+
+    // 1. withVirtualUsagePlans replaces the stale persisted planLabel when an in-memory fresh snapshot has a newer plan.
+    const statusBeforeWrite = checkOnboardStatus(stateDir);
+    const overlaid = withVirtualUsagePlans(statusBeforeWrite, [
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a8",
+        viaRef: "ref-claude-8",
+        plan: "Claude Max 20x",
+        planObservedAt: tFresh,
+        lastSuccessAt: tFresh,
+        windows: [{ label: "5h", usedPercent: 0 }],
+      },
+    ]);
+    const row = overlaid.providers.find((entry) => entry.id === "anthropic:via:cliproxy:a8");
+    expect(row?.account?.planLabel).toBe("Claude Max 20x");
+    expect(row?.account?.fetchedAt).toBe(tFresh);
+
+    // 2. Reconfirming an unchanged plan after the 6h refresh interval advances fetchedAt on disk.
+    const reconfirmed = await syncVirtualAccountPlanFromUsageSnapshot({
+      agentDir: authDir,
+      snapshot: {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a8",
+        viaRef: "ref-claude-8",
+        plan: "Claude Max 5x",
+        planObservedAt: tFresh,
+        windows: [{ label: "5h", usedPercent: 10 }],
+      },
+      expectedIdentity: { provider: "anthropic", isVirtual: true, viaRef: "ref-claude-8" },
+      now: tFresh,
+    });
+    expect(reconfirmed).toBe(true);
+    const storeAfter = loadAuthProfileStoreForAgent(authDir, { mode: "canonical-no-external-sync" }) as {
+      accounts?: Record<string, { planLabel?: string; fetchedAt?: number }>;
+    };
+    expect(storeAfter.accounts?.["anthropic:via:cliproxy:a8"]?.fetchedAt).toBe(tFresh);
+  });
 });

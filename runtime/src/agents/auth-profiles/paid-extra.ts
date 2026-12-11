@@ -168,6 +168,20 @@ function hasTransientPlanProfile(provider: string): boolean {
   return resolveProviderCapabilities(provider).transientPlanProfile;
 }
 
+/**
+ * Refresh the stored `fetchedAt` timestamp for an unchanged virtual-account plan at least this often
+ * when a fresh upstream plan observation arrives (6h matches the Claude plan cache TTL and guarantees
+ * at least daily confirmation without writing disk on every 10-minute usage poll).
+ */
+export const VIRTUAL_PLAN_FETCHED_AT_REFRESH_MS = 6 * 60 * 60 * 1000;
+
+function shouldRefreshVirtualPlanFetchedAt(existingFetchedAt: number | undefined, observedAt: number): boolean {
+  if (typeof existingFetchedAt !== "number" || !Number.isFinite(existingFetchedAt) || existingFetchedAt <= 0) {
+    return true;
+  }
+  return observedAt - existingFetchedAt >= VIRTUAL_PLAN_FETCHED_AT_REFRESH_MS;
+}
+
 function clearPersistedVirtualPlan(
   accounts: Record<string, StoredVirtualAccountRecord> | undefined,
   profileId: string,
@@ -288,10 +302,16 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
   if (!formattedPlan) {
     return false;
   }
-  if (existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref) {
+  const observedAt =
+    typeof params.snapshot.planObservedAt === "number" &&
+    Number.isFinite(params.snapshot.planObservedAt) &&
+    params.snapshot.planObservedAt > 0
+      ? params.snapshot.planObservedAt
+      : (params.now ?? Date.now());
+  const unchangedPlan = existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref;
+  if (unchangedPlan && !shouldRefreshVirtualPlanFetchedAt(existingAccount?.fetchedAt, observedAt)) {
     return false;
   }
-  const observedAt = params.now ?? Date.now();
   const update = deps.update ?? updateAuthProfileStoreWithLock;
   let wrote = false;
   await update({
@@ -307,7 +327,11 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
       }
       const prev = freshWithAccounts.accounts?.[profileId];
       const prevViaRef = typeof prev?.details?.viaRef === "string" ? prev.details.viaRef.trim() : undefined;
-      if (prev?.planLabel === formattedPlan && prevViaRef === cred.via.ref) {
+      if (
+        prev?.planLabel === formattedPlan &&
+        prevViaRef === cred.via.ref &&
+        !shouldRefreshVirtualPlanFetchedAt(prev?.fetchedAt, observedAt)
+      ) {
         return false;
       }
       const sameSlot = prevViaRef === cred.via.ref;

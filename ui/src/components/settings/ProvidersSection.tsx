@@ -298,14 +298,19 @@ type ProviderInfo = {
   providerDisplay?: ProviderUiMeta;
 };
 
-function usagePlanForVirtualRow(
+function usagePlanObservationForRow(
   row: Pick<ProviderInfo, "id" | "via" | "accountKind">,
   snapshots: readonly ProviderUsageSnapshot[] | undefined,
-): string | undefined {
-  if (!row.via || row.accountKind === "api") return undefined;
+): { plan?: string; observedAt?: number } {
+  if (row.via) {
+    if (row.accountKind === "api") return {};
+    const snap = snapshots?.find((candidate) => candidate.profileId === row.id);
+    if (!snap || snap.stale || snap.error || !snap.viaRef || snap.viaRef !== row.via.ref || !snap.plan) return {};
+    return { plan: snap.plan, observedAt: snap.planObservedAt ?? snap.lastSuccessAt };
+  }
   const snap = snapshots?.find((candidate) => candidate.profileId === row.id);
-  if (!snap || snap.stale || snap.error || !snap.viaRef || snap.viaRef !== row.via.ref) return undefined;
-  return snap.plan;
+  if (!snap || snap.stale || snap.error || !snap.plan) return {};
+  return { plan: snap.plan, observedAt: snap.planObservedAt ?? snap.lastSuccessAt };
 }
 
 function connectionDisconnectCountOf(res: {
@@ -1065,11 +1070,12 @@ export function ProvidersSection({
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
-    const usagePlan = usagePlanForVirtualRow(row, providerUsage?.providers);
+    const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
     const machineComputer = machine ? computerOf(machine, machineUsage) : undefined;
     const tag = accountRowTag(row, {
       routerLabel: routerNameFor(row),
-      usagePlan,
+      usagePlan: machine ? machineUsage?.plan : usageObs.plan,
+      usagePlanObservedAt: machine ? (machine.planAt ?? machineUsage?.planObservedAt) : usageObs.observedAt,
       machineComputer,
     });
     const surfaceClassName = row.providerSwitchedOff
@@ -2593,13 +2599,17 @@ export function ProvidersSection({
   const selectablePoolAccounts: PoolSelectableAccount[] = useMemo(
     () =>
       accountEntries.map((row) => {
-        const usagePlan = usagePlanForVirtualRow(row, providerUsage?.providers);
+        const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
         const st = accountStatusOf(row);
         return {
           id: row.id,
           name: disambiguatedAccountNames[row.id] ?? accountName(row),
           logoId: accountServiceLogoId(row),
-          tag: accountRowTag(row, { routerLabel: routerNameFor(row), usagePlan }),
+          tag: accountRowTag(row, {
+            routerLabel: routerNameFor(row),
+            usagePlan: usageObs.plan,
+            usagePlanObservedAt: usageObs.observedAt,
+          }),
           billing: billingPhraseForAccount(row),
           status: {
             notUsedInArc: st.notUsedInArc,
@@ -2888,10 +2898,14 @@ export function ProvidersSection({
           }
         : undefined;
 
-    const usagePlan = isVia
-      ? usagePlanForVirtualRow(p, providerUsage?.providers)
-      : providerUsage?.providers?.find((snap) => snap.profileId === p.id && !snap.stale && !snap.error)?.plan;
-    const planTier = p.account?.planLabel ?? usagePlan;
+    const usageObs = usagePlanObservationForRow(p, providerUsage?.providers);
+    const accountFetchedAt = p.account?.fetchedAt ?? 0;
+    const preferUsagePlan =
+      Boolean(usageObs.plan) && (!p.account?.planLabel || (usageObs.observedAt ?? 0) > accountFetchedAt);
+    const planTier = preferUsagePlan ? usageObs.plan : (p.account?.planLabel ?? usageObs.plan);
+    const planObservedAt = machine
+      ? (machine.planAt ?? machineUsage?.planObservedAt)
+      : (usageObs.observedAt ?? p.account?.fetchedAt);
 
     const overlapComputers = matchingMachineComputers({
       provider: p.provider,
@@ -2919,6 +2933,7 @@ export function ProvidersSection({
       providerName,
       routerName,
       planTier,
+      planObservedAt,
       statusBadge,
       actions,
       usedForProp,
@@ -3264,7 +3279,8 @@ export function ProvidersSection({
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
-          planTier={detailModalProps.p.account?.planLabel ?? detailModalProps.planTier}
+          planTier={detailModalProps.planTier}
+          planObservedAt={detailModalProps.planObservedAt}
           customName={detailModalProps.p.customName}
           catalogueAccount={detailModalProps.p.catalogueAccount}
           catalogueLinks={detailModalProps.p.catalogueLinks}

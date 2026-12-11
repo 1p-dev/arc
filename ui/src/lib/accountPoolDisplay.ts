@@ -26,10 +26,10 @@ export type PoolAccountDescriptor = {
   provider: string;
   canonicalProvider?: string;
   customName?: string;
-  account?: { email?: string; planLabel?: string };
+  account?: { email?: string; planLabel?: string; fetchedAt?: number };
   routerType?: "cliproxy";
   via?: VirtualAccountVia;
-  machineSignIn?: { nodeId: string; status: string; plan?: string; computer?: string };
+  machineSignIn?: { nodeId: string; status: string; plan?: string; planAt?: number; computer?: string };
   baseUrl?: string;
   keyless?: true;
 };
@@ -178,29 +178,47 @@ function formatPoolPlanLabel(
   return cleaned;
 }
 
+function formatPlanLastReadShort(ms: number | undefined): string | undefined {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return undefined;
+  return new Date(ms).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /**
  * Concise tag shown on every flat account row:
  * - Synced virtual account: `<Service> · via <Router>` (plus optional plan tier)
  * - Direct account: `<Service> · Direct` (plus optional plan tier)
  * - Keyless / local endpoint: `<Service> · Local`
- * - Machine sign-in: `<Plan> · <Computer>` or `Antigravity · <Computer>`
+ * - Machine sign-in: `<Plan> [(last read <time>)] · <Computer>` or `Antigravity · <Computer>`
  *
  * Guarantees zero internal IDs (`via:cliproxy:a1`, raw UUIDs) ever appear.
  */
 export function accountRowTag(
   info: PoolAccountDescriptor,
-  opts: { routerLabel?: string; usagePlan?: string; machineComputer?: string } = {},
+  opts: { routerLabel?: string; usagePlan?: string; usagePlanObservedAt?: number; machineComputer?: string } = {},
 ): string {
   const service = accountServiceLabel(info);
   if (info.machineSignIn) {
+    const rawPlan = info.machineSignIn.plan ?? opts.usagePlan;
+    const planAt = info.machineSignIn.planAt ?? opts.usagePlanObservedAt;
+    const readAt = rawPlan ? formatPlanLastReadShort(planAt) : undefined;
+    const planText = rawPlan ? (readAt ? `${rawPlan} (last read ${readAt})` : rawPlan) : service;
     const parts = [
-      info.machineSignIn.plan ?? opts.usagePlan ?? service,
+      planText,
       opts.machineComputer || info.machineSignIn.computer,
     ].filter((part): part is string => Boolean(part));
     return parts.join(" · ");
   }
   const viaLabel = info.via?.label ?? opts.routerLabel;
-  const rawPlan = info.account?.planLabel ?? opts.usagePlan;
+  const accountFetchedAt = info.account?.fetchedAt ?? 0;
+  const usageObservedAt = opts.usagePlanObservedAt ?? 0;
+  const preferUsagePlan =
+    Boolean(opts.usagePlan) && (!info.account?.planLabel || usageObservedAt > accountFetchedAt);
+  const rawPlan = preferUsagePlan ? opts.usagePlan : (info.account?.planLabel ?? opts.usagePlan);
   const plan =
     rawPlan && rawPlan.trim().toLowerCase() !== service.toLowerCase()
       ? formatPoolPlanLabel(info, rawPlan)

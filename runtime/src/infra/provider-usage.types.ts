@@ -102,6 +102,8 @@ export type ProviderUsageSnapshot = {
   /** Monetary balance when the provider exposes spend rather than a quota percentage. */
   balance?: ProviderUsageBalance;
   plan?: string;
+  /** Time `plan` was last observed from the provider or session (epoch ms). */
+  planObservedAt?: number;
   error?: string;
   /** Structured presentation of `error`; its reason comes from the router classifier. */
   issue?: ProviderIssue;

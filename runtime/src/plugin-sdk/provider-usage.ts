@@ -14,7 +14,13 @@ export type {
 } from "../infra/provider-usage.types.js";
 export type { ProviderUsageAuthMode, ProviderUsageMetadata } from "../plugins/types.js";
 
-export { clampPercent, PROVIDER_LABELS } from "../infra/provider-usage.shared.js";
+export {
+  clampPercent,
+  didUsageShowResetOrTierChange,
+  PLAN_REFRESH_MAX_AGE_MS,
+  PROVIDER_LABELS,
+  type UsagePlanRefreshObservation,
+} from "../infra/provider-usage.shared.js";
 export {
   buildUsageErrorSnapshot,
   buildUsageHttpErrorSnapshot,

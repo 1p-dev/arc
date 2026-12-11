@@ -1176,6 +1176,7 @@ export type ProviderMachineSignInLineFacts = {
   computerName?: string;
   status?: string;
   plan?: string;
+  planAt?: number;
   email?: string;
   emailUnchecked?: boolean;
   onlyHarness?: string;
